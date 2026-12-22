@@ -21,6 +21,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mirtext`](rattle/mirtext) prints that MIR, and [`mir2c`](mir2c) translates it to C | **Tested.** `sum` and `tally` give the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), with the C under ASan and UBSan. [Eight planted mistakes](mir2c/tests/interpreter.rs) all fail that test |
 | The [Rust function](python/src/lib.rs) keeps `sum`'s precondition, and rust2 exports it to Python | **Tested** on the same inputs. The C compiler, rustc, rust2 and Python are trusted |
 
+| [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
+
 `tally` only exists to test the translator. Rattle proves that it is safe, but not what it returns.
 
 The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
@@ -214,6 +216,34 @@ Three of its rules guard against C's own undefined behavior:
 - Every access is a `memcpy`, since MIR has no aliasing rules.
 - An address is worked out as a number, since a C pointer may not leave its object.
 
+## Waiting
+
+[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. It isn't translated to Rust yet. A poll that can't finish returns what it waits for, and registering that is a separate step:
+
+```rust
+match queue.poll_pop(&mut tasks) {
+    Poll::Ready(item) => use_it(item),
+    Poll::Pending(wait) => match queue.register(task, wait) {
+        Registered::Waiting => sleep(),
+        Registered::AlreadyMet => poll_again(),
+    },
+}
+```
+
+| Claim | How we know |
+|---|---|
+| **No lost wake.** After a [change](rattle/wait/src/table.rt), whoever waited has a ticket, or still waits for what still isn't so. Registering turns away a wait that is met by now | **Proven** ([`sound_zero_lost`](rattle/wait/proofs/Theorems.antt)) |
+| **No spurious wake.** Each ticket is for one waiter, whose key wasn't met before the change and is met by it. A wait that is registered before anything changed isn't turned away, unless 2^64 changes came before | **Proven** ([`precise_zero_spurious`](rattle/wait/proofs/Theorems.antt), and `unchanged` in [`table.rt`](rattle/wait/src/table.rt)) |
+| **No ticket is dropped.** Every function delivers its own, in order, after it unlocks | **Proven.** Tickets are linear, so losing one doesn't compile |
+| **Each ready task is queued once,** a task woken while it runs is run again, and a late wake can't reach a slot's next task | **Proven** of [what the scheduler's lock guards](rattle/wait/src/tasks.rt) |
+| **No deadlock** between these locks, and no panic | **Proven** if callers take locks in order of level, as [`race`](rattle/wait/race/src/main.rt) does. Its two threads are proven to end |
+| Two threads that sleep and wake through all of it finish | **Tested** by running `race`. It fails with two of the planted bugs below |
+| [The part for Rust](rattle/wait/src/export.rt) calls its callback | **Tested.** It is proven safe, but nothing is known of the callback, so what calls it isn't proven to end |
+
+The proofs use no axioms, and hold for a 32-bit and a 64-bit `usize`. Rattle refuses [five planted bugs](rattle/wait/bugs.py), each for its own reason: registering without looking again, looking for whom to wake too early, waking everyone, dropping a ticket, and dropping all of them.
+
+They don't say that a woken task runs soon, or that a caller who gets `AlreadyMet` polls again.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to C almost line by line. What it cost:
@@ -228,6 +258,7 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 ```bash
 nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle, and check its hash
+just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
 just mir                        # prove rattle/spike again, and rewrite its MIR, answers and C
 just bootstrap                  # build the pinned Rattle from source instead, which takes hours
 ```

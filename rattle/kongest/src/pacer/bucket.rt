@@ -1,0 +1,22 @@
+//! A burst's balance is tokens minus debt. Prove conservation at each end
+//! of the bucket on the same code the pacer runs, with just rs verify.
+
+
+/// Spending past the burst incurs debt, at most the greater of a burst and this datagram.
+pub(crate) fn spend(capacity: u64, tokens: u64, debt: u64, bytes: u16) -> (u64, u64) {
+    let bytes = bytes as u64;
+    let spent = bytes.min(tokens);
+    (
+        tokens - spent,
+        (debt + bytes - spent).min(capacity.max(bytes)),
+    )
+}
+
+/// Earnings settle debt before replenishing the burst. The cap also bounds a saturated sum.
+pub(crate) fn refill(capacity: u64, tokens: u64, debt: u64, earned: u64) -> (u64, u64) {
+    let repaid = earned.min(debt);
+    (
+        tokens.saturating_add(earned - repaid).min(capacity),
+        debt - repaid,
+    )
+}

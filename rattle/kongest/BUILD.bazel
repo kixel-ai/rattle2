@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "kongest",
+    # Its constants are `Duration`s.
+    const_eval = True,
+    deps = [
+        "//kio",
+        "//rand_pcg",
+        "@rattle//library/std",
+    ],
+)

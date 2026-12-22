@@ -1,0 +1,8 @@
+//! Casts from a float, which `as` only allows of one in range.
+
+use std::num::casts::FloatCast;
+
+/// Rust's `x as u64`: drops the fraction, and stops at the ends of the range.
+pub(crate) fn to_u64(x: f64) -> u64 {
+    x.cast()
+}

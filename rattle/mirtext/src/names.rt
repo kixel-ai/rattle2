@@ -1,0 +1,57 @@
+//! What each id in a program is called.
+
+use base::ItemId;
+use codegen::Unit;
+use std::collections::HashMap;
+
+pub struct Names {
+    names: HashMap<u64, String>,
+}
+
+impl Names {
+    /// Fails if two items share a name, since the text tells them apart only by that.
+    pub fn new(units: &[Unit]) -> Result<Names, String> {
+        let mut names = HashMap::new();
+        let mut owners: HashMap<String, u64> = HashMap::new();
+        for unit in units {
+            for it in unit.functions() {
+                add(&mut names, &mut owners, it.id(), it.name().as_str())?;
+            }
+            for it in unit.declarations() {
+                add(&mut names, &mut owners, it.id(), it.name().as_str())?;
+            }
+        }
+        Ok(Names { names })
+    }
+
+    pub fn get(&self, id: ItemId) -> String {
+        match self.names.get(&id.to_bits()) {
+            Some(name) => quoted(name),
+            None => format!("#{:x}", id.to_bits()),
+        }
+    }
+}
+
+fn add(
+    names: &mut HashMap<u64, String>,
+    owners: &mut HashMap<String, u64>,
+    id: ItemId,
+    name: &str,
+) -> Result<(), String> {
+    let bits = id.to_bits();
+    let mut own = String::from(name);
+    // The compiler's names are for messages, so an impl's may repeat.
+    if owners.get(&own).is_some_and(|other| *other != bits) {
+        own = format!("{name}#{bits:x}");
+    }
+    if owners.insert(own.clone(), bits).is_some_and(|other| other != bits) {
+        return Err(format!("two items are named {own}"));
+    }
+    names.insert(bits, own);
+    Ok(())
+}
+
+fn quoted(name: &str) -> String {
+    let is_plain = name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b':');
+    if is_plain { String::from(name) } else { format!("\"{name}\"") }
+}

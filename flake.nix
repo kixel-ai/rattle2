@@ -11,6 +11,11 @@
     # quest's nixpkgs, so every repository's dev shell gets the same C compiler and mbx shares builds across them.
     nixpkgs.follows = "quest/nixpkgs";
     quest.url = "github:kixel-ai/quest";
+    # The last commit whose generated crates build with a published rust2-std.
+    rust2 = {
+      url = "github:kixel-ai/rust2/23b1338a7c8dbd3648b9ee6bea9a92f4d5d10273";
+      inputs.quest.follows = "quest";
+    };
   };
 
   outputs =
@@ -18,17 +23,54 @@
       self,
       nixpkgs,
       quest,
+      rust2,
     }:
     quest.lib.mkFlake {
       inherit self nixpkgs;
       # Only rust-toolchain.toml's components.
       rust.extensions = [ ];
       perSystem =
-        { pkgs, ... }:
+        { pkgs, system, ... }:
         {
+          # The /usr that rattle/sandbox.sh shows to Rattle, which expects an ordinary Linux.
+          packages.rattle-root =
+            (pkgs.buildFHSEnv {
+              name = "rattle";
+              targetPkgs =
+                pkgs: with pkgs; [
+                  bash
+                  cacert
+                  coreutils
+                  curl
+                  diffutils
+                  file
+                  findutils
+                  gawk
+                  gcc
+                  git
+                  gnugrep
+                  gnused
+                  gnutar
+                  gzip
+                  patch
+                  python3
+                  rustup
+                  stdenv.cc.cc.lib
+                  unzip
+                  util-linux
+                  which
+                  xz
+                  zip
+                  zlib
+                ];
+              # Bazelisk's package has a sha256sum of its own, which would hide coreutils'.
+              extraBuildCommands = "ln -s ${pkgs.bazelisk}/bin/bazelisk $out/usr/bin/bazel";
+            }).fhsenv;
           shell.packages = with pkgs; [
+            bubblewrap
             clang
             python3
+            rust2.packages.${system}.ffi
           ];
         };
     };

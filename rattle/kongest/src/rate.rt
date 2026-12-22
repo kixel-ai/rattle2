@@ -10,6 +10,7 @@ use kio::clock::Instant;
 use std::num::NonZeroU16;
 use std::time::Duration;
 
+use crate::float::Bandwidth;
 use crate::{Ack, Loss, Sent};
 
 /// The delivery counters stamped on one sent packet, which the transport stores and hands back.
@@ -177,7 +178,7 @@ const MIN_INTERVAL: Duration = Duration::from_micros(1);
 pub(crate) struct Sample {
     /// equivalent to RS.delivery_rate: bytes per second, or zero if the interval was too short to
     /// trust.
-    pub delivery_rate: f64,
+    pub delivery_rate: Bandwidth,
     /// equivalent to RS.is_app_limited: P.is_app_limited of the most recently sent packet acked.
     pub is_app_limited: bool,
     /// equivalent to RS.delivered: bytes delivered over the interval.
@@ -197,7 +198,7 @@ impl Sample {
     /// A sample for a lost packet: no delivery to measure, only its own flight and labels.
     pub fn lost(packet: Packet, lost: u64) -> Self {
         Self {
-            delivery_rate: 0.0,
+            delivery_rate: Bandwidth::ZERO,
             is_app_limited: packet.is_app_limited,
             delivered: 0,
             prior_delivered: packet.delivered,
@@ -221,7 +222,7 @@ impl Sample {
         let rtt = ack.now.saturating_duration_since(newest.sent);
         let interval = Ord::max(send_elapsed, ack_elapsed);
         let delivered = delivery.delivered.saturating_sub(p.delivered);
-        let mut delivery_rate = 0.0;
+        let mut delivery_rate = Bandwidth::ZERO;
         if interval >= Ord::min(min_rtt, rtt) {
             // Only a zero RTT admits a zero interval: the bytes arrived faster than the clock
             // resolves. Discarded, a path whose round trips the clock cannot see would sample
@@ -229,7 +230,7 @@ impl Sample {
             // bytes per second with nothing to lift it. A zero interval divides as 1us, the
             // floor `init_pacing_rate_from_rtt` puts under a zero RTT, so a path below the
             // clock's resolution or with no latency at all samples a rate as it paces one.
-            delivery_rate = delivered as f64 / interval.max(MIN_INTERVAL).as_secs_f64();
+            delivery_rate = Bandwidth::new(delivered, interval.max(MIN_INTERVAL));
         }
         Some(Self {
             delivery_rate,

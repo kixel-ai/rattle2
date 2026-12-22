@@ -41,11 +41,14 @@ struct Refill {
     credited: u64,
 }
 
-/// `bytes` earned every `nanos` nanoseconds, both nonzero
+/// `bytes` earned every `nanos` nanoseconds
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Speed {
     bytes: u128,
     nanos: u128,
+
+    ghost earns: { 0 < bytes },
+    ghost ends: { 0 < nanos },
 }
 
 impl Speed {
@@ -148,7 +151,9 @@ impl Pacer {
         mtu: u16,
         now: Instant,
         rate: Rate,
-    ) -> Option<Instant> {
+    ) -> Option<Instant>
+        requires { rate.pacing_rate ≡ None → 0 < rate.window }
+    {
         let window = rate.window;
         // A controller that computes its own sending rate drives the bucket directly; the
         // window- and RTT-derived refill below is used only when no rate is reported.
@@ -179,7 +184,7 @@ impl Pacer {
         // after a burst is not credited again once the burst is sent.
         let speed = Speed {
             bytes: 5 * u128::from(window),
-            nanos: 4 * smoothed_rtt.as_nanos(),
+            nanos: smoothed_rtt.as_nanos().saturating_mul(4),
         };
         self.earn(now, speed);
 

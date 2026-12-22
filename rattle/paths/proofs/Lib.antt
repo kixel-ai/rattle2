@@ -95,7 +95,7 @@ pub round_trip : (xs : List ℕ) → decode false (escape xs) ≡ xs
 round_trip [] = refl
 round_trip (c ∷ cs) = grind (round_trip cs)
 
-pub one_segment : (xs : List ℕ) → segment false (escape xs) ≡ true
+pub one_segment : (xs : List ℕ) → segment false (encode_all (escape xs)) ≡ true
 one_segment [] = refl
 one_segment (c ∷ cs) = grind (one_segment cs)
 
@@ -275,8 +275,8 @@ escaped_scalars (c ∷ cs) valid = grind (valid.0, escaped_scalars cs valid.1)
 pub codec : (input encoded output : List ℕ)
     → specs.Converts escape input encoded → specs.Converts (decode false) encoded output
     → (cs : List ℕ) → AreScalars cs → input ≡ encode_all cs
-    → (output ≡ input) × (segment false (escape cs) ≡ true)
+    → (output ≡ input) × (segment false encoded ≡ true)
 codec _ _ _ quote read cs valid same =
     let encoded = quote cs (valid, same) in
     let decoded = read (escape cs) (escaped_scalars cs valid, encoded) in
-    (decoded ∙ ap encode_all (round_trip cs) ∙ sym same, one_segment cs)
+    (decoded ∙ ap encode_all (round_trip cs) ∙ sym same, rw (sym encoded) at (one_segment cs))

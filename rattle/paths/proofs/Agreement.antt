@@ -1,13 +1,13 @@
 -- A Walk starts with Some bytes, including Some []. The public constructor
 -- starts at None for the empty path, so distinguish that case in Parts.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.paths.specs use Split, Clear, escaped, aligned, suffix, run
+from Rattle.paths.specs use Split, Clear, Separator, segment, backslash, escaped, aligned, suffix, run
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_at
 from native.List use
     length, get_elem?, take, drop, lengths, get_elem?-eq-none, length-eq-zero_iff,
     take-append-drop, take-append_of_le, take_left, drop_left, drop-append_of_le,
     drop-drop, drop-length, take-length
-from std.Bool use false
+from std.Bool use false, true, Bool, cond, not
 from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil, reverse, reverse-cons, reverse-append
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some, none
@@ -174,3 +174,65 @@ aligned_implies_prefix (x ∷ xs) (y ∷ ys) full pre tail a b c (inr (same, inr
     let result : suffix (x ∷ xs) (y ∷ ys) ≡ drop 1 rest = grind in
     with_tail (x ∷ xs) (y ∷ ys) (suffix (x ∷ xs) (y ∷ ys)) full pre tail a b c even
       (grind only (whole, same, result, drop_at rest 0 slash))
+
+-- Scan a finite prefix, retaining the first separator if there is one.
+scan : (xs : Bytes) (n : ℕ) → Clear xs n ⊎ ((i : ℕ) × (i < n) × Clear xs i × Separator xs i)
+scan _ zero = inl (λ _ lt. absurd (omega only lt))
+scan xs (suc n) = elim (scan xs n) [
+  | inr (i, lt, clear, hit) ↦ inr (i, omega only lt, clear, hit)
+  | inl clear ↦
+      let check : Separator xs n ⊎ ¬ (Separator xs n) = grind in
+      elim check [
+        | inl hit ↦ inr (n, omega, clear, hit)
+        | inr miss ↦ inl (λ i lt sep.
+            let ways : (i < n) ⊎ (i ≡ n) = omega only lt in
+            elim ways [ inl earlier ↦ clear i earlier sep | inr same ↦ miss (rw same at sep) ])
+      ]
+]
+
+walk_exists : (n : ℕ) (xs : Bytes) → length xs ≤ n → (ps : Pieces) × Walk xs ps
+walk_exists zero xs bound = (xs ∷ [], (refl, λ _ lt. absurd (omega only (lt, bound))))
+walk_exists (suc n) xs bound = elim (scan xs (length xs)) [
+  | inl clear ↦ (xs ∷ [], (refl, clear))
+  | inr (i, lt, clear, hit) ↦
+      let tail = drop (i + 1) xs in
+      let (ps, walk) = walk_exists n tail (grind only (lengths, bound)) in
+      prepend xs (take i xs) tail ps (i, clear, hit, refl, refl) walk
+]
+  where
+    prepend : (xs h t : Bytes) (ps : Pieces) → Split xs h (some t) → Walk t ps → (all : Pieces) × Walk xs all
+    prepend _ _ _ [] _ bad = absurd bad
+    prepend _ h t (p ∷ ps) step walk = (h ∷ p ∷ ps, (t, step, walk))
+
+pub partition : (xs : Bytes) → (ps : Pieces) × Parts xs ps
+partition [] = ([], refl)
+partition (x ∷ xs) = walk_exists (length (x ∷ xs)) (x ∷ xs) omega
+
+-- No walk witnesses are required from the caller, including for the suffix.
+pub agreement : (xs ys : Bytes)
+    → (((rest : Pieces) → (partition xs).0 ≡ (partition ys).0 ++ rest → aligned xs ys)
+       × (aligned xs ys → Remainder (suffix xs ys) (partition xs).0 (partition ys).0 (partition (suffix xs ys)).0))
+agreement xs ys =
+    (λ rest same. prefix_implies_aligned xs ys (partition ys).0 rest
+        (subst (Parts xs) same (partition xs).1) (partition ys).1,
+     aligned_implies_prefix xs ys (partition xs).0 (partition ys).0 (partition (suffix xs ys)).0
+        (partition xs).1 (partition ys).1 (partition (suffix xs ys)).1)
+
+-- The decoder's pending escape is precisely the parity seen by routing.
+pending : (front : Bytes) (c : ℕ)
+    → escaped (front ++ (c ∷ [])) ≡ cond (backslash c) (not (escaped front)) false
+pending front c = grind only (reverse-append front (c ∷ []))
+
+safe : (xs front : Bytes) (flag : Bool) → segment flag xs ≡ true → escaped front ≡ flag
+    → (i : ℕ) → get_elem? xs i ≡ some 47 → escaped (front ++ take i xs) ≡ true
+safe [] _ _ _ _ i slash = absurd (grind only (get_elem?-eq-none, slash))
+safe (c ∷ xs) front flag ok state zero slash = grind only (ok, state, slash, append-nil front)
+safe (c ∷ xs) front flag ok state (suc i) slash =
+    let next = cond (backslash c) (not flag) false in
+    let valid : segment next xs ≡ true = grind only ok in
+    let parity = pending front c in
+    let rest = safe xs (front ++ (c ∷ [])) next valid (grind only (state, parity)) i slash in
+    grind only (rest, append_assoc front (c ∷ []) (take i xs))
+
+pub segment_clear : (xs : Bytes) → segment false xs ≡ true → Clear xs (length xs)
+segment_clear xs ok i _ (slash, even) = absurd (grind only (safe xs [] false ok refl i slash, even))

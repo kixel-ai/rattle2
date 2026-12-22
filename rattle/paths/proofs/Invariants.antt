@@ -1,9 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+from std.Path use ◌≡◌
 from Rattle.paths.specs use Progress, escape as quote, decode
-from Rattle.paths.crate.given use escape-given, unescape-given
+from Rattle.paths.crate.given use escape-given, unescape-given, is_segment-given
 from std.Bool use false
-from Rattle.paths.specs use Clear
+from Rattle.paths.specs use Clear, segment
 from Rattle.core.specs.Text.Str use IsBoundary
 from Rattle.paths.crate.given use
     impl-Iterator-for-Parts-a-next-given, impl-DoubleEndedIterator-for-Parts-next_back-given
@@ -19,3 +20,6 @@ escape = record { loop-c = λ s. Progress quote s.content.now s.out s.c-iterator
 
 abbrev pub unescape {𝓁} : unescape-given {𝓁, _}
 unescape = record { loop-chars = λ s. Progress (decode false) s.segment.now s.out s.chars; }
+
+abbrev pub is_segment {𝓁} : is_segment-given {𝓁, _}
+is_segment = record { loop-bytes = λ s. segment false s.segment.now ≡ segment false s.bytes; }

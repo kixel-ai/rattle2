@@ -18,10 +18,11 @@ pinned sandbox. `just drift` checks the original Rust files against moq main.
   forward iterator step returns the first part and the correct next state.
   Reverse iteration has a safety proof only.
 - [Agreement](proofs/Agreement.antt) chains that step relation into lists.
-  `prefix_implies_aligned` and `aligned_implies_prefix` prove the two
-  directions below for completed walks. `codec` composes the encoder and
-  decoder contracts on UTF-8, and proves the encoded characters form a valid
-  segment. These are partial correctness proofs. They do not prove termination.
+  `partition` constructs a unique list for every byte string. `agreement`
+  proves both directions and the suffix rule for every path and prefix.
+  `codec` proves the round trip and that the UTF-8 output satisfies
+  `is_segment`'s contract. `segment_clear` proves it contains no separator.
+  The MIR contracts prove partial correctness, leaving termination unchecked.
 - To check either escape rule, change its `% 2 == 1` to `% 2 == 0` in
   [auth](src/strip.rt) or [routing](src/lib.rt) and rerun `just paths`.
   The corresponding `strip-odd-returns` or `escaped-returns` proof fails.

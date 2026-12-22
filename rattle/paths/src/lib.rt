@@ -151,7 +151,9 @@ pub fn escape(content: &str) -> Cow<'_, str>
 
 /// Whether `segment` is escaped: every `\` escapes a `\` or `/`, and no `/` is bare. An empty
 /// segment passes, so callers check emptiness themselves.
-pub(crate) fn is_segment(segment: &str) -> bool {
+pub(crate) fn is_segment(segment: &str) -> bool
+    ensures { result ≡ specs.segment false segment.now }
+{
 	let mut bytes = segment.bytes();
 	while let Some(b) = bytes.next() {
 		match b {

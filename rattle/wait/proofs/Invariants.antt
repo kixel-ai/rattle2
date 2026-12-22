@@ -4,12 +4,13 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.wait.crate.given use
     history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
     history-impl-Ledger-new-given, history-impl-Ledger-witness-given,
-    table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
-    table-take_woken-given
+    signal-impl-Signal-new-given, table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
+    table-take_woken-given, ticket-deliver_all-given
 from Rattle.wait.specs.History use listed_in, owner, seen
-from Rattle.wait.specs.Waiters use waiting_from, without, woken_from
+from Rattle.wait.specs.Waiters use Delivered, waiting_from, without, woken_from
 from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌≤◌, ◌≡◌
-from std.List use [], ◌++◌, ◌∷◌
+
+from std.List use [], reverse, ◌++◌, ◌∷◌
 
 -- ---- The history
 
@@ -68,3 +69,21 @@ table-remove = record {
   };
   loop-i-measure = λ now. length now.waiters - now.i;
 }
+
+-- ---- Tickets
+
+-- What is left to do is enough.
+abbrev pub ticket-deliver_all {𝓁} : (generics : _) → ticket-deliver_all-given {𝓁, _} generics
+ticket-deliver_all generics = record {
+  loop-left = λ now.
+      let wakes = generics.D-Dispatch.wakes in
+      (new : _)
+      → Delivered wakes now.dispatch.old (reverse now.left) new
+      → Delivered wakes now.args.dispatch.old now.args.tickets new;
+  loop-left-measure = λ now. length now.left;
+}
+
+-- ---- The locked types
+
+abbrev pub signal-impl-Signal-new {𝓁} : (ghosts : _) → signal-impl-Signal-new-given {𝓁} ghosts
+signal-impl-Signal-new ghosts = record { with_level-ghosts = record { level = ghosts.level } }

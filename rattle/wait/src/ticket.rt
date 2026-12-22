@@ -36,3 +36,16 @@ impl WokenTicket {
         dispatch.wake(waker)
     }
 }
+
+/// Wakes every ticket's waiter, in order. A vector of tickets is linear too, so this is the only way to be rid of one.
+#[total]
+pub fn deliver_all<D: Dispatch>(tickets: Vec<WokenTicket>, dispatch: &mut D)
+    ensures { specs.Delivered D-Dispatch.wakes dispatch.old tickets dispatch.new }
+{
+    let mut left = tickets;
+    left.reverse();
+    while let Some(ticket) = left.pop() {
+        ticket.deliver(dispatch);
+    }
+    left.destroy_empty();
+}

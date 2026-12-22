@@ -6,8 +6,9 @@ from Rattle.wait.types use
     state-State as State, state-WaitKey as WaitKey, table-Waiter as Waiter
 from native.Bool use eqb
 from native.List use length
-from std.Bool use Bool, cond, false
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- ---- Waiters
@@ -32,6 +33,31 @@ waiting_from state (w ∷ rest) = cond (eval w.key state) [] [ w ] ++ waiting_fr
 abbrev pub without : ℕ → List Waiter → List Waiter
 without _ [] = []
 without waker (w ∷ rest) = cond (eqb w.waker waker) [] [ w ] ++ without waker rest
+
+-- ---- Tickets
+
+-- A dispatcher has done these wakes, each once and in this order.
+abbrev pub Delivered : {D : Type 0} (wakes : D → ℕ → D → Type 0) → D → List ℕ → D → Type 0
+Delivered _ old [] new = old ≡ new
+Delivered {D} wakes old (w ∷ rest) new = (between : D) × wakes old w between × Delivered wakes between rest new
+
+-- A change from some state `before` to `after` told each waiter of whom that was news, and nobody else.
+-- `before` and `waiters` are what the lock held, and nobody had waited for what was so already.
+abbrev pub Told : {D : Type 0} (wakes : D → ℕ → D → Type 0) → D → (before after : State) → D → Type 0
+Told wakes old before after new =
+    (waiters : List Waiter)
+    × AllUnsatisfied before waiters
+    × Delivered wakes old (woken_from after waiters) new
+
+abbrev pub published : State → State
+published state = record state { version = state.version + 1 }
+
+abbrev pub closing : State → State
+closing state = record state { closed = true }
+
+abbrev pub first : {A : Type 0} → List A → Option A
+first [] = none
+first (x ∷ _) = some x
 
 -- ---- Histories
 

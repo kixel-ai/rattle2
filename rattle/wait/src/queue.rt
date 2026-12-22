@@ -1,0 +1,60 @@
+//! A bounded queue. A pop waits for an item, and a push for room.
+
+ghost { from Rattle.wait.types use Pending, Ready };
+
+use crate::state::{State, WaitKey};
+use crate::table::{Poll, Registered, Wait, WaitTable};
+use crate::ticket::{Dispatch, WokenTicket, deliver_all};
+use std::collections::VecDeque;
+use std::sync::{Leveled, Mutex};
+
+pub struct Queue<T> {
+    inner: Mutex<Queued<T>, Leveled>,
+}
+
+/// What the lock guards.
+struct Queued<T> {
+    table: WaitTable,
+    items: VecDeque<T>,
+    capacity: usize,
+    ghost counts_items: { table.state.items ≡ length items },
+    ghost counts_room: { table.state.room + length items ≡ capacity },
+}
+
+/// A push to a closed queue. The item stays with the caller.
+#[derive(Clone, Copy)]
+pub struct Closed;
+
+impl<T> Queued<T> {
+    #[total]
+    fn new(capacity: usize) -> Self
+        ensures { (result.items ≡ []) × (result.table.waiters ≡ []) }
+    {
+        let state = State { version: 0, items: 0, room: capacity as u64, closed: false };
+        Queued { table: WaitTable::new(state), items: VecDeque::new(), capacity }
+    }
+
+    /// Takes the item if there is room for it.
+    #[total]
+    fn push(&mut self, item: T) -> Vec<WokenTicket>
+        requires { 0 < self.old.table.state.room }
+        ensures items { self.new.items ≡ self.old.items ++ [ item ] }
+        ensures woken { result ≡ specs.woken_from self.new.table.state self.old.table.waiters }
+    {
+        let state = self.table.state();
+        self.items.push_back(item);
+        self.table.change(State { items: state.items + 1, room: state.room - 1, ..state })
+    }
+
+    #[total]
+    fn pop(&mut self) -> (Option<T>, Vec<WokenTicket>)
+        requires { 0 < self.old.table.state.items }
+        ensures item { result.0 ≡ specs.first self.old.items }
+        ensures items { self.new.items ≡ drop 1 self.old.items }
+        ensures woken { result.1 ≡ specs.woken_from self.new.table.state self.old.table.waiters }
+    {
+        let state = self.table.state();
+        let item = self.items.pop_front();
+        (item, self.table.change(State { items: state.items - 1, room: state.room + 1, ..state }))
+    }
+}

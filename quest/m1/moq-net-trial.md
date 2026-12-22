@@ -1,18 +1,16 @@
-# [M] Find out what moq-net, kuic and kixel-net need from Rattle
+# [M] Trial sans-IO moq-net and kixel-net in Rattle
 
 ## Goal
 
-`rattle/PORTING.md` lists what stops Rattle from accepting `kixel-net`, `moq-auth`, `kuic` and `moq-net`, how often each problem occurs and what we'd do about it, and recommends the order to port them in.
+`rattle/PORTING.md` maps what stops Rattle from accepting `moq-net`'s sans-IO core (97k non-test LOC, `--no-default-features`) and `kixel-net` (11k LOC), settles the stand-in vs native strategy for `bytes::Bytes` and the remaining 12 sans-IO dependencies, counts functions needing proofs, and recommends the bottom-up port order.
 
 ## Plan
 
-- `moq-net` is the biggest unknown of the whole plan: about 67,000 lines of non-test code, much of it async, and none of it tried.
-- Size alone shouldn't stop us. [ts-rattle](https://github.com/pingdotgg/ts-rattle/blob/main/docs/rattle-and-rust.md) got a 690,000-line Rust program through the dialect in two days. It proved only four small crates of it, so expect the proofs to be the cost. Read its notes on what the dialect lacks first.
-- Run each crate through Rattle's Rust dialect with stand-ins for its dependencies, as a throwaway. That took kongest no source edits and kio's core six. Native Rattle comes later, but whatever the dialect refuses, native Rattle refuses too.
-- For each dependency (`bytes`, `serde`, `thiserror`, `hashbrown`, `rustls`, `flate2`, `tracing` and so on), decide between a small Rattle version, a declared foreign function whose contract we assume, and thin Rust around the port.
-- Say what happens to `async fn`, since the ports use `poll_*` and kio's macros don't run in Rattle.
-- Count the functions that still need a proof, per crate, under `#![never_panics]`.
-- Report any real panic it finds to moq, privately (its `SECURITY.md`) if a remote peer can cause it.
+- `moq-net` is pure sans-IO under `--no-default-features` (**97,022 non-test LOC, 63.1%**, with `#![forbid(unsafe_code)]`; `moq-tokio` owns the 15.9k LOC OS/socket runtime, and neither `kuic` nor `moq-auth` is a dependency of `moq-net`).
+- Run `kixel-net` and sans-IO `moq-net` (starting from the bottom-up wedge `coding/`, `ietf/`, `lite/`, `path`/`route`/`ledger`) through Rattle's Rust dialect and `tools/native` (`c0af881d`) with stand-ins, as a throwaway.
+- For each of `moq-net`'s 13 sans-IO dependencies (`bytes`, `kixel-net`, `kio`, `flate2`, `hashbrown`, `rangemap`, `arrayvec`, `rand`, `serde`, `url`, `tracing`, `thiserror`, `num_enum`), decide between a small native Rattle version, a differentially tested stand-in, or thin Rust around the port.
+- Explicitly settle the `bytes::Bytes` boundary for [wire codecs](/quest/m2/moq-wire.md) and later `model/` ports (slice/slab buffer in Rattle vs thin Rust stand-in, noting [moq-dev/moq#13170](https://github.com/moq-dev/moq/issues/13170)).
+- Count functions needing proofs per module under `#![never_panics]`, and report any real panic found to `moq` (privately via `SECURITY.md` if remotely triggerable).
 
 ## Role
 
@@ -22,3 +20,7 @@
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
+
+## Related
+
+- [Non-Bazel driver and pre-checked stdlib bundle](/quest/m1/toolchain.md) - `tools/native` migrator and fast non-Bazel checking

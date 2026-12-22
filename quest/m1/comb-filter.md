@@ -10,7 +10,7 @@
 - Its inputs depend on each other (`at`, `n`, both pitch periods, and buffer length), so the caller constructs one Rattle-proved checked value holding the buffer and filter parameters; `tapset` becomes an enum.
 - Use `MaybeNan<f32>`, since audio buffers can hold any float and plain `f32` would need a proof that no result is NaN.
 - Omit `#![targets("x86_64-linux")]` so the function proof covers 32-bit `wasm32` `usize` too.
-- Prove in-bounds indexing and termination (`#[total]`); keep filtering accuracy differentially tested against Rattle's interpreter and `kodecs-opus` on random and real audio clips (in debug `ub_checks` and release).
+- Prove in-bounds indexing and termination (`#[total]`); keep filtering accuracy differentially tested against Rattle's interpreter and `kodecs-opus` on random and real audio clips in debug (`ub_checks`), release, and ASan/Miri.
 - Measure `kernel/comb_filter` in `kodecs-opus/benches/kernels.rs` with `swole`, inspect the generated assembly (especially the cross-fade loop and `noalias` recovery via the inlined wrapper), and if it wins, file an issue on `kodecs` offering the generated file.
 
 ## Hosts

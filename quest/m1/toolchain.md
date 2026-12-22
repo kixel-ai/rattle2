@@ -11,3 +11,8 @@ Running a Rattle proof locally takes 2–10 seconds with zero Bazel and zero sud
 - **Non-Bazel CLI driver**: drive `interface -> bodies -> contracts -> theorem -> typing -> verdict --mir` directly via `rattle` CLI (modeled on `omnet-systems/rattle-http`'s `scripts/prove`), mounting the pre-checked stdlib bundle read-only. **Always `rm -rf <output>.cache`** before every `contracts`/`theorem`/`typing`/`verdict` step so stale AnTT caches cannot introduce soundness bugs (`THREAT_MODEL.md`).
 - **Automated Rust→native-Rattle migrator**: adapt `pingdotgg/ts-rattle`'s standalone `ra_ap_syntax` CLI (`tools/native` at commit `c0af881d`, MIT — ~49 KB, no compiler fork needed) into `rattle2` for mechanical `strip`, `derive(Drop)`, `bounds`, and `casts` conversion of Rust crates into native `.rt`.
 - Keep `just ci` independent of Rattle itself; verify cold & warm proof timings on `rattle/spike` on both Ubuntu and `azure-x64` and record them in README.
+
+## Hosts
+
+- linux - Rattle and `bwrap` only run on x86-64 Linux
+- x86_64

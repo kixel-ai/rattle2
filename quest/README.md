@@ -10,16 +10,17 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 
 - **m0** was the C spike. It worked, as the [README](/README.md) shows.
 - **m1** builds the painless local toolchain (`rattle2` non-Bazel driver, 450 MB pre-checked stdlib bundle, Ubuntu sandbox fix, `tools/native` migrator, and perf/bugfix `kixel-ai/rattle` fork), builds `mir2rs` (retiring `mir2c`), ships `kongest` and the Opus comb filter through `mir2rs`, proves that MoQ's two path parsers agree, and audits sans-IO `moq-net` / `kixel-net`.
-- **m2** builds and ships the pure native Rattle `Wait` concurrency core (replacing `kio`'s old `&Waiter` design with `Poll::Pending(Wait)` + decidable `WaitKey` + linear `WokenTicket`) and ports `moq-net`'s bottom-up sans-IO wire codecs (`coding/`, `ietf/`, `lite/`, `path`/`route`/`ledger`).
-- Remaining `kixel-net`, `moq-auth`, `kuic`, and `moq-net` model crates follow once [the sans-IO trial](/quest/m1/moq-net-trial.md) and [wire codecs](/quest/m2/moq-wire.md) settle the stand-in boundaries.
+- **m2** builds and ships the pure native Rattle `Wait` concurrency core (replacing `kio`'s old `&Waiter` design with `Poll::Pending(Wait)` + decidable `WaitKey` + internal linear `WokenTicket` draining) and ports `moq-net`'s bottom-up sans-IO wire codecs (`coding/`, `ietf/`, `lite/`, `path`/`route`/`ledger`).
+- Remaining `kixel-net` and `moq-net` model crates follow once [the sans-IO trial](/quest/m1/moq-net-trial.md) and [wire codecs](/quest/m2/moq-wire.md) settle the stand-in boundaries; `kuic` and `moq-auth` get their own trial afterward since neither is a dependency of `moq-net`.
 
 Rules for every port:
 
 - **Native Rattle, not its Rust dialect.** Code that needs `cfg`, a procedural macro, or OS/async runtime glue stays in thin Rust files around it.
 - **One backend: `MIR -> unsafe Rust` (`mir2rs`).** Translating Rattle MIR directly avoids Rattle↔Rust semantic drift while matching hand-written unchecked AVX2 assembly; we do not care about readable generated Rust.
 - **The port lives here** with its proofs until the maintainer approves moving that crate to `moq`. Until then `moq` changes nothing, and `just drift` fails when `moq`'s files change.
-- **No bounds checks inside.** Inputs are checked once at the crate boundary by Rattle-proved newtypes (`below!` macro with `TryFrom`/`Into`); `mir2rs` lowers MIR's `.strict` ops to `unchecked_*` and `assert_unchecked` (checked automatically by Rust `ub_checks` under `debug_assertions`).
+- **No bounds checks inside on 64-bit.** Inputs are checked once at the crate boundary by Rattle-proved newtypes (`below!` macro with `TryFrom`/`Into`); on 64-bit, `mir2rs` lowers MIR's `.strict` arithmetic and divisors to `unchecked_*` and `assert_unchecked` (checked by Rust `ub_checks` under `debug_assertions`), and ported crates run their tests under ASan or Miri to catch raw-pointer offset bugs.
+- **Safe 32-bit fallback until 32-bit `core` verdicts exist.** On 32-bit targets (`wasm32`), `mir2rs` keeps `.strict` arithmetic checked (aborting on overflow) because Rattle's `core`/`alloc` verdicts currently assume 64-bit `pointer_size`.
 - **MoQ's public API may change** where a newtype or the `Wait` API says what a function needs; caller panics inside callbacks abort the process since Rattle has no unwinding.
-- **Every platform goes through `rustc`.** `mir2rs` computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit and `wasm32`, while noting honestly that Rattle's `core` verdict currently assumes 64-bit `pointer_size`.
+- **Every platform goes through `rustc`.** `mir2rs` computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit and `wasm32`.
 - **Test a theorem before proving it**, by brute force on the real code, and test stand-in contracts differentially against the real Rust crates they model.
 - **Keep the trust base explicit:** use the perf/bugfix fork and pre-checked stdlib bundle for fast iteration, and re-check published verdicts with the unpatched upstream judge and a fresh empty cache.

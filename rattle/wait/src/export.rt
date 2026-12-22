@@ -48,7 +48,8 @@ impl Notifier {
         Notifier { signal: Signal::new(), callback }
     }
 
-    /// Whether the key is met. If it isn't, register the `Wait` to be woken once it is.
+    /// Whether the key is met. If it isn't, register the `Wait` to be woken once it is. A notifier has no items and no
+    /// room, so only closing it meets `AtLeast` or `RoomFor` of 1 or more.
     pub fn poll(&self, key: WaitKey) -> Poll<State, Wait>
         ensures { elim result [ Ready state ↦ specs.eval key state ≡ true | Pending wait ↦ wait.key ≡ key ] }
         total_if { specs.MayLock self.now.signal.table this-call.lock_limit }

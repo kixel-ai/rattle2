@@ -16,6 +16,7 @@ pub enum Poll<T, W> {
 /// Why a poll was pending: `key` wasn't met at `seen_gen`. Register it to be woken once it is.
 #[derive(Drop)]
 pub struct Wait {
+    /// Only proofs use this. `register` looks the key up again instead.
     seen_gen: u64,
     key: WaitKey,
     seen: Seen,

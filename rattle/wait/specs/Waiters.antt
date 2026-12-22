@@ -1,0 +1,48 @@
+-- Who is woken by a change, and what a source's history says of a wait.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
+from Rattle.wait.specs.State use eval
+from RattleGenerated.Prelude use min
+from Rattle.wait.types use
+    state-State as State, state-WaitKey as WaitKey, table-Waiter as Waiter
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- ---- Waiters
+
+abbrev pub waiter : ℕ → WaitKey → Waiter
+waiter waker key = record { waker = waker; key = key }
+
+-- The invariant of a table: nobody waits for what is already so.
+abbrev pub AllUnsatisfied : State → List Waiter → Type 0
+AllUnsatisfied _ [] = Unit {0}
+AllUnsatisfied state (w ∷ rest) = (eval w.key state ≡ false) × AllUnsatisfied state rest
+
+-- Whom a change to `state` wakes, in the order in which they came, and who goes on waiting.
+abbrev pub woken_from : State → List Waiter → List ℕ
+woken_from _ [] = []
+woken_from state (w ∷ rest) = cond (eval w.key state) [ w.waker ] [] ++ woken_from state rest
+
+abbrev pub waiting_from : State → List Waiter → List Waiter
+waiting_from _ [] = []
+waiting_from state (w ∷ rest) = cond (eval w.key state) [] [ w ] ++ waiting_from state rest
+
+abbrev pub without : ℕ → List Waiter → List Waiter
+without _ [] = []
+without waker (w ∷ rest) = cond (eqb w.waker waker) [] [ w ] ++ without waker rest
+
+-- ---- Histories
+
+-- A generation counts the changes, and stops at the largest `u64`.
+abbrev pub CountsTo : ℕ → List State → Type 0
+CountsTo generation states = min (length states) (2 ^ 64) ≡ generation + 1
+
+abbrev pub Ends : List State → State → Type 0
+Ends [] _ = ⊥
+Ends (s ∷ []) state = s ≡ state
+Ends (_ ∷ s ∷ rest) state = Ends (s ∷ rest) state
+
+abbrev pub UnmetAt : WaitKey → List State → Type 0
+UnmetAt key states = (state : State) × Ends states state × (eval key state ≡ false)

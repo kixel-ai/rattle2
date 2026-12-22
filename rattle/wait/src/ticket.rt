@@ -1,0 +1,38 @@
+//! The duty to wake someone.
+
+/// Whoever has one has to wake its waiter: a ticket is linear, so losing one doesn't compile.
+pub struct WokenTicket {
+    waker: u64,
+}
+
+/// Clauses see a ticket as its waker.
+impl std::marker::Model for WokenTicket {
+    ghost Value = { ℕ };
+    ghost WokenTicket = { λ waker. waker };
+}
+
+/// Wakes the waiter that a number stands for.
+pub trait Dispatch {
+    /// What a wake does to `Self`.
+    ghost wakes: { Self → ℕ → Self → Type 0 };
+
+    fn wake(&mut self, waker: u64)
+        ensures { wakes self.old waker self.new };
+}
+
+impl WokenTicket {
+    #[total]
+    pub(crate) fn new(waker: u64) -> WokenTicket
+        ensures { result ≡ waker }
+    {
+        WokenTicket { waker }
+    }
+
+    #[total]
+    pub fn deliver<D: Dispatch>(self, dispatch: &mut D)
+        ensures { D-Dispatch.wakes dispatch.old self dispatch.new }
+    {
+        let WokenTicket { waker } = self;
+        dispatch.wake(waker)
+    }
+}

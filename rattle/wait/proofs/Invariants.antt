@@ -1,0 +1,70 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wait.crate.given use
+    history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
+    history-impl-Ledger-new-given, history-impl-Ledger-witness-given,
+    table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
+    table-take_woken-given
+from Rattle.wait.specs.History use listed_in, owner, seen
+from Rattle.wait.specs.Waiters use waiting_from, without, woken_from
+from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌≤◌, ◌≡◌
+from std.List use [], ◌++◌, ◌∷◌
+
+-- ---- The history
+
+abbrev pub history-impl-Ledger-new {𝓁} : (ghosts : _) → history-impl-Ledger-new-given {𝓁} ghosts
+history-impl-Ledger-new ghosts = record { new-ghosts = record { part = owner [ ghosts.first ] } }
+
+abbrev pub history-impl-Ledger-append {𝓁} : (ghosts : _) → history-impl-Ledger-append-given {𝓁} ghosts
+history-impl-Ledger-append ghosts = record {
+  new-spare-ghosts = record { part = owner [] };
+  split-whole-ghosts = record {
+    parts = λ old. let states = listed_in old ++ [ ghosts.next ] in (owner states, seen states);
+  };
+}
+
+abbrev pub history-impl-Ledger-witness {𝓁} : history-impl-Ledger-witness-given {𝓁}
+history-impl-Ledger-witness = record {
+  new-spare-ghosts = record { part = owner [] };
+  split-whole-ghosts = record { parts = λ old. (owner (listed_in old), seen (listed_in old)) };
+}
+
+abbrev pub history-impl-Ledger-compare {𝓁} : history-impl-Ledger-compare-given {𝓁}
+history-impl-Ledger-compare = record {
+  new-whole-ghosts = record { part = owner [] };
+  new-prefix-ghosts = record { part = seen [] };
+}
+
+-- ---- The table
+
+abbrev pub table-impl-WaitTable-new {𝓁} : table-impl-WaitTable-new-given {𝓁}
+table-impl-WaitTable-new = record { new-2-ghosts = λ args. record { first = args.state } }
+
+abbrev pub table-impl-WaitTable-change {𝓁} : table-impl-WaitTable-change-given {𝓁}
+table-impl-WaitTable-change = record { append-ghosts = λ args. record { next = args.next } }
+
+abbrev pub table-take_woken {𝓁} : table-take_woken-given {𝓁, _}
+table-take_woken = record {
+  loop-i = λ now.
+      let state = now.state.now in
+      record {
+        order : (now.kept ≤ now.i) × (now.i ≤ length now.waiters.old);
+        woken : now.tickets ++ woken_from state (drop now.i now.waiters.old) ≡ woken_from state now.args.waiters.old;
+        waiting :
+          take now.kept now.waiters.old ++ waiting_from state (drop now.i now.waiters.old)
+          ≡ waiting_from state now.args.waiters.old;
+      };
+  loop-i-measure = λ now. length now.waiters - now.i;
+}
+
+abbrev pub table-remove {𝓁} : table-remove-given {𝓁, _}
+table-remove = record {
+  loop-i = λ now. record {
+    order : (now.kept ≤ now.i) × (now.i ≤ length now.waiters.old);
+    kept :
+      take now.kept now.waiters.old ++ without now.waker (drop now.i now.waiters.old)
+      ≡ without now.waker now.args.waiters.old;
+  };
+  loop-i-measure = λ now. length now.waiters - now.i;
+}

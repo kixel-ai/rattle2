@@ -1,0 +1,180 @@
+//! Who waits for a source, and for what. This is the part under a source's lock.
+
+ghost { from Rattle.wait.types use Pending, Ready };
+
+use crate::history::{Ledger, Seen};
+use crate::state::{State, WaitKey};
+use crate::ticket::WokenTicket;
+use std::mem;
+
+pub enum Poll<T, W> {
+    Ready(T),
+    Pending(W),
+}
+
+/// Why a poll was pending: `key` wasn't met at `seen_gen`. Register it to be woken once it is.
+#[derive(Drop)]
+pub struct Wait {
+    seen_gen: u64,
+    key: WaitKey,
+    seen: Seen,
+    ghost counts: { specs.CountsTo seen_gen seen.states },
+    ghost unmet: { specs.UnmetAt key seen.states },
+}
+
+/// Whether a poll has to be repeated.
+#[derive(Clone, Copy)]
+pub enum Registered {
+    /// The key was met since the poll, so poll again. Nobody will wake this waiter.
+    AlreadyMet,
+    /// Exactly one ticket will name this waiter, once the key is met.
+    Waiting,
+}
+
+#[derive(Clone, Copy)]
+pub struct Waiter {
+    waker: u64,
+    key: WaitKey,
+}
+
+/// A source's state and its waiters.
+#[derive(Drop)]
+pub struct WaitTable {
+    /// Goes up with each change of `state`, and stops at the largest number.
+    generation: u64,
+    state: State,
+    waiters: Vec<Waiter>,
+    ledger: Ledger,
+    ghost counts: { specs.CountsTo generation ledger.states },
+    ghost current: { specs.Ends ledger.states state },
+    ghost all_unsatisfied: { specs.AllUnsatisfied state waiters },
+}
+
+impl WaitTable {
+    #[total]
+    pub fn new(state: State) -> WaitTable
+        ensures { (result.state ≡ state) × (result.waiters ≡ []) }
+    {
+        WaitTable { generation: 0, state, waiters: Vec::new(), ledger: Ledger::new() }
+    }
+
+    #[total]
+    pub fn state(&self) -> State
+        ensures { result ≡ self.now.state }
+    {
+        self.state
+    }
+
+    /// Whether the key is met. If it isn't, the `Wait` says so of this generation.
+    #[total]
+    pub fn poll(&mut self, key: WaitKey) -> Poll<(), Wait>
+        ensures same { self.new ≡ self.old }
+        ensures answers {
+            elim result [
+                Ready _ ↦ specs.eval key self.old.state ≡ true
+                | Pending wait ↦
+                    (specs.eval key self.old.state ≡ false)
+                    × (wait.key ≡ key)
+                    × (wait.seen_gen ≡ self.old.generation)
+                    × (wait.seen ≡ self.old.ledger)
+            ]
+        }
+    {
+        if key.eval(&self.state) {
+            return Poll::Ready(());
+        }
+        Poll::Pending(Wait { seen_gen: self.generation, key, seen: self.ledger.witness() })
+    }
+
+    /// Moves to the next state, and hands over a ticket for each waiter whose key that meets. The rest go on waiting.
+    #[total]
+    pub fn change(&mut self, next: State) -> Vec<WokenTicket>
+        ensures state { self.new.state ≡ next }
+        ensures woken { result ≡ specs.woken_from next self.old.waiters }
+        ensures waiting { self.new.waiters ≡ specs.waiting_from next self.old.waiters }
+        ensures history { self.new.ledger ≡ specs.history.appended self.old.ledger next }
+    {
+        self.generation = self.generation.saturating_add(1);
+        self.state = next;
+        self.ledger.append();
+        take_woken(&mut self.waiters, &next)
+    }
+
+    /// Waits for the wait's key, unless it is met by now. That is looked up again, so a wait from another source or an
+    /// old one is no harm. One from this source is only turned away if the state has changed since its poll.
+    #[total]
+    pub fn register(&mut self, waker: u64, wait: Wait) -> Registered
+        ensures same { (self.new.state ≡ self.old.state) × (self.new.generation ≡ self.old.generation) × (self.new.ledger ≡ self.old.ledger) }
+        ensures met {
+            result ≡ types.AlreadyMet → (specs.eval wait.key self.old.state ≡ true) × (self.new.waiters ≡ self.old.waiters)
+        }
+        ensures waits {
+            result ≡ types.Waiting
+            → (specs.eval wait.key self.old.state ≡ false)
+              × (self.new.waiters ≡ self.old.waiters ++ [ specs.waiter waker wait.key ])
+        }
+        ensures unchanged {
+            wait.seen.name ≡ self.old.ledger.name
+            → wait.seen_gen ≡ self.old.generation
+            → self.old.generation < 2 ^ 64 - 1
+            → result ≡ types.Waiting
+        }
+    {
+        let Wait { seen_gen: _, key, mut seen } = wait;
+        self.ledger.compare(&mut seen);
+        if key.eval(&self.state) {
+            return Registered::AlreadyMet;
+        }
+        self.waiters.push(Waiter { waker, key });
+        Registered::Waiting
+    }
+
+    /// Forgets a waiter, as when something else woke its task.
+    #[total]
+    pub fn cancel(&mut self, waker: u64)
+        ensures same { (self.new.state ≡ self.old.state) × (self.new.generation ≡ self.old.generation) × (self.new.ledger ≡ self.old.ledger) }
+        ensures gone { self.new.waiters ≡ specs.without waker self.old.waiters }
+    {
+        remove(&mut self.waiters, waker)
+    }
+}
+
+#[total]
+fn remove(waiters: &mut Vec<Waiter>, waker: u64)
+    ensures { waiters.new ≡ specs.without waker waiters.old }
+{
+    let mut kept = 0;
+    let mut i = 0;
+    while i < waiters.len() {
+        let waiter = waiters[i];
+        if waiter.waker != waker {
+            waiters[kept] = waiter;
+            kept += 1;
+        }
+        i += 1;
+    }
+    waiters.truncate(kept)
+}
+
+/// Takes out whoever's key is met, and keeps the others in order.
+#[total]
+fn take_woken(waiters: &mut Vec<Waiter>, state: &State) -> Vec<WokenTicket>
+    ensures woken { result ≡ specs.woken_from state.now waiters.old }
+    ensures waiting { waiters.new ≡ specs.waiting_from state.now waiters.old }
+{
+    let mut tickets = Vec::new();
+    let mut kept = 0;
+    let mut i = 0;
+    while i < waiters.len() {
+        let waiter = waiters[i];
+        if waiter.key.eval(state) {
+            tickets.push(WokenTicket::new(waiter.waker));
+        } else {
+            waiters[kept] = waiter;
+            kept += 1;
+        }
+        i += 1;
+    }
+    waiters.truncate(kept);
+    tickets
+}

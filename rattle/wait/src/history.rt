@@ -1,0 +1,99 @@
+//! The states that a source has had, which exist only in proofs. The source owns the list and can only append to it,
+//! and anyone may keep a prefix. So what was true at one generation stays true of it, whatever other threads do.
+
+ghost { use Rattle.core.specs.Threads.Algebra.Parts as algebra };
+
+use std::algebra::{Algebra, Element};
+
+/// Lists of which one owner has the whole, and any number of others a prefix.
+pub struct Appends;
+
+unsafe impl Algebra for Appends {
+    ghost compose = { specs.history.composition };
+}
+
+/// The whole list, which a source keeps under its lock.
+#[derive(Drop)]
+pub struct Ledger {
+    whole: Element<Appends>,
+    ghost owns: { whole.part ≡ specs.history.owner (specs.history.listed_in whole.part) },
+}
+
+/// The list as it was at some time.
+#[derive(Drop)]
+pub struct Seen {
+    prefix: Element<Appends>,
+    ghost keeps: { prefix.part ≡ specs.history.seen (specs.history.listed_in prefix.part) },
+}
+
+impl std::marker::Model for Ledger {
+    ghost Value = { specs.history.Log };
+    ghost Ledger = { λ whole. specs.history.log_of whole };
+}
+
+impl std::marker::Model for Seen {
+    ghost Value = { specs.history.Log };
+    ghost Seen = { λ prefix. specs.history.log_of prefix };
+}
+
+impl Ledger {
+    #[total]
+    pub fn new() -> Ledger
+        ghost first: { types.state-State }
+        ensures { result.states ≡ [ first ] }
+    {
+        Ledger { whole: Element::new() }
+    }
+
+    #[total]
+    pub fn append(&mut self)
+        ghost next: { types.state-State }
+        ensures { self.new ≡ specs.history.appended self.old next }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.whole, &mut spare);
+        let (whole, _) = spare.split();
+        self.whole = whole;
+    }
+
+    #[total]
+    pub fn witness(&mut self) -> Seen
+        ensures same { self.new ≡ self.old }
+        ensures seen { result ≡ self.old }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.whole, &mut spare);
+        let (whole, prefix) = spare.split();
+        self.whole = whole;
+        Seen { prefix }
+    }
+
+    /// What was seen of this ledger is still where it was. It says nothing of another ledger's.
+    #[total]
+    pub fn compare(&mut self, seen: &mut Seen)
+        ensures same { (self.new ≡ self.old) × (seen.new ≡ seen.old) }
+        ensures prefix {
+            seen.old.name ≡ self.old.name → specs.history.starts seen.old.states self.old.states ≡ true
+        }
+    {
+        let mut whole = Element::new();
+        let mut prefix = Element::new();
+        std::mem::swap(&mut self.whole, &mut whole);
+        std::mem::swap(&mut seen.prefix, &mut prefix);
+        let (whole, prefix) = beside(whole, prefix);
+        self.whole = whole;
+        seen.prefix = prefix;
+    }
+}
+
+/// Gives both back. Two parts of one state compose, so its proof, which is by hand, learns that they do.
+#[total]
+fn beside(one: Element<Appends>, other: Element<Appends>) -> (Element<Appends>, Element<Appends>)
+    ensures same { (result.0 ≡ one) × (result.1 ≡ other) }
+    ensures fits {
+        one.name ≡ other.name
+        → algebra.IsValid (algebra.composed specs.history.composition one.part other.part)
+    }
+{
+    (one, other)
+}

@@ -10,6 +10,7 @@ Non-goals: the `lab` controllers (GCC and SCReAM), which stay in Rust, and provi
 
 - A throwaway port took 29 added `derive(Drop)`s over 2,750 lines, plus removing lint and Verus attributes. Rattle then proved all but 49 of about 230 functions by itself. 34 of those are in BBR3.
 - Take each unproven goal as a question about the code: add an invariant to the struct, use a saturating operation where moq already accepts one, or use `MaybeNan`. If a goal shows a real bug, report it to moq with the input that triggers it, privately (its `SECURITY.md`) if a remote peer can.
+- Native Rattle that isn't proven yet checks nothing: a bad index reads other memory, and the optimizer assumes that no sum overflows and every cast fits. Don't trust its tests until the proofs are done.
 - Don't pin the crate with `#![targets]`. moq also builds it for wasm32, and without the pin Rattle proves it for a 32-bit `usize` too.
 - The two `Controller` methods behind the `lab` feature become unconditional, since a native file can't use `cfg`.
 - Stand-ins: `kio::clock::Instant` (a `u64` of nanoseconds), and `rand_pcg` with the parts of `rand` that BBR3 uses. The random stand-in must give the same sequence as the real one, so seeded simulations still match.

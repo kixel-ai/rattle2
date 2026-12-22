@@ -7,6 +7,7 @@ For every path and prefix, moq-auth's `strip_prefix` succeeds exactly when `kixe
 ## Plan
 
 - The two files implement the `\/` escape rule separately (`rs/moq-auth/src/path/strip.rs` and `rs/kixel-net/src/path/parts.rs`), so a mismatch could authorize one path and route another. A brute-force run over the current code agrees with the theorem on every path of up to 6 characters and prefix of up to 4 from `a`, `é`, `/` and `\`. Without the escape rule in `strip.rs`, it finds mismatches.
+- moq's TypeScript has two more copies of the rule (`js/auth/src/path.ts` and `js/net/src/path.ts`), which the proof won't cover. A brute-force run agrees with the theorem on every path that `Path.from` accepts. Offer moq one list of test paths that all four copies share.
 - Ask on moq whether anything depends on that lost empty part.
 - `strip.rs` is native Rattle as it stands. `parts.rs` builds in Rattle's Rust dialect and hasn't been tried natively.
 - moq's Kani proof covers two one-character segments. Verus refuses `strip.rs` for six std items that it doesn't support.

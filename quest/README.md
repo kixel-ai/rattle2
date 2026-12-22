@@ -20,4 +20,6 @@ Rules for every port:
 - **No bounds checks inside.** Inputs are checked once at the crate boundary, by newtypes whose constructors Rattle proves.
 - **MoQ's public API may change** where a newtype says what a function needs. It lands at moq's next breaking release.
 - **rust2 finishes what moq 0.23 needs** and exports the Rust we generate, which it can read like any other. Bindings generated from Rattle itself get planned after `kio` ships.
-- **Fork Rattle only when a port is blocked** by a bug or a slow proof that we can't work around, and only for that fix.
+- **Every platform goes through rustc.** Rattle's own backend is only for x86-64 Linux. Of the community's WebAssembly backends, [the one with a proof](https://github.com/by77er/rattle-wasm/blob/main/bench/RESULTS.md) takes 2 to 4 times as long as rustc's code, and [the one through LLVM](https://github.com/midagedev/rattle-wasm-llvm) 1.2 times. Measure them again when we plan the bindings.
+- **Test a theorem before proving it**, by brute force on the real code. Our first path theorem was wrong about a trailing `/`.
+- **Fork Rattle only when a port is blocked** by a bug or a slow proof that we can't work around, and only for that fix. Look for a patch in the community forks first (such as [Open Rattle](https://github.com/openrattleorg/rattle)), and never use their compiler binaries.

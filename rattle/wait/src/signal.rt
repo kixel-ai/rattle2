@@ -1,0 +1,126 @@
+//! The engine that notifies: a counter and a list of waiters, behind one lock. It has no type parameter, so it can be
+//! exported. A payload may live beside it.
+
+ghost { from Rattle.wait.types use Pending, Ready };
+
+use crate::set::Source;
+use crate::state::{State, WaitKey};
+use crate::table::{Poll, Registered, Wait, WaitTable};
+use crate::ticket::{Dispatch, deliver_all};
+use std::sync::{Leveled, Mutex};
+
+/// Something that threads wait for. No caller's code runs under its lock.
+#[derive(Drop)]
+pub struct Signal {
+    table: Mutex<WaitTable, Leveled>,
+}
+
+/// Why nothing was published.
+#[derive(Clone, Copy)]
+pub enum Refused {
+    Closed,
+    /// All 2^64 versions are used.
+    Exhausted,
+}
+
+impl Signal {
+    pub fn new() -> Signal
+        ghost level: { specs.mutex.MaybeLevel }
+        ensures { result.table ≡ level }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        Signal { table: Mutex::with_level(WaitTable::new(State { version: 0, items: 0, room: 0, closed: false })) }
+    }
+
+    /// Whether the key is met. If it isn't, register the `Wait` to be woken once it is.
+    pub fn poll(&self, key: WaitKey) -> Poll<State, Wait>
+        ensures {
+            elim result [
+                Ready state ↦ specs.eval key state ≡ true
+                | Pending wait ↦ wait.key ≡ key
+            ]
+        }
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut table = self.table.lock();
+        let state = table.state();
+        let answer = table.poll(key);
+        table.unlock();
+        match answer {
+            Poll::Ready(()) => Poll::Ready(state),
+            Poll::Pending(wait) => Poll::Pending(wait),
+        }
+    }
+
+    /// Moves on to the next version, and wakes whoever waited for it before it returns.
+    pub fn publish<D: Dispatch>(&self, dispatch: &mut D) -> Result<u64, Refused>
+        ensures {
+            elim result [
+                Ok version ↦
+                    (before : types.state-State)
+                    × (version ≡ before.version + 1)
+                    × specs.Told D-Dispatch.wakes dispatch.old before (specs.published before) dispatch.new
+                | Err _ ↦ dispatch.new ≡ dispatch.old
+            ]
+        }
+        total_if { specs.MayLock self.now.table this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+        panics_only_if { bounds-panic }
+    {
+        let mut table = self.table.lock();
+        let state = table.state();
+        if state.closed {
+            table.unlock();
+            return Err(Refused::Closed);
+        }
+        if state.version == u64::MAX {
+            table.unlock();
+            return Err(Refused::Exhausted);
+        }
+        let version = state.version + 1;
+        let tickets = table.change(State { version, ..state });
+        table.unlock();
+        deliver_all(tickets, dispatch);
+        Ok(version)
+    }
+
+    /// Meets every key for good, and wakes everyone.
+    pub fn close<D: Dispatch>(&self, dispatch: &mut D)
+        ensures {
+            (before : types.state-State)
+            × specs.Told D-Dispatch.wakes dispatch.old before (specs.closing before) dispatch.new
+        }
+        total_if { specs.MayLock self.now.table this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+        panics_only_if { bounds-panic }
+    {
+        let mut table = self.table.lock();
+        let state = table.state();
+        let tickets = table.change(State { closed: true, ..state });
+        table.unlock();
+        deliver_all(tickets, dispatch);
+    }
+}
+
+impl Source for Signal {
+    type Wait = Wait;
+
+    fn register(&self, waker: u64, wait: Wait) -> Registered
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut table = self.table.lock();
+        let registered = table.register(waker, wait);
+        table.unlock();
+        registered
+    }
+
+    fn cancel(&self, waker: u64)
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut table = self.table.lock();
+        table.cancel(waker);
+        table.unlock();
+    }
+}

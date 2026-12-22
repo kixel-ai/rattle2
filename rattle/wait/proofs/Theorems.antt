@@ -1,0 +1,79 @@
+-- No wake is lost, and none is spurious. These say so of every waiter by itself, where a contract compares whole lists.
+from Prim.Native.Nat use ℕ
+from Rattle.wait.crate.proofs.Waiting use waiting_next, woken_next
+from Rattle.wait.specs.State use eval
+from Rattle.wait.specs.Theorems use Among, NoneLost, NoneSpurious
+from Rattle.wait.specs.Waiters use AllUnsatisfied, Delivered, Told, waiting_from, woken_from
+from Rattle.wait.types use state-State as State, table-Waiter as Waiter
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub in_append_right : {A : Type 0} (x : A) (front back : List A) → Among x back → Among x (front ++ back)
+in_append_right _ [] _ among = among
+in_append_right x (_ ∷ front) back among = inr (in_append_right x front back among)
+
+pub woken_from_sound : (state : State) (waiters : List Waiter) (w : Waiter)
+    → Among w waiters → eval w.key state ≡ true → Among w.waker (woken_from state waiters)
+woken_from_sound _ [] _ among _ = absurd among
+woken_from_sound state (first ∷ rest) w (inl same) met =
+    let first_met : eval first.key state ≡ true = ap (λ (it : Waiter). eval it.key state) (sym same) ∙ met in
+    subst (Among w.waker) (sym (woken_next state first rest first_met).0) (inl (ap (λ (it : Waiter). it.waker) same))
+woken_from_sound state (first ∷ rest) w (inr later) met =
+    in_append_right w.waker _ (woken_from state rest) (woken_from_sound state rest w later met)
+
+pub woken_from_precise : (state : State) (waiters : List Waiter) (waker : ℕ)
+    → Among waker (woken_from state waiters)
+    → (w : Waiter) × Among w waiters × (w.waker ≡ waker) × (eval w.key state ≡ true)
+woken_from_precise _ [] _ among = absurd among
+woken_from_precise state (first ∷ rest) waker among =
+    by_answer (woken_from_precise state rest waker) (eval first.key state) refl
+  where
+    Found : Type 0
+    Found = (w : Waiter) × Among w (first ∷ rest) × (w.waker ≡ waker) × (eval w.key state ≡ true)
+    -- What this says of `rest`.
+    Later : Type 0
+    Later = Among waker (woken_from state rest)
+        → (w : Waiter) × Among w rest × (w.waker ≡ waker) × (eval w.key state ≡ true)
+    later : Later → Among waker (woken_from state rest) → Found
+    later of_rest there = let (w, inside, named, met) = of_rest there in (w, inr inside, named, met)
+    here : Later → eval first.key state ≡ true → Among waker (first.waker ∷ woken_from state rest) → Found
+    here _ met (inl same) = (first, inl refl, sym same, met)
+    here of_rest _ (inr there) = later of_rest there
+    by_answer : Later → (b : Bool) → eval first.key state ≡ b → Found
+    by_answer of_rest true met = here of_rest met (subst (Among waker) (woken_next state first rest met).0 among)
+    by_answer of_rest false unmet = later of_rest (subst (Among waker) (waiting_next state first rest unmet).0 among)
+
+pub waiting_from_keeps : (state : State) (waiters : List Waiter) (w : Waiter)
+    → Among w waiters → eval w.key state ≡ false → Among w (waiting_from state waiters)
+waiting_from_keeps _ [] _ among _ = absurd among
+waiting_from_keeps state (first ∷ rest) w (inl same) unmet =
+    let first_unmet : eval first.key state ≡ false = ap (λ (it : Waiter). eval it.key state) (sym same) ∙ unmet in
+    subst (Among w) (sym (waiting_next state first rest first_unmet).1) (inl same)
+waiting_from_keeps state (first ∷ rest) w (inr later) unmet =
+    in_append_right w _ (waiting_from state rest) (waiting_from_keeps state rest w later unmet)
+
+pub was_unsatisfied : (state : State) (waiters : List Waiter) (w : Waiter)
+    → AllUnsatisfied state waiters → Among w waiters → eval w.key state ≡ false
+was_unsatisfied _ [] _ _ among = absurd among
+was_unsatisfied state (_ ∷ _) w (unmet, _) (inl same) = ap (λ (it : Waiter). eval it.key state) same ∙ unmet
+was_unsatisfied state (_ ∷ rest) w (_, others) (inr later) = was_unsatisfied state rest w others later
+
+-- For `publish`, `close`, `push` and `pop`, which all hand over `woken_from` and keep `waiting_from`.
+pub sound_zero_lost : (after : State) (waited : List Waiter)
+    → NoneLost after waited (waiting_from after waited) (woken_from after waited)
+sound_zero_lost after waited w among = by_answer (eval w.key after) refl
+  where
+    by_answer : (b : Bool) → eval w.key after ≡ b
+        → ((eval w.key after ≡ true) × Among w.waker (woken_from after waited))
+          ⊎ ((eval w.key after ≡ false) × Among w (waiting_from after waited))
+    by_answer true met = inl (met, woken_from_sound after waited w among met)
+    by_answer false unmet = inr (unmet, waiting_from_keeps after waited w among unmet)
+
+pub precise_zero_spurious : (before after : State) (waited : List Waiter)
+    → AllUnsatisfied before waited
+    → NoneSpurious before after waited (woken_from after waited)
+precise_zero_spurious before after waited unsatisfied waker among =
+    let (w, inside, named, met) = woken_from_precise after waited waker among in
+    (w, inside, named, was_unsatisfied before waited w unsatisfied inside, met)

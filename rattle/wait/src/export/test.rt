@@ -1,0 +1,62 @@
+use super::{Callback, Notifier, Numbers};
+use crate::state::WaitKey;
+use crate::table::{Poll, Registered};
+use std::num::NonZero;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Each test has a process of its own, so no other one adds to this.
+static WOKEN: AtomicU64 = AtomicU64::new(0);
+
+fn add(context: usize, waker: u64) {
+    WOKEN.fetch_add((context as u64).wrapping_mul(waker), Ordering::SeqCst);
+}
+
+fn woken() -> u64 {
+    WOKEN.load(Ordering::SeqCst)
+}
+
+#[test]
+fn notifier_calls_back_before_it_returns() {
+    let notifier = Notifier::new(Callback { context: 100, wake: add });
+    for waker in 1..4_u64 {
+        let Poll::Pending(wait) = notifier.poll(WaitKey::VersionGt(waker - 1)) else { panic!() };
+        assert!(matches!(notifier.register(waker, wait), Registered::Waiting));
+    }
+    notifier.cancel(1);
+    assert!(matches!(notifier.publish(), Ok(1)));
+    assert!(woken() == 0);
+    assert!(matches!(notifier.publish(), Ok(2)));
+    assert!(woken() == 200);
+    notifier.close();
+    assert!(woken() == 500);
+    assert!(notifier.publish().is_err());
+}
+
+#[test]
+fn notifier_turns_away_a_stale_wait() {
+    let notifier = Notifier::new(Callback { context: 1, wake: add });
+    let Poll::Pending(wait) = notifier.poll(WaitKey::VersionGt(0)) else { panic!() };
+    let _ = notifier.publish();
+    assert!(matches!(notifier.register(1, wait), Registered::AlreadyMet));
+    notifier.close();
+    assert!(woken() == 0);
+}
+
+#[test]
+fn numbers_wait_for_room_and_for_items() {
+    let Some(capacity) = NonZero::new(1) else { panic!() };
+    let numbers = Numbers::new(capacity, Callback { context: 1, wake: add });
+    let Poll::Pending(wait) = numbers.poll_pop() else { panic!() };
+    assert!(matches!(numbers.register(1, wait), Registered::Waiting));
+
+    assert!(matches!(numbers.poll_push(7), Poll::Ready(Ok(()))));
+    assert!(woken() == 1);
+    let Poll::Pending(wait) = numbers.poll_push(8) else { panic!() };
+    assert!(matches!(numbers.register(10, wait), Registered::Waiting));
+
+    assert!(matches!(numbers.poll_pop(), Poll::Ready(Some(7))));
+    assert!(woken() == 11);
+    numbers.close();
+    assert!(matches!(numbers.poll_push(8), Poll::Ready(Err(_))));
+    assert!(matches!(numbers.poll_pop(), Poll::Ready(None)));
+}

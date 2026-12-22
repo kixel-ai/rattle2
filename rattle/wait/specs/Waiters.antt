@@ -1,0 +1,86 @@
+-- Who is woken by a change, and what a source's history says of a wait.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
+from Rattle.wait.specs.State use eval
+from RattleGenerated.Prelude use min
+from RattleOwnership.References use MutValue
+from Rattle.wait.types use
+    state-State as State, state-WaitKey as WaitKey, table-Waiter as Waiter
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Waiters
+
+abbrev pub waiter : ℕ → WaitKey → Waiter
+waiter waker key = record { waker = waker; key = key }
+
+-- The invariant of a table: nobody waits for what is already so.
+abbrev pub AllUnsatisfied : State → List Waiter → Type 0
+AllUnsatisfied _ [] = Unit {0}
+AllUnsatisfied state (w ∷ rest) = (eval w.key state ≡ false) × AllUnsatisfied state rest
+
+-- Whom a change to `state` wakes, in the order in which they came, and who goes on waiting.
+abbrev pub woken_from : State → List Waiter → List ℕ
+woken_from _ [] = []
+woken_from state (w ∷ rest) = cond (eval w.key state) [ w.waker ] [] ++ woken_from state rest
+
+abbrev pub waiting_from : State → List Waiter → List Waiter
+waiting_from _ [] = []
+waiting_from state (w ∷ rest) = cond (eval w.key state) [] [ w ] ++ waiting_from state rest
+
+abbrev pub without : ℕ → List Waiter → List Waiter
+without _ [] = []
+without waker (w ∷ rest) = cond (eqb w.waker waker) [] [ w ] ++ without waker rest
+
+-- ---- Tickets
+
+-- A dispatcher has done these wakes, each once and in this order.
+abbrev pub Delivered : {D : Type 0} (wakes : D → ℕ → D → Type 0) → D → List ℕ → D → Type 0
+Delivered _ old [] new = old ≡ new
+Delivered {D} wakes old (w ∷ rest) new = (between : D) × wakes old w between × Delivered wakes between rest new
+
+-- Whatever a dispatcher becomes by wakes, the next one ends too. One that takes a lock only ends where it may do so.
+abbrev pub WakesEnd {ℓ} : {D : Type 0} (wakes : D → ℕ → D → Type 0) → (MutValue D → ℕ → Type ℓ) → D → Type ℓ
+WakesEnd {D} wakes ends old =
+    (woken : List ℕ) (now : MutValue D) (waker : ℕ) → Delivered wakes old woken now.old → ends now waker
+
+-- A change from some state `before` to `after` told each waiter of whom that was news, and nobody else.
+-- `before` and `waiters` are what the lock held, and nobody had waited for what was so already.
+abbrev pub Told : {D : Type 0} (wakes : D → ℕ → D → Type 0) → D → (before after : State) → D → Type 0
+Told wakes old before after new =
+    (waiters : List Waiter)
+    × AllUnsatisfied before waiters
+    × Delivered wakes old (woken_from after waiters) new
+
+abbrev pub published : State → State
+published state = record state { version = state.version + 1 }
+
+abbrev pub closing : State → State
+closing state = record state { closed = true }
+
+abbrev pub pushed : State → State
+pushed state = record state { items = state.items + 1; room = state.room - 1 }
+
+abbrev pub popped : State → State
+popped state = record state { items = state.items - 1; room = state.room + 1 }
+
+abbrev pub first : {A : Type 0} → List A → Option A
+first [] = none
+first (x ∷ _) = some x
+
+-- ---- Histories
+
+-- A generation counts the changes, and stops at the largest `u64`.
+abbrev pub CountsTo : ℕ → List State → Type 0
+CountsTo generation states = min (length states) (2 ^ 64) ≡ generation + 1
+
+abbrev pub Ends : List State → State → Type 0
+Ends [] _ = ⊥
+Ends (s ∷ []) state = s ≡ state
+Ends (_ ∷ s ∷ rest) state = Ends (s ∷ rest) state
+
+abbrev pub UnmetAt : WaitKey → List State → Type 0
+UnmetAt key states = (state : State) × Ends states state × (eval key state ≡ false)

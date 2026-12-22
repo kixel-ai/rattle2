@@ -10,3 +10,4 @@ pub mod signal;
 pub mod queue;
 pub mod channel;
 pub mod set;
+pub mod tasks;

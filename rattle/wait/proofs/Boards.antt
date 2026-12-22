@@ -1,0 +1,285 @@
+-- `tasks.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Boards ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_end, at_front, at_set_other, at_set_same, same_or_not, with_last
+from Rattle.wait.crate.needs use
+    tasks-impl-Board-finish-invariant_of-self-in-Woken-goal, tasks-impl-Board-park-invariant_of-self-in-Woken-goal,
+    tasks-impl-Board-spawn-invariant_of-self-2-goal, tasks-impl-Board-spawn-invariant_of-self-goal,
+    tasks-impl-Board-spawn-overflow_add-id-goal,
+    tasks-impl-Board-spawn-replace-requires-clause-is_there-goal,
+    tasks-impl-Board-spawn-returns-clause-spawned-goal, tasks-impl-Board-spawn-returns-in-Some-clause-spawned-goal,
+    tasks-impl-Board-wake-invariant_of-self-goal, tasks-replace-in_bounds-value-goal, tasks-replace-returns-goal, tasks-stage_of-returns-goal
+from Rattle.wait.specs.Tasks use HaveNext, IsKnown, Lists, Replaced, Spawned, owned, queued, stage_at, times, vacant
+from Rattle.wait.types use Queued, Vacant, tasks-Slot as Slot, tasks-Stage as Stage
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from native.List use get_elem?, length, length-append, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub times_append : (x : ℕ) (list : List ℕ) (last : ℕ)
+    → times x (list ++ [ last ]) ≡ times x list + cond (eqb last x) 1 0
+times_append x [] last = grind
+times_append x (y ∷ rest) last = grind (times_append x rest last)
+
+pub known_bound : (slots : List Slot) (id : ℕ) → IsKnown slots id → id % 2 ^ 32 < length slots
+known_bound slots id (stage, is) = by_slot (get_elem? slots (id % 2 ^ 32)) refl is
+  where
+    by_slot : (found : Option Slot) → get_elem? slots (id % 2 ^ 32) ≡ found → owned id found ≡ some stage
+        → id % 2 ^ 32 < length slots
+    by_slot none _ is = absurd (grind only is)
+    by_slot (some _) at _ = at_bound slots _ at
+
+pub not_known : (slots : List Slot) (id : ℕ)
+    → ((slot : Slot) → get_elem? slots (id % 2 ^ 32) ≡ some slot → slot.id ≢ id)
+    → stage_at slots id ≡ none
+not_known slots id other = by_slot (get_elem? slots (id % 2 ^ 32)) refl
+  where
+    by_slot : (found : Option Slot) → get_elem? slots (id % 2 ^ 32) ≡ found → owned id found ≡ none
+    by_slot none _ = refl
+    by_slot (some slot) at = grind (other slot at)
+
+pub tasks-stage_of-returns {𝓁} : tasks-stage_of-returns-goal {𝓁}
+tasks-stage_of-returns known =
+    let slots = known.args.slots.now in
+    sym (not_known slots known.args.id (λ slot at. elim known.if-index-len.branch [
+      inl way ↦ grind (at, way.element-value.is, way.deref-slot.ensures.value, way.if-id-id.is, known.index.is)
+      | inr way ↦ λ _. absurd (omega (way.if-index-len.is, at_bound slots _ at, known.len.ensures.value, known.index.is))
+    ]))
+
+pub tasks-replace-in_bounds-value {𝓁} : tasks-replace-in_bounds-value-goal {𝓁}
+tasks-replace-in_bounds-value known =
+    grind (known_bound known.args.slots.old known.args.id known.requires.is_there)
+
+pub replaced_by_set : (slots : List Slot) (id : ℕ) (slot : Slot)
+    → IsKnown slots id
+    → slot.id % 2 ^ 32 ≡ id % 2 ^ 32
+    → Replaced id slot slots (set slots (id % 2 ^ 32) slot)
+replaced_by_set slots id slot known same x = by_place (same_or_not (x % 2 ^ 32) (id % 2 ^ 32))
+  where
+    by_place : (x % 2 ^ 32 ≡ id % 2 ^ 32) ⊎ (x % 2 ^ 32 ≢ id % 2 ^ 32)
+        → stage_at (set slots (id % 2 ^ 32) slot) x
+          ≡ cond (eqb slot.id x) (some slot.stage) (cond (eqb id x) none (stage_at slots x))
+    by_place (inl here) =
+        grind (at_set_same slots (id % 2 ^ 32) slot (known_bound slots id known), here, known.1)
+    by_place (inr elsewhere) =
+        grind (at_set_other slots (id % 2 ^ 32) (x % 2 ^ 32) slot elsewhere, elsewhere, same)
+
+pub tasks-replace-returns {𝓁} : tasks-replace-returns-goal {𝓁}
+tasks-replace-returns known =
+    let slots = known.args.slots.old in
+    let id = known.args.id in
+    let written : known.args.slots.new ≡ set slots (id % 2 ^ 32) known.args.slot =
+      grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    subst (Replaced id known.args.slot slots) (sym written)
+      (replaced_by_set slots id known.args.slot known.requires.is_there known.requires.same_place)
+
+-- ---- The lists
+
+-- A task that wasn't in a list goes to its end.
+pub appended : (of_stage : Option Stage → ℕ) (slots new : List Slot) (list : List ℕ) (id : ℕ) (stage : Stage)
+    → Lists of_stage slots list
+    → Replaced id (record { id = id; stage = stage }) slots new
+    → of_stage (stage_at slots id) ≡ 0
+    → of_stage (some stage) ≡ 1
+    → Lists of_stage new (list ++ [ id ])
+appended of_stage slots new list id stage lists replaced was is x = by_id (eqb id x) refl
+  where
+    by_id : (b : Bool) → eqb id x ≡ b → times x (list ++ [ id ]) ≡ of_stage (stage_at new x)
+    by_id true same = grind (times_append x list id, lists x, replaced x, was, is, same, eqb-eq-true_iff id x)
+    by_id false same = grind (times_append x list id, lists x, replaced x, same)
+
+-- What a list of vacant slots ends in is one, and is in it only there.
+pub last_is_vacant : (slots : List Slot) (list : List ℕ) (id : ℕ)
+    → Lists vacant slots list
+    → get_elem? list (length list - 1) ≡ some id
+    → (stage_at slots id ≡ some Vacant)
+      × ((x : ℕ) → times x (take (length list - 1) list) + cond (eqb id x) 1 0 ≡ vacant (stage_at slots x))
+last_is_vacant slots list id lists last = (by_stage (stage_at slots id) refl, rest)
+  where
+    whole : list ≡ take (length list - 1) list ++ [ id ]
+    whole = with_last list (length list - 1) (omega) last
+    rest : (x : ℕ) → times x (take (length list - 1) list) + cond (eqb id x) 1 0 ≡ vacant (stage_at slots x)
+    rest x = sym (times_append x (take (length list - 1) list) id) ∙ ap (times x) (sym whole) ∙ lists x
+    by_stage : (found : Option Stage) → stage_at slots id ≡ found → stage_at slots id ≡ some Vacant
+    by_stage found is = grind (rest id, is)
+
+pub tasks-impl-Board-wake-invariant_of-self {𝓁} : tasks-impl-Board-wake-invariant_of-self-goal {𝓁}
+tasks-impl-Board-wake-invariant_of-self known =
+    let board = known.args.self.old in
+    record {
+      ready_once = subst (Lists queued known.borrow-replace.new) (sym known.push_back.ensures.value)
+        (appended queued board.slots _ board.ready known.args.id Queued known.ranges.self-invariant.ready_once
+          known.replace.ensures.value
+          (grind only (known.stage_of.ensures.value, known.in-Some.is, known.in-Idle.is)) refl);
+      free_once = grind;
+      free_have_next = grind;
+    }
+
+pub tasks-impl-Board-park-invariant_of-self-in-Woken {𝓁} : tasks-impl-Board-park-invariant_of-self-in-Woken-goal {𝓁}
+tasks-impl-Board-park-invariant_of-self-in-Woken known =
+    let board = known.args.self.old in
+    record {
+      ready_once = subst (Lists queued known.borrow-replace-in-Woken.new) (sym known.push_back.ensures.value)
+        (appended queued board.slots _ board.ready known.args.id Queued known.ranges.self-invariant.ready_once
+          known.replace-in-Woken.ensures.value
+          (grind only (known.stage_of.ensures.value, known.in-Some.is, known.in-Woken.is)) refl);
+      free_once = grind;
+      free_have_next = grind;
+    }
+
+pub tasks-impl-Board-finish-invariant_of-self-in-Woken {𝓁} : tasks-impl-Board-finish-invariant_of-self-in-Woken-goal {𝓁}
+tasks-impl-Board-finish-invariant_of-self-in-Woken known =
+    let board = known.args.self.old in
+    record {
+      ready_once = grind;
+      free_once = subst (Lists vacant known.borrow-replace-in-Woken.new) (sym known.push.ensures.value)
+        (appended vacant board.slots _ board.free known.args.id Vacant known.ranges.self-invariant.free_once
+          known.replace-in-Woken.ensures.value (grind) refl);
+      free_have_next = grind;
+    }
+
+-- ---- A new task
+
+-- A slot has one id at a time.
+pub one_id : (slots : List Slot) (id other : ℕ) → IsKnown slots id → other % 2 ^ 32 ≡ id % 2 ^ 32 → other ≢ id
+    → stage_at slots other ≡ none
+one_id slots id other (stage, is) same differs =
+    not_known slots other (λ slot at owns. differs (sym owns ∙ grind only (is, at, same)))
+
+mod _ (slots : List Slot) (list : List ℕ) (id : ℕ)
+    (lists : Lists vacant slots list) (last : get_elem? list (length list - 1) ≡ some id) where
+  pub vacant_known : IsKnown slots id
+  vacant_known = (Vacant, (last_is_vacant slots list id lists last).0)
+
+pub tasks-impl-Board-spawn-overflow_add-id {𝓁} : tasks-impl-Board-spawn-overflow_add-id-goal {𝓁}
+tasks-impl-Board-spawn-overflow_add-id known =
+    let board = known.args.self.old in
+    let old = known.in-Some.field-0 in
+    let last = sym known.pop.ensures.last ∙ known.in-Some.is in
+    let is_vacant = (last_is_vacant board.slots board.free old known.ranges.self-invariant.free_once last).0 in
+    omega (known.ranges.self-invariant.free_have_next old is_vacant)
+
+pub tasks-impl-Board-spawn-replace-requires-clause-is_there {𝓁} : tasks-impl-Board-spawn-replace-requires-clause-is_there-goal {𝓁}
+tasks-impl-Board-spawn-replace-requires-clause-is_there known =
+    vacant_known known.args.self.old.slots known.args.self.old.free known.in-Some.field-0
+      known.ranges.self-invariant.free_once (sym known.pop.ensures.last ∙ known.in-Some.is)
+
+-- A vacant slot's next task.
+mod _ (slots new : List Slot) (id : ℕ) (is_vacant : stage_at slots id ≡ some Vacant)
+    (replaced : Replaced id (record { id = id + 2 ^ 32; stage = Queued }) slots new) where
+  pub reused_fresh : stage_at slots (id + 2 ^ 32) ≡ none
+  reused_fresh = one_id slots id (id + 2 ^ 32) (Vacant, is_vacant) (omega) (λ same. absurd (omega same))
+
+  pub reused_ready : (ready : List ℕ) → Lists queued slots ready → Lists queued new (ready ++ [ id + 2 ^ 32 ])
+  reused_ready ready lists x = by_id (eqb (id + 2 ^ 32) x) refl
+    where
+      by_id : (b : Bool) → eqb (id + 2 ^ 32) x ≡ b → times x (ready ++ [ id + 2 ^ 32 ]) ≡ queued (stage_at new x)
+      by_id true same =
+          grind (times_append x ready (id + 2 ^ 32), lists x, replaced x, reused_fresh, same, eqb-eq-true_iff (id + 2 ^ 32) x)
+      by_id false same =
+          grind (times_append x ready (id + 2 ^ 32), lists x, replaced x, is_vacant, same)
+
+  pub reused_spawned : Spawned (id + 2 ^ 32) slots new
+  reused_spawned = (reused_fresh, grind (replaced (id + 2 ^ 32)), λ x differs. others x differs (eqb id x) refl)
+    where
+      others : (x : ℕ) → id + 2 ^ 32 ≢ x → (b : Bool) → eqb id x ≡ b
+          → (stage_at new x ≡ stage_at slots x) ⊎ (stage_at slots x ≡ some Vacant)
+      others x _ true same = inr (grind (is_vacant, same, eqb-eq-true_iff id x))
+      others x differs false same = inl (grind (replaced x, differs, same))
+
+pub tasks-impl-Board-spawn-invariant_of-self {𝓁} : tasks-impl-Board-spawn-invariant_of-self-goal {𝓁}
+tasks-impl-Board-spawn-invariant_of-self known =
+    let board = known.args.self.old in
+    let old = known.in-Some.field-0 in
+    let last = sym known.pop.ensures.last ∙ known.in-Some.is in
+    let (is_vacant, others) = last_is_vacant board.slots board.free old known.ranges.self-invariant.free_once last in
+    let replaced : Replaced old (record { id = old + 2 ^ 32; stage = Queued }) board.slots known.borrow-replace.new =
+      grind only (known.replace.ensures.value, known.id.is) in
+    record {
+      ready_once = grind only (known.push_back.ensures.value, known.id.is,
+          reused_ready board.slots known.borrow-replace.new old is_vacant replaced board.ready known.ranges.self-invariant.ready_once);
+      free_once = λ x. grind (known.pop.ensures.rest, others x, replaced x, reused_fresh board.slots _ old is_vacant replaced);
+      free_have_next = λ x. grind (replaced x, known.ranges.self-invariant.free_have_next x);
+    }
+
+pub tasks-impl-Board-spawn-returns-in-Some-clause-spawned {𝓁} : tasks-impl-Board-spawn-returns-in-Some-clause-spawned-goal {𝓁}
+tasks-impl-Board-spawn-returns-in-Some-clause-spawned known =
+    let board = known.args.self.old in
+    let old = known.in-Some.field-0 in
+    let last = sym known.pop.ensures.last ∙ known.in-Some.is in
+    let (is_vacant, _) = last_is_vacant board.slots board.free old known.ranges.self-invariant.free_once last in
+    let replaced : Replaced old (record { id = old + 2 ^ 32; stage = Queued }) board.slots known.borrow-replace.new =
+      grind only (known.replace.ensures.value, known.id.is) in
+    let spawned = reused_spawned board.slots known.borrow-replace.new old is_vacant replaced in
+    grind only (known.end-self, known.push_back.ensures.value, known.id.is, spawned)
+
+-- A slot at the end.
+mod _ (slots : List Slot) (small : length slots < 2 ^ 32) where
+  pub pushed_fresh : stage_at slots (length slots) ≡ none
+  pushed_fresh = not_known slots (length slots) (λ slot at _. absurd (omega (small, at_bound slots _ at)))
+
+  pub pushed : (x : ℕ)
+      → stage_at (slots ++ [ record { id = length slots; stage = Queued } ]) x
+        ≡ cond (eqb (length slots) x) (some Queued) (stage_at slots x)
+  pushed x = by_order (ltb place (length slots)) refl
+    where
+      place : ℕ
+      place = x % 2 ^ 32
+      new : Slot
+      new = record { id = length slots; stage = Queued }
+      Pushed : Type 0
+      Pushed = stage_at (slots ++ [ new ]) x ≡ cond (eqb (length slots) x) (some Queued) (stage_at slots x)
+      unknown : length slots ≤ place → stage_at slots x ≡ none
+      unknown beyond = not_known slots x (λ slot at _. absurd (omega (beyond, at_bound slots _ at)))
+      by_end : length slots ≤ place → (place ≡ length slots) ⊎ (place ≢ length slots) → Pushed
+      by_end beyond (inl here) = grind (at_end slots new, here, unknown beyond)
+      by_end beyond (inr further) =
+          let nothing : stage_at (slots ++ [ new ]) x ≡ none =
+            not_known (slots ++ [ new ]) x
+              (λ slot at _. absurd (omega (beyond, further, at_bound (slots ++ [ new ]) _ at, length-append slots [ new ]))) in
+          grind (nothing, unknown beyond, further, small)
+      by_order : (b : Bool) → ltb place (length slots) ≡ b → Pushed
+      by_order true before = grind (at_front slots [ new ] place, before, small)
+      by_order false beyond = by_end (grind only beyond) (same_or_not place (length slots))
+
+  pub pushed_ready : (ready : List ℕ) → Lists queued slots ready
+      → Lists queued (slots ++ [ record { id = length slots; stage = Queued } ]) (ready ++ [ length slots ])
+  pushed_ready ready lists x = by_id (eqb (length slots) x) refl
+    where
+      by_id : (b : Bool) → eqb (length slots) x ≡ b
+          → times x (ready ++ [ length slots ])
+            ≡ queued (stage_at (slots ++ [ record { id = length slots; stage = Queued } ]) x)
+      by_id true same =
+          grind (times_append x ready (length slots), lists x, pushed x, pushed_fresh, same, eqb-eq-true_iff (length slots) x)
+      by_id false same = grind (times_append x ready (length slots), lists x, pushed x, same)
+
+pub tasks-impl-Board-spawn-invariant_of-self-2 {𝓁} : tasks-impl-Board-spawn-invariant_of-self-2-goal {𝓁}
+tasks-impl-Board-spawn-invariant_of-self-2 known =
+    let board = known.args.self.old in
+    let slots = board.slots in
+    let small : length slots < 2 ^ 32 = grind only (known.if-id-ge4294967296.is, known.id.is, known.len.ensures.value) in
+    let grown : known.borrow-push.new ≡ slots ++ [ record { id = length slots; stage = Queued } ] =
+      grind only (known.push.ensures.value, known.id.is, known.len.ensures.value) in
+    record {
+      ready_once = grind only (known.push_back-2.ensures.value, known.id.is, known.len.ensures.value, grown,
+          pushed_ready slots small board.ready known.ranges.self-invariant.ready_once);
+      free_once = λ x. grind (known.pop.ensures.rest, known.pop.ensures.some, known.in-None.is, grown, pushed slots small x,
+          pushed_fresh slots small, known.ranges.self-invariant.free_once x);
+      free_have_next = λ x. grind (grown, pushed slots small x, known.ranges.self-invariant.free_have_next x);
+    }
+
+pub tasks-impl-Board-spawn-returns-clause-spawned {𝓁} : tasks-impl-Board-spawn-returns-clause-spawned-goal {𝓁}
+tasks-impl-Board-spawn-returns-clause-spawned known =
+    let slots = known.args.self.old.slots in
+    let small : length slots < 2 ^ 32 = grind only (known.if-id-ge4294967296.is, known.id.is, known.len.ensures.value) in
+    let grown : known.borrow-push.new ≡ slots ++ [ record { id = length slots; stage = Queued } ] =
+      grind only (known.push.ensures.value, known.id.is, known.len.ensures.value) in
+    let spawned : Spawned (length slots) slots (slots ++ [ record { id = length slots; stage = Queued } ]) =
+      (pushed_fresh slots small, grind (pushed slots small (length slots)), λ x differs. inl (grind (pushed slots small x, differs))) in
+    grind only (known.end-self, known.push_back-2.ensures.value, known.id.is, known.len.ensures.value, grown, spawned)

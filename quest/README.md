@@ -2,24 +2,24 @@
 
 ## Goal
 
-Write MoQ in Rattle and generate everything it ships from that source (Rust crates, native libraries, browser and language bindings), so that rattle2 replaces [rust2](https://github.com/kixel-ai/rust2) in stages.
+Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox, perf/bugfix fork) and single `MIR -> unsafe Rust` backend (`mir2rs`) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
 
-Non-goals: a big-bang rewrite, or adding features to Rattle.
+Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding language features to Rattle, or a big-bang rewrite.
 
 ## Plan
 
 - **m0** was the C spike. It worked, as the [README](/README.md) shows.
-- **m1** builds the Rattle-to-Rust translator, ships `kongest` and one Opus kernel through it, proves that MoQ's two path parsers agree, and finds out what stands between Rattle and `moq-net`.
-- **m2** ports `kio` and proves that it never loses a wakeup.
-- `kixel-net`, `moq-auth`, `kuic` and `moq-net` follow once [the trial](/quest/m1/moq-net-trial.md) shows what each needs.
+- **m1** builds the painless local toolchain (`rattle2` non-Bazel driver, 450 MB pre-checked stdlib bundle, Ubuntu sandbox fix, `tools/native` migrator, and perf/bugfix `kixel-ai/rattle` fork), builds `mir2rs` (retiring `mir2c`), ships `kongest` and the Opus comb filter through `mir2rs`, proves that MoQ's two path parsers agree, and audits sans-IO `moq-net` / `kixel-net`.
+- **m2** builds and ships the pure native Rattle `Wait` concurrency core (replacing `kio`'s old `&Waiter` design with `Poll::Pending(Wait)` + decidable `WaitKey` + linear `WokenTicket`) and ports `moq-net`'s bottom-up sans-IO wire codecs (`coding/`, `ietf/`, `lite/`, `path`/`route`/`ledger`).
+- Remaining `kixel-net`, `moq-auth`, `kuic`, and `moq-net` model crates follow once [the sans-IO trial](/quest/m1/moq-net-trial.md) and [wire codecs](/quest/m2/moq-wire.md) settle the stand-in boundaries.
 
 Rules for every port:
 
-- **Native Rattle, not its Rust dialect.** Code that needs `cfg`, a procedural macro or a foreign library stays in thin Rust files around it.
-- **The port lives here** with its proofs until the maintainer approves moving that crate to moq. Until then moq changes nothing, and `just drift` fails when moq's files have changed since the port.
-- **No bounds checks inside.** Inputs are checked once at the crate boundary, by newtypes whose constructors Rattle proves.
-- **MoQ's public API may change** where a newtype says what a function needs. It lands at moq's next breaking release.
-- **rust2 finishes what moq 0.23 needs** and exports the Rust we generate, which it can read like any other. Bindings generated from Rattle itself get planned after `kio` ships.
-- **Every platform goes through rustc.** Rattle's own backend is only for x86-64 Linux. Of the community's WebAssembly backends, [the one with a proof](https://github.com/by77er/rattle-wasm/blob/main/bench/RESULTS.md) takes 2 to 4 times as long as rustc's code, and [the one through LLVM](https://github.com/midagedev/rattle-wasm-llvm) 1.2 times. Measure them again when we plan the bindings.
-- **Test a theorem before proving it**, by brute force on the real code. Our first path theorem was wrong about a trailing `/`.
-- **Fork Rattle only when a port is blocked** by a bug or a slow proof that we can't work around, and only for that fix. Look for a patch in the community forks first (such as [Open Rattle](https://github.com/openrattleorg/rattle)), and never run a compiler binary whose hash doesn't match our own build.
+- **Native Rattle, not its Rust dialect.** Code that needs `cfg`, a procedural macro, or OS/async runtime glue stays in thin Rust files around it.
+- **One backend: `MIR -> unsafe Rust` (`mir2rs`).** Translating Rattle MIR directly avoids Rattle↔Rust semantic drift while matching hand-written unchecked AVX2 assembly; we do not care about readable generated Rust.
+- **The port lives here** with its proofs until the maintainer approves moving that crate to `moq`. Until then `moq` changes nothing, and `just drift` fails when `moq`'s files change.
+- **No bounds checks inside.** Inputs are checked once at the crate boundary by Rattle-proved newtypes (`below!` macro with `TryFrom`/`Into`); `mir2rs` lowers MIR's `.strict` ops to `unchecked_*` and `assert_unchecked` (checked automatically by Rust `ub_checks` under `debug_assertions`).
+- **MoQ's public API may change** where a newtype or the `Wait` API says what a function needs; caller panics inside callbacks abort the process since Rattle has no unwinding.
+- **Every platform goes through `rustc`.** `mir2rs` computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit and `wasm32`, while noting honestly that Rattle's `core` verdict currently assumes 64-bit `pointer_size`.
+- **Test a theorem before proving it**, by brute force on the real code, and test stand-in contracts differentially against the real Rust crates they model.
+- **Keep the trust base explicit:** use the perf/bugfix fork and pre-checked stdlib bundle for fast iteration, and re-check published verdicts with the unpatched upstream judge and a fresh empty cache.

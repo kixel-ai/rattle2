@@ -1,5 +1,5 @@
-# Rattle to Rust
+# Toolchain, mir2rs, and first proven crates
 
 ## Goal
 
-`kongest` and one Opus kernel ship as Rust crates generated from native Rattle, with no bounds checks, and we know what `moq-net` needs to follow.
+Make running Rattle proofs fast and painless locally (non-Bazel driver, 450 MB pre-checked stdlib bundle, Ubuntu sandbox fix, perf/bugfix fork), ship `kongest` and the Opus comb filter via `mir2rs`, prove MoQ's path parsers agree, and audit sans-IO `moq-net`.

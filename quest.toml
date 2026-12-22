@@ -1,0 +1,21 @@
+# `just ci` runs the gate tier. A test's `paths` are the files it reads, so `quest test` skips a test no change reaches
+# and reuses its pass for the same files. A test without `paths` reads every file.
+
+[repo]
+# mkFlake builds the dev shell's toolchain from it.
+shell = ["rust-toolchain.toml"]
+
+[tests.lint]
+tier = "gate"
+paths = ["**/*.sh", ".envrc", ".githooks/*", "**/*.nix", "**/*.toml"]
+run = """
+git ls-files -z -- '*.sh' .envrc '.githooks/*' | xargs -0 -r shfmt -d
+git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck
+git ls-files -z -- '*.nix' | xargs -0 -r nixfmt --check
+taplo format --check
+"""
+
+# Reads every quest and root file it links.
+[tests.quest-check]
+tier = "gate"
+run = "quest check"

@@ -218,18 +218,41 @@ Three of its rules guard against C's own undefined behavior:
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to C almost line by line. What it cost:
 
-- **The toolchain.** Anthropic publishes no compiler, and building it took 2 hours and 10 minutes on 24 cores. We did that once. [Others got the same file](https://github.com/anthropics/rattle/issues/13), byte for byte, so `just toolchain` now downloads an unofficial copy in seconds and accepts only our build's hash. The first `just mir` still takes about 10 minutes and 10 GB of disk, since it proves the standard library itself. Later ones take a minute or two.
-- **The sandbox.** This took the most fixing. Bazel expects an ordinary Linux, and our first build failed because another package's `sha256sum` hid the real one.
+- **The toolchain.** Anthropic publishes no compiler, and building it took 2 hours and 10 minutes on 24 cores. [Others got the same file](https://github.com/anthropics/rattle/issues/13), byte for byte. Each user then has to prove the standard library too. We did both once, and `just toolchain` downloads the result.
+- **The sandbox.** This took the most fixing. Rattle's build expects an ordinary Linux, and Ubuntu's AppArmor lets only its own `bwrap` make a sandbox.
 - **Generics.** Even `bytes.len()` is a call to a generic function, so the translator has to make an instance for each type.
 - **Allocation.** `route` reaches 14 functions, and those need traits, enums and aborts. That is the next real piece of work.
+
+## Proving a crate
+
+```bash
+just prove path/to/crate          # src/, specs/ and proofs/, with no Bazel and no sudo
+just prove path/to/lib path/to/bin # each can use those before it
+just migrate path/to/rust path/to/new --off feature=lab
+```
+
+`just prove` writes a program's proven MIR to `.tmp/proofs/NAME.mir`. It runs [Rattle's own steps](rattle/steps.py), on a standard library that we proved in advance.
+
+| `rattle/spike` | Ubuntu, 24 cores | NixOS, 64 cores |
+|---|---|---|
+| Nothing else is cached | COLD_DESKTOP | COLD_AZURE |
+| After an edit | WARM_DESKTOP | WARM_AZURE |
+| Nothing changed | SAME_DESKTOP | SAME_AZURE |
+
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict.
+
+`just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops lints and debug assertions, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. The rest it leaves to you, and names. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
 ## Development
 
 ```bash
 nix develop --command just ci   # every check, without Rattle
-just toolchain                  # download the pinned Rattle, and check its hash
+just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB
 just mir                        # prove rattle/spike again, and rewrite its MIR, answers and C
-just bootstrap                  # build the pinned Rattle from source instead, which takes hours
+just test-prove                 # test `just prove` on true and false contracts
+just stdlib                     # prove the standard library from source instead, which takes minutes
+just bootstrap                  # build the compiler from source instead, which takes hours
+just on azure-x64 bootstrap     # run any of these on another host
 ```
 
 Rattle is [pinned](rattle/pin.sh) to one commit, and only ever runs in [a sandbox](rattle/sandbox.sh) that can't see your home directory. It stays in `~/.cache/rattle2`.

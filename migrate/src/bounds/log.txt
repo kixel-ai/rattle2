@@ -1,0 +1,127 @@
+error: `T` doesn't implement `Drop`
+ --> /crates/fix/src/lib.rt:3:5
+  |
+3 |     taken(t)
+  |     ^^^^^^^^
+
+error: this assignment would lose a value that can't be dropped
+  --> /crates/fix/src/lib.rt:12:9
+   |
+12 |         self.t = t;
+   |         ^^^^^^^^^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:14:22
+   |
+14 |     pub fn end(self) {}
+   |                      ^^
+note: the value is at /crates/fix/src/lib.rt:14:16
+   |
+14 |     pub fn end(self) {}
+   |                ^^^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:17:13
+   |
+17 |     let u = t.clone();
+   |             ^^^^^^^^^
+note: the value is at /crates/fix/src/lib.rt:17:9
+   |
+17 |     let u = t.clone();
+   |         ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:19:31
+   |
+19 | pub fn called(f: impl Fn(u8)) {
+   |                               ^
+note: the value is at /crates/fix/src/lib.rt:19:15
+   |
+19 | pub fn called(f: impl Fn(u8)) {
+   |               ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:22:60
+   |
+22 | pub fn options<A, B>(a: Option<A>, b: Vec<B>) -> Option<A> {
+   |                                                            ^
+note: the value is at /crates/fix/src/lib.rt:22:36
+   |
+22 | pub fn options<A, B>(a: Option<A>, b: Vec<B>) -> Option<A> {
+   |                                    ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:26:13
+   |
+26 |     let c = a.clone();
+   |             ^^^^^^^^^
+note: the value is at /crates/fix/src/lib.rt:26:9
+   |
+26 |     let c = a.clone();
+   |         ^
+
+found 7 errors
+error: `T` doesn't implement `Drop`
+ --> /crates/fix/src/lib.rt:3:5
+  |
+3 |     taken(t)
+  |     ^^^^^^^^
+
+error: this assignment would lose a value that can't be dropped
+  --> /crates/fix/src/lib.rt:12:9
+   |
+12 |         self.t = t;
+   |         ^^^^^^^^^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:14:22
+   |
+14 |     pub fn end(self) {}
+   |                      ^^
+note: the value is at /crates/fix/src/lib.rt:14:16
+   |
+14 |     pub fn end(self) {}
+   |                ^^^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:17:13
+   |
+17 |     let u = t.clone();
+   |             ^^^^^^^^^
+note: the value is at /crates/fix/src/lib.rt:17:9
+   |
+17 |     let u = t.clone();
+   |         ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:19:31
+   |
+19 | pub fn called(f: impl Fn(u8)) {
+   |                               ^
+note: the value is at /crates/fix/src/lib.rt:19:15
+   |
+19 | pub fn called(f: impl Fn(u8)) {
+   |               ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:22:60
+   |
+22 | pub fn options<A, B>(a: Option<A>, b: Vec<B>) -> Option<A> {
+   |                                                            ^
+note: the value is at /crates/fix/src/lib.rt:22:36
+   |
+22 | pub fn options<A, B>(a: Option<A>, b: Vec<B>) -> Option<A> {
+   |                                    ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:26:13
+   |
+26 |     let c = a.clone();
+   |             ^^^^^^^^^
+note: the value is at /crates/fix/src/lib.rt:26:9
+   |
+26 |     let c = a.clone();
+   |         ^
+
+found 7 errors
+error: the contracts step of fix.contracts failed

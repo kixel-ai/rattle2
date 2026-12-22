@@ -9,7 +9,7 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 ## Plan
 
 - **m0** was the C spike. It worked, as the [README](/README.md) shows.
-- **m1** builds the painless local toolchain (`rattle2` non-Bazel driver, 450 MB pre-checked stdlib bundle, Ubuntu sandbox fix, `tools/native` migrator, and perf/bugfix `kixel-ai/rattle` fork), builds `mir2rs` (retiring `mir2c`), ships `kongest` and the Opus comb filter through `mir2rs`, proves that MoQ's two path parsers agree, and audits sans-IO `moq-net` / `kixel-net`.
+- **m1** makes the local toolchain (`just prove` and `just migrate`, see the [README](/README.md)) faster with a perf/bugfix `kixel-ai/rattle` fork, builds `mir2rs` (retiring `mir2c`), ships `kongest` and the Opus comb filter through `mir2rs`, proves that MoQ's two path parsers agree, and audits sans-IO `moq-net` / `kixel-net`.
 - **m2** builds and ships the pure native Rattle `Wait` concurrency core (replacing `kio`'s old `&Waiter` design with `Poll::Pending(Wait)` + decidable `WaitKey` + internal linear `WokenTicket` draining) and ports `moq-net`'s bottom-up sans-IO wire codecs (`coding/`, `ietf/`, `lite/`, `path`/`route`/`ledger`).
 - Remaining `kixel-net` and `moq-net` model crates follow once [the sans-IO trial](/quest/m1/moq-net-trial.md) and [wire codecs](/quest/m2/moq-wire.md) settle the stand-in boundaries; `kuic` and `moq-auth` get their own trial afterward since neither is a dependency of `moq-net`.
 

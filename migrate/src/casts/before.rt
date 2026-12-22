@@ -1,0 +1,34 @@
+pub fn one(x: u64) -> u32 {
+    x as u32
+}
+pub fn both(x: u64, y: u64) -> u8 {
+    (x as u8) ^ ((y >> 8) as u8)
+}
+pub fn unclear(x: u64, y: u8) -> u16 {
+    (x as u16) ^ (y as u16)
+}
+pub fn signed(x: i32) -> u8 {
+    -x as u8
+}
+pub fn sign(x: usize) -> isize {
+    x as isize
+}
+pub fn nested(x: i64) -> u8 {
+    x as u32
+        as u8
+}
+pub fn float(x: f64) -> u8 {
+    x as u8
+}
+pub fn rounded(x: i64) -> f64 {
+    x as f64
+}
+pub fn unrounded(x: u64) -> f64 {
+    x as f64
+}
+pub fn size(x: u64) -> usize {
+    x as usize
+}
+pub fn exact(x: u8) -> u32 {
+    x as u32
+}

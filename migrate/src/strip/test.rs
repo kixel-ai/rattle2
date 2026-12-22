@@ -1,0 +1,107 @@
+use super::*;
+
+/// A folder of its own, which goes with it.
+pub(crate) struct Folder(PathBuf);
+
+impl Folder {
+    pub(crate) fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let folder = std::env::temp_dir().join(format!("migrate-{}-{name}", std::process::id()));
+        for (path, text) in files {
+            let path = folder.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        Folder(folder)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// The files below it with their text.
+    pub(crate) fn all(&self, folder: &str) -> Vec<(String, String)> {
+        let folder = self.0.join(folder);
+        let name = |it: &PathBuf| it.strip_prefix(&folder).unwrap().display().to_string();
+        files::below(&folder)
+            .unwrap()
+            .iter()
+            .map(|it| (name(it), files::read(it).unwrap()))
+            .collect()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_crate_becomes_rt_files() {
+    let lib = "#![warn(missing_docs)]\n#[cfg(feature = \"lab\")]\nmod lab;\nmod a;\n#[cfg(test)]\nmod test;\n";
+    let a = "mod b;\n#[must_use]\npub fn f(x: u8) -> u8 {\n    debug_assert!(x > 1);\n    x\n}\n";
+    let kept = "#[inline]\nfn allow() {}\n";
+    let folder = Folder::new(
+        "rt-files",
+        &[
+            ("src/lib.rs", lib),
+            ("src/a/mod.rs", a),
+            ("src/a/b.rs", kept),
+            ("src/lab.rs", "#![cfg(feature = \"lab\")]\n"),
+            ("src/data.bin", "1"),
+        ],
+    );
+    let (from, to) = (folder.path().join("src"), folder.path().join("new"));
+    assert!(
+        run(&from, &to, &[])
+            .unwrap_err()
+            .contains("the crate has no feature `lab`")
+    );
+    assert!(!to.exists());
+
+    let outcome = run(&from, &to, &["--off", "feature=lab"]).unwrap();
+    assert_eq!((outcome.changes, outcome.left.len()), (4, 1));
+    let expected = [
+        ("a/b.rt", kept),
+        ("a.rt", "mod b;\npub fn f(x: u8) -> u8 {\n    x\n}\n"),
+        ("data.bin", "1"),
+        ("lib.rt", "mod a;\n#[cfg(test)]\nmod test;\n"),
+    ];
+    assert_eq!(
+        folder.all("new"),
+        expected.map(|(path, text)| (path.to_owned(), text.to_owned()))
+    );
+    assert!(
+        run(&from, &to, &["--off", "feature=lab"])
+            .unwrap_err()
+            .ends_with("is already there")
+    );
+}
+
+#[test]
+fn what_would_get_lost_is_refused() {
+    let refused = |name: &str, files: &[(&str, &str)]| {
+        let folder = Folder::new(name, files);
+        let error = run(&folder.path().join("src"), &folder.path().join("new"), &[]).unwrap_err();
+        assert!(!folder.path().join("new").exists());
+        error
+    };
+    assert!(
+        refused("path", &[("src/lib.rs", "#[path = \"b.rs\"]\nmod a;\n")])
+            .contains("lib.rs:1: a .rt file can't")
+    );
+    assert!(
+        refused("twice", &[("src/a.rs", ""), ("src/a/mod.rs", "")])
+            .starts_with("two files would become")
+    );
+    assert!(refused("kani", &[("src/lib.rs", "\n#[cfg(kani)]\nmod a;\n")]).contains("lib.rs:2: "));
+}
+
+#[test]
+fn conditions_are_names_or_features() {
+    assert!(conditions(&["--on", "feature=a", "--off", "kani"]).is_ok());
+    assert!(conditions(&["--on"]).is_err());
+    assert!(conditions(&["--on", "target_os=\"macos\""]).is_err());
+    assert!(conditions(&["--off", "unix"]).is_err());
+    assert!(conditions(&["--on", "test"]).is_err());
+}

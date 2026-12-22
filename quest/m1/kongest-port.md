@@ -8,7 +8,7 @@ Non-goals: the `lab` controllers (GCC and SCReAM), which stay in Rust, and provi
 
 ## Plan
 
-- A throwaway port took 29 added `derive(Drop)`s over 2,750 lines, plus removing lint and Verus attributes; Rattle then proved all but 49 of about 230 functions automatically (34 in BBR3). Use the `tools/native` migrator from [toolchain](/quest/m1/toolchain.md) if landed.
+- A throwaway port took 29 added `derive(Drop)`s over 2,750 lines, plus removing lint and Verus attributes; Rattle then proved all but 49 of about 230 functions automatically (34 in BBR3). Start with `just migrate`, which stops at `kongest`'s Rust dependencies (`kio`, `rand`, `rand_pcg`) until those have stand-ins.
 - Take each unproven goal as a question about the code: add an invariant to the struct, use a saturating operation where `moq` already accepts one, or use `MaybeNan`. If a goal shows a real bug, report it to `moq` with the triggering input (privately via `SECURITY.md` if a remote peer can trigger it).
 - Native Rattle that isn't proven yet checks nothing: don't trust its tests until the proofs pass from an empty cache.
 - Omit `#![targets("x86_64-linux")]` so `kongest`'s own functions remain proved over both 32-bit and 64-bit `usize` (while `mir2rs` keeps `.strict` arithmetic checked on `wasm32` until 32-bit `core` verdicts exist).
@@ -20,7 +20,3 @@ Non-goals: the `lab` controllers (GCC and SCReAM), which stay in Rust, and provi
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
-
-## Related
-
-- [Non-Bazel driver and pre-checked stdlib bundle](/quest/m1/toolchain.md) - faster proof iteration and `tools/native` migrator

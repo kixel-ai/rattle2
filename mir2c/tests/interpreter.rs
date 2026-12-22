@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const MIR: &str = "../rattle/spike/mir";
-const FUNCTIONS: [&str; 1] = ["sum"];
+const FUNCTIONS: [&str; 2] = ["sum", "tally"];
 
 fn read(name: &str) -> String {
     fs::read_to_string(format!("{MIR}/{name}")).expect(name)
@@ -25,13 +25,14 @@ fn run(c: &str, function: &str, test: &str) -> Result<String, String> {
     fs::write(&program, c).expect("the C can be written");
     let compiler = Command::new("clang")
         .args([
-            "-std=c11",
+            "-std=gnu11",
             "-O2",
             "-g",
             "-Wall",
             "-Wextra",
             "-Werror",
             "-Wno-empty-body",
+            "-Wno-unused-label",
         ])
         .args(["-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
         .arg(format!("-DPROGRAM=\"{}\"", program.display()))
@@ -79,6 +80,43 @@ fn c_and_interpreter_agree() {
             run(&translation(), function, "agree").as_ref(),
             Ok(&answers),
             "{function}"
+        );
+    }
+}
+
+/// Each edit is what the C would be if one rule of the translator were wrong.
+#[test]
+fn the_comparison_sees_a_broken_translator() {
+    let broken = [
+        // It lets a loop run once too often, which only the sanitizer may see.
+        ("sum", "_4 = _5 < _6;", "_4 = _5 <= _6;"),
+        // It widens a byte with its sign.
+        ("sum", "_7 = (uint64_t)_9;", "_7 = (uint64_t)(int8_t)_9;"),
+        // It gives an integer too few bits.
+        ("sum", "uint64_t _2 = 0;", "uint16_t _2 = 0;"),
+        // It leaves the wrong scope.
+        ("tally", "goto end5;", "goto end4;"),
+        // It lays out two fields in one place.
+        ("tally", "UINT64_C(6)", "UINT64_C(4)"),
+        // It loads too few bytes.
+        ("tally", "memcpy(&_24, _12, 4);", "memcpy(&_24, _12, 2);"),
+        // It takes the wrong operator.
+        ("tally", "(uint64_t)_11 % ", "(uint64_t)_11 / "),
+        // It drops one of an arm's keys.
+        ("tally", " || _16 == UINT64_C(32)", ""),
+    ];
+    for (index, (function, rule, mistake)) in broken.into_iter().enumerate() {
+        let c = translation();
+        assert!(c.contains(rule), "the C has no `{rule}`");
+        let result = run(
+            &c.replace(rule, mistake),
+            function,
+            &format!("broken-{index}"),
+        );
+        assert_ne!(
+            result,
+            Ok(read(&format!("{function}.txt"))),
+            "nothing saw `{mistake}`"
         );
     }
 }

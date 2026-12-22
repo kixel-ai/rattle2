@@ -8,14 +8,14 @@
 use crate::syntax::{
     BinaryOp, Function, Operand, Place, Program, Projection, Rvalue, Statement, Ty,
 };
-use crate::types::{Names, Type, Types, pick, resolve};
+use crate::types::{Names, Type, pick, resolve};
 use std::collections::HashSet;
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
 
 const PRELUDE: &str = "\
-// Written by mir2c. Rattle proved the MIR that this comes from. Only tests check this translation.
+// Written by mir2c from Rattle's MIR. Rattle's proof covers that MIR. Only tests check this C.
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +28,8 @@ pub fn emit(program: &Program, exports: &[String]) -> Result<String> {
     let mut emitter = Emitter {
         program,
         names: Names::default(),
-        types: Types::default(),
+        defined: HashSet::new(),
+        definitions: String::new(),
         instances: Vec::new(),
     };
     for name in exports {
@@ -47,25 +48,8 @@ pub fn emit(program: &Program, exports: &[String]) -> Result<String> {
         next += 1;
     }
 
-    let mut c = String::from(PRELUDE);
-    for it in &emitter.types.structs {
-        // One with an array is only ever in memory.
-        if Type::Struct(it.clone()).c().is_err() {
-            continue;
-        }
-        if it.fields.is_empty() {
-            return Err(format!(
-                "no translation for a struct with no fields, {}",
-                it.c_name
-            ));
-        }
-        writeln!(c, "\nstruct {} {{", it.c_name).unwrap();
-        for (index, (ty, _)) in it.fields.iter().enumerate() {
-            writeln!(c, "    {};", declare(ty, &format!("f{index}"))?).unwrap();
-        }
-        writeln!(c, "}};").unwrap();
-    }
-    Ok(format!("{c}\n{heads}{bodies}"))
+    let definitions = emitter.definitions;
+    Ok(format!("{PRELUDE}{definitions}\n{heads}{bodies}"))
 }
 
 fn declare(ty: &Type, name: &str) -> Result<String> {
@@ -77,7 +61,9 @@ fn declare(ty: &Type, name: &str) -> Result<String> {
 struct Emitter<'p> {
     program: &'p Program,
     names: Names,
-    types: Types,
+    /// The structs that `definitions` has, which are those that some value has as its type.
+    defined: HashSet<String>,
+    definitions: String,
     /// Each function in use, with its arguments and its name in C.
     instances: Vec<(String, Vec<Type>, String)>,
 }
@@ -103,13 +89,36 @@ impl<'p> Emitter<'p> {
     }
 
     fn terms(&mut self, function: &Function, arguments: Vec<Type>) -> Result<Vec<Type>> {
-        self.types.terms(
-            self.program,
-            &mut self.names,
-            arguments,
-            &function.generics.terms,
-            0,
-        )
+        self.names
+            .terms(self.program, arguments, &function.generics.terms, 0)
+    }
+
+    fn define(&mut self, ty: &Type) -> Result<()> {
+        let (c_name, members) = match ty {
+            Type::Struct(it) => {
+                let mut members = String::new();
+                for (index, (field, _)) in it.fields.iter().enumerate() {
+                    self.define(field)?;
+                    members += &format!("    {};\n", declare(field, &format!("f{index}"))?);
+                }
+                (&it.c_name, members)
+            }
+            Type::Array(it) => {
+                self.define(&it.element)?;
+                let member = declare(&it.element, &format!("e[{}]", it.len))?;
+                (&it.c_name, format!("    {member};\n"))
+            }
+            _ => return Ok(()),
+        };
+        if members.is_empty() {
+            return Err(format!(
+                "no translation for a struct with no fields, {c_name}"
+            ));
+        }
+        if self.defined.insert(c_name.clone()) {
+            self.definitions += &format!("\nstruct {c_name} {{\n{members}}};\n");
+        }
+        Ok(())
     }
 
     fn function(
@@ -127,6 +136,9 @@ impl<'p> Emitter<'p> {
             .collect::<Result<Vec<Type>>>()?;
         let result = resolve(function.result, &known)?;
 
+        for ty in locals[..function.parameters].iter().chain([&result]) {
+            self.define(ty)?;
+        }
         let named = |index: usize| declare(&locals[index], &format!("_{index}"));
         let parameters: Vec<String> = (0..function.parameters).map(named).collect::<Result<_>>()?;
         let parameters = if parameters.is_empty() {
@@ -159,7 +171,8 @@ impl<'p> Emitter<'p> {
             let name = format!("_{index}");
             if words.contains(name.as_str()) {
                 let ty = &code.locals[index];
-                let zero = if matches!(ty, Type::Struct(_)) {
+                code.emitter.define(ty)?;
+                let zero = if matches!(ty, Type::Struct(_) | Type::Array(_)) {
                     "{0}"
                 } else {
                     "0"
@@ -424,6 +437,18 @@ impl Code<'_, '_> {
                 self.load(&ty, &format!("_{local}"), &pointer, &offset, 0);
                 return Ok(());
             }
+            Rvalue::Repeat(ty, operand) => {
+                let ty = self.resolve(*ty)?;
+                let Type::Array(it) = &ty else {
+                    return Err(format!("{ty:?} isn't an array"));
+                };
+                let operand = self.operand_of(operand, &it.element)?;
+                self.check(local, &ty)?;
+                let index = self.start_loop(it.len);
+                self.line(&format!("_{local}.e[{index}] = {operand};"));
+                self.end_loop();
+                return Ok(());
+            }
             // Unlike a load's, this address may be outside any object.
             Rvalue::AddressOf(place) => {
                 let (_, pointer, offset) = self.place(place)?;
@@ -491,10 +516,10 @@ impl Code<'_, '_> {
                 }
                 Projection::Further(count) | Projection::Element(count) => {
                     if let Projection::Element(_) = projection {
-                        let Type::Array(element, _) = &ty else {
+                        let Type::Array(it) = &ty else {
                             return Err(format!("{ty:?} isn't an array"));
                         };
-                        ty = (**element).clone();
+                        ty = it.element.clone();
                     }
                     let count = self.operand_of(count, &Type::Usize)?;
                     terms.push(match ty.layout().0 {
@@ -508,6 +533,21 @@ impl Code<'_, '_> {
             terms.push(bits(fixed));
         }
         Ok((ty, pointer, terms.join(" + ")))
+    }
+
+    /// Counts through an array, and returns the index's name.
+    fn start_loop(&mut self, len: u64) -> String {
+        self.labels += 1;
+        let index = format!("i{}", self.labels);
+        let head = format!("uint64_t {index} = 0; {index} < {}; {index}++", bits(len));
+        self.line(&format!("for ({head}) {{"));
+        self.depth += 1;
+        index
+    }
+
+    fn end_loop(&mut self) {
+        self.depth -= 1;
+        self.line("}");
     }
 
     /// Each scalar in the type, so that padding is never read.
@@ -524,6 +564,13 @@ impl Code<'_, '_> {
                         fixed + at,
                     );
                 }
+            }
+            Type::Array(it) => {
+                let index = self.start_loop(it.len);
+                let offset = format!("{offset} + {index} * {}", bits(it.element.layout().0));
+                let target = format!("{target}.e[{index}]");
+                self.load(&it.element, &target, pointer, &offset, fixed);
+                self.end_loop();
             }
             _ => self.line(&format!(
                 "memcpy(&{target}, {}, {});",
@@ -553,6 +600,13 @@ impl Code<'_, '_> {
                         &format!("{source}.f{index}"),
                     )?;
                 }
+            }
+            Type::Array(it) => {
+                let index = self.start_loop(it.len);
+                let offset = format!("{offset} + {index} * {}", bits(it.element.layout().0));
+                let source = format!("{source}.e[{index}]");
+                self.store(&it.element, pointer, &offset, fixed, &source)?;
+                self.end_loop();
             }
             // A literal has no address.
             _ => {

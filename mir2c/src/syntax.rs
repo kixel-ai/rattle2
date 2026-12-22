@@ -18,7 +18,15 @@ pub enum Ty {
 pub enum Term {
     Type(Ty),
     Named(String, Vec<usize>),
-    Array(Ty, u64),
+    /// An element and a length, which is a constant or the number of a term.
+    Array(Ty, Length),
+    Const(u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Length {
+    Known(u64),
+    Term(usize),
 }
 
 #[derive(Debug, Default)]
@@ -32,6 +40,8 @@ pub struct Generics {
 pub struct Struct {
     pub generics: Generics,
     pub fields: Vec<Ty>,
+    /// The fields' numbers in the order that they lie in memory.
+    pub order: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +90,8 @@ pub enum Rvalue {
     Binary(BinaryOp, Ty, Operand, Operand),
     Cast(Ty, Ty, Operand),
     Construct(Ty, Vec<Operand>),
+    /// An array of this type with the same value in each element.
+    Repeat(Ty, Operand),
     Extract(Operand, usize),
     Load(Place),
     AddressOf(Place),

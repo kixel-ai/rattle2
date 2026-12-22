@@ -195,17 +195,23 @@ impl Parser {
 
     fn term(&mut self) -> Result<Term> {
         let word = self.peek().to_string();
-        if matches!(word.as_str(), "impl" | "const" | "part" | "other") {
+        if matches!(word.as_str(), "impl" | "part" | "other") {
             self.at += 1;
             return self.refuse(&word);
+        }
+        if self.takes("const") {
+            return Ok(Term::Const(self.number()?));
         }
         if self.takes("[") {
             let element = self.ty()?;
             self.expect(";")?;
-            // A length that is a term is a name, which isn't a number.
-            let term = Term::Array(element, self.number()?);
+            let length = if self.peek().starts_with('t') {
+                Length::Term(self.index("t")?)
+            } else {
+                Length::Known(self.number()?)
+            };
             self.expect("]")?;
-            return Ok(term);
+            return Ok(Term::Array(element, length));
         }
         if word.contains("::") || word.starts_with('"') {
             return Ok(Term::Named(self.name()?, self.arguments()?));
@@ -221,11 +227,30 @@ impl Parser {
         self.expect("variant")?;
         self.expect("(")?;
         let fields = self.list(")", Self::ty)?;
+        let mut order: Vec<usize> = (0..fields.len()).collect();
+        if self.takes("order") {
+            self.expect("[")?;
+            let given = self.list("]", Self::number)?;
+            let mut sorted = given.clone();
+            sorted.sort();
+            // An empty one stands for the fields' own order.
+            if !given.is_empty() && sorted != order {
+                return Err(self.error("the order doesn't have each field once"));
+            }
+            if !given.is_empty() {
+                order = given;
+            }
+        }
         if !self.takes("}") {
             let word = self.next()?;
             return self.refuse(if word == "variant" { "an enum" } else { &word });
         }
-        Ok((name, Struct { generics, fields }))
+        let definition = Struct {
+            generics,
+            fields,
+            order,
+        };
+        Ok((name, definition))
     }
 
     fn function(&mut self) -> Result<(String, Function)> {
@@ -431,6 +456,21 @@ impl Parser {
         let op = match word.as_str() {
             "load" => return Ok(Rvalue::Load(self.place()?)),
             "address_of" => return Ok(Rvalue::AddressOf(self.place()?)),
+            // `intrinsic repeat.term.4(_6)` has the type t4.
+            "intrinsic" => {
+                let name = self.next()?;
+                if name != "repeat" {
+                    return self.refuse(&format!("intrinsic {name}"));
+                }
+                for word in [".", "term", "."] {
+                    self.expect(word)?;
+                }
+                let ty = Ty::Term(self.number()?);
+                self.expect("(")?;
+                let operand = self.operand()?;
+                self.expect(")")?;
+                return Ok(Rvalue::Repeat(ty, operand));
+            }
             "extract" => {
                 let operand = self.operand()?;
                 self.expect(".")?;

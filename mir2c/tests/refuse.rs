@@ -44,6 +44,10 @@ fn constructs_without_a_rule() {
         "no translation for `rem.wrapping`",
     );
     refuses("_2 = load *(_1: u32)[_0]", "isn't an array");
+    refuses(
+        "_2 = intrinsic black_box.u32(_2)",
+        "no translation for `intrinsic black_box`",
+    );
     refuses("unreachable", "no translation for `unreachable`");
 }
 
@@ -68,5 +72,7 @@ fn enums_and_layouts_without_a_rule() {
         mir2c::translate(&mir, &["f".to_string()]).expect_err(item)
     };
     assert!(with("variant(u8) variant(u8)").contains("an enum"));
-    assert!(with("variant(u8) repr packed").contains("`repr`"));
+    assert!(with("variant(u8) align 16").contains("`align`"));
+    assert!(with("variant(u8, u8) order [0, 0]").contains("each field once"));
+    assert!(with("term t0 = [t0; 4] variant(t0)").contains("there is no term t0"));
 }

@@ -218,7 +218,7 @@ Three of its rules guard against C's own undefined behavior:
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to C almost line by line. What it cost:
 
-- **The toolchain.** Rattle has no release to download. Building it took 2 hours and 10 minutes on 24 cores, then 10 minutes to prove its standard library, and 19 GB of disk. After that, `just mir` takes a minute or two.
+- **The toolchain.** Anthropic publishes no compiler, and building it took 2 hours and 10 minutes on 24 cores. We did that once. [Others got the same file](https://github.com/anthropics/rattle/issues/13), byte for byte, so `just toolchain` now downloads an unofficial copy in seconds and accepts only our build's hash. The first `just mir` still takes about 10 minutes and 10 GB of disk, since it proves the standard library itself. Later ones take a minute or two.
 - **The sandbox.** This took the most fixing. Bazel expects an ordinary Linux, and our first build failed because another package's `sha256sum` hid the real one.
 - **Generics.** Even `bytes.len()` is a call to a generic function, so the translator has to make an instance for each type.
 - **Allocation.** `route` reaches 14 functions, and those need traits, enums and aborts. That is the next real piece of work.
@@ -227,8 +227,9 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 
 ```bash
 nix develop --command just ci   # every check, without Rattle
-just toolchain                  # build the pinned Rattle, which takes hours
+just toolchain                  # download the pinned Rattle, and check its hash
 just mir                        # prove rattle/spike again, and rewrite its MIR, answers and C
+just bootstrap                  # build the pinned Rattle from source instead, which takes hours
 ```
 
-Rattle is [pinned](rattle/pin.sh) to one commit, and both recipes run it in [a sandbox](rattle/sandbox.sh) that can't see your home directory. The build stays in `~/.cache/rattle2`.
+Rattle is [pinned](rattle/pin.sh) to one commit, and only ever runs in [a sandbox](rattle/sandbox.sh) that can't see your home directory. It stays in `~/.cache/rattle2`.

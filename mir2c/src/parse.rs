@@ -195,9 +195,17 @@ impl Parser {
 
     fn term(&mut self) -> Result<Term> {
         let word = self.peek().to_string();
-        if matches!(word.as_str(), "impl" | "const" | "part" | "other" | "[") {
+        if matches!(word.as_str(), "impl" | "const" | "part" | "other") {
             self.at += 1;
-            return self.refuse(if word == "[" { "array" } else { &word });
+            return self.refuse(&word);
+        }
+        if self.takes("[") {
+            let element = self.ty()?;
+            self.expect(";")?;
+            // A length that is a term is a name, which isn't a number.
+            let term = Term::Array(element, self.number()?);
+            self.expect("]")?;
+            return Ok(term);
         }
         if word.contains("::") || word.starts_with('"') {
             return Ok(Term::Named(self.name()?, self.arguments()?));
@@ -285,6 +293,11 @@ impl Parser {
                 self.expect("=")?;
                 Statement::Store(place, self.operand()?)
             }
+            "with_storage" => {
+                let (local, ty) = self.local()?;
+                self.expect("{")?;
+                Statement::Storage(local, ty, self.body()?)
+            }
             "cond" => {
                 let condition = self.operand()?;
                 self.expect("{")?;
@@ -366,7 +379,9 @@ impl Parser {
         let mut projections = Vec::new();
         loop {
             if self.takes("[") {
-                return self.refuse("element");
+                projections.push(Projection::Element(self.operand()?));
+                self.expect("]")?;
+                continue;
             }
             if !self.takes(".") {
                 return Ok(Place {
@@ -434,6 +449,9 @@ impl Parser {
                 let to = self.ty()?;
                 return Ok(Rvalue::Cast(from, to, self.operand()?));
             }
+            // Dividing by zero is undefined in both, and Rattle's proof rules it out.
+            "div.strict" => BinaryOp::Div,
+            "rem.strict" => BinaryOp::Rem,
             "add.strict" | "add.wrapping" => BinaryOp::Add,
             "sub.strict" | "sub.wrapping" => BinaryOp::Sub,
             "mul.strict" | "mul.wrapping" => BinaryOp::Mul,

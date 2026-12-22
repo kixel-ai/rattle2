@@ -7,6 +7,8 @@ use std::rc::Rc;
 /// Rattle lays types out for x86-64, whose pointers have 8 bytes. The C refuses to compile for another size.
 const POINTER_BYTES: u64 = 8;
 
+const MAX_BYTES: u64 = 1 << 46;
+
 /// Rattle's default `--max-type-depth`.
 const MAX_DEPTH: usize = 128;
 
@@ -18,6 +20,8 @@ pub enum Type {
     Pointer,
     Int(u32),
     Struct(Rc<Struct>),
+    /// Only in memory. No local is one.
+    Array(Rc<Type>, u64),
 }
 
 #[derive(Debug, PartialEq)]
@@ -31,14 +35,20 @@ pub struct Struct {
 
 impl Type {
     /// A number is always unsigned here, and `()` and a `bool` are a byte.
-    pub fn c(&self) -> String {
-        match self {
+    pub fn c(&self) -> Result<String, String> {
+        Ok(match self {
             Type::Unit | Type::Bool => "uint8_t".into(),
             Type::Usize => "uint64_t".into(),
             Type::Pointer => "unsigned char *".into(),
             Type::Int(bits) => format!("uint{bits}_t"),
-            Type::Struct(it) => format!("struct {}", it.c_name),
-        }
+            Type::Struct(it) => {
+                for (field, _) in &it.fields {
+                    field.c()?;
+                }
+                format!("struct {}", it.c_name)
+            }
+            Type::Array(..) => return Err("no translation for an array outside memory".into()),
+        })
     }
 
     pub fn is_integer(&self) -> bool {
@@ -53,6 +63,7 @@ impl Type {
             Type::Usize | Type::Pointer => (POINTER_BYTES, POINTER_BYTES),
             Type::Int(bits) => (*bits as u64 / 8, *bits as u64 / 8),
             Type::Struct(it) => (it.size, it.align),
+            Type::Array(element, len) => (element.layout().0 * len, element.layout().1),
         }
     }
 
@@ -65,6 +76,7 @@ impl Type {
             Type::Pointer => "pointer".into(),
             Type::Int(bits) => format!("u{bits}"),
             Type::Struct(it) => it.c_name.clone(),
+            Type::Array(element, len) => format!("{}x{len}", element.spelling()),
         }
     }
 }
@@ -115,6 +127,18 @@ impl Types {
         let mut known = arguments;
         for term in terms {
             let ty = match term {
+                Term::Array(element, len) => {
+                    let element = resolve(*element, &known)?;
+                    // Less than half of the address space, so no sum of offsets can wrap.
+                    match element.layout().0.checked_mul(*len) {
+                        Some(0..MAX_BYTES) => Type::Array(Rc::new(element), *len),
+                        _ => {
+                            return Err(format!(
+                                "no translation for an array of {len}, which is too large"
+                            ));
+                        }
+                    }
+                }
                 Term::Type(ty) => resolve(*ty, &known)?,
                 Term::Named(name, arguments) => {
                     let arguments = pick(arguments, &known)?;

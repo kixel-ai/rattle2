@@ -15,7 +15,7 @@ rm -rf "$out"/program.verdict*
 eval "${verdict/spike\/spike.verdict/spike\/spike.verdict --mir --output $out\/program.verdict}"
 
 "$mirtext" print "$out/program.verdict" spike::Rect::width spike::route spike::sum >"$out/shown.mir"
-"$mirtext" print "$out/program.verdict" spike::sum spike::tally >"$out/program.mir"
+"$mirtext" program "$out/program.verdict" spike::sum spike::tally >"$out/program.mir"
 for name in sum tally; do
 	"$mirtext" run "$out/program.verdict" "spike::$name" 1 <"$out/cases.txt" >"$out/$name.txt"
 done

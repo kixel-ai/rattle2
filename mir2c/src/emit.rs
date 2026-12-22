@@ -48,6 +48,10 @@ pub fn emit(program: &Program, exports: &[String]) -> Result<String> {
 
     let mut c = String::from(PRELUDE);
     for it in &emitter.types.structs {
+        // One with an array is only ever in memory.
+        if Type::Struct(it.clone()).c().is_err() {
+            continue;
+        }
         if it.fields.is_empty() {
             return Err(format!(
                 "no translation for a struct with no fields, {}",
@@ -56,20 +60,17 @@ pub fn emit(program: &Program, exports: &[String]) -> Result<String> {
         }
         writeln!(c, "\nstruct {} {{", it.c_name).unwrap();
         for (index, (ty, _)) in it.fields.iter().enumerate() {
-            writeln!(c, "    {};", declare(ty, &format!("f{index}"))).unwrap();
+            writeln!(c, "    {};", declare(ty, &format!("f{index}"))?).unwrap();
         }
         writeln!(c, "}};").unwrap();
     }
     Ok(format!("{c}\n{heads}{bodies}"))
 }
 
-fn declare(ty: &Type, name: &str) -> String {
-    let c = ty.c();
-    if c.ends_with('*') {
-        format!("{c}{name}")
-    } else {
-        format!("{c} {name}")
-    }
+fn declare(ty: &Type, name: &str) -> Result<String> {
+    let c = ty.c()?;
+    let gap = if c.ends_with('*') { "" } else { " " };
+    Ok(format!("{c}{gap}{name}"))
 }
 
 struct Emitter<'p> {
@@ -126,13 +127,13 @@ impl<'p> Emitter<'p> {
         let result = resolve(function.result, &known)?;
 
         let named = |index: usize| declare(&locals[index], &format!("_{index}"));
-        let parameters: Vec<String> = (0..function.parameters).map(named).collect();
+        let parameters: Vec<String> = (0..function.parameters).map(named).collect::<Result<_>>()?;
         let parameters = if parameters.is_empty() {
             "void".into()
         } else {
             parameters.join(", ")
         };
-        let head = format!("{}({parameters})", declare(&result, c_name));
+        let head = format!("{}({parameters})", declare(&result, c_name)?);
 
         let mut code = Code {
             emitter: self,
@@ -152,7 +153,7 @@ impl<'p> Emitter<'p> {
             };
             code.line(&format!(
                 "{} = {zero};",
-                declare(&code.locals[index], &format!("_{index}"))
+                declare(&code.locals[index], &format!("_{index}"))?
             ));
         }
         code.body(&function.body)?;
@@ -220,7 +221,7 @@ impl Code<'_, '_> {
             Statement::Store(place, operand) => {
                 let (ty, pointer, offset) = self.place(place)?;
                 let source = self.operand_of(operand, &ty)?;
-                self.store(&ty, &pointer, &offset, 0, &source);
+                self.store(&ty, &pointer, &offset, 0, &source)?;
             }
             Statement::Call(local, name, arguments, operands) => {
                 let arguments = pick(arguments, &self.known)?;
@@ -236,6 +237,22 @@ impl Code<'_, '_> {
                 }
                 self.check(*local, &resolve(callee.result, &known)?)?;
                 self.line(&format!("_{local} = {c_name}({});", texts.join(", ")));
+            }
+            Statement::Storage(local, ty, body) => {
+                let (size, align) = self.resolve(*ty)?.layout();
+                self.check(*local, &Type::Pointer)?;
+                self.line("{");
+                self.depth += 1;
+                self.labels += 1;
+                let name = format!("storage{}", self.labels);
+                self.line(&format!(
+                    "_Alignas({align}) unsigned char {name}[{}];",
+                    size.max(1)
+                ));
+                self.line(&format!("_{local} = {name};"));
+                self.body(body)?;
+                self.depth -= 1;
+                self.line("}");
             }
             Statement::Cond(condition, on_true, on_false) => {
                 let condition = self.operand_of(condition, &Type::Bool)?;
@@ -373,7 +390,7 @@ impl Code<'_, '_> {
                     return Err(format!("no translation for a cast from {from:?} to {to:?}"));
                 }
                 (
-                    format!("({}){}", to.c(), self.operand_of(operand, &from)?),
+                    format!("({}){}", to.c()?, self.operand_of(operand, &from)?),
                     to,
                 )
             }
@@ -389,7 +406,7 @@ impl Code<'_, '_> {
                 for (operand, (field, _)) in operands.iter().zip(&it.fields) {
                     texts.push(self.operand_of(operand, field)?);
                 }
-                (format!("({}){{{}}}", ty.c(), texts.join(", ")), ty)
+                (format!("({}){{{}}}", ty.c()?, texts.join(", ")), ty)
             }
             Rvalue::Extract(operand, index) => {
                 let (text, ty) = self.operand(operand)?;
@@ -427,10 +444,11 @@ impl Code<'_, '_> {
             return Err(format!("no translation for `{op:?}` on {ty:?}"));
         }
         let (left, right) = (self.operand_of(left, &ty)?, self.operand_of(right, &ty)?);
+        let c = ty.c()?;
         let wide = |sign: &str| {
             let text = match ty.layout().0 {
                 8 => format!("{left} {sign} {right}"),
-                _ => format!("({})((uint64_t){left} {sign} (uint64_t){right})", ty.c()),
+                _ => format!("({c})((uint64_t){left} {sign} (uint64_t){right})"),
             };
             (text, ty.clone())
         };
@@ -439,6 +457,8 @@ impl Code<'_, '_> {
             BinaryOp::Add => wide("+"),
             BinaryOp::Sub => wide("-"),
             BinaryOp::Mul => wide("*"),
+            BinaryOp::Div => wide("/"),
+            BinaryOp::Rem => wide("%"),
             BinaryOp::BitAnd => wide("&"),
             BinaryOp::BitOr => wide("|"),
             BinaryOp::BitXor => wide("^"),
@@ -463,7 +483,13 @@ impl Code<'_, '_> {
                     ty = field;
                     fixed += offset;
                 }
-                Projection::Further(count) => {
+                Projection::Further(count) | Projection::Element(count) => {
+                    if let Projection::Element(_) = projection {
+                        let Type::Array(element, _) = &ty else {
+                            return Err(format!("{ty:?} isn't an array"));
+                        };
+                        ty = (**element).clone();
+                    }
                     let count = self.operand_of(count, &Type::Usize)?;
                     terms.push(match ty.layout().0 {
                         1 => count,
@@ -501,7 +527,14 @@ impl Code<'_, '_> {
         }
     }
 
-    fn store(&mut self, ty: &Type, pointer: &str, offset: &str, fixed: u64, source: &str) {
+    fn store(
+        &mut self,
+        ty: &Type,
+        pointer: &str,
+        offset: &str,
+        fixed: u64,
+        source: &str,
+    ) -> Result<()> {
         match ty {
             Type::Unit => {}
             Type::Struct(it) => {
@@ -512,15 +545,16 @@ impl Code<'_, '_> {
                         offset,
                         fixed + at,
                         &format!("{source}.f{index}"),
-                    );
+                    )?;
                 }
             }
             // A literal has no address.
             _ => {
-                let (address, c, size) = (at(pointer, offset, fixed), ty.c(), ty.layout().0);
+                let (address, c, size) = (at(pointer, offset, fixed), ty.c()?, ty.layout().0);
                 self.line(&format!("memcpy({address}, &({c}){{{source}}}, {size});"));
             }
         }
+        Ok(())
     }
 }
 

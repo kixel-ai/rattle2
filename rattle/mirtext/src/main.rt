@@ -20,7 +20,9 @@ use std::process::ExitCode;
 /// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
 type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
-const USAGE: &str = "usage: mirtext list FILE | print FILE FUNCTION... | run FILE FUNCTION SEED < CASES";
+/// `program` also prints what the functions call.
+const USAGE: &str =
+    "usage: mirtext list FILE | (print | program) FILE FUNCTION... | run FILE FUNCTION SEED < CASES";
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -52,7 +54,8 @@ fn execute(words: &[String]) -> Result<String, String> {
 
     match (words[0].as_str(), words.len()) {
         ("list", 2) => Ok(print::list(units)),
-        ("print", 3..) => print::items(units, &words[2..]),
+        ("print", 3..) => print::items(units, &words[2..], false),
+        ("program", 3..) => print::items(units, &words[2..], true),
         ("run", 4) => {
             let seed = words[3].parse::<u64>().map_err(|_| String::from(USAGE))?;
             let mut cases = String::new();

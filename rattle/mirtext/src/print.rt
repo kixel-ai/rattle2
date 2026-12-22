@@ -20,25 +20,40 @@ pub fn list(units: &[Unit]) -> String {
     text
 }
 
-/// These functions, and then each type that they name.
-pub fn items(units: &[Unit], wanted: &[String]) -> Result<String, String> {
+/// These functions, and with `calls` also all that they call. Then each type that they name.
+pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, String> {
     let mut printer = Printer {
         names: Names::new(units)?,
         types: Vec::new(),
+        functions: Vec::new(),
         text: String::new(),
     };
     for name in wanted {
-        let mut found = 0;
+        let mut found = Vec::new();
         for unit in units {
             for it in unit.functions() {
                 if printer.names.get(it.id()) == *name {
-                    printer.function(name, &it.item().get());
-                    found += 1;
+                    found.push(it.id());
                 }
             }
         }
-        if found != 1 {
-            return Err(format!("the program has {found} functions named {name}"));
+        if found.len() != 1 {
+            return Err(format!("the program has {} functions named {name}", found.len()));
+        }
+        printer.functions.push(found[0]);
+    }
+
+    let mut at = 0;
+    while at < printer.functions.len() && (calls || at < wanted.len()) {
+        let id = printer.functions[at];
+        at += 1;
+        for unit in units {
+            for it in unit.functions() {
+                if it.id() == id {
+                    let name = printer.names.get(id);
+                    printer.function(&name, &it.item().get());
+                }
+            }
         }
     }
 
@@ -60,6 +75,7 @@ pub fn items(units: &[Unit], wanted: &[String]) -> Result<String, String> {
 struct Printer {
     names: Names,
     types: Vec<ItemId>,
+    functions: Vec<ItemId>,
     text: String,
 }
 
@@ -180,6 +196,11 @@ impl Printer {
                 self.line(depth, &text);
             }
             Statement::Call(local, callee, operands) => {
+                if let FunctionRef::Function(id, _) = callee
+                    && !self.functions.contains(id)
+                {
+                    self.functions.push(*id);
+                }
                 let text = format!(
                     "_{local} = call {}({})",
                     self.callee(callee),

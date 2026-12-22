@@ -18,6 +18,7 @@ pub enum Ty {
 pub enum Term {
     Type(Ty),
     Named(String, Vec<usize>),
+    Array(Ty, u64),
 }
 
 #[derive(Debug, Default)]
@@ -44,6 +45,7 @@ pub enum Projection {
     Field(usize),
     /// The place of the same type that is this many further on.
     Further(Operand),
+    Element(Operand),
 }
 
 #[derive(Debug)]
@@ -59,6 +61,8 @@ pub enum BinaryOp {
     Add,
     Sub,
     Mul,
+    Div,
+    Rem,
     BitAnd,
     BitOr,
     BitXor,
@@ -86,6 +90,8 @@ pub enum Statement {
     Assign(usize, Rvalue),
     Store(Place, Operand),
     Call(usize, String, Vec<usize>, Vec<Operand>),
+    /// Sets a local to the address of memory for a value of this type, which lasts as long as the body.
+    Storage(usize, Ty, Vec<Statement>),
     Cond(Operand, Vec<Statement>, Vec<Statement>),
     Switch(Operand, Vec<(Vec<u64>, Vec<Statement>)>, Vec<Statement>),
     Block(Vec<Statement>),

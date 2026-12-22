@@ -39,6 +39,11 @@ fn constructs_without_a_rule() {
         "no translation for `call indirect`",
     );
     refuses("other SystemCall(1)", "no translation for `SystemCall`");
+    refuses(
+        "_2 = rem.wrapping u32 _2, _2",
+        "no translation for `rem.wrapping`",
+    );
+    refuses("_2 = load *(_1: u32)[_0]", "isn't an array");
     refuses("unreachable", "no translation for `unreachable`");
 }
 

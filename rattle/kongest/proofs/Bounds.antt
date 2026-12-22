@@ -1,0 +1,481 @@
+-- How far each float operation can go, from how far its operands can.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.kongest.specs.Floats use AtLeast, IsNumber, Upto, Within, fraction, power
+from RattleIeee.Arithmetic use add, div, mul, ratio_round_half_up, sub, sum, ties_away, to_whole, unlike
+from RattleIeee.Compare use le, lt
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use
+    Float, Format, binary64, canonicalize, down, fin, inf, is_nan, is_sign_negative, nan, neg, up, with_sign
+from RattleIeee.Round use round, units
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleSep.Proofs.Ieee.Chain use le_in, le_of_not-lt, le_out
+from RattleSep.Proofs.Ieee.Class use IsFinite, NotZero, is_finite, is_infinite, is_sign_negative-with_sign, is_zero
+from RattleSep.Proofs.Ieee.Fits use down_pos, up_pos
+from RattleSep.Proofs.Ieee.Nan use is_nan-round, sub_finite
+from RattleSep.Proofs.Ieee.Numbers use eqb-suc-zero, is_true
+from RattleSep.Proofs.Ieee.Order use round_mono
+from RattleSep.Proofs.Ieee.Signs use with_sign-round
+from RattleTriples.Tests use T
+from native.Nat use le_of_mul-le-mul_right, mul-le-mul, mul-le-mul_right, mul-pos, div-lt_iff_lt-mul
+from native.Bool use ltb
+from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+test : {b : Bool} → b ≡ true → T b
+test {b} is = subst T (sym is) tt
+
+passed : (b : Bool) → T b → b ≡ true
+passed = is_true
+
+pub le_trans : (x y z : Float) → le x y ≡ true → le y z ≡ true → le x z ≡ true
+le_trans (fin s m e) (fin t n d) (fin u k c) first second =
+    let one = mul-le-mul_right (down c) (le_out s m e t n d (test first)) in
+    let two = mul-le-mul_right (down e) (le_out t n d u k c (test second)) in
+    passed _ (le_in s m e u k c (le_of_mul-le-mul_right (omega only (one, two)) (down_pos d)))
+le_trans _ _ _ first second = grind_qf
+
+pub relax : (bound more x : Float) → Within bound x → le bound more ≡ true → Within more x
+relax bound more x it larger = le_trans (with_sign false x) bound more it larger
+
+pub relax_above : (bound less x : Float) → AtLeast bound x → le less bound ≡ true → AtLeast less x
+relax_above bound less x it smaller = le_trans less bound (with_sign false x) smaller it
+
+-- A magnitude a / c that is at most b / d rounds to at most what b / d does.
+rounds_within : (s : Bool) (a c b d : ℕ)
+    → 0 < c
+    → 0 < d
+    → a * d ≤ b * c
+    → Within (round binary64 false b d) (round binary64 s a c)
+rounds_within s a c b d c_pos d_pos ordered =
+    subst (λ x. le x (round binary64 false b d) ≡ true) (sym (with_sign-round false binary64 s a c))
+      (passed _ (round_mono binary64 a c b d c_pos d_pos ordered))
+
+-- And one that is at least b / d rounds to at least what b / d does.
+rounds_above : (s : Bool) (a c b d : ℕ)
+    → 0 < c
+    → 0 < d
+    → b * c ≤ a * d
+    → AtLeast (round binary64 false b d) (round binary64 s a c)
+rounds_above s a c b d c_pos d_pos ordered =
+    subst (λ x. le (round binary64 false b d) x ≡ true) (sym (with_sign-round false binary64 s a c))
+      (passed _ (round_mono binary64 b d a c d_pos c_pos ordered))
+
+round_sign : (s : Bool) (a c : ℕ) → is_sign_negative (round binary64 s a c) ≡ s
+round_sign s a c =
+    ap is_sign_negative (sym (with_sign-round s binary64 s a c))
+    ∙ is_sign_negative-with_sign s (round binary64 s a c)
+
+-- ---- Both ways out of a test
+
+pub either : (P : Float → Type 0) (b : Bool) (x y : Float) → P x → P y → P (cond b x y)
+either _ true _ _ first _ = first
+either _ false _ _ _ second = second
+
+-- ---- Bounds are finite, given by their digits. The size m * up e / down e of x is compared with that of the bound.
+
+size_out : (M : ℕ) (E : ℤ) (s : Bool) (m : ℕ) (e : ℤ)
+    → Within (fin false M E) (fin s m e)
+    → m * up e * down E ≤ M * up E * down e
+size_out M E s m e it = omega only (le_out false m e false M E (test it))
+
+size_above : (M : ℕ) (E : ℤ) (s : Bool) (m : ℕ) (e : ℤ)
+    → AtLeast (fin false M E) (fin s m e)
+    → M * up E * down e ≤ m * up e * down E
+size_above M E s m e it = omega only (le_out false M E false m e (test it))
+
+pub within_number : (M : ℕ) (E : ℤ) (x : Float) → Within (fin false M E) x → IsNumber x
+within_number _ _ _ it = grind_qf
+
+pub within-neg : (B x : Float) → Within B x → Within B (neg x)
+within-neg _ (fin _ _ _) it = it
+within-neg _ (inf _) it = it
+within-neg _ (nan _ _ _) it = it
+
+pub within-abs : (B x : Float) → Within B x → Within B (with_sign false x)
+within-abs _ (fin _ _ _) it = it
+within-abs _ (inf _) it = it
+within-abs _ (nan _ _ _) it = it
+
+-- Most contracts give a result up to a NaN's bits.
+pub same_number : (x : Float) → IsNumber (canonicalize x) → canonicalize x ≡ x
+same_number (fin _ _ _) _ = refl
+same_number (inf _) _ = refl
+same_number (nan _ _ _) never = absurd never
+
+pub is_result : (x y : Float) → canonicalize x ≡ y → IsNumber y → x ≡ y
+is_result x y gives it = sym (same_number x (subst IsNumber (sym gives) it)) ∙ gives
+
+mod _ (M : ℕ) (E : ℤ) (N : ℕ) (D : ℤ) where
+  pub within-mul : (x y : Float)
+      → Within (fin false M E) x
+      → Within (fin false N D) y
+      → Within (mul binary64 (fin false M E) (fin false N D)) (mul binary64 x y)
+  within-mul (fin s m e) (fin t n d) x_in y_in =
+      rounds_within (unlike s t) (m * up e * (n * up d)) (down e * down d) (M * up E * (N * up D))
+        (down E * down D) (mul-pos (down_pos e) (down_pos d)) (mul-pos (down_pos E) (down_pos D))
+        (omega only (mul-le-mul (size_out M E s m e x_in) (size_out N D t n d y_in)))
+  within-mul (fin _ _ _) (inf _) _ never = absurd (test never)
+  within-mul (fin _ _ _) (nan _ _ _) _ never = absurd (test never)
+  within-mul (inf _) _ never _ = absurd (test never)
+  within-mul (nan _ _ _) _ never _ = absurd (test never)
+
+  sum_within : (s : Bool) (a : ℕ) (t : Bool) (b c B C : ℕ)
+      → 0 < c
+      → 0 < C
+      → (a + b) * C ≤ B * c
+      → Within (round binary64 false B C) (sum binary64 s a t b c)
+  sum_within s a t b c B C c_pos C_pos ordered =
+      let less = λ (u : Bool) (n : ℕ) (it : n ≤ a + b).
+        rounds_within u n c B C c_pos C_pos (omega only (mul-le-mul_right C it, ordered)) in
+      either (Within (round binary64 false B C)) (beq s t) _ _ (less s (a + b) omega) (
+        either (Within (round binary64 false B C)) (ltb a b) _ _ (less t (b - a) omega)
+          (less (s && ltb b a) (a - b) omega))
+
+  pub within-add : (x y : Float)
+      → Within (fin false M E) x
+      → Within (fin false N D) y
+      → Within (add binary64 (fin false M E) (fin false N D)) (add binary64 x y)
+  within-add (fin s m e) (fin t n d) x_in y_in =
+      sum_within s (m * up e * down d) t (n * up d * down e) (down e * down d)
+        (M * up E * down D + N * up D * down E) (down E * down D)
+        (mul-pos (down_pos e) (down_pos d)) (mul-pos (down_pos E) (down_pos D))
+        (omega only (mul-le-mul_right (down d * down D) (size_out M E s m e x_in),
+          mul-le-mul_right (down e * down E) (size_out N D t n d y_in)))
+  within-add (fin _ _ _) (inf _) _ never = absurd (test never)
+  within-add (fin _ _ _) (nan _ _ _) _ never = absurd (test never)
+  within-add (inf _) _ never _ = absurd (test never)
+  within-add (nan _ _ _) _ never _ = absurd (test never)
+
+  pub within-sub : (x y : Float)
+      → Within (fin false M E) x
+      → Within (fin false N D) y
+      → Within (add binary64 (fin false M E) (fin false N D)) (sub binary64 x y)
+  within-sub x y x_in y_in = within-add x (neg y) x_in (within-neg _ y y_in)
+
+  -- The quotient of the bounds, where the divisor's is not zero.
+  abbrev pub quotient : Float
+  quotient = round binary64 false (M * up E * down D) (N * up D * down E)
+
+  pub within-div : (x y : Float)
+      → 0 < N
+      → Within (fin false M E) x
+      → AtLeast (fin false N D) y
+      → IsFinite y
+      → Within quotient (div binary64 x y)
+  unfolding is_finite
+  within-div (fin s m e) (fin t zero d) N_pos _ above _ =
+      absurd (omega only (size_above N D t 0 d above, mul-pos (mul-pos N_pos (up_pos D)) (down_pos d)))
+  within-div (fin s m e) (fin t (suc n) d) N_pos x_in above _ =
+      rw (eqb-suc-zero n)
+        (rounds_within (unlike s t) (m * up e * down d) (suc n * up d * down e) (M * up E * down D)
+          (N * up D * down E) (mul-pos (mul-pos {m = suc n} omega (up_pos d)) (down_pos e))
+          (mul-pos (mul-pos N_pos (up_pos D)) (down_pos E))
+          (omega only (mul-le-mul (size_out M E s m e x_in) (size_above N D t (suc n) d above))))
+  within-div (fin _ _ _) (inf _) _ _ _ never = absurd never
+  within-div (fin _ _ _) (nan _ _ _) _ _ _ never = absurd never
+  within-div (inf _) _ _ never _ _ = absurd (test never)
+  within-div (nan _ _ _) _ _ never _ _ = absurd (test never)
+
+-- A whole bound still holds after rounding to a whole number.
+half_up : (n d limit : ℕ) → 0 < d → n ≤ limit * d → ratio_round_half_up n d ≤ limit
+half_up n d limit d_pos small =
+    let below : (2 * n + d) / (2 * d) < suc limit =
+      (div-lt_iff_lt-mul (omega only d_pos)).1 (omega only (small, d_pos)) in
+    omega only below
+
+pub within-round : (M k : ℕ) (x : Float)
+    → Within (fin false M (pos k)) x
+    → Within (round binary64 false (M * 2 ^ k) 1) (to_whole ties_away binary64 x)
+within-round M k (fin true m e) it =
+    rounds_within true (ratio_round_half_up (m * up e) (down e)) 1 (M * 2 ^ k) 1 omega omega (
+      omega only (half_up (m * up e) (down e) (M * 2 ^ k) (down_pos e)
+        (omega only (size_out M (pos k) true m e it))))
+within-round M k (fin false m e) it =
+    rounds_within false (ratio_round_half_up (m * up e) (down e)) 1 (M * 2 ^ k) 1 omega omega (
+      omega only (half_up (m * up e) (down e) (M * 2 ^ k) (down_pos e)
+        (omega only (size_out M (pos k) false m e it))))
+within-round _ _ (inf _) never = absurd (test never)
+within-round _ _ (nan _ _ _) never = absurd (test never)
+
+pub within-of_int : (n limit : ℕ) → n ≤ limit → Within (round binary64 false limit 1) (of_int binary64 (pos n))
+within-of_int n limit small = rounds_within false n 1 limit 1 omega omega (omega only small)
+
+pub above-of_int : (n least : ℕ) → least ≤ n → AtLeast (round binary64 false least 1) (of_int binary64 (pos n))
+above-of_int n least large = rounds_above false n 1 least 1 omega omega (omega only large)
+
+-- ---- Signs
+
+pub plus-of_int : (n : ℕ) → is_sign_negative (of_int binary64 (pos n)) ≡ false
+plus-of_int n = round_sign false n 1
+
+-- What the compiler casts, and reads back from its bits.
+pub nearest-upto : (n : ℕ) (x : Float) → n < 2 ^ 64 → x ≡ of_int binary64 (pos n) → Upto (power 64) x
+nearest-upto n x small is =
+    subst (Upto (power 64)) (sym is) (within-of_int n (2 ^ 64) (omega only small), plus-of_int n)
+
+pub plus-round : (x : Float) → is_sign_negative x ≡ false → is_sign_negative (to_whole ties_away binary64 x) ≡ false
+plus-round (fin false m e) _ = round_sign false (ratio_round_half_up (m * up e) (down e)) 1
+plus-round (fin true _ _) never = absurd (test (sym never))
+plus-round (inf _) it = it
+plus-round (nan _ _ _) _ = refl
+
+pub plus-mul : (x y : Float)
+    → is_sign_negative x ≡ false
+    → is_sign_negative y ≡ false
+    → is_sign_negative (mul binary64 x y) ≡ false
+plus-mul (fin false m e) (fin false n d) _ _ =
+    round_sign false (m * up e * (n * up d)) (down e * down d)
+plus-mul (fin true _ _) _ never _ = absurd (test (sym never))
+plus-mul _ (fin true _ _) _ never = absurd (test (sym never))
+plus-mul _ _ first second = grind_qf
+
+pub plus-add : (x y : Float)
+    → is_sign_negative x ≡ false
+    → is_sign_negative y ≡ false
+    → is_sign_negative (add binary64 x y) ≡ false
+plus-add (fin false m e) (fin false n d) _ _ =
+    round_sign false (m * up e * down d + n * up d * down e) (down e * down d)
+plus-add (fin true _ _) _ never _ = absurd (test (sym never))
+plus-add _ (fin true _ _) _ never = absurd (test (sym never))
+plus-add _ _ first second = grind_qf
+
+pub plus-div : (x y : Float)
+    → is_sign_negative x ≡ false
+    → is_sign_negative y ≡ false
+    → is_sign_negative (div binary64 x y) ≡ false
+plus-div (fin false zero _) (fin false zero _) _ _ = refl
+plus-div (fin false (suc m) _) (fin false zero _) _ _ = rw (eqb-suc-zero m) refl
+plus-div (fin false m e) (fin false (suc n) d) _ _ =
+    rw (eqb-suc-zero n) (round_sign false (m * up e * down d) (suc n * up d * down e))
+plus-div (fin true _ _) _ never _ = absurd (test (sym never))
+plus-div _ (fin true _ _) _ never = absurd (test (sym never))
+plus-div _ _ first second = grind_qf
+
+-- ---- Sizes that stay away from zero
+
+pub above-div : (M : ℕ) (E : ℤ) (N : ℕ) (D : ℤ) (x : Float) (t : Bool) (n : ℕ) (d : ℤ)
+    → 0 < N
+    → AtLeast (fin false M E) x
+    → IsFinite x
+    → Within (fin false N D) (fin t (suc n) d)
+    → AtLeast (quotient M E N D) (div binary64 x (fin t (suc n) d))
+unfolding is_finite
+above-div M E N D (fin s m e) t n d N_pos above _ y_in =
+    rw (eqb-suc-zero n)
+      (rounds_above (unlike s t) (m * up e * down d) (suc n * up d * down e) (M * up E * down D)
+        (N * up D * down E) (mul-pos (mul-pos {m = suc n} omega (up_pos d)) (down_pos e))
+        (mul-pos (mul-pos N_pos (up_pos D)) (down_pos E))
+        (omega only (mul-le-mul (size_above M E s m e above) (size_out N D t (suc n) d y_in))))
+above-div _ _ _ _ (inf _) _ _ _ _ _ never _ = absurd never
+above-div _ _ _ _ (nan _ _ _) _ _ _ _ _ never _ = absurd never
+
+-- A sum of two numbers that are not negative is at least either.
+mod _ (M : ℕ) (E : ℤ) where
+  unfolding is_finite
+
+  pub above-add_left : (x y : Float)
+      → is_sign_negative x ≡ false
+      → is_sign_negative y ≡ false
+      → IsFinite x
+      → IsFinite y
+      → AtLeast (fin false M E) x
+      → AtLeast (round binary64 false (M * up E) (down E)) (add binary64 x y)
+  above-add_left (fin false m e) (fin false n d) _ _ _ _ above =
+      rounds_above false (m * up e * down d + n * up d * down e) (down e * down d) (M * up E) (down E)
+        (mul-pos (down_pos e) (down_pos d)) (down_pos E)
+        (omega only (mul-le-mul_right (down d) (size_above M E false m e above)))
+  above-add_left (fin true _ _) _ never _ _ _ _ = absurd (test (sym never))
+  above-add_left _ (fin true _ _) _ never _ _ _ = absurd (test (sym never))
+  above-add_left (inf _) _ _ _ never _ _ = absurd never
+  above-add_left (nan _ _ _) _ _ _ never _ _ = absurd never
+  above-add_left _ (inf _) _ _ _ never _ = absurd never
+  above-add_left _ (nan _ _ _) _ _ _ never _ = absurd never
+
+  pub above-add_right : (x y : Float)
+      → is_sign_negative x ≡ false
+      → is_sign_negative y ≡ false
+      → IsFinite x
+      → IsFinite y
+      → AtLeast (fin false M E) y
+      → AtLeast (round binary64 false (M * up E) (down E)) (add binary64 x y)
+  above-add_right (fin false m e) (fin false n d) _ _ _ _ above =
+      rounds_above false (m * up e * down d + n * up d * down e) (down e * down d) (M * up E) (down E)
+        (mul-pos (down_pos e) (down_pos d)) (down_pos E)
+        (omega only (mul-le-mul_right (down e) (size_above M E false n d above)))
+  above-add_right (fin true _ _) _ never _ _ _ _ = absurd (test (sym never))
+  above-add_right _ (fin true _ _) _ never _ _ _ = absurd (test (sym never))
+  above-add_right (inf _) _ _ _ never _ _ = absurd never
+  above-add_right (nan _ _ _) _ _ _ never _ _ = absurd never
+  above-add_right _ (inf _) _ _ _ never _ = absurd never
+  above-add_right _ (nan _ _ _) _ _ _ never _ = absurd never
+
+-- ---- Where a bound isn't needed
+
+pub is_finite-of_within : (M : ℕ) (E : ℤ) (x : Float) → Within (fin false M E) x → IsFinite x
+unfolding is_finite
+is_finite-of_within _ _ (fin _ _ _) _ = tt
+is_finite-of_within _ _ (inf _) never = absurd (test never)
+is_finite-of_within _ _ (nan _ _ _) never = absurd (test never)
+
+pub not_zero-of_above : (M : ℕ) (E : ℤ) (x : Float) → 0 < M → AtLeast (fin false M E) x → NotZero x
+unfolding is_zero
+not_zero-of_above M E (fin s zero e) M_pos above =
+    absurd (omega only (size_above M E s 0 e above, mul-pos (mul-pos M_pos (up_pos E)) (down_pos e)))
+not_zero-of_above _ _ (fin _ (suc m) _) _ _ = rw (eqb-suc-zero m) tt
+not_zero-of_above _ _ (inf _) _ _ = tt
+not_zero-of_above _ _ (nan _ _ _) _ _ = tt
+
+pub number-mul : (x y : Float) → IsNumber x → IsFinite y → NotZero y → IsNumber (mul binary64 x y)
+unfolding is_finite is_zero
+number-mul (fin s m e) (fin t n d) _ _ _ = rw (is_nan-round binary64 (unlike s t) (m * up e * (n * up d)) (down e * down d)) tt
+number-mul (inf _) (fin _ zero _) _ _ never = absurd never
+number-mul (inf _) (fin _ (suc n) _) _ _ _ = rw (eqb-suc-zero n) tt
+number-mul (nan _ _ _) _ never _ _ = absurd never
+number-mul _ (inf _) _ never _ = absurd never
+number-mul _ (nan _ _ _) _ never _ = absurd never
+
+-- A finite addend can't cancel an infinity.
+pub number-add : (x y : Float) → IsNumber x → IsFinite y → IsNumber (add binary64 x y)
+number-add x y number finite = subst (λ z. IsNumber (add binary64 x z)) (neg-neg y) (sub_finite binary64 x (neg y) number (finite_neg y finite))
+  where
+    neg-neg : (y : Float) → neg (neg y) ≡ y
+    neg-neg (fin true _ _) = refl
+    neg-neg (fin false _ _) = refl
+    neg-neg (inf true) = refl
+    neg-neg (inf false) = refl
+    neg-neg (nan true _ _) = refl
+    neg-neg (nan false _ _) = refl
+
+    finite_neg : (y : Float) → IsFinite y → IsFinite (neg y)
+    finite_neg (fin _ _ _) it = unfold is_finite in tt
+    finite_neg (inf _) never = absurd (unfold is_finite in never)
+    finite_neg (nan _ _ _) never = absurd (unfold is_finite in never)
+
+pub number-add_left : (x y : Float) → IsFinite x → IsNumber y → IsNumber (add binary64 x y)
+unfolding is_finite
+number-add_left (fin s m e) (fin t n d) _ _ = number-add (fin s m e) (fin t n d) tt tt
+number-add_left (fin _ _ _) (inf _) _ _ = tt
+number-add_left _ (nan _ _ _) _ never = absurd never
+number-add_left (inf _) _ never _ = absurd never
+number-add_left (nan _ _ _) _ never _ = absurd never
+
+pub number-neg : (x : Float) → IsNumber x → IsNumber (neg x)
+number-neg _ it = grind_qf
+
+pub number-sub_left : (x y : Float) → IsFinite x → IsNumber y → IsNumber (sub binary64 x y)
+number-sub_left x y finite number = number-add_left x (neg y) finite (number-neg y number)
+
+-- A cube never multiplies zero by infinity.
+pub number-cube : (x : Float) → IsNumber x → IsNumber (mul binary64 (mul binary64 x x) x)
+unfolding is_zero is_infinite is_finite
+number-cube (fin s zero e) _ =
+    let small : Within (fin false 0 (pos 0)) (fin s zero e) = passed _ (le_in false 0 e false 0 (pos 0) omega) in
+    let square = within-mul 0 (pos 0) 0 (pos 0) (fin s zero e) (fin s zero e) small small in
+    within_number 0 (pos 0) _ (within-mul 0 (pos 0) 0 (pos 0) (mul binary64 (fin s zero e) (fin s zero e)) (fin s zero e) square small)
+number-cube (fin s (suc m) e) _ =
+    let x = fin s (suc m) e in
+    number-mul (mul binary64 x x) x
+      (rw (is_nan-round binary64 (unlike s s) (suc m * up e * (suc m * up e)) (down e * down e)) tt)
+      tt (rw (eqb-suc-zero m) tt)
+number-cube (inf _) _ = tt
+number-cube (nan _ _ _) never = absurd never
+
+-- A share of a positive whole is at most one.
+pub within-ratio : (x y : Float)
+    → is_sign_negative x ≡ false
+    → lt (fin false 0 (pos 0)) y ≡ true
+    → IsFinite y
+    → le x y ≡ true
+    → Upto (power 0) (div binary64 x y)
+unfolding is_finite
+within-ratio (fin false m e) (fin false (suc n) d) _ _ _ part =
+    rw (eqb-suc-zero n)
+      (rounds_within false (m * up e * down d) (suc n * up d * down e) 1 1
+          (mul-pos (mul-pos {m = suc n} omega (up_pos d)) (down_pos e)) omega
+          (omega only (le_out false m e false (suc n) d (test part))),
+        round_sign false (m * up e * down d) (suc n * up d * down e))
+within-ratio (fin false m e) (fin false zero d) _ positive _ _ = absurd (grind_qf only positive)
+within-ratio (fin false _ _) (fin true _ _) _ never _ _ = absurd (test never)
+within-ratio (fin true _ _) _ never _ _ _ = absurd (test (sym never))
+within-ratio (nan _ _ _) _ _ _ _ never = absurd (test never)
+within-ratio (inf true) _ never _ _ _ = absurd (test (sym never))
+within-ratio (inf false) (fin _ _ _) _ _ _ never = absurd (test never)
+within-ratio _ (inf _) _ _ never _ = absurd never
+within-ratio _ (nan _ _ _) _ _ never _ = absurd never
+
+-- ---- A duration in seconds: whole seconds, and the rest over 10 ^ 9
+
+abbrev pub seconds : ℕ → ℕ → Float
+seconds whole rest = add binary64 (of_int binary64 (pos whole)) (div binary64 (of_int binary64 (pos rest)) (of_int binary64 (pos (10 ^ 9))))
+
+abbrev billion : Float
+billion = of_int binary64 (pos (10 ^ 9))
+
+mod _ (whole rest : ℕ) (rest_small : rest < 10 ^ 9) where
+  part : Upto (power 0) (div binary64 (of_int binary64 (pos rest)) billion)
+  unfolding is_finite
+  part = (
+      relax (quotient 1953125 (pos 9) 1953125 (pos 9)) (power 0) (div binary64 (of_int binary64 (pos rest)) billion)
+        (within-div 1953125 (pos 9) 1953125 (pos 9) (of_int binary64 (pos rest)) billion omega
+          (within-of_int rest (10 ^ 9) (omega only rest_small)) refl tt)
+        refl,
+      plus-div (of_int binary64 (pos rest)) billion (plus-of_int rest) refl)
+
+  whole_upto : whole < 2 ^ 64 → Within (power 64) (of_int binary64 (pos whole))
+  whole_upto small = within-of_int whole (2 ^ 64) (omega only small)
+
+  pub seconds_upto : whole < 2 ^ 64 → Upto (power 64) (seconds whole rest)
+  seconds_upto small = (
+      relax (add binary64 (power 64) (power 0)) (power 64) (seconds whole rest)
+        (within-add 1 (pos 64) 1 (pos 0) (of_int binary64 (pos whole))
+          (div binary64 (of_int binary64 (pos rest)) billion) (whole_upto small) part.0)
+        refl,
+      plus-add (of_int binary64 (pos whole)) (div binary64 (of_int binary64 (pos rest)) billion)
+        (plus-of_int whole) part.1)
+
+  -- A nanosecond is more than 2 ^ -30 seconds.
+  pub seconds_above : whole < 2 ^ 64 → 0 < whole + rest → AtLeast (fraction 29) (seconds whole rest)
+  seconds_above small some =
+      let x = of_int binary64 (pos whole) in
+      let y = div binary64 (of_int binary64 (pos rest)) billion in
+      let x_finite = is_finite-of_within 1 (pos 64) x (whole_upto small) in
+      let y_finite = is_finite-of_within 1 (pos 0) y part.0 in
+      let cases : (1 ≤ whole) ⊎ (1 ≤ rest) = omega only some in
+      elim cases [
+        | inl one ↦
+            relax_above (power 0) (fraction 29) (add binary64 x y)
+              (above-add_left 1 (pos 0) x y (plus-of_int whole) part.1 x_finite y_finite
+                (above-of_int whole 1 one))
+              refl
+        | inr one ↦
+            above-add_right 1 (negsuc 29) x y (plus-of_int whole) part.1 x_finite y_finite
+              (relax_above (quotient 1 (pos 0) 1953125 (pos 9)) (fraction 29) y
+                (above-div 1 (pos 0) 1953125 (pos 9) (of_int binary64 (pos rest)) false 1953124 (pos 9)
+                  omega (above-of_int rest 1 one)
+                  (is_finite-of_within 1953125 (pos 9) (of_int binary64 (pos rest))
+                    (within-of_int rest (10 ^ 9) (omega only rest_small)))
+                  refl)
+                refl)
+      ]
+
+-- ---- The lesser of two
+
+no_left : (a b : Bool) → a || b ≡ false → T (not a)
+no_left true _ never = absurd (test (sym never))
+no_left false _ _ = tt
+
+pub least-le : (x y : Float) → IsNumber x → IsNumber y → le (cond (lt x y || is_nan y) x y) x ≡ true
+least-le x y x_number y_number = go (lt x y || is_nan y) refl
+  where
+    same : (x : Float) → IsNumber x → le x x ≡ true
+    same (fin s m e) _ = passed _ (le_in s m e s m e omega)
+    same (inf true) _ = refl
+    same (inf false) _ = refl
+    same (nan _ _ _) never = absurd never
+
+    go : (b : Bool) → lt x y || is_nan y ≡ b → le (cond b x y) x ≡ true
+    go true _ = same x x_number
+    go false failed =
+        passed _ (le_of_not-lt x y x_number y_number (no_left (lt x y) (is_nan y) failed))

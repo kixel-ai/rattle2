@@ -1,0 +1,139 @@
+-- Why the results of `float.rt` keep to their bounds.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Float ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.kongest.crate.needs use
+    float-impl-Bandwidth-new-invariant_of-result-goal, float-impl-Bandwidth-part-invariant_of-result-goal,
+    float-impl-Bandwidth-round-invariant_of-result-goal, float-impl-Bandwidth-share_under-returns-goal,
+    float-impl-Cap-part-invariant_of-result-goal, float-seconds-returns-clause-above-goal,
+    float-seconds-returns-goal, float-to_f64-returns-clause-above-goal, float-to_f64-returns-goal
+from Rattle.kongest.crate.proofs.Bounds use
+    above-of_int, either, is_finite-of_within, is_result, least-le, nearest-upto, not_zero-of_above, plus-div, plus-mul,
+    plus-of_int, plus-round, quotient, relax, seconds, seconds_above, seconds_upto, within-div, within-mul,
+    within-of_int, within-ratio, within-round, within_number
+from Rattle.kongest.specs.Floats use AtLeast, IsBandwidth, IsCap, IsNumber, Upto, Within, fraction, power
+from RattleIeee.Arithmetic use div, mul, ties_away, to_whole
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use Float, binary64, canonicalize, fin, inf, is_nan, is_sign_negative, nan
+from RattleIntegers.Integer use negsuc, pos
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌%◌, ◌+◌, ◌/◌, ◌^◌
+from RattleIeee.Compare use le, lt
+from RattleSep.Proofs.Ieee.Nan use is_nan-of_int
+from RattleSep.Proofs.Ieee.Numbers use eqb-suc-zero
+from std.Bool use false, true, true≢false, ◌||◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+of_int-number : (n : ℕ) → IsNumber (of_int binary64 (pos n))
+of_int-number n = rw (is_nan-of_int binary64 (pos n)) tt
+
+capped : (share x : Float) → Upto (power 0) share → AtLeast (fraction 0) share → IsCap x → IsCap (mul binary64 share x)
+capped share x small _ (inl it) = inl (within-mul 1 (pos 0) 1 (pos 94) share x small.0 it.0, plus-mul share x small.1 it.1)
+capped share x small above (inr is) = inr (subst (λ (z : Float). mul binary64 share z ≡ inf false) (sym is) (infinite share small above))
+  where
+    infinite : (share : Float) → Upto (power 0) share → AtLeast (fraction 0) share → mul binary64 share (inf false) ≡ inf false
+    infinite (fin false zero e) _ above = absurd (grind_qf only above)
+    infinite (fin false (suc m) _) _ _ = rw (eqb-suc-zero m) refl
+    infinite (fin true _ _) (_, never) _ = absurd (true≢false never)
+    infinite (inf _) (never, _) _ = absurd (true≢false (sym never))
+    infinite (nan _ _ _) (never, _) _ = absurd (true≢false (sym never))
+
+-- ---- Casts
+
+-- The float is read back from the bits of the nearest one.
+pub float-to_f64-returns {𝓁} : float-to_f64-returns-goal {𝓁}
+float-to_f64-returns known =
+    let n = known.args.x in
+    let is = is_result known.from_bits.result (of_int binary64 (pos n)) (
+      ap canonicalize known.from_bits.ensures.value ∙ known.to_bits.ensures.value
+      ∙ known.cast-nearest.ensures.value) (of_int-number n) in
+    nearest-upto n known.from_bits.result known.ranges.x is
+
+pub float-to_f64-returns-clause-above {𝓁} : float-to_f64-returns-clause-above-goal {𝓁}
+float-to_f64-returns-clause-above known some =
+    let n = known.args.x in
+    let is = is_result known.from_bits.result (of_int binary64 (pos n)) (
+      ap canonicalize known.from_bits.ensures.value ∙ known.to_bits.ensures.value
+      ∙ known.cast-nearest.ensures.value) (of_int-number n) in
+    subst (AtLeast (power 0)) (sym is) (above-of_int n 1 some)
+
+mod _ (n : ℕ) (x : Float) (gives : canonicalize x ≡ seconds (n / 10 ^ 9) (n % 10 ^ 9)) (small : n / 10 ^ 9 < 2 ^ 64) where
+  rest_small : n % 10 ^ 9 < 10 ^ 9
+  rest_small = omega only
+
+  seconds_is : x ≡ seconds (n / 10 ^ 9) (n % 10 ^ 9)
+  seconds_is =
+      is_result x (seconds (n / 10 ^ 9) (n % 10 ^ 9)) gives
+        (within_number 1 (pos 64) (seconds (n / 10 ^ 9) (n % 10 ^ 9))
+          (seconds_upto (n / 10 ^ 9) (n % 10 ^ 9) rest_small small).0)
+
+  duration_upto : Upto (power 64) x
+  duration_upto = subst (Upto (power 64)) (sym seconds_is) (seconds_upto (n / 10 ^ 9) (n % 10 ^ 9) rest_small small)
+
+  duration_above : 0 < n → AtLeast (fraction 29) x
+  duration_above some =
+      subst (AtLeast (fraction 29)) (sym seconds_is)
+        (seconds_above (n / 10 ^ 9) (n % 10 ^ 9) rest_small small (omega only some))
+
+pub float-seconds-returns {𝓁} : float-seconds-returns-goal {𝓁}
+float-seconds-returns known =
+    let whole = known.as_secs-_whole in
+    duration_upto (nanos known.args.duration) known.as_secs_f64.result known.as_secs_f64.ensures.value
+      (omega only (whole.ensures.value, whole.range))
+
+pub float-seconds-returns-clause-above {𝓁} : float-seconds-returns-clause-above-goal {𝓁}
+float-seconds-returns-clause-above known some =
+    let whole = known.as_secs-_whole in
+    duration_above (nanos known.args.duration) known.as_secs_f64.result known.as_secs_f64.ensures.value
+      (omega only (whole.ensures.value, whole.range)) some
+
+pub float-impl-Bandwidth-new-invariant_of-result {𝓁} : float-impl-Bandwidth-new-invariant_of-result-goal {𝓁}
+float-impl-Bandwidth-new-invariant_of-result known =
+    let x = known.to_f64.result in
+    let y = known.seconds.result in
+    let above = known.seconds.ensures.above known.requires in
+    record { bounded = (
+        relax (quotient 1 (pos 64) 1 (negsuc 29)) (power 94) (div binary64 x y)
+          (within-div 1 (pos 64) 1 (negsuc 29) x y omega known.to_f64.ensures.value.0 above
+            (is_finite-of_within 1 (pos 64) y known.seconds.ensures.value.0))
+          refl,
+        plus-div x y known.to_f64.ensures.value.1 known.seconds.ensures.value.1) }
+
+pub float-impl-Bandwidth-round-invariant_of-result {𝓁} : float-impl-Bandwidth-round-invariant_of-result-goal {𝓁}
+float-impl-Bandwidth-round-invariant_of-result known =
+    let x = known.args.self.value in
+    let it = known.ranges.self-invariant.bounded in
+    let whole = within-round 1 94 x it.0 in
+    let is = is_result known.round.result (to_whole ties_away binary64 x) known.round.ensures.value
+      (within_number 1 (pos 94) (to_whole ties_away binary64 x) whole) in
+    record { bounded = subst IsBandwidth (sym is) (whole, plus-round x it.1) }
+
+pub float-impl-Bandwidth-part-invariant_of-result {𝓁} : float-impl-Bandwidth-part-invariant_of-result-goal {𝓁}
+float-impl-Bandwidth-part-invariant_of-result known =
+    let share = known.args.share in
+    let x = known.args.self.value in
+    let it = known.ranges.self-invariant.bounded in
+    record { bounded = (within-mul 1 (pos 0) 1 (pos 94) share x known.requires.0 it.0, plus-mul share x known.requires.1 it.1) }
+
+pub float-impl-Bandwidth-share_under-returns {𝓁} : float-impl-Bandwidth-share_under-returns-goal {𝓁}
+float-impl-Bandwidth-share_under-returns known =
+    let x = known.args.self.value in
+    let y = known.args.other.value in
+    let x_in = known.ranges.self-invariant.bounded in
+    let y_in = known.ranges.other-invariant.bounded in
+    elim known.if-value-gt0.branch [
+      | inl way ↦
+          subst (Upto (power 0)) (sym way.value-is)
+            (within-ratio way.min.result x (subst (λ (z : Float). is_sign_negative z ≡ false) (sym way.min.ensures.value)
+                (either (λ z. is_sign_negative z ≡ false) (lt x y || is_nan y) x y x_in.1 y_in.1)) way.if-value-gt0.is (is_finite-of_within 1 (pos 94) x x_in.0)
+              (subst (λ (z : Float). le z x ≡ true) (sym way.min.ensures.value)
+                (least-le x y (within_number 1 (pos 94) x x_in.0) (within_number 1 (pos 94) y y_in.0))))
+      | inr way ↦ subst (Upto (power 0)) (sym way.value-is) (refl, refl)
+    ]
+
+pub float-impl-Cap-part-invariant_of-result {𝓁} : float-impl-Cap-part-invariant_of-result-goal {𝓁}
+float-impl-Cap-part-invariant_of-result known =
+    let share = known.args.share in
+    record { bounded = capped share known.args.self.value known.requires.unnamed-1 known.requires.above known.ranges.self-invariant.bounded }

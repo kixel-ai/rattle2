@@ -1,8 +1,159 @@
-//! Casts from a float, which `as` only allows of one in range.
+//! Floats that can't be NaN, by the bounds that each type states.
+//!
+//! An operation on a plain `f64` has to be proved not to give a NaN. These types carry what those
+//! proofs need, so the controllers' own code has few of them.
 
+use std::num::MaybeNan;
 use std::num::casts::FloatCast;
+use std::time::Duration;
 
 /// Rust's `x as u64`: drops the fraction, and stops at the ends of the range.
 pub(crate) fn to_u64(x: f64) -> u64 {
     x.cast()
+}
+
+/// Rust's `x as f64`: the nearest float.
+pub(crate) fn to_f64(x: u64) -> f64
+    ensures { specs.Upto (specs.power 64) result }
+    ensures above { 0 < x → specs.AtLeast (specs.power 0) result }
+{
+    let nearest: MaybeNan<f64> = x.cast();
+    f64::from_bits(nearest.to_bits())
+}
+
+/// [`Duration::as_secs_f64`].
+pub(crate) fn seconds(duration: Duration) -> f64
+    ensures { specs.Upto (specs.power 64) result }
+    ensures above { 0 < specs.nanos duration → specs.AtLeast (specs.fraction 29) result }
+{
+    // Its range is what bounds the result.
+    let _whole = duration.as_secs();
+    duration.as_secs_f64()
+}
+
+/// Bytes per second.
+#[derive(Clone, Copy)]
+pub(crate) struct Bandwidth {
+    value: f64,
+    ghost bounded: { specs.IsBandwidth value },
+}
+
+impl Bandwidth {
+    pub(crate) const ZERO: Bandwidth = Bandwidth { value: 0.0 };
+
+    /// The rate that delivers `bytes` in `interval`.
+    pub(crate) fn new(bytes: u64, interval: Duration) -> Self
+        requires { 0 < specs.nanos interval }
+    {
+        Self { value: to_f64(bytes) / seconds(interval) }
+    }
+
+    pub(crate) fn get(self) -> f64
+        ensures { specs.IsBandwidth result }
+    {
+        self.value
+    }
+
+    pub(crate) fn is_zero(self) -> bool {
+        self.value == 0.0
+    }
+
+    pub(crate) fn round(self) -> Self {
+        Self { value: self.value.round() }
+    }
+
+    pub(crate) fn max(self, other: Self) -> Self {
+        Self { value: self.value.max(other.value) }
+    }
+
+    pub(crate) fn min(self, cap: Cap) -> Self {
+        Self { value: self.value.min(cap.value) }
+    }
+
+    /// `share` of the rate, at most all of it.
+    pub(crate) fn part(self, share: f64) -> Self
+        requires { specs.Upto (specs.power 0) share }
+    {
+        Self { value: share * self.value }
+    }
+
+    /// The share of this rate that `other` leaves, all of it if this one is zero.
+    pub(crate) fn share_under(self, other: Self) -> f64
+        ensures { specs.Upto (specs.power 0) result }
+    {
+        if self.value > 0.0 { self.value.min(other.value) / self.value } else { 1.0 }
+    }
+
+    /// The bytes sent in `duration`.
+    pub(crate) fn during(self, duration: Duration) -> f64 {
+        self.value * seconds(duration)
+    }
+
+    pub(crate) fn cap(self) -> Cap {
+        Cap { value: self.value }
+    }
+}
+
+impl Default for Bandwidth {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+/// A limit on a [`Bandwidth`], which is infinite if there is none.
+#[derive(Clone, Copy)]
+pub(crate) struct Cap {
+    value: f64,
+    ghost bounded: { specs.IsCap value },
+}
+
+impl Cap {
+    pub(crate) const NONE: Cap = Cap { value: f64::INFINITY };
+
+    pub(crate) fn get(self) -> f64 {
+        self.value
+    }
+
+    pub(crate) fn is_some(self) -> bool {
+        self.value.is_finite()
+    }
+
+    pub(crate) fn max(self, other: Self) -> Self {
+        Self { value: self.value.max(other.value) }
+    }
+
+    pub(crate) fn min(self, other: Self) -> Self {
+        Self { value: self.value.min(other.value) }
+    }
+
+    /// `share` of the limit, at most all of it. That of no limit is none.
+    pub(crate) fn part(self, share: f64) -> Self
+        requires { specs.Upto (specs.power 0) share }
+        requires above { specs.AtLeast (specs.fraction 0) share }
+    {
+        Self { value: share * self.value }
+    }
+}
+
+/// A factor on a [`Bandwidth`] or a window.
+#[derive(Clone, Copy)]
+pub(crate) struct Gain {
+    value: f64,
+    ghost bounded: { specs.Upto (specs.power 2) value },
+}
+
+impl Gain {
+    pub(crate) const ONE: Gain = Gain { value: 1.0 };
+
+    pub(crate) const fn new(value: f64) -> Self
+        requires { specs.Upto (specs.power 2) value }
+    {
+        Self { value }
+    }
+
+    pub(crate) fn get(self) -> f64
+        ensures { specs.Upto (specs.power 2) result }
+    {
+        self.value
+    }
 }

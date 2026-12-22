@@ -1,0 +1,39 @@
+-- What the controllers keep true of their floats, so no operation gives a NaN.
+
+from Prim.Native.Nat use ℕ
+from RattleIeee.Compare use le
+from RattleIeee.Float use Float, fin, inf, is_nan, is_sign_negative, with_sign
+from RattleIntegers.Integer use negsuc, pos
+from RattleTriples.Tests use T
+from std.Bool use false, not, true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- 2 ^ k.
+abbrev pub power : ℕ → Float
+power k = fin false 1 (pos k)
+
+-- 2 ^ -(k + 1).
+abbrev pub fraction : ℕ → Float
+fraction k = fin false 1 (negsuc k)
+
+-- The size of x is at most the bound, so a finite bound leaves x finite and no NaN.
+abbrev pub Within : Float → Float → Type 0
+Within bound x = le (with_sign false x) bound ≡ true
+
+-- As `Within`, for a number with no minus sign.
+abbrev pub Upto : Float → Float → Type 0
+Upto bound x = Within bound x × (is_sign_negative x ≡ false)
+
+abbrev pub AtLeast : Float → Float → Type 0
+AtLeast bound x = le bound (with_sign false x) ≡ true
+
+abbrev pub IsNumber : Float → Type 0
+IsNumber x = T (not (is_nan x))
+
+-- A bandwidth is finite. One that also stands for "no limit" may be infinite.
+abbrev pub IsBandwidth : Float → Type 0
+IsBandwidth = Upto (power 94)
+
+abbrev pub IsCap : Float → Type 0
+IsCap x = IsBandwidth x ⊎ (x ≡ inf false)

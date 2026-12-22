@@ -86,6 +86,15 @@ impl<T: Drop> Channel<T> {
 
     /// Replaces the value, and wakes whoever waited for a newer one. Says which version it is.
     pub fn send<D: Dispatch>(&self, value: T, dispatch: &mut D) -> Result<u64, Refused>
+        ensures {
+            elim result [
+                Ok version ↦
+                    (before : types.state-State)
+                    × (version ≡ before.version + 1)
+                    × specs.Told D-Dispatch.wakes dispatch.old before (specs.published before) dispatch.new
+                | Err _ ↦ dispatch.new ≡ dispatch.old
+            ]
+        }
         total_if {
             specs.MayLock self.now.inner this-call.lock_limit
             × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old
@@ -114,6 +123,10 @@ impl<T: Drop> Channel<T> {
     }
 
     pub fn close<D: Dispatch>(&self, dispatch: &mut D)
+        ensures {
+            (before : types.state-State)
+            × specs.Told D-Dispatch.wakes dispatch.old before (specs.closing before) dispatch.new
+        }
         total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
         panics_only_if { bounds-panic }
     {

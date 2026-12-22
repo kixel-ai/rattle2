@@ -1,11 +1,13 @@
-//! Two threads run a producer and a consumer that share a short queue. If a wake got lost, a task would never be ready
-//! again. So once nothing is ready, both have to be done.
+//! Two threads run a producer, and a consumer that selects from a short queue and a channel. If a wake got lost, a task
+//! would never be ready again. So once nothing is ready, both have to be done.
 
 use std::num::NonZero;
 use std::sync::{Leveled, Mutex};
 use std::thread;
+use wait::channel::Channel;
 use wait::queue::Queue;
-use wait::set::Source;
+use wait::select;
+use wait::set::{Source, WaitSet};
 use wait::table::{Poll, Registered, Wait};
 use wait::tasks::Tasks;
 
@@ -13,9 +15,10 @@ const ITEMS: u64 = 200;
 
 #[derive(Drop)]
 enum Actor {
-    /// Pushes these numbers, from the highest down to 1.
+    /// Pushes the numbers from `left` down to 1. Then it closes the queue, and only then sends on the channel.
     Producer { item: Option<u64>, left: u64 },
-    Consumer { count: u64, sum: u64 },
+    /// Is done once the queue is closed and empty, and the channel has sent.
+    Consumer { count: u64, sum: u64, is_drained: bool },
     Done { count: u64, sum: u64 },
 }
 
@@ -24,6 +27,7 @@ struct World {
     producer: Mutex<Actor, Leveled>,
     consumer: Mutex<Actor, Leveled>,
     queue: Queue<u64>,
+    last: Channel<u64>,
     tasks: Tasks,
 }
 
@@ -32,7 +36,20 @@ enum Step {
     Done,
 }
 
-fn poll(world: &World, actor: &mut Actor) -> Poll<Step, Wait>
+enum Event {
+    Number(u64),
+    Drained,
+    Last,
+}
+
+/// What a task waits for.
+#[derive(Drop)]
+enum Waits {
+    One(Wait),
+    Either(WaitSet<Wait, Wait>),
+}
+
+fn poll(world: &World, actor: &mut Actor) -> Poll<Step, Waits>
     requires { specs.Layered world.now }
     total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
@@ -43,6 +60,7 @@ fn poll(world: &World, actor: &mut Actor) -> Poll<Step, Wait>
             if item.is_none() {
                 if *left == 0 {
                     world.queue.close(&mut tasks);
+                    let _ = world.last.send(ITEMS, &mut tasks);
                     *actor = Actor::Done { count: 0, sum: 0 };
                     return Poll::Ready(Step::Done);
                 }
@@ -51,22 +69,42 @@ fn poll(world: &World, actor: &mut Actor) -> Poll<Step, Wait>
             }
             match world.queue.poll_push(item, &mut tasks) {
                 Poll::Ready(_) => Poll::Ready(Step::Again),
-                Poll::Pending(wait) => Poll::Pending(wait),
+                Poll::Pending(wait) => Poll::Pending(Waits::One(wait)),
             }
         }
-        Actor::Consumer { count, sum } => match world.queue.poll_pop(&mut tasks) {
-            Poll::Ready(Some(number)) => {
-                *count = count.wrapping_add(1);
-                *sum = sum.wrapping_add(number);
-                Poll::Ready(Step::Again)
+        Actor::Consumer { count, sum, is_drained } => {
+            if *is_drained {
+                return match world.last.poll_after(0) {
+                    Poll::Ready(_) => {
+                        let (count, sum) = (*count, *sum);
+                        *actor = Actor::Done { count, sum };
+                        Poll::Ready(Step::Done)
+                    }
+                    Poll::Pending(wait) => Poll::Pending(Waits::One(wait)),
+                };
             }
-            Poll::Ready(None) => {
-                let (count, sum) = (*count, *sum);
-                *actor = Actor::Done { count, sum };
-                Poll::Ready(Step::Done)
+            let event = select! {
+                item = world.queue.poll_pop(&mut tasks) => match item {
+                    Some(number) => Event::Number(number),
+                    None => Event::Drained,
+                },
+                _ = world.last.poll_after(0) => Event::Last,
+            };
+            match event {
+                Poll::Ready(Event::Number(number)) => {
+                    *count = count.wrapping_add(1);
+                    *sum = sum.wrapping_add(number);
+                    Poll::Ready(Step::Again)
+                }
+                Poll::Ready(Event::Drained) => {
+                    *is_drained = true;
+                    Poll::Ready(Step::Again)
+                }
+                // The queue was closed first, and `select!` prefers it.
+                Poll::Ready(Event::Last) => Poll::Ready(Step::Again),
+                Poll::Pending(waits) => Poll::Pending(Waits::Either(waits)),
             }
-            Poll::Pending(wait) => Poll::Pending(wait),
-        },
+        }
         Actor::Done { .. } => Poll::Ready(Step::Done),
     }
 }
@@ -78,6 +116,9 @@ fn run_one(world: &World) -> bool
     panics_only_if { ⊥ }
 {
     let Some(id) = world.tasks.next() else { return false };
+    let either = (&world.queue, &world.last);
+    // Only one of them has woken this task.
+    either.cancel(id);
     let place = if id == 0 { &world.producer } else { &world.consumer };
     let mut actor = place.lock();
     let step = poll(world, &mut actor);
@@ -89,8 +130,13 @@ fn run_one(world: &World) -> bool
             world.tasks.park(id);
         }
         // The other thread may get in between the poll and this.
-        Poll::Pending(wait) => {
-            if let Registered::AlreadyMet = world.queue.register(id, wait) {
+        Poll::Pending(waits) => {
+            let registered = match waits {
+                Waits::One(wait) if id == 0 => world.queue.register(id, wait),
+                Waits::One(wait) => world.last.register(id, wait),
+                Waits::Either(waits) => either.register(id, waits),
+            };
+            if let Registered::AlreadyMet = registered {
                 world.tasks.wake(id);
             }
             world.tasks.park(id);
@@ -129,8 +175,9 @@ fn round(capacity: NonZero<usize>) -> bool
 {
     let world = World {
         producer: Mutex::with_level(Actor::Producer { item: None, left: ITEMS }),
-        consumer: Mutex::with_level(Actor::Consumer { count: 0, sum: 0 }),
+        consumer: Mutex::with_level(Actor::Consumer { count: 0, sum: 0, is_drained: false }),
         queue: Queue::new(capacity),
+        last: Channel::new(0),
         tasks: Tasks::new(),
     };
     world.tasks.spawn();

@@ -12,6 +12,7 @@ round = record {
   with_level-2-ghosts = λ _. record { level = some 4 };
   new-ghosts = λ _. record { level = some 1 };
   new-2-ghosts = λ _. record { level = some 1 };
+  new-3-ghosts = λ _. record { level = some 1 };
   loop-steps = λ _. ⊤;
   loop-steps-measure = λ now. 5000 - now.steps;
 }

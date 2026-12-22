@@ -24,7 +24,20 @@ pub struct WaitSet<A, B> {
 impl<A: Source, B: Source> Source for (A, B) {
     type Wait = WaitSet<A::Wait, B::Wait>;
 
-    fn register(&self, waker: u64, wait: Self::Wait) -> Registered {
+    fn register(&self, waker: u64, wait: Self::Wait) -> Registered
+        total_if {
+            A-Source.register-total_if this-call (record { now = self.now.0 }) waker wait.first
+            × B-Source.register-total_if this-call (record { now = self.now.1 }) waker wait.second
+            × A-Source.cancel-total_if this-call (record { now = self.now.0 }) waker
+            × B-Wait-Drop.drop-total_if this-call wait.second
+        }
+        panics_only_if {
+            A-Source.register-allows this-call (record { now = self.now.0 }) waker wait.first panic
+            ⊎ B-Source.register-allows this-call (record { now = self.now.1 }) waker wait.second panic
+            ⊎ A-Source.cancel-allows this-call (record { now = self.now.0 }) waker panic
+            ⊎ B-Wait-Drop.drop-allows this-call wait.second panic
+        }
+    {
         let WaitSet { first, second } = wait;
         if let Registered::AlreadyMet = self.0.register(waker, first) {
             return Registered::AlreadyMet;
@@ -36,7 +49,16 @@ impl<A: Source, B: Source> Source for (A, B) {
         Registered::Waiting
     }
 
-    fn cancel(&self, waker: u64) {
+    fn cancel(&self, waker: u64)
+        total_if {
+            A-Source.cancel-total_if this-call (record { now = self.now.0 }) waker
+            × B-Source.cancel-total_if this-call (record { now = self.now.1 }) waker
+        }
+        panics_only_if {
+            A-Source.cancel-allows this-call (record { now = self.now.0 }) waker panic
+            ⊎ B-Source.cancel-allows this-call (record { now = self.now.1 }) waker panic
+        }
+    {
         self.0.cancel(waker);
         self.1.cancel(waker);
     }
@@ -45,11 +67,17 @@ impl<A: Source, B: Source> Source for (A, B) {
 impl<S: Source> Source for &S {
     type Wait = S::Wait;
 
-    fn register(&self, waker: u64, wait: Self::Wait) -> Registered {
+    fn register(&self, waker: u64, wait: Self::Wait) -> Registered
+        total_if { S-Source.register-total_if this-call self.now waker wait }
+        panics_only_if { S-Source.register-allows this-call self.now waker wait panic }
+    {
         (**self).register(waker, wait)
     }
 
-    fn cancel(&self, waker: u64) {
+    fn cancel(&self, waker: u64)
+        total_if { S-Source.cancel-total_if this-call self.now waker }
+        panics_only_if { S-Source.cancel-allows this-call self.now waker panic }
+    {
         (**self).cancel(waker)
     }
 }

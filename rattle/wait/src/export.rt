@@ -6,6 +6,9 @@
 ghost { use std.Option as option };
 ghost { from Rattle.wait.types use Pending, Ready };
 
+#[cfg(test)]
+mod test;
+
 use crate::queue::{Closed, Queue};
 use crate::set::Source;
 use crate::signal::{Refused, Signal};

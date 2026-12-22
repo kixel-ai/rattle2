@@ -24,6 +24,6 @@ bootstrap:
 mir: toolchain
     quest gate rattle/mir.sh
 
-# Prove rattle/wait with the pinned Rattle, run its two-thread program, and check that planted bugs are refused.
+# Prove rattle/wait with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
 wait: toolchain
     quest gate rattle/wait.sh

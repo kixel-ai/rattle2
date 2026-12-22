@@ -1,5 +1,5 @@
 -- Who is woken by a change, and what a source's history says of a wait.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
 from Rattle.wait.specs.State use eval
 from RattleGenerated.Prelude use min
 from RattleOwnership.References use MutValue
@@ -60,6 +60,12 @@ published state = record state { version = state.version + 1 }
 
 abbrev pub closing : State → State
 closing state = record state { closed = true }
+
+abbrev pub pushed : State → State
+pushed state = record state { items = state.items + 1; room = state.room - 1 }
+
+abbrev pub popped : State → State
+popped state = record state { items = state.items - 1; room = state.room + 1 }
 
 abbrev pub first : {A : Type 0} → List A → Option A
 first [] = none

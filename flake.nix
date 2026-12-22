@@ -31,45 +31,51 @@
       rust.extensions = [ ];
       perSystem =
         { pkgs, system, ... }:
+        let
+          inherit (pkgs) lib;
+          # Rattle and its sandbox run only on Linux. `just ci` needs neither.
+          inherit (pkgs.stdenv.hostPlatform) isLinux;
+        in
         {
           # The /usr that rattle/sandbox.sh shows to Rattle, which expects an ordinary Linux.
-          packages.rattle-root =
-            (pkgs.buildFHSEnv {
-              name = "rattle";
-              targetPkgs =
-                pkgs: with pkgs; [
-                  bash
-                  cacert
-                  coreutils
-                  curl
-                  diffutils
-                  file
-                  findutils
-                  gawk
-                  gcc
-                  git
-                  gnugrep
-                  gnused
-                  gnutar
-                  gzip
-                  patch
-                  python3
-                  rustup
-                  stdenv.cc.cc.lib
-                  unzip
-                  util-linux
-                  which
-                  xz
-                  zip
-                  zlib
-                ];
-              # Bazelisk's package has a sha256sum of its own, which would hide coreutils'.
-              extraBuildCommands = "ln -s ${pkgs.bazelisk}/bin/bazelisk $out/usr/bin/bazel";
-            }).fhsenv;
-          shell.packages = with pkgs; [
-            bubblewrap
-            clang
-            python3
+          packages = lib.optionalAttrs isLinux {
+            rattle-root =
+              (pkgs.buildFHSEnv {
+                name = "rattle";
+                targetPkgs =
+                  pkgs: with pkgs; [
+                    bash
+                    cacert
+                    coreutils
+                    curl
+                    diffutils
+                    file
+                    findutils
+                    gawk
+                    gcc
+                    git
+                    gnugrep
+                    gnused
+                    gnutar
+                    gzip
+                    patch
+                    python3
+                    rustup
+                    stdenv.cc.cc.lib
+                    unzip
+                    util-linux
+                    which
+                    xz
+                    zip
+                    zlib
+                  ];
+                # Bazelisk's package has a sha256sum of its own, which would hide coreutils'.
+                extraBuildCommands = "ln -s ${pkgs.bazelisk}/bin/bazelisk $out/usr/bin/bazel";
+              }).fhsenv;
+          };
+          shell.packages = lib.optionals isLinux [ pkgs.bubblewrap ] ++ [
+            pkgs.clang
+            pkgs.python3
             rust2.packages.${system}.ffi
           ];
         };

@@ -1,0 +1,64 @@
+public_fn boundary::mask {
+    parameter "Column"
+    result "u8"
+}
+public_fn boundary::remaining {
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    result "u64"
+}
+public_fn boundary::count_if {
+    parameter "&[u8]"
+    parameter "&mut (dyn FnMut(u8) -> bool + Unconditional + Drop)"
+    result "usize"
+}
+public_fn boundary::deposit {
+    parameter "u64"
+    result "u64"
+}
+public_fn boundary::first_digit {
+    parameter "&str"
+    result "Option<u32>"
+}
+public_fn boundary::reverse {
+    parameter "&mut [u8]"
+}
+public_impl boundary "Shape" for "Square"
+public_impl boundary "Shape" for "Boxes"
+public_fn boundary::zoo {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::remaining_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::mask_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::count_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::deposit_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::digit_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::reverse_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type boundary::Column {
+    derive "Clone"
+    derive "Copy"
+    field "value" "u32" private invariant
+    ghost "below"
+}
+public_impl boundary "TryFrom < u32 >" for "Column"
+public_impl boundary "From < Column >" for "u32"

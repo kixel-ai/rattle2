@@ -1,48 +1,26 @@
-fn spike::sum(_0: t1) -> u64 {
-    term t0 = u8
-    term t1 = core::slice::RefSlice<t0>
-    let _1: u64
+fn spike::sum_of(_0: t0) -> u64 {
+    term t0 = spike::Summable
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    let _1: non_null
     let _2: u64
-    let _3: usize
-    let _4: bool
-    let _5: usize
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
     let _6: usize
-    let _7: u64
-    let _8: usize
-    let _9: u8
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
     let _10: non_null
     let _11: non_null
-    let _12: usize
-    let _13: u32
-    let _14: unit
-    let _15: raw_pointer
-    let _16: non_null
-    let _17: non_null
-    _2 = 0:u64
-    _3 = 0:usize
-    block {
-        loop {
-            _5 = _3
-            _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
-            _4 = lt usize _5, _6
-            cond _4 {
-                _8 = _3
-                _12 = extract _0.0.1
-                _10 = extract _0.0.0
-                _12 = sub.strict usize _12, _8
-                _12 = sub.strict usize _12, 1:usize
-                _16 = address_of *(_10: u8).further(_8)
-                _9 = load *(_16: u8)
-                _7 = cast u8 -> u64 _9
-                _2 = add.strict u64 _2, _7
-                _3 = add.strict usize _3, 1:usize
-            } else {
-                exit 1
-            }
-        }
+    with_storage _1: t0 {
+        store *(_1: t0) = _0
+        _6 = load *(_1: t0).0.0.0.1
+        _4 = load *(_1: t0).0.0.0.0
+        _3 = construct t2.0(_4, _6)
+        _2 = call spike::sum(_3)
+        return _2
     }
-    _1 = _2
-    return _1
 }
 
 fn spike::tally(_0: t1) -> u64 {
@@ -99,7 +77,7 @@ fn spike::tally(_0: t1) -> u64 {
     let _46: non_null
     with_storage _2: t4 {
         _6 = construct t2.0(0:u8, 0:u32, 0:u16)
-        _7 = intrinsic repeat.term.4(_6)
+        _7 = intrinsic repeat<t4>(_6)
         store *(_2: t4) = _7
         _3 = 0:usize
         block {
@@ -185,6 +163,86 @@ fn spike::tally(_0: t1) -> u64 {
     return _1
 }
 
+fn "spike::impl-TryFrom-a-u8-for-Summable-a::try_from"(_0: t4) -> t2 {
+    term t0 = spike::Summable
+    term t1 = unit
+    term t2 = core::result::Result<t0, t1>
+    term t3 = u8
+    term t4 = core::slice::RefSlice<t3>
+    let _1: t2
+    let _2: bool
+    let _3: usize
+    let _4: t0
+    let _5: t4
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_0)
+    _2 = le usize _3, 72057594037927936:usize
+    cond _2 {
+        _8 = extract _0.0.1
+        _6 = extract _0.0.0
+        _5 = construct t4.0(_6, _8)
+        _4 = construct t0.0(_5)
+        _1 = construct t2.0(_4)
+    } else {
+        _1 = construct t2.1(0:unit)
+    }
+    return _1
+}
+
+fn spike::sum(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    let _1: u64
+    let _2: u64
+    let _3: usize
+    let _4: bool
+    let _5: usize
+    let _6: usize
+    let _7: u64
+    let _8: usize
+    let _9: u8
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    _2 = 0:u64
+    _3 = 0:usize
+    block {
+        loop {
+            _5 = _3
+            _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+            _4 = lt usize _5, _6
+            cond _4 {
+                _8 = _3
+                _12 = extract _0.0.1
+                _10 = extract _0.0.0
+                _12 = sub.strict usize _12, _8
+                _12 = sub.strict usize _12, 1:usize
+                _16 = address_of *(_10: u8).further(_8)
+                _9 = load *(_16: u8)
+                _7 = cast u8 -> u64 _9
+                _2 = add.strict u64 _2, _7
+                _3 = add.strict usize _3, 1:usize
+            } else {
+                exit 1
+            }
+        }
+    }
+    _1 = _2
+    return _1
+}
+
 fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
     term t1 = core::slice::RefSlice<t0>
     let _1: usize
@@ -260,6 +318,12 @@ fn "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0: u64, _1: u64) -
     return _2
 }
 
+type spike::Summable {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    variant(t1)
+}
+
 type core::slice::RefSlice<t0> {
     term t1 = non_null
     variant(non_null, usize)
@@ -268,5 +332,10 @@ type core::slice::RefSlice<t0> {
 type spike::Cell {
     variant(u8, u32, u16)
     order [1, 2, 0]
+}
+
+type core::result::Result<t0, t1> {
+    variant(t0)
+    variant(t1)
 }
 

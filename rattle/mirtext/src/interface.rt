@@ -1,0 +1,261 @@
+//! What a crate's public items promise and ask, which MIR doesn't have. `mir2rs` needs it to know what safe Rust may
+//! call.
+//!
+//! It comes from the crate's source, as the compiler's own parser reads it. `rattle expand` writes the items that macros
+//! make. Those have no module here, so one that isn't in the root is refused later, since its path is wrong.
+
+use std::fs;
+use syntax::{
+    Expr, ExprKind, FieldKind, Fields, File, Function, Generic, GenericKind, Impl, Item, ItemKind, List, Literal, Parameter, Type, Visibility,
+};
+
+pub fn print(name: &str, root: &str, expansion: &str) -> Result<String, String> {
+    let mut printer = Printer { text: String::new() };
+    let folder = match root.rfind('/') {
+        Some(end) => String::from(&root[..end]),
+        None => String::from("."),
+    };
+    printer.file(name, root, &folder, true)?;
+    printer.file(name, expansion, "", true)?;
+    Ok(printer.text)
+}
+
+struct Printer {
+    text: String,
+}
+
+impl Printer {
+    fn line(&mut self, text: &str) {
+        self.text.push_str(text);
+        self.text.push('\n');
+    }
+
+    fn file(&mut self, module: &str, path: &str, folder: &str, is_public: bool) -> Result<(), String> {
+        let text = fs::read_to_string(path).map_err(|error| format!("can't read {path}: {error}"))?;
+        let file: File<'_> = syntax::parse_file(&text);
+        if !file.errors().is_empty() {
+            return Err(format!("{path} has syntax errors"));
+        }
+        self.items(module, file.items(), folder, is_public)
+    }
+
+    fn items(
+        &mut self,
+        module: &str,
+        items: List<'_, Item<'_>>,
+        folder: &str,
+        is_public: bool,
+    ) -> Result<(), String> {
+        let mut at = 0;
+        while let Some(item) = items.get(at) {
+            at += 1;
+            let is_public = is_public && matches!(item.visibility(), Visibility::Public);
+            match item.kind() {
+                ItemKind::InnerAttribute(it) if it.name().as_str() == "targets" => {
+                    let mut targets = Vec::new();
+                    let mut index = 0;
+                    while let Some(target) = it.arguments().get(index) {
+                        targets.push(expression(target)?);
+                        index += 1;
+                    }
+                    self.line(&format!("crate {module} {}", targets.join(" ")));
+                }
+                ItemKind::Function(it) if is_public => self.function(module, item, it)?,
+                ItemKind::Struct(it) if is_public => {
+                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty())?;
+                    let fields = match it.fields() {
+                        Fields::Unit => None,
+                        Fields::Named(fields) | Fields::Tuple(fields) => Some(fields),
+                    };
+                    if let Some(fields) = fields {
+                        self.fields(fields)?;
+                    }
+                    self.line("}");
+                }
+                ItemKind::Enum(it) if is_public => {
+                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty())?;
+                    self.line("    enum");
+                    self.line("}");
+                }
+                ItemKind::Impl(it) => self.implementation(module, it)?,
+                ItemKind::Module { name, items } => {
+                    let name = name.as_str();
+                    let inner = format!("{module}::{name}");
+                    let inner_folder = format!("{folder}/{name}");
+                    if !item.attributes().is_empty() && has(item, "path") {
+                        return Err(format!("no translation for the `#[path]` of {inner}"));
+                    }
+                    match items {
+                        Some(items) => self.items(&inner, items, &inner_folder, is_public)?,
+                        None => self.file(&inner, &format!("{folder}/{name}.rt"), &inner_folder, is_public)?,
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn function(&mut self, module: &str, item: Item<'_>, it: Function<'_>) -> Result<(), String> {
+        self.line(&format!("public_fn {module}::{} {{", it.name().as_str()));
+        if item.is_unsafe() {
+            self.line("    unsafe");
+        }
+        self.generics(it.generics())?;
+        let mut index = 0;
+        while let Some(parameter) = it.parameters().get(index) {
+            index += 1;
+            let ty = match parameter {
+                Parameter::Pattern { ty: Some(ty), .. } => written(ty)?,
+                _ => String::from("\"self\""),
+            };
+            self.line(&format!("    parameter {ty}"));
+        }
+        if let Some(ty) = it.result() {
+            self.line(&format!("    result {}", written(ty)?));
+        }
+        index = 0;
+        while let Some(clause) = it.clauses().get(index) {
+            index += 1;
+            let star = if clause.has_star() { "*" } else { "" };
+            self.line(&format!("    clause \"{}{star}\"", clause.keyword().as_str()));
+        }
+        if !it.predicates().is_empty() {
+            self.line("    clause \"where\"");
+        }
+        self.line("}");
+        Ok(())
+    }
+
+    /// `mir2rs` refuses a `generic`. A lifetime with a bound is one, since the Rust would lose the bound.
+    fn generics(&mut self, generics: List<'_, Generic<'_>>) -> Result<(), String> {
+        let mut index = 0;
+        while let Some(it) = generics.get(index) {
+            index += 1;
+            let kind = match it.kind() {
+                GenericKind::Lifetime { bounds } if bounds.is_empty() => "lifetime",
+                _ => "generic",
+            };
+            self.line(&format!("    {kind} \"{}\"", it.name().as_str()));
+        }
+        Ok(())
+    }
+
+    fn type_head(
+        &mut self,
+        module: &str,
+        item: Item<'_>,
+        name: &str,
+        generics: List<'_, Generic<'_>>,
+        has_no_bounds: bool,
+    ) -> Result<(), String> {
+        self.line(&format!("public_type {module}::{name} {{"));
+        self.generics(generics)?;
+        if !has_no_bounds {
+            self.line("    generic \"where\"");
+        }
+        let mut index = 0;
+        while let Some(attribute) = item.attributes().get(index) {
+            index += 1;
+            if attribute.name().as_str() == "derive" {
+                let mut at = 0;
+                while let Some(it) = attribute.arguments().get(at) {
+                    at += 1;
+                    self.line(&format!("    derive \"{}\"", expression(it)?));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn fields(&mut self, fields: List<'_, syntax::Field<'_>>) -> Result<(), String> {
+        let mut index = 0;
+        while let Some(field) = fields.get(index) {
+            let visibility = match field.visibility() {
+                Visibility::Public => "public",
+                _ => "private",
+            };
+            match field.kind() {
+                FieldKind::Real { name, ty, .. } => {
+                    let name = match name {
+                        Some(name) => String::from(name.as_str()),
+                        None => format!("{index}"),
+                    };
+                    let is_in_invariant = is_mentioned(fields, &name);
+                    let mark = if is_in_invariant { " invariant" } else { "" };
+                    self.line(&format!("    field \"{name}\" {} {visibility}{mark}", written(ty)?));
+                }
+                FieldKind::Ghost { name, .. } => self.line(&format!("    ghost \"{}\"", name.as_str())),
+            }
+            index += 1;
+        }
+        Ok(())
+    }
+
+    /// Conversions are how safe Rust makes a type with an invariant, and reads it.
+    fn implementation(&mut self, module: &str, it: Impl<'_>) -> Result<(), String> {
+        if let Some(path) = it.trait_path() {
+            let mut end = if it.predicates().is_empty() { "" } else { " where" };
+            let mut index = 0;
+            while let Some(generic) = it.generics().get(index) {
+                index += 1;
+                match generic.kind() {
+                    GenericKind::Lifetime { bounds } if bounds.is_empty() => {}
+                    _ => end = " where",
+                }
+            }
+            self.line(&format!(
+                "public_impl {module} {} for {}{end}",
+                quoted(path.written().as_str())?,
+                written(it.self_type())?
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// An argument of an attribute.
+fn expression(it: Expr<'_>) -> Result<String, String> {
+    match it.kind() {
+        ExprKind::Literal(token) if let Ok(Literal::String(text)) = token.value() => Ok(format!("\"{text}\"")),
+        ExprKind::Path(path) => Ok(String::from(path.written().as_str())),
+        _ => Err(String::from("no translation for an attribute whose argument is neither a name nor a string")),
+    }
+}
+
+fn has(item: Item<'_>, name: &str) -> bool {
+    let mut index = 0;
+    while let Some(attribute) = item.attributes().get(index) {
+        if attribute.name().as_str() == name {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Whether the type's invariant names this field.
+fn is_mentioned(fields: List<'_, syntax::Field<'_>>, name: &str) -> bool {
+    let mut index = 0;
+    while let Some(field) = fields.get(index) {
+        if let FieldKind::Ghost { ty, .. } = field.kind()
+            && syntax::antt_mentions(ty.as_str().as_bytes(), name.as_bytes())
+        {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+fn written(ty: Type<'_>) -> Result<String, String> {
+    quoted(ty.written().as_str())
+}
+
+fn quoted(text: &str) -> Result<String, String> {
+    if text.contains('"') {
+        return Err(format!("no translation for a string in {text}"));
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    Ok(format!("\"{}\"", words.join(" ")))
+}

@@ -1,0 +1,1131 @@
+//! Writes a function's body as Rust. `logic/semantics/denotation/src` in Rattle says what each statement does.
+
+use crate::emit::{Dispatch, Emitter, Method, Purpose, number};
+use crate::ops::{self, Scalar};
+use crate::syntax::*;
+use crate::types::{Environment, Id, Result, Type, lookup};
+use std::collections::BTreeSet;
+use std::fmt::Write;
+
+/// What an `exit` can leave or go round.
+#[derive(Clone, Copy)]
+struct Scope {
+    is_loop: bool,
+    label: usize,
+}
+
+struct Body<'e, 't, 'p> {
+    emitter: &'e mut Emitter<'t, 'p>,
+    environment: Environment,
+    locals: Vec<Id>,
+    result: Id,
+    scopes: Vec<Scope>,
+    labels: usize,
+    used: BTreeSet<usize>,
+    text: String,
+    depth: usize,
+    /// Within `each_lane`, how many lanes there are. A vector then stands for its lane `i`.
+    lanes: Option<u64>,
+}
+
+/// A place in memory.
+struct Address {
+    pointer: String,
+    ty: Id,
+    is_unaligned: bool,
+}
+
+pub fn text(
+    emitter: &mut Emitter,
+    name: &str,
+    function: &Function,
+    environment: Environment,
+) -> Result<String> {
+    let statements = function.body.as_ref().map_err(Clone::clone)?;
+    let result = emitter.types.resolve(function.result, &environment)?;
+    let mut body = Body {
+        emitter,
+        environment,
+        locals: Vec::new(),
+        result,
+        scopes: Vec::new(),
+        labels: 0,
+        used: BTreeSet::new(),
+        text: String::new(),
+        depth: 1,
+        lanes: None,
+    };
+    body.check_terms()?;
+    body.emitter.layouts(result)?;
+    body.add_locals(&function.locals)?;
+    let mut parameters = Vec::new();
+    for index in 0..function.parameters {
+        let ty = body.emitter.ty(body.locals[index])?;
+        parameters.push(format!("mut _{index}: {ty}"));
+    }
+    body.statements(statements)?;
+    // Rattle proved that every way through the body returns.
+    if !ends(statements) {
+        body.line("rt::unreachable()");
+    }
+    let declarations = body.declarations(function.parameters..function.locals.len())?;
+    let result = body.emitter.ty(result)?;
+    Ok(format!(
+        "pub unsafe fn {name}({}) -> {result} {{\n{declarations}{}}}\n",
+        parameters.join(", "),
+        body.text
+    ))
+}
+
+fn ends(statements: &[Statement]) -> bool {
+    matches!(
+        statements.last(),
+        Some(
+            Statement::Return(_)
+                | Statement::Abort
+                | Statement::Unreachable
+                | Statement::Exit(_)
+        )
+    )
+}
+
+impl Body<'_, '_, '_> {
+    /// Rattle aborts on entry if a term has no value or a local no layout. We refuse the program instead.
+    fn check_terms(&self) -> Result<()> {
+        for (index, term) in self.environment.iter().enumerate() {
+            if let Err(error) = term {
+                return Err(format!("the term t{index} has no value: {error}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn add_locals(&mut self, types: &[Ty]) -> Result<()> {
+        for &ty in types {
+            let ty = self.emitter.types.resolve(ty, &self.environment)?;
+            self.emitter.layouts(ty)?;
+            self.locals.push(ty);
+        }
+        Ok(())
+    }
+
+    fn declarations(&mut self, locals: std::ops::Range<usize>) -> Result<String> {
+        let mut text = String::new();
+        for index in locals {
+            if self.used.remove(&index) {
+                let ty = self.emitter.ty(self.locals[index])?;
+                let indent = "    ".repeat(self.depth);
+                let _ = writeln!(text, "{indent}let mut _{index}: {ty} = rt::zeroed();");
+            }
+        }
+        Ok(text)
+    }
+
+    fn line(&mut self, text: &str) {
+        self.text += &"    ".repeat(self.depth);
+        self.text += text;
+        self.text += "\n";
+    }
+
+    fn inner(&mut self, statements: &[Statement]) -> Result<()> {
+        self.depth += 1;
+        self.statements(statements)?;
+        self.depth -= 1;
+        Ok(())
+    }
+
+    fn statements(&mut self, statements: &[Statement]) -> Result<()> {
+        statements.iter().try_for_each(|it| self.statement(it))
+    }
+
+    fn local(&mut self, index: usize) -> Result<Id> {
+        self.used.insert(index);
+        self.locals
+            .get(index)
+            .copied()
+            .ok_or(format!("there is no local _{index}"))
+    }
+
+    fn resolve(&mut self, ty: Ty) -> Result<Id> {
+        self.emitter.types.resolve(ty, &self.environment)
+    }
+
+    /// Two types have to be the same, and rustc would see it if they aren't. This error is easier to read.
+    fn same(&self, found: Id, expected: Id) -> Result<()> {
+        if found == expected || self.pointers(found, expected) {
+            return Ok(());
+        }
+        let names = &self.emitter.types;
+        Err(format!(
+            "a value is a {}, and not a {}",
+            names.name(found),
+            names.name(expected)
+        ))
+    }
+
+    fn pointers(&self, left: Id, right: Id) -> bool {
+        let is_pointer =
+            |it| matches!(self.emitter.types.get(it), Type::RawPointer | Type::NonNull);
+        is_pointer(left) && is_pointer(right)
+    }
+
+    fn assign(&mut self, local: usize, value: &str, ty: Id) -> Result<()> {
+        let own = self.local(local)?;
+        self.same(ty, own).map_err(|it| format!("at _{local}: {it}"))?;
+        self.line(&format!("_{local} = {value};"));
+        Ok(())
+    }
+
+    fn unit(&mut self) -> Id {
+        self.emitter.types.intern(Type::Unit)
+    }
+
+    fn statement(&mut self, statement: &Statement) -> Result<()> {
+        match statement {
+            Statement::Assign(local, rvalue) => {
+                let hint = self.local(*local)?;
+                let (value, ty) = self.rvalue(rvalue, hint)?;
+                self.assign(*local, &value, ty)?;
+            }
+            Statement::Store(place, operand) => {
+                let place = self.place(place)?;
+                let (value, ty) = self.operand(operand)?;
+                self.same(ty, place.ty)?;
+                let method = if place.is_unaligned { "write_unaligned" } else { "write" };
+                let pointer = self.cast(&place)?;
+                self.line(&format!("{pointer}.{method}({value});"));
+            }
+            Statement::Bulk(local, bulk, operands) => self.bulk(*local, *bulk, operands)?,
+            Statement::Vector(local, vector) => self.vector(*local, vector)?,
+            Statement::Call(local, callee, operands) => {
+                let result = self.local(*local)?;
+                let mut values = Vec::new();
+                let mut types = Vec::new();
+                for operand in operands {
+                    let (value, ty) = self.operand(operand)?;
+                    values.push(value);
+                    types.push(ty);
+                }
+                let (name, table) = self.callee(callee, &types, result)?;
+                if let Some(table) = table {
+                    values.insert(0, table);
+                }
+                self.line(&format!("_{local} = {name}({});", values.join(", ")));
+            }
+            Statement::ReadConstant(local, witness, trait_name, index) => {
+                let ty = self.local(*local)?;
+                let value = match self.generic(witness)? {
+                    Witness::Known(witness) => {
+                        self.emitter.constant_of(witness, trait_name, *index, ty)?
+                    }
+                    Witness::Table(pointer, part) => {
+                        let name = self.emitter.dispatch(Dispatch {
+                            trait_name: trait_name.clone(),
+                            part,
+                            purpose: Purpose::Constant(*index, ty),
+                        });
+                        format!("{name}({pointer})")
+                    }
+                };
+                self.line(&format!("_{local} = {value};"));
+            }
+            Statement::Storage(local, ty, body) => {
+                let ty = self.resolve(*ty)?;
+                let ty = self.emitter.ty(ty)?;
+                self.local(*local)?;
+                self.line("{");
+                self.depth += 1;
+                self.line(&format!("let mut storage = core::mem::MaybeUninit::<{ty}>::uninit();"));
+                self.line(&format!("_{local} = (&raw mut storage).cast::<u8>();"));
+                self.statements(body)?;
+                self.depth -= 1;
+                self.line("}");
+            }
+            Statement::WithWitness(opened) => self.with_witness(opened)?,
+            Statement::Cond(condition, on_true, on_false) => {
+                let (condition, ty) = self.operand(condition)?;
+                if *self.emitter.types.get(ty) != Type::Bool {
+                    return Err("a condition isn't a `bool`".into());
+                }
+                self.line(&format!("if {condition} {{"));
+                self.inner(on_true)?;
+                if !on_false.is_empty() {
+                    self.line("} else {");
+                    self.inner(on_false)?;
+                }
+                self.line("}");
+            }
+            Statement::Switch(operand, arms, otherwise) => {
+                let (value, ty) = self.operand(operand)?;
+                let value = match Scalar::of(self.emitter.types.get(ty)) {
+                    Some(Scalar::Bool) => format!("{value} as u8"),
+                    // Rattle's keys are the bits of its own `usize`.
+                    Some(Scalar::Number(it)) if it.is_word() => format!("{value} as u64"),
+                    Some(Scalar::Number(it)) => format!("{value} as {}", it.unsigned()),
+                    _ => return Err("a switch isn't on an integer".into()),
+                };
+                self.line(&format!("match {value} {{"));
+                self.depth += 1;
+                for (keys, body) in arms {
+                    let keys: Vec<String> = keys.iter().map(u128::to_string).collect();
+                    self.line(&format!("{} => {{", keys.join(" | ")));
+                    self.inner(body)?;
+                    self.line("}");
+                }
+                self.line("_ => {");
+                self.inner(otherwise)?;
+                self.line("}");
+                self.depth -= 1;
+                self.line("}");
+            }
+            Statement::Block(body) => self.scope(false, body)?,
+            Statement::Loop(body) => self.scope(true, body)?,
+            Statement::Exit(depth) => {
+                let scope = self.scopes.iter().rev().nth(*depth);
+                let scope = *scope.ok_or("an exit leaves the function")?;
+                self.line(&if scope.is_loop {
+                    format!("continue 'l{};", scope.label)
+                } else {
+                    format!("break 'b{};", scope.label)
+                });
+            }
+            Statement::Return(operand) => {
+                let (value, ty) = self.operand(operand)?;
+                self.same(ty, self.result)?;
+                self.line(&format!("return {value};"));
+            }
+            Statement::Abort => self.line("rt::abort();"),
+            Statement::Unreachable => self.line("rt::unreachable();"),
+        }
+        Ok(())
+    }
+
+    fn scope(&mut self, is_loop: bool, body: &[Statement]) -> Result<()> {
+        let label = self.labels;
+        self.labels += 1;
+        self.scopes.push(Scope { is_loop, label });
+        self.line(&if is_loop {
+            format!("'l{label}: loop {{")
+        } else {
+            format!("'b{label}: {{")
+        });
+        self.inner(body)?;
+        self.line("}");
+        self.scopes.pop();
+        Ok(())
+    }
+
+    /// Writes the body once for each type that the `dyn` can hide.
+    fn with_witness(&mut self, opened: &Opened) -> Result<()> {
+        let (table, _) = self.operand(&opened.table)?;
+        let (outer_terms, outer_locals) = (self.environment.len(), self.locals.len());
+        if opened.witness != outer_terms {
+            return Err("a witness's number isn't the next term's".into());
+        }
+        let (first, variables) = &opened.variables;
+        if !variables.is_empty() && *first != outer_locals {
+            return Err("a scope's variables aren't the next locals".into());
+        }
+        self.line(&format!("match rt::table({table}).id {{"));
+        self.depth += 1;
+        for (id, witness) in self.emitter.candidates(&opened.trait_name, None)? {
+            self.environment.push(Ok(witness));
+            self.emitter
+                .types
+                .add_terms(&opened.terms, &mut self.environment, 0);
+            self.check_terms()?;
+            self.add_locals(variables)?;
+            self.line(&format!("{id} => {{"));
+            let before = std::mem::take(&mut self.text);
+            self.inner(&opened.body)?;
+            self.depth += 1;
+            let declarations = self.declarations(outer_locals..self.locals.len())?;
+            self.depth -= 1;
+            let body = std::mem::replace(&mut self.text, before);
+            self.text += &declarations;
+            self.text += &body;
+            self.line("}");
+            self.environment.truncate(outer_terms);
+            self.locals.truncate(outer_locals);
+        }
+        // One of Rust's closures, which has no code here.
+        self.line("_ => rt::abort(),");
+        self.depth -= 1;
+        self.line("}");
+        Ok(())
+    }
+
+    fn bulk(&mut self, local: usize, bulk: Bulk, operands: &[Operand]) -> Result<()> {
+        let [first, second, size] = operands else {
+            return Err("a bulk operation doesn't have three operands".into());
+        };
+        let (first, _) = self.operand(first)?;
+        let (second, _) = self.operand(second)?;
+        let (size, _) = self.operand(size)?;
+        let unit = self.unit();
+        let (value, ty) = match bulk {
+            Bulk::Copy => (format!("core::ptr::copy::<u8>({second}, {first}, {size})"), unit),
+            Bulk::CopyNonoverlapping => (
+                format!("core::ptr::copy_nonoverlapping::<u8>({second}, {first}, {size})"),
+                unit,
+            ),
+            Bulk::Fill => (
+                format!("core::ptr::write_bytes::<u8>({first}, {second}, {size})"),
+                unit,
+            ),
+            Bulk::Compare => (
+                format!("rt::compare_bytes({first}, {second}, {size})"),
+                self.emitter.types.intern(Type::Int(Int::I8)),
+            ),
+        };
+        self.assign(local, &value, ty)
+    }
+
+    fn vector(&mut self, local: usize, vector: &Vector) -> Result<()> {
+        let own = self.local(local)?;
+        let own_type = self.emitter.types.get(own).clone();
+        let name = self.emitter.ty(own)?;
+        let value = match (vector, own_type) {
+            (Vector::EachLane(rvalue), Type::Simd(lane, count)) => {
+                self.lanes = Some(count);
+                let value = self.rvalue(rvalue, lane);
+                self.lanes = None;
+                let (value, ty) = value?;
+                self.same(ty, lane)?;
+                format!("{name}(core::array::from_fn(|i| {{ {value} }}))")
+            }
+            (Vector::AllOnesIf(rvalue), Type::Simd(lane, count)) => {
+                let bool = self.emitter.types.intern(Type::Bool);
+                self.lanes = Some(count);
+                let value = self.rvalue(rvalue, bool);
+                self.lanes = None;
+                let (value, ty) = value?;
+                self.same(ty, bool)?;
+                let Some(Scalar::Number(it)) = Scalar::of(self.emitter.types.get(lane)) else {
+                    return Err("a mask's lanes aren't integers".into());
+                };
+                let ty = it.rust();
+                format!(
+                    "{name}(core::array::from_fn(|i| {{ if {{ {value} }} {{ !(0 as {ty}) }} else {{ 0 }} }}))"
+                )
+            }
+            (Vector::FromArray(operand), Type::Simd(lane, count)) => {
+                let (value, ty) = self.operand(operand)?;
+                let array = self.emitter.types.intern(Type::Array(lane, count));
+                self.same(ty, array)?;
+                format!("{name}({value})")
+            }
+            (Vector::ToArray(operand), Type::Array(lane, count)) => {
+                let (value, ty) = self.operand(operand)?;
+                let simd = self.emitter.types.intern(Type::Simd(lane, count));
+                self.same(ty, simd)?;
+                format!("{value}.0")
+            }
+            (Vector::ToBitmask(operand), Type::Int(Int::U64)) => {
+                let (value, ty) = self.operand(operand)?;
+                let Type::Simd(lane, count) = *self.emitter.types.get(ty) else {
+                    return Err("a mask isn't a vector".into());
+                };
+                let test = match Scalar::of(self.emitter.types.get(lane)) {
+                    Some(Scalar::Bool) if count <= 64 => "it".to_string(),
+                    Some(Scalar::Number(_)) if count <= 64 => "it.leading_zeros() == 0".to_string(),
+                    _ => return Err("a mask's lanes are too many, or have no top bit".into()),
+                };
+                format!("rt::bitmask({value}.0, |it| {test})")
+            }
+            _ => return Err("a vector operation's result has another type".into()),
+        };
+        self.line(&format!("_{local} = {value};"));
+        Ok(())
+    }
+
+    // ---- What code a call runs
+
+    fn generic(&mut self, generic: &Generic) -> Result<Witness> {
+        Ok(match generic {
+            Generic::Known(term) => Witness::Known(lookup(&self.environment, *term)?),
+            Generic::Table(operand) => Witness::Table(self.operand(operand)?.0, None),
+            Generic::TablePart(operand, part) => {
+                Witness::Table(self.operand(operand)?.0, Some(*part))
+            }
+        })
+    }
+
+    /// Rattle gives a table no generic arguments, so only a `with_witness` opens one.
+    fn known(&mut self, generics: &[Generic]) -> Result<Vec<Id>> {
+        generics
+            .iter()
+            .map(|generic| match generic {
+                Generic::Known(term) => lookup(&self.environment, *term),
+                _ => Err("a table is a generic argument".into()),
+            })
+            .collect()
+    }
+
+    /// What to call, and a table to give it first.
+    fn callee(
+        &mut self,
+        callee: &Callee,
+        parameters: &[Id],
+        result: Id,
+    ) -> Result<(String, Option<String>)> {
+        match callee {
+            Callee::Function(path, arguments) => {
+                let arguments = self.known(arguments)?;
+                Ok((self.emitter.function(path, &arguments)?, None))
+            }
+            Callee::Method(witness, trait_name, index, more) => {
+                let more = self.known(more)?;
+                match self.generic(witness)? {
+                    Witness::Known(witness) => {
+                        let types = &mut self.emitter.types;
+                        let (path, arguments) = types.method(witness, trait_name, *index, &more)?;
+                        Ok((self.emitter.function(&path, &arguments)?, None))
+                    }
+                    Witness::Table(pointer, part) => {
+                        let name = self.emitter.dispatch(Dispatch {
+                            trait_name: trait_name.clone(),
+                            part,
+                            purpose: Purpose::Call(Method {
+                                index: *index,
+                                more,
+                                parameters: parameters.to_vec(),
+                                result,
+                            }),
+                        });
+                        Ok((name, Some(pointer)))
+                    }
+                }
+            }
+            Callee::Indirect(operand) => {
+                let (pointer, _) = self.operand(operand)?;
+                let mut types = Vec::new();
+                for &ty in parameters {
+                    types.push(self.emitter.ty(ty)?);
+                }
+                let result = self.emitter.ty(result)?;
+                let ty = format!("unsafe fn({}) -> {result}", types.join(", "));
+                Ok((
+                    format!("core::mem::transmute::<*mut u8, {ty}>({pointer})"),
+                    None,
+                ))
+            }
+        }
+    }
+
+    // ---- Values
+
+    fn operand(&mut self, operand: &Operand) -> Result<(String, Id)> {
+        match *operand {
+            Operand::Copy(local) => {
+                let ty = self.local(local)?;
+                if let (Some(count), &Type::Simd(lane, own)) =
+                    (self.lanes, self.emitter.types.get(ty))
+                {
+                    if count != own {
+                        return Err("two vectors have other numbers of lanes".into());
+                    }
+                    return Ok((format!("_{local}.0[i]"), lane));
+                }
+                Ok((format!("_{local}"), ty))
+            }
+            Operand::Constant(bits, ty) => {
+                let ty = self.resolve(ty)?;
+                Ok((self.emitter.scalar(bits, ty)?, ty))
+            }
+        }
+    }
+
+    fn scalar(&self, ty: Id) -> Result<Scalar> {
+        Scalar::of(self.emitter.types.get(ty)).ok_or_else(|| {
+            let name = self.emitter.types.name(ty);
+            format!("no translation for an operator on a {name}")
+        })
+    }
+
+    /// An operand of an operator, which has to be of the type that the operator says.
+    fn operand_as(&mut self, ty: Ty, operand: &Operand) -> Result<(String, Scalar)> {
+        let expected = self.resolve(ty)?;
+        let (value, found) = self.operand(operand)?;
+        self.same(found, expected)?;
+        Ok((value, self.scalar(expected)?))
+    }
+
+    /// `hint` is the type of the local that it goes to, which the operators with one possible result don't need.
+    fn rvalue(&mut self, rvalue: &Rvalue, hint: Id) -> Result<(String, Id)> {
+        let usize = self.emitter.types.intern(Type::Usize);
+        let u32 = self.emitter.types.intern(Type::Int(Int::U32));
+        let bool = self.emitter.types.intern(Type::Bool);
+        let pointer = self.emitter.types.intern(Type::RawPointer);
+        Ok(match rvalue {
+            Rvalue::Operand(operand) => self.operand(operand)?,
+            Rvalue::Unary(op, ty, operand) => {
+                let (value, scalar) = self.operand_as(*ty, operand)?;
+                let result = match op {
+                    Unary::IsNan => bool,
+                    // This gives a `float`, and the others may too.
+                    _ => self.float_or(*ty, hint)?,
+                };
+                (ops::unary(*op, scalar, &value)?, result)
+            }
+            Rvalue::Binary(op, ty, left, right) => {
+                let (a, left) = self.operand_as(*ty, left)?;
+                let (b, right) = self.operand(right)?;
+                let right = self.scalar(right)?;
+                let value = ops::binary(*op, left, right, &a, &b)?;
+                let result = match op {
+                    Binary::Eq
+                    | Binary::Ne
+                    | Binary::Lt
+                    | Binary::Le
+                    | Binary::Gt
+                    | Binary::Ge => bool,
+                    Binary::ThreeWay => self.emitter.types.intern(Type::Int(Int::I8)),
+                    _ => self.float_or(*ty, hint)?,
+                };
+                (value, result)
+            }
+            Rvalue::MulAdd(ty, operands) => {
+                let mut values = Vec::new();
+                for operand in operands {
+                    let (value, ty) = self.operand(operand)?;
+                    values.push(value);
+                    if !matches!(self.scalar(ty)?, Scalar::Float(_)) {
+                        return Err("no translation for `mul_add` on an integer".into());
+                    }
+                }
+                let value = format!("{}.mul_add({}, {})", values[0], values[1], values[2]);
+                (value, self.float_or(*ty, hint)?)
+            }
+            Rvalue::Cast(kind, from, to, operand) => {
+                let (value, from) = self.operand_as(*from, operand)?;
+                let ty = self.resolve(*to)?;
+                let to_scalar = self.scalar(ty)?;
+                (ops::cast(*kind, from, to_scalar, &value)?, self.float_or(*to, hint)?)
+            }
+            // The NaN has bits already. MIR lets us choose which.
+            Rvalue::ChooseBits(format, operand) => {
+                let (value, scalar) = self.operand_as(Ty::MaybeNan(*format), operand)?;
+                if scalar != Scalar::Float(*format) {
+                    return Err("`choose_bits` isn't on a float".into());
+                }
+                (value, self.resolve(Ty::Float(*format))?)
+            }
+            Rvalue::Construct(ty, variant, operands) => {
+                let ty = self.resolve(*ty)?;
+                let types = self.fields(ty, *variant)?;
+                let mut values = Vec::new();
+                for (index, operand) in operands.iter().enumerate() {
+                    let (value, found) = self.operand(operand)?;
+                    let expected = types.get(index).ok_or("a value has too many fields")?;
+                    self.same(found, expected)?;
+                    values.push(value);
+                }
+                (self.emitter.construct(ty, *variant, &values)?, ty)
+            }
+            Rvalue::Extract(operand, variant, index) => {
+                let (value, ty) = self.operand(operand)?;
+                let field = self.fields(ty, *variant)?.get(*index);
+                let field = field.ok_or(format!("a value has no field {variant}.{index}"))?;
+                let value = match self.emitter.types.get(ty) {
+                    Type::Array(..) => format!("{value}[{index}]"),
+                    Type::Simd(..) => format!("{value}.0[{index}]"),
+                    _ if self.emitter.is_struct(ty)? => format!("{value}.f{index}"),
+                    _ => {
+                        let [narrow, wide] = self.emitter.layouts(ty)?;
+                        let offset =
+                            number(narrow.offsets[*variant][*index], wide.offsets[*variant][*index]);
+                        let field = self.emitter.ty(field)?;
+                        format!("rt::field::<_, {field}>(&{value}, {variant}, {offset})")
+                    }
+                };
+                (value, field)
+            }
+            Rvalue::VariantOf(operand) => {
+                let (value, ty) = self.operand(operand)?;
+                let value = if self.has_tag(ty)? {
+                    format!("rt::Enum::variant_of(&{value})")
+                } else {
+                    "0u32".to_string()
+                };
+                (value, u32)
+            }
+            Rvalue::VariantAt(place) => {
+                let place = self.place(place)?;
+                let value = if self.has_tag(place.ty)? {
+                    let ty = self.emitter.ty(place.ty)?;
+                    format!("<{ty} as rt::Enum>::variant({})", place.pointer)
+                } else {
+                    "0u32".to_string()
+                };
+                (value, u32)
+            }
+            Rvalue::Load(place) => {
+                let place = self.place(place)?;
+                let method = if place.is_unaligned { "read_unaligned" } else { "read" };
+                (format!("{}.{method}()", self.cast(&place)?), place.ty)
+            }
+            Rvalue::AddressOf(place) => (self.place(place)?.pointer, pointer),
+            Rvalue::SizeOf(ty) => {
+                let ty = self.resolve(*ty)?;
+                (format!("size_of::<{}>()", self.emitter.ty(ty)?), usize)
+            }
+            Rvalue::AlignOf(ty) => {
+                let ty = self.resolve(*ty)?;
+                (format!("align_of::<{}>()", self.emitter.ty(ty)?), usize)
+            }
+            Rvalue::SizeFrom(generic) => (self.table_field(generic, "size")?, usize),
+            Rvalue::AlignFrom(generic) => (self.table_field(generic, "align")?, usize),
+            Rvalue::ConstValue(term) => {
+                let number = lookup(&self.environment, *term)?;
+                let number = self.emitter.types.number(number)?;
+                (self.emitter.word(number)?, usize)
+            }
+            Rvalue::IsSame(left, right) => {
+                let (left, right) = (self.table_of(left)?, self.table_of(right)?);
+                self.emitter.check_types_differ()?;
+                (format!("rt::table({left}).id == rt::table({right}).id"), bool)
+            }
+            Rvalue::FunctionPointer(callee) => (self.function_pointer(callee)?, pointer),
+            Rvalue::TablePointer(term) => {
+                let witness = lookup(&self.environment, *term)?;
+                (self.emitter.table_pointer(witness)?, pointer)
+            }
+            Rvalue::StaticPointer(path) => {
+                (format!("{}.get()", self.emitter.static_name(path)?), pointer)
+            }
+            Rvalue::ThreadLocalPointer(path) => {
+                let name = self.emitter.thread_local_name(path)?;
+                (format!("{name}.with(|it| it.get())"), pointer)
+            }
+            Rvalue::Intrinsic(intrinsic, types, operands) => {
+                self.intrinsic(intrinsic, types, operands)?
+            }
+        })
+    }
+
+    /// The type of an operator's result. A float's may be of the other kind, whose NaN has bits.
+    fn float_or(&mut self, ty: Ty, hint: Id) -> Result<Id> {
+        let ty = self.resolve(ty)?;
+        let is_kind = |own: Id| match self.emitter.types.get(own) {
+            Type::Float(format) | Type::MaybeNan(format) => Some(*format),
+            _ => None,
+        };
+        Ok(match (is_kind(ty), is_kind(hint)) {
+            (Some(own), Some(other)) if own == other => hint,
+            _ => ty,
+        })
+    }
+
+    fn table_field(&mut self, generic: &Generic, field: &str) -> Result<String> {
+        match generic {
+            // A trait's first part is its `Self`.
+            Generic::TablePart(operand, 0) => {
+                let (pointer, _) = self.operand(operand)?;
+                Ok(format!("rt::table({pointer}).{field}"))
+            }
+            Generic::Known(term) => {
+                let ty = lookup(&self.environment, *term)?;
+                Ok(format!("{field}_of::<{}>()", self.emitter.ty(ty)?))
+            }
+            _ => Err("no translation for the size of a table's other parts".into()),
+        }
+    }
+
+    fn table_of(&mut self, generic: &Generic) -> Result<String> {
+        match self.generic(generic)? {
+            Witness::Known(witness) => self.emitter.table_pointer(witness),
+            Witness::Table(pointer, None) => Ok(pointer),
+            Witness::Table(..) => Err("no translation for `is_same` on a table's part".into()),
+        }
+    }
+
+    fn function_pointer(&mut self, callee: &Callee) -> Result<String> {
+        if let Callee::Indirect(operand) = callee {
+            return Ok(self.operand(operand)?.0);
+        }
+        let unit = self.unit();
+        if let Callee::Method(witness, trait_name, index, more) = callee
+            && let Witness::Table(pointer, part) = self.generic(witness)?
+        {
+            let more = self.known(more)?;
+            let name = self.emitter.dispatch(Dispatch {
+                trait_name: trait_name.clone(),
+                part,
+                purpose: Purpose::Pointer(Method {
+                    index: *index,
+                    more,
+                    parameters: Vec::new(),
+                    result: unit,
+                }),
+            });
+            return Ok(format!("{name}({pointer})"));
+        }
+        let (name, _) = self.callee(callee, &[], unit)?;
+        Ok(format!("{name} as *const () as *mut u8"))
+    }
+
+    // ---- Places
+
+    /// The types of a variant's fields. An array or a vector has the one variant 0.
+    fn fields(&mut self, ty: Id, variant: usize) -> Result<Fields> {
+        match self.emitter.types.get(ty).clone() {
+            Type::Array(element, len) | Type::Simd(element, len) if variant == 0 => {
+                Ok(Fields::Same(element, len))
+            }
+            Type::Named(path, arguments) => {
+                let mut variants = self.emitter.types.variants(&path, &arguments)?;
+                if variant < variants.len() {
+                    Ok(Fields::Each(variants.swap_remove(variant)))
+                } else {
+                    Err(format!("{path} has no variant {variant}"))
+                }
+            }
+            _ => {
+                let name = self.emitter.types.name(ty);
+                Err(format!("{name} has no variant {variant}"))
+            }
+        }
+    }
+
+    fn has_tag(&self, ty: Id) -> Result<bool> {
+        match self.emitter.types.get(ty) {
+            Type::Named(..) => Ok(!self.emitter.is_struct(ty)?),
+            Type::Array(..) | Type::Simd(..) => Ok(false),
+            _ => Err(format!("{} has no variants", self.emitter.types.name(ty))),
+        }
+    }
+
+    fn cast(&mut self, place: &Address) -> Result<String> {
+        Ok(match self.emitter.ty(place.ty)?.as_str() {
+            "u8" => place.pointer.clone(),
+            ty => format!("{}.cast::<{ty}>()", place.pointer),
+        })
+    }
+
+    fn place(&mut self, place: &Place) -> Result<Address> {
+        let (pointer, found) = self.operand(&place.pointer)?;
+        if self.scalar(found)? != Scalar::Pointer {
+            return Err("a place isn't at a pointer".into());
+        }
+        let mut at = Address {
+            pointer,
+            ty: self.resolve(place.ty)?,
+            is_unaligned: false,
+        };
+        // Offsets by width that no text has yet.
+        let mut offset = (0, 0);
+        let flush = |at: &mut Address, offset: &mut (u64, u64)| {
+            if *offset != (0, 0) {
+                let bytes = number(offset.0, offset.1);
+                let _ = write!(at.pointer, ".wrapping_add({bytes})");
+                *offset = (0, 0);
+            }
+        };
+        for projection in &place.projections {
+            match projection {
+                Projection::Unaligned => at.is_unaligned = true,
+                Projection::Field(variant, index) => {
+                    let fields = self.fields(at.ty, *variant)?;
+                    let field = fields.get(*index);
+                    let field = field.ok_or(format!("a place has no field {variant}.{index}"))?;
+                    let [narrow, wide] = match fields {
+                        Fields::Each(_) => self
+                            .emitter
+                            .layouts(at.ty)?
+                            .map(|it| it.offsets[*variant][*index]),
+                        Fields::Same(..) => {
+                            self.emitter.layouts(field)?.map(|it| it.size * *index as u64)
+                        }
+                    };
+                    offset = (offset.0 + narrow, offset.1 + wide);
+                    at.ty = field;
+                }
+                Projection::Further(count) => {
+                    flush(&mut at, &mut offset);
+                    self.step(&mut at, count)?;
+                }
+                Projection::Element(index) => {
+                    flush(&mut at, &mut offset);
+                    let (Type::Array(element, _) | Type::Simd(element, _)) =
+                        *self.emitter.types.get(at.ty)
+                    else {
+                        let name = self.emitter.types.name(at.ty);
+                        return Err(format!("{name} isn't an array"));
+                    };
+                    at.ty = element;
+                    self.step(&mut at, index)?;
+                }
+            }
+        }
+        flush(&mut at, &mut offset);
+        Ok(at)
+    }
+
+    /// Goes on by some values of the place's type.
+    fn step(&mut self, at: &mut Address, count: &Operand) -> Result<()> {
+        let (count, ty) = self.operand(count)?;
+        let method = match self.scalar(ty)? {
+            Scalar::Number(it) if it.is_word() && it.is_signed => "wrapping_offset",
+            Scalar::Number(it) if it.is_word() => "wrapping_add",
+            _ => return Err("an index isn't a `usize` or an `isize`".into()),
+        };
+        let start = self.cast(at)?;
+        let back = if start == at.pointer { "" } else { ".cast::<u8>()" };
+        at.pointer = format!("{start}.{method}({count}){back}");
+        Ok(())
+    }
+
+    // ---- Intrinsics
+
+    fn intrinsic(
+        &mut self,
+        intrinsic: &Intrinsic,
+        types: &[Ty],
+        operands: &[Operand],
+    ) -> Result<(String, Id)> {
+        let mut values = Vec::new();
+        let mut found = Vec::new();
+        for operand in operands {
+            let (value, ty) = self.operand(operand)?;
+            values.push(value);
+            found.push(ty);
+        }
+        let mut named = Vec::new();
+        for &ty in types {
+            named.push(self.resolve(ty)?);
+        }
+        let unit = self.unit();
+        let usize = self.emitter.types.intern(Type::Usize);
+        let isize = self.emitter.types.intern(Type::Isize);
+        let pointer = self.emitter.types.intern(Type::RawPointer);
+        let texts: Vec<&str> = values.iter().map(String::as_str).collect();
+        let wrong = || format!("the intrinsic {intrinsic:?} has other operands");
+        let is_pointer = |ty: Option<&Id>| {
+            ty.is_some_and(|&it| {
+                matches!(self.emitter.types.get(it), Type::RawPointer | Type::NonNull)
+            })
+        };
+        let first_is_pointer = is_pointer(found.first());
+        let number_of = |ty: Option<&Id>| {
+            match ty.and_then(|&it| Scalar::of(self.emitter.types.get(it))) {
+                Some(Scalar::Number(it)) => Ok(it),
+                _ => Err(wrong()),
+            }
+        };
+        let atomic = |ty: Option<&Id>| -> Result<(&'static str, Scalar)> {
+            let ty = *ty.ok_or_else(wrong)?;
+            let own = self.emitter.types.get(ty);
+            let scalar = Scalar::of(own).ok_or_else(wrong)?;
+            Ok((atomic(own).ok_or(format!("no translation for an atomic {}", self.emitter.types.name(ty)))?, scalar))
+        };
+        Ok(match (intrinsic, &texts[..]) {
+            (
+                Intrinsic::OverflowingAdd | Intrinsic::OverflowingSub | Intrinsic::OverflowingMul,
+                [a, b, carry @ ..],
+            ) if carry.len() < 2 && found[0] == found[1] => {
+                let it = number_of(found.first())?;
+                let name = match intrinsic {
+                    Intrinsic::OverflowingAdd => "add",
+                    Intrinsic::OverflowingSub => "sub",
+                    _ if carry.is_empty() => "mul",
+                    _ => return Err(wrong()),
+                };
+                let value = ops::overflowing(name, it, a, b, carry.first().copied());
+                self.pair(&named, value)?
+            }
+            (Intrinsic::WideningMul, [a, b, more @ ..]) if matches!(more.len(), 0 | 2) => {
+                let it = number_of(found.first())?;
+                let more: Vec<String> = more.iter().map(|it| it.to_string()).collect();
+                let value = ops::widening(it, a, b, &more)?;
+                self.pair(&named, value)?
+            }
+            (Intrinsic::FunnelShl | Intrinsic::FunnelShr, [high, low, amount])
+                if found[0] == found[1] =>
+            {
+                let it = number_of(found.first())?;
+                number_of(found.get(2))?;
+                let is_left = *intrinsic == Intrinsic::FunnelShl;
+                (ops::funnel(is_left, it, high, low, amount), found[0])
+            }
+            (Intrinsic::Select, [condition, a, b]) if named.len() == 1 => {
+                self.same(found[1], named[0])?;
+                self.same(found[2], named[0])?;
+                (format!("if {condition} {{ {a} }} else {{ {b} }}"), named[0])
+            }
+            (Intrinsic::Repeat, [value]) => match named.first().map(|&it| (it, self.emitter.types.get(it))) {
+                Some((ty, &Type::Array(element, count))) => {
+                    self.same(found[0], element)?;
+                    (format!("[{value}; {count}]"), ty)
+                }
+                _ => return Err(wrong()),
+            },
+            (Intrinsic::BlackBox, [value]) => (format!("core::hint::black_box({value})"), found[0]),
+            (Intrinsic::Transmute, [value]) if named.len() == 2 => {
+                self.same(found[0], named[0])?;
+                let (from, to) = (self.emitter.ty(named[0])?, self.emitter.ty(named[1])?);
+                (format!("rt::transmute::<{from}, {to}>({value})"), named[1])
+            }
+            // Only a hint.
+            (Intrinsic::Prefetch, [_]) => ("()".into(), unit),
+            (Intrinsic::SpinLoop, []) => ("core::hint::spin_loop()".into(), unit),
+            (Intrinsic::Offset, [at, bytes]) if first_is_pointer && found[1] == isize => {
+                (format!("{at}.wrapping_offset({bytes})"), pointer)
+            }
+            (Intrinsic::Distance, [to, from]) if first_is_pointer => {
+                (format!("{to}.addr().wrapping_sub({from}.addr()) as isize"), isize)
+            }
+            (Intrinsic::Addr, [at]) if first_is_pointer => (format!("{at}.addr()"), usize),
+            (Intrinsic::WithAddr, [at, address]) if first_is_pointer && found[1] == usize => {
+                (format!("{at}.with_addr({address})"), pointer)
+            }
+            (Intrinsic::ExposeProvenance, [at]) if first_is_pointer => {
+                (format!("{at}.expose_provenance()"), usize)
+            }
+            (Intrinsic::WithExposedProvenance, [address]) if found[0] == usize => (
+                format!("core::ptr::with_exposed_provenance_mut::<u8>({address})"),
+                pointer,
+            ),
+            (Intrinsic::AtomicLoad(order), [at]) if first_is_pointer => {
+                let (name, _) = atomic(named.first())?;
+                let order = ordering(*order, "Acquire");
+                (format!("{}.load({order})", at_atomic(name, at)), named[0])
+            }
+            (Intrinsic::AtomicStore(order), [at, value]) if first_is_pointer => {
+                let (name, _) = atomic(named.first())?;
+                self.same(found[1], named[0])?;
+                let order = ordering(*order, "Release");
+                (format!("{}.store({value}, {order})", at_atomic(name, at)), unit)
+            }
+            (Intrinsic::Swap(order), [at, value]) if first_is_pointer => {
+                let (name, _) = atomic(named.first())?;
+                self.same(found[1], named[0])?;
+                let order = ordering(*order, "AcqRel");
+                (format!("{}.swap({value}, {order})", at_atomic(name, at)), named[0])
+            }
+            (Intrinsic::CompareExchange(order), [at, old, new]) if first_is_pointer => {
+                let (name, _) = atomic(named.first())?;
+                self.same(found[1], named[0])?;
+                self.same(found[2], named[0])?;
+                let (success, failure) = (ordering(*order, "AcqRel"), ordering(*order, "Acquire"));
+                let at = at_atomic(name, at);
+                (
+                    format!("rt::old({at}.compare_exchange({old}, {new}, {success}, {failure}))"),
+                    named[0],
+                )
+            }
+            (Intrinsic::Fetch(op, order), [at, value]) if first_is_pointer => {
+                let (name, scalar) = atomic(named.first())?;
+                let order = ordering(*order, "AcqRel");
+                let method = match (op, scalar) {
+                    (Binary::Add(Mode::Wrapping), Scalar::Pointer) => "fetch_byte_add",
+                    (Binary::Sub(Mode::Wrapping), Scalar::Pointer) => "fetch_byte_sub",
+                    (Binary::Add(Mode::Wrapping), Scalar::Number(_)) => "fetch_add",
+                    (Binary::Sub(Mode::Wrapping), Scalar::Number(_)) => "fetch_sub",
+                    (Binary::BitAnd, _) => "fetch_and",
+                    (Binary::BitOr, _) => "fetch_or",
+                    (Binary::BitXor, _) => "fetch_xor",
+                    (Binary::BitNand, Scalar::Bool | Scalar::Number(_)) => "fetch_nand",
+                    (Binary::Min, Scalar::Number(_)) => "fetch_min",
+                    (Binary::Max, Scalar::Number(_)) => "fetch_max",
+                    _ => return Err(format!("no translation for an atomic `{op:?}` on {name}")),
+                };
+                let expected = if scalar == Scalar::Pointer { usize } else { named[0] };
+                self.same(found[1], expected)?;
+                (format!("{}.{method}({value}, {order})", at_atomic(name, at)), named[0])
+            }
+            (Intrinsic::Fence, []) => (
+                "core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst)".into(),
+                unit,
+            ),
+            (Intrinsic::Wait, [word, expected]) if first_is_pointer => {
+                (format!("rt::wait({word}, {expected}, None)"), unit)
+            }
+            (Intrinsic::Wait, [word, expected, nanoseconds]) if first_is_pointer => {
+                let time = format!("core::time::Duration::from_nanos({nanoseconds})");
+                (format!("rt::wait({word}, {expected}, Some({time}))"), unit)
+            }
+            // Waking more threads than it asks for is allowed, since a sleeper may wake for no reason.
+            (Intrinsic::Wake, [word] | [word, _]) if first_is_pointer => {
+                (format!("rt::wake({word})"), unit)
+            }
+            (Intrinsic::SystemCall(name), [file, bytes, size]) if name == "write" => {
+                (format!("rt::write({file} as u32, {bytes}, {size})"), isize)
+            }
+            // The message of a panic.
+            (Intrinsic::SystemCall(name), [bytes, size]) if name == "report" => {
+                (format!("rt::write(2, {bytes}, {size})"), isize)
+            }
+            (Intrinsic::SystemCall(name), _) => {
+                return Err(format!("no translation for the system call `{name}`"));
+            }
+            _ => return Err(wrong()),
+        })
+    }
+
+    /// A struct of two fields, from a Rust tuple.
+    fn pair(&mut self, types: &[Id], tuple: String) -> Result<(String, Id)> {
+        let [ty] = types else {
+            return Err("an operator with two results doesn't say their type".into());
+        };
+        if !self.emitter.is_struct(*ty)? {
+            return Err("an operator's two results aren't in a struct".into());
+        }
+        let value = self
+            .emitter
+            .construct(*ty, 0, &["pair.0".to_string(), "pair.1".to_string()])?;
+        Ok((format!("{{ let pair = {tuple}; {value} }}"), *ty))
+    }
+}
+
+enum Witness {
+    Known(Id),
+    /// A pointer to its table, and which part of that it is.
+    Table(String, Option<usize>),
+}
+
+enum Fields {
+    Each(Vec<Id>),
+    Same(Id, u64),
+}
+
+impl Fields {
+    fn get(&self, index: usize) -> Option<Id> {
+        match self {
+            Fields::Each(types) => types.get(index).copied(),
+            Fields::Same(ty, count) => ((index as u64) < *count).then_some(*ty),
+        }
+    }
+}
+
+fn atomic(ty: &Type) -> Option<&'static str> {
+    Some(match ty {
+        Type::Bool => "AtomicBool",
+        Type::Usize => "AtomicUsize",
+        Type::Isize => "AtomicIsize",
+        Type::RawPointer | Type::NonNull => "AtomicPtr::<u8>",
+        Type::Int(Int::U8) => "AtomicU8",
+        Type::Int(Int::U16) => "AtomicU16",
+        Type::Int(Int::U32) => "AtomicU32",
+        Type::Int(Int::U64) => "AtomicU64",
+        Type::Int(Int::I8) => "AtomicI8",
+        Type::Int(Int::I16) => "AtomicI16",
+        Type::Int(Int::I32) => "AtomicI32",
+        Type::Int(Int::I64) => "AtomicI64",
+        // Stable Rust has none with 128 bits.
+        _ => return None,
+    })
+}
+
+fn at_atomic(name: &str, pointer: &str) -> String {
+    format!("core::sync::atomic::{name}::from_ptr({pointer}.cast())")
+}
+
+/// Rattle's weakest order acquires and releases, so none is relaxed.
+fn ordering(order: Order, weakest: &str) -> String {
+    let order = match order {
+        Order::AcquireRelease => weakest,
+        Order::SeqCst => "SeqCst",
+    };
+    format!("core::sync::atomic::Ordering::{order}")
+}

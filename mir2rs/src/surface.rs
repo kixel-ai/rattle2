@@ -1,0 +1,526 @@
+//! The types that cross between safe Rust and MIR, and how a value of each does.
+
+use crate::emit::{Emitter, number};
+use crate::ops::{Number, Scalar};
+use crate::syntax::Format;
+use crate::types::{Id, Type};
+
+type Result<T> = std::result::Result<T, String>;
+
+/// A type in a signature, which reads the same in Rattle and in Rust apart from `MaybeNan`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Surface {
+    Unit,
+    Scalar(String),
+    /// Rattle's own `f32` is never a NaN. Rust's may be, so only a result can be one.
+    Float(Format),
+    MaybeNan(Format),
+    Slice {
+        lifetime: Option<String>,
+        is_mut: bool,
+        element: Box<Surface>,
+    },
+    Str {
+        lifetime: Option<String>,
+    },
+    Option(Box<Surface>),
+    Result(Box<Surface>, Box<Surface>),
+    /// A public type of the crate.
+    Named {
+        name: String,
+        lifetimes: Vec<String>,
+    },
+    /// `&mut (dyn FnMut(..) -> R + Unconditional + Drop)`, or `&` with `Fn`.
+    Callback(Callback),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Callback {
+    pub lifetime: Option<String>,
+    pub is_mut: bool,
+    pub parameters: Vec<Surface>,
+    pub result: Box<Surface>,
+}
+
+impl Callback {
+    /// The Rust type of a pointer to one.
+    pub fn rust(&self) -> String {
+        let parameters: Vec<String> = self.parameters.iter().map(Surface::rust).collect();
+        let result = match &*self.result {
+            Surface::Unit => String::new(),
+            it => format!(" -> {}", it.rust()),
+        };
+        let (access, name) = if self.is_mut {
+            ("mut ", "FnMut")
+        } else {
+            ("", "Fn")
+        };
+        format!(
+            "&{}{access}dyn {name}({}){result}",
+            lifetime(&self.lifetime),
+            parameters.join(", ")
+        )
+    }
+}
+
+fn lifetime(it: &Option<String>) -> String {
+    it.as_ref().map_or(String::new(), |it| format!("{it} "))
+}
+
+fn rust_float(format: Format) -> &'static str {
+    match format {
+        Format::F32 => "f32",
+        Format::F64 => "f64",
+    }
+}
+
+impl Surface {
+    pub fn parse(text: &str) -> Result<Surface> {
+        let refused = |error| format!("no safe Rust type for `{text}`: {error}");
+        let tokens = lex(text).map_err(refused)?;
+        let mut parser = Parser {
+            tokens,
+            at: 0,
+            depth: 0,
+        };
+        let surface = parser.surface().map_err(refused)?;
+        match parser.peek() {
+            None => Ok(surface),
+            Some(it) => Err(refused(format!("`{it}` is left over"))),
+        }
+    }
+
+    pub fn rust(&self) -> String {
+        match self {
+            Surface::Unit => "()".into(),
+            Surface::Scalar(name) => name.clone(),
+            Surface::Float(format) | Surface::MaybeNan(format) => rust_float(*format).into(),
+            Surface::Slice {
+                lifetime: it,
+                is_mut,
+                element,
+            } => {
+                let access = if *is_mut { "mut " } else { "" };
+                format!("&{}{access}[{}]", lifetime(it), element.rust())
+            }
+            Surface::Str { lifetime: it } => format!("&{}str", lifetime(it)),
+            Surface::Option(inner) => format!("Option<{}>", inner.rust()),
+            Surface::Result(ok, err) => format!("Result<{}, {}>", ok.rust(), err.rust()),
+            Surface::Named { name, lifetimes } if lifetimes.is_empty() => name.clone(),
+            Surface::Named { name, lifetimes } => format!("{name}<{}>", lifetimes.join(", ")),
+            Surface::Callback(it) => it.rust(),
+        }
+    }
+}
+
+// ---- Reading one
+
+struct Parser {
+    tokens: Vec<String>,
+    at: usize,
+    /// How many types this one is in.
+    depth: usize,
+}
+
+fn lex(text: &str) -> Result<Vec<String>> {
+    let mut tokens = Vec::new();
+    let mut rest = text.trim_start();
+    while let Some(first) = rest.chars().next() {
+        let is_word = |it: char| it.is_ascii_alphanumeric() || it == '_';
+        let len = if first == '\'' {
+            1 + rest[1..].find(|it| !is_word(it)).unwrap_or(rest.len() - 1)
+        } else if is_word(first) {
+            rest.find(|it| !is_word(it)).unwrap_or(rest.len())
+        } else if rest.starts_with("->") {
+            2
+        } else if "&<>()[],+".contains(first) {
+            1
+        } else {
+            return Err(format!("no rule for its `{first}`"));
+        };
+        tokens.push(rest[..len].to_string());
+        rest = rest[len..].trim_start();
+    }
+    Ok(tokens)
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&str> {
+        self.tokens.get(self.at).map(String::as_str)
+    }
+
+    fn take(&mut self, token: &str) -> bool {
+        let is_there = self.peek() == Some(token);
+        self.at += usize::from(is_there);
+        is_there
+    }
+
+    fn expect(&mut self, token: &str) -> Result<()> {
+        if self.take(token) {
+            return Ok(());
+        }
+        let found = self.peek().unwrap_or("its end");
+        Err(format!("expected `{token}` and not `{found}`"))
+    }
+
+    fn next(&mut self) -> Result<String> {
+        let token = self.peek().ok_or("it ends too early")?.to_string();
+        self.at += 1;
+        Ok(token)
+    }
+
+    fn lifetime(&mut self) -> Option<String> {
+        let it = self.peek().filter(|it| it.starts_with('\''))?.to_string();
+        self.at += 1;
+        Some(it)
+    }
+
+    fn surface(&mut self) -> Result<Surface> {
+        self.depth += 1;
+        let surface = self.outer()?;
+        self.depth -= 1;
+        Ok(surface)
+    }
+
+    fn outer(&mut self) -> Result<Surface> {
+        let word = self.next()?;
+        Ok(match word.as_str() {
+            "(" => {
+                self.expect(")")
+                    .map_err(|_| "it has a tuple or parentheses".to_string())?;
+                Surface::Unit
+            }
+            "&" => self.reference()?,
+            "f32" => Surface::Float(Format::F32),
+            "f64" => Surface::Float(Format::F64),
+            "bool" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32"
+            | "i64" | "i128" | "isize" => Surface::Scalar(word),
+            "MaybeNan" => {
+                self.expect("<")?;
+                let Surface::Float(format) = self.surface()? else {
+                    return Err("`MaybeNan` is only for floats".into());
+                };
+                self.expect(">")?;
+                Surface::MaybeNan(format)
+            }
+            "Option" => {
+                self.expect("<")?;
+                let inner = self.surface()?;
+                self.expect(">")?;
+                Surface::Option(Box::new(inner))
+            }
+            "Result" => {
+                self.expect("<")?;
+                let ok = self.surface()?;
+                self.expect(",")?;
+                let err = self.surface()?;
+                self.expect(">")?;
+                Surface::Result(Box::new(ok), Box::new(err))
+            }
+            _ if word.starts_with(|it: char| it.is_ascii_alphabetic()) => {
+                let mut lifetimes = Vec::new();
+                if self.take("<") {
+                    loop {
+                        lifetimes.push(self.lifetime().ok_or("it has generic arguments")?);
+                        if !self.take(",") {
+                            break;
+                        }
+                    }
+                    self.expect(">")?;
+                }
+                Surface::Named {
+                    name: word,
+                    lifetimes,
+                }
+            }
+            _ => return Err(format!("no rule for its `{word}`")),
+        })
+    }
+
+    fn reference(&mut self) -> Result<Surface> {
+        let lifetime = self.lifetime();
+        let is_mut = self.take("mut");
+        if self.take("[") {
+            let element = self.surface()?;
+            self.expect("]")?;
+            // Others would need a copy.
+            let (Surface::Scalar(_) | Surface::MaybeNan(_)) = element else {
+                return Err("a slice's elements have to be numbers or `bool`".into());
+            };
+            return Ok(Surface::Slice {
+                lifetime,
+                is_mut,
+                element: Box::new(element),
+            });
+        }
+        if !is_mut && self.take("str") {
+            return Ok(Surface::Str { lifetime });
+        }
+        if self.take("(") {
+            let callback = self.callback(lifetime, is_mut)?;
+            self.expect(")")?;
+            return Ok(callback);
+        }
+        Err("no rule for what its reference leads to".into())
+    }
+
+    fn callback(&mut self, lifetime: Option<String>, is_mut: bool) -> Result<Surface> {
+        self.expect("dyn")?;
+        if self.depth > 1 {
+            return Err("a callback is inside another type".into());
+        }
+        self.expect(if is_mut { "FnMut" } else { "Fn" })?;
+        self.expect("(")?;
+        let mut parameters = Vec::new();
+        while !self.take(")") {
+            parameters.push(self.surface()?);
+            if !self.take(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        let result = match self.take("->") {
+            true => self.surface()?,
+            false => Surface::Unit,
+        };
+        if self.tokens[..self.at]
+            .iter()
+            .skip(2)
+            .any(|it| it.starts_with('\'') && *it != "'_")
+        {
+            return Err("a callback's own types have a named lifetime".into());
+        }
+        let mut is_unconditional = false;
+        while self.take("+") {
+            match self.next()?.as_str() {
+                "Unconditional" => is_unconditional = true,
+                "Drop" => {}
+                other => return Err(format!("Rust's closure may not be `{other}`")),
+            }
+        }
+        if !is_unconditional {
+            return Err("the closure may have a `requires`, as it isn't `Unconditional`".into());
+        }
+        Ok(Surface::Callback(Callback {
+            lifetime,
+            is_mut,
+            parameters,
+            result: Box::new(result),
+        }))
+    }
+}
+
+// ---- Values
+
+/// A public type of the crate, once something has used it.
+pub struct Wrapped {
+    pub name: String,
+    pub id: Id,
+}
+
+impl Emitter<'_, '_> {
+    /// Checks that MIR's type is this one, or names both.
+    pub fn check(&mut self, surface: &Surface, id: Id) -> Result<()> {
+        let is_same = match (surface, self.types.get(id).clone()) {
+            (Surface::Unit, Type::Unit) => true,
+            (Surface::Scalar(name), own) => match Scalar::of(&own) {
+                Some(Scalar::Bool | Scalar::Number(Number { .. })) => *name == self.types.name(id),
+                _ => false,
+            },
+            (Surface::Float(format), Type::Float(own))
+            | (Surface::MaybeNan(format), Type::MaybeNan(own)) => *format == own,
+            (
+                Surface::Slice {
+                    is_mut, element, ..
+                },
+                Type::Named(path, arguments),
+            ) => {
+                let expected = match is_mut {
+                    true => "core::slice::MutSlice",
+                    false => "core::slice::RefSlice",
+                };
+                match arguments[..] {
+                    [own] if path == expected => {
+                        self.check(element, own)?;
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            (Surface::Str { .. }, Type::Named(path, _)) => path == "core::str::RefStr",
+            (Surface::Option(inner), Type::Named(path, arguments)) => match arguments[..] {
+                [own] if path == "core::option::Option" => {
+                    self.check(inner, own)?;
+                    true
+                }
+                _ => false,
+            },
+            (Surface::Result(ok, err), Type::Named(path, arguments)) => match arguments[..] {
+                [own_ok, own_err] if path == "core::result::Result" => {
+                    self.check(ok, own_ok)?;
+                    self.check(err, own_err)?;
+                    true
+                }
+                _ => false,
+            },
+            (Surface::Named { name, .. }, Type::Named(path, arguments)) => {
+                arguments.is_empty()
+                    && self.interface.types.contains_key(&path)
+                    && path.rsplit("::").next() == Some(name)
+            }
+            (Surface::Callback(it), Type::Named(path, _)) => {
+                path == match it.is_mut {
+                    true => "core::object::MutDyn",
+                    false => "core::object::RefDyn",
+                }
+            }
+            _ => false,
+        };
+        if is_same {
+            return Ok(());
+        }
+        Err(format!(
+            "`{}` in the source is {} in its MIR",
+            surface.rust(),
+            self.types.name(id)
+        ))
+    }
+
+    /// MIR's value for one of Rust's, which has to be a place.
+    pub fn incoming(&mut self, surface: &Surface, id: Id, place: &str) -> Result<String> {
+        self.check(surface, id)?;
+        let ty = self.ty(id)?;
+        Ok(match surface {
+            Surface::Unit | Surface::Scalar(_) | Surface::MaybeNan(_) => place.to_string(),
+            Surface::Float(_) => {
+                return Err(format!(
+                    "`{}` is never a NaN in Rattle, so what safe Rust gives has to be a `MaybeNan`",
+                    surface.rust()
+                ));
+            }
+            // The length comes first, since a use of a `&mut` ends the pointer from it.
+            Surface::Slice { is_mut: true, .. } => {
+                format!("{ty} {{ f1: {place}.len(), f0: {place}.as_mut_ptr().cast() }}")
+            }
+            Surface::Slice { is_mut: false, .. } => {
+                format!("{ty} {{ f1: {place}.len(), f0: {place}.as_ptr().cast_mut().cast() }}")
+            }
+            Surface::Str { .. } => {
+                let bytes = self.only_field(id)?;
+                let bytes = self.ty(bytes)?;
+                format!(
+                    "{ty} {{ f0: {bytes} {{ f1: {place}.len(), f0: {place}.as_ptr().cast_mut() }} }}"
+                )
+            }
+            Surface::Option(inner) => {
+                let own = self.argument(id, 0)?;
+                let inner = self.incoming(inner, own, "it")?;
+                format!("match {place} {{ None => {ty}::v0(), Some(it) => {ty}::v1({inner}) }}")
+            }
+            Surface::Result(ok, err) => {
+                let (own_ok, own_err) = (self.argument(id, 0)?, self.argument(id, 1)?);
+                let ok = self.incoming(ok, own_ok, "it")?;
+                let err = self.incoming(err, own_err, "it")?;
+                format!("match {place} {{ Ok(it) => {ty}::v0({ok}), Err(it) => {ty}::v1({err}) }}")
+            }
+            Surface::Named { .. } => {
+                self.wrap(surface, id);
+                format!("{place}.0")
+            }
+            Surface::Callback(callback) => {
+                let table = self.external(callback)?;
+                format!("{ty} {{ f0: (&raw mut {place}).cast(), f1: {table} }}")
+            }
+        })
+    }
+
+    /// Rust's value for one of MIR's.
+    pub fn outgoing(&mut self, surface: &Surface, id: Id, value: &str) -> Result<String> {
+        self.check(surface, id)?;
+        let ty = self.ty(id)?;
+        Ok(match surface {
+            Surface::Unit | Surface::Scalar(_) | Surface::Float(_) | Surface::MaybeNan(_) => {
+                value.to_string()
+            }
+            Surface::Slice {
+                is_mut, element, ..
+            } => {
+                let end = if *is_mut { "_mut" } else { "" };
+                let element = element.rust();
+                format!(
+                    "{{ let it = {value}; core::slice::from_raw_parts{end}(it.f0.cast::<{element}>(), it.f1) }}"
+                )
+            }
+            Surface::Str { .. } => format!(
+                "{{ let it = {value}.f0; core::str::from_utf8_unchecked(core::slice::from_raw_parts(it.f0, it.f1)) }}"
+            ),
+            Surface::Option(inner) => {
+                let some = self.payload(inner, id, 0, 1)?;
+                format!(
+                    "{{ let it: {ty} = {value}; match rt::Enum::variant_of(&it) {{ 0 => None, _ => Some({some}) }} }}"
+                )
+            }
+            Surface::Result(ok, err) => {
+                let ok = self.payload(ok, id, 0, 0)?;
+                let err = self.payload(err, id, 1, 1)?;
+                format!(
+                    "{{ let it: {ty} = {value}; match rt::Enum::variant_of(&it) {{ 0 => Ok({ok}), _ => Err({err}) }} }}"
+                )
+            }
+            Surface::Named { name, .. } => {
+                self.wrap(surface, id);
+                format!("{name}({value}, core::marker::PhantomData)")
+            }
+            Surface::Callback(_) => return Err("a function can't give a callback".into()),
+        })
+    }
+
+    /// What a variant of the enum `it` holds, whose type is the enum's generic argument with this index.
+    fn payload(
+        &mut self,
+        surface: &Surface,
+        id: Id,
+        argument: usize,
+        variant: usize,
+    ) -> Result<String> {
+        let own = self.argument(id, argument)?;
+        let ty = self.ty(own)?;
+        let [narrow, wide] = self.layouts(id)?;
+        let offset = number(narrow.offsets[variant][0], wide.offsets[variant][0]);
+        self.outgoing(
+            surface,
+            own,
+            &format!("rt::field::<_, {ty}>(&it, {variant}, {offset})"),
+        )
+    }
+
+    fn argument(&self, id: Id, index: usize) -> Result<Id> {
+        match self.types.get(id) {
+            Type::Named(_, arguments) => arguments.get(index).copied(),
+            _ => None,
+        }
+        .ok_or_else(|| format!("{} has no such argument", self.types.name(id)))
+    }
+
+    fn only_field(&mut self, id: Id) -> Result<Id> {
+        let Type::Named(path, arguments) = self.types.get(id).clone() else {
+            return Err(format!("{} has no fields", self.types.name(id)));
+        };
+        match self.types.variants(&path, &arguments)?.as_slice() {
+            [fields] if fields.len() == 1 => Ok(fields[0]),
+            _ => Err(format!("{path} doesn't have one field")),
+        }
+    }
+
+    fn wrap(&mut self, surface: &Surface, id: Id) {
+        let Surface::Named { name, .. } = surface else {
+            return;
+        };
+        if !self.wrapped.iter().any(|it| it.id == id) {
+            self.wrapped.push(Wrapped {
+                name: name.clone(),
+                id,
+            });
+        }
+    }
+}

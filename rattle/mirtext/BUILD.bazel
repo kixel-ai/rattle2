@@ -12,6 +12,7 @@ rattle_binary(
         "@rattle//compiler/interpreter",
         "@rattle//compiler/limits",
         "@rattle//compiler/mir",
+        "@rattle//compiler/syntax",
         "@rattle//library/std",
     ],
 )

@@ -1,0 +1,34 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/boundary/mir"
+
+# What safe Rust can call.
+exports = [
+  "boundary::mask",
+  "boundary::remaining",
+  "boundary::count_if",
+  "boundary::deposit",
+  "boundary::first_digit",
+  "boundary::reverse",
+  "boundary::zoo",
+  "boundary::count_cases",
+  "boundary::deposit_cases",
+  "boundary::digit_cases",
+  "boundary::mask_cases",
+  "boundary::remaining_cases",
+  "boundary::reverse_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "boundary::zoo",
+  "boundary::count_cases",
+  "boundary::deposit_cases",
+  "boundary::digit_cases",
+  "boundary::mask_cases",
+  "boundary::remaining_cases",
+  "boundary::reverse_cases",
+]
+
+# Rattle proves the crate with its own crate, and Rust runs it with this module. The tests compare the two.
+[stand-ins]
+clock = "stand_ins::clock"

@@ -1,7 +1,18 @@
 [workspace]
-members = ["mir2c", "python"]
+members = ["generated/*", "mir2rs", "python", "stand-ins"]
 resolver = "3"
 
 [workspace.package]
 edition = "2024"
 publish = false
+
+[workspace.dependencies]
+boundary = { path = "generated/boundary" }
+kio = "0.7.3"
+mir2rs = { path = "mir2rs" }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+spike = { path = "generated/spike" }
+stand-ins = { path = "stand-ins" }
+tempfile = "3"
+toml = "1"

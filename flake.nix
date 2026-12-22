@@ -73,6 +73,17 @@
                 extraBuildCommands = "ln -s ${pkgs.bazelisk}/bin/bazelisk $out/usr/bin/bazel";
               }).fhsenv;
           };
+          # Miri checks a translation for undefined behavior and leaks. `just miri` uses this shell.
+          devShells.nightly = pkgs.mkShell {
+            packages = [
+              (pkgs.rust-bin.nightly."2026-11-22".minimal.override {
+                extensions = [
+                  "miri"
+                  "rust-src"
+                ];
+              })
+            ];
+          };
           shell.packages = lib.optionals isLinux [ pkgs.bubblewrap ] ++ [
             pkgs.clang
             pkgs.python3

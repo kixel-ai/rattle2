@@ -4,8 +4,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.wait.crate.given use
     history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
     history-impl-Ledger-new-given, history-impl-Ledger-witness-given,
-    signal-impl-Signal-new-given, table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
+    channel-impl-Channel-T-new-given, queue-impl-Queue-T-new-given, signal-impl-Signal-new-given, table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
     table-take_woken-given, ticket-deliver_all-given
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
 from Rattle.wait.specs.History use listed_in, owner, seen
 from Rattle.wait.specs.Waiters use Delivered, waiting_from, without, woken_from
 from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌≤◌, ◌≡◌
@@ -87,3 +88,11 @@ ticket-deliver_all generics = record {
 
 abbrev pub signal-impl-Signal-new {𝓁} : (ghosts : _) → signal-impl-Signal-new-given {𝓁} ghosts
 signal-impl-Signal-new ghosts = record { with_level-ghosts = record { level = ghosts.level } }
+
+abbrev pub queue-impl-Queue-T-new {𝓁}
+  : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄
+  → (generics ghosts : _) → queue-impl-Queue-T-new-given {𝓁} generics ghosts
+queue-impl-Queue-T-new _ ghosts = record { with_level-ghosts = λ _. record { level = ghosts.level } }
+
+abbrev pub channel-impl-Channel-T-new {𝓁} : (generics ghosts : _) → channel-impl-Channel-T-new-given {𝓁} generics ghosts
+channel-impl-Channel-T-new _ ghosts = record { with_level-ghosts = record { level = ghosts.level } }

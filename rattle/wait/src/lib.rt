@@ -8,3 +8,5 @@ pub mod ticket;
 pub mod table;
 pub mod signal;
 pub mod queue;
+pub mod channel;
+pub mod set;

@@ -3,12 +3,14 @@
 
 ghost { from Rattle.wait.types use Pending, Ready };
 
+use crate::set::Source;
 use crate::state::{State, WaitKey};
 use crate::table::{Poll, Registered, Wait, WaitTable};
 use crate::ticket::{Dispatch, deliver_all};
 use std::sync::{Leveled, Mutex};
 
 /// Something that threads wait for. No caller's code runs under its lock.
+#[derive(Drop)]
 pub struct Signal {
     table: Mutex<WaitTable, Leveled>,
 }
@@ -50,25 +52,6 @@ impl Signal {
             Poll::Ready(()) => Poll::Ready(state),
             Poll::Pending(wait) => Poll::Pending(wait),
         }
-    }
-
-    pub fn register(&self, waker: u64, wait: Wait) -> Registered
-        total_if { specs.MayLock self.now.table this-call.lock_limit }
-        panics_only_if { ⊥ }
-    {
-        let mut table = self.table.lock();
-        let registered = table.register(waker, wait);
-        table.unlock();
-        registered
-    }
-
-    pub fn cancel(&self, waker: u64)
-        total_if { specs.MayLock self.now.table this-call.lock_limit }
-        panics_only_if { ⊥ }
-    {
-        let mut table = self.table.lock();
-        table.cancel(waker);
-        table.unlock();
     }
 
     /// Moves on to the next version, and wakes whoever waited for it before it returns.
@@ -116,5 +99,28 @@ impl Signal {
         let tickets = table.change(State { closed: true, ..state });
         table.unlock();
         deliver_all(tickets, dispatch);
+    }
+}
+
+impl Source for Signal {
+    type Wait = Wait;
+
+    fn register(&self, waker: u64, wait: Wait) -> Registered
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut table = self.table.lock();
+        let registered = table.register(waker, wait);
+        table.unlock();
+        registered
+    }
+
+    fn cancel(&self, waker: u64)
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut table = self.table.lock();
+        table.cancel(waker);
+        table.unlock();
     }
 }

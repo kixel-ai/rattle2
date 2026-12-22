@@ -7,6 +7,7 @@ rattle2 is a private set of experiments that compile [Rattle](https://github.com
 - Check every translated function against Rattle's own interpreter, and see that check fail on a deliberately broken translator.
 - Rattle is pinned to one commit. Treat its repository as untrusted code: build and run it in a sandbox without access to credentials or the home directory.
 - Rattle takes no contributions, so work around problems here instead of filing them upstream.
+- Lean on Rattle's own primitives (ghost state, linear types, separation-logic borrows, `#[total]`, leveled locks) instead of porting Rust workarounds, and factor recurring proof patterns into reusable helpers.
 
 # Development
 

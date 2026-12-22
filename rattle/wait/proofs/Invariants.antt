@@ -9,7 +9,7 @@ from Rattle.wait.crate.given use
     table-take_woken-given, ticket-deliver_all-given
 from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
 from Rattle.wait.specs.History use listed_in, owner, seen
-from Rattle.wait.specs.Waiters use Delivered, waiting_from, without, woken_from
+from Rattle.wait.specs.Waiters use Delivered, WakesEnd, waiting_from, without, woken_from
 from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌≤◌, ◌≡◌
 
 from std.Option use some
@@ -80,9 +80,12 @@ abbrev pub ticket-deliver_all {𝓁} : (generics : _) → ticket-deliver_all-giv
 ticket-deliver_all generics = record {
   loop-left = λ now.
       let wakes = generics.D-Dispatch.wakes in
-      (new : _)
-      → Delivered wakes now.dispatch.old (reverse now.left) new
-      → Delivered wakes now.args.dispatch.old now.args.tickets new;
+      let ends = generics.D-Dispatch.wake-total_if now.this-call in
+      record {
+        told : (new : _) → Delivered wakes now.dispatch.old (reverse now.left) new
+            → Delivered wakes now.args.dispatch.old now.args.tickets new;
+        ends : WakesEnd wakes ends now.args.dispatch.old → WakesEnd wakes ends now.dispatch.old;
+      };
   loop-left-measure = λ now. length now.left;
 }
 

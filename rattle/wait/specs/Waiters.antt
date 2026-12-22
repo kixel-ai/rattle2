@@ -2,6 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
 from Rattle.wait.specs.State use eval
 from RattleGenerated.Prelude use min
+from RattleOwnership.References use MutValue
 from Rattle.wait.types use
     state-State as State, state-WaitKey as WaitKey, table-Waiter as Waiter
 from native.Bool use eqb
@@ -40,6 +41,11 @@ without waker (w ∷ rest) = cond (eqb w.waker waker) [] [ w ] ++ without waker 
 abbrev pub Delivered : {D : Type 0} (wakes : D → ℕ → D → Type 0) → D → List ℕ → D → Type 0
 Delivered _ old [] new = old ≡ new
 Delivered {D} wakes old (w ∷ rest) new = (between : D) × wakes old w between × Delivered wakes between rest new
+
+-- Whatever a dispatcher becomes by wakes, the next one ends too. One that takes a lock only ends where it may do so.
+abbrev pub WakesEnd {ℓ} : {D : Type 0} (wakes : D → ℕ → D → Type 0) → (MutValue D → ℕ → Type ℓ) → D → Type ℓ
+WakesEnd {D} wakes ends old =
+    (woken : List ℕ) (now : MutValue D) (waker : ℕ) → Delivered wakes old woken now.old → ends now waker
 
 -- A change from some state `before` to `after` told each waiter of whom that was news, and nobody else.
 -- `before` and `waiters` are what the lock held, and nobody had waited for what was so already.

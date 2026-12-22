@@ -253,7 +253,7 @@ impl Tasks {
 
 /// A source can wake tasks straight away.
 impl Dispatch for &Tasks {
-    ghost wakes = { λ _ _ _. ⊤ };
+    ghost wakes = { λ old _ new. new ≡ old };
 
     fn wake(&mut self, waker: u64)
         total_if { specs.MayLock self.old.now.board this-call.lock_limit }

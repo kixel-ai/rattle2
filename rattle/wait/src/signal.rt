@@ -65,7 +65,7 @@ impl Signal {
                 | Err _ ↦ dispatch.new ≡ dispatch.old
             ]
         }
-        total_if { specs.MayLock self.now.table this-call.lock_limit × bounds-end }
+        total_if { specs.MayLock self.now.table this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
         panics_only_if { bounds-panic }
     {
         let mut table = self.table.lock();
@@ -91,7 +91,7 @@ impl Signal {
             (before : types.state-State)
             × specs.Told D-Dispatch.wakes dispatch.old before (specs.closing before) dispatch.new
         }
-        total_if { specs.MayLock self.now.table this-call.lock_limit × bounds-end }
+        total_if { specs.MayLock self.now.table this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
         panics_only_if { bounds-panic }
     {
         let mut table = self.table.lock();

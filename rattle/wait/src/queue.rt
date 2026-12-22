@@ -33,7 +33,7 @@ impl<T: Drop> Queue<T> {
                 | Pending wait ↦ (wait.key ≡ types.RoomFor 1) × (item.new ≡ item.old)
             ]
         }
-        total_if { specs.MayLock self.now.inner this-call.lock_limit × bounds-end }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
         panics_only_if { bounds-panic }
     {
         let mut inner = self.inner.lock();
@@ -62,7 +62,7 @@ impl<T: Drop> Queue<T> {
     /// Takes the oldest item, and wakes whoever waited for room. It is `None` once the queue is closed and empty.
     pub fn poll_pop<D: Dispatch>(&self, dispatch: &mut D) -> Poll<Option<T>, Wait>
         ensures { elim result [ Ready _ ↦ ⊤ | Pending wait ↦ wait.key ≡ types.AtLeast 1 ] }
-        total_if { specs.MayLock self.now.inner this-call.lock_limit × bounds-end }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
         panics_only_if { bounds-panic }
     {
         let mut inner = self.inner.lock();
@@ -87,7 +87,7 @@ impl<T: Drop> Queue<T> {
 
     /// Refuses further pushes, and wakes everyone. What is queued can still be popped.
     pub fn close<D: Dispatch>(&self, dispatch: &mut D)
-        total_if { specs.MayLock self.now.inner this-call.lock_limit × bounds-end }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
         panics_only_if { bounds-panic }
     {
         let mut inner = self.inner.lock();

@@ -28,9 +28,10 @@ impl WokenTicket {
         WokenTicket { waker }
     }
 
-    #[total]
     pub fn deliver<D: Dispatch>(self, dispatch: &mut D)
         ensures { D-Dispatch.wakes dispatch.old self dispatch.new }
+        total_if { D-Dispatch.wake-total_if this-call dispatch self }
+        panics_only_if { bounds-panic }
     {
         let WokenTicket { waker } = self;
         dispatch.wake(waker)
@@ -38,9 +39,10 @@ impl WokenTicket {
 }
 
 /// Wakes every ticket's waiter, in order. A vector of tickets is linear too, so this is the only way to be rid of one.
-#[total]
 pub fn deliver_all<D: Dispatch>(tickets: Vec<WokenTicket>, dispatch: &mut D)
     ensures { specs.Delivered D-Dispatch.wakes dispatch.old tickets dispatch.new }
+    total_if { specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+    panics_only_if { bounds-panic }
 {
     let mut left = tickets;
     left.reverse();

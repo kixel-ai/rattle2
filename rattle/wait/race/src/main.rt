@@ -1,0 +1,170 @@
+//! Two threads run a producer and a consumer that share a short queue. If a wake got lost, a task would never be ready
+//! again. So once nothing is ready, both have to be done.
+
+use std::num::NonZero;
+use std::sync::{Leveled, Mutex};
+use std::thread;
+use wait::queue::Queue;
+use wait::set::Source;
+use wait::table::{Poll, Registered, Wait};
+use wait::tasks::Tasks;
+
+const ITEMS: u64 = 200;
+
+#[derive(Drop)]
+enum Actor {
+    /// Pushes these numbers, from the highest down to 1.
+    Producer { item: Option<u64>, left: u64 },
+    Consumer { count: u64, sum: u64 },
+    Done { count: u64, sum: u64 },
+}
+
+#[derive(Drop)]
+struct World {
+    producer: Mutex<Actor, Leveled>,
+    consumer: Mutex<Actor, Leveled>,
+    queue: Queue<u64>,
+    tasks: Tasks,
+}
+
+enum Step {
+    Again,
+    Done,
+}
+
+fn poll(world: &World, actor: &mut Actor) -> Poll<Step, Wait>
+    requires { specs.Layered world.now }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut tasks = &world.tasks;
+    match actor {
+        Actor::Producer { item, left } => {
+            if item.is_none() {
+                if *left == 0 {
+                    world.queue.close(&mut tasks);
+                    *actor = Actor::Done { count: 0, sum: 0 };
+                    return Poll::Ready(Step::Done);
+                }
+                *item = Some(*left);
+                *left -= 1;
+            }
+            match world.queue.poll_push(item, &mut tasks) {
+                Poll::Ready(_) => Poll::Ready(Step::Again),
+                Poll::Pending(wait) => Poll::Pending(wait),
+            }
+        }
+        Actor::Consumer { count, sum } => match world.queue.poll_pop(&mut tasks) {
+            Poll::Ready(Some(number)) => {
+                *count = count.wrapping_add(1);
+                *sum = sum.wrapping_add(number);
+                Poll::Ready(Step::Again)
+            }
+            Poll::Ready(None) => {
+                let (count, sum) = (*count, *sum);
+                *actor = Actor::Done { count, sum };
+                Poll::Ready(Step::Done)
+            }
+            Poll::Pending(wait) => Poll::Pending(wait),
+        },
+        Actor::Done { .. } => Poll::Ready(Step::Done),
+    }
+}
+
+/// Says if there was a task to run.
+fn run_one(world: &World) -> bool
+    requires { specs.Layered world.now }
+    total_if { 5 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let Some(id) = world.tasks.next() else { return false };
+    let place = if id == 0 { &world.producer } else { &world.consumer };
+    let mut actor = place.lock();
+    let step = poll(world, &mut actor);
+    actor.unlock();
+    match step {
+        Poll::Ready(Step::Done) => world.tasks.finish(id),
+        Poll::Ready(Step::Again) => {
+            world.tasks.wake(id);
+            world.tasks.park(id);
+        }
+        // The other thread may get in between the poll and this.
+        Poll::Pending(wait) => {
+            if let Registered::AlreadyMet = world.queue.register(id, wait) {
+                world.tasks.wake(id);
+            }
+            world.tasks.park(id);
+        }
+    }
+    true
+}
+
+fn run_some(world: &World)
+    requires { specs.Layered world.now }
+    total_if { 5 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    for _ in 0..600 {
+        run_one(world);
+    }
+}
+
+/// Whether every number got through once, with nobody left waiting.
+#[total]
+fn is_done(world: World) -> bool {
+    let is_consumed = match world.consumer.into_inner() {
+        Actor::Done { count, sum } => count == ITEMS && sum == 20100,
+        _ => false,
+    };
+    let is_produced = match world.producer.into_inner() {
+        Actor::Done { .. } => true,
+        _ => false,
+    };
+    is_consumed && is_produced
+}
+
+fn round(capacity: NonZero<usize>) -> bool
+    total_if { 8 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let world = World {
+        producer: Mutex::with_level(Actor::Producer { item: None, left: ITEMS }),
+        consumer: Mutex::with_level(Actor::Consumer { count: 0, sum: 0 }),
+        queue: Queue::new(capacity),
+        tasks: Tasks::new(),
+    };
+    world.tasks.spawn();
+    world.tasks.spawn();
+    thread::join(
+        ||
+            requires { specs.Layered world.now }
+            total_if { 5 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { run_some(&world) },
+        ||
+            requires { specs.Layered world.now }
+            total_if { 5 < this-call.lock_limit }
+            panics_only_if { ⊥ }
+        { run_some(&world) },
+    );
+    let mut steps = 0_u32;
+    while steps < 5000 && run_one(&world) {
+        steps += 1;
+    }
+    is_done(world)
+}
+
+/// Exits with 0 if all went well.
+#[total]
+fn main() -> u8 {
+    for i in 0..500_usize {
+        let capacity = match NonZero::new(i % 3 + 1) {
+            Some(capacity) => capacity,
+            None => return 2,
+        };
+        if !round(capacity) {
+            return 1;
+        }
+    }
+    0
+}

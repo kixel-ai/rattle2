@@ -1,0 +1,69 @@
+//! Prints the MIR that `rattle verdict --mir` wrote, and runs it in Rattle's interpreter.
+//!
+//! The text is for people and for `mir2c`. Whatever `mir2c` has no rule for is still printed, as its `Debug`.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+mod names;
+mod print;
+mod run;
+
+use base::{IdVec, ItemId};
+use codegen::Unit;
+use limits::CompilationConfig;
+use object::Rope;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+/// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
+type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
+
+/// `program` also prints what the functions call.
+const USAGE: &str =
+    "usage: mirtext list FILE | (print | program) FILE FUNCTION... | run FILE FUNCTION SEED < CASES";
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    match execute(&words) {
+        Ok(text) => match io::stdout().write_all(text.as_bytes()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        },
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[unconfined]
+fn execute(words: &[String]) -> Result<String, String> {
+    if words.len() < 2 {
+        return Err(String::from(USAGE));
+    }
+    let path = &words[1];
+    let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
+    let Ok(file) = encoding::from_bytes::<MirFile>(&bytes) else {
+        return Err(format!("{path} isn't a file of MIR"));
+    };
+    let ((limits, _), (crates, _)) = file;
+    let units = crates.as_slice();
+
+    match (words[0].as_str(), words.len()) {
+        ("list", 2) => Ok(print::list(units)),
+        ("print", 3..) => print::items(units, &words[2..], false),
+        ("program", 3..) => print::items(units, &words[2..], true),
+        ("run", 4) => {
+            let seed = words[3].parse::<u64>().map_err(|_| String::from(USAGE))?;
+            let mut cases = String::new();
+            io::stdin()
+                .read_to_string(&mut cases)
+                .map_err(|error| format!("can't read the cases: {error}"))?;
+            run::run(units, limits, &words[2], seed, &cases)
+        }
+        _ => Err(String::from(USAGE)),
+    }
+}

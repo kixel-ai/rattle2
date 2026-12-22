@@ -12,8 +12,28 @@ run = """
 git ls-files -z -- '*.sh' .envrc '.githooks/*' | xargs -0 -r shfmt -d
 git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck
 git ls-files -z -- '*.nix' | xargs -0 -r nixfmt --check
-taplo format --check
+git ls-files -z -- '*.toml' | xargs -0 -r taplo format --check
 """
+
+[tests.mir2c]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "mir2c/**",
+  "python/**",
+  "rattle/spike/mir/**",
+]
+run = """
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+"""
+
+[tests.python]
+tier = "gate"
+paths = ["Cargo.*", "rust-toolchain.toml", "python/**", "rattle/spike/mir/**"]
+run = "python/test.sh"
 
 # Reads every quest and root file it links.
 [tests.quest-check]

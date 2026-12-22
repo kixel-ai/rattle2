@@ -6,5 +6,5 @@ Find out whether a function proven in Rattle can usefully run outside Rattle: as
 
 ## Plan
 
-- **m0** is the spike, which decides whether the rest is worth doing.
-- **m1** builds on a spike that worked. If the spike says stop, delete it.
+- **m0** was the spike. It worked, as the [README](/README.md) shows.
+- **m1** builds on it. Translating programs that allocate comes first, since almost every real one does.

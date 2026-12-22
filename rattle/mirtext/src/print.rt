@@ -1,0 +1,415 @@
+//! MIR as text.
+
+use crate::names::{Names, quoted};
+use base::ItemId;
+use codegen::Unit;
+use mir::{
+    Body, Declaration, Entry, Function, FunctionRef, GenericArg, Generics, List, Operand, Place,
+    Projection, Rvalue, Statement, Term, Ty, TypeDefinition,
+};
+use std::fmt::Debug;
+
+pub fn list(units: &[Unit]) -> String {
+    let mut text = String::new();
+    for unit in units {
+        for it in unit.functions() {
+            text.push_str(it.name().as_str());
+            text.push('\n');
+        }
+    }
+    text
+}
+
+/// These functions, and with `calls` also all that they call. Then each type that they name.
+pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, String> {
+    let mut printer = Printer {
+        names: Names::new(units)?,
+        types: Vec::new(),
+        functions: Vec::new(),
+        text: String::new(),
+    };
+    for name in wanted {
+        let mut found = Vec::new();
+        for unit in units {
+            for it in unit.functions() {
+                if printer.names.get(it.id()) == quoted(name) {
+                    found.push(it.id());
+                }
+            }
+        }
+        if found.len() != 1 {
+            return Err(format!("the program has {} functions named {name}", found.len()));
+        }
+        printer.functions.push(found[0]);
+    }
+
+    let mut at = 0;
+    while at < printer.functions.len() && (calls || at < wanted.len()) {
+        let id = printer.functions[at];
+        at += 1;
+        for unit in units {
+            for it in unit.functions() {
+                if it.id() == id {
+                    let name = printer.names.get(id);
+                    printer.function(&name, &it.item().get());
+                }
+            }
+        }
+    }
+
+    let mut next = 0;
+    while next < printer.types.len() {
+        let id = printer.types[next];
+        next += 1;
+        for unit in units {
+            if let Some(it) = unit.declaration(id)
+                && let Declaration::Type(definition) = it.item().get()
+            {
+                printer.definition(id, &definition);
+            }
+        }
+    }
+    Ok(printer.text)
+}
+
+struct Printer {
+    names: Names,
+    types: Vec<ItemId>,
+    functions: Vec<ItemId>,
+    text: String,
+}
+
+impl Printer {
+    fn line(&mut self, depth: usize, line: &str) {
+        for _ in 0..depth {
+            self.text.push_str("    ");
+        }
+        self.text.push_str(line);
+        self.text.push('\n');
+    }
+
+    fn function(&mut self, name: &str, function: &Function<'_>) {
+        let mut parameters = Vec::new();
+        for ty in function.parameters.clone() {
+            parameters.push(format!("_{}: {}", parameters.len(), ty_text(ty)));
+        }
+        let first = parameters.len();
+        let head = format!(
+            "fn {name}{}({}) -> {} {{",
+            parameter_text(&function.generics),
+            parameters.join(", "),
+            ty_text(function.result),
+        );
+        self.line(0, &head);
+        self.terms(&function.generics);
+        if !matches!(function.entry, Entry::Start) {
+            let entry = format!("entry {}", snake(&function.entry));
+            self.line(1, &entry);
+        }
+        let mut index = first;
+        for ty in function.variables.clone() {
+            self.line(1, &format!("let _{index}: {}", ty_text(ty)));
+            index += 1;
+        }
+        self.body(1, &function.body);
+        self.line(0, "}\n");
+    }
+
+    fn terms(&mut self, generics: &Generics<'_>) {
+        let mut index = generics.parameter_count;
+        for term in generics.terms.clone() {
+            let text = self.term(&term);
+            self.line(1, &format!("term t{index} = {text}"));
+            index += 1;
+        }
+    }
+
+    fn term(&mut self, term: &Term<'_>) -> String {
+        match term {
+            Term::Type(ty) => ty_text(*ty),
+            Term::FixedArray(ty, length) => format!("[{}; {length}]", ty_text(*ty)),
+            Term::Named(id, arguments) => {
+                if !self.types.contains(id) {
+                    self.types.push(*id);
+                }
+                format!("{}{}", self.names.get(*id), arguments_text(arguments))
+            }
+            Term::Impl(id, arguments) => {
+                format!("impl {}{}", self.names.get(*id), arguments_text(arguments))
+            }
+            Term::Const(number) => format!("const {number}"),
+            Term::Array(element, length) => format!("[t{element}; t{length}]"),
+            Term::Part(witness, index) => format!("part t{witness}.{index}"),
+            other => format!("other {}", snake(other)),
+        }
+    }
+
+    fn definition(&mut self, id: ItemId, definition: &TypeDefinition<'_>) {
+        let head = format!("type {}{} {{", self.names.get(id), parameter_text(&definition.generics));
+        self.line(0, &head);
+        self.terms(&definition.generics);
+        for fields in definition.variants.clone() {
+            let mut texts = Vec::new();
+            for ty in fields {
+                texts.push(ty_text(ty));
+            }
+            self.line(1, &format!("variant({})", texts.join(", ")));
+        }
+
+        // Only what differs from the default.
+        let repr = &definition.repr;
+        for order in repr.orders.clone() {
+            self.line(1, &format!("order {order:?}"));
+        }
+        if repr.discriminants.len() > 0 {
+            self.line(1, &format!("discriminants {:?}", repr.discriminants));
+        }
+        if let Some(tag) = repr.tag {
+            self.line(1, &format!("tag {}", snake(&tag)));
+        }
+        if repr.align != 1 {
+            self.line(1, &format!("align {}", repr.align));
+        }
+        if let Some((first, last)) = repr.valid {
+            self.line(1, &format!("valid {first}..={last}"));
+        }
+        if definition.hides_niche {
+            self.line(1, "hides_niche");
+        }
+        self.line(0, "}\n");
+    }
+
+    fn body(&mut self, depth: usize, body: &Body<'_>) {
+        for statement in body.clone() {
+            self.statement(depth, &statement);
+        }
+    }
+
+    fn statement(&mut self, depth: usize, statement: &Statement<'_>) {
+        match statement {
+            Statement::Assign(local, rvalue) => {
+                let text = format!("_{local} = {}", self.rvalue(rvalue));
+                self.line(depth, &text);
+            }
+            Statement::Store(place, operand) => {
+                let text = format!("store {} = {}", place_text(place), operand_text(operand));
+                self.line(depth, &text);
+            }
+            Statement::Call(local, callee, operands) => {
+                if let FunctionRef::Function(id, _) = callee
+                    && !self.functions.contains(id)
+                {
+                    self.functions.push(*id);
+                }
+                let text = format!(
+                    "_{local} = call {}({})",
+                    self.callee(callee),
+                    operands_text(operands),
+                );
+                self.line(depth, &text);
+            }
+            Statement::WithStorage(local, ty, body) => {
+                self.line(depth, &format!("with_storage _{local}: {} {{", ty_text(*ty)));
+                self.body(depth + 1, body);
+                self.line(depth, "}");
+            }
+            Statement::Cond(condition, on_true, on_false) => {
+                self.line(depth, &format!("cond {} {{", operand_text(condition)));
+                self.body(depth + 1, on_true);
+                if !on_false.is_empty() {
+                    self.line(depth, "} else {");
+                    self.body(depth + 1, on_false);
+                }
+                self.line(depth, "}");
+            }
+            Statement::Switch(operand, arms, otherwise) => {
+                self.line(depth, &format!("switch {} {{", operand_text(operand)));
+                for arm in arms.clone() {
+                    let mut keys = Vec::new();
+                    for key in arm.keys.clone() {
+                        keys.push(key.to_string());
+                    }
+                    self.line(depth + 1, &format!("{} => {{", keys.join(", ")));
+                    self.body(depth + 2, &arm.body);
+                    self.line(depth + 1, "}");
+                }
+                self.line(depth + 1, "otherwise => {");
+                self.body(depth + 2, otherwise);
+                self.line(depth + 1, "}");
+                self.line(depth, "}");
+            }
+            Statement::Block(body) => {
+                self.line(depth, "block {");
+                self.body(depth + 1, body);
+                self.line(depth, "}");
+            }
+            Statement::Loop(body) => {
+                self.line(depth, "loop {");
+                self.body(depth + 1, body);
+                self.line(depth, "}");
+            }
+            Statement::Exit(levels) => self.line(depth, &format!("exit {levels}")),
+            Statement::Return(operand) => {
+                self.line(depth, &format!("return {}", operand_text(operand)));
+            }
+            // A nested body prints as `..`, and `mir2c` refuses all of these.
+            other => self.line(depth, &format!("other {}", snake(other))),
+        }
+    }
+
+    fn callee(&self, callee: &FunctionRef<'_>) -> String {
+        match callee {
+            FunctionRef::Function(id, arguments) => {
+                format!("{}{}", self.names.get(*id), generic_text(arguments))
+            }
+            FunctionRef::Method(witness, trait_id, index, arguments) => format!(
+                "method {}.{}.{index}{}",
+                generic_arg_text(witness),
+                self.names.get(*trait_id),
+                generic_text(arguments),
+            ),
+            FunctionRef::Indirect(pointer) => format!("indirect {}", operand_text(pointer)),
+            FunctionRef::IndirectC(pointer) => format!("indirect_c {}", operand_text(pointer)),
+        }
+    }
+
+    fn rvalue(&self, rvalue: &Rvalue<'_>) -> String {
+        match rvalue {
+            Rvalue::Operand(it) => operand_text(it),
+            Rvalue::Unary(op, ty, it) => {
+                format!("{} {} {}", snake(op), ty_text(*ty), operand_text(it))
+            }
+            Rvalue::Binary(op, ty, left, right) => format!(
+                "{} {} {}, {}",
+                snake(op),
+                ty_text(*ty),
+                operand_text(left),
+                operand_text(right),
+            ),
+            Rvalue::Cast(from, to, it) => cast_text("cast", *from, *to, it),
+            Rvalue::TruncatingCast(from, to, it) => cast_text("truncating_cast", *from, *to, it),
+            Rvalue::SaturatingCast(from, to, it) => cast_text("saturating_cast", *from, *to, it),
+            Rvalue::BitCast(from, to, it) => cast_text("bit_cast", *from, *to, it),
+            Rvalue::Construct(ty, variant, fields) => {
+                format!("construct {}.{variant}({})", ty_text(*ty), operands_text(fields))
+            }
+            Rvalue::Extract(it, variant, index) => {
+                format!("extract {}.{variant}.{index}", operand_text(it))
+            }
+            Rvalue::VariantOf(it) => format!("variant_of {}", operand_text(it)),
+            Rvalue::Load(place) => format!("load {}", place_text(place)),
+            Rvalue::AddressOf(place) => format!("address_of {}", place_text(place)),
+            Rvalue::VariantAt(place) => format!("variant_at {}", place_text(place)),
+            Rvalue::SizeOf(ty) => format!("size_of {}", ty_text(*ty)),
+            Rvalue::AlignOf(ty) => format!("align_of {}", ty_text(*ty)),
+            Rvalue::FunctionPointer(callee) => format!("function_pointer {}", self.callee(callee)),
+            Rvalue::StaticPointer(id) => format!("static_pointer {}", self.names.get(*id)),
+            Rvalue::Intrinsic(intrinsic, operands) => {
+                format!("intrinsic {}({})", snake(intrinsic), operands_text(operands))
+            }
+            other => format!("other {}", snake(other)),
+        }
+    }
+}
+
+fn cast_text(kind: &str, from: Ty, to: Ty, operand: &Operand) -> String {
+    format!("{kind} {} -> {} {}", ty_text(from), ty_text(to), operand_text(operand))
+}
+
+fn ty_text(ty: Ty) -> String {
+    match ty {
+        Ty::Int(int) => snake(&int),
+        Ty::Term(index) => format!("t{index}"),
+        other => snake(&other),
+    }
+}
+
+fn operand_text(operand: &Operand) -> String {
+    match *operand {
+        Operand::Copy(local) => format!("_{local}"),
+        Operand::Constant(ty, bits) => format!("{bits}:{}", ty_text(ty)),
+        Operand::WideConstant(ty, bits) => format!("{bits}:{}", ty_text(ty)),
+    }
+}
+
+fn operands_text(operands: &List<'_, Operand>) -> String {
+    let mut texts = Vec::new();
+    for operand in operands.clone() {
+        texts.push(operand_text(&operand));
+    }
+    texts.join(", ")
+}
+
+/// A pointer with the type that it points to, and then each projection.
+fn place_text(place: &Place<'_>) -> String {
+    let mut text = format!("*({}: {})", operand_text(&place.pointer), ty_text(place.ty));
+    for projection in place.projections.clone() {
+        match projection {
+            Projection::Field(variant, index) => text.push_str(&format!(".{variant}.{index}")),
+            Projection::Element(index) => text.push_str(&format!("[{}]", operand_text(&index))),
+            Projection::Further(count) => {
+                text.push_str(&format!(".further({})", operand_text(&count)));
+            }
+            Projection::Unaligned => text.push_str(".unaligned"),
+        }
+    }
+    text
+}
+
+fn parameter_text(generics: &Generics<'_>) -> String {
+    let mut texts = Vec::new();
+    for index in 0..generics.parameter_count {
+        texts.push(format!("t{index}"));
+    }
+    in_angles(&texts)
+}
+
+fn arguments_text(arguments: &List<'_, u32>) -> String {
+    let mut texts = Vec::new();
+    for index in arguments.clone() {
+        texts.push(format!("t{index}"));
+    }
+    in_angles(&texts)
+}
+
+fn generic_text(arguments: &List<'_, GenericArg>) -> String {
+    let mut texts = Vec::new();
+    for argument in arguments.clone() {
+        texts.push(generic_arg_text(&argument));
+    }
+    in_angles(&texts)
+}
+
+fn generic_arg_text(argument: &GenericArg) -> String {
+    match argument {
+        GenericArg::Known(index) => format!("t{index}"),
+        GenericArg::FromTable(pointer) => format!("table({})", operand_text(pointer)),
+        GenericArg::TablePart(pointer, index) => {
+            format!("table({}).{index}", operand_text(pointer))
+        }
+    }
+}
+
+fn in_angles(texts: &[String]) -> String {
+    if texts.is_empty() { String::new() } else { format!("<{}>", texts.join(", ")) }
+}
+
+/// A variant's name as the semantics spells it, so `Add(Strict)` is `add.strict`.
+fn snake<T: Debug>(it: &T) -> String {
+    let mut text = String::new();
+    let mut follows_small = false;
+    for c in format!("{it:?}").chars() {
+        if c == '(' {
+            text.push('.');
+        } else if c == ',' {
+            text.push('.');
+        } else if c != ')' && c != ' ' {
+            if c.is_ascii_uppercase() && follows_small {
+                text.push('_');
+            }
+            text.push(c.to_ascii_lowercase());
+        }
+        follows_small = c.is_ascii_lowercase();
+    }
+    text
+}

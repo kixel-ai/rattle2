@@ -1,0 +1,8 @@
+# The sandbox mounts this folder read-only.
+common --lockfile_mode=error
+build --symlink_prefix=/
+
+build --incompatible_strict_action_env
+build --sandbox_default_allow_network=false
+# Bazel's own sandbox can't nest in ours.
+build --spawn_strategy=processwrapper-sandbox,local

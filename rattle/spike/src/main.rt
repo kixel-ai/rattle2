@@ -1,0 +1,90 @@
+//! The functions whose MIR the README shows, and `tally`. We translate `sum` and `tally`.
+
+#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy)]
+pub struct Rect {
+    width: u32,
+    height: u32,
+}
+
+impl Rect {
+    #[total]
+    pub fn width(&self) -> u32
+        ensures { result ≡ self.now.width }
+    {
+        self.width
+    }
+}
+
+#[derive(Drop)]
+pub struct Packet {
+    payload: Vec<u8>,
+}
+
+/// Moves the packet only if it is ours, so the drop at the end needs a flag.
+pub fn route(packet: Packet, is_ours: bool, inbox: &mut Vec<Packet>) {
+    if is_ours {
+        inbox.push(packet);
+    }
+}
+
+#[total]
+pub fn sum(bytes: &[u8]) -> u64
+    requires { specs.total bytes.now < 2 ^ 64 }
+    ensures { result ≡ specs.total bytes.now }
+{
+    let mut total = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        total += bytes[i] as u64;
+        i += 1;
+    }
+    total
+}
+
+#[derive(Clone, Copy)]
+struct Cell {
+    seen: u8,
+    count: u32,
+    last: u16,
+}
+
+/// Only tests the translator: it writes to fields and elements, branches on bytes and wraps.
+pub fn tally(bytes: &[u8]) -> u64 {
+    let mut cells = [Cell { seen: 0, count: 0, last: 0 }; 4];
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        i += 1;
+        let cell = &mut cells[(byte % 4) as usize];
+        match byte {
+            0 => continue,
+            9 | 10 | 32 => cell.seen = cell.seen.wrapping_add(byte),
+            255 => break,
+            _ => cell.last = cell.last.wrapping_mul(31) ^ byte as u16,
+        }
+        cell.count = cell.count.wrapping_sub(byte as u32);
+    }
+
+    let mut hash = 0xcbf29ce484222325 ^ bytes.len() as u64;
+    let mut j = 0;
+    while j < 4 {
+        let Cell { seen, count, last } = cells[j];
+        hash = hash.wrapping_mul(0x100000001b3) ^ seen as u64;
+        hash = hash.wrapping_mul(0x100000001b3) ^ count as u64;
+        hash = hash.wrapping_mul(0x100000001b3) ^ last as u64;
+        j += 1;
+    }
+    hash
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    let mut inbox = Vec::new();
+    route(Packet { payload: Vec::new() }, true, &mut inbox);
+    route(Packet { payload: Vec::new() }, false, &mut inbox);
+
+    let rect = Rect { width: 3, height: 4 };
+    if rect.width() == 3 && sum(&[1, 2, 3]) == 6 && tally(&[]) != 0 && inbox.len() == 1 { 0 } else { 1 }
+}

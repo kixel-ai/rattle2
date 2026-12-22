@@ -218,7 +218,7 @@ Three of its rules guard against C's own undefined behavior:
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to C almost line by line. What it cost:
 
-- **The toolchain.** Rattle has no release to download. Building it took 2 hours and 10 minutes on 24 cores, then 10 minutes to prove its standard library, and 19 GB of disk. After that, `just mir` takes a minute.
+- **The toolchain.** Rattle has no release to download. Building it took 2 hours and 10 minutes on 24 cores, then 10 minutes to prove its standard library, and 19 GB of disk. After that, `just mir` takes a minute or two.
 - **The sandbox.** This took the most fixing. Bazel expects an ordinary Linux, and our first build failed because another package's `sha256sum` hid the real one.
 - **Generics.** Even `bytes.len()` is a call to a generic function, so the translator has to make an instance for each type.
 - **Allocation.** `route` reaches 14 functions, and those need traits, enums and aborts. That is the next real piece of work.

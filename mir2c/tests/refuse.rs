@@ -76,3 +76,12 @@ fn enums_and_layouts_without_a_rule() {
     assert!(with("variant(u8, u8) order [0, 0]").contains("each field once"));
     assert!(with("term t0 = [t0; 4] variant(t0)").contains("there is no term t0"));
 }
+
+#[test]
+fn two_items_with_one_name_in_c() {
+    let mir =
+        "fn f(_0: usize) -> usize { term t0 = u8 term t1 = T::T<t0> term t2 = T::T__u8 return _0 }
+               type T::T<t0> { variant(t0) } type T::T__u8 { variant(u64) }";
+    let error = mir2c::translate(mir, &["f".to_string()]).expect_err("a clash");
+    assert!(error.contains("T_T__u8"), "{error}");
+}

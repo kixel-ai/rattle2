@@ -4,14 +4,15 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-source rattle/pin.sh
 out=rattle/spike/mir
-mkdir -p "$out" "$RATTLE_CACHE/home/spike"
-python3 -I rattle/spike/cases.py >"$RATTLE_CACHE/home/spike/cases.txt"
+mkdir -p "$out"
+python3 -I rattle/spike/cases.py >"$out/cases.txt"
 
-rattle/sandbox.sh /ours/spike/prove.sh
-
-for file in cases.txt shown.mir program.mir sum.txt tally.txt; do
-	cp "$RATTLE_CACHE/home/spike/$file" "$out/$file"
-done
+# Only the downloads need the network.
+rattle/sandbox.sh bash -c 'cd /ours && bazel build --nobuild //spike //mirtext'
+# The sandbox could plant links in its folders, so we never open a file there. The results come through a pipe, and
+# go only to files with these names.
+rattle/sandbox.sh --offline /ours/spike/prove.sh <"$out/cases.txt" | awk -v out="$out" '
+	/^== / { file = ""; if ($2 ~ /^(shown|program)\.mir$|^(sum|tally)\.txt$/) file = out "/" $2; next }
+	file { print > file }'
 cargo run -q -p mir2c -- spike::sum spike::tally <"$out/program.mir" >python/src/spike.c

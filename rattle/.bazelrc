@@ -1,5 +1,5 @@
 # The sandbox mounts this folder read-only.
-common --lockfile_mode=off
+common --lockfile_mode=error
 build --symlink_prefix=/
 
 build --incompatible_strict_action_env

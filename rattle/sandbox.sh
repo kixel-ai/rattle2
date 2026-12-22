@@ -2,7 +2,8 @@
 # sandbox.sh [--offline] COMMAND...
 #
 # Runs a command on the pinned Rattle, whose repository is code we don't trust. It sees the Nix store, the checkout at
-# /rattle, this folder at /ours (read-only) and a home directory of its own, but not ours, our environment or our sockets.
+# /rattle, this folder at /ours (read-only) and a home directory of its own, but not ours, our environment or the
+# sockets in our folders. Without --offline it shares our network, so it can also reach what listens on localhost.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)

@@ -96,11 +96,11 @@ pub struct Names {
 
 impl Names {
     pub fn claim(&mut self, item: &str, arguments: &[Type]) -> Result<String, String> {
-        let mut identity = item.to_string();
-        for argument in arguments {
-            identity += &format!("__{}", argument.spelling());
-        }
+        let spellings: Vec<String> = arguments.iter().map(Type::spelling).collect();
+        // No name has a tab, so `T<u8>` is never taken for an item called `T__u8`.
+        let identity = [&[item.to_string()], &spellings[..]].concat().join("\t");
         let c_name = identity
+            .replace('\t', "__")
             .replace("::", "_")
             .replace(|c: char| !c.is_ascii_alphanumeric(), "_");
         let owner = self
@@ -110,7 +110,7 @@ impl Names {
         if *owner == identity {
             Ok(c_name)
         } else {
-            Err(format!("{owner} and {identity} are both {c_name} in C"))
+            Err(format!("two items are both {c_name} in C"))
         }
     }
 

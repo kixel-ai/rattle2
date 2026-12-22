@@ -11,7 +11,7 @@
 - For each dependency (`bytes`, `serde`, `thiserror`, `hashbrown`, `rustls`, `flate2`, `tracing` and so on), decide between a small Rattle version, a declared foreign function whose contract we assume, and thin Rust around the port.
 - Say what happens to `async fn`, since the ports use `poll_*` and kio's macros don't run in Rattle.
 - Count the functions that still need a proof, per crate, under `#![never_panics]`.
-- Report any real panic it finds to moq.
+- Report any real panic it finds to moq, privately (its `SECURITY.md`) if a remote peer can cause it.
 
 ## Role
 

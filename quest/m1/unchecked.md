@@ -12,6 +12,8 @@ Every generated crate ships without bounds, range or division checks, and safe R
   - a public function that has a `requires`
   - a public field that an invariant mentions
   - a public generic, closure or trait whose contract or laws a proof uses, such as `T: Ord`, unless the trait is sealed
+  - a public type that isn't `Drop` in Rattle, since Rust code can drop it without using it up
+- Rust code can also `mem::forget` a guard. Rattle's safe code can leak one too, so its proofs shouldn't depend on that. Test it on a lock guard.
 - **Newtypes instead of `requires`.** The refusal suggests one. Rattle proved this macro with no handwritten proof, and rejected it with `<=` in the constructor:
 
   ```rattle
@@ -32,6 +34,11 @@ Every generated crate ships without bounds, range or division checks, and safe R
   Add `TryFrom` and `Into`. A condition on two arguments takes a type that holds both, such as a slice and an index into it. A macro can't write contracts into another crate, so each crate has its own copy.
 - **A caller's panic aborts.** Rattle has no unwinding, so no proof covers a half-updated value that a caught panic leaves behind. Wrap each call into caller-supplied code (closures, trait methods, `Drop` and `Clone` of a type parameter) so that a panic there aborts. Name this in each crate's docs.
 - Test each refusal, and show with a planted off-by-one in the translator that the checked build catches it.
+
+## Hosts
+
+- linux - Rattle only runs on x86-64 Linux
+- x86_64
 
 ## Required
 

@@ -12,6 +12,11 @@ A theorem about the ported code: if a poll parks a waiter and returns `Pending`,
 - See it fail for planted bugs: skipping the version recheck, draining before publishing, and reusing a waiter whose registration was taken.
 - Rattle treats every atomic as acquire or release, so the theorem only carries over because the translator emits those orderings. Compare the cost on ARM with today's relaxed ones in [the shipping quest](/quest/m2/kio-ship.md).
 
+## Hosts
+
+- linux - Rattle only runs on x86-64 Linux
+- x86_64
+
 ## Required
 
 - [Port kio's core to native Rattle](/quest/m2/kio-port.md) - the code that the theorem is about

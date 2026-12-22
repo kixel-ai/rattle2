@@ -6,12 +6,17 @@ The Rust generated from our kongest passes moq's own kongest, kuic and simulatio
 
 ## Plan
 
-- Swap it in with an untracked `cargo --config` patch on a moq checkout, never a committed one. Keep moq's `lab` controllers building against it.
+- moq depends on `rs/kongest` by path, which a cargo patch doesn't replace. Put the generated files in that directory of a throwaway moq checkout instead, never committed, and keep moq's `lab` controllers building against them.
 - Run the tests on the checked and the unchecked build. Seeded simulations have to give the same results as the original.
 - Compare with `swole sim` on kuic's benches, and explain each difference. Expect about 1%: with every bounds check removed from the whole build, the median case of the kuic and moq-net benches ran 0 to 1.3% fewer instructions.
 - Build it for `aarch64` and `wasm32-wasip1` too.
 - List each public API change for moq's next breaking release.
 - End with a `Maintainer:` decision on moving the crate to moq.
+
+## Hosts
+
+- linux - Rattle only runs on x86-64 Linux
+- x86_64
 
 ## Required
 

@@ -11,6 +11,11 @@ The Rust generated from our kio passes moq's kio, moq-net and kuic tests in plac
 - Run kio's `model` and simulator tests on the generated code too, since the translator is only tested.
 - End with a `Maintainer:` decision on moving the crate to moq.
 
+## Hosts
+
+- linux - Rattle only runs on x86-64 Linux
+- x86_64
+
 ## Required
 
 - [Port kio's core to native Rattle](/quest/m2/kio-port.md) - the source to generate from

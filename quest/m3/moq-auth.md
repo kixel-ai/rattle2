@@ -10,8 +10,11 @@ A self-contained Rattle port of `moq-auth`'s pure authorization core (`strip_pre
 - Prove: (1) escape-aware `strip_prefix` and `unescape(escape(s)) == s`; (2) `Scope::allows` and `Claims::authorize` non-escalation independent of `root`/`prefix` splitting and per pub/sub role; (3) half-open `[nbf, exp)` and wire-rounding (`exp` floor, `nbf` ceil, `revalidate >= 1s`) never widen validity; (4) `Tally` `members` equals the exact maximal reduction of `{p | counts[p] > 0}` and `Delta` matches full recomputation.
 - Keep cryptographic JWK signature verification and async HTTP I/O outside Rattle; compile via `body2rs`/`mir2rs` and run differential tests against `moq-auth`'s test vectors plus randomized paths and grant sequences.
 
+## Required
+
+- [body2rs](/quest/m1/body2rs.md) - compiles the verified core to Rust
+- [collections](/quest/m2/collections.md) - `BTreeMap`/`BTreeSet` contracts and proof helpers
+
 ## Related
 
-- [collections](/quest/m2/collections.md) - `BTreeMap`/`BTreeSet` contracts and proof helpers
-- [body2rs](/quest/m1/body2rs.md) - Rust and `rust2` compilation
 - [library-verdict](/quest/m1/library-verdict.md) - standalone library verdict and FFI guard generation

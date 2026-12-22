@@ -11,9 +11,12 @@
 - Replay `rust2`'s randomized `SendCredit` state/event traces across Rattle's interpreter, `mir2rs`, and `body2rs` to confirm bit-for-bit agreement with native Rust.
 - Record proof/spec line counts, warm/cold verification times, and `swole` runtime instruction counts beside the existing `rust2-lean`, Aeneas, and Verus numbers in `rattle2`'s README.
 
+## Required
+
+- [mir2rs](/quest/m1/mir2rs.md) - MIR-to-Rust backend required by the Goal
+- [body2rs](/quest/m1/body2rs.md) - typed-body-to-Rust backend required by the Goal
+
 ## Related
 
-- [mir2rs](/quest/m1/mir2rs.md) - MIR-to-Rust backend
-- [body2rs](/quest/m1/body2rs.md) - typed-body-to-Rust backend
 - [bench](/quest/m1/bench.md) - `swole` measurement harness
 - [collections](/quest/m2/collections.md) - shared `rattle-std` helpers

@@ -2,13 +2,14 @@
 
 ## Goal
 
-A Rattle library crate can be verified as a standalone verdict rooted at its `pub` exports (without a dummy `main()`), and `rattle2` auto-generates the safe Rust wrapper precondition checks for scalar `requires` clauses instead of hand-writing `assert!` shims like `python/src/lib.rs`.
+A Rattle library crate can be verified as a standalone verdict rooted at its `pub` exports (without a dummy `main()`), and `rattle2` auto-generates safe Rust wrapper precondition checks from executable scalar `requires` clauses, replacing the hand-derived `assert!` in `python/src/lib.rs` via a proved Rattle wrapper.
 
 ## Plan
 
 - Build on Rattle's existing modular `contracts -> theorem -> typing` pipeline so dependencies are not re-proved; add a library-verdict driver that links all reachable `pub` exports, verifies cross-crate link consistency and absence of `unproved` modules or unresolved `extern "Rattle"` hypotheses, and dumps the verified MIR / typed body.
-- Generate the safe Rust boundary wrapper from exported signatures and executable scalar `requires` predicates, retiring the hand-written `assert!` in `python/src/lib.rs` and refusing contracts whose preconditions cannot be checked safely at the FFI boundary.
-- Verify the generated wrapper links cleanly with `mir2rs`/`body2rs`, rejects out-of-contract inputs from Python via `rust2-ffi`, and catches deliberately weakened guards in tests.
+- Generate safe Rust boundary wrappers only from exported signatures with executable scalar `requires` predicates, refusing non-scalar AnTT specs (such as `specs.total bytes.now < 2 ^ 64` on `sum`) that cannot be checked directly at the FFI boundary.
+- Add a Rattle `pub` wrapper for `sum` with the scalar precondition `bytes.len() <= u64::MAX / 255`, proved in Rattle to imply `specs.total bytes.now < 2 ^ 64`, so the generator produces the Rust FFI guard directly and retires the hand-derived `assert!` in `python/src/lib.rs`.
+- Verify the generated wrapper links cleanly with `mir2rs`/`body2rs`, refuses non-scalar exports, rejects out-of-contract inputs from Python via `rust2-ffi`, and catches deliberately weakened guards in tests.
 
 ## Related
 

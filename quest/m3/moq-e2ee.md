@@ -10,8 +10,11 @@ A self-contained Rattle port of `moq-e2ee`'s group/frame/datagram header framing
 - Prove `#[total]` parsing and encoding for hostile wire bytes with canonical round-trip equivalence, and confirm a deliberately injected nonce-reuse or duplicate-frame bug fails verification.
 - Keep AEAD encryption primitives in `rind`/Rust at the boundary; compile the verified framing and nonce-schedule core via `mir2rs`/`body2rs`, differentially test against `moq-e2ee`'s wire vectors, and export through `rust2-ffi`.
 
+## Required
+
+- [body2rs](/quest/m1/body2rs.md) - compiles the verified core to Rust and `rust2-ffi`
+- [collections](/quest/m2/collections.md) - varint and wire helpers
+
 ## Related
 
-- [collections](/quest/m2/collections.md) - varint and wire helpers
-- [body2rs](/quest/m1/body2rs.md) - Rust and `rust2` compilation
 - [library-verdict](/quest/m1/library-verdict.md) - standalone library verdict and FFI guards

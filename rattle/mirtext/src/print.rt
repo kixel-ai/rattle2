@@ -1,6 +1,6 @@
 //! MIR as text.
 
-use crate::names::Names;
+use crate::names::{Names, quoted};
 use base::ItemId;
 use codegen::Unit;
 use mir::{
@@ -32,7 +32,7 @@ pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, S
         let mut found = Vec::new();
         for unit in units {
             for it in unit.functions() {
-                if printer.names.get(it.id()) == *name {
+                if printer.names.get(it.id()) == quoted(name) {
                     found.push(it.id());
                 }
             }

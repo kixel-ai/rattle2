@@ -67,7 +67,7 @@ pub fn tally(bytes: &[u8]) -> u64 {
         cell.count = cell.count.wrapping_sub(byte as u32);
     }
 
-    let mut hash = bytes.len() as u64;
+    let mut hash = 0xcbf29ce484222325 ^ bytes.len() as u64;
     let mut j = 0;
     while j < 4 {
         let Cell { seen, count, last } = cells[j];

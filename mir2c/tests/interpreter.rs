@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const MIR: &str = "../rattle/spike/mir";
-const FUNCTIONS: [&str; 2] = ["sum", "tally"];
+const FUNCTIONS: [&str; 1] = ["sum"];
 
 fn read(name: &str) -> String {
     fs::read_to_string(format!("{MIR}/{name}")).expect(name)

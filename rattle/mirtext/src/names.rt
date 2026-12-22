@@ -51,7 +51,7 @@ fn add(
     Ok(())
 }
 
-fn quoted(name: &str) -> String {
+pub fn quoted(name: &str) -> String {
     let is_plain = name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b':');
     if is_plain { String::from(name) } else { format!("\"{name}\"") }
 }

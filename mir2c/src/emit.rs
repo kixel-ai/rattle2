@@ -9,6 +9,7 @@ use crate::syntax::{
     BinaryOp, Function, Operand, Place, Program, Projection, Rvalue, Statement, Ty,
 };
 use crate::types::{Names, Type, Types, pick, resolve};
+use std::collections::HashSet;
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
@@ -145,23 +146,28 @@ impl<'p> Emitter<'p> {
             scopes: Vec::new(),
             labels: 0,
         };
-        for index in function.parameters..code.locals.len() {
-            let zero = if matches!(code.locals[index], Type::Struct(_)) {
-                "{0}"
-            } else {
-                "0"
-            };
-            code.line(&format!(
-                "{} = {zero};",
-                declare(&code.locals[index], &format!("_{index}"))?
-            ));
-        }
         code.body(&function.body)?;
         // MIR faults if a body ends without returning.
         if !matches!(function.body.last(), Some(Statement::Return(_))) {
             code.line("abort();");
         }
-        Ok((head, code.text))
+
+        // MIR lists more variables than it uses.
+        let body = std::mem::take(&mut code.text);
+        let words: HashSet<&str> = body.split(|c: char| !is_word(c)).collect();
+        for index in function.parameters..code.locals.len() {
+            let name = format!("_{index}");
+            if words.contains(name.as_str()) {
+                let ty = &code.locals[index];
+                let zero = if matches!(ty, Type::Struct(_)) {
+                    "{0}"
+                } else {
+                    "0"
+                };
+                code.line(&format!("{} = {zero};", declare(ty, &name)?));
+            }
+        }
+        Ok((head, code.text + &body))
     }
 }
 
@@ -569,6 +575,10 @@ fn at(pointer: &str, offset: &str, fixed: u64) -> String {
         format!("{offset} + {}", bits(fixed))
     };
     format!("{pointer} + (int64_t)({offset})")
+}
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
 }
 
 fn bits(number: u64) -> String {

@@ -12,9 +12,13 @@ ci *args:
 fix:
     quest fmt
 
-# Build the pinned Rattle compiler in ~/.cache/rattle2, or reuse it. Takes hours and 32 GiB; `just ci` never needs it.
+# Download the pinned Rattle to ~/.cache/rattle2, or reuse it. `just ci` never needs it.
 toolchain:
-    quest gate --timeout 12h rattle/toolchain.sh
+    rattle/toolchain.sh
+
+# Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
+bootstrap:
+    quest gate --timeout 12h rattle/toolchain.sh --build
 
 # Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
 mir: toolchain

@@ -10,6 +10,6 @@ rattle2 is a private set of experiments that compile [Rattle](https://github.com
 
 # Development
 
-PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). Building Rattle takes hours, so `just ci` never needs it.
+PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). `just ci` never needs Rattle itself.
 
 Quests: before any work, run `quest context` and follow it, or read https://github.com/kixel-ai/quest/blob/main/docs/context.md where `quest` is not installed, unless this session already holds its rules.

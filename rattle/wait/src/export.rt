@@ -1,0 +1,134 @@
+//! What Rust gets: no type parameters, no `requires`, and no value that has to be used up. Every wake is delivered to the
+//! registered callback before a function returns.
+//!
+//! Nothing is known of the callback, so what calls it isn't proved to end. The rest is.
+
+ghost { use std.Option as option };
+ghost { from Rattle.wait.types use Pending, Ready };
+
+use crate::queue::{Closed, Queue};
+use crate::set::Source;
+use crate::signal::{Refused, Signal};
+use crate::state::{State, WaitKey};
+use crate::table::{Poll, Registered, Wait};
+use crate::ticket::Dispatch;
+use std::num::NonZero;
+
+/// Called with `context` and the number that a waiter registered. No lock is held, so it may call back in here.
+#[derive(Clone, Copy)]
+pub struct Callback {
+    pub context: usize,
+    pub wake: fn(usize, u64),
+}
+
+impl Dispatch for Callback {
+    ghost wakes = { λ old _ new. new ≡ old };
+
+    fn wake(&mut self, waker: u64) {
+        (self.wake)(self.context, waker)
+    }
+}
+
+/// A `Signal` and whom it calls.
+#[derive(Drop)]
+pub struct Notifier {
+    signal: Signal,
+    callback: Callback,
+}
+
+impl Notifier {
+    pub fn new(callback: Callback) -> Notifier
+        ensures { result.signal.table ≡ option.some 0 }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        Notifier { signal: Signal::new(), callback }
+    }
+
+    /// Whether the key is met. If it isn't, register the `Wait` to be woken once it is.
+    pub fn poll(&self, key: WaitKey) -> Poll<State, Wait>
+        ensures { elim result [ Ready state ↦ specs.eval key state ≡ true | Pending wait ↦ wait.key ≡ key ] }
+        total_if { specs.MayLock self.now.signal.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.signal.poll(key)
+    }
+
+    pub fn register(&self, waker: u64, wait: Wait) -> Registered
+        total_if { specs.MayLock self.now.signal.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.signal.register(waker, wait)
+    }
+
+    /// Forgets the waiter, if it is there.
+    pub fn cancel(&self, waker: u64)
+        total_if { specs.MayLock self.now.signal.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.signal.cancel(waker)
+    }
+
+    /// Moves on to the next version, which it returns.
+    pub fn publish(&self) -> Result<u64, Refused> {
+        let mut callback = self.callback;
+        self.signal.publish(&mut callback)
+    }
+
+    /// Meets every key for good, and wakes everyone.
+    pub fn close(&self) {
+        let mut callback = self.callback;
+        self.signal.close(&mut callback)
+    }
+}
+
+/// A `Queue` of numbers and whom it calls. A number may stand for an item that is kept elsewhere.
+#[derive(Drop)]
+pub struct Numbers {
+    queue: Queue<u64>,
+    callback: Callback,
+}
+
+impl Numbers {
+    pub fn new(capacity: NonZero<usize>, callback: Callback) -> Numbers
+        ensures { result.queue.inner ≡ option.some 0 }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        Numbers { queue: Queue::new(capacity), callback }
+    }
+
+    /// Only takes the number if it is ready with `Ok`.
+    pub fn poll_push(&self, number: u64) -> Poll<Result<(), Closed>, Wait> {
+        let mut callback = self.callback;
+        let mut item = Some(number);
+        self.queue.poll_push(&mut item, &mut callback)
+    }
+
+    /// The oldest number, or `None` once the queue is closed and empty.
+    pub fn poll_pop(&self) -> Poll<Option<u64>, Wait> {
+        let mut callback = self.callback;
+        self.queue.poll_pop(&mut callback)
+    }
+
+    pub fn register(&self, waker: u64, wait: Wait) -> Registered
+        total_if { specs.MayLock self.now.queue.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.queue.register(waker, wait)
+    }
+
+    /// Forgets the waiter, if it is there.
+    pub fn cancel(&self, waker: u64)
+        total_if { specs.MayLock self.now.queue.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.queue.cancel(waker)
+    }
+
+    /// Refuses further pushes, and wakes everyone. What is queued can still be popped.
+    pub fn close(&self) {
+        let mut callback = self.callback;
+        self.queue.close(&mut callback)
+    }
+}

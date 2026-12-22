@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wait.crate.given use
-    history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
+    export-impl-Notifier-new-given, export-impl-Numbers-new-given, history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
     history-impl-Ledger-new-given, history-impl-Ledger-witness-given,
     channel-impl-Channel-T-new-given, queue-impl-Queue-T-new-given, signal-impl-Signal-new-given, tasks-impl-Tasks-new-given,
     table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
@@ -12,6 +12,7 @@ from Rattle.wait.specs.History use listed_in, owner, seen
 from Rattle.wait.specs.Waiters use Delivered, waiting_from, without, woken_from
 from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌≤◌, ◌≡◌
 
+from std.Option use some
 from std.List use [], reverse, ◌++◌, ◌∷◌
 
 -- ---- The history
@@ -100,3 +101,10 @@ channel-impl-Channel-T-new _ ghosts = record { with_level-ghosts = record { leve
 
 abbrev pub tasks-impl-Tasks-new {𝓁} : (ghosts : _) → tasks-impl-Tasks-new-given {𝓁} ghosts
 tasks-impl-Tasks-new ghosts = record { with_level-ghosts = record { level = ghosts.level } }
+
+-- No lock is taken under these.
+abbrev pub export-impl-Notifier-new {𝓁} : export-impl-Notifier-new-given {𝓁}
+export-impl-Notifier-new = record { new-ghosts = λ _. record { level = some 0 } }
+
+abbrev pub export-impl-Numbers-new {𝓁} : export-impl-Numbers-new-given {𝓁}
+export-impl-Numbers-new = record { new-ghosts = λ _. record { level = some 0 } }

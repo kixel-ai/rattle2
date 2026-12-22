@@ -6,6 +6,7 @@ pub mod Boards
 pub mod Histories
 pub mod Ledgers
 pub mod Tables
+pub mod Theorems
 pub mod Tickets
 pub mod Waiting
 

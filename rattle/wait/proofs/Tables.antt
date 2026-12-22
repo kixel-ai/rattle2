@@ -2,20 +2,25 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Tables ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.wait.crate.needs use
     table-impl-WaitTable-cancel-invariant_of-self-goal, table-impl-WaitTable-change-invariant_of-self-goal,
+    table-impl-WaitTable-change-returns-clause-none_lost-goal,
+    table-impl-WaitTable-change-returns-clause-none_spurious-goal,
     table-impl-WaitTable-register-invariant_of-self-2-goal,
     table-impl-WaitTable-register-returns-then-eval-clause-unchanged-goal,
     table-remove-loop-i-preserved-goal, table-remove-returns-goal, table-take_woken-loop-i-preserved-goal,
     table-take_woken-returns-clause-waiting-goal, table-take_woken-returns-clause-woken-goal
+from Rattle.wait.crate.proofs.Theorems use precise_zero_spurious, sound_zero_lost
 from Rattle.wait.crate.proofs.Waiting use
     all_unsatisfied_append, counts_next, drops_at, ends_append, keeps_at, still_unmet, waiting_unsatisfied, waits_at, wakes_at, without_unsatisfied
 from Rattle.wait.specs.History use Log
+from Rattle.wait.specs.Theorems use NoneLost, NoneSpurious
 from Rattle.wait.specs.Waiters use AllUnsatisfied, Ends, waiting_from, woken_from
 from native.List use drop, drop_of_length-le, get_elem?, length, length-set, set
-from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from Rattle.wait.types use table-Waiter as Waiter
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -29,6 +34,22 @@ table-impl-WaitTable-change-invariant_of-self known = record {
   all_unsatisfied = subst (AllUnsatisfied known.args.next) (sym known.take_woken.ensures.waiting)
       (waiting_unsatisfied known.args.next _);
 }
+
+pub table-impl-WaitTable-change-returns-clause-none_lost {𝓁} : table-impl-WaitTable-change-returns-clause-none_lost-goal {𝓁}
+table-impl-WaitTable-change-returns-clause-none_lost known =
+    let waited = known.args.self.old.waiters in
+    let left : known.args.self.new.waiters ≡ waiting_from known.args.next waited =
+      grind only (known.end-self, known.take_woken.ensures.waiting) in
+    subst (NoneLost known.args.next waited known.args.self.new.waiters) (sym known.take_woken.ensures.woken)
+      (subst (λ (waiting : List Waiter). NoneLost known.args.next waited waiting (woken_from known.args.next waited))
+        (sym left) (sound_zero_lost known.args.next waited))
+
+pub table-impl-WaitTable-change-returns-clause-none_spurious {𝓁} :
+    table-impl-WaitTable-change-returns-clause-none_spurious-goal {𝓁}
+table-impl-WaitTable-change-returns-clause-none_spurious known =
+    let table = known.args.self.old in
+    subst (NoneSpurious table.state known.args.next table.waiters) (sym known.take_woken.ensures.woken)
+      (precise_zero_spurious table.state known.args.next table.waiters known.ranges.self-invariant.all_unsatisfied)
 
 pub table-take_woken-returns-clause-woken {𝓁} : table-take_woken-returns-clause-woken-goal {𝓁}
 table-take_woken-returns-clause-woken known =

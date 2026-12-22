@@ -151,6 +151,12 @@ impl<T> Queued<T> {
         requires { 0 < self.old.table.state.room }
         ensures items { self.new.items ≡ self.old.items ++ [ item ] }
         ensures woken { result ≡ specs.woken_from self.new.table.state self.old.table.waiters }
+        ensures none_lost {
+            specs.NoneLost self.new.table.state self.old.table.waiters self.new.table.waiters result
+        }
+        ensures none_spurious {
+            specs.NoneSpurious self.old.table.state self.new.table.state self.old.table.waiters result
+        }
     {
         let state = self.table.state();
         self.items.push_back(item);
@@ -163,6 +169,12 @@ impl<T> Queued<T> {
         ensures item { result.0 ≡ specs.first self.old.items }
         ensures items { self.new.items ≡ drop 1 self.old.items }
         ensures woken { result.1 ≡ specs.woken_from self.new.table.state self.old.table.waiters }
+        ensures none_lost {
+            specs.NoneLost self.new.table.state self.old.table.waiters self.new.table.waiters result.1
+        }
+        ensures none_spurious {
+            specs.NoneSpurious self.old.table.state self.new.table.state self.old.table.waiters result.1
+        }
     {
         let state = self.table.state();
         let item = self.items.pop_front();

@@ -93,6 +93,8 @@ impl WaitTable {
         ensures state { self.new.state ≡ next }
         ensures woken { result ≡ specs.woken_from next self.old.waiters }
         ensures waiting { self.new.waiters ≡ specs.waiting_from next self.old.waiters }
+        ensures none_lost { specs.NoneLost next self.old.waiters self.new.waiters result }
+        ensures none_spurious { specs.NoneSpurious self.old.state next self.old.waiters result }
         ensures history { self.new.ledger ≡ specs.history.appended self.old.ledger next }
     {
         self.generation = self.generation.saturating_add(1);

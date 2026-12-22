@@ -3,8 +3,10 @@ pub mod History
 pub use Rattle.wait.specs.History as history
 pub mod Waiters
 pub mod Tasks
+pub mod Theorems
 pub from State use *
 pub from Waiters use *
 pub from Tasks use *
+pub from Theorems use *
 pub from Rattle.std.specs use MayLock
 pub use Rattle.std.specs.Concurrency.Mutex as mutex

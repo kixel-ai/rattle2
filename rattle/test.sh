@@ -53,8 +53,12 @@ sed -i 's/result ≡ 6/result ≡ 7/' "$work/test_program/src/main.rt"
 if prove "${crates[@]}"; then fail "a false contract was proven"; fi
 [ ! -e "$proofs/test_program.mir" ] || fail "a false contract left an older verdict"
 
+sed -i 's/result ≡ 7/result ≡ 6/' "$work/test_program/src/main.rt"
+prove "${crates[@]}" || fail "the true contract again"
+[ -s "$proofs/test_program.mir" ] || fail "no MIR again"
 sed -i 's/2 \* (x as u64)/3 * (x as u64)/' "$work/test_double/src/lib.rt"
 if prove "${crates[@]}"; then fail "a false contract of a library was proven"; fi
 grep -q "test_double.theorem failed" "$work/log" || fail "it failed elsewhere"
+[ ! -e "$proofs/test_program.mir" ] || fail "a false contract of a library left its program's older verdict"
 
 echo "prove.sh passes"

@@ -192,18 +192,24 @@ def key_of(files, *words):
     return key.hexdigest()
 
 
-def once(name, key, make):
-    """Makes the outputs of this name, unless they are there and made from the same. If that fails, none are left."""
-    record = PROOFS / f"{name}.key"
-    if record.exists() and record.read_text() == key:
-        print(f" cached    {name}", file=sys.stderr)
-        return
-    record.unlink(missing_ok=True)
-    for old in [PROOFS / name, *PROOFS.glob(f"{name}.*")]:
+def remove(name):
+    """Deletes the outputs of this name."""
+    for old in [PROOFS / f"{name}.key", PROOFS / name, *PROOFS.glob(f"{name}.*")]:
         if old.is_dir() and not old.is_symlink():
             shutil.rmtree(old)
         else:
             old.unlink(missing_ok=True)
+
+
+def once(name, key, make, later=()):
+    """Makes the outputs of this name, unless they are there and made from the same. If that fails, none are left, nor
+    any of the later names, which may use them."""
+    record = PROOFS / f"{name}.key"
+    if record.exists() and record.read_text() == key:
+        print(f" cached    {name}", file=sys.stderr)
+        return
+    for it in [name, *later]:
+        remove(it)
     make()
     record.write_text(key)
 
@@ -212,7 +218,8 @@ def prove_crates(words, pool):
     has_executable = "--executable" in words
     known = standard_library(Path("/none"))
     deps = [known["core"], known["std"]]
-    for name in [it for it in words if it != "--executable"]:
+    crates = [it for it in words if it != "--executable"]
+    for index, name in enumerate(crates):
         crate = Crate(name, Path("/crates") / name, PROOFS / name, list(deps), const_eval=True)
         if name in known or not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or name in [it.name for it in deps]:
             sys.exit(f"error: {name} is not a new name for a crate")
@@ -236,7 +243,7 @@ def prove_crates(words, pool):
                 for it in verdicts:
                     it.result()
 
-        once(name, key_of(read, *words), make)
+        once(name, key_of(read, *words), make, crates[index + 1 :])
         deps.append(crate)
 
 

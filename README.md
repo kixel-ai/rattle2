@@ -241,7 +241,7 @@ just migrate path/to/rust path/to/new --off feature=lab
 
 `just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict, of its crate or of those named after it.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops lints and debug assertions, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. The rest it leaves to you, and names. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
@@ -249,12 +249,12 @@ just migrate path/to/rust path/to/new --off feature=lab
 
 ```bash
 nix develop --command just ci   # every check, without Rattle
-just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB
+just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just mir                        # prove rattle/spike again, and rewrite its MIR, answers and C
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes
 just bootstrap                  # build the compiler from source instead, which takes hours
-just on azure-x64 bootstrap     # run any of these on another host
+just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```
 
 Rattle is [pinned](rattle/pin.sh) to one commit, and only ever runs in [a sandbox](rattle/sandbox.sh) that can't see your home directory. It stays in `~/.cache/rattle2`.

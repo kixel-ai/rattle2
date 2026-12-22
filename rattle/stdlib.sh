@@ -2,7 +2,7 @@
 # stdlib.sh OUTPUT
 #
 # Builds the bundle that `toolchain.sh` downloads, from the pinned source: the compiler, the logic, and the standard
-# library with its proofs. Two builds give the same bytes. OUTPUT is a new .tar.zst file.
+# library with its proofs. Two builds give the same bytes. OUTPUT is a .tar.zst file, which this replaces.
 set -euo pipefail
 
 output=$(realpath "$1")
@@ -44,5 +44,5 @@ rattle/sandbox.sh --offline --build "$work/build" --bind "$work/bundle" /bundle 
 		fi
 	done
 	tar --create --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime=@0 stdlib' |
-	zstd -3 -T0 -q -o "$output"
+	zstd -3 -T0 -q -f -o "$output"
 sha256sum "$output"

@@ -20,6 +20,7 @@ mkdir -p "$RATTLE_CACHE/home"
 # The loader looks up libraries only in a cache beside its own files, which `ldconfig` writes below.
 glibc=$(dirname "$(dirname "$(realpath "$root/usr/lib64/ld-linux-x86-64.so.2")")")
 
+# shellcheck disable=SC2016 # The inner Bash expands them.
 exec bwrap --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session \
 	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb \
 	--ro-bind /nix/store /nix/store --tmpfs "$glibc/etc" --ro-bind "$root/usr" /usr \

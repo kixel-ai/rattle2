@@ -23,3 +23,23 @@ bootstrap:
 # Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
 mir: toolchain
     quest gate rattle/mir.sh
+
+# Compare the ported sources with one snapshot of moq main (commit, blob ID, path).
+drift:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    head=$(gh api repos/moq-dev/moq/commits/main --jq .sha)
+    changed=0
+    while read -r base blob path; do
+        current=$(gh api "repos/moq-dev/moq/contents/$path?ref=$head" --jq .sha)
+        if [[ "$current" != "$blob" ]]; then
+            echo "$path changed between $base and $head" >&2
+            changed=1
+        fi
+    done <rattle/moq.tsv
+    exit "$changed"
+
+# Check the native path contracts and theorems with the pinned Rattle.
+paths: toolchain
+    quest gate rattle/sandbox.sh bash -c 'cd /ours && bazel --batch build --nobuild //paths'
+    quest gate rattle/sandbox.sh --offline bash -c 'cd /ours && bazel --batch build //paths'

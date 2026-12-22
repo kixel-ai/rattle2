@@ -1,5 +1,5 @@
-# Rattle-native sans-IO primitives and kio benchmark
+# kio
 
 ## Goal
 
-Build reusable sans-IO primitives that exploit Rattle's own model (ghost state, linear types, `impl Owns` / `Lender` disjoint borrows, `#[total]`, and `promise.rt`), and benchmark Rattle head-to-head against Verus, Aeneas, and `rust2-lean` on `kio`.
+MoQ's async core is native Rattle, proven never to lose a wakeup, and ships as Rust.

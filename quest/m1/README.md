@@ -1,5 +1,5 @@
-# Toolchain velocity and Rattle to Rust
+# Rattle to Rust
 
 ## Goal
 
-Speed up Rattle builds and proofs with a perf/bugfix-only fork, translate proven Rattle programs into standalone Rust crates via both `mir2rs` and `body2rs` (reaching `wasm32`, `rust2-ffi`, and `rust2-ts`), support library verdicts without `main()`, and measure what the proofs buy.
+`kongest` and one Opus kernel ship as Rust crates generated from native Rattle, with no bounds checks, and we know what `moq-net` needs to follow.

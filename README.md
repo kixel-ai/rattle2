@@ -233,11 +233,13 @@ just migrate path/to/rust path/to/new --off feature=lab
 
 `just prove` writes a program's proven MIR to `.tmp/proofs/NAME.mir`. It runs [Rattle's own steps](rattle/steps.py), on a standard library that we proved in advance.
 
-| `rattle/spike` | Ubuntu, 24 cores | NixOS, 64 cores |
+| `rattle/spike` | Ubuntu, 24 cores | NixOS, 64 cores, busy with other work |
 |---|---|---|
-| Nothing else is cached | COLD_DESKTOP | COLD_AZURE |
-| After an edit | WARM_DESKTOP | WARM_AZURE |
-| Nothing changed | SAME_DESKTOP | SAME_AZURE |
+| The first time | 2.0 to 2.5 s | 5.3 to 6.5 s |
+| After an edit | 2.0 to 2.1 s | 5.2 to 6.0 s |
+| Nothing changed | 0.1 s | 0.3 s |
+
+`just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
 
 **What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict.
 

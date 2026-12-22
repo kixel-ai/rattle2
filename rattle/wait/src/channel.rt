@@ -1,0 +1,163 @@
+//! The latest value of something, for any number of readers.
+
+ghost { from Rattle.wait.types use Pending, Ready };
+
+use crate::set::Source;
+use crate::signal::Refused;
+use crate::state::{State, WaitKey};
+use crate::table::{Poll, Registered, Wait, WaitTable};
+use crate::ticket::{Dispatch, deliver_all};
+use std::mem;
+use std::sync::{Arc, Leveled, Mutex};
+
+#[derive(Drop)]
+pub struct Channel<T> {
+    inner: Mutex<Latest<T>, Leveled>,
+}
+
+/// What the lock guards. The value is shared, so nothing of `T`'s runs under the lock.
+#[derive(Drop)]
+struct Latest<T> {
+    table: WaitTable,
+    value: Arc<T>,
+}
+
+/// A value and the version that it came with.
+#[derive(Drop)]
+pub struct Versioned<T> {
+    pub version: u64,
+    pub value: Arc<T>,
+}
+
+impl<T: Drop> Channel<T> {
+    /// The first value has version 0.
+    pub fn new(value: T) -> Self
+        ghost level: { specs.mutex.MaybeLevel }
+        ensures { result.inner ≡ level }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        let state = State { version: 0, items: 0, room: 0, closed: false };
+        Channel { inner: Mutex::with_level(Latest { table: WaitTable::new(state), value: Arc::new(value) }) }
+    }
+
+    pub fn latest(&self) -> Versioned<T>
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let inner = self.inner.lock();
+        let version = inner.table.state().version;
+        let value = inner.value.clone();
+        inner.unlock();
+        Versioned { version, value }
+    }
+
+    /// The latest value, once it is newer than version `seen`. It is `None` if none can follow, since the channel is
+    /// closed.
+    pub fn poll_after(&self, seen: u64) -> Poll<Option<Versioned<T>>, Wait>
+        ensures {
+            elim result [
+                Ready answer ↦ elim answer [ Some it ↦ seen < it.version | None ↦ ⊤ ]
+                | Pending wait ↦ wait.key ≡ types.VersionGt seen
+            ]
+        }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut inner = self.inner.lock();
+        let latest = &mut *inner;
+        match latest.table.poll(WaitKey::VersionGt(seen)) {
+            Poll::Pending(wait) => {
+                inner.unlock();
+                Poll::Pending(wait)
+            }
+            Poll::Ready(()) => {
+                let version = latest.table.state().version;
+                if version <= seen {
+                    inner.unlock();
+                    return Poll::Ready(None);
+                }
+                let value = latest.value.clone();
+                inner.unlock();
+                Poll::Ready(Some(Versioned { version, value }))
+            }
+        }
+    }
+
+    /// Replaces the value, and wakes whoever waited for a newer one. Says which version it is.
+    pub fn send<D: Dispatch>(&self, value: T, dispatch: &mut D) -> Result<u64, Refused>
+        ensures {
+            elim result [
+                Ok version ↦
+                    (before : types.state-State)
+                    × (version ≡ before.version + 1)
+                    × specs.Told D-Dispatch.wakes dispatch.old before (specs.published before) dispatch.new
+                | Err _ ↦ dispatch.new ≡ dispatch.old
+            ]
+        }
+        total_if {
+            specs.MayLock self.now.inner this-call.lock_limit
+            × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old
+            × ((old : _) → T-Drop.drop-total_if this-call old)
+        }
+        panics_only_if { bounds-panic }
+    {
+        let value = Arc::new(value);
+        let mut inner = self.inner.lock();
+        let latest = &mut *inner;
+        let state = latest.table.state();
+        if state.closed {
+            inner.unlock();
+            return Err(Refused::Closed);
+        }
+        if state.version == u64::MAX {
+            inner.unlock();
+            return Err(Refused::Exhausted);
+        }
+        let version = state.version + 1;
+        let tickets = latest.table.change(State { version, ..state });
+        let _old = mem::replace(&mut latest.value, value);
+        inner.unlock();
+        deliver_all(tickets, dispatch);
+        Ok(version)
+    }
+
+    pub fn close<D: Dispatch>(&self, dispatch: &mut D)
+        ensures {
+            (before : types.state-State)
+            × specs.Told D-Dispatch.wakes dispatch.old before (specs.closing before) dispatch.new
+        }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+        panics_only_if { bounds-panic }
+    {
+        let mut inner = self.inner.lock();
+        let latest = &mut *inner;
+        let state = latest.table.state();
+        let tickets = latest.table.change(State { closed: true, ..state });
+        inner.unlock();
+        deliver_all(tickets, dispatch);
+    }
+}
+
+impl<T: Drop> Source for Channel<T> {
+    type Wait = Wait;
+
+    fn register(&self, waker: u64, wait: Wait) -> Registered
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut inner = self.inner.lock();
+        let registered = inner.table.register(waker, wait);
+        inner.unlock();
+        registered
+    }
+
+    fn cancel(&self, waker: u64)
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut inner = self.inner.lock();
+        inner.table.cancel(waker);
+        inner.unlock();
+    }
+}

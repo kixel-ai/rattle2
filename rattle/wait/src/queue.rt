@@ -1,0 +1,211 @@
+//! A bounded queue. A pop waits for an item, and a push for room.
+
+ghost { from Rattle.wait.types use Pending, Ready };
+
+use crate::set::Source;
+use crate::state::{State, WaitKey};
+use crate::table::{Poll, Registered, Wait, WaitTable};
+use crate::ticket::{Dispatch, WokenTicket, deliver_all};
+use std::collections::VecDeque;
+use std::num::NonZero;
+use std::sync::{Leveled, Mutex};
+
+#[derive(Drop)]
+pub struct Queue<T> {
+    inner: Mutex<Queued<T>, Leveled>,
+}
+
+impl<T: Drop> Queue<T> {
+    pub fn new(capacity: NonZero<usize>) -> Self
+        ghost level: { specs.mutex.MaybeLevel }
+        ensures { result.inner ≡ level }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        Queue { inner: Mutex::with_level(Queued::new(capacity.get())) }
+    }
+
+    /// Takes the item out of `item` once there is room, and wakes whoever waited for one.
+    pub fn poll_push<D: Dispatch>(&self, item: &mut Option<T>, dispatch: &mut D) -> Poll<Result<(), Closed>, Wait>
+        ensures answers {
+            elim result [
+                Ready answer ↦ elim answer [ Ok _ ↦ item.new ≡ None | Err _ ↦ item.new ≡ item.old ]
+                | Pending wait ↦ (wait.key ≡ types.RoomFor 1) × (item.new ≡ item.old)
+            ]
+        }
+        ensures told {
+            elim item.old [
+                Some _ ↦ elim item.new [
+                    None ↦
+                        (before : types.state-State)
+                        × specs.Told D-Dispatch.wakes dispatch.old before (specs.pushed before) dispatch.new
+                    | Some _ ↦ dispatch.new ≡ dispatch.old
+                ]
+                | None ↦ dispatch.new ≡ dispatch.old
+            ]
+        }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+        panics_only_if { bounds-panic }
+    {
+        let mut inner = self.inner.lock();
+        let queued = &mut *inner;
+        match queued.table.poll(WaitKey::RoomFor(1)) {
+            Poll::Pending(wait) => {
+                inner.unlock();
+                return Poll::Pending(wait);
+            }
+            Poll::Ready(()) => {
+                if queued.table.state().closed {
+                    inner.unlock();
+                    return Poll::Ready(Err(Closed));
+                }
+                let Some(item) = item.take() else {
+                    inner.unlock();
+                    return Poll::Ready(Ok(()));
+                };
+                let tickets = queued.push(item);
+                inner.unlock();
+                deliver_all(tickets, dispatch);
+                return Poll::Ready(Ok(()));
+            }
+        }
+    }
+
+    /// Takes the oldest item, and wakes whoever waited for room. It is `None` once the queue is closed and empty.
+    pub fn poll_pop<D: Dispatch>(&self, dispatch: &mut D) -> Poll<Option<T>, Wait>
+        ensures {
+            elim result [
+                Ready item ↦ elim item [
+                    Some _ ↦
+                        (before : types.state-State)
+                        × specs.Told D-Dispatch.wakes dispatch.old before (specs.popped before) dispatch.new
+                    | None ↦ dispatch.new ≡ dispatch.old
+                ]
+                | Pending wait ↦ (wait.key ≡ types.AtLeast 1) × (dispatch.new ≡ dispatch.old)
+            ]
+        }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+        panics_only_if { bounds-panic }
+    {
+        let mut inner = self.inner.lock();
+        let queued = &mut *inner;
+        match queued.table.poll(WaitKey::AtLeast(1)) {
+            Poll::Pending(wait) => {
+                inner.unlock();
+                return Poll::Pending(wait);
+            }
+            Poll::Ready(()) => {
+                if queued.table.state().items == 0 {
+                    inner.unlock();
+                    return Poll::Ready(None);
+                }
+                let (item, tickets) = queued.pop();
+                inner.unlock();
+                deliver_all(tickets, dispatch);
+                return Poll::Ready(item);
+            }
+        }
+    }
+
+    /// Refuses further pushes, and wakes everyone. What is queued can still be popped.
+    pub fn close<D: Dispatch>(&self, dispatch: &mut D)
+        ensures {
+            (before : types.state-State)
+            × specs.Told D-Dispatch.wakes dispatch.old before (specs.closing before) dispatch.new
+        }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit × specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+        panics_only_if { bounds-panic }
+    {
+        let mut inner = self.inner.lock();
+        let queued = &mut *inner;
+        let state = queued.table.state();
+        let tickets = queued.table.change(State { closed: true, ..state });
+        inner.unlock();
+        deliver_all(tickets, dispatch);
+    }
+}
+
+impl<T: Drop> Source for Queue<T> {
+    type Wait = Wait;
+
+    fn register(&self, waker: u64, wait: Wait) -> Registered
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut inner = self.inner.lock();
+        let registered = inner.table.register(waker, wait);
+        inner.unlock();
+        registered
+    }
+
+    fn cancel(&self, waker: u64)
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut inner = self.inner.lock();
+        inner.table.cancel(waker);
+        inner.unlock();
+    }
+}
+
+/// What the lock guards.
+#[derive(Drop)]
+struct Queued<T> {
+    table: WaitTable,
+    items: VecDeque<T>,
+    capacity: usize,
+    ghost counts_items: { table.state.items ≡ length items },
+    ghost counts_room: { table.state.room + length items ≡ capacity },
+}
+
+/// A push to a closed queue. The item stays with the caller.
+#[derive(Clone, Copy)]
+pub struct Closed;
+
+impl<T> Queued<T> {
+    #[total]
+    fn new(capacity: usize) -> Self
+        ensures { (result.items ≡ []) × (result.table.waiters ≡ []) }
+    {
+        let state = State { version: 0, items: 0, room: capacity as u64, closed: false };
+        Queued { table: WaitTable::new(state), items: VecDeque::new(), capacity }
+    }
+
+    /// Takes the item if there is room for it.
+    #[total]
+    fn push(&mut self, item: T) -> Vec<WokenTicket>
+        requires { 0 < self.old.table.state.room }
+        ensures items { self.new.items ≡ self.old.items ++ [ item ] }
+        ensures state { self.new.table.state ≡ specs.pushed self.old.table.state }
+        ensures woken { result ≡ specs.woken_from self.new.table.state self.old.table.waiters }
+        ensures none_lost {
+            specs.NoneLost self.new.table.state self.old.table.waiters self.new.table.waiters result
+        }
+        ensures none_spurious {
+            specs.NoneSpurious self.old.table.state self.new.table.state self.old.table.waiters result
+        }
+    {
+        let state = self.table.state();
+        self.items.push_back(item);
+        self.table.change(State { items: state.items + 1, room: state.room - 1, ..state })
+    }
+
+    #[total]
+    fn pop(&mut self) -> (Option<T>, Vec<WokenTicket>)
+        requires { 0 < self.old.table.state.items }
+        ensures item { result.0 ≡ specs.first self.old.items }
+        ensures items { self.new.items ≡ drop 1 self.old.items }
+        ensures state { self.new.table.state ≡ specs.popped self.old.table.state }
+        ensures woken { result.1 ≡ specs.woken_from self.new.table.state self.old.table.waiters }
+        ensures none_lost {
+            specs.NoneLost self.new.table.state self.old.table.waiters self.new.table.waiters result.1
+        }
+        ensures none_spurious {
+            specs.NoneSpurious self.old.table.state self.new.table.state self.old.table.waiters result.1
+        }
+    {
+        let state = self.table.state();
+        let item = self.items.pop_front();
+        (item, self.table.change(State { items: state.items - 1, room: state.room + 1, ..state }))
+    }
+}

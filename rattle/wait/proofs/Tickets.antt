@@ -1,0 +1,46 @@
+-- `ticket.rt`: a vector that is popped from its reversed end is told in order.
+from RattleGenerated.Prelude use ThisTarget
+mod Tickets ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
+from Rattle.wait.crate.needs use
+    ticket-deliver_all-deliver-ends-goal, ticket-deliver_all-loop-left-init-goal, ticket-deliver_all-loop-left-preserved-goal
+from Rattle.wait.specs.Waiters use Delivered
+from native.List use get_elem?, length, take
+from std.List use List, reverse, reverse-append, reverse-reverse, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+popped : (left : List ℕ) (last : ℕ) → get_elem? left (length left - 1) ≡ some last
+    → reverse left ≡ last ∷ reverse (take (length left - 1) left)
+popped left last at =
+    ap reverse (with_last left (length left - 1) omega at)
+    ∙ reverse-append (take (length left - 1) left) (last ∷ [])
+
+pub ticket-deliver_all-loop-left-init {𝓁} : ticket-deliver_all-loop-left-init-goal {𝓁}
+ticket-deliver_all-loop-left-init generics known =
+    let is_reversed : known.borrow-deref_mut.new ≡ reverse known.args.tickets =
+      grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.reverse.ensures.value) in
+    record {
+      told = λ new. subst (λ list. Delivered generics.D-Dispatch.wakes known.args.dispatch.old list new)
+        (ap reverse is_reversed ∙ reverse-reverse known.args.tickets);
+      ends = λ ends. ends;
+    }
+
+pub ticket-deliver_all-loop-left-preserved {𝓁} : ticket-deliver_all-loop-left-preserved-goal {𝓁}
+ticket-deliver_all-loop-left-preserved generics known =
+    let wakes = generics.D-Dispatch.wakes in
+    let is_last = popped known.loop-left.left known.in-Some.field-0 (sym known.pop.ensures.last ∙ known.in-Some.is) in
+    record {
+      told = λ new told. known.loop-left.invariant.told new (
+        subst (λ list. Delivered wakes known.loop-left.dispatch list new) (sym is_last)
+          (known.borrow-deliver.new, known.deliver.ensures.value,
+            subst (λ list. Delivered wakes known.borrow-deliver.new (reverse list) new) known.pop.ensures.rest told));
+      ends = λ ends woken now waker reached.
+        known.loop-left.invariant.ends ends (known.in-Some.field-0 ∷ woken) now waker
+          (known.borrow-deliver.new, known.deliver.ensures.value, reached);
+    }
+
+pub ticket-deliver_all-deliver-ends {𝓁} : ticket-deliver_all-deliver-ends-goal {𝓁}
+ticket-deliver_all-deliver-ends generics known ends = known.loop-left.invariant.ends ends [] _ _ refl

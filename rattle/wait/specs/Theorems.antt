@@ -1,0 +1,25 @@
+-- What "no lost wake" and "no spurious wake" mean, for a change from `before` to `after` that hands over `tickets`.
+from Prim.Native.Nat use ℕ
+from Rattle.wait.specs.State use eval
+from Rattle.wait.types use state-State as State, table-Waiter as Waiter
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Among : {A : Type 0} → A → List A → Type 0
+Among _ [] = ⊥
+Among x (y ∷ rest) = (x ≡ y) ⊎ Among x rest
+
+-- Whoever waited has a ticket, or still waits for what still isn't so.
+abbrev pub NoneLost : (after : State) (waited waiting : List Waiter) (tickets : List ℕ) → Type 0
+NoneLost after waited waiting tickets =
+    (w : Waiter) → Among w waited
+    → ((eval w.key after ≡ true) × Among w.waker tickets) ⊎ ((eval w.key after ≡ false) × Among w waiting)
+
+-- Whoever has a ticket waited, for what wasn't so before and is now.
+abbrev pub NoneSpurious : (before after : State) (waited : List Waiter) (tickets : List ℕ) → Type 0
+NoneSpurious before after waited tickets =
+    (waker : ℕ) → Among waker tickets
+    → (w : Waiter) × Among w waited × (w.waker ≡ waker)
+      × (eval w.key before ≡ false) × (eval w.key after ≡ true)

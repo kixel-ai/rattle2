@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+#
 # Runs in the sandbox, and only `snek` starts it: KEPT COUNT OUTPUT... COMMAND...
 #
 # Runs the command, and prints how it ended and then each of the COUNT outputs, after its size and path. What the command

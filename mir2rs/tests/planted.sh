@@ -22,6 +22,9 @@ rangemap-leak|rangemap|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _
 wait-order|wait|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 wait-precondition|wait|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wait-leak|wait|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+hls-order|hls|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
+hls-leak|hls|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+hls-race|hls|threads|tsan|body.rs|Order::AcquireRelease => weakest|Order::AcquireRelease => "Relaxed"|data race
 slab-saturating|slab|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 slab-precondition|slab|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 slab-bounds|slab|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|unsafe precondition
@@ -84,17 +87,15 @@ plant() {
 	export CARGO_TARGET_DIR=$copy/target
 	# With more threads, chance decides which of two crashes is the one that is reported.
 	export RUST_TEST_THREADS=1
-	configs=() arguments=(test --no-fail-fast)
+	arguments=(test --no-fail-fast)
 	read -ra selected <<<"$test"
 	arguments+=(--test "${selected[@]}")
 	for crate in $crates; do
-		if [ "$crate" != mir2rs ]; then configs+=("generated/$crate/mir2rs.toml"); fi
 		# Rust's `rangemap`, which ours is compared with, has the same name.
 		if [ "$crate" = rangemap ]; then arguments+=(-p rangemap@0.0.0); else arguments+=(-p "$crate"); fi
 	done
-	if [ ${#configs[@]} -gt 0 ]; then cargo run -q -p mir2rs -- "${configs[@]}"; fi
 	case $build in
-	asan | armv7) cargo=mir2rs/tests/$build.sh ;;
+	asan | tsan | armv7) cargo=mir2rs/tests/$build.sh ;;
 	*) cargo=cargo ;;
 	esac
 	# rustc refuses some of them, so the message has to say why this fails.

@@ -22,37 +22,6 @@ pub struct Conditions {
     pub features: BTreeMap<String, bool>,
 }
 
-/// `test` is the one thing that stays open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Truth {
-    True,
-    False,
-    Test,
-    NotTest,
-}
-
-impl Truth {
-    fn new(in_test: bool, otherwise: bool) -> Self {
-        match (in_test, otherwise) {
-            (true, true) => Truth::True,
-            (false, false) => Truth::False,
-            (true, false) => Truth::Test,
-            (false, true) => Truth::NotTest,
-        }
-    }
-
-    pub fn and(self, other: Self) -> Self {
-        let both = |it: Self| {
-            (
-                matches!(it, Truth::True | Truth::Test),
-                matches!(it, Truth::True | Truth::NotTest),
-            )
-        };
-        let ((a, b), (c, d)) = (both(self), both(other));
-        Truth::new(a && c, b && d)
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum Predicate {
     Literal(bool),
@@ -79,11 +48,10 @@ impl Predicate {
         }
     }
 
-    fn holds(&self, conditions: &Conditions, in_test: bool) -> Result<bool, String> {
+    fn holds(&self, conditions: &Conditions) -> Result<bool, String> {
         let target = &conditions.target;
         Ok(match self {
             Predicate::Literal(value) => *value,
-            Predicate::Name(name) if name == "test" => in_test,
             Predicate::Name(name) if target.on.contains(name) => true,
             Predicate::Name(name) if target.off.contains(name) => false,
             Predicate::Name(name) => {
@@ -99,18 +67,18 @@ impl Predicate {
                 Some(values) => values.contains(value),
                 None => return Err(format!("the target has no value for `{name}`")),
             },
-            Predicate::Not(inner) => !inner.holds(conditions, in_test)?,
+            Predicate::Not(inner) => !inner.holds(conditions)?,
             Predicate::All(parts) => {
                 let parts: Vec<bool> = parts
                     .iter()
-                    .map(|it| it.holds(conditions, in_test))
+                    .map(|it| it.holds(conditions))
                     .collect::<Result<_, _>>()?;
                 parts.into_iter().all(|it| it)
             }
             Predicate::Any(parts) => {
                 let parts: Vec<bool> = parts
                     .iter()
-                    .map(|it| it.holds(conditions, in_test))
+                    .map(|it| it.holds(conditions))
                     .collect::<Result<_, _>>()?;
                 parts.into_iter().any(|it| it)
             }
@@ -119,12 +87,8 @@ impl Predicate {
 }
 
 impl Conditions {
-    pub fn truth(&self, predicate: &str) -> Result<Truth, String> {
-        let predicate = Predicate::parse(predicate)?;
-        Ok(Truth::new(
-            predicate.holds(self, true)?,
-            predicate.holds(self, false)?,
-        ))
+    pub fn holds(&self, predicate: &str) -> Result<bool, String> {
+        Predicate::parse(predicate)?.holds(self)
     }
 }
 

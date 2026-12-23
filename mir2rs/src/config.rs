@@ -1,11 +1,11 @@
-//! Writes a whole crate's sources from the `mir2rs.toml` beside them, and hashes of what they came from.
+//! Writes a whole crate's Rust from its `mir2rs.toml`.
 
 use crate::emit::{self, Request};
 use crate::{LINTS, RUNTIME, interface, parse, types::Types};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -13,7 +13,7 @@ type Result<T> = std::result::Result<T, String>;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Config {
-    /// A folder with `program.mir`, `interface.txt` and `sources.sha256`.
+    /// A folder with `program.mir` and `interface.txt`.
     mir: PathBuf,
     /// The functions that safe Rust can call.
     exports: Vec<String>,
@@ -28,31 +28,53 @@ struct Config {
     stand_ins: BTreeMap<String, String>,
 }
 
-/// This translator's own source.
-const TRANSLATOR: [&str; 12] = [
-    include_str!("body.rs"),
-    include_str!("boundary.rs"),
-    include_str!("config.rs"),
-    include_str!("emit.rs"),
-    include_str!("interface.rs"),
-    include_str!("layout.rs"),
-    include_str!("lib.rs"),
-    include_str!("ops.rs"),
-    include_str!("parse.rs"),
-    include_str!("surface.rs"),
-    include_str!("syntax.rs"),
-    include_str!("types.rs"),
-];
+/// Has `build.rs` write the crate of the `mir2rs.toml` beside it to `OUT_DIR`, whose `lib.rs` the crate includes.
+pub fn build() -> ExitCode {
+    let folder = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
+    let run = || {
+        let config = Path::new(&folder("CARGO_MANIFEST_DIR")?).join("mir2rs.toml");
+        // Cargo itself runs a build script again when the translator changes.
+        println!("cargo::rerun-if-changed={}", config.display());
+        for input in inputs(&config, &parse_config(&config)?)? {
+            println!("cargo::rerun-if-changed={}", input.display());
+        }
+        write(&config, Path::new(&folder("OUT_DIR")?))
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
-/// The files that the crate of this `mir2rs.toml` should have.
-pub fn generate(config: &Path) -> Result<Vec<(PathBuf, String)>> {
+/// Writes the files of [`generate`] to this folder.
+pub fn write(config: &Path, folder: &Path) -> Result<()> {
+    let files = generate(config).map_err(|error| format!("{}: {error}", config.display()))?;
+    for (name, text) in files {
+        let path = folder.join(name);
+        std::fs::write(&path, text)
+            .map_err(|error| format!("can't write {}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn parse_config(config: &Path) -> Result<Config> {
+    toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))
+}
+
+/// The MIR and the interface.
+fn inputs(config: &Path, own: &Config) -> Result<[PathBuf; 2]> {
     let folder = config.parent().ok_or("the config has no folder")?;
-    let own: Config =
-        toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))?;
-    let source = folder.join(&own.mir);
-    let sources = read(&source.join("sources.sha256"))?;
-    let mir = read(&source.join("program.mir"))?;
-    let interface_text = read(&source.join("interface.txt"))?;
+    Ok(["program.mir", "interface.txt"].map(|it| folder.join(&own.mir).join(it)))
+}
+
+/// The names and the text of the files that the crate of this `mir2rs.toml` has.
+pub fn generate(config: &Path) -> Result<[(&'static str, String); 4]> {
+    let own = parse_config(config)?;
+    let [mir, interface_text] = inputs(config, &own)?.map(|it| read(&it));
+    let (mir, interface_text) = (mir?, interface_text?);
 
     let first = own.exports.first().ok_or("the config has no exports")?;
     let (name, _) = first
@@ -70,51 +92,22 @@ pub fn generate(config: &Path) -> Result<Vec<(PathBuf, String)>> {
         },
     )?;
 
-    let library = format!(
-        "//! `{name}`, which `mir2rs` translated from MIR that Rattle proved. Only tests check the translation.\n\n\
-         #[rustfmt::skip]\nmod api;\n#[rustfmt::skip]\nmod mir;\n\
+    let library = "// Written by mir2rs. Don't edit it.\n\
+         mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
-         #[rustfmt::skip]\nmod rt;\n\npub use api::*;\n"
-    );
+         mod rt;\n\npub use api::*;\n";
     let api = format!(
         "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
     ) + "\n";
-    let files = [
-        ("src/api.rs", api),
-        ("src/lib.rs", library),
-        ("src/mir.rs", crate::module(&output.mir)),
-        ("src/rt.rs", RUNTIME.to_string()),
-    ];
-    let hashes = [
-        ("source", hash(&[&sources])),
-        ("mir", hash(&[&mir, &interface_text])),
-        ("translator", hash(&TRANSLATOR)),
-        ("output", hash(&files.each_ref().map(|it| it.1.as_str()))),
-    ];
-    let hashes: String = hashes
-        .iter()
-        .map(|(name, hash)| format!("{hash}  {name}\n"))
-        .collect();
-    let mut all: Vec<(PathBuf, String)> = Vec::new();
-    for (path, text) in files.into_iter().chain([("hashes.txt", hashes)]) {
-        all.push((folder.join(path), text));
-    }
-    Ok(all)
+    Ok([
+        ("api.rs", api),
+        ("lib.rs", library.to_string()),
+        ("mir.rs", crate::module(&output.mir)),
+        ("rt.rs", RUNTIME.to_string()),
+    ])
 }
 
-pub fn read(path: &Path) -> Result<String> {
+fn read(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).map_err(|error| format!("can't read {}: {error}", path.display()))
-}
-
-fn hash(texts: &[&str]) -> String {
-    let mut hash = Sha256::new();
-    for text in texts {
-        hash.update(text.len().to_le_bytes());
-        hash.update(text);
-    }
-    hash.finalize()
-        .iter()
-        .map(|it| format!("{it:02x}"))
-        .collect()
 }

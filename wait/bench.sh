@@ -35,7 +35,7 @@ order)
 	copy=.tmp/wait-order
 	rm -rf "$copy"
 	mkdir -p "$copy"
-	git ls-files -z -co --exclude-standard | xargs -0 cp --parents -t "$copy"
+	git ls-files -z -co --exclude-standard | xargs -0 cp -P --parents -t "$copy"
 	cd "$copy"
 	# The benchmark is of an edit to the translation, so here it is a source file.
 	rm generated/wait/build.rs

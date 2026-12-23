@@ -5,6 +5,8 @@ Plants the bugs that `PROGRAM/bugs.py` lists in copies of the crates below it, a
 
 - Rattle refuses each of BUGS for its own reason, and nothing else. Each is in a function of its own, so one proof of a crate
   shows all of its bugs. It proves each of UNSEEN, of which no contract speaks.
+- Rattle refuses each of ALONE too, with a text that it lists. They need no proof of their own to fail: most lose something
+  linear, which is no goal but an error, so nothing after it is checked.
 - Rattle's interpreter gives other answers than moq's own crates on what `moq.txt` recorded, or stops."""
 
 import re
@@ -20,7 +22,7 @@ RATTLE = Path(__file__).resolve().parent
 PROGRAM = sys.argv[1]
 CRATES = subprocess.run([RATTLE / "crates.sh", PROGRAM], capture_output=True, text=True, check=True).stdout.split()
 LISTED = runpy.run_path(str(RATTLE / PROGRAM / "bugs.py"))
-BUGS, UNSEEN = LISTED["BUGS"], LISTED["UNSEEN"]
+BUGS, UNSEEN, ALONE = LISTED["BUGS"], LISTED["UNSEEN"], LISTED.get("ALONE", [])
 
 
 def plant(crate, bugs, root):
@@ -59,10 +61,14 @@ def refusals(crate):
         elif at := re.search(r"^ +--> /crates/\w+/(proofs/\w+\.antt):(\d+)", part, re.M):
             # The bugs don't change the lines of `proofs`, so this is the answer that no longer holds, or whose goal is gone.
             lines = (RATTLE / crate / at[1]).read_text().splitlines()[: int(at[2])]
-            broken[next((it.split()[1] for it in reversed(lines) if it.startswith("pub ")), at[1])] = at[1]
+            broken[next((it.split()[1] for it in reversed(lines) if it.lstrip().startswith("pub ")), at[1])] = at[1]
+    goals = [bug[4] for bug in BUGS[crate]]
     for _, _, _, function, goal, _ in BUGS[crate]:
-        # A goal that has a proof by hand isn't open. That proof doesn't check.
-        if goal in refused.pop(function, []) or goal in broken.values() or f"{function}-{goal}" in broken:
+        # A goal that has a proof by hand isn't open. That proof doesn't check. If several bugs name a file, each has to
+        # break an answer for its own function there.
+        answers = [name for name, file in broken.items() if file == goal]
+        breaks = answers if goals.count(goal) == 1 else [name for name in answers if name.startswith(f"{function}-")]
+        if goal in refused.pop(function, []) or breaks or f"{function}-{goal}" in broken:
             print(f"{crate}: {function} is refused, for {goal}")
         else:
             failures.append(f"{function} wasn't refused for {goal}:\n{printed}")
@@ -73,10 +79,18 @@ def refusals(crate):
     return failures + [f"{function} of {crate} has no bug, but was refused for {goals}" for function, goals in refused.items()]
 
 
+def recorded(target):
+    """Inputs of a script, and what it has to give: what moq's own crates did, or if it is ours alone, the interpreter."""
+    lines = [line.split() for line in (RATTLE / PROGRAM / "moq.txt").read_text().splitlines()]
+    if any(name == target for name, _, _ in lines):
+        return lines
+    texts = [(RATTLE / PROGRAM / "mir" / name).read_text().splitlines() for name in ("cases.txt", f"{target}_cases.txt")]
+    return [(target, hex, answer) for hex, answer in zip(*texts, strict=True)]
+
+
 def interpret(crate, bugs, target):
     """How a program ends in Rattle's interpreter that gives 0 if the crates, with these bugs, have the recorded answers."""
-    recorded = [line.split() for line in (RATTLE / PROGRAM / "moq.txt").read_text().splitlines()]
-    cases = [f"(&[{", ".join(map(str, bytes.fromhex(hex)))}], {answer})" for name, hex, answer in recorded if name == target]
+    cases = [f"(&[{", ".join(map(str, bytes.fromhex(hex)))}], {answer})" for name, hex, answer in recorded(target) if name == target]
     cases = cases[: LISTED.get("CASES", {}).get(target)]
     assert cases
     with tempfile.TemporaryDirectory() as root:
@@ -111,6 +125,14 @@ def proofs():
             failures.append(f"{file} of {crate} was refused, so it belongs in BUGS:\n{printed}")
         else:
             print(f"{crate}: {file} is proved with a bug that its contracts say nothing about")
+    for crate, file, old, new, expected, _ in ALONE:
+        printed = prove(crate, [(file, old, new)])
+        if printed is None:
+            failures.append(f"{file} of {crate} was proved with {new or 'without ' + old}")
+        elif expected not in printed:
+            failures.append(f"{file} of {crate} was refused, but not for {expected}:\n{printed}")
+        else:
+            print(f"{crate}: {file} is refused, for {expected}")
     return failures
 
 
@@ -127,6 +149,7 @@ def answers(crate, bugs, target):
 def main():
     seen = [(crate, [it[:3]], it[5]) for crate, bugs in BUGS.items() for it in bugs if it[5]]
     seen += [(crate, [tuple(bug)], target) for crate, *bug, target in UNSEEN]
+    seen += [(crate, [tuple(bug)], target) for crate, *bug, _, target in ALONE if target]
     runs = [(None, [], target) for target in sorted({it[2] for it in seen})] + seen
     with ThreadPoolExecutor(8) as pool:
         jobs = [pool.submit(proofs), *(pool.submit(answers, *it) for it in runs)]

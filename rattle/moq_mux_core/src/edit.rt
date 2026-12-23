@@ -1,0 +1,163 @@
+//! A track's edit list, applied to the times of its samples: moq-mux's `container/fmp4/edit`.
+
+/// One edit, as an `elst` box has it.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct EditEntry {
+    /// In ticks of the movie.
+    duration: u64,
+    /// In ticks of the media, or `None` if nothing is shown.
+    start: Option<u64>,
+    is_normal_rate: bool,
+}
+
+impl EditEntry {
+    /// An edit that lasts `duration` ticks of the movie, 0 if unknown, and shows the media from `start`, in its own ticks,
+    /// or nothing.
+    pub fn new(duration: u64, start: Option<u64>, is_normal_rate: bool) -> EditEntry {
+        EditEntry { duration, start, is_normal_rate }
+    }
+}
+
+/// Why one shift can't do what an edit list says.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum EditProblem {
+    /// No edit shows the media.
+    NoMedia,
+    /// Another edit follows the one that does.
+    Splice,
+    /// The rate isn't 1.
+    Rate,
+    /// The movie has no timescale.
+    MovieTimescale,
+}
+
+/// The shift of a track's samples, in ticks of its media.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Edit {
+    /// The media time that is shown first.
+    start: u64,
+    /// How long nothing is shown before.
+    delay: u64,
+    /// The media time where the presentation ends.
+    end: Option<u64>,
+    /// What this leaves out of the edit list.
+    problem: Option<EditProblem>,
+}
+
+/// Why a time can't be shifted: 64 bits don't hold it.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct EditOverflow;
+
+/// `value * to / from`, rounded down.
+fn rescale(value: u64, from: u64, to: u64) -> Option<u64>
+    requires { 1 ≤ from }
+    ensures { elim result [ Some it ↦ it ≡ value * to / from | None ↦ 2 ^ 64 ≤ value * to / from ] }
+{
+    u64::try_from(value as u128 * to as u128 / from as u128).ok()
+}
+
+/// `value * to / from`, rounded up.
+fn rescale_up(value: u64, from: u64, to: u64) -> Option<u64>
+    requires { 1 ≤ from }
+    ensures {
+        let up = (value * to + from - 1) / from in elim result [ Some it ↦ it ≡ up | None ↦ 2 ^ 64 ≤ up ]
+    }
+{
+    u64::try_from((value as u128 * to as u128 + from as u128 - 1) / from as u128).ok()
+}
+
+impl Edit {
+    /// The edits of a movie of `movie` ticks a second, for media of `media` ticks. An Opus track also has its `pre_skip`,
+    /// which a player trims by itself.
+    ///
+    /// If one shift isn't all that they say, `problem` tells, and it plays the media whole from the first edit's start.
+    pub fn new(entries: &[EditEntry], movie: u32, media: u32, pre_skip: Option<u16>) -> Result<Edit, EditOverflow> {
+        let whole = Edit { start: 0, delay: 0, end: None, problem: None };
+        if entries.is_empty() {
+            return Ok(whole);
+        }
+        let mut empty: u64 = 0;
+        let mut at = 0;
+        'empty: while at < entries.len() {
+            let entry = entries[at];
+            at += 1;
+            let Some(start) = entry.start else {
+                empty = empty.checked_add(entry.duration).ok_or(EditOverflow)?;
+                continue;
+            };
+            let mut problem = None;
+            if at < entries.len() {
+                problem = Some(EditProblem::Splice);
+            }
+            if !entry.is_normal_rate {
+                problem = Some(EditProblem::Rate);
+            }
+            let mut delay = 0;
+            if movie != 0 {
+                delay = rescale(empty, movie as u64, media as u64).ok_or(EditOverflow)?;
+            } else if empty != 0 {
+                problem = Some(EditProblem::MovieTimescale);
+            }
+            // An unknown duration has no end, and nor has one past the last tick. The end rounds up, so that a sample that
+            // starts before it is kept.
+            let end = if entry.duration == 0 || movie == 0 || problem.is_some() {
+                None
+            } else {
+                match rescale_up(entry.duration, movie as u64, media as u64) {
+                    Some(duration) => start.checked_add(duration),
+                    None => None,
+                }
+            };
+            let skip = match pre_skip {
+                Some(it) => it as u64 * media as u64 / 48_000,
+                None => 0,
+            };
+            // A player trims the skip and shows the first sample that it keeps at the time that we give. So an edit that
+            // starts inside the skip delays that sample by what is left of it.
+            return if start >= skip {
+                Ok(Edit { start: start - skip, delay, end, problem })
+            } else {
+                let delay = delay.checked_add(skip - start).ok_or(EditOverflow)?;
+                Ok(Edit { start: 0, delay, end, problem })
+            };
+        }
+        Ok(Edit { problem: Some(EditProblem::NoMedia), ..whole })
+    }
+
+    /// What this leaves out of the edit list. A live importer refuses such a track.
+    pub fn problem(self) -> Option<EditProblem> {
+        self.problem
+    }
+
+    /// When the sample at this media time is shown, or `None` if it is before the edit.
+    pub fn present(self, at: u64) -> Result<Option<u64>, EditOverflow>
+        ensures shown { (it : ℕ) → result ≡ Ok (Some it) → (self.start ≤ at) × (it + self.start ≡ at + self.delay) }
+        ensures cut { result ≡ Ok None → at < self.start }
+    {
+        if at < self.start {
+            return Ok(None);
+        }
+        match (at - self.start).checked_add(self.delay) {
+            Some(it) => Ok(Some(it)),
+            None => Err(EditOverflow),
+        }
+    }
+
+    /// When the sample that decodes at this media time does so, on the same timeline as `present`.
+    pub fn decode(self, at: i64) -> Result<i64, EditOverflow>
+        ensures { (it : ℤ) → result ≡ Ok it → it ≡ (at -ℤ pos self.start) +ℤ pos self.delay }
+    {
+        let shifted = at as i128 - self.start as i128 + self.delay as i128;
+        i64::try_from(shifted).map_err(|_| EditOverflow)
+    }
+
+    /// When the edit's start is shown.
+    pub fn delay(self) -> u64 {
+        self.delay
+    }
+
+    /// The media time where the presentation ends. A sample that is shown at it or later is cut.
+    pub fn end(self) -> Option<u64> {
+        self.end
+    }
+}

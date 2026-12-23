@@ -1,0 +1,166 @@
+-- Reading and writing all parameters.
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ThisTarget
+mod Params ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_params.crate.needs as needs
+from Rattle.kuic_params.specs.Lemmas.Params use Agrees, Next, Slotwise, clears, ended, final, found_at, front, has_first, hold, id_small, next, own, put, short, start
+from Rattle.kuic_params.specs.Params use Holds, at, has, id, kept, kind, value, written
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
+from Rattle.kuic_params.types use value-Value as Value
+from native.List use get_or-replicate, get_or, replicate, set
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Bool use cond, false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub params-impl-TransportParameters-new-invariant_of-result {𝓁} : needs.params-impl-TransportParameters-new-invariant_of-result-goal {𝓁}
+params-impl-TransportParameters-new-invariant_of-result known = record {
+  fits = λ slot it below is. absurd (grind_qf only (get_or-replicate {A = Option Value} none none 26 below, is));
+}
+
+pub params-impl-TransportParameters-set-invariant_of-self {𝓁} : needs.params-impl-TransportParameters-set-invariant_of-self-goal {𝓁}
+params-impl-TransportParameters-set-invariant_of-self known =
+    let here : known.index.result ≡ known.args.slot.index = known.index.ensures.value.0 in
+    let is : kept known.args.slot.index known.args.value ≡ known.if-is_default.value =
+      grind_qf only (known.if-is_default.branch, known.is_default.ensures) in
+    record {
+      fits =
+        subst (λ any. Holds (set known.args.self.old.values any known.if-is_default.value)) (sym here)
+          (subst (λ any. Holds (set known.args.self.old.values known.args.slot.index any)) is
+            (hold known.args.self.old.values known.args.slot.index known.args.value grind (omega (here, known.index.ensures.value.1))
+              known.ranges.self-invariant.fits known.requires known.within_limits.ensures.value));
+    }
+
+pub params-impl-TransportParameters-clear-invariant_of-self {𝓁} : needs.params-impl-TransportParameters-clear-invariant_of-self-goal {𝓁}
+params-impl-TransportParameters-clear-invariant_of-self known = record {
+  fits = clears known.args.self.old.values known.index.result grind (omega known.index.ensures.value.1) known.ranges.self-invariant.fits;
+}
+
+pub params-impl-TransportParameters-get-returns {𝓁} : needs.params-impl-TransportParameters-get-returns-goal {𝓁}
+params-impl-TransportParameters-get-returns known =
+    sym (found_at known.args.self.now.values known.index.result known.element-self-values.value none known.element-self-values.is)
+    ∙ ap (at known.args.self.now.values) known.index.ensures.value.0
+
+pub params-impl-Found-add-returns-then-seen-clause-one {𝓁} : needs.params-impl-Found-add-returns-then-seen-clause-one-goal {𝓁}
+params-impl-Found-add-returns-then-seen-clause-one known slot value small other number unseen kinds fits says is =
+    let slot_is : known.in-Some.field-0.index ≡ slot = own _ _ omega small (grind_qf only (known.from_id-slot.ensures.finds _ known.in-Some.is, number)) in
+    absurd (grind (found_at, known.if-seen.is, unseen))
+
+pub params-impl-Found-add-returns-in_err-read-clause-one {𝓁} : needs.params-impl-Found-add-returns-in_err-read-clause-one-goal {𝓁}
+params-impl-Found-add-returns-in_err-read-clause-one known slot value small other number unseen kinds fits says is =
+    let same : known.in-Some.field-0.index ≡ slot =
+      own _ _ omega small (grind_qf only (known.from_id-slot.ensures.finds _ known.in-Some.is, number)) in
+    let got = known.read.ensures.inverse value (kinds ∙ sym (known.kind.ensures.value ∙ ap kind same)) fits is in
+    absurd (grind_qf only (got, known.in_err-read.is))
+
+pub params-impl-Found-add-returns-clause-one {𝓁} : needs.params-impl-Found-add-returns-clause-one-goal {𝓁}
+params-impl-Found-add-returns-clause-one known slot value small other number unseen kinds fits says is =
+    let same : known.in-Some.field-0.index ≡ slot =
+      own _ _ omega small (grind_qf only (known.from_id-slot.ensures.finds _ known.in-Some.is, number)) in
+    let got = known.read.ensures.inverse value (kinds ∙ sym (known.kind.ensures.value ∙ ap kind same)) fits is in
+    let it : known.in_ok-read.field-0 ≡ value = grind_qf only (got, known.in_ok-read.is) in
+    (refl,
+      ap (λ any. any.params.values) known.end-self ∙ known.set.ensures.value
+        ∙ ap (λ at_. set known.args.self.old.params.values at_ (kept at_ known.in_ok-read.field-0)) same
+        ∙ ap (λ any. set known.args.self.old.params.values slot (kept slot any)) it
+        ∙ ap (λ any. set known.args.self.old.params.values slot (cond any none (some value))) says,
+      ap (λ any. any.seen) known.end-self
+        ∙ ap (λ at_. set known.args.self.old.seen at_ true) (known.index-index.ensures.value.0 ∙ same))
+
+-- ---- The loop
+
+pub params-impl-TransportParameters-read-params-init {𝓁} : needs.params-impl-TransportParameters-read-params-init-goal {𝓁}
+params-impl-TransportParameters-read-params-init known values extra order holds sized permutes some_ is =
+    (order, grind_qf only (is, known.new-buf.ensures), permutes.0,
+      subst (λ any. Agrees values order any (replicate 26 false)) (sym known.new.ensures.value) (start values order permutes))
+
+pub params-impl-TransportParameters-read-returns-in_err-decode-clause-inverse {𝓁} : needs.params-impl-TransportParameters-read-returns-in_err-decode-clause-inverse-goal {𝓁}
+params-impl-TransportParameters-read-returns-in_err-decode-clause-inverse known values extra order holds sized permutes some_ is =
+    let (left, rest, distinct, agrees) = known.params.invariant values extra order holds sized permutes some_ is in
+    let to_come = next values extra left known.params.found.params.values known.params.found.seen holds some_ distinct agrees in
+    let here = front values extra _ _ _ holds (grind_qf only (rest, known.params-test.is, known.remaining.ensures)) to_come in
+    let one = known.decode.ensures.finds (varint here.0) _ here.0 (reads_own here.0 here.3) (rest ∙ here.5) in
+    absurd (grind_qf only (one.0, known.in_err-decode.is))
+
+pub params-impl-TransportParameters-read-returns-in_err-value-clause-inverse {𝓁} : needs.params-impl-TransportParameters-read-returns-in_err-value-clause-inverse-goal {𝓁}
+params-impl-TransportParameters-read-returns-in_err-value-clause-inverse known values extra order holds sized permutes some_ is =
+    let (left, rest, distinct, agrees) = known.params.invariant values extra order holds sized permutes some_ is in
+    let to_come = next values extra left known.params.found.params.values known.params.found.seen holds some_ distinct agrees in
+    let here = front values extra _ _ _ holds (grind_qf only (rest, known.params-test.is, known.remaining.ensures)) to_come in
+    let one = known.decode.ensures.finds (varint here.0) _ here.0 (reads_own here.0 here.3) (rest ∙ here.5) in
+    let number : here.0 ≡ known.into_inner-id.result = grind_qf only (one.0, known.in_ok-decode.is, known.into_inner-id.ensures) in
+    let two = known.read-value.ensures.inverse (record { now = here.1 }) here.2 here.4 one.1 in
+    absurd (grind_qf only (two.0, known.in_err-value.is))
+
+pub params-impl-TransportParameters-read-returns-in_err-add-clause-inverse {𝓁} : needs.params-impl-TransportParameters-read-returns-in_err-add-clause-inverse-goal {𝓁}
+params-impl-TransportParameters-read-returns-in_err-add-clause-inverse known values extra order holds sized permutes some_ is =
+    let (left, rest, distinct, agrees) = known.params.invariant values extra order holds sized permutes some_ is in
+    elim (next values extra left known.params.found.params.values known.params.found.seen holds some_ distinct agrees) [
+      inl it ↦ absurd (grind_qf only (rest, it.0, known.params-test.is, known.remaining.ensures))
+      | inr (inl it) ↦
+        let one = known.decode.ensures.finds (varint (id it.0)) _ (id it.0) (reads_own (id it.0) (id_small it.0 it.3)) (rest ∙ it.8) in
+        let number : id it.0 ≡ known.into_inner-id.result = grind_qf only (one.0, known.in_ok-decode.is, known.into_inner-id.ensures) in
+        let two = known.read-value.ensures.inverse (record { now = value it.1 }) (written values extra it.2) (short it.1 (holds it.0 it.1 it.3 it.5).1) one.1 in
+        let bytes : known.in_ok-value.field-0.now ≡ value it.1 = grind_qf only (two.0, known.in_ok-value.is) in
+        let (kinds, small, says) = holds it.0 it.1 it.3 it.5 in
+        let unseen : get_or known.params.found.seen it.0 true ≡ false =
+          (subst (λ any. Slotwise any (at values it.0) (at known.params.found.params.values it.0) (get_or known.params.found.seen it.0 true))
+            (has_first it.0 it.2) (it.9 it.0 it.3)).1 in
+        let done = known.add.ensures.one it.0 it.1 it.3 it.4 (sym number) unseen kinds small says bytes in
+        absurd (grind_qf only (done.0, known.in_err-add.is))
+      | inr (inr it) ↦
+        let one = known.decode.ensures.finds (varint (it.0)) _ (it.0) (reads_own (it.0) (it.3)) (rest ∙ it.7) in
+        let number : it.0 ≡ known.into_inner-id.result = grind_qf only (one.0, known.in_ok-decode.is, known.into_inner-id.ensures) in
+        let two = known.read-value.ensures.inverse (record { now = it.1 }) (written values extra it.2) (it.4) one.1 in
+        let bytes : known.in_ok-value.field-0.now ≡ it.1 = grind_qf only (two.0, known.in_ok-value.is) in
+        let done = known.add.ensures.reserved (λ slot below other. λ same. it.5 slot below other (number ∙ same)) in
+        absurd (grind_qf only (done.0, known.in_err-add.is))
+    ]
+
+pub params-impl-TransportParameters-read-params-preserved {𝓁} : needs.params-impl-TransportParameters-read-params-preserved-goal {𝓁}
+params-impl-TransportParameters-read-params-preserved known values extra order holds sized permutes some_ is =
+    let (left, rest, distinct, agrees) = known.params.invariant values extra order holds sized permutes some_ is in
+    elim (next values extra left known.params.found.params.values known.params.found.seen holds some_ distinct agrees) [
+      inl it ↦ absurd (grind_qf only (rest, it.0, known.params-test.is, known.remaining.ensures))
+      | inr (inl it) ↦
+        let one = known.decode.ensures.finds (varint (id it.0)) _ (id it.0) (reads_own (id it.0) (id_small it.0 it.3)) (rest ∙ it.8) in
+        let number : id it.0 ≡ known.into_inner-id.result = grind_qf only (one.0, known.in_ok-decode.is, known.into_inner-id.ensures) in
+        let two = known.read-value.ensures.inverse (record { now = value it.1 }) (written values extra it.2) (short it.1 (holds it.0 it.1 it.3 it.5).1) one.1 in
+        let bytes : known.in_ok-value.field-0.now ≡ value it.1 = grind_qf only (two.0, known.in_ok-value.is) in
+        let (kinds, small, says) = holds it.0 it.1 it.3 it.5 in
+        let unseen : get_or known.params.found.seen it.0 true ≡ false =
+          (subst (λ any. Slotwise any (at values it.0) (at known.params.found.params.values it.0) (get_or known.params.found.seen it.0 true))
+            (has_first it.0 it.2) (it.9 it.0 it.3)).1 in
+        let done = known.add.ensures.one it.0 it.1 it.3 it.4 (sym number) unseen kinds small says bytes in
+        (it.2, two.1, it.7,
+          subst (λ any. Agrees values it.2 any known.borrow-add.new.seen) (sym done.1)
+            (subst (λ any. Agrees values it.2 (set known.params.found.params.values it.0 (some it.1)) any) (sym done.2)
+              (put values it.0 it.1 it.2 _ _ known.ranges-params.found-params-values-length grind it.3 it.6 it.5 it.9)))
+      | inr (inr it) ↦
+        let one = known.decode.ensures.finds (varint (it.0)) _ (it.0) (reads_own (it.0) (it.3)) (rest ∙ it.7) in
+        let number : it.0 ≡ known.into_inner-id.result = grind_qf only (one.0, known.in_ok-decode.is, known.into_inner-id.ensures) in
+        let two = known.read-value.ensures.inverse (record { now = it.1 }) (written values extra it.2) (it.4) one.1 in
+        let bytes : known.in_ok-value.field-0.now ≡ it.1 = grind_qf only (two.0, known.in_ok-value.is) in
+        let done = known.add.ensures.reserved (λ slot below other. λ same. it.5 slot below other (number ∙ same)) in
+        (it.2, two.1, it.6, subst (λ any. Agrees values it.2 any.params.values any.seen) (sym done.1) it.8)
+    ]
+
+pub params-impl-TransportParameters-read-returns-then-not-is_legal-clause-inverse {𝓁} : needs.params-impl-TransportParameters-read-returns-then-not-is_legal-clause-inverse-goal {𝓁}
+params-impl-TransportParameters-read-returns-then-not-is_legal-clause-inverse known values extra order holds sized permutes some_ is =
+    let (left, rest, distinct, agrees) = known.params.invariant values extra order holds sized permutes some_ is in
+    let last = ended values extra known.params.buf.rest.now known.params.found.params.values known.params.found.seen holds (grind_qf only (rest, known.params-test.is, known.remaining.ensures))
+      (subst (λ any. Next values extra any known.params.found.params.values known.params.found.seen) (sym rest)
+        (next values extra left known.params.found.params.values known.params.found.seen holds some_ distinct agrees)) in
+    let same = final values known.params.found.params.values known.params.found.seen sized known.ranges-params.found-params-values-length last in
+    grind_qf only (same, known.is_legal.ensures, known.if-not-is_legal.is)
+
+pub params-impl-TransportParameters-read-returns-clause-inverse {𝓁} : needs.params-impl-TransportParameters-read-returns-clause-inverse-goal {𝓁}
+params-impl-TransportParameters-read-returns-clause-inverse known values extra order holds sized permutes some_ is =
+    let (left, rest, distinct, agrees) = known.params.invariant values extra order holds sized permutes some_ is in
+    let last = ended values extra known.params.buf.rest.now known.params.found.params.values known.params.found.seen holds (grind_qf only (rest, known.params-test.is, known.remaining.ensures))
+      (subst (λ any. Next values extra any known.params.found.params.values known.params.found.seen) (sym rest)
+        (next values extra left known.params.found.params.values known.params.found.seen holds some_ distinct agrees)) in
+    let same = final values known.params.found.params.values known.params.found.seen sized known.ranges-params.found-params-values-length last in
+    grind_qf only (same, known.is_legal.ensures, known.if-not-is_legal.is)

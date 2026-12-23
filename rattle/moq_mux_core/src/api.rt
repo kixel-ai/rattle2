@@ -1,0 +1,299 @@
+//! What `cases.rt` calls, by names that moq-mux has too in `parity/mux`.
+
+use crate::annexb::{Codec, NalError, within};
+use crate::av1::{Lead, ObuError};
+use crate::edit::{Edit, EditEntry, EditProblem};
+use crate::fmp4::{BoxHeader, Defaults, Fragment, FragmentError};
+use crate::time::{DurationError, Offset, ShiftError, Timescale, Timestamp};
+use crate::{annexb, av1};
+
+pub use crate::annexb::{is_config_record, rbsp, rbsp_prefix};
+pub use crate::av1::is_av1c;
+
+/// Units, and then the error that ended them, or 0.
+#[derive(Drop)]
+pub struct Units {
+    pub all: Vec<Vec<u8>>,
+    pub error: u8,
+}
+
+fn nal(error: NalError) -> u8 {
+    match error {
+        NalError::MissingStartCode => 1,
+        NalError::InvalidStartCode => 2,
+        NalError::InvalidLengthSize => 3,
+        NalError::Truncated => 4,
+        NalError::TooLarge => 5,
+    }
+}
+
+fn copy(bytes: &[u8]) -> Vec<u8> {
+    let mut all = Vec::new();
+    all.extend_from_slice(bytes);
+    all
+}
+
+/// What a unit with this header is: whose parameter set, and for each codec its type, whether it is a slice, and the type of a
+/// delimiter.
+pub fn codecs(header: u8) -> [u8; 7] {
+    let set = match Codec::of_parameter_set(header) {
+        None => 0,
+        Some(Codec::H264) => 1,
+        Some(Codec::H265) => 2,
+    };
+    let (one, two) = (Codec::H264.unit_type(header), Codec::H265.unit_type(header));
+    let slice = |is_slice: bool| if is_slice { 1 } else { 0 };
+    [
+        set,
+        one,
+        slice(Codec::H264.is_slice(one)),
+        Codec::H264.delimiter(),
+        two,
+        slice(Codec::H265.is_slice(two)),
+        Codec::H265.delimiter(),
+    ]
+}
+
+pub fn after_start_code(data: &[u8]) -> Result<Option<usize>, u8> {
+    annexb::after_start_code(data).map_err(nal)
+}
+
+pub fn find_start_code(data: &[u8]) -> Option<(usize, usize)> {
+    let it = annexb::find_start_code(data)?;
+    Some((it.at(), it.len()))
+}
+
+pub fn units(data: &[u8], is_whole: bool) -> Units {
+    let mut all = Vec::new();
+    let mut rest = data;
+    'units: loop {
+        match annexb::next_unit(rest, is_whole) {
+            Ok(Some(span)) => {
+                all.push(copy(within(rest, span)));
+                rest = rest.split_at(span.end()).1;
+            }
+            Ok(None) => return Units { all, error: 0 },
+            Err(error) => return Units { all, error: nal(error) },
+        }
+    }
+}
+
+pub fn prefixed_units(data: &[u8], size: usize) -> Units {
+    let mut all = Vec::new();
+    let mut rest = data;
+    'units: loop {
+        match annexb::next_prefixed(rest, size) {
+            Ok(Some(span)) => {
+                all.push(copy(within(rest, span)));
+                rest = rest.split_at(span.end()).1;
+            }
+            Ok(None) => return Units { all, error: 0 },
+            Err(error) => return Units { all, error: nal(error) },
+        }
+    }
+}
+
+pub fn from_length_prefixed(data: &[u8], size: usize, prefix: Option<&[u8]>) -> Result<Vec<u8>, u8> {
+    annexb::from_length_prefixed(data, size, prefix).map_err(nal)
+}
+
+pub fn to_length_prefixed(data: &[u8]) -> Result<Vec<u8>, u8> {
+    annexb::to_length_prefixed(data).map_err(nal)
+}
+
+pub fn sei_messages(rbsp: &[u8]) -> Vec<(u32, Vec<u8>)> {
+    let mut all = Vec::new();
+    let mut rest = rbsp;
+    'messages: while let Some(it) = annexb::next_sei(rest) {
+        all.push((it.kind(), copy(within(rest, it.payload()))));
+        rest = rest.split_at(it.payload().end()).1;
+    }
+    all
+}
+
+pub fn find_sequence_header(data: &[u8]) -> Option<Vec<u8>> {
+    let span = av1::find_sequence_header(data)?;
+    Some(copy(within(data, span)))
+}
+
+/// Which it is, and its numbers.
+pub fn lead(prefix: &[u8], len: usize) -> (u8, usize, usize) {
+    match av1::lead(prefix, len) {
+        Lead::Short(need) => (0, need, 0),
+        Lead::Carries(span) => (1, span.start(), span.end()),
+        Lead::Lacks(at) => (2, at, 0),
+        Lead::Unreadable => (3, 0, 0),
+    }
+}
+
+/// A temporal unit that is complete.
+#[derive(Drop)]
+pub struct Whole {
+    pub bytes: Vec<u8>,
+    pub at: u64,
+    pub is_keyframe: bool,
+}
+
+#[derive(Drop)]
+pub struct Splitter {
+    inner: av1::Splitter,
+}
+
+/// This many seconds.
+fn seconds(at: u64) -> Option<Timestamp> {
+    Timestamp::new(at, Timescale::new(1)?)
+}
+
+impl Splitter {
+    pub fn new() -> Splitter {
+        Splitter { inner: av1::Splitter::new() }
+    }
+
+    fn ready(&mut self) -> Vec<Whole> {
+        let mut all = Vec::new();
+        // No script completes more.
+        for _ in 0..4096_u32 {
+            let Some(it) = self.inner.next() else { break };
+            all.push(Whole { bytes: copy(it.bytes()), at: it.at().value(), is_keyframe: it.is_keyframe() });
+        }
+        all
+    }
+
+    pub fn push(&mut self, data: &[u8], at: u64) -> Result<Vec<Whole>, u8> {
+        let Some(at) = seconds(at) else { return Err(9) };
+        match self.inner.push(data, at) {
+            Ok(()) => Ok(self.ready()),
+            Err(ObuError::SizeTooLarge) => Err(1),
+            Err(ObuError::Header) => Err(2),
+        }
+    }
+
+    pub fn flush(&mut self, at: u64) -> Vec<Whole> {
+        if let Some(at) = seconds(at) {
+            self.inner.flush(at);
+        }
+        self.ready()
+    }
+
+    pub fn reset(&mut self) {
+        self.inner.reset();
+    }
+}
+
+/// The kind of the box that the data begins with, how many bytes its header has, and how many follow it.
+pub fn box_header(data: &[u8]) -> Result<Option<(u32, usize, Option<u64>)>, u8> {
+    match BoxHeader::read(data) {
+        Ok(Some(it)) => Ok(Some((it.kind(), it.len(), it.size()))),
+        Ok(None) => Ok(None),
+        Err(_) => Err(1),
+    }
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Track {
+    pub scale: u64,
+    pub is_video: bool,
+    pub size: u32,
+    pub duration: u32,
+    pub flags: u32,
+}
+
+#[derive(Drop)]
+pub struct Sample {
+    pub bytes: Vec<u8>,
+    pub at: u64,
+    pub duration: Option<u64>,
+    pub is_keyframe: bool,
+}
+
+/// `shown` has a value and a scale.
+pub fn fragment(data: &[u8], shown: Option<(u64, u64)>, track: Track) -> Result<Vec<Sample>, u8> {
+    let Some(scale) = Timescale::new(track.scale) else { return Err(9) };
+    let shown = match shown {
+        Some((value, scale)) => {
+            let Some(scale) = Timescale::new(scale) else { return Err(9) };
+            let Some(it) = Timestamp::new(value, scale) else { return Err(9) };
+            Some(it)
+        }
+        None => None,
+    };
+    let track = crate::fmp4::Track::new(scale, track.is_video, Defaults::new(track.size, track.duration, track.flags));
+    let fragment = Fragment::read(data, shown, track).map_err(|error| match error {
+        FragmentError::Malformed => 1,
+        FragmentError::BoxTooLarge => 2,
+        FragmentError::TooManySamples => 3,
+        FragmentError::NoMoof => 4,
+        FragmentError::NoMdat => 5,
+        FragmentError::NoTraf => 6,
+        FragmentError::NoTfdt => 7,
+        FragmentError::NoSamples => 8,
+        FragmentError::BaseDataOffset => 10,
+        FragmentError::DataOffset => 11,
+        FragmentError::EmptySample => 12,
+        FragmentError::SampleOutOfBounds => 13,
+        FragmentError::NoDuration => 14,
+        FragmentError::TimeOverflow => 15,
+    })?;
+    let mut all = Vec::new();
+    for index in 0..fragment.len() {
+        let Some(it) = fragment.sample(index) else { break };
+        // It is inside the data, which `Fragment::read` proves of every sample, but not of this copy.
+        let bytes = match data.get(it.payload().start()..it.payload().end()) {
+            Some(bytes) => copy(bytes),
+            None => Vec::new(),
+        };
+        all.push(Sample {
+            bytes,
+            at: it.at().value(),
+            duration: it.duration().map(|it| it.value()),
+            is_keyframe: it.is_keyframe(),
+        });
+    }
+    Ok(all)
+}
+
+fn time(value: u64, scale: u64) -> Option<Timestamp> {
+    Timestamp::new(value, Timescale::new(scale)?)
+}
+
+/// `None` also if there is no such timestamp.
+pub fn ticks(value: u64, scale: u64, to: u64) -> Option<u64> {
+    time(value, scale)?.ticks(Timescale::new(to)?)
+}
+
+pub fn exact_ticks(value: u64, scale: u64, to: u64) -> Result<u32, u8> {
+    let (Some(at), Some(to)) = (time(value, scale), Timescale::new(to)) else { return Err(9) };
+    at.exact_ticks(to).map_err(|error| match error {
+        DurationError::TooSmall => 1,
+        DurationError::Inexact => 2,
+        DurationError::TooLarge => 3,
+    })
+}
+
+pub fn shift(micros: i64, value: u64, scale: u64) -> Result<u64, u8> {
+    let Some(at) = time(value, scale) else { return Err(9) };
+    match Offset::new(micros).shift(at) {
+        Ok(it) => Ok(it.value()),
+        Err(ShiftError::Unmappable) => Err(1),
+        Err(ShiftError::Overflow) => Err(2),
+    }
+}
+
+/// Of entries that each have a duration, a start and whether the rate is 1. Also what the edit leaves out, or 0.
+pub fn edit(
+    entries: &[(u64, Option<u64>, bool)], movie: u32, media: u32, pre_skip: Option<u16>,
+) -> Result<(Edit, u8), u8> {
+    let mut all = Vec::new();
+    for it in entries.iter() {
+        all.push(EditEntry::new(it.0, it.1, it.2));
+    }
+    let Ok(edit) = Edit::new(all.as_slice(), movie, media, pre_skip) else { return Err(9) };
+    let problem = match edit.problem() {
+        None => 0,
+        Some(EditProblem::NoMedia) => 1,
+        Some(EditProblem::Splice) => 2,
+        Some(EditProblem::Rate) => 3,
+        Some(EditProblem::MovieTimescale) => 4,
+    };
+    Ok((edit, problem))
+}

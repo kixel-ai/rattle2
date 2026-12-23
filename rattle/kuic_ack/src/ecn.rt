@@ -1,0 +1,27 @@
+//! How many packets arrived with each mark of congestion.
+
+use kuic_base::coding::Reader;
+use kuic_base::varint::VarInt;
+use kuic_fields::{Error, Field};
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct EcnCounts {
+    pub ect0: VarInt,
+    pub ect1: VarInt,
+    pub ce: VarInt,
+}
+
+impl<'a> Field<'a> for EcnCounts {
+    ghost wire = { λ it. specs.varint it.ect0 ++ (specs.varint it.ect1 ++ specs.varint it.ce) };
+    ghost Fits = { λ it. it.ect0 < 2 ^ 62 × (it.ect1 < 2 ^ 62 × it.ce < 2 ^ 62) };
+    ghost Asks = { λ _. ⊤ };
+
+    fn read(buf: &mut Reader<'a>) -> Result<EcnCounts, Error> {
+        let (ect0, (ect1, ce)) = Field::read(buf)?;
+        Ok(EcnCounts { ect0, ect1, ce })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        (self.ect0, (self.ect1, self.ce)).write(out);
+    }
+}

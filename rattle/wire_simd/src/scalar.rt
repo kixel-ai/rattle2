@@ -1,0 +1,41 @@
+//! The loops one element at a time. Those of `vectors.rt` do the same where no whole vector is left.
+
+use crate::Read;
+use kuic_base::coding::{Codec, Reader};
+use kuic_base::varint::VarInt;
+
+/// Reads one varint, and gives where the next one starts.
+#[inline]
+pub fn next(bytes: &[u8], used: usize) -> Option<(u64, usize)>
+    requires { used ≤ length bytes.now }
+    ensures { specs.ReadsNext bytes.now used result }
+{
+    let mut reader = Reader::new(bytes.split_at(used).1);
+    let Ok(value) = VarInt::decode(&mut reader) else { return None };
+    Some((value.into_inner(), bytes.len() - reader.remaining()))
+}
+
+pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
+    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+{
+    let (mut count, mut used) = (0, 0);
+    'read: while count < values.len() {
+        let Some((value, end)) = next(bytes, used) else { break };
+        values[count] = value;
+        count += 1;
+        used = end;
+    }
+    Read { count, used }
+}
+
+/// Masks the bytes from `at` on.
+#[inline]
+pub fn mask(bytes: &mut [u8], key: [u8; 4], mut at: usize)
+    requires { (length key ≡ 4) × at ≤ length bytes.old }
+    ensures { bytes.new ≡ take at bytes.old ++ specs.masked key at (drop at bytes.old) }
+{
+    'mask: while at < bytes.len() {
+        bytes[at] ^= key[at % 4];
+        at += 1;
+    }
+}

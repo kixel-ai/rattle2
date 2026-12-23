@@ -1,0 +1,189 @@
+//! Parameters of the hypothetical reference decoder.
+
+use crate::bits::BitReader;
+use crate::error::{ensure, ParseError};
+use crate::ptl::MAX_SUB_LAYERS;
+use crate::trace::Trace;
+
+/// The largest value of a buffer, 2^32 - 2.
+const MAX: u32 = 0xffff_fffe;
+
+/// What all sub-layers have in common.
+#[derive(Clone, Copy, Drop)]
+pub struct Common {
+    nal: bool,
+    vcl: bool,
+    sub_pic: bool,
+    tick_divisor_minus2: u8,
+    du_cpb_removal_delay_increment_length_minus1: u8,
+    sub_pic_cpb_params_in_pic_timing_sei: bool,
+    dpb_output_delay_du_length_minus1: u8,
+    bit_rate_scale: u8,
+    cpb_size_scale: u8,
+    cpb_size_du_scale: u8,
+    initial_cpb_removal_delay_length_minus1: u8,
+    au_cpb_removal_delay_length_minus1: u8,
+    dpb_output_delay_length_minus1: u8,
+}
+
+#[derive(Clone, Copy, Drop)]
+struct Buffer {
+    bit_rate_value_minus1: u32,
+    cpb_size_value_minus1: u32,
+    cpb_size_du_value_minus1: u32,
+    bit_rate_du_value_minus1: u32,
+    cbr: bool,
+}
+
+#[derive(Drop)]
+struct SubLayer {
+    fixed_general: bool,
+    fixed_within_cvs: bool,
+    elemental_duration_in_tc_minus1: u32,
+    low_delay: bool,
+    cpb_cnt_minus1: u8,
+    nal: Vec<Buffer>,
+    vcl: Vec<Buffer>,
+}
+
+#[derive(Drop)]
+pub struct Hrd {
+    common: Common,
+    sub_layers: Vec<SubLayer>,
+}
+
+impl Common {
+    fn inferred() -> Common {
+        Common {
+            nal: false,
+            vcl: false,
+            sub_pic: false,
+            tick_divisor_minus2: 0,
+            du_cpb_removal_delay_increment_length_minus1: 0,
+            sub_pic_cpb_params_in_pic_timing_sei: false,
+            dpb_output_delay_du_length_minus1: 23,
+            bit_rate_scale: 0,
+            cpb_size_scale: 0,
+            cpb_size_du_scale: 0,
+            initial_cpb_removal_delay_length_minus1: 23,
+            au_cpb_removal_delay_length_minus1: 23,
+            dpb_output_delay_length_minus1: 23,
+        }
+    }
+
+    pub fn read(r: &mut BitReader<'_>) -> Result<Common, ParseError> {
+        let mut it = Common::inferred();
+        it.nal = r.flag()?;
+        it.vcl = r.flag()?;
+        if it.nal || it.vcl {
+            it.sub_pic = r.flag()?;
+            if it.sub_pic {
+                it.tick_divisor_minus2 = r.bits8(8)?;
+                it.du_cpb_removal_delay_increment_length_minus1 = r.bits8(5)?;
+                it.sub_pic_cpb_params_in_pic_timing_sei = r.flag()?;
+                it.dpb_output_delay_du_length_minus1 = r.bits8(5)?;
+            }
+            it.bit_rate_scale = r.bits8(4)?;
+            it.cpb_size_scale = r.bits8(4)?;
+            if it.sub_pic {
+                it.cpb_size_du_scale = r.bits8(4)?;
+            }
+            it.initial_cpb_removal_delay_length_minus1 = r.bits8(5)?;
+            it.au_cpb_removal_delay_length_minus1 = r.bits8(5)?;
+            it.dpb_output_delay_length_minus1 = r.bits8(5)?;
+        }
+        Ok(it)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.nal);
+        out.flag(self.vcl);
+        out.flag(self.sub_pic);
+        out.byte(self.tick_divisor_minus2);
+        out.byte(self.du_cpb_removal_delay_increment_length_minus1);
+        out.flag(self.sub_pic_cpb_params_in_pic_timing_sei);
+        out.byte(self.dpb_output_delay_du_length_minus1);
+        out.byte(self.bit_rate_scale);
+        out.byte(self.cpb_size_scale);
+        out.byte(self.cpb_size_du_scale);
+        out.byte(self.initial_cpb_removal_delay_length_minus1);
+        out.byte(self.au_cpb_removal_delay_length_minus1);
+        out.byte(self.dpb_output_delay_length_minus1);
+    }
+}
+
+impl Hrd {
+    pub fn inferred() -> Hrd {
+        Hrd { common: Common::inferred(), sub_layers: Vec::new() }
+    }
+
+    pub fn common(&self) -> Common {
+        self.common
+    }
+
+    /// The rest, after the common part. `check` is as in [`BitReader::checked`].
+    pub fn read(r: &mut BitReader<'_>, common: Common, max_sub_layers_minus1: u8, check: bool) -> Result<Hrd, ParseError> {
+        ensure((max_sub_layers_minus1 as usize) < MAX_SUB_LAYERS, "max_sub_layers_minus1")?;
+        let mut sub_layers = Vec::new();
+        'sub_layers: for _ in 0..max_sub_layers_minus1 as u32 + 1 {
+            sub_layers.push(SubLayer::read(r, &common, check)?);
+        }
+        Ok(Hrd { common, sub_layers })
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        self.common.put(out);
+        out.byte(self.sub_layers.len().min(255) as u8);
+        for it in &self.sub_layers {
+            it.put(out);
+        }
+    }
+}
+
+impl SubLayer {
+    fn read(r: &mut BitReader<'_>, common: &Common, check: bool) -> Result<SubLayer, ParseError> {
+        let fixed_general = r.flag()?;
+        let fixed_within_cvs = fixed_general || r.flag()?;
+        let elemental_duration_in_tc_minus1 = if fixed_within_cvs { r.checked(2047, check)? } else { 0 };
+        let low_delay = !fixed_within_cvs && r.flag()?;
+        let cpb_cnt_minus1 = if low_delay { 0 } else { r.upto8(31)? };
+        let nal = if common.nal { read_buffers(r, cpb_cnt_minus1, common.sub_pic, check)? } else { Vec::new() };
+        let vcl = if common.vcl { read_buffers(r, cpb_cnt_minus1, common.sub_pic, check)? } else { Vec::new() };
+        Ok(SubLayer { fixed_general, fixed_within_cvs, elemental_duration_in_tc_minus1, low_delay, cpb_cnt_minus1, nal, vcl })
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.fixed_general);
+        out.flag(self.fixed_within_cvs);
+        out.number(self.elemental_duration_in_tc_minus1);
+        out.flag(self.low_delay);
+        out.byte(self.cpb_cnt_minus1);
+        put_buffers(&self.nal, out);
+        put_buffers(&self.vcl, out);
+    }
+}
+
+fn read_buffers(r: &mut BitReader<'_>, count_minus1: u8, sub_pic: bool, check: bool) -> Result<Vec<Buffer>, ParseError> {
+    let mut all = Vec::new();
+    'buffers: for _ in 0..count_minus1 as u32 + 1 {
+        all.push(Buffer {
+            bit_rate_value_minus1: r.checked(MAX, check)?,
+            cpb_size_value_minus1: r.checked(MAX, check)?,
+            cpb_size_du_value_minus1: if sub_pic { r.checked(MAX, check)? } else { 0 },
+            bit_rate_du_value_minus1: if sub_pic { r.checked(MAX, check)? } else { 0 },
+            cbr: r.flag()?,
+        });
+    }
+    Ok(all)
+}
+
+fn put_buffers(all: &[Buffer], out: &mut Trace) {
+    out.byte(all.len().min(255) as u8);
+    for it in all {
+        out.number(it.bit_rate_value_minus1);
+        out.number(it.cpb_size_value_minus1);
+        out.number(it.cpb_size_du_value_minus1);
+        out.number(it.bit_rate_du_value_minus1);
+        out.flag(it.cbr);
+    }
+}

@@ -1,0 +1,388 @@
+//! What safe Rust drives. It can't have a linear value, so this holds the engine and only ends it when it is dropped.
+
+use crate::engine::{self, Event as Asked, Taken};
+use crate::config::Config;
+use crate::read::Step as Found;
+use std::slot::{self, Slot};
+use track_parts::table::Id;
+
+/// A track, until it is closed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Track(Id);
+
+/// A group, until it is evicted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Group(Id);
+
+/// A reader of one track, until it is closed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Reader(Id);
+
+/// What a connection's tracks share.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Session(Id);
+
+/// Groups that somebody keeps.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Pin(Id);
+
+/// What the caller has to do, or may want to know.
+#[derive(Clone, Copy)]
+pub enum Event {
+    /// Ask the source for this group, and answer with `begin` or `refuse`.
+    Fetch { track: Track, key: u64 },
+    /// This group is gone.
+    Evicted { track: Track, key: u64 },
+    /// The track's readers have to fold so many bytes of what they have on record.
+    Fold { track: Track, bytes: u64 },
+}
+
+/// What a reader finds next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    Wait,
+    /// Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
+    Chunk { len: u32, last: bool },
+    /// A group starts.
+    Group(u64),
+    /// The group ends.
+    Finished(u64),
+    /// The group's frames up to here are gone.
+    Shed(u64),
+    /// The group is gone, or it took too long, so its rest is left out.
+    Dropped(u64),
+    /// The groups up to this one won't come.
+    Skipped(u64),
+    /// The track or the reader's range ends.
+    End,
+}
+
+/// The tracks of one worker, with their groups, readers and cache. After each command, `pop_woken` gives the tasks to
+/// wake, and `pop_event` what else there is to do.
+pub struct Engine {
+    slot: Slot<engine::Engine>,
+    is_open: bool,
+    /// Who is still to wake after `end`.
+    left: Vec<u64>,
+    ghost full: { is_open ≡ true → specs.IsFull slot },
+}
+
+impl Drop for Engine {
+    /// Settles all that is owed. Nobody hears of the wakes, so call `end` before if someone waits.
+    #[total]
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+impl Engine {
+    #[total]
+    pub fn new(config: Config) -> Engine {
+        let [slot] = slot::from_array([engine::Engine::new(config)]);
+        Engine { slot, is_open: true, left: Vec::new() }
+    }
+
+    /// Ends every track, group and reader, and frees them all. `pop_woken` still gives everyone who waited, and no other
+    /// command does anything from now on.
+    #[total]
+    pub fn end(&mut self) {
+        if self.is_open {
+            self.is_open = false;
+            self.left = self.slot.take().close();
+        }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn it(&self) -> Option<&engine::Engine> {
+        if self.is_open { Some(self.slot.get()) } else { None }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn it_mut(&mut self) -> Option<&mut engine::Engine> {
+        if self.is_open { Some(self.slot.get_mut()) } else { None }
+    }
+
+    /// The next task to wake.
+    #[inline]
+    #[total]
+    pub fn pop_woken(&mut self) -> Option<u64> {
+        match self.it_mut() {
+            Some(it) => it.pop_woken(),
+            None => self.left.pop(),
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn pop_event(&mut self) -> Option<Event> {
+        Some(match self.it_mut()?.pop_event()? {
+            Asked::Fetch { track, key } => Event::Fetch { track: Track(track), key },
+            Asked::Evicted { track, key } => Event::Evicted { track: Track(track), key },
+            Asked::Fold { track, bytes } => Event::Fold { track: Track(track), bytes },
+        })
+    }
+
+    /// What everything costs now, which is never more than `Config::with_max`.
+    #[total]
+    pub fn used(&self) -> u64 {
+        match self.it() {
+            Some(it) => it.ledger().used(),
+            None => 0,
+        }
+    }
+
+    /// What eviction spares of that.
+    #[total]
+    pub fn pinned(&self) -> u64 {
+        match self.it() {
+            Some(it) => it.pinned(),
+            None => 0,
+        }
+    }
+
+    /// Bytes of slabs on the heap.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        match self.it() {
+            Some(it) => it.allocated(),
+            None => 0,
+        }
+    }
+
+    /// What a session's live edges and floors hold.
+    #[total]
+    pub fn tab(&self, session: Session) -> u64 {
+        match self.it() {
+            Some(it) => it.tab(session.0),
+            None => 0,
+        }
+    }
+
+    /// What a group costs, or 0 if it isn't here.
+    #[total]
+    pub fn group_size(&self, track: Track, key: u64) -> u64 {
+        match self.it() {
+            Some(it) => it.group_size(track.0, key),
+            None => 0,
+        }
+    }
+
+    /// Starts a session, whose tracks' live edges and floors may hold `limit` bytes together. `floors` says that it
+    /// publishes from this process, so its tracks keep some of the past.
+    #[total]
+    pub fn open_session(&mut self, limit: Option<u64>, floors: bool) -> Option<Session> {
+        Some(Session(self.it_mut()?.open_session(limit, floors)?))
+    }
+
+    /// Ends a session, after its tracks are closed.
+    #[total]
+    pub fn close_session(&mut self, session: Session) {
+        if let Some(it) = self.it_mut() {
+            it.close_session(session.0);
+        }
+    }
+
+    /// Opens a track, of which those with a lower rank lose their live edges first. `fills` says that the source can be
+    /// asked for groups that were evicted.
+    #[total]
+    pub fn open_track(&mut self, session: Option<Session>, rank: u64, fills: bool) -> Option<Track> {
+        let session = match session {
+            Some(it) => Some(it.0),
+            None => None,
+        };
+        Some(Track(self.it_mut()?.open_track(session, rank, fills)?))
+    }
+
+    /// Changes which live edges are shed first.
+    #[total]
+    pub fn set_rank(&mut self, track: Track, rank: u64) {
+        if let Some(it) = self.it_mut() {
+            it.set_rank(track.0, rank);
+        }
+    }
+
+    /// No more groups come. What is there stays until it is evicted or expires, also the newest.
+    #[total]
+    pub fn finish_track(&mut self, track: Track) {
+        if let Some(it) = self.it_mut() {
+            it.finish_track(track.0);
+        }
+    }
+
+    /// Drops a track with all of its groups. Its readers find that it is gone.
+    #[total]
+    pub fn close_track(&mut self, track: Track) {
+        if let Some(it) = self.it_mut() {
+            it.close_track(track.0);
+        }
+    }
+
+    /// The newest key that a track had, plus one.
+    #[total]
+    pub fn next_key(&self, track: Track) -> Option<u64> {
+        self.it()?.next_key(track.0)
+    }
+
+    /// Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
+    /// room for it.
+    #[inline]
+    #[total]
+    pub fn begin(&mut self, track: Track, key: u64) -> Option<Group> {
+        Some(Group(self.it_mut()?.begin(track.0, key)?))
+    }
+
+    /// Nobody has the group that a `Fetch` asked for.
+    #[total]
+    pub fn refuse(&mut self, track: Track, key: u64) {
+        if let Some(it) = self.it_mut() {
+            it.refuse(track.0, key);
+        }
+    }
+
+    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
+    #[inline]
+    #[total]
+    pub fn write(&mut self, group: Group, bytes: &[u8], last: bool) -> Option<Taken> {
+        self.it_mut()?.write(group.0, bytes, last)
+    }
+
+    /// Ends a group. Its last frame has to be whole, or the group is dropped.
+    #[inline]
+    #[total]
+    pub fn finish(&mut self, group: Group) -> bool {
+        match self.it_mut() {
+            Some(it) => it.finish(group.0),
+            None => false,
+        }
+    }
+
+    /// Drops a group, which nobody can ask for again.
+    #[total]
+    pub fn abort(&mut self, group: Group) {
+        if let Some(it) = self.it_mut() {
+            it.abort(group.0);
+        }
+    }
+
+    /// Reads a track's groups from `start` on, or from its newest one, to before `end`. Once there is a later group, it
+    /// waits for `budget` ticks for each one.
+    #[total]
+    pub fn open_reader(&mut self, track: Track, start: Option<u64>, end: u64, budget: u64) -> Option<Reader> {
+        Some(Reader(self.it_mut()?.open_reader(track.0, start, end, budget)?))
+    }
+
+    /// Ends a reader. If it waits, its waker comes out once more.
+    #[total]
+    pub fn close_reader(&mut self, reader: Reader) {
+        if let Some(it) = self.it_mut() {
+            it.close_reader(reader.0);
+        }
+    }
+
+    /// What the reader gets next. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
+    #[inline]
+    #[total]
+    pub fn poll(&mut self, reader: Reader, waker: u64) -> Step {
+        let Some(it) = self.it_mut() else { return Step::End };
+        match it.poll(reader.0, waker) {
+            Found::Wait(_) => Step::Wait,
+            Found::Chunk { len, last } => Step::Chunk { len, last },
+            Found::Group(key) => Step::Group(key),
+            Found::Finished(key) => Step::Finished(key),
+            Found::Shed(position) => Step::Shed(position),
+            Found::Dropped(key) => Step::Dropped(key),
+            Found::Skipped(key) => Step::Skipped(key),
+            Found::End => Step::End,
+        }
+    }
+
+    /// The bytes of the chunk that `poll` gave last.
+    #[inline]
+    #[total]
+    pub fn bytes(&self, reader: Reader) -> Option<&[u8]> {
+        self.it()?.bytes(reader.0)
+    }
+
+    /// Bills a reader for what it has on record elsewhere. False if there is no room for more.
+    #[total]
+    pub fn record(&mut self, reader: Reader, bytes: u64) -> bool {
+        match self.it_mut() {
+            Some(it) => it.record(reader.0, bytes),
+            None => false,
+        }
+    }
+
+    /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
+    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may.
+    #[total]
+    pub fn pin(&mut self, track: Track, first: u64, last: u64) -> Option<Pin> {
+        Some(Pin(self.it_mut()?.pin(track.0, first, last)?))
+    }
+
+    #[total]
+    pub fn unpin(&mut self, pin: Pin) {
+        if let Some(it) = self.it_mut() {
+            it.unpin(pin.0);
+        }
+    }
+
+    /// Keeps an encoder of so many bytes for whoever needs one next. False if there are enough, and it has to go.
+    #[total]
+    pub fn park_encoder(&mut self, bytes: u64) -> bool {
+        match self.it_mut() {
+            Some(it) => it.park_encoder(bytes),
+            None => false,
+        }
+    }
+
+    /// Takes an unused encoder. False if there is none.
+    #[total]
+    pub fn take_encoder(&mut self) -> bool {
+        match self.it_mut() {
+            Some(it) => it.take_encoder(),
+            None => false,
+        }
+    }
+
+    /// Changes the capacity, and evicts down to it at once. What is remembered of late and evicted groups stays until a write
+    /// pays for it.
+    #[total]
+    pub fn resize(&mut self, capacity: u64) {
+        if let Some(it) = self.it_mut() {
+            it.resize(capacity);
+        }
+    }
+
+    /// The time. It never goes back. Wakes the readers that waited for long enough.
+    #[total]
+    pub fn advance(&mut self, now: u64) {
+        if let Some(it) = self.it_mut() {
+            it.advance(now);
+        }
+    }
+
+    /// When `advance` has something to do next.
+    #[total]
+    pub fn due(&self) -> u64 {
+        match self.it() {
+            Some(it) => it.due(),
+            None => u64::MAX,
+        }
+    }
+
+    /// Evicts what nobody used for long. Call it twice in each `Config::with_expiry`.
+    #[total]
+    pub fn sweep(&mut self) {
+        if let Some(it) = self.it_mut() {
+            it.sweep();
+        }
+    }
+}

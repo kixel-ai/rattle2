@@ -1,0 +1,127 @@
+//! Reading and writing fields.
+
+use crate::Error;
+use kuic_base::coding::{Codec, Reader};
+use kuic_base::varint::VarInt;
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+/// A part of what QUIC sends. It may borrow the bytes that it was read from.
+pub trait Field<'a> {
+    /// The bytes that a value is written as.
+    ghost wire: { Self → List ℕ };
+
+    /// What a value has to be for its bytes to say all of it.
+    ghost Fits: { Self → Type 0 };
+
+    /// What `write` leaves to its caller. The type makes sure of the rest of `Fits`.
+    ghost Asks: { Self → Type 0 };
+
+    /// Reads a value, if the bytes are one. If they aren't, it may have taken some.
+    fn read(buf: &mut Reader<'a>) -> Result<Self, Error>
+        ensures inverse {
+            (value : Self) (rest : List ℕ) → Fits value → buf.old.rest.now ≡ wire value ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        }
+        ensures within { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now };
+
+    /// Appends a value's bytes.
+    fn write(&self, out: &mut Vec<u8>)
+        requires { Asks self.now }
+        ensures { out.new ≡ out.old ++ wire self.now }
+        ensures fits { Fits self.now };
+}
+
+/// Reads as many bytes as a number says.
+pub fn take<'a>(buf: &mut Reader<'a>, len: u64) -> Result<&'a [u8], Error>
+    ensures inverse {
+        (bytes rest : List ℕ) → length bytes ≡ len → buf.old.rest.now ≡ bytes ++ rest
+        → (result ≡ Ok (record { now = bytes })) × (buf.new.rest.now ≡ rest)
+    }
+    ensures splits { (bytes : _) → result ≡ Ok bytes → (buf.old.rest.now ≡ bytes.now ++ buf.new.rest.now) × (length bytes.now ≡ len) }
+{
+    let rest = buf.rest();
+    // On 32 bits, a longer one is past the end too.
+    let Ok(len) = usize::try_from(len) else { return Err(Error::UnexpectedEnd) };
+    let Some((bytes, rest)) = rest.split_at_checked(len) else { return Err(Error::UnexpectedEnd) };
+    *buf = Reader::new(rest);
+    Ok(bytes)
+}
+
+/// Takes all that is left.
+pub fn take_rest<'a>(buf: &mut Reader<'a>) -> &'a [u8]
+    ensures { (result ≡ buf.old.rest) × (buf.new.rest.now ≡ []) }
+{
+    let rest = buf.rest();
+    *buf = Reader::new(&[]);
+    rest
+}
+
+/// Bytes after their number.
+impl<'a> Field<'a> for &'a [u8] {
+    ghost wire = { λ it. specs.prefixed it.now };
+    ghost Fits = { λ it. length it.now < 2 ^ 62 };
+    ghost Asks = { λ it. length it.now < 2 ^ 62 };
+
+    fn read(buf: &mut Reader<'a>) -> Result<&'a [u8], Error> {
+        let len = VarInt::read(buf)?.into_inner();
+        take(buf, len)
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        kuic_base::coding::write_var(out, self.len() as u64);
+        out.extend_from_copies(*self);
+    }
+}
+
+impl<'a> Field<'a> for VarInt {
+    ghost wire = { specs.varint };
+    ghost Fits = { λ it. it < 2 ^ 62 };
+    ghost Asks = { λ _. ⊤ };
+
+    fn read(buf: &mut Reader<'a>) -> Result<VarInt, Error> {
+        Ok(VarInt::decode(buf)?)
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        let _value = (*self).into_inner();
+        self.encode(out);
+    }
+}
+
+macro_rules! fixed {
+    ($($T:ident $bytes:literal)*) => {$(
+        /// The highest byte first.
+        impl<'a> Field<'a> for $T {
+            ghost wire = { specs.big_endian $bytes };
+            ghost Fits = { λ it. it < 256 ^ $bytes };
+            ghost Asks = { λ _. ⊤ };
+
+            fn read(buf: &mut Reader<'a>) -> Result<$T, Error> {
+                Ok($T::decode(buf)?)
+            }
+
+            fn write(&self, out: &mut Vec<u8>) {
+                self.encode(out);
+            }
+        }
+    )*};
+}
+
+fixed! { u8 1 u16 2 u32 4 u64 8 Ipv4Addr 4 Ipv6Addr 16 }
+
+/// One field after another.
+impl<'a, A: Field<'a> + Drop, B: Field<'a>> Field<'a> for (A, B) {
+    ghost wire = { λ it. A-Field.wire it.0 ++ B-Field.wire it.1 };
+    ghost Fits = { λ it. A-Field.Fits it.0 × B-Field.Fits it.1 };
+    ghost Asks = { λ it. A-Field.Asks it.0 × B-Field.Asks it.1 };
+
+    fn read(buf: &mut Reader<'a>) -> Result<(A, B), Error> {
+        let first = A::read(buf)?;
+        Ok((first, B::read(buf)?))
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+        self.1.write(out);
+    }
+}

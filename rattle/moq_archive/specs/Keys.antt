@@ -1,0 +1,98 @@
+-- The keys below an archive's prefix.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌+◌,
+    ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.moq_archive.types use key-Key, key-Name, key-Start
+from Rattle.moq_archive.types.key-Key use BroadcastEnd, Skip, Track
+from Rattle.moq_archive.types.key-Name use End, Info, Object
+
+abbrev pub AllBytes : List ℕ → Type 0
+AllBytes [] = ⊤
+AllBytes (byte ∷ rest) = (byte < 256) × AllBytes rest
+
+-- ---- Segments
+
+-- 0-9, a-z, _ and -, and A-Z unless the store folds them.
+abbrev pub plain : (folded : Bool) → ℕ → Bool
+plain folded b =
+    (leb 48 b && leb b 57) || (leb 97 b && leb b 122) || eqb b 95 || eqb b 45 || (not folded && leb 65 b && leb b 90)
+
+abbrev pub hex : ℕ → ℕ
+hex d = cond (ltb d 10) (48 + d) (55 + d)
+
+abbrev pub one : (folded : Bool) → ℕ → List ℕ
+one folded b = cond (plain folded b) [ b ] [ 37, hex (b / 16), hex (b % 16) ]
+
+abbrev pub encoded : (folded : Bool) → List ℕ → List ℕ
+encoded _ [] = []
+encoded folded (b ∷ rest) = one folded b ++ encoded folded rest
+
+abbrev pub unhex : ℕ → ℕ
+unhex b = cond (leb 97 b) ((b - 97 + 10) % 16) (cond (leb 65 b) ((b - 65 + 10) % 16) (cond (leb 48 b) ((b - 48) % 16) 0))
+
+abbrev pub read : List ℕ → List ℕ
+read [] = []
+read (b ∷ []) = [ b ]
+read (b ∷ (h ∷ [])) = b ∷ (h ∷ [])
+read (b ∷ (h ∷ (l ∷ rest))) = cond (eqb b 37) ((unhex h * 16 + unhex l) ∷ read rest) (b ∷ read (h ∷ (l ∷ rest)))
+
+-- What a store that folds case makes of a key.
+abbrev pub lower : List ℕ → List ℕ
+lower [] = []
+lower (b ∷ rest) = cond (leb 65 b && leb b 90) (b + 32) b ∷ lower rest
+
+abbrev pub IsTrack : List ℕ → Type 0
+IsTrack name = (name ≢ []) × IsUtf8 name
+
+-- ---- Numbers
+
+abbrev pub digits : (width : ℕ) → ℕ → List ℕ
+digits zero _ = []
+digits (suc width) n = digits width (n / 10) ++ [ 48 + n % 10 ]
+
+abbrev pub id_max : ℕ
+id_max = 0x1fffffffffffff
+
+-- An object's place in its track, as one number.
+abbrev pub place : key-Start → ℕ
+place start = start.group * 0x10000000000000000 + start.frame
+
+-- ---- Keys
+
+abbrev pub start_name : key-Start → List ℕ
+start_name start = digits 19 start.group ++ (45 ∷ digits 19 start.frame)
+
+abbrev pub name : key-Name → List ℕ
+name Info = [ 46, 105, 110, 102, 111 ]
+name End = [ 101, 110, 100 ]
+name (Object start) = start_name start
+
+abbrev pub IsStart : key-Start → Type 0
+IsStart start = (start.group ≤ id_max) × (start.frame ≤ id_max)
+
+abbrev pub IsName : key-Name → Type 0
+IsName Info = ⊤
+IsName End = ⊤
+IsName (Object start) = IsStart start
+
+abbrev pub has_slash : List ℕ → Bool
+has_slash [] = false
+has_slash (b ∷ rest) = eqb b 47 || has_slash rest
+
+abbrev pub key : key-Key → List ℕ
+key BroadcastEnd = [ 46, 101, 110, 100 ]
+key (Track track of) = encoded false track ++ (47 ∷ name of)
+key (Skip track sequence) = [ 46, 115, 107, 105, 112, 115, 47 ] ++ (encoded false track ++ (47 ∷ digits 19 sequence))
+
+abbrev pub IsKey : key-Key → Type 0
+IsKey BroadcastEnd = ⊤
+IsKey (Track track of) = IsTrack track × IsName of
+IsKey (Skip track sequence) = IsTrack track × (sequence ≤ id_max)
+
+-- A track's name is of bytes, as it is in every key that the code can have.
+abbrev pub OfBytes : key-Key → Type 0
+OfBytes BroadcastEnd = ⊤
+OfBytes (Track track _) = AllBytes track
+OfBytes (Skip track _) = AllBytes track

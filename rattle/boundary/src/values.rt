@@ -1,0 +1,470 @@
+//! Values that Rust has just as Rattle does: structs with nothing to hide, arrays, tuples, `String` and `Vec`, and
+//! callbacks that take and give them.
+
+use crate::Column;
+use crate::owned::{Journal, hash};
+use std::num::MaybeNan;
+
+/// The compiler moves its fields around, and Rust has them in the same places.
+#[derive(Clone, Copy)]
+pub struct Sample {
+    pub is_last: bool,
+    pub at: u64,
+    pub level: i16,
+}
+
+impl Sample {
+    pub fn new(at: u64, level: i16) -> Sample {
+        Sample { is_last: false, at, level }
+    }
+
+    pub fn moved(&self, by: u64) -> Sample {
+        Sample { is_last: self.is_last, at: self.at.wrapping_add(by), level: self.level }
+    }
+
+    pub fn raise(&mut self, by: i16) {
+        self.level = self.level.wrapping_add(by);
+        self.is_last = !self.is_last;
+    }
+}
+
+/// Its fields have no names, so they keep their places in Rust, which aren't Rattle's.
+#[derive(Clone, Copy)]
+pub struct Scale(pub u8, pub MaybeNan<f32>, pub [u16; 3]);
+
+pub fn scaled(it: Scale) -> Scale {
+    let Scale(count, by, [first, second, third]) = it;
+    Scale(count.wrapping_add(1), by + by, [third, first, second])
+}
+
+/// 32-bit ARM aligns its number to 8 bytes in Rust.
+#[derive(Clone, Copy)]
+pub struct Wide {
+    pub small: u8,
+    pub number: u128,
+}
+
+impl Wide {
+    pub fn grow(&mut self) {
+        self.number = self.number.wrapping_mul(340282366920938463463374607431768211297).wrapping_add(self.small as u128);
+        self.small = self.small.wrapping_add(1);
+    }
+
+    pub fn low(&self) -> u64 {
+        (self.number % 18446744073709551616) as u64
+    }
+}
+
+pub fn widest(all: Vec<Wide>) -> Option<Wide> {
+    let mut found: Option<Wide> = None;
+    for it in all.iter() {
+        if found.is_none_or(|other| other.number < it.number) {
+            found = Some(*it);
+        }
+    }
+    found
+}
+
+#[derive(Drop)]
+pub enum Kind {
+    Plain,
+    Tagged(String),
+    Levels { levels: Vec<u32>, pair: (u8, bool) },
+}
+
+/// It has each kind of field.
+#[derive(Drop)]
+pub struct Message {
+    pub name: String,
+    pub key: [u8; 4],
+    pub body: Vec<u8>,
+    pub samples: Vec<Sample>,
+    pub kind: Kind,
+    pub route: Option<(u16, Column)>,
+}
+
+impl Message {
+    pub fn new(name: &str, key: [u8; 4]) -> Message {
+        Message { name: String::from(name), key, body: Vec::new(), samples: Vec::new(), kind: Kind::Plain, route: None }
+    }
+
+    /// It reads what Rust still has.
+    pub fn number(&self) -> u64 {
+        let mut number = hash(self.name.as_bytes()).wrapping_mul(31).wrapping_add(hash(&self.key));
+        number = number.wrapping_mul(31).wrapping_add(hash(&self.body));
+        number = number.wrapping_mul(31).wrapping_add(samples_number(&self.samples));
+        number = number.wrapping_mul(31).wrapping_add(kind_number(&self.kind));
+        match self.route {
+            Some((port, column)) => number.wrapping_add(port as u64).wrapping_mul(31).wrapping_add(crate::mask(column) as u64),
+            None => number,
+        }
+    }
+
+    /// Any of its blocks may move.
+    pub fn push(&mut self, byte: u8) {
+        self.body.push(byte);
+        self.name.push(if byte < 128 { 'a' } else { 'é' });
+        self.key[(byte % 4) as usize] = byte;
+        self.samples.push(Sample::new(byte as u64, 1));
+        self.route = match (Column::try_from((byte % 16) as u32), self.route) {
+            (Ok(column), Some((port, _))) => Some((port.wrapping_add(1), column)),
+            (Ok(column), None) => Some((0, column)),
+            (Err(()), _) => None,
+        };
+    }
+
+    pub fn into_parts(self) -> (String, Vec<u8>, Kind) {
+        let Message { name, body, kind, .. } = self;
+        (name, body, kind)
+    }
+}
+
+pub fn samples_number(samples: &[Sample]) -> u64 {
+    let mut number: u64 = 3;
+    for it in samples.iter() {
+        number = number.wrapping_mul(31).wrapping_add(it.at) ^ (it.level.cast_unsigned() as u64);
+        number = number.wrapping_mul(2).wrapping_add(it.is_last as u64);
+    }
+    number
+}
+
+fn kind_number(kind: &Kind) -> u64 {
+    match kind {
+        Kind::Plain => 1,
+        Kind::Tagged(tag) => hash(tag.as_bytes()),
+        Kind::Levels { levels, pair } => {
+            let mut number = (pair.0 as u64).wrapping_mul(2).wrapping_add(pair.1 as u64);
+            for it in levels.iter() {
+                number = number.wrapping_mul(31).wrapping_add(*it as u64);
+            }
+            number
+        }
+    }
+}
+
+/// Goes on to the next variant.
+pub fn turn(kind: &mut Kind) {
+    let old = std::mem::replace(kind, Kind::Plain);
+    *kind = match old {
+        Kind::Plain => Kind::Tagged(String::from("né")),
+        Kind::Tagged(tag) => {
+            let mut levels = Vec::new();
+            for it in tag.as_bytes().iter() {
+                levels.push((*it as u32) * 65537);
+            }
+            Kind::Levels { levels, pair: ((tag.len() % 200) as u8, true) }
+        }
+        Kind::Levels { levels, pair } => {
+            if levels.len() > 5 || pair.1 {
+                Kind::Plain
+            } else {
+                Kind::Tagged(String::from("x"))
+            }
+        }
+    };
+}
+
+/// The last one, for Rust to change in place.
+pub fn last_mut(samples: &mut [Sample]) -> Option<&mut Sample> {
+    samples.last_mut()
+}
+
+pub fn add_sample(samples: &mut Vec<Sample>, sample: Sample) {
+    samples.push(sample);
+}
+
+pub fn repeat(text: &mut String) {
+    let copy = text.clone();
+    text.push_str(&copy);
+}
+
+/// Each needs a `String` of its own, which Rust has in another way.
+pub fn words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    for it in text.chars() {
+        if it == ' ' {
+            words.push(std::mem::replace(&mut word, String::new()));
+        } else {
+            word.push(it);
+        }
+    }
+    words.push(word);
+    words
+}
+
+pub fn sentence(words: Vec<String>) -> String {
+    let mut text = String::new();
+    for it in words.iter() {
+        text.push_str(it.as_str());
+        text.push('.');
+    }
+    text
+}
+
+/// It holds types that Rust can't look into.
+#[derive(Drop)]
+pub struct Shelf {
+    pub journal: Journal,
+    pub column: Column,
+}
+
+impl Shelf {
+    pub fn note(&mut self, byte: u8) -> &mut Journal {
+        self.journal.push(byte);
+        &mut self.journal
+    }
+}
+
+/// Rust frees each of them.
+pub fn shelves(bytes: &[u8]) -> Vec<Shelf> {
+    let mut shelves = Vec::new();
+    for it in bytes.iter() {
+        if let Ok(column) = Column::try_from((*it % 8) as u32) {
+            let mut shelf = Shelf { journal: Journal::new(), column };
+            shelf.note(*it);
+            shelves.push(shelf);
+        }
+    }
+    shelves
+}
+
+/// Drops all but the last one.
+pub fn last_shelf(shelves: Vec<Shelf>) -> Option<Shelf> {
+    let mut shelves = shelves;
+    shelves.pop()
+}
+
+/// Its field is public, but its destructor has to run. So Rust can't look into it.
+pub struct Noisy {
+    pub amount: u64,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        crate::deposit(0);
+    }
+}
+
+impl Noisy {
+    pub fn new(amount: u64) -> Noisy {
+        Noisy { amount }
+    }
+
+    pub fn amount(&self) -> u64 {
+        self.amount
+    }
+}
+
+/// Two bytes, of which the first is less.
+#[derive(Clone, Copy)]
+pub struct Code {
+    low: u8,
+    high: u8,
+    ghost ordered: { low < high },
+}
+
+/// Why bytes aren't a code.
+#[derive(Clone, Copy)]
+pub enum NoCode {
+    Length(usize),
+    Order { low: u8, high: u8 },
+}
+
+impl Code {
+    /// It can't overflow, by the invariant.
+    pub fn gap(&self) -> u8 {
+        self.high - self.low
+    }
+}
+
+impl TryFrom<[u8; 2]> for Code {
+    type Error = NoCode;
+
+    fn try_from(bytes: [u8; 2]) -> Result<Code, NoCode> {
+        let [low, high] = bytes;
+        if low < high { Ok(Code { low, high }) } else { Err(NoCode::Order { low, high }) }
+    }
+}
+
+impl<'a> TryFrom<&'a [u8]> for Code {
+    type Error = NoCode;
+
+    fn try_from(bytes: &'a [u8]) -> Result<Code, NoCode> {
+        match bytes {
+            [low, high] => Code::try_from([*low, *high]),
+            _ => Err(NoCode::Length(bytes.len())),
+        }
+    }
+}
+
+impl From<Code> for (u8, u8) {
+    fn from(it: Code) -> (u8, u8) {
+        (it.low, it.gap())
+    }
+}
+
+/// Passes each sample on, and keeps those that come back.
+pub fn chosen(samples: Vec<Sample>, choose: &mut (dyn FnMut(Sample, (u8, [u8; 2])) -> Option<Sample> + Unconditional + Drop)) -> Vec<Sample> {
+    let mut chosen = Vec::new();
+    let mut count: u8 = 0;
+    for it in samples.iter() {
+        if let Some(sample) = choose(*it, (count, [count, 7])) {
+            chosen.push(sample);
+        }
+        count = count.wrapping_add(1);
+    }
+    chosen
+}
+
+/// Passes blocks to the callback and back.
+pub fn piped(bytes: &[u8], pipe: &mut (dyn FnMut(Vec<u8>) -> Vec<u8> + Unconditional + Drop)) -> Vec<u8> {
+    let mut all = Vec::new();
+    for it in bytes.iter() {
+        let mut piece = Vec::new();
+        piece.push(*it);
+        all.extend_from_slice(&pipe(piece));
+    }
+    all
+}
+
+/// The callback has the message for itself.
+pub fn sent(message: Message, send: &(dyn Fn(Message, Column) -> Result<Message, String> + Unconditional + Drop)) -> Message {
+    let Ok(column) = Column::try_from(3) else { return message };
+    match send(message, column) {
+        Ok(message) => message,
+        Err(name) => Message::new(&name, [0; 4]),
+    }
+}
+
+/// What the Rust that `codec` stands in for makes of the bytes.
+pub fn coded(bytes: &[u8], key: [u8; 4], room: usize) -> (u32, Vec<u8>, Result<usize, usize>) {
+    let mut masked = Vec::new();
+    masked.extend_from_slice(bytes);
+    codec::mask(key, &mut masked);
+    let mut text = Vec::new();
+    text.resize(room % 1024, 46);
+    let written = codec::write_hex(&masked, &mut text);
+    let found = codec::find(&text, 46);
+    let (mut masked, is_shorter) = codec::trimmed(masked);
+    masked.push(found.map_or(255, |it| (it % 255) as u8));
+    masked.push(is_shorter as u8);
+    text.extend_from_slice(&masked);
+    (codec::checksum(&text), text, written)
+}
+
+fn code_number(code: Result<Code, NoCode>) -> u64 {
+    match code {
+        Ok(code) => {
+            let (low, more) = <(u8, u8)>::from(code);
+            (low as u64).wrapping_mul(256).wrapping_add(more as u64)
+        }
+        Err(NoCode::Length(len)) => (len as u64).wrapping_add(100000),
+        Err(NoCode::Order { low, high }) => (low as u64).wrapping_mul(256).wrapping_add(high as u64).wrapping_add(200000),
+    }
+}
+
+/// Does what the bytes say. `tests/values.rs` does the same from safe Rust, and has to get the same.
+pub fn values_cases(bytes: &[u8]) -> u64 {
+    let mut message = Message::new("start", [1, 2, 3, 4]);
+    let mut samples: Vec<Sample> = Vec::new();
+    let mut wide = Wide { small: 1, number: 5 };
+    let mut scale = Scale(0, MaybeNan::<f32>::new(1.5), [1, 2, 3]);
+    let mut text = String::from("a é");
+    let mut result: u64 = 0;
+    let mut rest = bytes;
+    while let Some((first, more)) = rest.split_first() {
+        let byte = *first;
+        let found = match byte % 13 {
+            0 => {
+                message.push(byte);
+                message.number()
+            }
+            1 => {
+                turn(&mut message.kind);
+                message.number()
+            }
+            2 => {
+                add_sample(&mut samples, Sample::new(crate::number(more, 0), byte as i16));
+                samples_number(&samples)
+            }
+            3 => {
+                if let Some(last) = last_mut(&mut samples) {
+                    last.raise(byte as i16);
+                }
+                samples_number(&samples)
+            }
+            4 => {
+                wide.grow();
+                let other = Wide { small: byte, number: crate::number(more, 0) as u128 };
+                let mut all = Vec::new();
+                all.push(wide);
+                all.push(other);
+                widest(all).map_or(0, |it| it.low().wrapping_add(it.small as u64))
+            }
+            5 => {
+                scale = scaled(scale);
+                let bits = if scale.1.is_nan() { 1 } else { scale.1.to_bits() };
+                (scale.0 as u64).wrapping_mul(65536).wrapping_add(scale.2[0] as u64) ^ (bits as u64)
+            }
+            6 => {
+                if text.len() < 200 {
+                    repeat(&mut text);
+                }
+                let words = words(text.as_str());
+                let count = words.len() as u64;
+                hash(sentence(words).as_bytes()).wrapping_add(count)
+            }
+            7 => code_number(Code::try_from(more)),
+            8 => code_number(Code::try_from([byte, (crate::number(more, 0) % 256) as u8])),
+            9 => {
+                let mut seen: u64 = 0;
+                let old = std::mem::replace(&mut samples, Vec::new());
+                samples = chosen(old, &mut |it: Sample, more: (u8, [u8; 2])| {
+                    let (count, [again, seven]) = more;
+                    seen = seen.wrapping_mul(31).wrapping_add(it.at ^ (count as u64) ^ (again as u64) ^ (seven as u64));
+                    if count % 3 == 2 { None } else { Some(it.moved(1)) }
+                });
+                seen ^ samples_number(&samples)
+            }
+            10 => hash(&piped(more, &mut |piece: Vec<u8>| {
+                let mut piece = piece;
+                if byte > 100 {
+                    piece.push(byte);
+                }
+                piece
+            })),
+            11 => {
+                let old = std::mem::replace(&mut message, Message::new("", [0; 4]));
+                message = sent(old, &|message: Message, column: Column| {
+                    if byte > 100 {
+                        let (name, body, kind) = message.into_parts();
+                        let mut other = Message::new(name.as_str(), [crate::mask(column); 4]);
+                        other.body = body;
+                        other.kind = kind;
+                        Ok(other)
+                    } else {
+                        Err(String::from("refused"))
+                    }
+                });
+                message.number()
+            }
+            _ => {
+                let (sum, text, written) = coded(more, message.key, (byte as usize) * 3);
+                let written = match written {
+                    Ok(it) => it as u64,
+                    Err(it) => (it as u64).wrapping_add(5000),
+                };
+                (sum as u64).wrapping_mul(31).wrapping_add(hash(&text)).wrapping_add(written)
+            }
+        };
+        result = result.wrapping_mul(31).wrapping_add(found);
+        rest = more;
+    }
+    let Ok(column) = Column::try_from(2) else { return result };
+    let mut shelf = Shelf { journal: Journal::new(), column };
+    let len = shelf.note(9).bytes().len() as u64;
+    let noisy = Noisy::new(len).amount().wrapping_add(crate::mask(shelf.column) as u64);
+    let shelves = last_shelf(shelves(bytes)).map_or(0, |it| hash(it.journal.bytes()));
+    result.wrapping_mul(31).wrapping_add(message.number()).wrapping_add(noisy).wrapping_add(shelves)
+}

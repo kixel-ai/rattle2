@@ -1,0 +1,22 @@
+# Not a member of the root's workspace: only `just kodecs` needs kodecs' repository, which `fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-kodecs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bytes = "1.10"
+kodecs-h265 = { path = "../../.tmp/kodecs/kodecs-h265" }
+kodecs-rtmp = { path = "../../.tmp/kodecs/kodecs-rtmp" }
+kodecs_h265_wire = { package = "kodecs_h265", path = "../../generated/kodecs_h265" }
+kodecs_rtmp_wire = { path = "../../generated/kodecs_rtmp_wire" }
+rand = "0.10.1"
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

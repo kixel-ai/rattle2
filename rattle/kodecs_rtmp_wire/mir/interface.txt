@@ -1,0 +1,395 @@
+public_type kodecs_rtmp_wire::amf0::Amf0Error {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "MaxDepthExceeded" unit
+    variant "UnknownMarker" tuple
+    field "0" "u8" private
+    variant "UnexpectedEof" unit
+    variant "InvalidString" unit
+    send
+    sync
+    drop "kodecs_rtmp_wire::amf0::Amf0Error::impl-Drop::drop"
+}
+public_type kodecs_rtmp_wire::amf0::Value {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Number" tuple
+    field "0" "u64" private
+    variant "Boolean" tuple
+    field "0" "bool" private
+    variant "Utf8String" tuple
+    field "0" "&'a str" private
+    variant "Object" tuple
+    field "0" "Properties<'a>" private
+    variant "StrictArray" tuple
+    field "0" "Values<'a>" private
+    variant "Null" unit
+    variant "Undefined" unit
+    send
+    sync
+    drop "kodecs_rtmp_wire::amf0::Value::impl-Drop::drop"
+}
+public_type kodecs_rtmp_wire::amf0::Values {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "bytes" "&'a [u8]" private
+    field "count" "usize" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::amf0::Values::impl-Drop::drop"
+}
+public_type kodecs_rtmp_wire::amf0::Property {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "name" "&'a str" private
+    field "value" "Value<'a>" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::amf0::Property::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::amf0::impl-Property-a::name" {
+    on "Property<'a>" "kodecs_rtmp_wire::amf0::Property"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_rtmp_wire::amf0::Property"
+    result "&'a str"
+}
+public_fn "kodecs_rtmp_wire::amf0::impl-Property-a::value" {
+    on "Property<'a>" "kodecs_rtmp_wire::amf0::Property"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_rtmp_wire::amf0::Property"
+    result "Value<'a>" "kodecs_rtmp_wire::amf0::Value"
+}
+public_type kodecs_rtmp_wire::amf0::Properties {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "bytes" "&'a [u8]" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::amf0::Properties::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::decode" {
+    on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
+    on_lifetime "'a"
+    parameter "&'a [u8]"
+    result "Result<Values<'a>, Amf0Error>" "kodecs_rtmp_wire::amf0::Values" "kodecs_rtmp_wire::amf0::Amf0Error"
+}
+public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::len" {
+    on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_rtmp_wire::amf0::Values"
+    result "usize"
+}
+public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::next" {
+    on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
+    on_lifetime "'a"
+    receiver "&mut self" "kodecs_rtmp_wire::amf0::Values"
+    result "Result<Option<Value<'a>>, Amf0Error>" "kodecs_rtmp_wire::amf0::Value" "kodecs_rtmp_wire::amf0::Amf0Error"
+    clause "ensures"
+}
+public_fn "kodecs_rtmp_wire::amf0::impl-Properties-a::next" {
+    on "Properties<'a>" "kodecs_rtmp_wire::amf0::Properties"
+    on_lifetime "'a"
+    receiver "&mut self" "kodecs_rtmp_wire::amf0::Properties"
+    result "Result<Option<Property<'a>>, Amf0Error>" "kodecs_rtmp_wire::amf0::Property" "kodecs_rtmp_wire::amf0::Amf0Error"
+    clause "ensures"
+}
+public_fn "kodecs_rtmp_wire::amf0::impl-Properties-a::get" {
+    on "Properties<'a>" "kodecs_rtmp_wire::amf0::Properties"
+    on_lifetime "'a"
+    receiver "self" "kodecs_rtmp_wire::amf0::Properties"
+    parameter "&str"
+    result "Result<Option<Value<'a>>, Amf0Error>" "kodecs_rtmp_wire::amf0::Value" "kodecs_rtmp_wire::amf0::Amf0Error"
+}
+public_type kodecs_rtmp_wire::amf0::EncodeError {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "StringTooLong" unit
+    variant "Invalid" tuple
+    field "0" "Amf0Error" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::amf0::EncodeError::impl-Drop::drop"
+}
+public_fn kodecs_rtmp_wire::amf0::encode {
+    parameter "Value<'_>" "kodecs_rtmp_wire::amf0::Value"
+    parameter "usize"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Result<(), EncodeError>" "kodecs_rtmp_wire::amf0::EncodeError"
+}
+public_type kodecs_rtmp_wire::cases::Trace {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::cases::Trace::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::cases::impl-Trace::bytes" {
+    on "Trace" "kodecs_rtmp_wire::cases::Trace"
+    receiver "&self" "kodecs_rtmp_wire::cases::Trace"
+    result "&[u8]"
+}
+public_fn kodecs_rtmp_wire::cases::amf0 {
+    parameter "&[u8]"
+    result "Trace" "kodecs_rtmp_wire::cases::Trace"
+}
+public_fn kodecs_rtmp_wire::cases::amf0_encoded {
+    parameter "&[u8]"
+    result "Option<Trace>" "kodecs_rtmp_wire::cases::Trace"
+}
+public_fn kodecs_rtmp_wire::cases::handshake {
+    parameter "&[u8]"
+    result "Option<Trace>" "kodecs_rtmp_wire::cases::Trace"
+}
+public_fn kodecs_rtmp_wire::cases::chunks {
+    parameter "&[u8]"
+    result "Trace" "kodecs_rtmp_wire::cases::Trace"
+}
+public_fn kodecs_rtmp_wire::cases::serializer {
+    parameter "&[u8]"
+    result "Trace" "kodecs_rtmp_wire::cases::Trace"
+}
+public_fn kodecs_rtmp_wire::cases::amf0_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kodecs_rtmp_wire::cases::handshake_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kodecs_rtmp_wire::cases::chunks_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kodecs_rtmp_wire::cases::serializer_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type kodecs_rtmp_wire::chunk::ChunkError {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "NoPreviousChunk" tuple
+    field "0" "u32" private
+    variant "ChunkStreamLimit" unit
+    variant "AssemblyLimit" unit
+    variant "InputLimit" unit
+    variant "InconsistentMessage" tuple
+    field "0" "u32" private
+    variant "Poisoned" unit
+    send
+    sync
+    drop "kodecs_rtmp_wire::chunk::ChunkError::impl-Drop::drop"
+}
+public_type kodecs_rtmp_wire::chunk::Message {
+    derive "Drop"
+    field "timestamp" "u32" private
+    field "kind" "u8" private
+    field "stream" "u32" private
+    field "data" "Vec<u8>" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::chunk::Message::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Message::timestamp" {
+    on "Message" "kodecs_rtmp_wire::chunk::Message"
+    receiver "&self" "kodecs_rtmp_wire::chunk::Message"
+    result "u32"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Message::kind" {
+    on "Message" "kodecs_rtmp_wire::chunk::Message"
+    receiver "&self" "kodecs_rtmp_wire::chunk::Message"
+    result "u8"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Message::stream" {
+    on "Message" "kodecs_rtmp_wire::chunk::Message"
+    receiver "&self" "kodecs_rtmp_wire::chunk::Message"
+    result "u32"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Message::data" {
+    on "Message" "kodecs_rtmp_wire::chunk::Message"
+    receiver "&self" "kodecs_rtmp_wire::chunk::Message"
+    result "&[u8]"
+}
+public_type kodecs_rtmp_wire::chunk::Decoder {
+    derive "Drop"
+    field "max_chunk" "usize" private invariant
+    field "stage" "Stage" private invariant
+    field "streams" "Vec<Stream>" private invariant
+    field "current" "usize" private invariant
+    field "charged" "usize" private invariant
+    field "input" "Vec<u8>" private invariant
+    field "start" "usize" private invariant
+    ghost "chunk"
+    ghost "few"
+    ghost "ready"
+    ghost "exact"
+    ghost "bounded"
+    ghost "unread"
+    send
+    sync
+    drop "kodecs_rtmp_wire::chunk::Decoder::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::new" {
+    on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    result "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::next" {
+    on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
+    parameter "&[u8]"
+    result "Result<Option<Message>, ChunkError>" "kodecs_rtmp_wire::chunk::Message" "kodecs_rtmp_wire::chunk::ChunkError"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::set_max_chunk" {
+    on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
+    parameter "usize"
+    result "bool"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::max_chunk" {
+    on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    receiver "&self" "kodecs_rtmp_wire::chunk::Decoder"
+    result "usize"
+    clause "ensures"
+}
+public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::abort" {
+    on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
+    receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
+    parameter "u32"
+}
+public_type kodecs_rtmp_wire::handshake::Side {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Server" unit
+    variant "Client" unit
+    send
+    sync
+    drop "kodecs_rtmp_wire::handshake::Side::impl-Drop::drop"
+}
+public_type kodecs_rtmp_wire::handshake::HandshakeError {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "BadVersion" unit
+    variant "Finished" unit
+    send
+    sync
+    drop "kodecs_rtmp_wire::handshake::HandshakeError::impl-Drop::drop"
+}
+public_type kodecs_rtmp_wire::handshake::Handshake {
+    derive "Drop"
+    field "side" "Side" private
+    field "stage" "Stage" private
+    field "input" "Vec<u8>" private
+    field "random" "Vec<u8>" private invariant
+    ghost "enough"
+    send
+    sync
+    drop "kodecs_rtmp_wire::handshake::Handshake::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::new" {
+    on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    parameter "Side" "kodecs_rtmp_wire::handshake::Side"
+    parameter "&[u8]"
+    result "Option<Handshake>" "kodecs_rtmp_wire::handshake::Handshake"
+}
+public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::start" {
+    on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    receiver "&mut self" "kodecs_rtmp_wire::handshake::Handshake"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::process" {
+    on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    receiver "&mut self" "kodecs_rtmp_wire::handshake::Handshake"
+    parameter "&[u8]"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Result<bool, HandshakeError>" "kodecs_rtmp_wire::handshake::HandshakeError"
+}
+public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::remaining" {
+    on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
+    receiver "&self" "kodecs_rtmp_wire::handshake::Handshake"
+    result "&[u8]"
+}
+public_type kodecs_rtmp_wire::serializer::Outgoing {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "timestamp" "u32" private
+    field "kind" "u8" private
+    field "stream" "u32" private
+    field "data" "&'a [u8]" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::serializer::Outgoing::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::serializer::impl-Outgoing-a::new" {
+    on "Outgoing<'a>" "kodecs_rtmp_wire::serializer::Outgoing"
+    on_lifetime "'a"
+    parameter "u32"
+    parameter "u8"
+    parameter "u32"
+    parameter "&'a [u8]"
+    result "Outgoing<'a>" "kodecs_rtmp_wire::serializer::Outgoing"
+}
+public_type kodecs_rtmp_wire::serializer::Options {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "uncompressed" "bool" private
+    field "droppable" "bool" private
+    send
+    sync
+    drop "kodecs_rtmp_wire::serializer::Options::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::serializer::impl-Options::new" {
+    on "Options" "kodecs_rtmp_wire::serializer::Options"
+    parameter "bool"
+    parameter "bool"
+    result "Options" "kodecs_rtmp_wire::serializer::Options"
+}
+public_type kodecs_rtmp_wire::serializer::Encoder {
+    derive "Drop"
+    field "max_chunk" "usize" private invariant
+    field "previous" "[Option<Previous>; 5]" private
+    ghost "chunk"
+    send
+    sync
+    drop "kodecs_rtmp_wire::serializer::Encoder::impl-Drop::drop"
+}
+public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::new" {
+    on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
+    result "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
+}
+public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::set_max_chunk" {
+    on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
+    receiver "&mut self" "kodecs_rtmp_wire::serializer::Encoder"
+    parameter "u32"
+    parameter "u32"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    result "bool"
+}
+public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::encode" {
+    on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
+    receiver "&mut self" "kodecs_rtmp_wire::serializer::Encoder"
+    parameter "Outgoing<'_>" "kodecs_rtmp_wire::serializer::Outgoing"
+    parameter "Options" "kodecs_rtmp_wire::serializer::Options"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    result "bool"
+}

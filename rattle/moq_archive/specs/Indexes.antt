@@ -1,0 +1,59 @@
+-- An index's objects, by their places.
+from Rattle.moq_archive.specs.Keys use place
+from Rattle.moq_archive.types use index-Bound, key-Start, table-Run, table-Table
+from Rattle.moq_archive.types.index-Bound use None as Nothing, Says, Silent
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, eqb, false, leb, ltb, take, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+
+abbrev pub has : List key-Start → ℕ → Bool
+has [] _ = false
+has (start ∷ rest) key = eqb (place start) key || has rest key
+
+-- Each is after the one before, and the first is no less than `from`.
+abbrev pub Rising : (from : ℕ) → List key-Start → Type 0
+Rising _ [] = ⊤
+Rising from (start ∷ rest) = (from ≤ place start) × Rising (place start + 1) rest
+
+abbrev pub ends : (from : ℕ) → List key-Start → ℕ
+ends from [] = from
+ends _ (start ∷ rest) = ends (place start + 1) rest
+
+-- The least place that is new.
+abbrev pub newer : Option key-Start → ℕ
+newer None = 0
+newer (Some known) = place known + 1
+
+abbrev pub Under : (count : ℕ) → List key-Start → ℕ → Type 0
+Under count objects at = (key : ℕ) → has (take count objects) key ≡ true → key ≤ at
+
+abbrev pub Over : (count : ℕ) → List key-Start → ℕ → Type 0
+Over count objects at = (key : ℕ) → has (drop count objects) key ≡ true → at < key
+
+abbrev pub NoneBetween : List key-Start → (low high : ℕ) → Type 0
+NoneBetween objects low high = (key : ℕ) → has objects key ≡ true → key ≤ high → key ≤ low
+
+-- ---- Skips
+
+abbrev pub runs_cover : List table-Run → ℕ → Bool
+runs_cover [] _ = false
+runs_cover (run ∷ rest) key = (leb run.start key && ltb key run.end) || runs_cover rest key
+
+abbrev pub silent : index-Bound → Bool
+silent Nothing = false
+silent Silent = true
+silent (Says _) = false
+
+abbrev pub said : index-Bound → List table-Run
+said Nothing = []
+said Silent = []
+said (Says runs) = runs.now
+
+-- The runs that an object's table names, and whether it is one that says nothing of them.
+abbrev pub table_runs : Option (RefValue table-Table) → List table-Run
+table_runs None = []
+table_runs (Some table) = elim table.now.skips [ Some runs ↦ runs | None ↦ [] ]
+
+abbrev pub table_silent : Option (RefValue table-Table) → Bool
+table_silent None = false
+table_silent (Some table) = elim table.now.skips [ Some _ ↦ false | None ↦ true ]

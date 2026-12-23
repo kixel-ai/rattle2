@@ -1,0 +1,443 @@
+-- `cache.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Caches ⦃this_target : ThisTarget⦄ where
+
+from Rattle.slab.contracts use cache-Cache-invariant-as-written
+from Rattle.slab.crate.needs use
+    cache-impl-Cache-resize-rounds-init-goal,
+    cache-impl-Cache-resize-tracks-preserved-goal,
+    cache-impl-Cache-expire-scan-init-goal,
+    cache-impl-Cache-expire-scan-preserved-goal,
+    cache-impl-Cache-pay-entries-init-goal,
+    cache-impl-Cache-pay-entries-preserved-3-goal,
+    cache-impl-Cache-new-invariant_of-result-goal, cache-impl-Cache-close-invariant_of-self-in-Some-goal,
+    cache-impl-Cache-touch-invariant_of-self-goal, cache-impl-Cache-pin-invariant_of-self-goal,
+    cache-impl-Cache-unpin-invariant_of-self-goal, cache-impl-Cache-grew-invariant_of-self-goal,
+    cache-impl-Cache-unpin-invariant_of-self-2-goal, cache-impl-Cache-begin-invariant_of-self-2-goal,
+    cache-impl-Cache-append-invariant_of-self-2-goal, cache-impl-Cache-push-invariant_of-self-else-write_whole-goal,
+    cache-impl-Cache-push-invariant_of-self-2-goal, cache-impl-Cache-finish-invariant_of-self-else-try_from-goal,
+    cache-impl-Cache-finish-invariant_of-self-2-goal, cache-impl-Cache-evict-returns-else-take-clause-spares-goal,
+    cache-impl-Cache-evict-pieces-init-goal, cache-impl-Cache-evict-pieces-preserved-goal,
+    cache-impl-Cache-evict-invariant_of-self-2-goal, cache-impl-Cache-evict-returns-clause-spares-goal,
+    cache-impl-Cache-pay-returns-else-get_mut-clause-spares-goal, cache-write-returns-then-is_empty-goal,
+    cache-write-returns-then-count-gt0-goal, cache-write-returns-else-append-goal, cache-write-returns-goal,
+    cache-write_whole-returns-in_err-before-goal, cache-write_whole-returns-in_err-end-goal,
+    cache-write_whole-returns-in_err-piece-goal, cache-write_whole-returns-goal
+from Rattle.slab.crate.proofs.Groups use
+    adds_grown, adds_none, adds_piece, adds_still, begun, out_added, out_frames, out_released, out_same, out_taken, remet, spares_still,
+    spares_taken, spares_then
+from Rattle.slab.crate.proofs.Lending use lent
+from Rattle.slab.crate.proofs.Steps use unmoved
+from Rattle.slab.specs use
+    Accounts, Adds, AllOut, Follows, LendsFrames, Spares, TakenFrom, Unmoved, content, pieces_of
+from Rattle.slab.types use arena-Arena, arena-Frames, arena-Group, arena-Taken, cache-Cache, store-Slab, store-SliceRef
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌
+from RattleOwnership.References use MutValue
+from native.List use get_elem?, length-set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Slabs : Type 0
+Slabs = List store-Slab
+
+abbrev Groups : Type 0
+Groups = List arena-Group
+
+-- ---- What the calls ensure, for each answer
+
+abbrev Lent : Groups → Groups → ℕ → Option (MutValue arena-Frames) → Type 0
+Lent old new slot (Some frames) = LendsFrames old new slot frames
+Lent old new _ None = new ≡ old
+
+abbrev Took : arena-Arena → arena-Arena → ℕ → Option arena-Taken → Type 0
+Took old new slot (Some taken) = TakenFrom old.groups new.groups slot taken.pieces × (new.pool.used + taken.cost ≡ old.pool.used)
+Took old new _ None = new ≡ old
+
+abbrev Appended : Slabs → Slabs → List ℕ → Option store-SliceRef → Type 0
+Appended old new bytes (Some piece) = Follows old [ piece ] new × (content new piece ≡ take piece.len bytes)
+Appended old new _ None = Follows old [] new
+
+abbrev AppendedWhole : Slabs → Slabs → List ℕ → Option store-SliceRef → Type 0
+AppendedWhole old new bytes (Some piece) = Follows old [ piece ] new × (content new piece ≡ bytes)
+AppendedWhole old new _ None = Follows old [] new
+
+fresh : (slabs : Slabs) → slabs ≡ [] → AllOut slabs []
+fresh slabs none = ((λ i slab at. absurd (grind only (none, at))), (λ _ _. refl), _)
+
+-- ---- What `set` leaves
+
+pub cache-impl-Cache-new-invariant_of-result {𝓁} : cache-impl-Cache-new-invariant_of-result-goal {𝓁}
+cache-impl-Cache-new-invariant_of-result known =
+    record {
+      held = subst (AllOut known.new.result.slabs) (sym known.new-2.ensures.value) (fresh known.new.result.slabs known.new.ensures.value);
+    }
+
+pub cache-impl-Cache-close-invariant_of-self-in-Some {𝓁} : cache-impl-Cache-close-invariant_of-self-in-Some-goal {𝓁}
+cache-impl-Cache-close-invariant_of-self-in-Some known =
+    record {
+      held =
+        out_same _ known.closed.self.arena.groups known.borrow-set.new.groups
+          (remet known.closed.self.arena.groups known.borrow-set.new.groups known.in-Some-pop_front.field-0.slot known.set.ensures.value) known.closed.invariant;
+    }
+
+pub cache-impl-Cache-touch-invariant_of-self {𝓁} : cache-impl-Cache-touch-invariant_of-self-goal {𝓁}
+cache-impl-Cache-touch-invariant_of-self known =
+    record {
+      held =
+        out_same _ known.args.self.old.arena.groups known.borrow-set.new.groups
+          (remet known.args.self.old.arena.groups known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
+    }
+
+pub cache-impl-Cache-pin-invariant_of-self {𝓁} : cache-impl-Cache-pin-invariant_of-self-goal {𝓁}
+cache-impl-Cache-pin-invariant_of-self known =
+    record {
+      held =
+        out_same _ known.args.self.old.arena.groups known.borrow-set.new.groups
+          (remet known.args.self.old.arena.groups known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
+    }
+
+pub cache-impl-Cache-unpin-invariant_of-self {𝓁} : cache-impl-Cache-unpin-invariant_of-self-goal {𝓁}
+cache-impl-Cache-unpin-invariant_of-self known =
+    record {
+      held =
+        out_same _ known.args.self.old.arena.groups known.borrow-set.new.groups
+          (remet known.args.self.old.arena.groups known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
+    }
+
+pub cache-impl-Cache-grew-invariant_of-self {𝓁} : cache-impl-Cache-grew-invariant_of-self-goal {𝓁}
+cache-impl-Cache-grew-invariant_of-self known =
+    record {
+      held =
+        out_same _ known.args.self.old.arena.groups known.borrow-set.new.groups
+          (remet known.args.self.old.arena.groups known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
+    }
+
+pub cache-impl-Cache-unpin-invariant_of-self-2 {𝓁} : cache-impl-Cache-unpin-invariant_of-self-2-goal {𝓁}
+cache-impl-Cache-unpin-invariant_of-self-2 known =
+    let set = known.args.self.old.arena.groups in
+    elim known.if-closed.branch [
+      | inl way ↦ subst (cache-Cache-invariant-as-written {𝓁}) (sym way.self-is) way.ranges-returned-self.self-invariant
+      | inr way ↦
+        subst (cache-Cache-invariant-as-written {𝓁}) (sym way.self-is)
+          (record {
+            held =
+              out_same _ known.args.self.old.arena.groups known.borrow-set.new.groups
+                (remet known.args.self.old.arena.groups known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
+          })
+      ]
+
+pub cache-impl-Cache-begin-invariant_of-self-2 {𝓁} : cache-impl-Cache-begin-invariant_of-self-2-goal {𝓁}
+cache-impl-Cache-begin-invariant_of-self-2 known =
+    let old = known.args.self.old.arena.groups in
+    let placed : AllOut known.args.self.old.store.slabs known.borrow-begin.new.groups =
+      out_same _ old known.borrow-begin.new.groups
+        (begun old known.borrow-begin.new.groups (grind only (known.begin-id.ensures.value, known.in_ok-id.is))) known.ranges.self-invariant.held in
+    record {
+      held = elim known.after-match-replace.branch [
+        | inl way ↦ elim way.after-match-meta.branch [
+          | inl found ↦
+            subst (λ (arena : arena-Arena). AllOut known.args.self.old.store.slabs arena.groups)
+              (sym (way.self-arena-is ∙ found.self-arena-is))
+              (out_same _ known.borrow-begin.new.groups found.borrow-set.new.groups
+                (remet known.borrow-begin.new.groups found.borrow-set.new.groups way.in-Some.field-0.slot found.set.ensures.value)
+                placed)
+          | inr none ↦
+            subst (λ (arena : arena-Arena). AllOut known.args.self.old.store.slabs arena.groups)
+              (sym (way.self-arena-is ∙ none.self-arena-is)) placed
+          ]
+        | inr way ↦
+          subst (λ (arena : arena-Arena). AllOut known.args.self.old.store.slabs arena.groups) (sym way.self-arena-is) placed
+        ];
+    }
+
+-- ---- Writing and evicting
+
+pub cache-impl-Cache-append-invariant_of-self-2 {𝓁} : cache-impl-Cache-append-invariant_of-self-2-goal {𝓁}
+cache-impl-Cache-append-invariant_of-self-2 known =
+    let old = known.args.self.old.arena.groups in
+    let new = known.borrow-frames_mut.new.groups in
+    let lends : LendsFrames old new known.args.id.slot known.in-Some.field-0 =
+      subst (Lent old new known.args.id.slot) known.in-Some.is known.frames_mut-frames.ensures.value in
+    record { held = out_added _ _ old new _ _ _ lends known.write-written.ensures.value known.ranges.self-invariant.held }
+
+pub cache-impl-Cache-push-invariant_of-self-else-write_whole {𝓁} : cache-impl-Cache-push-invariant_of-self-else-write_whole-goal {𝓁}
+cache-impl-Cache-push-invariant_of-self-else-write_whole known =
+    let old = known.args.self.old.arena.groups in
+    let new = known.borrow-frames_mut.new.groups in
+    let lends : LendsFrames old new known.args.id.slot known.in-Some.field-0 =
+      subst (Lent old new known.args.id.slot) known.in-Some.is known.frames_mut-frames.ensures.value in
+    record { held = out_added _ _ old new _ _ _ lends known.write_whole-cost.ensures.value known.ranges.self-invariant.held }
+
+pub cache-impl-Cache-push-invariant_of-self-2 {𝓁} : cache-impl-Cache-push-invariant_of-self-2-goal {𝓁}
+cache-impl-Cache-push-invariant_of-self-2 known =
+    let old = known.args.self.old.arena.groups in
+    let new = known.borrow-frames_mut.new.groups in
+    let lends : LendsFrames old new known.args.id.slot known.in-Some.field-0 =
+      subst (Lent old new known.args.id.slot) known.in-Some.is known.frames_mut-frames.ensures.value in
+    record { held = out_added _ _ old new _ _ _ lends known.write_whole-cost.ensures.value known.ranges.self-invariant.held }
+
+pub cache-impl-Cache-finish-invariant_of-self-else-try_from {𝓁} : cache-impl-Cache-finish-invariant_of-self-else-try_from-goal {𝓁}
+cache-impl-Cache-finish-invariant_of-self-else-try_from known =
+    let old = known.args.self.old.arena.groups in
+    let new = known.borrow-frames_mut.new.groups in
+    let lends : LendsFrames old new known.args.id.slot known.in-Some.field-0 =
+      subst (Lent old new known.args.id.slot) known.in-Some.is known.frames_mut-frames.ensures.value in
+    record { held = out_frames _ old new _ _ lends (ap (λ (it : arena-Frames). it.pieces) known.end-frames) known.ranges.self-invariant.held }
+
+pub cache-impl-Cache-finish-invariant_of-self-2 {𝓁} : cache-impl-Cache-finish-invariant_of-self-2-goal {𝓁}
+cache-impl-Cache-finish-invariant_of-self-2 known =
+    let old = known.args.self.old.arena.groups in
+    let new = known.borrow-frames_mut.new.groups in
+    let lends : LendsFrames old new known.args.id.slot known.in-Some.field-0 =
+      subst (Lent old new known.args.id.slot) known.in-Some.is known.frames_mut-frames.ensures.value in
+    record { held = out_frames _ old new _ _ lends (ap (λ (it : arena-Frames). it.pieces) known.end-frames) known.ranges.self-invariant.held }
+
+pub cache-impl-Cache-evict-returns-else-take-clause-spares {𝓁} : cache-impl-Cache-evict-returns-else-take-clause-spares-goal {𝓁}
+cache-impl-Cache-evict-returns-else-take-clause-spares known =
+    let same : known.borrow-take.new ≡ known.args.self.old.arena = grind only (known.take-taken.ensures.value, known.in-None.is) in
+    let all : known.args.self.new ≡ known.args.self.old = grind only (known.end-self, same) in
+    subst (λ (it : cache-Cache). Spares known.args.self.old.store.slabs known.args.self.old.arena.groups it.store.slabs it.arena.groups) (sym all)
+      (spares_still known.args.self.old.store.slabs known.args.self.old.arena.groups)
+
+pub cache-impl-Cache-evict-pieces-init {𝓁} : cache-impl-Cache-evict-pieces-init-goal {𝓁}
+cache-impl-Cache-evict-pieces-init known =
+    let old = known.args.self.old.arena.groups in
+    let new = known.borrow-take.new.groups in
+    let taken : TakenFrom old new known.args.slot known.in-Some.field-0.pieces =
+      (subst (Took known.args.self.old.arena known.borrow-take.new known.args.slot) known.in-Some.is known.take-taken.ensures.value).0 in
+    record { out = out_taken _ old new known.args.slot _ taken known.ranges.self-invariant.held; stays = unmoved _ (pieces_of new) }
+
+pub cache-impl-Cache-evict-pieces-preserved {𝓁} : cache-impl-Cache-evict-pieces-preserved-goal {𝓁}
+cache-impl-Cache-evict-pieces-preserved known =
+    let last : get_elem? known.pieces.pieces (length known.pieces.pieces - 1) ≡ Some known.in-Some-pop.field-0 =
+      sym known.pop.ensures.last ∙ known.in-Some-pop.is in
+    let after =
+      out_released known.pieces.self-store.slabs known.borrow-release.new.slabs known.args.self.old.store.slabs known.pieces.pieces
+        known.borrow-pop.new (pieces_of known.borrow-take.new.groups) known.in-Some-pop.field-0 last known.pop.ensures.rest
+        known.release.ensures.keeps known.pieces.invariant.out known.pieces.invariant.stays in
+    record { out = after.0; stays = after.1 }
+
+pub cache-impl-Cache-evict-invariant_of-self-2 {𝓁} : cache-impl-Cache-evict-invariant_of-self-2-goal {𝓁}
+cache-impl-Cache-evict-invariant_of-self-2 known =
+    let none : known.pieces.pieces ≡ [] = grind (known.pop.ensures.some known.in-None-pop.is) in
+    record {
+      held =
+        subst (λ front. Accounts known.pieces.self-store.slabs (λ _. 0) (front ++ pieces_of known.borrow-take.new.groups)) none
+          known.pieces.invariant.out;
+    }
+
+pub cache-impl-Cache-evict-returns-clause-spares {𝓁} : cache-impl-Cache-evict-returns-clause-spares-goal {𝓁}
+cache-impl-Cache-evict-returns-clause-spares known =
+    let old = known.args.self.old.arena.groups in
+    let new = known.borrow-take.new.groups in
+    let taken : TakenFrom old new known.args.slot known.in-Some.field-0.pieces =
+      (subst (Took known.args.self.old.arena known.borrow-take.new known.args.slot) known.in-Some.is known.take-taken.ensures.value).0 in
+    subst (λ (it : cache-Cache). Spares known.args.self.old.store.slabs old it.store.slabs it.arena.groups) (sym known.end-self)
+      (spares_taken _ _ old new known.args.slot _ taken known.pieces.invariant.stays)
+
+pub cache-impl-Cache-pay-returns-else-get_mut-clause-spares {𝓁} : cache-impl-Cache-pay-returns-else-get_mut-clause-spares-goal {𝓁}
+cache-impl-Cache-pay-returns-else-get_mut-clause-spares known =
+    subst (λ (it : cache-Cache). Spares known.args.self.old.store.slabs known.args.self.old.arena.groups it.store.slabs it.arena.groups)
+      (sym known.end-self) (spares_still known.args.self.old.store.slabs known.args.self.old.arena.groups)
+
+-- ---- One write
+
+pub cache-write-returns-then-is_empty {𝓁} : cache-write-returns-then-is_empty-goal {𝓁}
+cache-write-returns-then-is_empty known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    rw (known.end-store, known.end-frames) (adds_none old before)
+
+pub cache-write-returns-then-count-gt0 {𝓁} : cache-write-returns-then-count-gt0-goal {𝓁}
+cache-write-returns-then-count-gt0 known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    rw (known.end-store, known.end-frames)
+      (adds_grown old known.borrow-extend-in-Some.new.slabs before known.borrow-push.new known.borrow-pop.new
+        known.in-Some.field-0 known.borrow-extend.new _ (sym known.pop.ensures.last ∙ known.in-Some.is) known.pop.ensures.rest
+        known.push.ensures.value known.extend-count.ensures.keeps known.extend-count.ensures.bytes)
+
+pub cache-write-returns-else-append {𝓁} : cache-write-returns-else-append-goal {𝓁}
+cache-write-returns-else-append known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    let sofar : Adds old before known.if-len-whole.store.slabs known.if-len-whole.frames-pieces [] =
+      elim known.if-len-whole.branch [
+        | inl way ↦ elim way.after-match-pop.branch [
+          | inl it ↦
+            let zero : it.extend-count.result ≡ 0 = omega it.if-count-gt0.is in
+            rw (way.store-is, it.store-is, way.frames-pieces-is, it.frames-pieces-is)
+              (subst (λ n. Adds old before it.borrow-extend-in-Some.new.slabs it.borrow-push.new (take n known.args.bytes.now)) zero
+                (adds_grown old it.borrow-extend-in-Some.new.slabs before it.borrow-push.new way.borrow-pop.new
+                  it.in-Some.field-0 it.borrow-extend.new _ (sym way.pop.ensures.last ∙ it.in-Some.is) way.pop.ensures.rest
+                  it.push.ensures.value it.extend-count.ensures.keeps it.extend-count.ensures.bytes))
+          | inr it ↦
+            let none : before ≡ [] = grind (way.pop.ensures.some it.in-None.is) in
+            let still : way.borrow-pop.new ≡ before = grind (way.pop.ensures.rest, none) in
+            rw (way.store-is, it.store-is, way.frames-pieces-is, it.frames-pieces-is, still) (adds_none old before)
+          ]
+        | inr way ↦ rw (way.store-is, way.frames-pieces-is) (adds_none old before)
+        ] in
+    let appended = subst (Appended known.if-len-whole.store.slabs known.args.store.new.slabs known.args.bytes.now) known.in-None-append.is
+      known.append-piece.ensures.value in
+    rw known.end-frames (adds_still old known.if-len-whole.store.slabs _ before _ [] sofar appended)
+
+pub cache-write-returns {𝓁} : cache-write-returns-goal {𝓁}
+cache-write-returns known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    let sofar : Adds old before known.if-len-whole.store.slabs known.if-len-whole.frames-pieces [] =
+      elim known.if-len-whole.branch [
+        | inl way ↦ elim way.after-match-pop.branch [
+          | inl it ↦
+            let zero : it.extend-count.result ≡ 0 = omega it.if-count-gt0.is in
+            rw (way.store-is, it.store-is, way.frames-pieces-is, it.frames-pieces-is)
+              (subst (λ n. Adds old before it.borrow-extend-in-Some.new.slabs it.borrow-push.new (take n known.args.bytes.now)) zero
+                (adds_grown old it.borrow-extend-in-Some.new.slabs before it.borrow-push.new way.borrow-pop.new
+                  it.in-Some.field-0 it.borrow-extend.new _ (sym way.pop.ensures.last ∙ it.in-Some.is) way.pop.ensures.rest
+                  it.push.ensures.value it.extend-count.ensures.keeps it.extend-count.ensures.bytes))
+          | inr it ↦
+            let none : before ≡ [] = grind (way.pop.ensures.some it.in-None.is) in
+            let still : way.borrow-pop.new ≡ before = grind (way.pop.ensures.rest, none) in
+            rw (way.store-is, it.store-is, way.frames-pieces-is, it.frames-pieces-is, still) (adds_none old before)
+          ]
+        | inr way ↦ rw (way.store-is, way.frames-pieces-is) (adds_none old before)
+        ] in
+    let appended = subst (Appended known.if-len-whole.store.slabs known.args.store.new.slabs known.args.bytes.now) known.in-Some-append.is
+      known.append-piece.ensures.value in
+    rw (known.end-frames, known.push-2.ensures.value, known.len-count.ensures.value)
+      (adds_piece old known.if-len-whole.store.slabs _ before _ known.in-Some-append.field-0 [] _ sofar appended.0 appended.1)
+
+pub cache-write_whole-returns-in_err-before {𝓁} : cache-write_whole-returns-in_err-before-goal {𝓁}
+cache-write_whole-returns-in_err-before known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    rw (known.end-store, known.end-frames) (adds_none old before)
+
+pub cache-write_whole-returns-in_err-end {𝓁} : cache-write_whole-returns-in_err-end-goal {𝓁}
+cache-write_whole-returns-in_err-end known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    rw (known.end-store, known.end-frames) (adds_none old before)
+
+pub cache-write_whole-returns-in_err-piece {𝓁} : cache-write_whole-returns-in_err-piece-goal {𝓁}
+cache-write_whole-returns-in_err-piece known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    let appended = subst (AppendedWhole old known.args.store.new.slabs known.args.bytes.now) known.in_err-piece.is
+      known.append_whole-piece.ensures.value in
+    rw known.end-frames (adds_still old old _ before before [] (adds_none old before) appended)
+
+pub cache-write_whole-returns {𝓁} : cache-write_whole-returns-goal {𝓁}
+cache-write_whole-returns known =
+    let old = known.args.store.old.slabs in
+    let before = known.args.frames.old.pieces in
+    let appended = subst (AppendedWhole old known.args.store.new.slabs known.args.bytes.now) known.in_ok-piece.is
+      known.append_whole-piece.ensures.value in
+    rw (known.end-frames, known.push.ensures.value)
+      (adds_piece old old _ before before known.in_ok-piece.field-0 [] _ (adds_none old before) appended.0 appended.1)
+
+-- ---- Rounds of eviction
+
+pub cache-impl-Cache-resize-rounds-init {𝓁} : cache-impl-Cache-resize-rounds-init-goal {𝓁}
+cache-impl-Cache-resize-rounds-init known =
+    let old = known.args.self.old in
+    let same = known.resize.ensures.value in
+    record {
+      held = subst (AllOut old.store.slabs) (sym same) known.ranges.self-invariant.held;
+      spares = subst (Spares old.store.slabs old.arena.groups old.store.slabs) (sym same) (spares_still _ old.arena.groups);
+      few = omega known.len-payers.ensures.value;
+    }
+
+pub cache-impl-Cache-resize-tracks-preserved {𝓁} : cache-impl-Cache-resize-tracks-preserved-goal {𝓁}
+cache-impl-Cache-resize-tracks-preserved known =
+    let old = known.args.self.old in
+    let now = known.tracks.self in
+    let next = known.borrow-pay.new in
+    let sofar = known.tracks.invariant in
+    let tracks = known.pay.ensures.tracks in
+    let inside : known.track.result ≤ length next.tracks =
+      omega (known.track.is, known.tracks-test.is, known.len.ensures.value, tracks) in
+    record {
+      held = known.ranges-returned-self.self-invariant.held;
+      spares =
+        spares_then old.store.slabs now.store.slabs next.store.slabs old.arena.groups now.arena.groups next.arena.groups
+          sofar.spares known.pay.ensures.spares;
+      few = elim known.if-paid-gt0.branch [
+        | inl way ↦ omega (way.payers-is, way.payers.is, sofar.few, known.track.is)
+        | inr way ↦ omega (way.payers-is, sofar.few, known.track.is)
+        ];
+      inside = inside;
+      paid = elim known.if-paid-gt0.branch [
+        | inl way ↦
+          let one : min known.if-paid-gt0.payers 1 ≤ 1 = grind in
+          omega (one, way.if-paid-gt0.is, sofar.paid, known.pay.ensures.paid)
+        | inr way ↦ rw way.payers-is (omega (sofar.paid, known.pay.ensures.paid))
+        ];
+    }
+
+pub cache-impl-Cache-expire-scan-init {𝓁} : cache-impl-Cache-expire-scan-init-goal {𝓁}
+cache-impl-Cache-expire-scan-init known = record {
+  held = known.ranges.self-invariant.held;
+  spares = spares_still known.args.self.old.store.slabs known.args.self.old.arena.groups;
+  few = omega;
+}
+
+pub cache-impl-Cache-expire-scan-preserved {𝓁} : cache-impl-Cache-expire-scan-preserved-goal {𝓁}
+cache-impl-Cache-expire-scan-preserved known =
+    let old = known.args.self.old in
+    let now = known.scan.self in
+    let sofar = known.scan.invariant in
+    -- What `evict` did, or nothing.
+    let step : Spares now.store.slabs now.arena.groups known.after-match-at.self.store.slabs known.after-match-at.self.arena.groups
+        × (known.after-match-at.gone ≤ known.scan.gone + 1)
+        × AllOut known.after-match-at.self.store.slabs known.after-match-at.self.arena.groups =
+      elim known.after-match-at.branch [
+        | inl found ↦ elim found.after-if-stamp-limit.branch [
+          | inl way ↦
+            rw (found.self-is, way.self-is, found.gone-is, way.gone-is)
+              (way.evict.ensures.spares, omega way.gone.is, way.ranges-returned-self.self-invariant.held)
+          | inr way ↦ elim way.not-then-stamp-limit.branch [
+            | inl it ↦
+              rw (found.self-is, way.self-is, it.self-is, found.gone-is, way.gone-is)
+                (spares_still now.store.slabs now.arena.groups, omega, sofar.held)
+            | inr it ↦
+              rw (found.self-is, way.self-is, it.self-is, found.gone-is, way.gone-is)
+                (it.evict.ensures.spares, omega, it.ranges-returned-self.self-invariant.held)
+            ]
+          ]
+        | inr none ↦ rw (none.self-is, none.gone-is) (spares_still now.store.slabs now.arena.groups, omega, sofar.held)
+        ] in
+    record {
+      held = step.2;
+      spares = spares_then old.store.slabs now.store.slabs _ old.arena.groups now.arena.groups _ sofar.spares step.0;
+      few = omega (step.1, sofar.few, known.left.is, known.scan-test.is);
+    }
+
+pub cache-impl-Cache-pay-entries-init {𝓁} : cache-impl-Cache-pay-entries-init-goal {𝓁}
+cache-impl-Cache-pay-entries-init known =
+    let old = known.args.self.old in
+    let is =
+      lent _ old.tracks known.borrow-deref_mut.new known.deref_mut.result known.args.track _ known.get_mut-state.ensures.value
+        known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    record {
+      held = known.ranges.self-invariant.held;
+      spares = spares_still old.store.slabs old.arena.groups;
+      paid = omega;
+      tracks = ap length is.1 ∙ length-set old.tracks known.args.track _;
+    }
+
+pub cache-impl-Cache-pay-entries-preserved-3 {𝓁} : cache-impl-Cache-pay-entries-preserved-3-goal {𝓁}
+cache-impl-Cache-pay-entries-preserved-3 known =
+    let old = known.args.self.old in
+    let now = known.entries.self in
+    let next = known.borrow-evict.new in
+    let sofar = known.entries.invariant in
+    record {
+      held = known.ranges-returned-self.self-invariant.held;
+      spares =
+        spares_then old.store.slabs now.store.slabs next.store.slabs old.arena.groups now.arena.groups next.arena.groups
+          sofar.spares known.evict-freed.ensures.spares;
+      paid = omega (sofar.paid, known.evict-freed.ensures.paid, known.paid.is);
+      tracks = ap length known.evict-freed.ensures.tracks ∙ sofar.tracks;
+    }

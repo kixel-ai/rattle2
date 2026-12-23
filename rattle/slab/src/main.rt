@@ -3,6 +3,7 @@
 #![never_panics]
 
 mod arena;
+mod cache;
 mod policy;
 pub mod store;
 

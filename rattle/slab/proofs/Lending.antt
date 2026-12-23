@@ -17,7 +17,7 @@ pub missed : {A : Type 0} (got : Option (MutValue A)) (whole : MutValue (List A)
     → whole.new ≡ whole.old
 missed got whole i gets is = (subst (GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole)) is gets).1
 
-set_same : {A : Type 0} (all : List A) (i : ℕ) (it : A) → get_elem? all i ≡ Some it → set all i it ≡ all
+pub set_same : {A : Type 0} (all : List A) (i : ℕ) (it : A) → get_elem? all i ≡ Some it → set all i it ≡ all
 set_same [] _ _ _ = refl
 set_same (first ∷ rest) zero it at = grind
 set_same (first ∷ rest) (suc i) it at = ap (λ more. first ∷ more) (set_same rest i it (grind))

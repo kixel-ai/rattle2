@@ -12,7 +12,9 @@ pub struct SliceRef {
 
 impl SliceRef {
     #[total]
-    pub fn len(&self) -> u32 {
+    pub fn len(&self) -> u32
+        ensures { result ≡ self.now.len }
+    {
         self.len
     }
 }
@@ -85,7 +87,9 @@ pub struct StreamSlab {
 impl StreamSlab {
     /// Slabs of `size` bytes, at most `limit` of them. It allocates none until it is written to.
     #[total]
-    pub fn new(size: u32, limit: u32) -> StreamSlab {
+    pub fn new(size: u32, limit: u32) -> StreamSlab
+        ensures { result.slabs ≡ [] }
+    {
         StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, size, limit }
     }
 

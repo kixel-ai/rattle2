@@ -13,9 +13,12 @@ from native.List use get_elem?, set
 abbrev pub Held : List store-Slab → store-SliceRef → Type 0
 Held slabs piece = (slab : store-Slab) × (get_elem? slabs piece.slab ≡ Some slab) × (piece.offset + piece.len ≤ slab.published)
 
+abbrev pub All : (store-SliceRef → Type 0) → List store-SliceRef → Type 0
+All _ [] = ⊤
+All Holds (piece ∷ rest) = Holds piece × All Holds rest
+
 abbrev pub AllHeld : List store-Slab → List store-SliceRef → Type 0
-AllHeld _ [] = ⊤
-AllHeld slabs (piece ∷ rest) = Held slabs piece × AllHeld slabs rest
+AllHeld slabs = All (Held slabs)
 
 -- What a piece reads.
 abbrev pub cut : store-SliceRef → Option store-Slab → List ℕ
@@ -41,8 +44,7 @@ Accounts slabs lost pieces =
 
 -- Each of the pieces reads the same bytes as before.
 abbrev pub Unmoved : List store-Slab → List store-Slab → List store-SliceRef → Type 0
-Unmoved _ _ [] = ⊤
-Unmoved old new (piece ∷ rest) = (content new piece ≡ content old piece) × Unmoved old new rest
+Unmoved old new = All (λ piece. content new piece ≡ content old piece)
 
 -- If all pieces that are out were accounted for, then so they are after a step that adds those in `added`, and the
 -- others didn't move. This is for any list of pieces, so for the ones that the callers have.
@@ -136,3 +138,36 @@ TakenFrom old new slot pieces =
     (group : arena-Group) × (gone : arena-Group) × (get_elem? old slot ≡ Some group) × (group.live ≡ true)
         × (kept group.meta ≡ false) × (group.frames.pieces ≡ pieces) × (gone.live ≡ false) × (gone.frames.pieces ≡ [])
         × (new ≡ set old slot gone)
+
+-- ---- The groups' pieces
+
+abbrev pub pieces_of : List arena-Group → List store-SliceRef
+pieces_of [] = []
+pieces_of (group ∷ rest) = group.frames.pieces ++ pieces_of rest
+
+-- The groups have all pieces that are out, and none was lost. So no slab that a group reads is used again, and one that
+-- none reads is.
+abbrev pub AllOut : List store-Slab → List arena-Group → Type 0
+AllOut slabs groups = Accounts slabs (λ _. 0) (pieces_of groups)
+
+-- What pieces read, one after another.
+abbrev pub contents : List store-Slab → List store-SliceRef → List ℕ
+contents _ [] = []
+contents slabs (piece ∷ rest) = content slabs piece ++ contents slabs rest
+
+-- A group's pieces read these bytes more at their end, and all others the same as before.
+abbrev pub Adds : List store-Slab → List store-SliceRef → List store-Slab → List store-SliceRef → List ℕ → Type 0
+Adds old before new after bytes =
+    (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (before ++ others)
+    → Accounts new lost (after ++ others) × Unmoved old new others × (contents new after ≡ contents old before ++ bytes)
+
+-- Each group that eviction spares is still there, and reads the same.
+abbrev pub Spares : List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
+Spares slabs groups slabs' groups' =
+    (i : ℕ) (group : arena-Group) → get_elem? groups i ≡ Some group → kept group.meta ≡ true
+    → (get_elem? groups' i ≡ Some group) × Unmoved slabs slabs' group.frames.pieces
+
+abbrev pub IsChunk : List store-Slab → List arena-Group → (slot index : ℕ) → List ℕ → Type 0
+IsChunk slabs groups slot index bytes =
+    (group : arena-Group) × (piece : store-SliceRef) × (get_elem? groups slot ≡ Some group)
+        × (get_elem? group.frames.pieces index ≡ Some piece) × (bytes ≡ content slabs piece)

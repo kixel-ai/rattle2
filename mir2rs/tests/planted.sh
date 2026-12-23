@@ -44,7 +44,7 @@ auth-saturating|moq_auth|interpreter|debug|ops.rs|format!("{a}.saturating_{name}
 auth-precondition|moq_auth|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 auth-leak|moq_auth|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 route-less|moq_route|interpreter tree_cases|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|unsafe precondition
-model-select|moq_model|interpreter hashed_cases|debug|body.rs|{{ {on_true}.0[i] }} else {{ {on_false}.0[i] }}|{{ {on_false}.0[i] }} else {{ {on_true}.0[i] }}|unsafe precondition
+model-select|moq_model|interpreter hashed_cases|debug|body.rs|simd::select({chosen}.0, {a}.0, {b}.0,|simd::select({chosen}.0, {b}.0, {a}.0,|unsafe precondition
 model-saturating|moq_model|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 model-precondition|moq_model|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 model-bounds|moq_model|interpreter flate_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
@@ -75,7 +75,12 @@ pointer-units|mir2rs|runs|debug|emit.rs|if self.has_pointer(ty)? {|if false {|an
 wake-count|mir2rs|runs|debug|body.rs|"rt::wake({word}, {count})"|"rt::wake({word}, {count} + 1)"|a_wake_has_its_count
 non-null|mir2rs|runs|debug|body.rs|Type::NonNull => format!("rt::non_null({value})")|it if Scalar::of(it) == Some(Scalar::Pointer) => format!("rt::non_null({value})")|unsafe precondition
 field-alignment|spike boundary|interpreter|debug|emit.rs|rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>|[u8; {align} * {count}]|another alignment
-bitmask|boundary|interpreter|debug|rt.rs|test(lanes[lane])|!test(lanes[lane])|left == right
+bitmask|boundary|interpreter|debug|simd.rs|<< (at / size_of::<T>())|<< (at / size_of::<T>() / 2)|left == right
+lane-order|h264_transform|interpreter|debug|body.rs|format!("{value}.0[{it}]")|format!("{value}.0[{}]", it ^ 1)|left == right
+lane-choice|h264_transform|interpreter|debug|body.rs|simd::select({chosen}.0, {a}.0, {b}.0,|simd::select({chosen}.0, {b}.0, {a}.0,|left == right
+lane-fold|h264_transform|interpreter|debug|simd.rs|bytes[(i + FROM) % 16]|bytes[(i + FROM + 1) % 16]|unsafe precondition
+lane-width|wire_simd|interpreter|debug|simd.rs|within = within % 8 * 2|within = 0|left == right
+lane-bounds|wire_simd|interpreter xor_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
 select|kongest|interpreter|debug|body.rs|({condition}, {a}, {b})|({condition}, {b}, {a})|left == right
 wide|boundary kongest|interpreter|armv7|emit.rs|int.bits() == 128|int.bits() == 256|another alignment
 wide-slice|mir2rs|refuse|debug|surface.rs|ends_with("128")|ends_with("256")|it has another alignment

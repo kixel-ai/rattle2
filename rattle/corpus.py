@@ -36,7 +36,6 @@ UNSUPPORTED = [
     r"no translation for the system call `\w+`",
     r"no translation for `intrinsic (spawn|map_pages)`",
     r"no translation for `a coroutine`",
-    r"no translation for `vector (shuffle|swizzle|fold)`",
     r"no translation for a static of Rattle's runtime",
     r"no translation for a call of foreign code",
     # Rattle shares code between types, and we don't.
@@ -114,8 +113,9 @@ def translate(record, folder, mir2rs):
         is_known = done.returncode == 1 and any(re.search(it, error) for it in UNSUPPORTED)
         return {"result": "refused" if is_known else "WRONG", "why": error[-2000:] if is_known else f"mir2rs: {error[-2000:]}"}
     (own / "mir.rs").write_bytes(done.stdout)
-    shutil.copy(REPO / "mir2rs/src/rt.rs", own / "rt.rs")
-    (own / "main.rs").write_text("mod mir; mod rt; fn main() -> std::process::ExitCode { unsafe { mir::main() }.into() }")
+    for file in ("rt.rs", "simd.rs"):
+        shutil.copy(REPO / "mir2rs/src" / file, own / file)
+    (own / "main.rs").write_text("mod mir; mod rt; mod simd; fn main() -> std::process::ExitCode { unsafe { mir::main() }.into() }")
     command = ["rustc", "--edition", "2024", "-Awarnings", "-Cdebug-assertions=on", "-Cstrip=symbols"]
     done = subprocess.run([*command, "-o", folder / "bin" / name, own / "main.rs"], capture_output=True, env=os.environ | {"RUSTC_BOOTSTRAP": "1"}, timeout=SECONDS[1])
     if done.returncode != 0:

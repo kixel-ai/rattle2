@@ -47,6 +47,41 @@ struct Body<'e, 't, 'p> {
     lanes: Option<u64>,
 }
 
+/// Tests the top bit of an integer lane.
+const TOP_BIT: &str = "it.leading_zeros() == 0";
+
+/// What `simd.rs` calls an operator that has no way to fail.
+fn register_op(op: Binary) -> Option<&'static str> {
+    Some(match op {
+        Binary::Add(Mode::Wrapping | Mode::AnyNan) => "Add",
+        Binary::Sub(Mode::Wrapping | Mode::AnyNan) => "Sub",
+        Binary::Mul(Mode::Wrapping | Mode::AnyNan) => "Mul",
+        Binary::Div(Mode::AnyNan) => "Div",
+        Binary::Add(Mode::Saturating) => "SaturatingAdd",
+        Binary::Sub(Mode::Saturating) => "SaturatingSub",
+        Binary::Min => "Min",
+        Binary::Max => "Max",
+        Binary::BitAnd => "And",
+        Binary::BitOr => "Or",
+        Binary::BitXor => "Xor",
+        _ => return None,
+    })
+}
+
+/// Whether an operator on integers gives the same for its operands in any order.
+fn has_any_order(op: Binary) -> bool {
+    matches!(
+        op,
+        Binary::Add(Mode::Wrapping)
+            | Binary::Mul(Mode::Wrapping)
+            | Binary::Min
+            | Binary::Max
+            | Binary::BitAnd
+            | Binary::BitOr
+            | Binary::BitXor
+    )
+}
+
 /// A place in memory.
 struct Address {
     pointer: String,
@@ -471,7 +506,10 @@ impl Body<'_, '_, '_> {
                 self.lanes = None;
                 let (value, ty) = value?;
                 self.same(ty, lane)?;
-                format!("{name}(core::array::from_fn(|i| {{ {value} }}))")
+                match self.in_registers(rvalue, lane, count)? {
+                    Some(lanes) => format!("{name}({lanes})"),
+                    None => format!("{name}(core::array::from_fn(|i| {{ {value} }}))"),
+                }
             }
             (Vector::AllOnesIf(rvalue), Type::Simd(lane, count)) => {
                 let bool = self.emitter.types.intern(Type::Bool);
@@ -484,9 +522,14 @@ impl Body<'_, '_, '_> {
                     return Err("a mask's lanes aren't integers".into());
                 };
                 let ty = it.rust();
-                format!(
-                    "{name}(core::array::from_fn(|i| {{ if {{ {value} }} {{ !(0 as {ty}) }} else {{ 0 }} }}))"
-                )
+                let ones = |test: &str| format!("if {{ {test} }} {{ !(0 as {ty}) }} else {{ 0 }}");
+                match self.comparison(rvalue, lane, count)? {
+                    Some((op, a, b, test)) => format!(
+                        "{name}(simd::zip(simd::Op::{op}, {a}, {b}, |a, b| {}))",
+                        ones(&test)
+                    ),
+                    None => format!("{name}(core::array::from_fn(|i| {{ {} }}))", ones(&value)),
+                }
             }
             (Vector::FromArray(operand), Type::Simd(lane, count)) => {
                 let (value, ty) = self.operand(operand)?;
@@ -502,25 +545,97 @@ impl Body<'_, '_, '_> {
             }
             (Vector::ToBitmask(operand), Type::Int(Int::U64)) => {
                 let (value, ty) = self.operand(operand)?;
-                let (count, test) = self.mask(ty)?;
-                if count > 64 {
-                    return Err("a mask's lanes are too many".into());
-                }
-                format!("rt::bitmask({value}.0, |it| {test})")
+                let Type::Simd(lane, count) = *self.emitter.types.get(ty) else {
+                    return Err("a mask isn't a vector".into());
+                };
+                let lanes = match Scalar::of(self.emitter.types.get(lane)) {
+                    Some(Scalar::Bool) if count <= 64 => format!("{value}.0.map(|it| -(it as i8))"),
+                    Some(Scalar::Number(it)) if count <= 64 && it.fits_register() => {
+                        format!("{value}.0")
+                    }
+                    _ => return Err("a mask's lanes are too many, or have no top bit".into()),
+                };
+                format!("simd::bitmask({lanes}, |it| {TOP_BIT})")
             }
-            (Vector::Select(mask, on_true, on_false), Type::Simd(_, count)) => {
-                let (mask, ty) = self.operand(mask)?;
-                let (lanes, test) = self.mask(ty)?;
-                if lanes != count {
+            (Vector::Select(mask, chosen, a, b), Type::Simd(lane, count)) => {
+                let (a, b) = (self.vector_operand(a, own)?, self.vector_operand(b, own)?);
+                self.registers_hold(lane)?;
+                let (chosen, ty) = self.operand(chosen)?;
+                match (mask, self.emitter.types.get(ty).clone()) {
+                    (Mask::TopBits, Type::Simd(mask, own)) if own == count => {
+                        if !matches!(self.registers_hold(mask)?, Scalar::Number(_)) {
+                            return Err("a mask's lanes aren't integers".into());
+                        }
+                        format!("{name}(simd::select({chosen}.0, {a}.0, {b}.0, |it| {TOP_BIT}))")
+                    }
+                    (Mask::SetBits, Type::Int(bits)) if !bits.is_signed() && bits.bits() <= 64 => {
+                        if u64::from(bits.bits()) < count {
+                            return Err("a mask has too few bits".into());
+                        }
+                        format!("{name}(simd::select_by_bits({chosen} as u64, {a}.0, {b}.0))")
+                    }
+                    _ => return Err("a mask isn't what its kind says".into()),
+                }
+            }
+            (Vector::Fold(op, start, vector), _) => {
+                let (start, found) = self.operand(start)?;
+                self.same(found, own)?;
+                let (vector, ty) = self.operand(vector)?;
+                let Type::Simd(lane, _) = *self.emitter.types.get(ty) else {
+                    return Err("what a fold combines isn't a vector".into());
+                };
+                self.same(lane, own)?;
+                let scalar = self.scalar(lane)?;
+                let step = ops::binary(*op, scalar, scalar, "a", "b")?;
+                match scalar {
+                    Scalar::Number(it) if it.fits_register() && has_any_order(*op) => {
+                        let op = register_op(*op).ok_or("a fold has no such operator")?;
+                        format!("simd::fold(simd::Op::{op}, {start}, {vector}.0, |a, b| {step})")
+                    }
+                    _ => format!("{vector}.0.into_iter().fold({start}, |a, b| {step})"),
+                }
+            }
+            (Vector::Shuffle(a, b, indices), Type::Simd(lane, count)) => {
+                let mut sources = Vec::new();
+                for operand in [a, b] {
+                    let (value, ty) = self.operand(operand)?;
+                    let Type::Simd(found, count) = *self.emitter.types.get(ty) else {
+                        return Err("what a shuffle moves isn't a vector".into());
+                    };
+                    self.same(found, lane)?;
+                    sources.extend((0..count).map(|it| format!("{value}.0[{it}]")));
+                }
+                if indices.len() as u64 != count {
+                    return Err("a shuffle has another number of lanes".into());
+                }
+                let mut lanes = Vec::new();
+                for &index in indices {
+                    lanes.push(
+                        sources
+                            .get(index)
+                            .ok_or("a shuffle has no such lane")?
+                            .as_str(),
+                    );
+                }
+                format!("{name}([{}])", lanes.join(", "))
+            }
+            (Vector::Swizzle(table, indices), Type::Simd(lane, count)) => {
+                let (table, ty) = self.operand(table)?;
+                let Type::Simd(found, _) = *self.emitter.types.get(ty) else {
+                    return Err("a swizzle's table isn't a vector".into());
+                };
+                self.same(found, lane)?;
+                let (indices, ty) = self.operand(indices)?;
+                let Type::Simd(index, own) = *self.emitter.types.get(ty) else {
+                    return Err("a swizzle's indices aren't a vector".into());
+                };
+                self.same(index, lane)?;
+                let bytes = self.emitter.types.intern(Type::Int(Int::U8));
+                self.same(lane, bytes)?;
+                if own != count {
                     return Err("two vectors have other numbers of lanes".into());
                 }
-                let (on_true, ty) = self.operand(on_true)?;
-                self.same(ty, own)?;
-                let (on_false, ty) = self.operand(on_false)?;
-                self.same(ty, own)?;
-                format!(
-                    "{name}(core::array::from_fn(|i| {{ let it = {mask}.0[i]; if {test} {{ {on_true}.0[i] }} else {{ {on_false}.0[i] }} }}))"
-                )
+                format!("{name}(simd::look_up({table}.0, {indices}.0, |it| it as usize))")
             }
             _ => return Err("a vector operation's result has another type".into()),
         };
@@ -528,15 +643,119 @@ impl Body<'_, '_, '_> {
         Ok(())
     }
 
-    /// How many lanes a mask has, and a test for whether the lane `it` is set.
-    fn mask(&self, ty: Id) -> Result<(u64, &'static str)> {
-        let Type::Simd(lane, count) = *self.emitter.types.get(ty) else {
-            return Err("a mask isn't a vector".into());
+    fn vector_operand(&mut self, operand: &Operand, ty: Id) -> Result<String> {
+        let (value, found) = self.operand(operand)?;
+        self.same(found, ty)?;
+        Ok(value)
+    }
+
+    fn registers_hold(&mut self, lane: Id) -> Result<Scalar> {
+        match self.scalar(lane)? {
+            it @ Scalar::Float(_) => Ok(it),
+            it @ Scalar::Number(number) if number.fits_register() => Ok(it),
+            it => Err(format!("no translation for a vector of `{it:?}`")),
+        }
+    }
+
+    /// The operand's lanes as an array. A scalar is all of them.
+    fn lanes_of(&mut self, operand: &Operand, count: u64) -> Result<(String, Scalar)> {
+        let (value, ty) = self.operand(operand)?;
+        Ok(match *self.emitter.types.get(ty) {
+            Type::Simd(lane, _) => (format!("{value}.0"), self.scalar(lane)?),
+            _ => (format!("[{value}; {count}]"), self.scalar(ty)?),
+        })
+    }
+
+    /// The lanes of an operator that some target has an instruction for. The caller has checked its types.
+    fn in_registers(&mut self, rvalue: &Rvalue, lane: Id, count: u64) -> Result<Option<String>> {
+        let Ok(result) = self.registers_hold(lane) else {
+            return Ok(None);
         };
-        match Scalar::of(self.emitter.types.get(lane)) {
-            Some(Scalar::Bool) => Ok((count, "it")),
-            Some(Scalar::Number(_)) => Ok((count, "it.leading_zeros() == 0")),
-            _ => Err("a mask's lanes have no top bit".into()),
+        Ok(match (rvalue, result) {
+            (Rvalue::Unary(Unary::Not, _, operand), Scalar::Number(it)) => {
+                let (a, _) = self.lanes_of(operand, count)?;
+                let ty = it.rust();
+                Some(format!(
+                    "simd::zip(simd::Op::Xor, {a}, [!(0 as {ty}); {count}], |a, b| a ^ b)"
+                ))
+            }
+            (Rvalue::Unary(op @ Unary::Abs(Mode::Wrapping), _, operand), Scalar::Number(_)) => {
+                let (a, _) = self.lanes_of(operand, count)?;
+                let step = ops::unary(*op, result, "a")?;
+                Some(format!("simd::abs({a}, |a| {step})"))
+            }
+            (Rvalue::Binary(op @ (Binary::Shl(mode) | Binary::Shr(mode)), _, a, b), _)
+                if *mode == Mode::Wrapping =>
+            {
+                let ((a, left), (b, right)) = (self.lanes_of(a, count)?, self.lanes_of(b, count)?);
+                if left != right || !matches!(left, Scalar::Number(_)) {
+                    return Ok(None);
+                }
+                let step = ops::binary(*op, left, right, "a", "b")?;
+                let is_left = matches!(op, Binary::Shl(_));
+                Some(format!(
+                    "simd::shift({is_left}, {a}, {b}, |a| a as u32, |a, b| {step})"
+                ))
+            }
+            (Rvalue::Binary(op, _, a, b), _) => {
+                let Some(name) = register_op(*op) else {
+                    return Ok(None);
+                };
+                let ((a, left), (b, right)) = (self.lanes_of(a, count)?, self.lanes_of(b, count)?);
+                if left != result || right != result {
+                    return Ok(None);
+                }
+                if matches!(result, Scalar::Float(_)) && matches!(op, Binary::Min | Binary::Max) {
+                    return Ok(None);
+                }
+                let step = ops::binary(*op, left, right, "a", "b")?;
+                Some(format!(
+                    "simd::zip(simd::Op::{name}, {a}, {b}, |a, b| {step})"
+                ))
+            }
+            (Rvalue::Cast(kind @ (Cast::Exact | Cast::Truncating), _, _, operand), _) => {
+                let (a, from) = self.lanes_of(operand, count)?;
+                let (Scalar::Number(own), Scalar::Number(to)) = (from, result) else {
+                    return Ok(None);
+                };
+                if !own.fits_register() || (*kind == Cast::Exact && !own.always_fits(to)) {
+                    return Ok(None);
+                }
+                let step = ops::cast(*kind, from, result, "a")?;
+                Some(format!("simd::cast({a}, |a| {step})"))
+            }
+            _ => None,
+        })
+    }
+
+    /// The operator, its operands, and what it tests in one lane, if some target has an instruction for it.
+    fn comparison(
+        &mut self,
+        rvalue: &Rvalue,
+        lane: Id,
+        count: u64,
+    ) -> Result<Option<(&'static str, String, String, String)>> {
+        let Rvalue::Binary(op, _, a, b) = rvalue else {
+            return Ok(None);
+        };
+        let name = match op {
+            Binary::Eq => "Eq",
+            Binary::Ne => "Ne",
+            Binary::Lt => "Lt",
+            Binary::Le => "Le",
+            Binary::Gt => "Gt",
+            Binary::Ge => "Ge",
+            _ => return Ok(None),
+        };
+        if self.registers_hold(lane).is_err() {
+            return Ok(None);
+        }
+        let ((a, left), (b, right)) = (self.lanes_of(a, count)?, self.lanes_of(b, count)?);
+        match left {
+            Scalar::Number(it) if left == right && it.fits_register() => {
+                Ok(Some((name, a, b, ops::binary(*op, left, right, "a", "b")?)))
+            }
+            _ => Ok(None),
         }
     }
 
@@ -1106,6 +1325,14 @@ impl Body<'_, '_, '_> {
             (Intrinsic::Transmute, [value]) if named.len() == 2 => {
                 self.same(found[0], named[0])?;
                 let (from, to) = (self.emitter.ty(named[0])?, self.emitter.ty(named[1])?);
+                // Rattle panics too. The library has such code for lane counts that a vector doesn't have, and never runs it.
+                let ([a, b], [c, d]) = (
+                    self.emitter.layouts(named[0])?,
+                    self.emitter.layouts(named[1])?,
+                );
+                if a.size != c.size && b.size != d.size {
+                    return Ok(("rt::abort()".into(), named[1]));
+                }
                 (format!("rt::transmute::<{from}, {to}>({value})"), named[1])
             }
             // Only a hint.

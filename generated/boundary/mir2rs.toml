@@ -10,6 +10,7 @@ exports = [
   "boundary::first_digit",
   "boundary::reverse",
   "boundary::operators",
+  "boundary::vectors",
   "boundary::zoo",
   "boundary::levels",
   "boundary::count_cases",
@@ -66,6 +67,7 @@ exports = [
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = [
   "boundary::operators",
+  "boundary::vectors",
   "boundary::zoo",
   "boundary::levels",
   "boundary::count_cases",

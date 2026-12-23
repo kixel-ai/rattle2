@@ -13,10 +13,14 @@ fn run(mir: &str, entries: &[&str], main: &str) -> String {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
     write("mir.rs", &translated);
-    write("rt.rs", mir2rs::RUNTIME);
+    for (name, text) in mir2rs::RUNTIME {
+        write(name, text);
+    }
     write(
         "main.rs",
-        &format!("mod mir;\n#[allow(warnings)]\nmod rt;\nfn main() {{ unsafe {{ {main} }} }}\n"),
+        &format!(
+            "mod mir;\n#[allow(warnings)]\nmod rt;\n#[allow(warnings)]\nmod simd;\nfn main() {{ unsafe {{ {main} }} }}\n"
+        ),
     );
     let program = folder.path().join("main");
     succeeds(

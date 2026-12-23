@@ -1,22 +1,20 @@
-"""run.py COMPILER...
+"""run.py
 
-Compiles the programs with this command, which takes the exports as arguments and MIR on stdin, and compares what the
-modules answer in each engine with what Rattle's interpreter did."""
+Compares what the modules in `modules/` answer in each engine with what Rattle's interpreter did, and checks that this sees
+a wrong instruction. `just mir2wasm` rewrites the modules."""
 
-import subprocess
 import sys
 import time
 
 from engines import ENGINES, Trap
 from programs import PROGRAMS
 
-
-def compile_with(command, program):
-    mir = (program.folder / "program.mir").read_bytes()
-    done = subprocess.run([*command, *program.exports], input=mir, capture_output=True)
-    if done.returncode != 0:
-        raise SystemExit(f"{program.name}: {done.stderr.decode()}")
-    return done.stdout
+# An instruction before `local.set`, or before `end`, and a wrong one for it.
+PLANTED = {
+    "spike": ("i32.rem_u", 0x70, "i32.div_u", 0x6E, 0x21),
+    "comb": ("f32.sub", 0x93, "f32.add", 0x92, 0x21),
+    "varint": ("i64.lt_u", 0x54, "i64.le_u", 0x58, 0x21),
+}
 
 
 def mismatches(module, program):
@@ -36,24 +34,31 @@ def mismatches(module, program):
                 if found != right:
                     wrong += 1
                     if wrong == 1:
-                        yield f"{program.name}, {name} in {make.__name__}: {found} and not {right} on {case.hex()[:80]}"
+                        first = f"{found} and not {right} on {case.hex()[:80]}"
             if wrong > 0:
-                yield f"{program.name}, {name} in {make.__name__}: {wrong} of {len(cases)} cases are wrong"
+                yield f"{program.name}, {name} in {make.__name__}: {wrong} of {len(cases)} cases are wrong, such as {first}"
         engine.close()
 
 
 def main():
-    failed = False
+    failures = []
     for program in PROGRAMS:
         start = time.perf_counter()
-        module = compile_with(sys.argv[1:], program)
-        for text in mismatches(module, program):
-            print(text)
-            failed = True
+        module = program.module.read_bytes()
+        failures += mismatches(module, program)
         answers = len(program.cases()) * len(program.answers)
         took = time.perf_counter() - start
         print(f"{program.name}: {len(module)} bytes, {answers} answers in {len(ENGINES)} engines, {took:.1f} s")
-    sys.exit(failed)
+
+        name, old, other, new, after = PLANTED[program.name]
+        at = module.rindex(bytes([old, after]))
+        seen = list(mismatches(module[:at] + bytes([new]) + module[at + 1 :], program))
+        for engine in ENGINES:
+            if not any(f" in {engine.__name__}: " in it for it in seen):
+                failures.append(f"{program.name} in {engine.__name__}: no case sees {other} in place of {name}")
+        print(f"  with {other} in place of {name}:", *seen, sep="\n    ")
+    if failures:
+        sys.exit("\n".join(failures))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,8 @@ from typing import Callable
 
 from engines import F32, I32
 
-RATTLE = Path(__file__).parents[2]
+RATTLE = Path(__file__).resolve().parents[2]
+MODULES = RATTLE / "mir2wasm/modules"
 MASK = (1 << 64) - 1
 
 
@@ -22,6 +23,14 @@ class Program:
     @property
     def folder(self):
         return RATTLE / self.name / "mir"
+
+    @property
+    def module(self):
+        """What `just mir2wasm` compiled it to."""
+        return MODULES / f"{self.name}.wasm"
+
+    def mir(self):
+        return (self.folder / "program.mir").read_bytes()
 
     def cases(self):
         return [bytes.fromhex(it) for it in (self.folder / "cases.txt").read_text().splitlines()]

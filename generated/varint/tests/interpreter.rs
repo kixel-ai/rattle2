@@ -17,12 +17,24 @@ fn agrees(answers: &str, function: impl Fn(&[u8]) -> u64) {
 
 #[test]
 fn reads() {
-    agrees(include_str!("../../../rattle/varint/mir/value.txt"), varint::value);
-    agrees(include_str!("../../../rattle/varint/mir/rest.txt"), varint::rest);
+    agrees(
+        include_str!("../../../rattle/varint/mir/value.txt"),
+        varint::value,
+    );
+    agrees(
+        include_str!("../../../rattle/varint/mir/rest.txt"),
+        varint::rest,
+    );
 }
 
 #[test]
 fn writes() {
-    agrees(include_str!("../../../rattle/varint/mir/size.txt"), varint::size);
-    agrees(include_str!("../../../rattle/varint/mir/written.txt"), varint::written);
+    agrees(
+        include_str!("../../../rattle/varint/mir/size.txt"),
+        varint::size,
+    );
+    agrees(
+        include_str!("../../../rattle/varint/mir/written.txt"),
+        varint::written,
+    );
 }

@@ -2,15 +2,16 @@
 # crates.sh [PROGRAM]
 #
 # Prints the folders in rattle/ of the crates that a program is proved with, in order, and then its own. Without one, prints
-# the programs that we translate, whose names are their folders in generated/.
+# the programs that we translate, whose names are their folders in generated/. `mir2wasm` is ours but isn't one of them.
 set -euo pipefail
 
 case ${1-} in
-"") printf '%s\n' spike boundary comb rangemap slab wait hls kongest moq_wire ;;
+"") printf '%s\n' spike boundary comb rangemap slab wait hls kongest varint moq_wire ;;
 spike | comb | rangemap | slab | wait | hls) echo "$1" ;;
 boundary) printf '%s\n' clock boundary ;;
 kongest) printf '%s\n' kio rand_pcg kongest kongest/facade ;;
 varint) printf '%s\n' kio paths kixel_net moq_coding varint ;;
+mir2wasm) printf '%s\n' wasm mir2wasm ;;
 moq_wire) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite moq_wire ;;
 *)
 	echo "crates.sh: $1 isn't a program we translate" >&2

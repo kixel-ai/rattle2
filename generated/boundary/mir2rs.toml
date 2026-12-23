@@ -1,4 +1,4 @@
-# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+# Rattle's MIR, which `build.rs` has `mir2rs` translate. `just mir` proves the crate and runs it.
 mir = "../../rattle/boundary/mir"
 
 # What safe Rust can call.
@@ -10,6 +10,7 @@ exports = [
   "boundary::first_digit",
   "boundary::reverse",
   "boundary::operators",
+  "boundary::vectors",
   "boundary::zoo",
   "boundary::levels",
   "boundary::count_cases",
@@ -66,6 +67,7 @@ exports = [
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = [
   "boundary::operators",
+  "boundary::vectors",
   "boundary::zoo",
   "boundary::levels",
   "boundary::count_cases",

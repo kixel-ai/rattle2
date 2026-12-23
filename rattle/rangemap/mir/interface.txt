@@ -97,6 +97,7 @@ public_fn "rangemap::map::impl-Map-R-V::iter" {
     receiver "&self" "rangemap::map::Map"
     result "Iter<'_, R, V>" "rangemap::iter::Iter"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "rangemap::map::impl-Map-R-V::overlapping" {
     on "Map<R, V>" "rangemap::map::Map"
@@ -105,6 +106,7 @@ public_fn "rangemap::map::impl-Map-R-V::overlapping" {
     receiver "&self" "rangemap::map::Map"
     parameter "&R"
     result "Iter<'_, R, V>" "rangemap::iter::Iter"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "rangemap::map::impl-Map-R-V::overlaps" {
@@ -123,6 +125,7 @@ public_fn "rangemap::map::impl-Map-R-V::gaps" {
     receiver "&self" "rangemap::map::Map"
     parameter "&R"
     result "Gaps<'_, R, V>" "rangemap::iter::Gaps"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "rangemap::map::impl-Map-R-V::first_range_value" {
@@ -246,6 +249,7 @@ public_fn "rangemap::runs::impl-Runs-V::overlapping" {
     result "btree_map::Range<'_, u64, (u64, V)>"
     clause "requires"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "rangemap::runs::impl-Runs-V::iter" {
     on "Runs<V>" "rangemap::runs::Runs"
@@ -253,12 +257,14 @@ public_fn "rangemap::runs::impl-Runs-V::iter" {
     receiver "&self" "rangemap::runs::Runs"
     result "btree_map::Range<'_, u64, (u64, V)>"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "rangemap::runs::impl-Runs-V::nothing" {
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
     receiver "&self" "rangemap::runs::Runs"
     result "btree_map::Range<'_, u64, (u64, V)>"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "rangemap::runs::impl-Runs-V-2::insert" {
@@ -271,6 +277,7 @@ public_fn "rangemap::runs::impl-Runs-V-2::insert" {
     clause "requires"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "rangemap::runs::impl-Runs-V-2::remove" {
     on "Runs<V>" "rangemap::runs::Runs"
@@ -279,6 +286,16 @@ public_fn "rangemap::runs::impl-Runs-V-2::remove" {
     parameter "u64"
     parameter "u64"
     clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V-3::pop_first" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&mut self" "rangemap::runs::Runs"
+    result "Option<(u64, (u64, V))>"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -333,6 +350,7 @@ public_fn "rangemap::set::impl-Set-R::iter" {
     receiver "&self" "rangemap::set::Set"
     result "Ranges<'_, R>" "rangemap::set::Ranges"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "rangemap::set::impl-Set-R::overlapping" {
     on "Set<R>" "rangemap::set::Set"
@@ -340,6 +358,7 @@ public_fn "rangemap::set::impl-Set-R::overlapping" {
     receiver "&self" "rangemap::set::Set"
     parameter "&R"
     result "Ranges<'_, R>" "rangemap::set::Ranges"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "rangemap::set::impl-Set-R::overlaps" {
@@ -356,6 +375,7 @@ public_fn "rangemap::set::impl-Set-R::gaps" {
     receiver "&self" "rangemap::set::Set"
     parameter "&R"
     result "Gaps<'_, R, ()>" "rangemap::iter::Gaps"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "rangemap::set::impl-Set-R::first" {

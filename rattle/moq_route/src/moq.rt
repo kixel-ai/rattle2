@@ -1,0 +1,82 @@
+//! What `moved` calls, by names that moq-net has too in `parity/wire`.
+
+use std::collections::BTreeSet;
+
+use kixel_net::{Prefix, Prefixes};
+use kixel_node::goaway::Drain;
+use kixel_route::Error;
+use moq_net::route::RouteClose;
+
+pub use kixel_net::Path;
+pub use moq_net::route::Moved;
+
+/// How a session closed by the error of this number counts.
+pub fn close(error: u8) -> u8 {
+    let error = match error {
+        0 => Error::ZeroCost,
+        1 => Error::UnknownNeighbor,
+        2 => Error::Nested,
+        3 => Error::UnknownPrefix,
+        4 => Error::Duplicate,
+        5 => Error::Partial,
+        6 => Error::Unasked,
+        7 => Error::Unrouted,
+        8 => Error::Malformed,
+        _ => Error::Role,
+    };
+    match moq_net::route::close(error) {
+        RouteClose::Malformed => 1,
+        RouteClose::Role => 2,
+        RouteClose::Unasked => 3,
+        RouteClose::Other => 4,
+    }
+}
+
+/// Leaves a session, to a relay or not, again and again: whether each is refused, whether it is sent, and whether the peer
+/// is sent a GOAWAY.
+pub fn leave(relay: bool) -> Vec<bool> {
+    let mut drain = Drain::new(true);
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        said.push(drain.is_sent());
+        said.push(moq_net::goaway::leave(&mut drain, relay).is_err());
+        said.push(drain.is_sent());
+        said.push(drain.is_going_away());
+        said.push(drain.triggered().is_some());
+    }
+    said
+}
+
+/// The members of one reduced set that the other lacks.
+fn without(paths: &BTreeSet<Path>, others: &BTreeSet<Path>) -> Prefixes {
+    let mut some = Vec::new();
+    for path in reduced(paths).as_slice() {
+        if !holds(&reduced(others), path) {
+            some.push(path.clone());
+        }
+    }
+    Prefixes::from_vec(some)
+}
+
+fn reduced(paths: &BTreeSet<Path>) -> Prefixes {
+    let mut some = Vec::new();
+    for path in paths {
+        if let Ok(prefix) = path.as_str().parse::<Prefix>() {
+            some.push(prefix);
+        }
+    }
+    Prefixes::from_vec(some)
+}
+
+fn holds(prefixes: &Prefixes, prefix: &Prefix) -> bool {
+    for it in prefixes.as_slice() {
+        if *it == *prefix {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn scopes(root: &Path, before: &BTreeSet<Path>, after: &BTreeSet<Path>) -> Vec<Moved> {
+    Moved::scopes(root, &without(before, after), &without(after, before))
+}

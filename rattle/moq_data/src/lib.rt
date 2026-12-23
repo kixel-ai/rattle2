@@ -1,0 +1,20 @@
+//! The collections and checks that moq-net's model is made of, for one owner.
+//!
+//! Nothing here locks, reads a clock, wakes a task or draws a random number. What does that in moq-net gives its answer
+//! here instead: whoever owns these passes the time and the hash keys in, and wakes the waiters that come out.
+
+#![total]
+
+pub mod by_id;
+pub mod bytes;
+pub mod chain;
+pub mod clock;
+pub mod flate;
+pub mod ordered;
+pub mod seeds;
+pub mod shrink;
+pub mod slots;
+pub mod waiters;
+pub mod wake;
+pub mod weak_cache;
+pub mod window;

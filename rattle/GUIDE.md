@@ -113,25 +113,20 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - **Never `drop(guard)`.** Through that bound it pays no debt, and `owes_nothing` stays open. End the scope, or call `guard.unlock()`, which only a `Mutex`'s guard has.
 - Nothing is poisoned: `lock()` gives the guard and a thread's `join()` its value, with no `unwrap()`.
 - Take what you need, unlock, and only then wake or call back.
+- **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused, as [`hls/bugs.py`](hls/bugs.py) shows. Put each lock's level in a `ghost` field, and `auto` does the rest.
+- `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
 - `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`.
 
 ### Collections and lawful traits
 
 - Look-ups take `K: HashKey<Q>, Q: HashQuery` or `K: OrdKey<Q>, Q: OrdQuery`, with a sized query such as `&str`, in place of `Borrow<Q>` and `Q: ?Sized`. Your own keys owe `keeps_eq` and `keeps_hash`, or `keeps_cmp`.
 - To know which entry `range(..=k).next_back()` or `range(k..).next()` of a `BTreeMap` gives, call `at_or_before` or `at_or_after` of [`rattle/rangemap`](rangemap/src/one_sided.rt), or cite `yields_before` or `yields_after`. `auto` proves that such a range never panics. If its `-ends` goal is open, the key's derived `Ord` isn't `#[total]`: put that on the type. If an `is_backward` goal is, `one_sided` in the `default_tactic` proves it.
-- **`HashMap::new()` has a fixed seed, so a peer can flood it.** `RandomState::new()` makes a system call, so it is `#[unconfined]` and `mir2rs` refuses it. Take the keys from Rust:
+- **`HashMap::new()` has a fixed seed, so a peer can flood it.** `RandomState::new()` makes a system call, so it is `#[unconfined]` and `mir2rs` refuses it. A `BuildHasher` of your own that calls `DefaultHasher::new_with_keys` compiles, but `HashMap`'s contracts then say nothing: they ask that all hashers of a type give a key the same number. So take the keys from Rust, and look up a tag that they made: copy [`SeededState` and `Tagged`](moq_data/src/seeds.rt).
 
 ```rattle
-#[derive(Clone, Drop)]
-pub struct SeededState { key0: u64, key1: u64 }
-
-impl BuildHasher for SeededState {
-    type Hasher = DefaultHasher;
-
-    fn build_hasher(&self) -> DefaultHasher {
-        DefaultHasher::new_with_keys(self.key0, self.key1)
-    }
-}
+let seeds = SeededState::new(key0, key1);
+let mut index: HashMap<Tagged<Vec<u8>>, usize> = HashMap::new();
+index.insert(seeds.tag(key), node);
 ```
 
 - A written `Eq`, `Ord` or `Hash` proves its laws. `impl Ord for T as ByX` is a second order for one type, with no newtype.

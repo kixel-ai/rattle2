@@ -1,0 +1,16 @@
+//! The locks of moq-hls's fanout, with a level for each. Rattle proves that no thread waits for ever.
+//!
+//! It is a program because Rattle gives only a program a verdict, and only a verdict has the MIR that `mir2rs` translates
+//! to `generated/hls`. `lib.rt` is the same crate for `players`. There is no `#![targets(..)]`, so each goal also holds for a
+//! 32-bit `usize`.
+#![total]
+#![never_panics]
+
+pub mod fanout;
+pub mod rendition;
+pub mod export;
+pub mod cases;
+
+fn main() -> u8 {
+    if cases::hls_cases(&[0, 16, 4, 20, 8, 40, 11, 1, 6, 22, 38, 3, 13, 15]) == 0 { 1 } else { 0 }
+}

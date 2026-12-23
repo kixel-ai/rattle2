@@ -1,0 +1,386 @@
+public_type kuic_base::array_range_set::ArrayRangeSet {
+    derive "Drop"
+    field "ranges" "Store" private invariant
+    ghost "apart"
+    send
+    sync
+    drop "kuic_base::array_range_set::ArrayRangeSet::impl-Drop::drop"
+}
+public_impl kuic_base::array_range_set "Model" for "ArrayRangeSet"
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::new" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    result "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::len" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
+    result "usize"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::is_empty" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
+    result "bool"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::contains" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert_one" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
+    parameter "Range<u64>"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::remove" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
+    parameter "Range<u64>"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::pop_min" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
+    result "Option<Range<u64>>"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::iter" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
+    result "Ranges<'_>" "kuic_base::array_range_set::Ranges"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::min" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::max" {
+    on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_type kuic_base::array_range_set::Ranges {
+    lifetime "'a"
+    derive "Copy"
+    derive "Clone"
+    field "ranges" "&'a [(u64, u64)]" private
+    send
+    sync
+}
+public_impl kuic_base::array_range_set "Model" for "Ranges<'a>"
+public_impl kuic_base::array_range_set "Iterator" for "Ranges<'a>"
+public_impl kuic_base::array_range_set "DoubleEndedIterator" for "Ranges<'a>"
+public_impl kuic_base::array_range_set "FusedIterator" for "Ranges<'a>"
+public_impl kuic_base::array_range_set "Clone" for "ArrayRangeSet"
+public_impl kuic_base::array_range_set "Default" for "ArrayRangeSet"
+public_type kuic_base::coding::UnexpectedEnd {
+    derive "Debug"
+    derive "Copy"
+    derive "Clone"
+    derive "Eq"
+    derive "PartialEq"
+    derive "Drop"
+    send
+    sync
+    drop "kuic_base::coding::UnexpectedEnd::impl-Drop::drop"
+}
+public_type kuic_base::coding::Reader {
+    lifetime "'a"
+    derive "Drop"
+    field "rest" "&'a [u8]" private
+    send
+    sync
+    drop "kuic_base::coding::Reader::impl-Drop::drop"
+}
+public_fn "kuic_base::coding::impl-Reader-a::new" {
+    on "Reader<'a>" "kuic_base::coding::Reader"
+    on_lifetime "'a"
+    parameter "&'a [u8]"
+    result "Reader<'a>" "kuic_base::coding::Reader"
+    clause "ensures"
+}
+public_fn "kuic_base::coding::impl-Reader-a::remaining" {
+    on "Reader<'a>" "kuic_base::coding::Reader"
+    on_lifetime "'a"
+    receiver "&self" "kuic_base::coding::Reader"
+    result "usize"
+    clause "ensures"
+}
+public_fn "kuic_base::coding::impl-Reader-a::rest" {
+    on "Reader<'a>" "kuic_base::coding::Reader"
+    on_lifetime "'a"
+    receiver "&self" "kuic_base::coding::Reader"
+    result "&'a [u8]"
+    clause "ensures"
+}
+public_fn "kuic_base::coding::impl-Reader-a::array" {
+    on "Reader<'a>" "kuic_base::coding::Reader"
+    on_lifetime "'a"
+    generic "N"
+    receiver "&mut self" "kuic_base::coding::Reader"
+    result "Result<[u8; N]>" "kuic_base::coding::UnexpectedEnd"
+    clause "ensures"
+}
+public_impl kuic_base::coding "Codec" for "Ipv4Addr"
+public_impl kuic_base::coding "Codec" for "Ipv6Addr"
+public_fn kuic_base::coding::get_var {
+    parameter "&mut Reader<'_>" "kuic_base::coding::Reader"
+    result "Result<u64>" "kuic_base::coding::UnexpectedEnd"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn kuic_base::coding::write_var {
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter "u64"
+    clause "requires"
+    clause "ensures"
+}
+public_type kuic_base::range_set::RangeSet {
+    derive "Drop"
+    enum
+    variant "Empty" unit
+    variant "One" named
+    field "start" "u64" private invariant
+    field "end" "u64" private invariant
+    ghost "ordered"
+    variant "Tree" named
+    field "runs" "Runs<()>" private invariant
+    ghost "keeps"
+    ghost "apart"
+    send
+    sync
+    drop "kuic_base::range_set::RangeSet::impl-Drop::drop"
+}
+public_impl kuic_base::range_set "Model" for "RangeSet"
+public_fn "kuic_base::range_set::impl-RangeSet::new" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    result "RangeSet" "kuic_base::range_set::RangeSet"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::len" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&self" "kuic_base::range_set::RangeSet"
+    result "usize"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::is_empty" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&self" "kuic_base::range_set::RangeSet"
+    result "bool"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::contains" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&self" "kuic_base::range_set::RangeSet"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::insert" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&mut self" "kuic_base::range_set::RangeSet"
+    parameter "Range<u64>"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::remove" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&mut self" "kuic_base::range_set::RangeSet"
+    parameter "Range<u64>"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::min" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&self" "kuic_base::range_set::RangeSet"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::pop_min" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&mut self" "kuic_base::range_set::RangeSet"
+    result "Option<Range<u64>>"
+    clause "ensures"
+}
+public_fn "kuic_base::range_set::impl-RangeSet::overlapping" {
+    on "RangeSet" "kuic_base::range_set::RangeSet"
+    receiver "&self" "kuic_base::range_set::RangeSet"
+    parameter "Range<u64>"
+    result "Overlapping<'_>" "kuic_base::range_set::Overlapping"
+    clause "ensures"
+}
+public_type kuic_base::range_set::Overlapping {
+    lifetime "'a"
+    derive "Drop"
+    enum
+    variant "One" tuple
+    field "0" "Option<(u64, u64)>" private
+    variant "Many" named
+    field "runs" "btree_map::Range<'a, u64, (u64, ())>" private invariant
+    ghost "fits"
+    send
+    sync
+    drop "kuic_base::range_set::Overlapping::impl-Drop::drop"
+}
+public_impl kuic_base::range_set "Model" for "Overlapping<'a>"
+public_impl kuic_base::range_set "Iterator" for "Overlapping<'a>"
+public_impl kuic_base::range_set "DoubleEndedIterator" for "Overlapping<'a>"
+public_impl kuic_base::range_set "FusedIterator" for "Overlapping<'a>"
+public_impl kuic_base::range_set "Clone" for "RangeSet"
+public_impl kuic_base::range_set "Default" for "RangeSet"
+public_fn kuic_base::script::sets_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_base::script::varint_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_base::script::codec_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type kuic_base::store::Store {
+    derive "Drop"
+    enum
+    variant "Inline" named
+    field "len" "usize" private invariant
+    field "ranges" "[(u64, u64); INLINE]" private
+    ghost "fits"
+    variant "Heap" tuple
+    field "0" "Vec<(u64, u64)>" private
+    send
+    sync
+    drop "kuic_base::store::Store::impl-Drop::drop"
+}
+public_impl kuic_base::store "Model" for "Store"
+public_fn "kuic_base::store::impl-Store::new" {
+    on "Store" "kuic_base::store::Store"
+    result "Store" "kuic_base::store::Store"
+    clause "ensures"
+}
+public_fn "kuic_base::store::impl-Store::as_slice" {
+    on "Store" "kuic_base::store::Store"
+    receiver "&self" "kuic_base::store::Store"
+    result "&[(u64, u64)]"
+    clause "ensures"
+}
+public_fn "kuic_base::store::impl-Store::as_mut_slice" {
+    on "Store" "kuic_base::store::Store"
+    receiver "&mut self" "kuic_base::store::Store"
+    result "&mut [(u64, u64)]"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::store::impl-Store::insert" {
+    on "Store" "kuic_base::store::Store"
+    receiver "&mut self" "kuic_base::store::Store"
+    parameter "usize"
+    parameter "(u64, u64)"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_base::store::impl-Store::cut" {
+    on "Store" "kuic_base::store::Store"
+    receiver "&mut self" "kuic_base::store::Store"
+    parameter "usize"
+    parameter "usize"
+    clause "requires"
+    clause "requires"
+    clause "ensures"
+}
+public_impl kuic_base::store "Clone" for "Store"
+public_type kuic_base::varint::VarInt {
+    derive "Copy"
+    derive "Clone"
+    derive "Eq"
+    derive "PartialEq"
+    derive "Ord"
+    derive "PartialOrd"
+    derive "Hash"
+    field "value" "u64" private invariant
+    ghost "fits"
+    send
+    sync
+}
+public_impl kuic_base::varint "Model" for "VarInt"
+public_impl kuic_base::varint "From<VarInt>" for "u64"
+public_impl kuic_base::varint "TryFrom<usize>" for "VarInt"
+public_impl kuic_base::varint "Default" for "VarInt"
+public_impl kuic_base::varint "fmt::Debug" for "VarInt"
+public_impl kuic_base::varint "fmt::Display" for "VarInt"
+public_type kuic_base::varint::VarIntBoundsExceeded {
+    derive "Debug"
+    derive "Copy"
+    derive "Clone"
+    derive "Eq"
+    derive "PartialEq"
+    derive "Drop"
+    send
+    sync
+    drop "kuic_base::varint::VarIntBoundsExceeded::impl-Drop::drop"
+}
+public_impl kuic_base::varint "fmt::Display" for "VarIntBoundsExceeded"
+public_fn "kuic_base::varint::impl-VarInt::from_u32" {
+    on "VarInt" "kuic_base::varint::VarInt"
+    parameter "u32"
+    result "VarInt" "kuic_base::varint::VarInt"
+    clause "ensures"
+}
+public_fn "kuic_base::varint::impl-VarInt::from_u64" {
+    on "VarInt" "kuic_base::varint::VarInt"
+    parameter "u64"
+    result "std::result::Result<VarInt, VarIntBoundsExceeded>" "kuic_base::varint::VarInt" "kuic_base::varint::VarIntBoundsExceeded"
+    clause "ensures"
+}
+public_fn "kuic_base::varint::impl-VarInt::into_inner" {
+    on "VarInt" "kuic_base::varint::VarInt"
+    receiver "self" "kuic_base::varint::VarInt"
+    result "u64"
+    clause "ensures"
+}
+public_fn "kuic_base::varint::impl-VarInt::size" {
+    on "VarInt" "kuic_base::varint::VarInt"
+    receiver "self" "kuic_base::varint::VarInt"
+    result "usize"
+    clause "ensures"
+}
+public_impl kuic_base::varint "Codec" for "VarInt"
+public_impl kuic_base "crate::fmt::Debug" for "UnexpectedEnd < >"
+public_impl kuic_base "Codec" for "u8"
+public_impl kuic_base "Codec" for "u16"
+public_impl kuic_base "Codec" for "u32"
+public_impl kuic_base "Codec" for "u64"
+public_impl kuic_base "Codec" for "u128"
+public_impl kuic_base "From < u8 >" for "VarInt"
+public_impl kuic_base "From < u16 >" for "VarInt"
+public_impl kuic_base "From < u32 >" for "VarInt"
+public_impl kuic_base "TryFrom < u64 >" for "VarInt"
+public_impl kuic_base "TryFrom < u128 >" for "VarInt"
+public_impl kuic_base "crate::fmt::Debug" for "VarIntBoundsExceeded < >"
+crate rangemap

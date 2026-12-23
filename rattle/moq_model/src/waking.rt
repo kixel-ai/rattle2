@@ -1,0 +1,72 @@
+//! Early exits, answers that others wait for, keys and tasks in line: moq-net's `util/{idle,later,wake}.rs` and its task set,
+//! and what `model/{bytes,clock}.rs` compute.
+
+use crate::facade::{Gate, Jobs, Keys, Owed, jitter, owned};
+use crate::script::{Script, put, put_bool, put_duration, put_option};
+
+fn put_all(out: &mut Vec<u8>, numbers: Vec<u64>) {
+    put(out, numbers.len() as u64);
+    for it in numbers {
+        put(out, it);
+    }
+}
+
+pub fn waking(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut gate = Gate::new();
+    let mut owed = Owed::new();
+    let mut keys = Keys::new();
+    let mut jobs = Jobs::new();
+    let (given, borrowed) = owned(bytes);
+    out.extend_from_slice(&given);
+    out.extend_from_slice(&borrowed);
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        let it = script.byte();
+        let more = it as u64;
+        match step % 16 {
+            0 | 1 | 2 => {
+                put_bool(&mut out, gate.read(it % 2, (it / 2) % 2, it % 32 < 24, it >= 224));
+            }
+            3 => gate.change(),
+            4 => gate.disarm(),
+            5 => gate.reopen(),
+            6 | 7 => match owed.poll(it) {
+                Some(answer) => put_option(&mut out, answer),
+                None => put_bool(&mut out, false),
+            },
+            8 => match it / 32 {
+                0 | 1 => put(&mut out, owed.resolve(more)),
+                2 => put(&mut out, owed.give_up()),
+                3 => owed = Owed::new(),
+                _ => owed.leave(it),
+            },
+            9 | 10 => keys.wake(it),
+            11 => put_option(&mut out, keys.pop()),
+            12 => {
+                if it % 2 == 0 {
+                    jobs.claim();
+                } else {
+                    jobs.release();
+                }
+            }
+            13 => jobs.push(more),
+            14 => {
+                let (ran, ended) = jobs.run();
+                put_all(&mut out, ran);
+                put_bool(&mut out, ended);
+            }
+            _ => match it / 32 {
+                0 => jobs.close(),
+                1 => jobs = Jobs::new(),
+                _ => put_duration(&mut out, jitter(script.number())),
+            },
+        }
+        put(&mut out, gate.woken());
+        put_option(&mut out, owed.peek());
+        put_bool(&mut out, jobs.is_orphaned());
+        put_all(&mut out, jobs.cancelled());
+    }
+    out
+}

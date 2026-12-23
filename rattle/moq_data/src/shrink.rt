@@ -1,0 +1,34 @@
+//! Giving back the room that a burst left behind: moq-net's `util/shrink.rs`.
+
+use std::collections::VecDeque;
+
+/// Below this, less room isn't worth allocating again.
+const FLOOR: usize = 32;
+
+/// What to shrink to: room for twice as many, once under a quarter of the room is used. Each time at least halves the
+/// room, so calling this after every removal costs a constant time on average.
+pub fn target(len: usize, capacity: usize) -> Option<usize>
+    ensures { elim result [ Some it ↦ (len ≤ it) × (it < capacity) | None ↦ ⊤ ] }
+{
+    if capacity > FLOOR && len < capacity.div_ceil(4) { Some((len * 2).max(FLOOR)) } else { None }
+}
+
+pub trait Shrink {
+    fn shrink(&mut self);
+}
+
+impl<T> Shrink for Vec<T> {
+    fn shrink(&mut self) {
+        if let Some(room) = target(self.len(), self.capacity()) {
+            self.shrink_to(room);
+        }
+    }
+}
+
+impl<T> Shrink for VecDeque<T> {
+    fn shrink(&mut self) {
+        if let Some(room) = target(self.len(), self.capacity()) {
+            self.shrink_to(room);
+        }
+    }
+}

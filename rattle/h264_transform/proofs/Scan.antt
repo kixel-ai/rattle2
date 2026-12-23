@@ -1,0 +1,219 @@
+-- The scan that shuffles make, and how many of its levels aren't 0.
+from RattleGenerated.Prelude use ThisTarget
+mod Scan ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.core.specs.Numbers.Simd as Simd
+from Rattle.core.specs.Numbers.Simd use select_lanes
+from Rattle.h264_transform.crate.needs use vectors-quant-cast-count-goal, vectors-quant-overflow_neg-count-goal,
+    vectors-quant-quantized-a-requires-clause-rounds-goal, vectors-quant-quantized-b-requires-clause-rounds-goal,
+    vectors-quant-returns-clause-nonzero-goal, vectors-quant-returns-clause-scan-goal
+use Rattle.h264_transform.crate.proofs.Exact as Exact
+from Rattle.h264_transform.specs use class, level, nonzero, quantize, quantized, scan, weight, weights
+from RattleGenerated.Prelude use inl, inr
+from RattleIntegers.Integer use eqb_ℤ, magnitude, neg_ℤ, negsuc, pos, positive_part, ℤ, ◌+ℤ◌, ◌-ℤ◌
+from native.Bits use two-pow-le-two-pow
+from native.List use get_elem?, get_or, length, replicate
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], foldl, map, zip_with, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Which weight and which number is where
+
+unfoldable places : (from : ℕ) → List ℕ
+places from = [ from, from + 1, from + 2, from + 3, from + 4, from + 5, from + 6, from + 7 ]
+
+abbrev table : List (List ℕ)
+table = [
+    [ 13107, 8066, 13107, 8066, 8066, 5243, 8066, 5243 ],
+    [ 11916, 7490, 11916, 7490, 7490, 4660, 7490, 4660 ],
+    [ 10082, 6554, 10082, 6554, 6554, 4194, 6554, 4194 ],
+    [ 9362, 5825, 9362, 5825, 5825, 3647, 5825, 3647 ],
+    [ 8192, 5243, 8192, 5243, 5243, 3355, 5243, 3355 ],
+    [ 7282, 4559, 7282, 4559, 4559, 2893, 4559, 2893 ]
+  ]
+
+weights-are : (r : ℕ) {lanes : List ℕ} → get_elem? table r ≡ some lanes
+    → lanes ≡ map (λ place. get_or (get_or weights r []) (get_or class place 0) 0) (places 0)
+unfolding places map
+weights-are zero is = grind only is
+weights-are (suc zero) is = grind only is
+weights-are (suc (suc zero)) is = grind only is
+weights-are (suc (suc (suc zero))) is = grind only is
+weights-are (suc (suc (suc (suc zero)))) is = grind only is
+weights-are (suc (suc (suc (suc (suc zero))))) is = grind only is
+weights-are (suc (suc (suc (suc (suc (suc r)))))) is = absurd (grind only is)
+
+mod _ (raster : List ℤ) (qp : ℕ) where
+  at-place : (i : ℕ) {w : ℤ} → get_elem? raster i ≡ some w → w ≡ get_or raster i (pos 0)
+  at-place i is = Exact.get-is (pos 0) raster i is
+
+  low : {v0 v1 v2 v3 v4 v5 v6 v7 : ℤ} → get_elem? raster 0 ≡ some v0 → get_elem? raster 1 ≡ some v1 → get_elem? raster 2 ≡ some v2 → get_elem? raster 3 ≡ some v3 → get_elem? raster 4 ≡ some v4 → get_elem? raster 5 ≡ some v5 → get_elem? raster 6 ≡ some v6 → get_elem? raster 7 ≡ some v7
+      → quantized (15 + qp / 6) [ v0, v1, v2, v3, v4, v5, v6, v7 ] (map (weight qp) (places 0)) ≡ map (level raster qp) (places 0)
+  unfolding places map zip_with
+  low w0 w1 w2 w3 w4 w5 w6 w7 = λ i. [ quantize (weight qp 0) (15 + qp / 6) (at-place 0 w0 i), quantize (weight qp 1) (15 + qp / 6) (at-place 1 w1 i), quantize (weight qp 2) (15 + qp / 6) (at-place 2 w2 i), quantize (weight qp 3) (15 + qp / 6) (at-place 3 w3 i), quantize (weight qp 4) (15 + qp / 6) (at-place 4 w4 i), quantize (weight qp 5) (15 + qp / 6) (at-place 5 w5 i), quantize (weight qp 6) (15 + qp / 6) (at-place 6 w6 i), quantize (weight qp 7) (15 + qp / 6) (at-place 7 w7 i) ]
+
+  high : {v8 v9 v10 v11 v12 v13 v14 v15 : ℤ} → get_elem? raster 8 ≡ some v8 → get_elem? raster 9 ≡ some v9 → get_elem? raster 10 ≡ some v10 → get_elem? raster 11 ≡ some v11 → get_elem? raster 12 ≡ some v12 → get_elem? raster 13 ≡ some v13 → get_elem? raster 14 ≡ some v14 → get_elem? raster 15 ≡ some v15
+      → quantized (15 + qp / 6) [ v8, v9, v10, v11, v12, v13, v14, v15 ] (map (weight qp) (places 0)) ≡ map (level raster qp) (places 8)
+  unfolding places map zip_with
+  high w8 w9 w10 w11 w12 w13 w14 w15 = λ i. [ quantize (weight qp 8) (15 + qp / 6) (at-place 8 w8 i), quantize (weight qp 9) (15 + qp / 6) (at-place 9 w9 i), quantize (weight qp 10) (15 + qp / 6) (at-place 10 w10 i), quantize (weight qp 11) (15 + qp / 6) (at-place 11 w11 i), quantize (weight qp 12) (15 + qp / 6) (at-place 12 w12 i), quantize (weight qp 13) (15 + qp / 6) (at-place 13 w13 i), quantize (weight qp 14) (15 + qp / 6) (at-place 14 w14 i), quantize (weight qp 15) (15 + qp / 6) (at-place 15 w15 i) ]
+
+
+  -- Without its first number.
+  skips : {a b nothing last first second : List ℤ} → a ≡ map (level raster qp) (places 0) → b ≡ map (level raster qp) (places 8) → nothing ≡ replicate 8 (pos 0)
+      → last ≡ Exact.shuffled [ 4, 5, 2, 7, 3, 6, 7, 8 ] b nothing
+      → first ≡ Exact.shuffled [ 1, 4, 8, 5, 2, 3, 6, 9 ] a b
+      → second ≡ Exact.shuffled [ 0, 1, 2, 15, 4, 5, 6, 7 ] last a
+      → first ++ second ≡ scan raster qp true
+  unfolding Exact.shuffled places map replicate
+  skips a b nothing last first second = ap₂ ◌++◌
+      (first ∙ ap₂ (Exact.shuffled [ 1, 4, 8, 5, 2, 3, 6, 9 ]) a b)
+      (second ∙ ap₂ (Exact.shuffled [ 0, 1, 2, 15, 4, 5, 6, 7 ]) (last ∙ ap₂ (Exact.shuffled [ 4, 5, 2, 7, 3, 6, 7, 8 ]) b nothing) a)
+
+  keeps : {a b first second : List ℤ} → a ≡ map (level raster qp) (places 0) → b ≡ map (level raster qp) (places 8)
+      → first ≡ Exact.shuffled [ 0, 1, 4, 8, 5, 2, 3, 6 ] a b
+      → second ≡ Exact.shuffled [ 9, 12, 13, 10, 7, 11, 14, 15 ] a b
+      → first ++ second ≡ scan raster qp false
+  unfolding Exact.shuffled places map
+  keeps a b first second = ap₂ ◌++◌
+      (first ∙ ap₂ (Exact.shuffled [ 0, 1, 4, 8, 5, 2, 3, 6 ]) a b)
+      (second ∙ ap₂ (Exact.shuffled [ 9, 12, 13, 10, 7, 11, 14, 15 ]) a b)
+
+-- ---- Counts
+
+abbrev minus : ℕ → ℤ
+minus n = pos 0 -ℤ pos n
+
+abbrev pub one : ℤ → ℕ
+one x = cond (eqb_ℤ x (pos 0)) 0 1
+
+flag-is : (zero? : Bool) → cond (not zero?) (negsuc 0) (pos 0) ≡ minus (cond zero? 0 1)
+flag-is false = refl
+flag-is true = refl
+
+flags-are : (xs : List ℤ) → length xs ≡ 8
+    → select_lanes (map not (zip_with eqb_ℤ xs (replicate 8 (pos 0)))) (replicate 8 (negsuc 0)) (replicate 8 (pos 0))
+      ≡ map (λ x. minus (one x)) xs
+unfolding select_lanes map zip_with replicate
+flags-are xs is = Exact.on8 (pos 0)
+    (λ xs. select_lanes (map not (zip_with eqb_ℤ xs (replicate 8 (pos 0)))) (replicate 8 (negsuc 0)) (replicate 8 (pos 0))
+      ≡ map (λ x. minus (one x)) xs)
+    (λ a b c d e f g h. λ i. [ flag-is (eqb_ℤ a (pos 0)) i, flag-is (eqb_ℤ b (pos 0)) i, flag-is (eqb_ℤ c (pos 0)) i, flag-is (eqb_ℤ d (pos 0)) i, flag-is (eqb_ℤ e (pos 0)) i, flag-is (eqb_ℤ f (pos 0)) i, flag-is (eqb_ℤ g (pos 0)) i, flag-is (eqb_ℤ h (pos 0)) i ]) xs is
+
+add_zero : (k : ℕ) → k ≡ k + (0 + 0)
+add_zero k = omega
+
+added : (k m n a b : ℕ) → k + m + n + (a + b) ≡ k + (m + a + (n + b))
+added k m n a b = omega
+
+pub one-small : (x : ℤ) → one x ≤ 1
+one-small x = grind
+
+step : (k m n : ℕ) → m ≤ 1 → n ≤ 1 → k ≤ 32760
+    → Simd.i16.add (minus k) (Simd.i16.add (minus m) (minus n)) ≡ minus (k + m + n)
+step k m n p q r =
+    ap (Simd.i16.add (minus k)) (Exact.wrap16 (minus m +ℤ minus n) (grind only (p, q)))
+    ∙ Exact.wrap16 (minus k +ℤ (minus m +ℤ minus n)) (grind only (p, q, r)) ∙ grind only (p)
+
+count-is : (k : ℕ) (a b : List ℤ) → length a ≡ length b → k + 2 * length a ≤ 32760
+    → foldl Simd.i16.add (minus k) (zip_with Simd.i16.add (map (λ x. minus (one x)) a) (map (λ x. minus (one x)) b))
+      ≡ minus (k + (nonzero a + nonzero b))
+unfolding foldl map zip_with
+count-is k [] [] _ _ = ap minus (add_zero k)
+count-is k [] (y ∷ b) is _ = absurd (grind only is)
+count-is k (x ∷ a) [] is _ = absurd (grind only is)
+count-is k (x ∷ a) (y ∷ b) is small =
+    let p = one-small x in let q = one-small y in
+    ap (λ k. foldl Simd.i16.add k (zip_with Simd.i16.add (map (λ x. minus (one x)) a) (map (λ x. minus (one x)) b)))
+      (step k (one x) (one y) p q (omega small))
+    ∙ count-is (k + one x + one y) a b (grind only is) (grind only (small, p, q))
+    ∙ ap minus (added k (one x) (one y) (nonzero a) (nonzero b))
+
+nonzero-append : (a b : List ℤ) → nonzero (a ++ b) ≡ nonzero a + nonzero b
+nonzero-append [] b = omega
+nonzero-append (x ∷ a) b = omega (nonzero-append a b)
+
+at-most-length : (a : List ℤ) → nonzero a ≤ length a
+at-most-length [] = omega
+at-most-length (x ∷ a) = grind only (at-most-length a, one-small x)
+
+counted : {first second nothing ones flags flags' : List ℤ} {is-set is-set' : List Bool} {both : List ℤ} {sum : ℤ}
+    → length first ≡ 8 → length second ≡ 8 → nothing ≡ replicate 8 (pos 0) → ones ≡ replicate 8 (negsuc 0)
+    → is-set ≡ map not (zip_with eqb_ℤ first nothing) → is-set' ≡ map not (zip_with eqb_ℤ second nothing)
+    → flags ≡ select_lanes is-set ones nothing → flags' ≡ select_lanes is-set' ones nothing
+    → both ≡ zip_with Simd.i16.add flags flags' → sum ≡ foldl Simd.i16.add (pos 0) both
+    → (sum ≡ minus (nonzero (first ++ second))) × (nonzero (first ++ second) ≤ 16)
+counted {first} {second} p q nothing ones set set' flags flags' both sum =
+    let one = flags ∙ (λ i. select_lanes ((set ∙ ap (λ n. map not (zip_with eqb_ℤ first n)) nothing) i) (ones i) (nothing i)) ∙ flags-are first p in
+    let two = flags' ∙ (λ i. select_lanes ((set' ∙ ap (λ n. map not (zip_with eqb_ℤ second n)) nothing) i) (ones i) (nothing i)) ∙ flags-are second q in
+    let joined : 0 + (nonzero first + nonzero second) ≡ nonzero (first ++ second) = omega (nonzero-append first second) in
+    (sum ∙ ap (foldl Simd.i16.add (pos 0)) (both ∙ ap₂ (zip_with Simd.i16.add) one two)
+        ∙ count-is 0 first second (p ∙ sym q) (omega p) ∙ ap minus joined,
+      omega (nonzero-append first second, at-most-length first, at-most-length second, p, q))
+
+negated : {sum : ℤ} (n : ℕ) → sum ≡ minus n → neg_ℤ sum ≡ pos n
+negated n is = grind only is
+
+-- ---- Goals
+
+rounds : (qp : ℕ) {shift third : ℕ} → qp < 52 → shift ≡ 15 + qp / 6 → third ≡ (1 * (2 ^ shift)) % (2 ^ 32) / 3
+    → (15 ≤ shift) × (shift < 24) × (third ≡ 2 ^ shift / 3)
+rounds qp {shift} small is third-is =
+    let low : 15 ≤ shift = omega is in
+    let high : shift < 24 = omega (is, small) in
+    let big : 2 ^ shift ≤ 2 ^ 23 = two-pow-le-two-pow shift 23 (omega high) in
+    let one-times : 1 * 2 ^ shift ≡ 2 ^ shift = omega in
+    let whole : 1 * 2 ^ shift % 2 ^ 32 ≡ 2 ^ shift = 
+      ap (λ n. n % 2 ^ 32) one-times ∙ mod-eq_of_lt {m = 2 ^ 32} (omega big) in
+    (low, high, third-is ∙ ap (λ n. n / 3) whole)
+
+pub vectors-quant-quantized-a-requires-clause-rounds {𝓁} : vectors-quant-quantized-a-requires-clause-rounds-goal {𝓁}
+vectors-quant-quantized-a-requires-clause-rounds known = rounds known.args.qp.value known.ranges.qp-invariant.below known.shift.is known.third.is
+
+pub vectors-quant-quantized-b-requires-clause-rounds {𝓁} : vectors-quant-quantized-b-requires-clause-rounds-goal {𝓁}
+vectors-quant-quantized-b-requires-clause-rounds known = rounds known.args.qp.value known.ranges.qp-invariant.below known.shift.is known.third.is
+
+pub vectors-quant-overflow_neg-count {𝓁} : vectors-quant-overflow_neg-count-goal {𝓁}
+vectors-quant-overflow_neg-count known =
+    let it = counted known.ranges-first.first-length known.ranges-second.second-length known.splat-zero.ensures.value
+      known.splat-ones.ensures.value known.simd_ne.ensures.value known.simd_ne-2.ensures.value known.select.ensures.value
+      known.select-2.ensures.value known.add-nonzero.ensures.value known.reduce_sum.ensures.value in
+    let is = negated (nonzero (known.if-skip_dc.value-field-0 ++ known.if-skip_dc.value-field-1)) it.0 in grind only (is, it.1)
+
+pub vectors-quant-cast-count {𝓁} : vectors-quant-cast-count-goal {𝓁}
+vectors-quant-cast-count known =
+    let it = counted known.ranges-first.first-length known.ranges-second.second-length known.splat-zero.ensures.value
+      known.splat-ones.ensures.value known.simd_ne.ensures.value known.simd_ne-2.ensures.value known.select.ensures.value
+      known.select-2.ensures.value known.add-nonzero.ensures.value known.reduce_sum.ensures.value in
+    let is = negated (nonzero (known.if-skip_dc.value-field-0 ++ known.if-skip_dc.value-field-1)) it.0 in grind only (is, it.1)
+
+pub vectors-quant-returns-clause-scan {𝓁} : vectors-quant-returns-clause-scan-goal {𝓁}
+unfolding Exact.shuffled
+vectors-quant-returns-clause-scan known =
+    let raster = known.args.coefficients.now.raster in
+    let qp = known.args.qp.value in
+    let weights = known.from_array-weights.ensures.value ∙ weights-are (qp % 6) known.element-value.is in
+    let a = known.quantized-a.ensures.value ∙ (λ i. quantized (known.shift.is i) (known.from_array.ensures.value i) (weights i))
+      ∙ low raster qp known.element-w.is known.element-w-2.is known.element-w-3.is known.element-w-4.is known.element-w-5.is known.element-w-6.is known.element-w-7.is known.element-w-8.is in
+    let b = known.quantized-b.ensures.value ∙ (λ i. quantized (known.shift.is i) (known.from_array-2.ensures.value i) (weights i))
+      ∙ high raster qp known.element-w-9.is known.element-w-10.is known.element-w-11.is known.element-w-12.is known.element-w-13.is known.element-w-14.is known.element-w-15.is known.element-w-16.is in
+    let listed = ap₂ ◌++◌
+      (Exact.elements8 known.to_array.result known.to_array.range-length known.element-a.is known.element-a-2.is known.element-a-3.is known.element-a-4.is known.element-a-5.is known.element-a-6.is known.element-a-7.is known.element-a-8.is ∙ known.to_array.ensures.value)
+      (Exact.elements8 known.to_array-2.result known.to_array-2.range-length known.element-b.is known.element-b-2.is known.element-b-3.is known.element-b-4.is known.element-b-5.is known.element-b-6.is known.element-b-7.is known.element-b-8.is ∙ known.to_array-2.ensures.value) in
+    listed ∙ elim known.if-skip_dc.branch [
+      inl way ↦ skips raster qp a b known.splat-zero.ensures.value way.last.is way.value-field-0-is way.value-field-1-is
+        ∙ ap (scan raster qp) (sym way.if-skip_dc.is)
+      | inr way ↦ keeps raster qp a b way.value-field-0-is way.value-field-1-is ∙ ap (scan raster qp) (sym way.if-skip_dc.is)
+    ]
+
+pub vectors-quant-returns-clause-nonzero {𝓁} : vectors-quant-returns-clause-nonzero-goal {𝓁}
+vectors-quant-returns-clause-nonzero known =
+    let it = counted known.ranges-first.first-length known.ranges-second.second-length known.splat-zero.ensures.value
+      known.splat-ones.ensures.value known.simd_ne.ensures.value known.simd_ne-2.ensures.value known.select.ensures.value
+      known.select-2.ensures.value known.add-nonzero.ensures.value known.reduce_sum.ensures.value in
+    let listed = ap₂ ◌++◌
+      (Exact.elements8 known.to_array.result known.to_array.range-length known.element-a.is known.element-a-2.is known.element-a-3.is known.element-a-4.is known.element-a-5.is known.element-a-6.is known.element-a-7.is known.element-a-8.is ∙ known.to_array.ensures.value)
+      (Exact.elements8 known.to_array-2.result known.to_array-2.range-length known.element-b.is known.element-b-2.is known.element-b-3.is known.element-b-4.is known.element-b-5.is known.element-b-6.is known.element-b-7.is known.element-b-8.is ∙ known.to_array-2.ensures.value) in
+    known.count.is ∙ ap positive_part (negated _ it.0) ∙ ap nonzero (sym listed)

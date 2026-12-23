@@ -10,8 +10,7 @@ ci *args:
 
 # Apply formatters without changing program behavior.
 fix:
-    # `mir2rs --check` compares its files byte for byte.
-    quest fmt --excludes 'generated/*/src/*'
+    quest fmt
 
 # Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. `just ci` needs neither.
 toolchain:
@@ -21,29 +20,38 @@ toolchain:
 prove +folders: toolchain
     quest gate rattle/prove.sh {{ folders }}
 
-# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical.
-migrate from to *conditions: toolchain
-    quest gate rattle/migrate.sh {{ from }} {{ to }} {{ conditions }}
+# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
+migrate from to *options: toolchain
+    quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
 # Test `just prove` on crates that hold and crates that don't.
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test `just migrate` on a crate of Rust and one that uses it.
+test-migrate: toolchain
+    quest gate rattle/test_migrate.sh
+
 # Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR, the interpreter's answers and our Rust.
+# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR and the interpreter's answers.
 mir *programs: toolchain
     quest gate rattle/mir.sh {{ programs }}
 
-# Write only our Rust again, from the MIR we have.
-mir2rs:
-    cargo run -q -p mir2rs -- generated/*/mir2rs.toml
+# Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
+mir2rs program:
+    mkdir -p .tmp/generated/{{ program }}
+    cargo run -q -p mir2rs -- generated/{{ program }}/mir2rs.toml .tmp/generated/{{ program }}
 
 # Translate Rattle's own first programs, and compare what they print with its answers.
 first-programs *names: toolchain
     quest gate rattle/first_programs.sh {{ names }}
+
+# Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
+mir2rs-corpus *names: toolchain
+    quest gate rattle/corpus.py {{ names }}
 
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
 miri *args:
@@ -54,6 +62,10 @@ stdlib:
     mkdir -p .tmp
     quest gate rattle/stdlib.sh .tmp/stdlib.tar.zst
 
+# Try to prove the standard library for pointers of 32 bits, and rewrite rattle/stdlib32/catalog.txt with what fails. Takes 20 to 30 minutes.
+stdlib32: toolchain
+    quest gate --timeout 2h rattle/stdlib32/run.sh
+
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
     rattle/on.sh {{ host }} just {{ recipe }}
@@ -62,9 +74,23 @@ on host +recipe:
 wait: toolchain
     quest gate rattle/wait.sh
 
+# Prove rattle/hls with the pinned Rattle, run its two-thread program, and check that planted bugs are refused.
+hls: toolchain
+    quest gate rattle/prove.sh --executable rattle/hls rattle/hls/players
+    rattle/sandbox.sh --offline --proofs bash -euc 'for _ in {1..20}; do /proofs/players; done'
+    quest gate python3 -I rattle/hls/bugs.py
+
 # Compare the translated wait core with kio (sim, bench or counts), or its lock with a weaker one (order).
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
+
+# Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
+slab-bugs: toolchain
+    quest gate python3 -I rattle/slab/bugs.py
+
+# Compare the translated slabs with moq's frame storage (sim or bench).
+slab-bench mode *args:
+    nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
 
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain
@@ -112,7 +138,7 @@ kongest: toolchain
 # Compare rattle/moq_wire with moq's own crates, on this many random inputs of each kind. It gets moq from GitHub.
 wire count="4000000":
     parity/wire/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }}
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }} wire
 
 # Record what moq's own crates answer, which `just ci` compares with rattle/moq_wire. Then run `just mir moq_wire`.
 wire-record:
@@ -127,4 +153,86 @@ wire-sim:
 
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
-    quest gate python3 -I rattle/moq_wire/bugs.py
+    quest gate python3 -I rattle/bugs.py moq_wire
+
+# Compare rattle/moq_route with kixel-net and moq-net, on this many random scripts of each kind. It gets moq from GitHub.
+route count="100000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- $(({{ count }} * 8)) route
+
+# Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.
+route-algebra:
+    parity/wire/fetch.sh
+    python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+
+# Check that Rattle refuses planted differences between our route rule and Agda's, and planted mistakes in its translation.
+route-algebra-bugs: toolchain
+    parity/wire/fetch.sh
+    quest gate python3 -I rattle/kixel_route/bugs.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+
+# Record what kixel-net and moq-net answer, which `just ci` compares with rattle/moq_route. Then run `just mir moq_route`.
+route-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record route >.tmp/wire/route.txt
+    mv .tmp/wire/route.txt rattle/moq_route/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_route.
+route-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_route
+
+# Compare rattle/moq_model with moq-net's own model, on an eighth of this many random scripts of each kind.
+model count="4000000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }} model
+
+# Record what moq-net's own model answers, which `just ci` compares with rattle/moq_model. Then run `just mir moq_model`.
+model-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record model >.tmp/wire/model.txt
+    mv .tmp/wire/model.txt rattle/moq_model/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_model. `just mir moq_model` proves them.
+model-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_model
+
+# Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
+auth count="4000000":
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
+auth-record:
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- record >.tmp/auth/moq.txt
+    mv .tmp/auth/moq.txt rattle/moq_auth/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_auth and the crates below it. `just mir moq_auth` proves them.
+auth-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_auth
+
+# Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
+kuic-base count="2000000":
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- {{ count }}
+
+# Record what kuic itself answers, which `just ci` compares with rattle/kuic_base. Then run `just mir kuic_base`.
+kuic-base-record:
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- record >.tmp/kuic/moq.txt
+    mv .tmp/kuic/moq.txt rattle/kuic_base/moq.txt
+
+# Check that Rattle refuses planted bugs in rattle/kuic_base. `just mir kuic_base` proves it.
+kuic-base-bugs: toolchain
+    quest gate python3 -I rattle/kuic_base/bugs.py
+
+# Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
+h264-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py h264_transform
+
+# Check that Rattle refuses planted bugs in rattle/wire_simd. `just mir wire_simd` proves it.
+wire-simd-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py wire_simd
+
+# Compare the kernels on vectors with hand-written Rust, and with themselves on each set of registers (sim, bench, or wasm in wasmtime).
+simd-bench mode *args:
+    nix develop .#bench --command quest gate mir2rs/tests/simd_bench.sh {{ mode }} {{ args }}

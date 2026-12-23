@@ -1,0 +1,114 @@
+//! The forward transform, quantization and SATD of H.264's 4x4 blocks, with `Simd`. `scalar.rt` has each as kodecs-h264
+//! wrote it, and the two are proved to give what the same matrices say.
+
+#![never_panics]
+#![total]
+
+mod blocks;
+mod cases;
+mod scalar;
+mod vectors;
+
+/// How coarse the levels are, up to 51.
+#[derive(Clone, Copy)]
+pub struct Qp {
+    value: u8,
+    ghost below: { value < 52 },
+}
+
+impl TryFrom<u8> for Qp {
+    type Error = ();
+
+    fn try_from(value: u8) -> Result<Qp, ()> {
+        if value < 52 { Ok(Qp { value }) } else { Err(()) }
+    }
+}
+
+/// What the transform of a block gives.
+#[derive(Clone, Copy)]
+pub struct Coefficients {
+    raster: [i16; 16],
+    // Twice six times the most that two samples differ by.
+    ghost small: { specs.Within 9180 raster },
+}
+
+impl Coefficients {
+    /// All 16, row by row.
+    pub fn raster(&self) -> &[i16] {
+        &self.raster
+    }
+}
+
+/// What the decoder gets of a block.
+#[derive(Clone, Copy)]
+pub struct Levels {
+    scan: [i16; 16],
+    nonzero: u8,
+}
+
+impl Levels {
+    /// All 16, in scan order.
+    pub fn scan(&self) -> &[i16] {
+        &self.scan
+    }
+
+    /// How many aren't 0.
+    pub fn nonzero(&self) -> u8 {
+        self.nonzero
+    }
+}
+
+/// The sum of absolute differences of two 4x4 blocks of samples after a Hadamard transform, halved. Each block is a
+/// slice that starts at its first row, and how far apart its rows start. It is `None` if a slice ends before its block.
+pub fn satd4x4(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<u32>
+    ensures { specs.Of_blocks (λ it src pred. it ≡ specs.satd src pred) src.now src_stride pred.now pred_stride result }
+{
+    let rows = blocks::rows(src, src_stride, pred, pred_stride)?;
+    Some(vectors::satd(rows))
+}
+
+/// The core transform of the differences between two 4x4 blocks, which are as in `satd4x4`.
+pub fn forward4x4(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<Coefficients>
+    ensures { specs.Of_blocks (λ it src pred. it.raster ≡ specs.forward src pred) src.now src_stride pred.now pred_stride result }
+{
+    let rows = blocks::rows(src, src_stride, pred, pred_stride)?;
+    Some(vectors::forward(rows))
+}
+
+/// Quantizes coefficients, and puts them in scan order. Without the first of these, which another transform takes, the
+/// rest move up by one.
+pub fn quant4x4(coefficients: &Coefficients, qp: Qp, skip_dc: bool) -> Levels
+    ensures scan { result.scan ≡ specs.scan coefficients.now.raster qp.value skip_dc }
+    ensures nonzero { result.nonzero ≡ specs.nonzero result.scan }
+{
+    vectors::quant(coefficients, qp, skip_dc)
+}
+
+/// `satd4x4`, one sample at a time.
+pub fn scalar_satd4x4(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<u32>
+    ensures { specs.Of_blocks (λ it src pred. it ≡ specs.satd src pred) src.now src_stride pred.now pred_stride result }
+{
+    let rows = blocks::rows(src, src_stride, pred, pred_stride)?;
+    Some(scalar::satd(rows))
+}
+
+/// `forward4x4`, one sample at a time.
+pub fn scalar_forward4x4(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<Coefficients>
+    ensures { specs.Of_blocks (λ it src pred. it.raster ≡ specs.forward src pred) src.now src_stride pred.now pred_stride result }
+{
+    let rows = blocks::rows(src, src_stride, pred, pred_stride)?;
+    Some(scalar::forward(rows))
+}
+
+/// `quant4x4`, one coefficient at a time.
+pub fn scalar_quant4x4(coefficients: &Coefficients, qp: Qp, skip_dc: bool) -> Levels
+    ensures scan { result.scan ≡ specs.scan coefficients.now.raster qp.value skip_dc }
+    ensures nonzero { result.nonzero ≡ specs.nonzero result.scan }
+{
+    scalar::quant(coefficients, qp, skip_dc)
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if cases::transform_cases(&[1, 2, 3, 4, 5, 6, 7, 8]) == 0 { 1 } else { 0 }
+}

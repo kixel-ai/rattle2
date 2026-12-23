@@ -29,15 +29,14 @@ paths = [
   "stand-ins/**",
 ]
 run = """
-rattle/sources.sh | diff rattle/spike/mir/sources.sha256 -
-rattle/sources.sh | diff rattle/boundary/mir/sources.sha256 -
-rattle/sources.sh | diff rattle/comb/mir/sources.sha256 -
+rattle/crates.sh | while read -r crate; do rattle/sources.sh "$crate" | diff "rattle/$crate/mir/sources.sha256" -; done
 cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
+rustfmt --check parity/wire/src/main.rs parity/wire/moq-net/*.rs
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb
+cargo test --release -p spike -p boundary -p comb -p moq_wire
 """
 
 # AddressSanitizer, also for leaks.
@@ -52,7 +51,7 @@ paths = [
   "rattle/comb/clip.s16le",
   "stand-ins/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p moq_wire --tests"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.
 [tests.wasm32]

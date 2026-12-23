@@ -33,9 +33,9 @@ test-prove: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove rattle/spike, rattle/boundary and rattle/comb with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
-mir: toolchain
-    quest gate rattle/mir.sh
+# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR, the interpreter's answers and our Rust.
+mir *programs: toolchain
+    quest gate rattle/mir.sh {{ programs }}
 
 # Write only our Rust again, from the MIR we have.
 mir2rs:

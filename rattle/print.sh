@@ -37,11 +37,12 @@ mapfile -t destructors < <(sed -n 's/^    drop "\(.*\)"$/\1/p' "$work/interface.
 	echo "== interface.txt"
 	cat "$work/interface.txt"
 } >&3
+# In parts, since the interpreter is slow and runs on one core.
+split -n l/8 -a 1 "$work/cases.txt" "$work/part."
 for name in "${interpreted[@]}"; do
-	./mirtext run "$crate.mir" "$name" 1 <"$work/cases.txt" >"$work/${name##*::}.answers" &
-done
-for job in $(jobs -p); do wait "$job"; done
+	for part in "$work"/part.?; do printf '%s\0' "$name" "$part" "$work/${name##*::}.${part##*.}"; done
+done | xargs -0 -r -n 3 -P "$(nproc)" bash -euc './mirtext run "$0.mir" "$1" 1 <"$2" >"$3"' "$crate"
 for name in "${interpreted[@]}"; do
 	echo "== ${name##*::}.txt"
-	cat "$work/${name##*::}.answers"
+	cat "$work/${name##*::}".?
 done >&3

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Proves the spike, the boundary crate and the comb filter with the pinned Rattle, and rewrites what `just ci` compares: their MIR and
-# interfaces, the inputs, the interpreter's answers and our Rust.
+# mir.sh [PROGRAM...]
+#
+# Proves the programs we translate with the pinned Rattle, or only these, and rewrites what `just ci` compares: their MIR
+# and interfaces, the inputs, the interpreter's answers and our Rust.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-sources=$(rattle/sources.sh)
-rattle/prove.sh --executable rattle/spike
-rattle/prove.sh --executable rattle/clock rattle/boundary
-rattle/prove.sh --executable rattle/comb
+programs=("$@")
+if [ $# = 0 ]; then mapfile -t programs < <(rattle/crates.sh); fi
 rattle/sandbox.sh --offline --proofs python3 -I /ours/steps.py mirtext
-for crate in spike boundary comb; do
+for crate in "${programs[@]}"; do
+	sources=$(rattle/sources.sh "$crate")
+	mapfile -t folders < <(rattle/crates.sh "$crate")
+	rattle/prove.sh --executable "${folders[@]}"
 	out=rattle/$crate/mir
 	mkdir -p "$out"
 	cases=rattle/$crate/cases.py

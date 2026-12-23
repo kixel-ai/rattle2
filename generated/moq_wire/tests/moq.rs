@@ -42,6 +42,11 @@ fn real_crates_agree() {
             "ledger" => moq_wire::ledger_cases,
             "paths" => moq_wire::paths_cases,
             "times" => moq_wire::times_cases,
+            "codes" => moq_wire::codes_cases,
+            "objects" => moq_wire::objects_cases,
+            "options" => moq_wire::options_cases,
+            "ranges" => moq_wire::ranges_cases,
+            "requests" => moq_wire::requests_cases,
             other => panic!("{other} is new"),
         };
         assert_eq!(function(&case.bytes), case.answer, "{} {:?}", case.target, case.bytes);

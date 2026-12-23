@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [98 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [103 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -41,6 +41,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | What [`moq_auth`](#authorization) lets a token do at a path, the scope of its key allows too, in the same role | **Proven** by Rattle, about its MIR, [as below](#authorization) |
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
+| [moq's archive core](#archive-core) gives each stored key one meaning, holds no more than its caps, and writes and reads an archive in an order that shows no wrong end | **Proven** by Rattle, about its MIR and [a model of the store](#archive-core) |
+| That core does the same as moq's own | **Tested**, except for its loader and cuts, [which moq doesn't have yet](#archive-core) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -234,10 +236,10 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
 - **Vectors**: [`simd.rs`](mir2rs/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
-- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
+- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work. Those that differ only in names [are written once](#size).
 - **Platforms**: little-endian ones with 64 bits, wasm32 and armv7. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones. Rust aligns a `u128` to 8 bytes on armv7 and Rattle to 16, so there we align it ourselves, and a function that takes a `&[u128]` doesn't compile.
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
-- **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them.
+- **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them. A crate that Cargo builds [for size](#size) has `#[inline]` for `#[inline(always)]`.
 
 It refuses anything else and names it, such as spawning a thread, files, the network and other system calls, coroutines, foreign functions, and code that needs a copy for each of endlessly many types.
 
@@ -250,6 +252,25 @@ Some of its rules guard against Rust's own undefined behavior:
 - Rattle proved most arithmetic can't overflow, so on 64-bit machines it is `unchecked_add` and the like.
 - MIR may point anywhere as long as it doesn't read there, so an address is a `wrapping_add`. An `add` counted no fewer instructions.
 - Only a variable that might be read before it is written starts as zeros. `rustc` refuses the others if we are wrong.
+
+### Size
+
+What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, by `just size`:
+
+| | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
+|---|---|---|---|
+| [`moq_wire`](#wire-codecs) | 449,104 and 157,326 | 405,766 and 143,373 | 1,079,257 and 273,605 |
+| [`moq_route`](#routes) | 1,192,263 and 369,617 | 761,143 and 224,479 | 873,863 and 322,689 |
+| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,839 | 68,955 and 19,337 |
+| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,623 | 15,989 and 6,038 |
+| [`slab`](#slabs), its store | 6,647 and 3,016 | 6,508 and 2,965 | 2,909 and 1,280 |
+
+At `"s"`, `moq_wire` went from 501,300 to 463,723, `moq_route` from 1,310,905 to 919,044, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
+
+- **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
+- **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.
+
+A `BTreeMap` still has code of its own for each size of key and value. Checking arithmetic, which Rattle proved only for 64 bits, is another sixth of `moq_wire`.
 
 ## What safe Rust can call
 
@@ -811,19 +832,19 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 | Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
 |---|---|---|---|---|
-| Both | 142,269 | 51,786 | 125,802 | 49,224 |
-| Messages alone | 98,724 | 36,580 | 92,016 | 35,853 |
-| Cache alone | 100,192 | 37,323 | 90,315 | 35,894 |
+| Both | 142,269 | 51,786 | 126,146 | 49,292 |
+| Messages alone | 98,724 | 36,580 | 91,995 | 35,841 |
+| Cache alone | 100,192 | 37,323 | 90,378 | 35,921 |
 | Neither: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
 
 | With a payload of 1,200 bytes | Calls into the .wasm | Bytes in | Bytes out | Copies of the payload by Rust | Rust | Node | Python |
 |---|---|---|---|---|---|---|---|
-| Read a `GROUP` | 1 | 18 | 32 | | 20 ns | 0.2 µs | 0.8 µs |
-| Write one | 2 | 28 | 18 | | 69 ns | 0.6 µs | 0.7 µs |
-| Read a datagram | 2 | 1,217 | 1,233 | 1 | 50 ns | 1.2 µs | 0.9 µs |
-| Write one | 2 | 1,245 | 12 | 2 | 131 ns | 0.7 µs | 0.7 µs |
+| Read a `GROUP` | 1 | 18 | 32 | | 20 ns | 0.2 µs | 0.6 µs |
+| Write one | 2 | 28 | 18 | | 69 ns | 0.5 µs | 0.5 µs |
+| Read a datagram | 2 | 1,217 | 1,233 | 1 | 50 ns | 1.3 µs | 0.9 µs |
+| Write one | 2 | 1,245 | 12 | 2 | 131 ns | 0.6 µs | 0.8 µs |
 | Put a frame in the cache | 1 | 1,216 | 4 | 1 | 69 ns | 0.3 µs | 0.4 µs |
-| Get one | 2 | 16 | 20 | 1 | 5 ns | 0.7 µs | 0.5 µs |
+| Get one | 2 | 16 | 20 | 1 | 5 ns | 0.7 µs | 0.4 µs |
 
 - **The second call frees** the buffer that Rust returned.
 - **Python copies no payload itself**: Rust reads its `bytes` in place, and it gets a `memoryview` of Rust's buffer. `bytes(view)` is one more copy. JavaScript always copies in, and out only for a record or a `slice()`.
@@ -833,9 +854,9 @@ That test found a difference that no test of Rust alone had: a declared length a
 **What still stands in the way:**
 
 - `mir2rs` refuses types of another Rattle crate, so `messages.rt` repeats `Group`, `Version` and the errors of `moq_lite`.
-- Bindings have no names of parameters (`a0`, `a1`) and no doc comments, since `mir2rs` drops both.
+- Bindings have no names of parameters (`a0`, `a1`) and none of our doc comments, since neither is in what `mirtext` prints.
 - A `GroupId`, a `TrackId` and a `Frame` have padding, so rust2 makes each a handle on the heap and not a value.
-- rust2 returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. That's why `StreamSlab` isn't exported.
+- The rust2 that we pin returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. Newer ones lend it, but only to read. That's why `StreamSlab` isn't exported.
 
 ## Routes
 
@@ -943,6 +964,33 @@ What differs from moq's code: a caller passes in the time and the jitter. The ji
 
 As in moq, `authorize` doesn't check the token's root. [A malformed one](rattle/AUTH_PORTING.md#prefix-confinement-and-delegation) is read literally at or beneath it.
 
+## Archive core
+
+[`moq_archive`](rattle/moq_archive) is what [`moq-archive`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/moq-archive) decides without touching a store. Each part has one owner, and nothing in it reads, writes or waits, so a caller in Rust does that.
+
+| Claim | How we know |
+|---|---|
+| No function panics, overflows or reads out of bounds, and each ends, whatever the keys and objects | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| **A key means one thing.** [`parse`](rattle/moq_archive/src/key.rt) takes just the bytes that `write` gives for a valid key, and gives that key back, so two keys never share their bytes, and no track's folder is `.skips` | **Proven** |
+| Names for a store that takes `A` and `a` for one come back as they were, and no two differ only in case | **Proven** ([`folded_apart`](rattle/moq_archive/lemmas/Keys.antt)) |
+| **An object's table is in proportion to its bytes.** Entries, frames and skipped runs together are fewer than the bytes, groups rise, runs don't touch, and the payloads fill the rest exactly | **Proven** ([`table.rt`](rattle/moq_archive/src/table.rt)). It can still take many times as much memory, 32 bytes for each empty frame of one or two, which no `budget` counts. That a skipped run isn't one of the object's own groups is only **tested** |
+| **Each cap holds.** The [loader](rattle/moq_archive/src/loader.rt) runs at most `turns` reads and one more, and keeps and reads at most `budget` bytes. It, the [index](rattle/moq_archive/src/index.rt) and the skipped runs have a most of entries. A [recorder](rattle/moq_archive/src/cut.rt) holds the frames of at most two objects, each of at most `ceiling` bytes, where a frame counts for 41 more than its payload, so that empty ones fill it too | **Proven**. The caller picks the caps, has to do as the loader says, has to stop a read at the size that it asked for, and has to bound an object's header and skipped runs, which `ceiling` doesn't count |
+| **Writes come in order**, a listing never goes back, an end is never before media that is stored, and a reader is told of an end only after the broadcast's | **Proven** of [a model](rattle/moq_archive/src/writes.rt) with one recorder at a time, atomic writes, and listings that show what was written up to some point |
+| **The index has what the listings say.** What was dropped doesn't come back, and a failed read drops an object only if a whole listing lacks it | **Proven** |
+| **A hole reads as skipped only where the source said so,** as lost elsewhere, and as neither if an object beside it can't say | **Proven** |
+| Keys, tables, the index, holes and the model do the same as moq's own | **Tested** by [`just archive`](parity/archive): 500,000 random inputs of each kind, in a copy of moq-archive that has our tests in it |
+| The Rust does the same as Rattle's interpreter | **Tested** on [1,957 inputs](rattle/moq_archive/mir/cases.txt), and against [1,600 answers of moq's](rattle/moq_archive/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th |
+
+`just archive-bugs` plants 25 bugs, such as a dot that needs no escape, a read past the budget and an end before its media. Rattle refuses each for its own reason.
+
+**Nothing compares the loader or the cuts with moq,** which has no loader with a budget and no cuts by size yet. Rattle's interpreter and the Rust agree on them. What happens at a cap is our choice too:
+
+- The loader forgets what has gone unasked for longest. That order is only **tested**.
+- The index refuses a listing that is past its cap or out of order, and stays as it was. It doesn't drop the oldest, since they would read as deleted.
+- Skipped runs past their cap are all dropped, and every hole then reads as unknown. A new `Skips` starts over from the next whole listing.
+
+Not ported: what retention deletes by age, groups that a deleted object tore, the objects that hold a group or are around a time, a late record that turns lost groups into skipped ones, writing an object, and the JSON of `.info` and `end`. No proof says that sorted keys are in the order of their content, so the index checks the order itself.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -1011,7 +1059,11 @@ just mir                        # prove what we ship as Rust again, and rewrite 
 just wire                       # compare the wire codecs with moq's own crates on random inputs
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
 just wire-sim                   # compare the wire codecs' instructions with moq's
+just size                       # compare how many bytes the translated crates and those they port add to a wasm32 program
 just wire-record                # record moq's answers again, for `just ci` to compare with
+just archive                    # compare the archive core with moq's own on random inputs
+just archive-bugs               # check that Rattle refuses planted bugs in the archive core
+just archive-record             # record moq's answers again, for `just ci` to compare with
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-bugs                  # check that Rattle refuses planted bugs in moq_auth and its prefixes, and that its interpreter sees them
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with

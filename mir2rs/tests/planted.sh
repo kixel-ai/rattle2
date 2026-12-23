@@ -40,6 +40,10 @@ wire-saturating|moq_wire|interpreter|debug|ops.rs|format!("{a}.saturating_{name}
 wire-precondition|moq_wire|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wire-bounds|moq_wire|interpreter paths_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 wire-leak|moq_wire|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+archive-remainder|moq_archive|interpreter writes_cases|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
+archive-precondition|moq_archive|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+archive-bounds|moq_archive|interpreter keys_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+archive-leak|moq_archive|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 auth-saturating|moq_auth|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 auth-precondition|moq_auth|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 auth-leak|moq_auth|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
@@ -107,6 +111,8 @@ own-allocator|mir2rs|runs|debug|emit.rs|path.strip_prefix(HEAP)|path.strip_prefi
 other-allocator|mir2rs|refuse|debug|surface.rs|if !self.types.has_own_heap() {|if false {|references_to_what_rust_lays_out_itself
 other-trait|mir2rs|runs|debug|arms.rs|!= trait_name => return false|!= trait_name => return true|is of another trait
 long-name|mir2rs|runs|debug|types.rs|const MAX_NAME: usize = 2000|const MAX_NAME: usize = 200_000_000|the names are too long
+fold-names|mir2rs|runs|debug|fold.rs|classes[it]|classes[it] * 0|only_what_does_the_same_is_there_once
+fold-callees|boundary|interpreter|debug|fold.rs|classes[it]|if items[it].text.starts_with("pub unsafe fn") { 0 } else { classes[it] }|SIGABRT
 owned-linear|mir2rs|refuse|debug|boundary.rs|match (self.is_copy(id)?, &shape.drop)|match ([self.is_copy(id)?, shape.drop.is_none()].contains(&true), &shape.drop)|pub struct T
 '
 

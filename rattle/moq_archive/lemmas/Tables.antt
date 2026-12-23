@@ -1,0 +1,32 @@
+-- One more at the end of what a table holds.
+from Rattle.moq_archive.specs.Keys use id_max
+from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, entries_end, runs_end
+from Rattle.moq_archive.types use table-Entry, table-Frame, table-Run
+from RattleGenerated.Prelude use List, [], ℕ, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from std.Path use refl
+
+pub laid_snoc : (at : ℕ) (frames : List table-Frame) (end : ℕ) (frame : table-Frame) → Laid at frames end → frame.start ≡ end
+    → Laid at (frames ++ [ frame ]) (end + frame.len)
+laid_snoc at [] end frame laid is = (grind_qf only (laid, is), grind_qf only laid)
+laid_snoc at (first ∷ rest) end frame laid is = (laid.0, laid_snoc (at + first.len) rest end frame laid.1 is)
+
+pub ordered_snoc : (from : ℕ) (entries : List table-Entry) (entry : table-Entry) → Ordered from entries
+    → entries_end from entries ≤ entry.sequence → entry.sequence ≤ id_max → Ordered from (entries ++ [ entry ])
+ordered_snoc from [] entry _ past small = (past, small, tt)
+ordered_snoc from (first ∷ rest) entry all past small =
+    (all.0, all.1, ordered_snoc (first.sequence + 1) rest entry all.2 past small)
+
+pub entries_end_snoc : (from : ℕ) (entries : List table-Entry) (entry : table-Entry)
+    → entries_end from (entries ++ [ entry ]) ≡ entry.sequence + 1
+entries_end_snoc from [] entry = refl
+entries_end_snoc from (first ∷ rest) entry = entries_end_snoc (first.sequence + 1) rest entry
+
+pub apart_snoc : (from : ℕ) (runs : List table-Run) (run : table-Run) → Apart from runs → runs_end from runs ≤ run.start
+    → run.start < run.end → run.end ≤ id_max + 1 → Apart from (runs ++ [ run ])
+apart_snoc from [] run _ past some small = (past, some, small, tt)
+apart_snoc from (first ∷ rest) run all past some small =
+    (all.0, all.1, all.2, apart_snoc (first.end + 1) rest run all.3 past some small)
+
+pub runs_end_snoc : (from : ℕ) (runs : List table-Run) (run : table-Run) → runs_end from (runs ++ [ run ]) ≡ run.end + 1
+runs_end_snoc from [] run = refl
+runs_end_snoc from (first ∷ rest) run = runs_end_snoc (first.end + 1) rest run

@@ -13,6 +13,7 @@ mod body;
 mod boundary;
 mod config;
 mod emit;
+mod fold;
 mod interface;
 mod layout;
 mod ops;
@@ -33,6 +34,7 @@ mod test;
 mod types;
 
 pub use config::{build, generate, write};
+pub use emit::Goal;
 
 /// The files of support code that each translation has a copy of.
 pub const RUNTIME: [(&str, &str); 2] = [
@@ -67,6 +69,7 @@ pub fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
             stand_ins: &Default::default(),
             exports: &[],
             entries,
+            goal: Goal::Speed,
         },
     )?;
     Ok(module(&output.mir))

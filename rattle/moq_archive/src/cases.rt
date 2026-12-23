@@ -1,0 +1,407 @@
+//! What Rattle's interpreter, the translation and moq's own `moq-archive` all run, to compare them. Each function reads its
+//! arguments from any bytes. `parity/archive` does the same with moq's code.
+
+use crate::cut::{Arrival, Cutter, Held, Policy};
+use crate::index::{Fate, Index, Skips, Verdict};
+use crate::key::{self, Key, Name, Start};
+use crate::loader::{Ask, Loader, Next};
+use crate::table::{self, Run, Table};
+use crate::writes::{Archive, Prefix, Reader, Stage};
+
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+fn fold_flag(hash: u64, flag: bool) -> u64 {
+    fold(hash, if flag { 1 } else { 0 })
+}
+
+fn fold_option(hash: u64, it: Option<u64>) -> u64 {
+    match it {
+        Some(it) => fold(fold(hash, 1), it),
+        None => fold(hash, 0),
+    }
+}
+
+#[partial]
+fn fold_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
+    for &byte in bytes {
+        hash = fold(hash, byte as u64);
+    }
+    fold(hash, bytes.len() as u64)
+}
+
+fn fold_start(hash: u64, start: &Start) -> u64 {
+    fold(fold(hash, start.group()), start.frame())
+}
+
+fn fold_place(hash: u64, start: Option<Start>) -> u64 {
+    match start {
+        Some(start) => fold_start(fold(hash, 1), &start),
+        None => fold(hash, 0),
+    }
+}
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+/// Reads a key, or writes a track's name if the first byte is odd.
+#[partial]
+pub fn keys_cases(bytes: &[u8]) -> u64 {
+    let Some((mode, text)) = bytes.split_first() else { return 0 };
+    if mode % 2 == 1 {
+        if text.is_empty() || std::str::from_utf8(text).is_err() {
+            return 1;
+        }
+        return fold_bytes(SEED, &key::encode_segment(text, false));
+    }
+    let Ok(key) = key::parse(text) else { return 1 };
+    let hash = match &key {
+        Key::BroadcastEnd => fold(SEED, 2),
+        Key::Track { track, name } => {
+            let hash = fold_bytes(fold(SEED, 3), track);
+            match name {
+                Name::Info => fold(hash, 4),
+                Name::End => fold(hash, 5),
+                Name::Object(start) => fold_start(hash, start),
+            }
+        }
+        Key::Skip { track, sequence } => fold(fold_bytes(fold(SEED, 6), track), *sequence),
+    };
+    match key::write_key(key) {
+        Ok(text) => fold_bytes(hash, &text),
+        Err(_) => 0,
+    }
+}
+
+/// Writes and reads a name for a store that takes capitals for small letters, and its key's text if they read it back.
+#[partial]
+pub fn folded_cases(bytes: &[u8]) -> u64 {
+    let written = key::encode_segment(bytes, true);
+    let hash = match key::decode_segment(bytes, true) {
+        Some(name) => fold_bytes(SEED, &name),
+        None => fold(SEED, 1),
+    };
+    match key::decode_segment(&written, true) {
+        Some(name) if name.as_slice() == bytes => fold_bytes(hash, &written),
+        _ => 0,
+    }
+}
+
+#[partial]
+fn fold_runs(mut hash: u64, runs: &[Run]) -> u64 {
+    for run in runs {
+        hash = fold(fold(hash, run.start), run.end);
+    }
+    fold(hash, runs.len() as u64)
+}
+
+/// Reads an object if the first byte is below 192, with timestamps if it is odd, or a skip record.
+#[partial]
+pub fn tables_cases(bytes: &[u8]) -> u64 {
+    let Some((mode, bytes)) = bytes.split_first() else { return 0 };
+    if *mode >= 192 {
+        return match table::decode_skips(bytes) {
+            Ok(record) => fold_runs(SEED, &record.runs),
+            Err(_) => 1,
+        };
+    }
+    let Ok(table) = table::decode(bytes, mode % 2 == 1) else { return 1 };
+    let mut hash = fold(SEED, table.frame_start);
+    for entry in table.entries.iter() {
+        hash = fold(fold_option(fold(hash, entry.sequence), entry.end), entry.frames as u64);
+    }
+    let Some((_, mut payloads)) = bytes.split_at_checked(table.payload) else { return 0 };
+    for frame in table.frames.iter() {
+        let Ok(len) = usize::try_from(frame.len) else { return 0 };
+        let Some((payload, rest)) = payloads.split_at_checked(len) else { return 0 };
+        payloads = rest;
+        hash = fold_bytes(fold_option(hash, frame.timestamp), payload);
+    }
+    match &table.skips {
+        Some(runs) => fold_runs(fold(hash, 1), runs),
+        None => fold(hash, 0),
+    }
+}
+
+/// One of 32 starts.
+fn small_start(byte: u8) -> Option<Start> {
+    match Start::new((byte / 2 % 16) as u64, (byte % 2) as u64) {
+        Ok(start) => Some(start),
+        Err(_) => None,
+    }
+}
+
+/// The starts of a set.
+#[partial]
+fn starts(set: u32) -> Vec<Start> {
+    let mut starts = Vec::new();
+    for at in 0..32u8 {
+        if (set >> at) & 1 == 1 {
+            if let Some(start) = small_start(at) {
+                starts.push(start);
+            }
+        }
+    }
+    starts
+}
+
+/// Runs of groups 0 to 15, from a set of them.
+#[partial]
+fn runs(set: u16) -> Vec<Run> {
+    let mut runs = Vec::new();
+    let mut from = None;
+    for at in 0..17u8 {
+        let is = at < 16 && (set >> at) & 1 == 1;
+        if is && from.is_none() {
+            from = Some(at as u64);
+        }
+        if !is {
+            if let Some(start) = from {
+                runs.push(Run { start, end: at as u64 });
+                from = None;
+            }
+        }
+    }
+    runs
+}
+
+/// None, or the table of an object that says nothing of skips, or one that says these.
+fn beside(kind: u8, runs: Vec<Run>) -> Option<Table> {
+    let skips = match kind % 4 {
+        0 => return None,
+        1 => None,
+        _ => Some(runs),
+    };
+    Some(Table { frame_start: 0, entries: Vec::new(), frames: Vec::new(), skips, payload: 0 })
+}
+
+/// What became of groups 0 to 15.
+#[partial]
+fn fold_verdict(mut hash: u64, verdict: &Verdict) -> u64 {
+    for group in 0..16u64 {
+        hash = match verdict.fate(group) {
+            Fate::Unknown => fold(hash, 0),
+            Fate::Skipped(run) => fold(fold(fold(hash, 1), run.start), run.end),
+            Fate::Lost(run) => fold(fold(fold(hash, 2), run.start), run.end),
+        };
+    }
+    hash
+}
+
+#[partial]
+fn fold_index(mut hash: u64, index: &Index, at: &Start) -> u64 {
+    for byte in 0..32u8 {
+        if let Some(start) = small_start(byte) {
+            hash = fold_flag(hash, index.contains(&start));
+        }
+    }
+    hash = fold(hash, index.len() as u64);
+    hash = fold_flag(hash, index.is_due());
+    hash = fold_place(hash, index.known());
+    hash = fold_place(hash, index.newest());
+    fold_place(hash, index.at(at))
+}
+
+/// Reads an operation and its arguments from each eight bytes.
+#[partial]
+pub fn indexes_cases(bytes: &[u8]) -> u64 {
+    let mut index = Index::new(64);
+    let mut skips = Skips::new(64);
+    let mut hash = SEED;
+    for it in bytes.as_chunks::<8>().0.iter() {
+        let [operation, a, b, c, d, e, f, g] = *it;
+        let (Some(at), Some(other)) = (small_start(a), small_start(f)) else { return 0 };
+        let set = u32::from_le_bytes([b, c, d, e]);
+        match operation % 8 {
+            0 | 1 => {
+                hash = match index.add(at) {
+                    Ok(new) => fold_flag(hash, new),
+                    Err(_) => return 0,
+                };
+            }
+            2 | 3 => {
+                let through = if g % 4 == 0 { Some(other) } else { index.known() };
+                hash = match index.reconcile(through, &starts(set)) {
+                    Ok(gone) => fold_flag(hash, gone),
+                    Err(_) => return 0,
+                };
+            }
+            4 => {
+                hash = fold_flag(hash, index.prune(&at, &starts(set), g % 2 == 1));
+            }
+            5 => {
+                if !skips.record(&runs(u16::from_le_bytes([b, c]))) {
+                    return 0;
+                }
+            }
+            _ => {
+                let lower = beside(g, runs(u16::from_le_bytes([b, c])));
+                let upper = beside(g / 4, runs(u16::from_le_bytes([d, e])));
+                let (one, two) = ((a % 16) as u64, (f % 16) as u64);
+                let (start, end) = if one < two { (one, two) } else { (two, one) };
+                hash = fold_verdict(hash, &skips.judge(start, end, lower.as_ref(), upper.as_ref()));
+            }
+        }
+        hash = fold_index(hash, &index, &other);
+    }
+    hash
+}
+
+fn stage(at: u8) -> Stage {
+    match at {
+        0 => Stage::Empty,
+        1 => Stage::Info,
+        2 => Stage::Media,
+        3 => Stage::TrackEnd,
+        _ => Stage::BroadcastEnd,
+    }
+}
+
+fn number(stage: Stage) -> u8
+    ensures { result ≤ 4 }
+{
+    match stage {
+        Stage::Empty => 0,
+        Stage::Info => 1,
+        Stage::Media => 2,
+        Stage::TrackEnd => 3,
+        Stage::BroadcastEnd => 4,
+    }
+}
+
+/// Takes the steps of moq's model of an archive: one object of groups 0 to 3, whose track ends at 5.
+#[partial]
+pub fn writes_cases(bytes: &[u8]) -> u64 {
+    let mut archive = Archive::new();
+    let mut hash = SEED;
+    for &byte in bytes {
+        let durable = number(archive.durable().stage);
+        let listed = number(archive.listed().stage);
+        let took = match byte % 8 {
+            0 => match durable {
+                0 => archive.write_info().is_ok(),
+                1 => archive.write_media(4).is_ok(),
+                2 => archive.write_end(5).is_ok(),
+                _ => archive.write_broadcast_end().is_ok(),
+            },
+            1 | 2 => {
+                // With no media, the end is listed next.
+                let next = if archive.durable().reached == 0 && listed == 1 { 3 } else { (listed + 1) as u8 };
+                let reached = if next >= 2 { archive.durable().reached } else { 0 };
+                listed < 4 && archive.list(Prefix { stage: stage(next), reached }).is_ok()
+            }
+            3 => {
+                let runs = durable < 4 && archive.is_running();
+                if runs {
+                    archive.crash();
+                }
+                runs
+            }
+            4 => archive.restart(false).is_ok(),
+            5 => archive.restart(true).is_ok(),
+            6 => archive.open().is_ok(),
+            _ => {
+                if byte >= 128 {
+                    archive.close();
+                } else {
+                    archive.refresh();
+                }
+                true
+            }
+        };
+        hash = fold_flag(hash, took);
+        hash = fold(hash, number(archive.durable().stage) as u64);
+        hash = fold(hash, number(archive.listed().stage) as u64);
+        hash = fold_flag(hash, archive.is_running());
+        hash = fold_option(hash, archive.end());
+        hash = match archive.reader() {
+            Reader::Closed => fold(hash, 0),
+            Reader::Following => fold(hash, 1),
+            Reader::Ended(end) => fold(fold(hash, 2), end),
+        };
+    }
+    hash
+}
+
+/// Reads two turns, a budget of 100 and room for six objects, and then asks for reads and ends them.
+#[partial]
+pub fn loads_cases(bytes: &[u8]) -> u64 {
+    let mut loader = Loader::new(2, 100, 6);
+    let mut hash = SEED;
+    let mut reading = None;
+    for it in bytes.as_chunks::<3>().0.iter() {
+        let [operation, key, size] = *it;
+        let Some(key) = small_start(key % 16) else { return 0 };
+        let size = (size % 64) as u64;
+        hash = match operation % 8 {
+            0 | 1 | 2 => match loader.ask(key, size + (operation / 64) as u64 * 20, operation >= 128) {
+                Ask::Ready => fold(hash, 1),
+                Ask::Wait => fold(hash, 2),
+                Ask::TooLarge => fold(hash, 3),
+                Ask::Full => fold(hash, 4),
+            },
+            3 | 4 => match loader.next() {
+                Next::Idle => fold(hash, 5),
+                Next::Evict(key) => fold_start(fold(hash, 6), &key),
+                Next::Read(key) => {
+                    reading = Some(key);
+                    fold_start(fold(hash, 7), &key)
+                }
+            },
+            5 => {
+                // Mostly the last read that started, or few would ever end.
+                let key = if operation >= 64 { reading.unwrap_or(key) } else { key };
+                fold_flag(hash, loader.loaded(key, size))
+            }
+            6 => {
+                loader.forget(key);
+                hash
+            }
+            _ => fold_place(hash, loader.evict()),
+        };
+        hash = fold(fold(fold(hash, loader.len() as u64), loader.loading()), loader.used());
+    }
+    hash
+}
+
+/// Records frames of up to 127 bytes in objects of up to 150.
+#[partial]
+pub fn cuts_cases(bytes: &[u8]) -> u64 {
+    let Some((policy, bytes)) = bytes.split_first() else { return 0 };
+    let mut cutter = Cutter::new(Policy {
+        duration: (policy % 4) as u64 * 5,
+        flush: (policy / 4 % 4) as u64 * 9,
+        least: (policy / 16 % 4) as u64 * 20,
+        ceiling: 150,
+    });
+    let mut hash = SEED;
+    let (mut group, mut index, mut now) = (0u64, 0u64, 0u64);
+    for it in bytes.as_chunks::<3>().0.iter() {
+        let [operation, time, size] = *it;
+        now = now.wrapping_add((time % 8) as u64);
+        if operation % 4 == 0 {
+            group = group.wrapping_add(1);
+            index = (operation / 128) as u64;
+        } else {
+            index = index.wrapping_add(1);
+        }
+        hash = match operation % 16 {
+            13 => {
+                cutter.written();
+                hash
+            }
+            14 => fold_flag(hash, cutter.close()),
+            _ => {
+                let time = now.wrapping_add((time / 8) as u64);
+                match cutter.push(Arrival::new(group, index, time, now, (size % 128) as u64)) {
+                    Ok(cut) => fold_flag(hash, cut),
+                    Err(Held::Wait) => fold(hash, 2),
+                    Err(Held::TooLarge) => fold(hash, 3),
+                }
+            }
+        };
+        let Ok(held) = u64::try_from(cutter.held()) else { return 0 };
+        hash = fold_flag(fold(fold(hash, held), cutter.frames()), cutter.is_due(now));
+    }
+    hash
+}

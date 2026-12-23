@@ -57,6 +57,16 @@ mir2wasm: toolchain
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
+# Compile generated/varint to WebAssembly, and check a Lean proof about those bytes. Only azure-x64 may run Lean.
+wasm2lean:
+    wasm2lean/toolchain.sh
+    quest gate wasm2lean/varint.sh
+
+# Check that this proof fails when `mir2rs` writes `<=` for `<`, and that the claim is then proven wrong.
+wasm2lean-bugs:
+    wasm2lean/toolchain.sh
+    quest gate wasm2lean/varint.sh --planted
+
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 mir2wasm-bench: toolchain
     quest gate rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
@@ -102,6 +112,15 @@ hls: toolchain
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
 
+# Prove rattle/fanout with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
+fanout: toolchain
+    quest gate rattle/fanout.sh
+
+# Compare the translated fanout ring with moq-net and moq's own ring (sim or bench). It gets moq from GitHub.
+fanout-bench mode *args:
+    parity/fanout/fetch.sh
+    nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py
@@ -109,6 +128,23 @@ slab-bugs: toolchain
 # Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
+
+# Measure the TypeScript and Python of rattle2-moq: the size of the .wasm, calls and copies across the boundary, and times.
+ffi-measure:
+    quest gate ffi/measure.sh
+
+# Time the same calls from Rust.
+ffi-bench:
+    nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls
+
+# Check that Rattle, or for what it can't prove the cases, notices planted bugs in rattle/worker. `just mir worker` proves it.
+worker-bugs: toolchain
+    quest gate python3 -I rattle/worker/bugs.py
+
+# Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
+worker-bench mode *args:
+    parity/wire/fetch.sh
+    nix develop .#bench --command quest gate parity/worker/bench.sh {{ mode }} {{ args }}
 
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain

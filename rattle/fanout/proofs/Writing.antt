@@ -1,0 +1,99 @@
+-- What the writer owes.
+from RattleGenerated.Prelude use ThisTarget, ◌+◌
+mod Writing ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fanout.crate.needs use
+    writer-impl-Writer-add-invariant_of-self-goal, writer-impl-Writer-add-new-requires-clause-last-goal,
+    writer-impl-Writer-add-new-requires-clause-ordered-goal, writer-impl-Writer-evict_old-old-preserved-goal,
+    writer-impl-Writer-evict_old-returns-clause-kept-goal
+from Rattle.fanout.crate.proofs.Keeping use evict_next, evicted_all, fresh_at, fresh_none, no_gap_next, order_next
+from Rattle.fanout.crate.proofs.Order use below_next, ends_next, ordered_next
+from Rattle.fanout.specs.Keeping use AllFresh, Evicting, Expired, InOrder, NoGap
+from Rattle.fanout.specs.Log use AllBelow, EndsWith, Ordered, item
+from Rattle.history.specs use Log, Model
+from native.List use length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+items_of : {one other : Log} → one ≡ other → one.items ≡ other.items
+items_of is = ap (λ (it : Log). it.items) is
+
+pub writer-impl-Writer-add-new-requires-clause-last {𝓁} : writer-impl-Writer-add-new-requires-clause-last-goal {𝓁}
+writer-impl-Writer-add-new-requires-clause-last known =
+    let args = known.args in
+    let items = items_of (known.witness.ensures.seen ∙ known.append.ensures.value) in
+    let count = known.ranges.self-invariant.counts ∙ sym known.requires.next.0 in
+    subst (λ it. EndsWith it args.stamp.seq (item args.stamp args.payload)) (sym items)
+      (ends_next args.self.old.ledger.items (item args.stamp args.payload) args.stamp.seq count)
+
+pub writer-impl-Writer-add-new-requires-clause-ordered {𝓁} : writer-impl-Writer-add-new-requires-clause-ordered-goal {𝓁}
+writer-impl-Writer-add-new-requires-clause-ordered known =
+    let args = known.args in
+    let old = args.self.old in
+    let items = items_of (known.witness.ensures.seen ∙ known.append.ensures.value) in
+    let is = known.ranges.self-invariant in
+    subst Ordered (sym items)
+      (ordered_next old.ledger.items (item args.stamp args.payload) old.group old.route old.time is.ordered is.below
+        known.requires.later.0 (sym known.requires.next.1) known.requires.later.1)
+
+pub writer-impl-Writer-add-invariant_of-self {𝓁} : writer-impl-Writer-add-invariant_of-self-goal {𝓁}
+writer-impl-Writer-add-invariant_of-self known =
+    let args = known.args in
+    let old = args.self.old in
+    let is = known.ranges.self-invariant in
+    let new = item args.stamp args.payload in
+    let ledger = known.witness.ensures.same ∙ known.append.ensures.value in
+    let items = items_of ledger in
+    let kept = known.push_back.ensures.value in
+    let seq : known.new-entry.result.stamp.seq ≡ old.next = grind only (
+      known.new-entry.ensures.value, known.new.ensures.value, known.requires.next) in
+    let time : known.new-entry.result.stamp.time ≡ args.stamp.time = grind only (
+      known.new-entry.ensures.value, known.new.ensures.value) in
+    let next : old.next + 1 ≡ args.stamp.seq + 1 = omega (known.requires.next.0) in
+    let count : length known.borrow-push_back.new ≡ length old.kept + 1 = ap length kept ∙ length-append old.kept _ in
+    record {
+      named = grind only (ledger, is.named);
+      counts = grind only (items, length-append old.ledger.items [ new ], is.counts, next);
+      ordered = subst Ordered (sym items)
+        (ordered_next old.ledger.items new old.group old.route old.time is.ordered is.below
+          known.requires.later.0 (sym known.requires.next.1) known.requires.later.1);
+      below = subst (λ it. AllBelow it (args.stamp.group + 1) old.route args.stamp.time) (sym items)
+        (below_next old.ledger.items new old.group old.route old.time (args.stamp.group + 1) args.stamp.time
+          is.below (omega known.requires.later.0) known.requires.later.1 omega known.requires.next.1 omega);
+      no_gap = subst (λ it. NoGap it (args.stamp.seq + 1)) (sym kept)
+        (subst (NoGap (old.kept ++ [ known.new-entry.result ])) next
+          (no_gap_next old.kept known.new-entry.result old.next is.no_gap seq));
+      in_order = subst (λ it. InOrder 0 it args.stamp.time) (sym kept)
+        (order_next 0 old.time args.stamp.time old.kept known.new-entry.result is.in_order known.requires.later.1 time);
+      bounded = omega (count, known.requires.room.0);
+      room = is.room;
+      place = (omega (is.place.0, next), omega (known.requires.room.1), is.place.2, omega (is.place.3, count, next));
+    }
+
+pub writer-impl-Writer-evict_old-old-preserved {𝓁} : writer-impl-Writer-evict_old-old-preserved-goal {𝓁}
+writer-impl-Writer-evict_old-old-preserved known =
+    let old = known.args.self.old in
+    let it = known.deref-oldest.result.now in
+    subst (λ kept. Evicting old.kept kept old.next old.time old.capacity old.max_age known.args.now)
+      (sym known.pop_front.ensures.rest)
+      (evict_next old.kept known.old.self-kept it old.next old.time old.capacity old.max_age known.args.now
+        known.old.invariant
+        (grind only (known.front.ensures.value, known.in-Some.is, known.deref-oldest.ensures.value))
+        (omega (known.if-saturating_sub-max_age.is, known.saturating_sub.ensures.value)))
+
+pub writer-impl-Writer-evict_old-returns-clause-kept {𝓁} : writer-impl-Writer-evict_old-returns-clause-kept-goal {𝓁}
+writer-impl-Writer-evict_old-returns-clause-kept known =
+    let old = known.args.self.old in
+    let kept = known.old.self-kept in
+    let now = known.args.now in
+    let is = known.old.invariant in
+    let fresh : AllFresh kept old.max_age now = elim known.after-old.branch [
+      inl way ↦ fresh_at old.time old.max_age now kept way.deref-oldest.result.now is.2
+        (grind only (known.front.ensures.value, way.in-Some.is, way.deref-oldest.ensures.value))
+        (omega (way.if-saturating_sub-max_age.is, way.saturating_sub.ensures.value))
+      | inr way ↦ fresh_none old.max_age now kept (grind only (known.front.ensures.value, way.in-None.is))
+    ] in
+    let same : known.args.self.new.kept ≡ kept = grind only (known.end-self) in
+    subst (λ it. Expired old.kept it old.max_age now) (sym same)
+      (evicted_all old.kept kept old.next old.time old.capacity old.max_age now is fresh)

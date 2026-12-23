@@ -1,0 +1,200 @@
+-- The cells' pieces, as one list whose order doesn't matter. No goal is cited here.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same
+from Rattle.slab.specs use Accounts, All, Follows, Held, Unmoved, content, readers_of
+from Rattle.slab.types use store-Slab, store-SliceRef
+from Rattle.worker.specs use AllOut, Out, held, owned, pieces_of, read, read_at, read_piece, reads
+from Rattle.worker.types use shelf-Cell
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, set, take-take
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Pieces : Type 0
+Pieces = List store-SliceRef
+
+abbrev Slabs : Type 0
+Slabs = List store-Slab
+
+abbrev Cells : Type 0
+Cells = List shelf-Cell
+
+abbrev Holds : Type 1
+Holds = store-SliceRef → Type 0
+
+abbrev NoneLost : ℕ → ℕ
+NoneLost = λ _. 0
+
+-- ---- Two lists with the same pieces
+
+join : (P : Holds) (a b : Pieces) → All P a → All P b → All P (a ++ b)
+join _ [] _ _ those = those
+join P (_ ∷ a) b these those = (these.0, join P a b these.1 those)
+
+part : (P : Holds) (a b : Pieces) → All P (a ++ b) → All P a × All P b
+part _ [] _ all = (_, all)
+part P (_ ∷ a) b all = let more = part P a b all.1 in ((all.0, more.0), more.1)
+
+readers_join : (k : ℕ) (a b : Pieces) → readers_of k (a ++ b) ≡ readers_of k a + readers_of k b
+readers_join _ [] _ = omega
+readers_join k (_ ∷ a) b = omega (readers_join k a b)
+
+abbrev Same : Pieces → Pieces → Type 1
+Same a b = ((k : ℕ) → readers_of k a ≡ readers_of k b) × ((P : Holds) → All P a → All P b)
+
+out_same : (slabs : Slabs) (a b : Pieces) → Same a b → Out slabs a → Out slabs b
+out_same slabs a b same out =
+    ((λ i slab at. omega (same.0 i, out.0 i slab at)), out.1, same.1 (Held slabs) out.2)
+
+swapped : (a b c : Pieces) → Same (a ++ (b ++ c)) (b ++ (a ++ c))
+swapped a b c =
+    ((λ k. omega (readers_join k a (b ++ c), readers_join k b c, readers_join k b (a ++ c), readers_join k a c)),
+      λ P all.
+        let one = part P a (b ++ c) all in
+        let two = part P b c one.1 in
+        join P b (a ++ c) two.0 (join P a c one.0 two.1))
+
+behind : (a b c : Pieces) → Same b c → Same (a ++ b) (a ++ c)
+behind a b c same =
+    ((λ k. omega (readers_join k a b, readers_join k a c, same.0 k)),
+      λ P all. let one = part P a b all in join P a c one.0 (same.1 P one.1))
+
+then : (a b c : Pieces) → Same a b → Same b c → Same a c
+then a b c one two = ((λ k. one.0 k ∙ two.0 k), λ P all. two.1 P (one.1 P all))
+
+-- ---- One cell among the others
+
+abbrev rest_of : Cells → ℕ → Pieces
+rest_of [] _ = []
+rest_of (_ ∷ rest) zero = pieces_of rest
+rest_of (first ∷ rest) (suc i) = owned first ++ rest_of rest i
+
+opened : (cells : Cells) (i : ℕ) (cell : shelf-Cell) → get_elem? cells i ≡ Some cell
+    → Same (pieces_of cells) (owned cell ++ rest_of cells i)
+opened [] i cell at = absurd (omega (at_bound [] i at))
+opened (first ∷ rest) zero cell at =
+    let is : first ≡ cell = grind in
+    subst (λ it. Same (owned first ++ pieces_of rest) (owned it ++ pieces_of rest)) is ((λ _. refl), λ _ all. all)
+opened (first ∷ rest) (suc i) cell at =
+    then _ _ _ (behind (owned first) _ _ (opened rest i cell (grind))) (swapped (owned first) (owned cell) (rest_of rest i))
+
+closed : (cells : Cells) (i : ℕ) (cell : shelf-Cell) → i < length cells
+    → Same (owned cell ++ rest_of cells i) (pieces_of (set cells i cell))
+closed [] i _ inside = absurd (omega inside)
+closed (_ ∷ _) zero _ _ = ((λ _. refl), λ _ all. all)
+closed (first ∷ rest) (suc i) cell inside =
+    then _ _ _ (swapped (owned cell) (owned first) (rest_of rest i)) (behind (owned first) _ _ (closed rest i cell (omega inside)))
+
+-- What holds of all pieces holds of a cell's.
+pub of_cell : (P : Holds) (cells : Cells) (i : ℕ) (cell : shelf-Cell) → get_elem? cells i ≡ Some cell
+    → All P (pieces_of cells) → All P (owned cell)
+of_cell P cells i cell at all = (part P (owned cell) _ ((opened cells i cell at).1 P all)).0
+
+-- And what holds of the rest holds of each other cell's.
+of_other : (P : Holds) (cells : Cells) (i j : ℕ) (cell : shelf-Cell) → get_elem? cells j ≡ Some cell → j ≢ i
+    → All P (rest_of cells i) → All P (owned cell)
+of_other P [] i j cell at _ _ = absurd (omega (at_bound [] j at))
+of_other P (_ ∷ rest) zero zero cell _ other _ = absurd (other refl)
+of_other P (_ ∷ rest) zero (suc j) cell at _ all = of_cell P rest j cell (grind) all
+of_other P (first ∷ rest) (suc i) zero cell at _ all =
+    let is : first ≡ cell = grind in
+    subst (λ it. All P (owned it)) is (part P (owned first) _ all).0
+of_other P (first ∷ rest) (suc i) (suc j) cell at other all =
+    of_other P rest i j cell (grind) (λ same. other (ap suc same)) (part P (owned first) _ all).1
+
+-- ---- What a cell reads
+
+pub read_moved : (old new : Slabs) (cell : shelf-Cell) → Unmoved old new (owned cell) → read new cell ≡ read old cell
+read_moved old new cell = go cell.piece
+  where
+    go : (piece : Option store-SliceRef) → Unmoved old new (held piece) → read_piece new cell.tag piece ≡ read_piece old cell.tag piece
+    go None _ = refl
+    go (Some piece) still = ap (λ bytes. Some (cell.tag, bytes)) still.0
+
+read_if : (old new : Slabs) (at : Option shelf-Cell) → ((cell : shelf-Cell) → at ≡ Some cell → Unmoved old new (owned cell))
+    → read_at new at ≡ read_at old at
+read_if _ _ None _ = refl
+read_if old new (Some cell) still = read_moved old new cell (still cell refl)
+
+pub reads_moved : (old new : Slabs) (cells : Cells) → Unmoved old new (pieces_of cells)
+    → (i : ℕ) → reads new cells i ≡ reads old cells i
+reads_moved old new cells still i =
+    read_if old new (get_elem? cells i) (λ cell at. of_cell (λ piece. content new piece ≡ content old piece) cells i cell at still)
+
+-- ---- One cell is replaced
+
+-- The old piece went back to the store, and nothing else moved.
+abbrev pub Placed : (old new : Slabs) (before after : Cells) (i : ℕ) (cell : shelf-Cell) → Type 0
+Placed old new before after i cell =
+    AllOut new after × Unmoved old new (owned cell ++ rest_of before i) × (after ≡ set before i cell) × (i < length before)
+
+unmoved : (slabs : Slabs) (pieces : Pieces) → Unmoved slabs slabs pieces
+unmoved _ [] = _
+unmoved slabs (_ ∷ rest) = (refl, unmoved slabs rest)
+
+abbrev pub Releases : (old new : Slabs) → Option store-SliceRef → Type 0
+Releases old new None = new ≡ old
+Releases old new (Some piece) =
+    (lost : ℕ → ℕ) (others : Pieces) → Accounts old lost (piece ∷ others) → Accounts new lost others × Unmoved old new others
+
+released : (old new : Slabs) (piece : Option store-SliceRef) (others : Pieces) → Releases old new piece → Out old (held piece ++ others)
+    → Out new others × Unmoved old new others
+released old new None others same out =
+    (subst (λ slabs. Out slabs others) (sym same) out, subst (λ slabs. Unmoved old slabs others) (sym same) (unmoved old others))
+released old new (Some piece) others gives out = gives NoneLost others out
+
+pub placed : (old new : Slabs) (before after : Cells) (i : ℕ) (was cell : shelf-Cell) → get_elem? before i ≡ Some was
+    → after ≡ set before i cell → Releases old new was.piece → Out old (owned cell ++ pieces_of before)
+    → Placed old new before after i cell
+placed old new before after i was cell at is gives out =
+    let inside = at_bound before i at in
+    let rest = rest_of before i in
+    let mine : Out old (owned was ++ (owned cell ++ rest)) =
+      out_same old _ _ (swapped (owned cell) (owned was) rest) (out_same old _ _ (behind (owned cell) _ _ (opened before i was at)) out) in
+    let gone = released old new was.piece (owned cell ++ rest) gives mine in
+    (subst (AllOut new) (sym is) (out_same new _ _ (closed before i cell inside) gone.0), gone.1, is, inside)
+
+pub placed_here : (old new : Slabs) (before after : Cells) (i : ℕ) (cell : shelf-Cell) → Placed old new before after i cell
+    → reads new after i ≡ read old cell
+placed_here old new before after i cell it =
+    let at : get_elem? after i ≡ Some cell = ap (λ all. get_elem? all i) it.2 ∙ at_set_same before i cell it.3 in
+    ap (read_at new) at ∙ read_moved old new cell (part _ (owned cell) _ it.1).0
+
+pub placed_others : (old new : Slabs) (before after : Cells) (i : ℕ) (cell : shelf-Cell) → Placed old new before after i cell
+    → (j : ℕ) → j ≢ i → reads new after j ≡ reads old before j
+placed_others old new before after i cell it j other =
+    let at : get_elem? after j ≡ get_elem? before j = ap (λ all. get_elem? all j) it.2 ∙ at_set_other before i j cell other in
+    ap (read_at new) at
+      ∙ read_if old new (get_elem? before j)
+        (λ found there. of_other (λ piece. content new piece ≡ content old piece) before i j found there other (part _ (owned cell) _ it.1).1)
+
+-- ---- One more cell
+
+pieces_grown : (cells : Cells) (cell : shelf-Cell) → cell.piece ≡ None → pieces_of (cells ++ [ cell ]) ≡ pieces_of cells
+pieces_grown [] cell none = ap (λ piece. held piece ++ []) none
+pieces_grown (first ∷ rest) cell none = ap (λ more. owned first ++ more) (pieces_grown rest cell none)
+
+pub out_grown : (slabs : Slabs) (cells : Cells) (cell : shelf-Cell) → cell.piece ≡ None → AllOut slabs cells
+    → AllOut slabs (cells ++ [ cell ])
+out_grown slabs cells cell none out = subst (Out slabs) (sym (pieces_grown cells cell none)) out
+
+pub reads_grown : (slabs : Slabs) (cells : Cells) (cell : shelf-Cell) → cell.piece ≡ None
+    → (i : ℕ) → reads slabs (cells ++ [ cell ]) i ≡ reads slabs cells i
+reads_grown slabs [] cell none zero = ap (read_piece slabs cell.tag) none
+reads_grown slabs [] cell none (suc i) = grind
+reads_grown slabs (_ ∷ _) _ _ zero = refl
+reads_grown slabs (_ ∷ rest) cell none (suc i) = reads_grown slabs rest cell none i
+
+-- ---- What the store gives
+
+abbrev pub Added : (old new : Slabs) → Option store-SliceRef → Type 0
+Added old new piece = Follows old (held piece) new
+
+pub added_out : (old new : Slabs) (cells : Cells) (piece : Option store-SliceRef) → Added old new piece → AllOut old cells
+    → Out new (held piece ++ pieces_of cells) × Unmoved old new (pieces_of cells)
+added_out old new cells piece added out = added NoneLost (pieces_of cells) out
+
+pub cut_again : (n o : ℕ) (all : List ℕ) → take n (drop 0 (take n (drop o all))) ≡ take n (drop o all)
+cut_again n o all = grind (take-take n n (drop o all))

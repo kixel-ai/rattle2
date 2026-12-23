@@ -1,0 +1,27 @@
+# Not a member of the root's workspace: only `just fanout-bench` needs moq's repository, which `fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-fanout"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# `ring.rs` has tests that aren't here.
+[lib]
+bench = false
+test = false
+
+[dependencies]
+bytes = "1"
+kio = { path = "../../.tmp/fanout/moq/rs/kio" }
+moq-net = { path = "../../.tmp/fanout/moq/rs/moq-net" }
+# The name sorts it last. Cargo takes the root of the first one that it loads for that of all below, and moq's is below ours.
+rattle-fanout = { package = "fanout", path = "../../generated/fanout" }
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "fanout"
+harness = false

@@ -29828,71 +29828,94 @@ fn "moq_track::engine::impl-Engine::shed"(_0: non_null, _1: t0, _2: t1) -> u64 {
     let _4: u64
     let _5: non_null
     let _6: u64
-    let _7: non_null
-    let _8: u64
+    let _7: u64
+    let _8: t2
     let _9: t6
     let _10: non_null
     let _11: bool
     let _12: non_null
     let _13: non_null
     let _14: non_null
-    let _15: t1
-    let _16: t2
-    let _17: non_null
+    let _15: non_null
+    let _16: t1
+    let _17: bool
     let _18: bool
     let _19: t2
     let _20: non_null
     let _21: non_null
     let _22: t11
     let _23: non_null
-    let _24: non_null
+    let _24: t2
     let _25: non_null
-    let _26: usize
-    let _27: u32
-    let _28: unit
-    let _29: raw_pointer
+    let _26: non_null
+    let _27: non_null
+    let _28: bool
+    let _29: t2
     let _30: non_null
     let _31: non_null
-    with_storage _7: t2 {
-        _4 = load *(_0: t3).0.0.0.9
+    let _32: t11
+    let _33: non_null
+    let _34: u64
+    let _35: non_null
+    let _36: non_null
+    let _37: non_null
+    let _38: usize
+    let _39: u32
+    let _40: unit
+    let _41: raw_pointer
+    let _42: non_null
+    let _43: non_null
+    _4 = load *(_0: t3).0.0.0.9
+    block {
         block {
-            block {
-                _10 = address_of *(_0: t3).0.3
-                _9 = call "track_parts::table::impl-Table-T::get_mut"<t7>(_10, _1)
-                _27 = variant_of _9
-                switch _27 {
-                    1 => {
-                    }
-                    otherwise => {
-                        exit 0
-                    }
+            _10 = address_of *(_0: t3).0.3
+            _9 = call "track_parts::table::impl-Table-T::get_mut"<t7>(_10, _1)
+            _39 = variant_of _9
+            switch _39 {
+                1 => {
                 }
-                _5 = extract _9.1.0
-                exit 1
+                otherwise => {
+                    exit 0
+                }
             }
-            return 0:u64
+            _5 = extract _9.1.0
+            exit 1
         }
-        _11 = load *(_5: t7).0.6
-        cond _11 {
-            _6 = _4
-        } else {
-            _6 = 0:u64
-        }
-        _14 = address_of *(_0: t3).0.1
-        _15 = _2
-        _13 = address_of *(_5: t7).0.0
-        _16 = call "track_parts::group::impl-Group::shed"(_13, _14, _15, _6)
-        store *(_7: t2) = _16
-        _17 = address_of *(_7: t2)
-        _8 = call "track_parts::ledger::impl-Unbilled::freed"(_17)
-        _19 = load *(_7: t2)
-        _20 = address_of *(_0: t3).0.2
-        _21 = address_of *(_5: t7).0.2
-        _23 = address_of *(_5: t7)
-        _22 = call "moq_track::parts::impl-Cached::content_entry"(_23)
-        _18 = call "track_parts::ledger::impl-Unbilled::bill"(_19, _20, _21, _22)
-        _3 = _8
+        return 0:u64
     }
+    _11 = load *(_5: t7).0.6
+    cond _11 {
+        _6 = _4
+    } else {
+        _6 = 0:u64
+    }
+    _12 = address_of *(_5: t7).0.0
+    _7 = call "track_parts::group::impl-Group::cost"(_12)
+    _15 = address_of *(_0: t3).0.1
+    _16 = _2
+    _14 = address_of *(_5: t7).0.0
+    _8 = call "track_parts::group::impl-Group::shed"(_14, _15, _16, _6)
+    _19 = _8
+    _20 = address_of *(_0: t3).0.2
+    _21 = address_of *(_5: t7).0.2
+    _23 = address_of *(_5: t7)
+    _22 = call "moq_track::parts::impl-Cached::content_entry"(_23)
+    _18 = call "track_parts::ledger::impl-Unbilled::bill"(_19, _20, _21, _22)
+    _17 = not bool _18
+    cond _17 {
+        _27 = address_of *(_0: t3).0.1
+        _26 = address_of *(_5: t7).0.0
+        _24 = call "track_parts::group::impl-Group::cool"(_26, _27)
+        _29 = _24
+        _30 = address_of *(_0: t3).0.2
+        _31 = address_of *(_5: t7).0.2
+        _33 = address_of *(_5: t7)
+        _32 = call "moq_track::parts::impl-Cached::content_entry"(_33)
+        _28 = call "track_parts::ledger::impl-Unbilled::bill"(_29, _30, _31, _32)
+    }
+    _35 = address_of *(_5: t7).0.0
+    _34 = call "track_parts::group::impl-Group::cost"(_35)
+    _3 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_7, _34)
     return _3
 }
 

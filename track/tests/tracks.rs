@@ -443,3 +443,24 @@ fn a_closed_session_leaves_its_account_to_its_tracks() {
     commands.write(group, &[7; 1000], true);
     assert_eq!(commands.tab(second), 0);
 }
+
+/// A head's places can cost more than the frames that went, when the budget has no room for that.
+#[test]
+fn a_head_of_a_full_budget_is_paid_for() {
+    let max = 4224;
+    let config = Config::new(1 << 20)
+        .with_max(max)
+        .with_warm(1952)
+        .with_tail(1920);
+    let (mut tracks, track) = open(config);
+    let group = tracks.commands().begin(track, 0).expect("room");
+    for _ in 0..62 {
+        assert!(matches!(
+            tracks.commands().write(group, b"", true),
+            Some(Taken::All)
+        ));
+        let engine = tracks.engine();
+        assert!(engine.group_size(track, 0) <= engine.used());
+        assert!(engine.used() <= max);
+    }
+}

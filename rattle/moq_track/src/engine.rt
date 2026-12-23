@@ -637,10 +637,14 @@ impl Engine {
         let warm = self.config.warm;
         let Some(cached) = self.groups.get_mut(id) else { return 0 };
         let warm = if cached.is_edge { warm } else { 0 };
+        let before = cached.group.cost();
         let unbilled = cached.group.shed(&mut self.store, shed, warm);
-        let freed = unbilled.freed();
-        unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
-        freed
+        if !unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry()) {
+            // The head's places cost more than what went, and there is no room for that. Without a head it costs less.
+            let unbilled = cached.group.cool(&mut self.store);
+            unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
+        }
+        before.saturating_sub(cached.group.cost())
     }
 
     /// After a write: sheds what the session has too much, pays for what was written, and looks for unused groups.

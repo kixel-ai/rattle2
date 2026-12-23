@@ -41,7 +41,11 @@ struct Reader {
 }
 
 impl Model {
+    /// Once closed, readers get whatever is left.
     fn evict(&mut self, now: u64) {
+        if self.is_closed {
+            return;
+        }
         while let Some(it) = self.all.get(self.oldest)
             && now.saturating_sub(it.time) > self.max_age
         {
@@ -54,7 +58,11 @@ impl Model {
             Some(Refused::Shut)
         } else if route != self.route {
             Some(Refused::Stale)
-        } else if self.all.last().is_some_and(|it| group <= it.group) {
+        } else if self
+            .all
+            .last()
+            .is_some_and(|it| it.route == route && group <= it.group)
+        {
             Some(Refused::Repeated)
         } else {
             None
@@ -94,14 +102,53 @@ struct Reached {
     expired: u64,
     refused: u64,
     closed: u64,
+    /// Messages that were read after the close.
+    tail: u64,
+    /// Publishers that went while the log lived on.
+    dropped: u64,
+}
+
+/// Has the reader read up to this many, and compares each with the model.
+fn read_some(model: &Model, reader: &mut Reader, count: u64, now: u64, reached: &mut Reached) {
+    for _ in 0..count {
+        let missed = reader.missed;
+        let expected = model.read(reader, now);
+        let real = match reader.real.poll(now) {
+            Polled::Message(it) => {
+                reached.read += 1;
+                let entry = Entry {
+                    group: it.group(),
+                    route: it.route(),
+                    time: it.time(),
+                    payload: it.payload().to_vec(),
+                };
+                Some((it.seq() as usize, entry))
+            }
+            Polled::Empty => {
+                assert!(!model.is_closed);
+                None
+            }
+            Polled::Closed => {
+                assert!(model.is_closed);
+                reached.closed += 1;
+                None
+            }
+        };
+        assert_eq!(real, expected);
+        let counts = (reader.real.missed(), reader.real.expired());
+        assert_eq!(counts, (reader.missed, reader.expired));
+        reached.lags += u64::from(reader.missed - missed >= 64);
+        reached.tail += u64::from(model.is_closed && real.is_some());
+    }
+    reached.expired += reader.expired;
 }
 
 fn run(seed: u64, steps: u64, reached: &mut Reached) {
     let mut random = Random(seed);
     let capacity = [1, 2, 31, 32, 33, 64, 200][random.below(7) as usize];
     let max_age = [3, 30, 10_000][random.below(3) as usize];
-    let mut publisher = Publisher::new(capacity, max_age).expect("not 0");
-    let log: Log = publisher.log();
+    let mut kept = Publisher::new(capacity, max_age);
+    let log: Log = kept.as_ref().expect("not 0").log();
     let mut model = Model {
         capacity,
         max_age,
@@ -114,13 +161,31 @@ fn run(seed: u64, steps: u64, reached: &mut Reached) {
     let mut now = 0;
     for step in 0..steps {
         now += random.below(2) * random.below(3);
-        match random.below(16) {
+        let what = random.below(16);
+        if what == 11 && model.is_closed && random.below(4) == 0 {
+            // Readers still get what is left.
+            reached.dropped += u64::from(kept.take().is_some());
+        }
+        let Some(publisher) = &mut kept else {
+            if !readers.is_empty() {
+                let at = random.below(readers.len() as u64) as usize;
+                read_some(&model, &mut readers[at], random.below(40), now, reached);
+            }
+            continue;
+        };
+        match what {
             0..=5 => {
                 // Now and then many, so that readers fall whole segments behind.
                 for _ in 0..[1, 1, 1, 90][random.below(4) as usize] {
                     let route = model.route.wrapping_sub(u64::from(random.below(9) == 0));
                     let last = model.all.last().map_or(0, |it| it.group);
                     let group = last + random.below(9);
+                    // A new route's groups may start over.
+                    let group = if random.below(4) == 0 {
+                        random.below(9)
+                    } else {
+                        group
+                    };
                     let payload: Vec<u8> = (0..random.below(5)).map(|it| it as u8).collect();
                     let done = publisher.publish(route, group, now, payload.clone(), &mut |_| {});
                     match (done, model.refuses(route, group)) {
@@ -170,37 +235,7 @@ fn run(seed: u64, steps: u64, reached: &mut Reached) {
             }
             _ if !readers.is_empty() => {
                 let at = random.below(readers.len() as u64) as usize;
-                let reader = &mut readers[at];
-                for _ in 0..random.below(40) {
-                    let missed = reader.missed;
-                    let expected = model.read(reader, now);
-                    let real = match reader.real.poll(now) {
-                        Polled::Message(it) => {
-                            reached.read += 1;
-                            let entry = Entry {
-                                group: it.group(),
-                                route: it.route(),
-                                time: it.time(),
-                                payload: it.payload().to_vec(),
-                            };
-                            Some((it.seq() as usize, entry))
-                        }
-                        Polled::Empty => {
-                            assert!(!model.is_closed);
-                            None
-                        }
-                        Polled::Closed => {
-                            assert!(model.is_closed);
-                            reached.closed += 1;
-                            None
-                        }
-                    };
-                    assert_eq!(real, expected, "step {step} of {seed}");
-                    let counts = (reader.real.missed(), reader.real.expired());
-                    assert_eq!(counts, (reader.missed, reader.expired));
-                    reached.lags += u64::from(reader.missed - missed >= 64);
-                }
-                reached.expired += reader.expired;
+                read_some(&model, &mut readers[at], random.below(40), now, reached);
             }
             _ => {}
         }
@@ -220,10 +255,12 @@ fn a_simple_log_agrees() {
         expired,
         refused,
         closed,
+        tail,
+        dropped,
     } = reached;
     if !cfg!(miri) {
         assert!(
-            [read, lags, expired, refused, closed]
+            [read, lags, expired, refused, closed, tail, dropped]
                 .iter()
                 .all(|&it| it > 100)
         );

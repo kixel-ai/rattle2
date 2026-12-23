@@ -5,7 +5,6 @@ from Rattle.history.specs use
     Part, broken, composition, decode, encode, join, listed_in, owner, prefix, same, seen, starts, whole
 from RattleOwnership.Model use Model, listed, number, pair, unlisted
 from native.Bool use eqb
-from native.List use length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
@@ -40,13 +39,6 @@ starts_trans [] _ _ _ _ = refl
 starts_trans (_ ∷ _) [] _ h _ = grind_qf only h
 starts_trans (_ ∷ _) (_ ∷ _) [] _ k = grind_qf only k
 starts_trans (a ∷ s) (b ∷ t) (c ∷ u) h k = grind_qf (same_is a b, starts_trans s t u)
-
--- A prefix as long as the whole is the whole.
-pub starts_same_length : (s t : List Model) → starts s t ≡ true → length s ≡ length t → s ≡ t
-starts_same_length [] [] _ _ = refl
-starts_same_length [] (_ ∷ _) _ e = grind only e
-starts_same_length (_ ∷ _) [] h _ = grind_qf only h
-starts_same_length (a ∷ s) (b ∷ t) h e = grind (same_is a b, starts_same_length s t)
 
 starts_antisym : (s t : List Model) → starts s t ≡ true → starts t s ≡ true → s ≡ t
 starts_antisym [] [] _ _ = refl
@@ -192,27 +184,6 @@ fits_same old is =
 
 pub items_listed : (s : List Model) → listed_in (owner s) ≡ s
 items_listed = items_kept
-
--- What an owner and a prefix make, and what that says of them.
-pub compared : (o p : Model)
-    → o ≡ owner (listed_in o)
-    → p ≡ seen (listed_in p)
-    → IsValid (composed composition o p)
-    → (starts (listed_in p) (listed_in o) ≡ true) × (composed composition o p ≡ o)
-compared o p is_owner is_seen h =
-    let t = listed_in o in
-    let fitting = subst (λ it. IsValid (composed composition it p)) is_owner h in
-    let (s, is, fits) = beside_owner t p fitting in
-    let same_list : listed_in p ≡ s = ap prefix_of (sym (seen_kept (listed_in p)) ∙ ap decode (sym is_seen) ∙ is) in
-    (subst (λ it. starts it t ≡ true) (sym same_list) fits,
-      ap (λ it. composed composition it p) is_owner
-      ∙ (λ i. encode (join (owner_kept t i) (is i)))
-      ∙ ap (λ b. encode (cond b (whole t) broken)) fits
-      ∙ sym is_owner)
-  where
-    prefix_of : Part → List Model
-    prefix_of (prefix s) = s
-    prefix_of _ = []
 
 -- How a contract reads a part of a known form.
 pub as_owner : {m : Model} {s : List Model} → m ≡ owner s

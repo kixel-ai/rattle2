@@ -35,7 +35,7 @@ writer-impl-Writer-add-new-requires-clause-ordered known =
     let is = known.ranges.self-invariant in
     subst Ordered (sym items)
       (ordered_next old.ledger.items (item args.stamp args.payload) old.group old.route old.time is.ordered is.below
-        known.requires.later.0 (omega known.requires.next.1) known.requires.later.1)
+        known.requires.later.0 (sym known.requires.next.1) known.requires.later.1)
 
 pub writer-impl-Writer-add-invariant_of-self {𝓁} : writer-impl-Writer-add-invariant_of-self-goal {𝓁}
 writer-impl-Writer-add-invariant_of-self known =
@@ -57,10 +57,10 @@ writer-impl-Writer-add-invariant_of-self known =
       counts = grind only (items, length-append old.ledger.items [ new ], is.counts, next);
       ordered = subst Ordered (sym items)
         (ordered_next old.ledger.items new old.group old.route old.time is.ordered is.below
-          known.requires.later.0 (omega known.requires.next.1) known.requires.later.1);
+          known.requires.later.0 (sym known.requires.next.1) known.requires.later.1);
       below = subst (λ it. AllBelow it (args.stamp.group + 1) old.route args.stamp.time) (sym items)
-        (below_next old.ledger.items new old.group old.route old.time (args.stamp.group + 1) old.route args.stamp.time
-          is.below (omega known.requires.later.0) omega known.requires.later.1 omega (omega known.requires.next.1) omega);
+        (below_next old.ledger.items new old.group old.route old.time (args.stamp.group + 1) args.stamp.time
+          is.below (omega known.requires.later.0) known.requires.later.1 omega known.requires.next.1 omega);
       no_gap = subst (λ it. NoGap it (args.stamp.seq + 1)) (sym kept)
         (subst (NoGap (old.kept ++ [ known.new-entry.result ])) next
           (no_gap_next old.kept known.new-entry.result old.next is.no_gap seq));

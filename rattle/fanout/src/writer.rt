@@ -36,7 +36,7 @@ pub struct Writer {
     next: u64,
     /// The publisher whose entries are welcome.
     route: u64,
-    /// The first group that wasn't published, nor any after it.
+    /// The first group that this route hasn't published, nor any after it.
     group: u64,
     /// When the last entry was published.
     time: u64,
@@ -57,7 +57,7 @@ pub struct Writer {
     ghost place: { (segment.base ≤ next) × (next ≤ segment.base + 32) × (oldest ≤ segment.base) × (oldest + length kept ≤ next) },
 }
 
-/// Its readers take what is left, and then learn that it is closed. Call `close` first to wake them.
+/// Without a `close` before, what its readers have yet to take is evicted, and nothing wakes them.
 impl Drop for Writer {
     fn drop(&mut self) {
         self.home.close();
@@ -121,7 +121,7 @@ impl Writer {
     }
 
     /// Hands the log to another publisher, whose route this returns. Whatever the old one still sends is refused. Readers
-    /// stay where they are, and go on from the old one's entries to the new one's.
+    /// stay where they are, and go on from the old one's entries to the new one's, whose groups may start over.
     #[total]
     pub fn switch(&mut self) -> Result<u64, Refused>
         ensures log { (self.new.ledger ≡ self.old.ledger) × (self.new.kept ≡ self.old.kept) }
@@ -131,6 +131,7 @@ impl Writer {
             return Err(Refused::Exhausted);
         }
         self.route += 1;
+        self.group = 0;
         Ok(self.route)
     }
 
@@ -236,7 +237,10 @@ impl Writer {
         panics_only_if { ⊥ }
     {
         self.evict_old(now);
-        self.retire();
+        // Once closed, the readers still need the segments of what they are left with.
+        if !self.is_closed {
+            self.retire();
+        }
     }
 
     #[inline]
@@ -297,12 +301,18 @@ impl Writer {
         }
     }
 
-    /// Refuses further entries. Then call `ring`.
+    /// Refuses further entries, and leaves those that it keeps to the readers. Then call `ring`.
     #[total]
     pub fn close(&mut self)
-        ensures { (self.new.ledger ≡ self.old.ledger) × (self.new.kept ≡ self.old.kept) }
+        ensures { self.new.ledger ≡ self.old.ledger }
     {
+        if self.is_closed {
+            return;
+        }
         self.is_closed = true;
+        let mut kept = VecDeque::new();
+        std::mem::swap(&mut self.kept, &mut kept);
+        self.home.keep(kept);
         self.home.close();
     }
 }

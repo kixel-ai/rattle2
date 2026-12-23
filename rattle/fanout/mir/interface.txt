@@ -92,6 +92,7 @@ public_type fanout::home::Home {
     field "bells" "Mutex<Vec<Arc<Bell>>, Leveled>" private invariant
     field "ringers" "AtomicU64" private
     field "is_closed" "AtomicBool" private
+    field "tail" "SetOnce<VecDeque<Arc<Entry>>>" private
     ghost "levels"
     send
     sync

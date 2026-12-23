@@ -92,6 +92,14 @@ BUGS = {
         ["`writer-impl-Writer-switch` has goals"],
         True,
     ),
+    # Lets the groups start over without a new route.
+    "forgets_group": (
+        "writer.rt",
+        "        self.group = stamp.group + 1;\n",
+        "        self.group = 0;\n",
+        ["proofs/Writing.antt", "AllBelow"],
+        False,
+    ),
     # Doesn't say that an entry was evicted before it came to it.
     "silent_miss": (
         "reader.rt",
@@ -138,6 +146,22 @@ BUGS = {
                     self.missed += 1;
                 }
                 return Next::Empty;""",
+        [],
+        True,
+    ),
+    # Evicts what readers have yet to take when it closes. Contracts see nothing in a `Weak`.
+    "drops_tail": (
+        "writer.rt",
+        "        self.home.keep(kept);\n",
+        "        drop(kept);\n",
+        [],
+        True,
+    ),
+    # Lets go of the segments that readers still need after the close.
+    "retires_tail": (
+        "writer.rt",
+        "        if !self.is_closed {\n            self.retire();\n        }\n",
+        "        self.retire();\n",
         [],
         True,
     ),

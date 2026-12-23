@@ -60,9 +60,10 @@ fn a_reader_goes_on_after_a_switch() {
     let old = publisher.route();
     assert!(publisher.switch() == Some(1));
     assert!(matches!(publisher.publish(old, 2, 0, Vec::new(), &mut |_: u64| {}), Err(Refused::Stale)));
-    assert!(matches!(publisher.publish(1, 1, 0, Vec::new(), &mut |_: u64| {}), Err(Refused::Repeated)));
-    fill(&mut publisher, 2..3, 0);
-    assert!(next(&mut reader, 0) == 0 && next(&mut reader, 0) == 1 && next(&mut reader, 0) == 2);
+    // The new one's groups start over.
+    fill(&mut publisher, 0..1, 0);
+    assert!(matches!(publisher.publish(1, 0, 0, Vec::new(), &mut |_: u64| {}), Err(Refused::Repeated)));
+    assert!(next(&mut reader, 0) == 0 && next(&mut reader, 0) == 1 && next(&mut reader, 0) == 0);
     assert!(reader.missed() == 0);
 }
 
@@ -95,7 +96,25 @@ fn a_message_outlives_its_log() {
     fill(&mut publisher, 1..40, 0);
     let mut late = log.share().subscribe();
     drop(publisher);
-    // What was left went with the publisher.
+    // Nobody closed it, so what was left went with the publisher.
     assert!(next(&mut late, 0) == 1001 && next(&mut reader, 0) == 1001);
     assert!(message.payload().len() == 1 && message.payload()[0] == 7);
+}
+
+#[test]
+fn what_is_left_at_the_close_is_read() {
+    let Some(mut publisher) = Publisher::new(40, 1000) else { panic!() };
+    let log: Log = publisher.log();
+    let mut reader = log.subscribe();
+    fill(&mut publisher, 0..70, 0);
+    publisher.close(&mut |_: u64| {});
+    publisher.close(&mut |_: u64| {});
+    publisher.expire(5000);
+    drop(publisher);
+    let mut late = log.subscribe();
+    for seq in 30..70 {
+        assert!(next(&mut reader, 0) == seq && next(&mut late, 0) == seq);
+    }
+    assert!(next(&mut reader, 0) == 1001 && next(&mut late, 0) == 1001);
+    assert!(reader.missed() == 30);
 }

@@ -5,9 +5,9 @@ mod Ledgers ⦃this_target : ThisTarget⦄ where
 from Rattle.history.crate.needs use
     impl-Ledger-append-needs, impl-Ledger-new-needs, impl-Ledger-witness-needs
 from Rattle.history.crate.proofs.Laws use
-    as_owner, as_seen, compared, fits_appended, fits_same, laws
+    as_owner, as_seen, fits_appended, fits_same, laws
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
-from Rattle.history.specs use Log, Model, listed_in, log_of, owner, seen, starts
+from Rattle.history.specs use Log, Model, listed_in, log_of, owner, seen
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 

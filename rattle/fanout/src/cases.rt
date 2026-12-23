@@ -63,7 +63,10 @@ pub fn fanout_cases(bytes: &[u8]) -> u64
                 }
                 last
             }
-            8 => publisher.switch().unwrap_or(1000),
+            8 => {
+                group = 0;
+                publisher.switch().unwrap_or(1000)
+            }
             9 => {
                 now = now.wrapping_add(number * 4);
                 publisher.expire(now);

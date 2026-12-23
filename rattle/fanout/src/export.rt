@@ -11,7 +11,8 @@ use crate::writer::{Refused, Writer};
 use std::num::NonZero;
 use std::sync::Arc;
 
-/// The one that adds to a log. Dropping it closes the log, but `close` also wakes the readers.
+/// The one that adds to a log. End it with `close`. Just dropping it also closes the log, but evicts what readers have yet
+/// to read, and wakes nobody.
 #[derive(Drop)]
 pub struct Publisher {
     writer: Writer,
@@ -53,7 +54,7 @@ impl Publisher {
     }
 
     /// Hands the log to another route, and returns it. Whatever the old one still sends is refused, and readers just read
-    /// on. It is `None` if there were 2^64.
+    /// on. The new one's groups may start over. It is `None` if there were 2^64.
     #[total]
     pub fn switch(&mut self) -> Option<u64> {
         self.writer.switch().ok()
@@ -67,7 +68,8 @@ impl Publisher {
         self.writer.expire(now)
     }
 
-    /// Refuses further messages, and wakes everyone. Readers take what is left first.
+    /// Refuses further messages, and wakes everyone. Readers take what is left first, also once this is dropped. It is freed
+    /// with the last of them and of the `Log`s, and `expire` no longer evicts it.
     pub fn close(&mut self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop))
         panics_only_if { ⊤ }
     {

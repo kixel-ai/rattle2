@@ -3,8 +3,6 @@
 //!
 //! An item is a `specs.Model`, a tree of numbers, into which a user puts what it wants to remember.
 
-ghost { use Rattle.core.specs.Threads.Algebra.Parts as algebra };
-
 use std::algebra::{Algebra, Element};
 
 /// Lists of which one owner has the whole, and any number of others a prefix.
@@ -68,33 +66,4 @@ impl Ledger {
         self.whole = whole;
         Seen { prefix }
     }
-
-    /// What was seen of this ledger is still where it was. It says nothing of another ledger's.
-    #[total]
-    pub fn compare(&mut self, seen: &mut Seen)
-        ensures same { (self.new ≡ self.old) × (seen.new ≡ seen.old) }
-        ensures prefix {
-            seen.old.name ≡ self.old.name → specs.starts seen.old.items self.old.items ≡ true
-        }
-    {
-        let mut whole = Element::new();
-        let mut prefix = Element::new();
-        std::mem::swap(&mut self.whole, &mut whole);
-        std::mem::swap(&mut seen.prefix, &mut prefix);
-        let (whole, prefix) = beside(whole, prefix);
-        self.whole = whole;
-        seen.prefix = prefix;
-    }
-}
-
-/// Gives both back. Two parts of one state compose, so its proof, which is by hand, learns that they do.
-#[total]
-fn beside(one: Element<Appends>, other: Element<Appends>) -> (Element<Appends>, Element<Appends>)
-    ensures same { (result.0 ≡ one) × (result.1 ≡ other) }
-    ensures fits {
-        one.name ≡ other.name
-        → algebra.IsValid (algebra.composed specs.composition one.part other.part)
-    }
-{
-    (one, other)
 }

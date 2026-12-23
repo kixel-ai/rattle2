@@ -44,6 +44,8 @@ fn publish_all(publisher: &mut Publisher) -> bool {
         }
     }
     publisher.close(&mut |_: u64| wakes = wakes.wrapping_add(1));
+    // It is too late for this to evict anything.
+    publisher.expire(u64::MAX);
     is_right && wakes > 0
 }
 
@@ -107,6 +109,7 @@ fn round(capacity: usize, max_age: u64) -> bool {
             reading.unlock();
         },
     );
+    drop(world.publisher.into_inner());
     let mut reading = world.reading.into_inner();
     // Whatever was left, all of it is in one of the counts now.
     let is_closed = reading.drain(reading.next);

@@ -113,6 +113,8 @@ fn run(capacity: usize, workers: usize) {
             assert_eq!(done.ok(), Some(seq));
         }
         publisher.close(&mut wake);
+        // Readers may be far from done, and still get the rest.
+        drop(publisher);
     });
 }
 

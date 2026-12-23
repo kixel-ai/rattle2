@@ -1,7 +1,9 @@
 //! What the writer and its readers share. Only joining, and coming back from far behind, takes a lock.
 
 use crate::bell::Bell;
+use crate::entry::Entry;
 use crate::segment::Segment;
+use core::sync::SetOnce;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Leveled, Mutex};
@@ -62,6 +64,8 @@ pub struct Home {
     /// How many bells there are, so that the writer locks them only if one was added.
     ringers: AtomicU64,
     is_closed: AtomicBool,
+    /// What the writer still kept when it closed the log, so that readers get it though the writer is gone.
+    tail: SetOnce<VecDeque<Arc<Entry>>>,
     ghost levels: { (chain ≡ specs.at 0) × (bells ≡ specs.at 0) },
 }
 
@@ -79,6 +83,7 @@ impl Home {
             bells: Mutex::with_level(Vec::new()),
             ringers: AtomicU64::new(0),
             is_closed: AtomicBool::new(false),
+            tail: SetOnce::new(),
         }
     }
 
@@ -86,6 +91,12 @@ impl Home {
     #[total]
     pub(crate) fn is_closed(&self) -> bool {
         self.is_closed.load(Ordering::Acquire)
+    }
+
+    /// Only the writer calls this, and only once.
+    #[total]
+    pub(crate) fn keep(&self, tail: VecDeque<Arc<Entry>>) {
+        let _ = self.tail.set(tail);
     }
 
     #[total]

@@ -6,6 +6,7 @@ from RattleOwnership.Model use left_of, listed, number, number_of, pair, right_o
 from native.List use get_elem?, length
 from std.List use List, map
 from std.Option use some
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 abbrev pub item_of : (group route time : ℕ) (payload : List ℕ) → Model
@@ -31,12 +32,16 @@ At items i it = get_elem? items i ≡ some it
 abbrev pub EndsWith : List Model → ℕ → Model → Type 0
 EndsWith items seq it = (length items ≡ seq + 1) × At items seq it
 
--- An entry has a later group than any before it, and neither an older publisher nor an earlier time.
+-- A later route comes after an earlier one, whatever its groups are.
+abbrev pub Before : (route group route_2 group_2 : ℕ) → Type 0
+Before route group route_2 group_2 = (route < route_2) ⊎ ((route ≡ route_2) × (group < group_2))
+
+-- An entry is from a later route than any before it, or from the same one and of a later group. Nor is it of an earlier time.
 abbrev pub Ordered : List Model → Type 0
 Ordered items =
     (i j : ℕ) (a b : Model) → i < j → At items i a → At items j b
-    → (group_in a < group_in b) × (route_in a ≤ route_in b) × (time_in a ≤ time_in b)
+    → Before (route_in a) (group_in a) (route_in b) (group_in b) × (time_in a ≤ time_in b)
 
 abbrev pub AllBelow : List Model → (group route time : ℕ) → Type 0
 AllBelow items group route time =
-    (i : ℕ) (a : Model) → At items i a → (group_in a < group) × (route_in a ≤ route) × (time_in a ≤ time)
+    (i : ℕ) (a : Model) → At items i a → Before (route_in a) (group_in a) route group × (time_in a ≤ time)

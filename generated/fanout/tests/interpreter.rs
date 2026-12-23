@@ -84,7 +84,10 @@ fn from_safe_rust(bytes: &[u8]) -> u64 {
                 }
                 last
             }
-            8 => publisher.switch().unwrap_or(1000),
+            8 => {
+                group = 0;
+                publisher.switch().unwrap_or(1000)
+            }
             9 => {
                 now += number * 4;
                 publisher.expire(now);

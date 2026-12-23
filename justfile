@@ -26,15 +26,29 @@ migrate from to *conditions: toolchain
 
 # Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
 mir: toolchain
-    quest gate rattle/mir.sh
+    quest gate rattle/mir.sh rattle/spike/mir
+    cargo run -q -p mir2c -- spike::sum spike::tally <rattle/spike/mir/program.mir >python/src/spike.c
 
 # Test `just prove` on crates that hold and crates that don't.
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Prove again all that we say is proven, with Anthropic's Rattle in place of our fork, and no cache.
+verify-upstream:
+    quest gate rattle/verify-upstream.sh
+
+# Compare how long Anthropic's Rattle and our fork take to prove our crates.
+timings *rounds: toolchain
+    RATTLE_PIN=upstream rattle/toolchain.sh
+    quest gate rattle/timings.py {{ rounds }}
+
 # Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
+
+# The same, but starting from Anthropic's compiler, which takes minutes.
+rebuild:
+    quest gate --timeout 2h rattle/toolchain.sh --rebuild
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:

@@ -16,6 +16,7 @@ Modeled on scripts/prove of https://github.com/omnet-systems/rattle-http (MIT).
 import hashlib
 import os
 import re
+import resource
 import shutil
 import subprocess
 import sys
@@ -383,6 +384,8 @@ def make_mirtext():
 def main():
     with ThreadPoolExecutor(STEPS) as pool:
         run(pool)
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    print(f"{used.ru_utime + used.ru_stime:7.1f} s  of CPU time in all", file=sys.stderr)
 
 
 def run(pool):

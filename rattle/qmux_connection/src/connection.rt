@@ -1,0 +1,304 @@
+//! The state of a connection, and how it ends.
+
+use crate::cause::{Cause, Lost};
+use crate::config::Config;
+use crate::datagrams::Arrived;
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_fields::Side;
+use kuic_frame::TransportError;
+use qmux_order::Wake;
+use qmux_streams::{Sent, Streams};
+use qmux_wire::{DEFAULT_MAX_RECORD_SIZE, Jitter, MAX_FRAME_SIZE, Timer, Version, sooner};
+use std::collections::VecDeque;
+use std::time::Duration;
+
+/// The most space for frames in a record. Then the bytes of a STREAM frame never go over what peers in the wild take.
+const MAX_RECORD_BUDGET: usize = MAX_FRAME_SIZE - 30;
+
+/// What we still need of the peer's parameters.
+#[derive(Copy, Clone)]
+pub(crate) struct Peer {
+    pub max_record_size: u64,
+    pub max_datagram_frame_size: Option<u64>,
+}
+
+/// One message for the transport, and what counts as delivered once it took it.
+#[derive(Drop)]
+pub(crate) struct Message {
+    pub bytes: Vec<u8>,
+    pub sent: Sent,
+}
+
+#[derive(Drop)]
+pub struct Connection {
+    pub(crate) config: Config,
+    pub(crate) side: Side,
+    pub(crate) streams: Streams,
+    pub(crate) timer: Timer,
+
+    /// Whether our parameters went out. They come first, even if the connection ended.
+    pub(crate) params_sent: bool,
+    pub(crate) peer: Option<Peer>,
+    pub(crate) protocol: Option<String>,
+
+    /// Why the connection ended, once it did. It never changes after that.
+    pub(crate) cause: Option<Cause>,
+    /// Whether the peer is still to hear of it.
+    pub(crate) farewell: bool,
+    /// Whether nothing more is written.
+    pub(crate) done: bool,
+
+    pub(crate) next_ping: u64,
+    pub(crate) greatest_ping: Option<u64>,
+    pub(crate) ping_request: bool,
+    /// The highest request to answer. One answer does for all up to it.
+    pub(crate) ping_response: Option<VarInt>,
+
+    pub(crate) arrived: Arrived,
+
+    /// On draft-00, the frames that were written with the last one.
+    pub(crate) queued: VecDeque<Message>,
+    /// What each message that the transport didn't take yet has, oldest first.
+    pub(crate) unconfirmed: VecDeque<Sent>,
+}
+
+impl Connection {
+    /// `side` says which streams are ours, and `jitter` when we probe.
+    pub fn new(config: Config, side: Side, jitter: Jitter, now: Instant) -> Connection {
+        let mut config = config;
+        if !config.version.uses_records() {
+            config.idle_timeout = None;
+            config.max_datagram_frame_size = None;
+            config.rtt_interval = None;
+        }
+        let streams = Streams::new(
+            side,
+            config.max_streams,
+            config.send_window,
+            config.receive_window,
+            config.stream_receive_window,
+        );
+        let timer = Timer::new(config.handshake_timeout, config.ping_interval, jitter, now);
+        Connection {
+            config,
+            side,
+            streams,
+            timer,
+            params_sent: false,
+            peer: None,
+            protocol: None,
+            cause: None,
+            farewell: false,
+            done: false,
+            next_ping: 0,
+            greatest_ping: None,
+            ping_request: false,
+            ping_response: None,
+            arrived: Arrived::new(),
+            queued: VecDeque::new(),
+            unconfirmed: VecDeque::new(),
+        }
+    }
+
+    pub fn side(&self) -> Side {
+        self.side
+    }
+
+    pub fn version(&self) -> Version {
+        self.config.version
+    }
+
+
+    /// Whether the peer's parameters arrived and the connection is still up.
+    pub fn is_established(&self) -> bool {
+        self.peer.is_some() && !self.is_closed()
+    }
+
+    pub fn is_closed(&self) -> bool
+        ensures { result ≡ true ↔ self.now.cause ≢ None }
+    {
+        self.cause.is_some()
+    }
+
+    /// Whether it ended and nothing is left to write, so that the transport may be shut down.
+    pub fn is_drained(&self) -> bool {
+        self.is_closed() && !self.farewell && self.queued.is_empty()
+    }
+
+    /// Why the connection ended, if it did.
+    pub fn cause(&self) -> Option<&Cause> {
+        self.cause.as_ref()
+    }
+
+    /// The next one to call again.
+    pub fn next_wake(&mut self) -> Option<Wake>
+        ensures { self.new.cause ≡ self.old.cause }
+    {
+        self.streams.waits.next_wake()
+    }
+
+    /// Whether the peer's parameters arrived, or waits for them.
+    pub fn connected(&mut self) -> Result<bool, Lost>
+        ensures { self.new.cause ≡ self.old.cause }
+    {
+        if self.peer.is_some() {
+            return Ok(true);
+        }
+        if self.is_closed() {
+            return Err(Lost);
+        }
+        self.streams.waits.wait_for(Wake::Connected);
+        Ok(false)
+    }
+
+    /// Whether the connection ended, or waits for that.
+    pub fn closed(&mut self) -> bool
+        ensures { self.new.cause ≡ self.old.cause }
+    {
+        if self.is_closed() {
+            return true;
+        }
+        self.streams.waits.wait_for(Wake::Closed);
+        false
+    }
+
+    /// The protocol that both agreed on here, once the peer's parameters arrived.
+    pub fn protocol(&self) -> Option<&String> {
+        self.protocol.as_ref()
+    }
+
+    /// The smoothed round-trip time, once a QX_PING was answered.
+    pub fn rtt(&self) -> Option<Duration> {
+        self.timer.rtt()
+    }
+
+    /// Whether it can ask a silent peer whether it is still there.
+    pub fn probes(&self) -> bool {
+        self.config.version.uses_records()
+    }
+
+    /// Whether the peer was silent for twice as long as we wait between probes.
+    pub fn is_stale(&self) -> bool {
+        self.timer.is_stale()
+    }
+
+    /// Whether [`Self::is_stale`] isn't `stale` any more, or waits for that.
+    pub fn stale_changed(&mut self, stale: bool) -> bool
+        ensures { self.new.cause ≡ self.old.cause }
+    {
+        if self.is_stale() != stale {
+            return true;
+        }
+        self.streams.waits.wait_for(Wake::Stale);
+        false
+    }
+
+    /// Whether the transport refuses writes. The peer is there then, just slow, so the idle timeout waits once more.
+    pub fn set_backpressured(&mut self, backpressured: bool)
+        ensures { self.new.cause ≡ self.old.cause }
+    {
+        self.timer.set_backpressured(backpressured);
+    }
+
+    /// Closes the connection, unless it ended. Send all that [`Self::transmit`] gives until [`Self::is_drained`].
+    pub fn close(&mut self, code: VarInt, reason: &[u8])
+        ensures ended { self.new.cause ≢ None }
+        ensures first { self.old.cause ≢ None → self.new ≡ self.old }
+    {
+        self.terminate(Cause::LocallyClosed { code, reason: reason.to_vec() }, true);
+    }
+
+    /// The peer broke the rules of the transport, as when a record is too long to keep.
+    pub fn handle_violation(&mut self, error: TransportError)
+        ensures ended { self.new.cause ≢ None }
+        ensures first { self.old.cause ≢ None → self.new ≡ self.old }
+    {
+        self.terminate(Cause::Transport(error), true);
+    }
+
+    /// The transport failed, or ended without a CONNECTION_CLOSE.
+    pub fn transport_closed(&mut self)
+        ensures ended { self.new.cause ≢ None }
+        ensures first { self.old.cause ≢ None → self.new ≡ self.old }
+    {
+        self.terminate(Cause::Reset, false);
+    }
+
+    /// Ends the connection, unless it ended: the first cause stays.
+    pub(crate) fn terminate(&mut self, cause: Cause, farewell: bool)
+        ensures ended { self.new.cause ≢ None }
+        ensures first { self.old.cause ≢ None → self.new ≡ self.old }
+        ensures queued { self.new.queued ≡ self.old.queued }
+    {
+        if self.cause.is_some() {
+            return;
+        }
+        self.cause = Some(cause);
+        self.farewell = farewell;
+        self.streams.waits.wake_everyone();
+    }
+
+    /// The space for frames in a record.
+    pub(crate) fn budget(&self) -> usize
+        ensures { result ≤ 16354 }
+    {
+        let size = match &self.peer {
+            Some(peer) => peer.max_record_size,
+            None => DEFAULT_MAX_RECORD_SIZE as u64,
+        };
+        match usize::try_from(size) {
+            Ok(size) => size.min(MAX_RECORD_BUDGET),
+            Err(_) => MAX_RECORD_BUDGET,
+        }
+    }
+
+    /// When to call [`Self::handle_timeout`].
+    pub fn timeout(&self) -> Option<Instant> {
+        if self.is_closed() {
+            return None;
+        }
+        sooner(self.timer.next(), self.streams.outbound.deadline())
+    }
+
+    pub fn handle_timeout(&mut self, now: Instant)
+        ensures { self.old.cause ≢ None → self.new ≡ self.old }
+    {
+        if self.is_closed() {
+            return;
+        }
+        let due = self.timer.poll(now);
+        if due.handshake {
+            self.terminate(Cause::HandshakeTimeout, false);
+        } else if due.idle {
+            self.terminate(Cause::TimedOut, false);
+        } else if due.ping {
+            self.ping_request = true;
+            self.streams.waits.wake_for(Wake::Transmit);
+        }
+        if due.stale {
+            self.streams.waits.wake_for(Wake::Stale);
+        }
+        self.observe(now);
+    }
+
+    /// Counts how long writers wait for the peer, and takes back credit that nobody used.
+    pub(crate) fn observe(&mut self, now: Instant)
+        ensures cause { self.new.cause ≡ self.old.cause }
+        ensures done { self.new.done ≡ self.old.done }
+        ensures queued { self.new.queued ≡ self.old.queued }
+        ensures books {
+            self.old.cause ≢ None
+            → (self.new.streams.outbound.book ≡ self.old.streams.outbound.book)
+            × (self.new.streams.inbound.book ≡ self.old.streams.inbound.book)
+            × (self.new.streams.outbound.order ≡ self.old.streams.outbound.order)
+            × (self.new.streams.ids ≡ self.old.streams.ids)
+        }
+    {
+        let closed = self.is_closed();
+        if !closed {
+            self.streams.settle(now);
+        }
+        self.streams.observe(now, closed);
+    }
+}

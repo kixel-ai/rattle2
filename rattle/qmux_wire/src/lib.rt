@@ -10,7 +10,10 @@ pub mod params;
 pub mod timer;
 pub mod version;
 
-pub use frame::Frame;
-pub use params::{Limits, Params};
-pub use timer::{Due, Timer};
+pub use frame::{
+    Frame, MAX_FRAME_SIZE, PING_SIZE_BOUND, encoding_error, next_frame, parameters_size, write_parameters, write_ping_request,
+    write_ping_response,
+};
+pub use params::{DEFAULT_MAX_RECORD_SIZE, Limits, Params, agree};
+pub use timer::{Due, Jitter, Timer, negotiate_idle, sooner};
 pub use version::Version;

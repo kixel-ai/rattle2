@@ -125,7 +125,9 @@ fn next_quic<'a>(rest: &mut &'a [u8], ty: u64) -> Result<Option<Frame<'a>>, Tran
 }
 
 /// How many bytes [`write_parameters`] appends.
-pub fn parameters_size(params: &[u8]) -> usize {
+pub fn parameters_size(params: &[u8]) -> usize
+    ensures { length params.now ≤ result }
+{
     let Ok(ty) = VarInt::from_u64(TRANSPORT_PARAMETERS) else { return usize::MAX };
     let Ok(len) = VarInt::from_u64(params.len() as u64) else { return usize::MAX };
     params.len().saturating_add(ty.size() + len.size())

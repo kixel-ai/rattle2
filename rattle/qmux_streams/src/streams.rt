@@ -347,7 +347,11 @@ impl Streams {
 
     // ---- Time
 
-    pub fn observe(&mut self, now: Instant, closed: bool) {
+    pub fn observe(&mut self, now: Instant, closed: bool)
+        ensures books { (self.new.outbound.book ≡ self.old.outbound.book) × (self.new.inbound.book ≡ self.old.inbound.book) }
+        ensures order { self.new.outbound.order ≡ self.old.outbound.order }
+        ensures ids { self.new.ids ≡ self.old.ids }
+    {
         self.outbound.observe(now, closed);
         self.inbound.observe(now, closed);
     }

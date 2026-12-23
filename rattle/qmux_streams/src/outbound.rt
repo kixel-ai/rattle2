@@ -570,7 +570,9 @@ impl Outbound {
     }
 
     /// Counts how long writers wait for the peer's credit.
-    pub fn observe(&mut self, now: kio::clock::Instant, closed: bool) {
+    pub fn observe(&mut self, now: kio::clock::Instant, closed: bool)
+        ensures { self.new ≡ record self.old { stalls = self.new.stalls } }
+    {
         let waiting = !closed && self.book.credit() == 0 && !self.line.is_empty();
         self.stalls.observe(now, waiting);
     }

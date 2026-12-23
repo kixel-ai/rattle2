@@ -526,7 +526,9 @@ impl Inbound {
     }
 
     /// Counts how long eviction waits while the window is spent.
-    pub fn observe(&mut self, now: kio::clock::Instant, closed: bool) {
+    pub fn observe(&mut self, now: kio::clock::Instant, closed: bool)
+        ensures { self.new ≡ record self.old { holds = self.new.holds } }
+    {
         self.holds.observe(now, !closed && self.book.is_spent());
     }
 

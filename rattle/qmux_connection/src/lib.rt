@@ -1,0 +1,19 @@
+//! One endpoint of QMux: QUIC's streams and datagrams over one reliable, ordered transport (draft-ietf-quic-qmux).
+//!
+//! A port of `kuic::connection::mux`. It does no I/O. The caller hands it each record that the transport delivers, sends what
+//! [`Connection::transmit`] returns, calls [`Connection::handle_timeout`] when [`Connection::timeout`] says so, and after
+//! each call asks [`Connection::next_wake`] who to call again. All that the transport takes counts as delivered.
+#![total]
+
+mod calls;
+mod cause;
+mod config;
+mod connection;
+mod datagrams;
+mod receive;
+mod transmit;
+
+pub use cause::{Cause, Lost};
+pub use config::{Config, Limits};
+pub use connection::Connection;
+pub use datagrams::SendFail;

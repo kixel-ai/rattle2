@@ -1,0 +1,267 @@
+//! What the peer's records do.
+
+use crate::cause::Cause;
+use crate::connection::{Connection, Peer};
+use kio::clock::Instant;
+use kuic_base::coding::{Codec, Reader};
+use kuic_base::varint::VarInt;
+use kuic_fields::Side;
+use kuic_frame::{Code, FrameType, Stream, TransportError, kind};
+use qmux_order::Wake;
+use qmux_streams::{Limits, MAX_STREAMS};
+use qmux_wire::{Frame, MAX_FRAME_SIZE, Params, Version, agree, encoding_error, negotiate_idle, next_frame, params};
+use std::time::Duration;
+
+fn violation(reason: &str) -> TransportError {
+    TransportError::new(Code::PROTOCOL_VIOLATION, reason)
+}
+
+/// A frame that has no place here.
+fn refused(reason: &str, ty: VarInt) -> TransportError {
+    let mut error = encoding_error(reason);
+    error.frame = Some(FrameType(ty));
+    error
+}
+
+/// A timeout in milliseconds, or 0 for none.
+pub(crate) fn millis(timeout: Option<Duration>) -> VarInt {
+    let Some(timeout) = timeout else { return VarInt::from_u32(0) };
+    match u64::try_from(timeout.as_millis()) {
+        Ok(millis) => VarInt::from_u64(millis).unwrap_or(VarInt::MAX),
+        Err(_) => VarInt::MAX,
+    }
+}
+
+impl Connection {
+    /// Takes a record, or a frame on draft-00. Once the connection ended, it does nothing.
+    ///
+    /// A peer that breaks the protocol ends the connection, and hears of it from the next [`Self::transmit`].
+    pub fn handle_record(&mut self, record: &[u8], now: Instant)
+        ensures { self.old.cause ≢ None → self.new ≡ self.old }
+    {
+        if self.is_closed() {
+            return;
+        }
+        if self.timer.on_recv(now) {
+            self.streams.waits.wake_for(Wake::Stale);
+        }
+        if let Err(error) = self.process(record, now) {
+            self.terminate(Cause::Transport(error), true);
+        }
+        let closed = self.is_closed();
+        self.streams.observe(now, closed);
+    }
+
+    fn process(&mut self, record: &[u8], now: Instant) -> Result<(), TransportError> {
+        let records = self.config.version.uses_records();
+        let limit = if records { self.config.max_record_size.into_inner() } else { MAX_FRAME_SIZE as u64 };
+        if record.len() as u64 > limit {
+            return Err(encoding_error(if records {
+                "record exceeds max_record_size"
+            } else {
+                "frame exceeds max_frame_size"
+            }));
+        }
+        let mut rest = record;
+        let mut some = false;
+        'frames: loop {
+            let before = rest;
+            let Some(frame) = next_frame(&mut rest)? else { break };
+            let bytes = &before[..before.len().saturating_sub(rest.len())];
+            // Each byte of padding is a frame.
+            let one = bytes.len() <= 1 || !matches!(frame, Frame::Quic(kuic_frame::Frame::Padding));
+            if !records && (some || !one) {
+                return Err(encoding_error("draft-00 message carries more than one frame"));
+            }
+            some = true;
+            self.on_frame(frame, bytes, now)?;
+            if self.is_closed() {
+                // What follows a CONNECTION_CLOSE says nothing.
+                return Ok(());
+            }
+        }
+        if !some {
+            return Err(encoding_error("record carries no frames"));
+        }
+        self.streams.plan_raises();
+        Ok(())
+    }
+
+    /// `bytes` is the frame as it came.
+    fn on_frame(&mut self, frame: Frame<'_>, bytes: &[u8], now: Instant) -> Result<(), TransportError> {
+        let version = self.config.version;
+        if self.peer.is_none() && version.is_strict() {
+            // Draft-02 has the parameters come first.
+            let first = matches!(frame, Frame::TransportParameters(_) | Frame::Quic(kuic_frame::Frame::Padding));
+            if !first {
+                return Err(violation("first frame was not QX_TRANSPORT_PARAMETERS"));
+            }
+        }
+        match frame {
+            Frame::TransportParameters(_) if self.peer.is_some() => {
+                Err(violation("duplicate QX_TRANSPORT_PARAMETERS"))
+            }
+            Frame::TransportParameters(params) => self.on_params(params, now),
+            Frame::PingRequest(_) | Frame::PingResponse(_) if !version.uses_records() => {
+                Err(encoding_error("QX_PING on draft-00"))
+            }
+            Frame::PingRequest(number) => self.on_ping(number),
+            Frame::PingResponse(number) => {
+                let number = number.into_inner();
+                if version.is_strict() && number >= self.next_ping {
+                    return Err(violation("QX_PING response to a request never sent"));
+                }
+                self.timer.pong(number, now);
+                Ok(())
+            }
+            Frame::Continue(stream) => {
+                let offset = match self.streams.next_offset(stream.id) {
+                    Some(offset) => offset,
+                    None => 0,
+                };
+                self.streams.on_data(stream.id, offset, stream.bytes, stream.fin)
+            }
+            Frame::Quic(frame) => self.on_quic(frame, bytes),
+        }
+    }
+
+    fn on_ping(&mut self, number: VarInt) -> Result<(), TransportError> {
+        let value = number.into_inner();
+        if self.config.version.is_strict() && self.greatest_ping.is_some_and(|greatest| value <= greatest) {
+            return Err(violation("QX_PING sequence number did not increase"));
+        }
+        self.greatest_ping = Some(value);
+        let higher = match self.ping_response {
+            Some(last) => last.into_inner() < value,
+            None => true,
+        };
+        if higher {
+            self.ping_response = Some(number);
+        }
+        Ok(())
+    }
+
+    fn on_quic(&mut self, frame: kuic_frame::Frame<'_>, bytes: &[u8]) -> Result<(), TransportError> {
+        use kuic_frame::Frame;
+        match frame {
+            Frame::Padding => Ok(()),
+            Frame::Stream(stream) => self.on_stream(stream),
+            Frame::ResetStream(reset) => {
+                if reset.reliable_size.is_some() && !self.config.version.is_strict() {
+                    return Err(refused("unsupported RESET_STREAM_AT", VarInt::from_u32(kind::RESET_STREAM_AT as u32)));
+                }
+                self.streams.on_reset(reset)
+            }
+            Frame::StopSending(stop) => self.streams.on_stop(stop.id, stop.error_code),
+            Frame::MaxData(max) => {
+                self.streams.on_max_data(max.into_inner());
+                Ok(())
+            }
+            Frame::MaxStreamData { id, offset } => self.streams.on_max_stream_data(id, offset.into_inner()),
+            Frame::MaxStreams { dir, count } => self.streams.on_max_streams(dir, count.into_inner()),
+            Frame::DataBlocked { .. } => Ok(()),
+            Frame::StreamDataBlocked { id, .. } => {
+                if self.streams.is_send_only(id) {
+                    return Err(TransportError::new(
+                        Code::STREAM_STATE_ERROR,
+                        "STREAM_DATA_BLOCKED on send-only stream",
+                    ));
+                }
+                Ok(())
+            }
+            Frame::StreamsBlocked { limit, .. } => {
+                if limit.into_inner() > MAX_STREAMS {
+                    return Err(encoding_error("unrepresentable stream limit"));
+                }
+                Ok(())
+            }
+            Frame::Close(close) => {
+                self.terminate(Cause::from_peer(close), false);
+                Ok(())
+            }
+            Frame::Datagram(datagram) => self.on_datagram(datagram.bytes, bytes.len()),
+            // The rest is about packets, paths and TLS, which the transport takes care of.
+            _ => {
+                let mut buf = Reader::new(bytes);
+                let ty = VarInt::decode(&mut buf).unwrap_or(VarInt::from_u32(0));
+                Err(refused("frame prohibited in QMux", ty))
+            }
+        }
+    }
+
+    fn on_stream(&mut self, stream: Stream<'_>) -> Result<(), TransportError> {
+        let offset = stream.offset.into_inner();
+        // The transport keeps the order, so what doesn't go on where the stream stopped is the peer's mistake.
+        if self.streams.next_offset(stream.id).is_some_and(|next| next != offset) {
+            return Err(violation("stream data out of order"));
+        }
+        self.streams.on_data(stream.id, offset, stream.bytes, stream.fin)
+    }
+
+    /// `len` is how long the frame is, as it came.
+    fn on_datagram(&mut self, bytes: &[u8], len: usize) -> Result<(), TransportError> {
+        let Some(max) = self.config.max_datagram_frame_size else {
+            return Err(violation("unexpected DATAGRAM frame"));
+        };
+        if len as u64 > max.into_inner() {
+            return Err(violation("oversized datagram"));
+        }
+        if self.arrived.push(bytes, self.config.datagram_receive_buffer) {
+            self.streams.waits.wake_for(Wake::Datagram);
+        }
+        Ok(())
+    }
+
+    fn on_params(&mut self, bytes: &[u8], now: Instant) -> Result<(), TransportError> {
+        let version = self.config.version;
+        let peer = Params::read(self.side, version, bytes)?;
+        self.protocol = self.negotiate(&peer.protocols)?;
+        let limits = peer.limits;
+        self.streams.start(
+            Limits {
+                bidi_local: limits.max_stream_data_bidi_local.into_inner(),
+                bidi_remote: limits.max_stream_data_bidi_remote.into_inner(),
+                uni: limits.max_stream_data_uni.into_inner(),
+                // Only draft-02 has it.
+                reset_at: limits.reset_stream_at && version.is_strict(),
+            },
+            limits.max_data.into_inner(),
+            limits.max_streams_bidi.into_inner(),
+            limits.max_streams_uni.into_inner(),
+        );
+        let records = version.uses_records();
+        let idle = if records {
+            negotiate_idle(millis(self.config.idle_timeout).into_inner(), limits.max_idle_timeout.into_inner())
+        } else {
+            None
+        };
+        self.timer.established(idle, self.config.idle_timeout, self.config.rtt_interval, records, now);
+        self.peer = Some(Peer {
+            max_record_size: peer.max_record_size.into_inner(),
+            max_datagram_frame_size: limits.max_datagram_frame_size.map(|size| size.into_inner()),
+        });
+        self.streams.waits.wake_for(Wake::Connected);
+        Ok(())
+    }
+
+    /// The protocol that both offer. As with ALPN, the server's order decides, and to agree on none is an error.
+    fn negotiate(&self, theirs: &Option<Vec<String>>) -> Result<Option<String>, TransportError> {
+        let Some(ours) = &self.config.protocols else {
+            if theirs.is_some() {
+                return Err(params::error("unexpected application_protocols"));
+            }
+            return Ok(None);
+        };
+        let agreed = match theirs {
+            None => None,
+            Some(theirs) => match self.side {
+                Side::Server => agree(ours, theirs),
+                Side::Client => agree(theirs, ours),
+            },
+        };
+        if agreed.is_none() {
+            return Err(params::error("no common application protocol"));
+        }
+        Ok(agreed)
+    }
+}

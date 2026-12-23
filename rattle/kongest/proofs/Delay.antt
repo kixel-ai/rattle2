@@ -1,0 +1,418 @@
+-- Why the delay detector's times, sums and trend keep to their bounds.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Delay ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kongest.crate.needs use
+    bbr3-delay-impl-Detector-deltas-invariant_of-arrival_delta-goal,
+    bbr3-delay-impl-Detector-detect-invariant_of-over-goal,
+    bbr3-delay-impl-Detector-detect-not_nan_mul-modified-2-goal,
+    bbr3-delay-impl-Detector-detect-not_nan_mul-modified-goal,
+    bbr3-delay-impl-Detector-detect-update_threshold-requires-goal,
+    bbr3-delay-impl-Detector-update_threshold-invariant_of-self-2-goal,
+    bbr3-delay-impl-Detector-update_threshold-not_nan_add-threshold-2-goal,
+    bbr3-delay-impl-Detector-update_threshold-not_nan_mul-threshold-2-goal,
+    bbr3-delay-impl-Detector-update_trend-invariant_of-goal,
+    bbr3-delay-impl-Detector-update_trend-plus-accumulated-requires-goal,
+    bbr3-delay-impl-Drift-plus-invariant_of-result-goal, bbr3-delay-impl-Drift-toward-invariant_of-result-goal,
+    bbr3-delay-impl-Drift-toward-not_nan_add-result-goal, bbr3-delay-impl-Millis-between-invariant_of-result-goal,
+    bbr3-delay-millis-returns-goal, bbr3-delay-slope-loop-point-preserved-goal,
+    bbr3-delay-slope-loop-spread-preserved-goal, bbr3-delay-slope-not_nan_add-den-goal,
+    bbr3-delay-slope-not_nan_add-num-goal, bbr3-delay-slope-not_nan_mul-den-goal,
+    bbr3-delay-slope-not_nan_mul-num-goal, bbr3-delay-slope-not_nan_sub-across-goal,
+    bbr3-delay-slope-not_nan_sub-num-goal
+from Rattle.kongest.crate.proofs.Bounds use
+    above-of_int, either, is_finite-of_within, not_zero-of_above, number-abs, number-add, number-mul, number-mul_left,
+    plus-abs, plus-mul, quotient, relax, relax_above, within-add, within-clamped, within-div, within-mul, within-of_int,
+    within-sub, within-under, within_number
+from Rattle.kongest.specs.Floats use AtLeast, IsNumber, Upto, Within, power
+from RattleIeee.Compare use lt
+from RattleSep.Proofs.Ieee.Class use IsFinite
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleIeee.Round use round
+from std.Bool use cond, false, ◌||◌
+from RattleIeee.Arithmetic use add, div, mul, sub
+from RattleIeee.Float use Float, binary64, fin, is_nan, is_sign_negative, with_sign
+from RattleIntegers.Integer use negsuc, pos
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The difference of two times of the peer's clock.
+apart : (x y : Float) → Upto (power 74) x → Upto (power 74) y → Within (power 76) (sub binary64 x y)
+apart x y x_in y_in =
+    relax (add binary64 (power 74) (power 74)) (power 76) (sub binary64 x y)
+      (within-sub 1 (pos 74) 1 (pos 74) x y x_in.0 y_in.0) refl
+
+step : (x y : Float) → Within (power 76) x → Within (power 76) y → Within (power 77) (sub binary64 x y)
+step x y x_in y_in =
+    relax (add binary64 (power 76) (power 76)) (power 77) (sub binary64 x y)
+      (within-sub 1 (pos 76) 1 (pos 76) x y x_in y_in) refl
+
+apart_more : (x y : Float) → Within (power 76) x → Within (power 76) y → Within (power 77) (sub binary64 x y)
+apart_more = step
+
+pub bbr3-delay-millis-returns {𝓁} : bbr3-delay-millis-returns-goal {𝓁}
+bbr3-delay-millis-returns known =
+    let x = known.seconds.result in
+    let it = known.seconds.ensures.value in
+    (
+      relax (mul binary64 (power 64) (fin false 125 (pos 3))) (power 74) (mul binary64 x (fin false 125 (pos 3)))
+        (within-mul 1 (pos 64) 125 (pos 3) x (fin false 125 (pos 3)) it.0 refl) refl,
+      plus-mul x (fin false 125 (pos 3)) it.1 refl)
+
+pub bbr3-delay-impl-Millis-between-invariant_of-result {𝓁} : bbr3-delay-impl-Millis-between-invariant_of-result-goal {𝓁}
+bbr3-delay-impl-Millis-between-invariant_of-result known =
+    record { bounded = apart known.millis.result known.millis-2.result known.millis.ensures.value known.millis-2.ensures.value }
+
+pub bbr3-delay-impl-Detector-deltas-invariant_of-arrival_delta {𝓁} : bbr3-delay-impl-Detector-deltas-invariant_of-arrival_delta-goal {𝓁}
+bbr3-delay-impl-Detector-deltas-invariant_of-arrival_delta known =
+    record { bounded = apart known.millis.result known.millis-2.result known.millis.ensures.value known.millis-2.ensures.value }
+
+pub bbr3-delay-impl-Drift-plus-invariant_of-result {𝓁} : bbr3-delay-impl-Drift-plus-invariant_of-result-goal {𝓁}
+bbr3-delay-impl-Drift-plus-invariant_of-result known =
+    let x = known.args.self.value in
+    let y = known.args.step in
+    record { bounded =
+        relax (add binary64 (power 130) (power 77)) (power 130) (add binary64 x y)
+          (within-add 1 (pos 130) 1 (pos 77) x y known.ranges.self-invariant.bounded known.requires) refl }
+
+-- The weights add up to one.
+smoothed : (x y : Float)
+    → Within (power 130) x
+    → Within (power 130) y
+    → Within (power 130)
+        (add binary64 (mul binary64 (fin false 8106479329266893 (negsuc 52)) x)
+          (mul binary64 (fin false 900719925474099 (negsuc 52)) y))
+smoothed x y x_in y_in =
+    let old = fin false 8106479329266893 (negsuc 52) in
+    let new = fin false 900719925474099 (negsuc 52) in
+    relax (add binary64 (mul binary64 old (power 130)) (mul binary64 new (power 130))) (power 130)
+      (add binary64 (mul binary64 old x) (mul binary64 new y))
+      (within-add 8106479329266893 (pos 77) 900719925474099 (pos 77) (mul binary64 old x) (mul binary64 new y)
+        (within-mul 8106479329266893 (negsuc 52) 1 (pos 130) old x refl x_in)
+        (within-mul 900719925474099 (negsuc 52) 1 (pos 130) new y refl y_in))
+      refl
+
+pub bbr3-delay-impl-Drift-toward-not_nan_add-result {𝓁} : bbr3-delay-impl-Drift-toward-not_nan_add-result-goal {𝓁}
+bbr3-delay-impl-Drift-toward-not_nan_add-result known =
+    within_number 1 (pos 130) _
+      (smoothed known.args.self.value known.args.latest.value known.ranges.self-invariant.bounded
+        known.ranges.latest-invariant.bounded)
+
+pub bbr3-delay-impl-Drift-toward-invariant_of-result {𝓁} : bbr3-delay-impl-Drift-toward-invariant_of-result-goal {𝓁}
+bbr3-delay-impl-Drift-toward-invariant_of-result known = record { bounded =
+    smoothed known.args.self.value known.args.latest.value known.ranges.self-invariant.bounded
+      known.ranges.latest-invariant.bounded }
+
+pub bbr3-delay-impl-Detector-update_trend-plus-accumulated-requires {𝓁} : bbr3-delay-impl-Detector-update_trend-plus-accumulated-requires-goal {𝓁}
+bbr3-delay-impl-Detector-update_trend-plus-accumulated-requires known =
+    subst (Within (power 77)) (sym known.delta.is)
+      (step known.args.arrival_delta.value known.args.send_delta.value known.ranges.arrival_delta-invariant.bounded
+        known.ranges.send_delta-invariant.bounded)
+
+pub bbr3-delay-impl-Detector-update_trend-invariant_of {𝓁} : bbr3-delay-impl-Detector-update_trend-invariant_of-goal {𝓁}
+bbr3-delay-impl-Detector-update_trend-invariant_of known =
+    let first = known.get_or_insert-first.result.old.value in
+    record {
+      arrival_bounded = step known.args.arrival.value first known.ranges.arrival-invariant.bounded
+          known.get_or_insert-first.range-invariant.bounded;
+      delay_bounded = known.toward-smoothed.range-invariant.bounded;
+    }
+
+pub bbr3-delay-impl-Detector-detect-invariant_of-over {𝓁} : bbr3-delay-impl-Detector-detect-invariant_of-over-goal {𝓁}
+bbr3-delay-impl-Detector-detect-invariant_of-over known =
+    let x = known.args.send_delta.value in
+    record { bounded =
+        relax (quotient 1 (pos 76) 1 (pos 1)) (power 130) (div binary64 x (power 1))
+          (within-div 1 (pos 76) 1 (pos 1) x (power 1) omega known.ranges.send_delta-invariant.bounded refl
+            (is_finite-of_within 1 (pos 1) (power 1) refl))
+          refl }
+
+-- The trend's scale counts from 2 to 60 groups.
+mod _ (n : ℕ) (scale trend : Float) (is : scale ≡ round binary64 false n 1) (least : 2 ≤ n) (most : n ≤ 60)
+  (number : IsNumber trend) where
+
+  scaled : IsNumber (mul binary64 scale trend)
+  scaled =
+      let small = relax (round binary64 false 60 1) (power 6) (round binary64 false n 1) (within-of_int n 60 most) refl in
+      let large = relax_above (round binary64 false 2 1) (power 0) (round binary64 false n 1) (above-of_int n 2 least) refl in
+      subst (λ (x : Float). IsNumber (mul binary64 x trend)) (sym is)
+        (number-mul_left (round binary64 false n 1) trend
+          (is_finite-of_within 1 (pos 6) (round binary64 false n 1) small)
+          (not_zero-of_above 1 (pos 0) (round binary64 false n 1) omega large) number)
+
+  modified : IsNumber (mul binary64 (mul binary64 scale trend) (power 2))
+  modified =
+      number-mul (mul binary64 scale trend) (power 2) scaled (is_finite-of_within 1 (pos 2) (power 2) refl)
+        (not_zero-of_above 1 (pos 2) (power 2) omega refl)
+
+pub bbr3-delay-impl-Detector-detect-not_nan_mul-modified {𝓁} : bbr3-delay-impl-Detector-detect-not_nan_mul-modified-goal {𝓁}
+bbr3-delay-impl-Detector-detect-not_nan_mul-modified known =
+    scaled known.min.result known.from.result known.args.trend known.from.ensures.value
+      (omega only (known.min.ensures.value, known.if-deltas-lt2.is)) (omega only known.min.ensures.value) known.requires
+
+pub bbr3-delay-impl-Detector-detect-not_nan_mul-modified-2 {𝓁} : bbr3-delay-impl-Detector-detect-not_nan_mul-modified-2-goal {𝓁}
+bbr3-delay-impl-Detector-detect-not_nan_mul-modified-2 known =
+    modified known.min.result known.from.result known.args.trend known.from.ensures.value
+      (omega only (known.min.ensures.value, known.if-deltas-lt2.is)) (omega only known.min.ensures.value) known.requires
+
+pub bbr3-delay-impl-Detector-detect-update_threshold-requires {𝓁} : bbr3-delay-impl-Detector-detect-update_threshold-requires-goal {𝓁}
+bbr3-delay-impl-Detector-detect-update_threshold-requires known =
+    subst IsNumber (sym known.modified.is)
+      (modified known.min.result known.from.result known.args.trend known.from.ensures.value
+        (omega only (known.min.ensures.value, known.if-deltas-lt2.is)) (omega only known.min.ensures.value) known.requires)
+
+-- One step of the threshold, from a trend that is no spike.
+mod _ (threshold size k elapsed : Float)
+  (threshold_in : Within (power 10) threshold) (size_in : Within (power 11) size) (k_in : Within (power 0) k)
+  (elapsed_in : Within (power 77) elapsed) where
+
+  change : Within (power 100) (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed)
+  change =
+      let gap = relax (add binary64 (power 11) (power 10)) (power 12) (sub binary64 size threshold)
+          (within-sub 1 (pos 11) 1 (pos 10) size threshold size_in threshold_in) refl in
+      relax (mul binary64 (power 12) (power 77)) (power 100) (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed)
+        (within-mul 1 (pos 12) 1 (pos 77) (mul binary64 k (sub binary64 size threshold)) elapsed
+          (within-mul 1 (pos 0) 1 (pos 12) k (sub binary64 size threshold) k_in gap) elapsed_in) refl
+
+  adapted : IsNumber (add binary64 threshold (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed))
+  adapted =
+      number-add threshold (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed)
+        (within_number 1 (pos 10) threshold threshold_in)
+        (is_finite-of_within 1 (pos 100) (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed) change)
+
+-- What `update_threshold` knows by the time it adapts.
+mod _ (threshold trend size k last arrival past step elapsed : Float)
+  (threshold_in : Within (power 10) threshold)
+  (number : IsNumber trend)
+  (size_is : size ≡ with_sign false trend)
+  (calm : lt (add binary64 threshold (fin false 15 (pos 0))) size ≡ false)
+  (k_in : Within (power 0) k)
+  (arrival_in : Within (power 76) arrival)
+  (last_in : Within (power 76) last)
+  (past_is : past ≡ cond (lt (fin false 0 (pos 0)) (sub binary64 arrival last) || false) (sub binary64 arrival last) (fin false 0 (pos 0)))
+  (step_in : Upto (power 74) step)
+  (elapsed_is : elapsed ≡ cond (lt past step || is_nan step) past step) where
+
+  size_in : Within (power 11) size
+  size_in =
+      let limit = relax (add binary64 (power 10) (fin false 15 (pos 0))) (power 11) (add binary64 threshold (fin false 15 (pos 0)))
+          (within-add 1 (pos 10) 15 (pos 0) threshold (fin false 15 (pos 0)) threshold_in refl) refl in
+      within-under 1 (pos 11) size (add binary64 threshold (fin false 15 (pos 0)))
+        (subst IsNumber (sym size_is) (number-abs trend number))
+        (ap is_sign_negative size_is ∙ plus-abs trend number) limit calm
+
+  elapsed_in : Within (power 77) elapsed
+  elapsed_in =
+      subst (Within (power 77)) (sym elapsed_is)
+        (either (Within (power 77)) (lt past step || is_nan step) past step
+          (subst (Within (power 77)) (sym past_is)
+            (either (Within (power 77)) (lt (fin false 0 (pos 0)) (sub binary64 arrival last) || false)
+              (sub binary64 arrival last) (fin false 0 (pos 0)) (apart_more arrival last arrival_in last_in) refl))
+          (relax (power 74) (power 77) step step_in.0 refl))
+
+  no_nan : IsNumber (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed)
+      × IsNumber (add binary64 threshold (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed))
+  no_nan = (
+      within_number 1 (pos 100) (mul binary64 (mul binary64 k (sub binary64 size threshold)) elapsed)
+        (change threshold size k elapsed threshold_in size_in k_in elapsed_in),
+      adapted threshold size k elapsed threshold_in size_in k_in elapsed_in)
+
+pub bbr3-delay-impl-Detector-update_threshold-not_nan_mul-threshold-2 {𝓁} : bbr3-delay-impl-Detector-update_threshold-not_nan_mul-threshold-2-goal {𝓁}
+bbr3-delay-impl-Detector-update_threshold-not_nan_mul-threshold-2 known =
+    let k = known.if-abs-threshold-2 in
+    let k_in : Within (power 0) k.k = elim k.branch [
+        | inl way ↦ subst (Within (power 0)) (sym way.k-is) refl
+        | inr way ↦ subst (Within (power 0)) (sym way.k-is) refl
+      ] in
+    let last = known.get_or_insert-last in
+    let gives = no_nan known.args.self.old.threshold known.args.modified known.abs-3.result k.k last.result.old.value
+        known.args.arrival.value known.max.result known.millis.result known.min-elapsed.result
+        known.ranges.self-invariant.threshold_bounded known.requires known.abs-3.ensures.value (
+          subst (λ (x : Float). lt (add binary64 known.args.self.old.threshold (fin false 15 (pos 0))) x ≡ false)
+            (known.abs.ensures.value ∙ sym known.abs-3.ensures.value) known.if-abs-threshold.is) k_in
+        known.ranges.arrival-invariant.bounded last.range-invariant.bounded known.max.ensures.value
+        known.millis.ensures.value known.min-elapsed.ensures.value in
+    gives.0
+
+pub bbr3-delay-impl-Detector-update_threshold-not_nan_add-threshold-2 {𝓁} : bbr3-delay-impl-Detector-update_threshold-not_nan_add-threshold-2-goal {𝓁}
+bbr3-delay-impl-Detector-update_threshold-not_nan_add-threshold-2 known =
+    let k = known.if-abs-threshold-2 in
+    let k_in : Within (power 0) k.k = elim k.branch [
+        | inl way ↦ subst (Within (power 0)) (sym way.k-is) refl
+        | inr way ↦ subst (Within (power 0)) (sym way.k-is) refl
+      ] in
+    let last = known.get_or_insert-last in
+    let gives = no_nan known.args.self.old.threshold known.args.modified known.abs-3.result k.k last.result.old.value
+        known.args.arrival.value known.max.result known.millis.result known.min-elapsed.result
+        known.ranges.self-invariant.threshold_bounded known.requires known.abs-3.ensures.value (
+          subst (λ (x : Float). lt (add binary64 known.args.self.old.threshold (fin false 15 (pos 0))) x ≡ false)
+            (known.abs.ensures.value ∙ sym known.abs-3.ensures.value) known.if-abs-threshold.is) k_in
+        known.ranges.arrival-invariant.bounded last.range-invariant.bounded known.max.ensures.value
+        known.millis.ensures.value known.min-elapsed.ensures.value in
+    gives.1
+
+pub bbr3-delay-impl-Detector-update_threshold-invariant_of-self-2 {𝓁} : bbr3-delay-impl-Detector-update_threshold-invariant_of-self-2-goal {𝓁}
+bbr3-delay-impl-Detector-update_threshold-invariant_of-self-2 known =
+    let k = known.if-abs-threshold-2 in
+    let k_in : Within (power 0) k.k = elim k.branch [
+        | inl way ↦ subst (Within (power 0)) (sym way.k-is) refl
+        | inr way ↦ subst (Within (power 0)) (sym way.k-is) refl
+      ] in
+    let last = known.get_or_insert-last in
+    let gives = no_nan known.args.self.old.threshold known.args.modified known.abs-3.result k.k last.result.old.value
+        known.args.arrival.value known.max.result known.millis.result known.min-elapsed.result
+        known.ranges.self-invariant.threshold_bounded known.requires known.abs-3.ensures.value (
+          subst (λ (x : Float). lt (add binary64 known.args.self.old.threshold (fin false 15 (pos 0))) x ≡ false)
+            (known.abs.ensures.value ∙ sym known.abs-3.ensures.value) known.if-abs-threshold.is) k_in
+        known.ranges.arrival-invariant.bounded last.range-invariant.bounded known.max.ensures.value
+        known.millis.ensures.value known.min-elapsed.ensures.value in
+    let number = subst IsNumber (sym known.threshold.is) gives.1 in
+    let before = known.ranges.self-invariant in
+    let next : Within (power 10) known.if-threshold-lt.value = elim known.if-threshold-lt.branch [
+        | inl way ↦ subst (Within (power 10)) (sym way.value-is) refl
+        | inr way ↦ subst (Within (power 10)) (sym way.value-is) (elim way.if-threshold-gt.branch [
+            | inl over ↦ subst (Within (power 10)) (sym over.value-is) refl
+            | inr over ↦ subst (Within (power 10)) (sym over.value-is)
+                (relax (fin false 75 (pos 3)) (power 10) known.threshold.result
+                  (within-clamped 75 (pos 3) 2 (pos 1) known.threshold.result number way.if-threshold-lt.is over.if-threshold-gt.is)
+                  refl)
+          ])
+      ] in
+    record {
+      deltas_capped = before.deltas_capped;
+      trend_number = before.trend_number;
+      threshold_bounded = next;
+    }
+
+-- The sums of the line's points, and the distances from their means.
+mod _ (n sum_x sum_y : Float) (above : AtLeast (power 0) n) (finite : IsFinite n)
+  (sum_x_in : Within (power 140) sum_x) (sum_y_in : Within (power 190) sum_y)
+  (arrival delay : Float) (arrival_in : Within (power 77) arrival) (delay_in : Within (power 130) delay) where
+
+  across_in : Within (power 140) (sub binary64 arrival (div binary64 sum_x n))
+  across_in =
+      relax (add binary64 (power 77) (power 140)) (power 140) (sub binary64 arrival (div binary64 sum_x n))
+        (within-sub 1 (pos 77) 1 (pos 140) arrival (div binary64 sum_x n) arrival_in
+          (within-div 1 (pos 140) 1 (pos 0) sum_x n omega sum_x_in above finite))
+        refl
+
+  along_in : Within (power 190) (sub binary64 delay (div binary64 sum_y n))
+  along_in =
+      relax (add binary64 (power 130) (power 190)) (power 190) (sub binary64 delay (div binary64 sum_y n))
+        (within-sub 1 (pos 130) 1 (pos 190) delay (div binary64 sum_y n) delay_in
+          (within-div 1 (pos 190) 1 (pos 0) sum_y n omega sum_y_in above finite))
+        refl
+
+-- A product too small to move a sum past 2 ^ 400.
+mod _ (total x y : Float) (total_in : Within (power 400) total) (x_in : Within (power 140) x) (y_in : Within (power 190) y) where
+
+  product_in : Within (power 330) (mul binary64 x y)
+  product_in = within-mul 1 (pos 140) 1 (pos 190) x y x_in y_in
+
+  total_next : Within (power 400) (add binary64 total (mul binary64 x y))
+  total_next =
+      relax (add binary64 (power 400) (power 330)) (power 400) (add binary64 total (mul binary64 x y))
+        (within-add 1 (pos 400) 1 (pos 330) total (mul binary64 x y) total_in product_in) refl
+
+pub bbr3-delay-slope-loop-point-preserved {𝓁} : bbr3-delay-slope-loop-point-preserved-goal {𝓁}
+bbr3-delay-slope-loop-point-preserved known =
+    let x = known.loop-point.sum_x in
+    let y = known.loop-point.sum_y in
+    let point = known.in-Some.field-0.now in
+    let it = known.loop-point.invariant in
+    (
+      subst (Within (power 140)) (sym known.sum_x.is)
+        (relax (add binary64 (power 140) (power 77)) (power 140) (add binary64 x point.arrival)
+          (within-add 1 (pos 140) 1 (pos 77) x point.arrival it.0 known.ranges-point.point-invariant.arrival_bounded) refl),
+      subst (Within (power 190)) (sym known.sum_y.is)
+        (relax (add binary64 (power 190) (power 130)) (power 190) (add binary64 y point.delay)
+          (within-add 1 (pos 190) 1 (pos 130) y point.delay it.1 known.ranges-point.point-invariant.delay_bounded) refl))
+
+pub bbr3-delay-slope-not_nan_sub-across {𝓁} : bbr3-delay-slope-not_nan_sub-across-goal {𝓁}
+bbr3-delay-slope-not_nan_sub-across known =
+    let sums = known.loop-point.invariant in
+    let n = known.to_f64-n in
+    let above = n.ensures.above (omega only (known.requires, known.len.ensures.value)) in
+    let finite = is_finite-of_within 1 (pos 64) n.result n.ensures.value.0 in
+    let point = known.in-Some-next.field-0.now in
+    let it = known.ranges-spread.spread-invariant in
+    within_number 1 (pos 140) _ (across_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded)
+
+pub bbr3-delay-slope-not_nan_sub-num {𝓁} : bbr3-delay-slope-not_nan_sub-num-goal {𝓁}
+bbr3-delay-slope-not_nan_sub-num known =
+    let sums = known.loop-point.invariant in
+    let n = known.to_f64-n in
+    let above = n.ensures.above (omega only (known.requires, known.len.ensures.value)) in
+    let finite = is_finite-of_within 1 (pos 64) n.result n.ensures.value.0 in
+    let point = known.in-Some-next.field-0.now in
+    let it = known.ranges-spread.spread-invariant in
+    within_number 1 (pos 190) _ (along_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded)
+
+pub bbr3-delay-slope-not_nan_mul-num {𝓁} : bbr3-delay-slope-not_nan_mul-num-goal {𝓁}
+bbr3-delay-slope-not_nan_mul-num known =
+    let sums = known.loop-point.invariant in
+    let n = known.to_f64-n in
+    let above = n.ensures.above (omega only (known.requires, known.len.ensures.value)) in
+    let finite = is_finite-of_within 1 (pos 64) n.result n.ensures.value.0 in
+    let point = known.in-Some-next.field-0.now in
+    let it = known.ranges-spread.spread-invariant in
+    let across = subst (Within (power 140)) (sym known.across.is) (across_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded) in
+    let spread = known.loop-spread in
+    within_number 1 (pos 330) _
+      (product_in spread.num known.across.result (sub binary64 point.delay (div binary64 known.loop-point.sum_y n.result)) spread.invariant.0 across (along_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded))
+
+pub bbr3-delay-slope-not_nan_add-num {𝓁} : bbr3-delay-slope-not_nan_add-num-goal {𝓁}
+bbr3-delay-slope-not_nan_add-num known =
+    let sums = known.loop-point.invariant in
+    let n = known.to_f64-n in
+    let above = n.ensures.above (omega only (known.requires, known.len.ensures.value)) in
+    let finite = is_finite-of_within 1 (pos 64) n.result n.ensures.value.0 in
+    let point = known.in-Some-next.field-0.now in
+    let it = known.ranges-spread.spread-invariant in
+    let across = subst (Within (power 140)) (sym known.across.is) (across_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded) in
+    let spread = known.loop-spread in
+    within_number 1 (pos 400) _
+      (total_next spread.num known.across.result (sub binary64 point.delay (div binary64 known.loop-point.sum_y n.result)) spread.invariant.0 across (along_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded))
+
+pub bbr3-delay-slope-not_nan_mul-den {𝓁} : bbr3-delay-slope-not_nan_mul-den-goal {𝓁}
+bbr3-delay-slope-not_nan_mul-den known =
+    let sums = known.loop-point.invariant in
+    let n = known.to_f64-n in
+    let above = n.ensures.above (omega only (known.requires, known.len.ensures.value)) in
+    let finite = is_finite-of_within 1 (pos 64) n.result n.ensures.value.0 in
+    let point = known.in-Some-next.field-0.now in
+    let it = known.ranges-spread.spread-invariant in
+    let across = subst (Within (power 140)) (sym known.across.is) (across_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded) in
+    let spread = known.loop-spread in
+    within_number 1 (pos 330) _
+      (product_in spread.den known.across.result known.across.result spread.invariant.1 across (relax (power 140) (power 190) known.across.result across refl))
+
+pub bbr3-delay-slope-not_nan_add-den {𝓁} : bbr3-delay-slope-not_nan_add-den-goal {𝓁}
+bbr3-delay-slope-not_nan_add-den known =
+    let sums = known.loop-point.invariant in
+    let n = known.to_f64-n in
+    let above = n.ensures.above (omega only (known.requires, known.len.ensures.value)) in
+    let finite = is_finite-of_within 1 (pos 64) n.result n.ensures.value.0 in
+    let point = known.in-Some-next.field-0.now in
+    let it = known.ranges-spread.spread-invariant in
+    let across = subst (Within (power 140)) (sym known.across.is) (across_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded) in
+    let spread = known.loop-spread in
+    within_number 1 (pos 400) _
+      (total_next spread.den known.across.result known.across.result spread.invariant.1 across (relax (power 140) (power 190) known.across.result across refl))
+
+pub bbr3-delay-slope-loop-spread-preserved {𝓁} : bbr3-delay-slope-loop-spread-preserved-goal {𝓁}
+bbr3-delay-slope-loop-spread-preserved known =
+    let sums = known.loop-point.invariant in
+    let n = known.to_f64-n in
+    let above = n.ensures.above (omega only (known.requires, known.len.ensures.value)) in
+    let finite = is_finite-of_within 1 (pos 64) n.result n.ensures.value.0 in
+    let point = known.in-Some-next.field-0.now in
+    let it = known.ranges-spread.spread-invariant in
+    let across = subst (Within (power 140)) (sym known.across.is) (across_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded) in
+    let spread = known.loop-spread in
+    (
+      subst (Within (power 400)) (sym known.num.is)
+        (total_next spread.num known.across.result (sub binary64 point.delay (div binary64 known.loop-point.sum_y n.result)) spread.invariant.0 across (along_in n.result known.loop-point.sum_x known.loop-point.sum_y above finite sums.0 sums.1 point.arrival point.delay it.arrival_bounded it.delay_bounded)),
+      subst (Within (power 400)) (sym known.den.is)
+        (total_next spread.den known.across.result known.across.result spread.invariant.1 across (relax (power 140) (power 190) known.across.result across refl)))

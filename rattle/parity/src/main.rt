@@ -1,0 +1,269 @@
+//! Runs the calls that it reads, one on each line, on our stand-ins and on the port of `kongest`.
+//!
+//! It prints each line with what the call gave, so the same lines can be run on the real crates and compared.
+
+#![targets("x86_64-linux")]
+
+use kio::clock::Instant;
+use kongest::{Ack, Acked, Ce, Controller, Delivery, Factory, Init, Loss, Lost, Packet, Pacer, Sent, Unlimited};
+use rand_pcg::Pcg32;
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+#[unconfined]
+fn main() -> ExitCode {
+    let mut calls = String::new();
+    if io::stdin().read_to_string(&mut calls).is_err() {
+        return ExitCode::FAILURE;
+    }
+    let mut output = String::new();
+    let mut replay = Replay::new();
+    for line in calls.lines() {
+        let words: Vec<&str> = line.split(' ').collect();
+        let answer = replay.call(&words);
+        output.push_str(line);
+        output.push_str(" =");
+        output.push_str(&answer);
+        output.push('\n');
+    }
+    match io::stdout().write_all(output.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn number(word: &str) -> u64 {
+    match word.parse::<u64>() {
+        Ok(number) => number,
+        Err(_) => panic!("not a number: {word}"),
+    }
+}
+
+fn instant(word: &str) -> Instant {
+    Instant::from_nanos(number(word))
+}
+
+fn duration(word: &str) -> Duration {
+    Duration::from_nanos(number(word))
+}
+
+#[derive(Drop)]
+struct Answer {
+    text: String,
+}
+
+impl Answer {
+    fn number(&mut self, value: u64) {
+        self.text.push(' ');
+        self.text.push_str(&value.to_string());
+    }
+
+    fn flag(&mut self, value: bool) {
+        self.number(value as u64);
+    }
+
+    fn optional(&mut self, value: Option<u64>) {
+        match value {
+            Some(value) => self.number(value),
+            None => self.text.push_str(" -"),
+        }
+    }
+
+    fn duration(&mut self, value: Duration) {
+        self.number(value.as_secs());
+        self.number(value.subsec_nanos() as u64);
+    }
+
+    fn at(&mut self, value: Option<Instant>) {
+        self.optional(value.map(|at| at.to_nanos()));
+    }
+}
+
+#[derive(Drop)]
+struct InFlight {
+    sent: Instant,
+    bytes: u16,
+    packet: Packet,
+}
+
+#[derive(Drop)]
+struct Replay {
+    controller: Box<dyn Controller>,
+    delivery: Delivery,
+    /// Every packet sent to the controller, by its number.
+    packets: Vec<InFlight>,
+    pacer: Pacer,
+}
+
+impl Replay {
+    fn new() -> Self {
+        let start = Init::new(Instant::ZERO, 1200, Duration::ZERO);
+        Self {
+            controller: Arc::new(Unlimited).build(start),
+            delivery: Delivery::default(),
+            packets: Vec::new(),
+            pacer: Pacer::new(0, Duration::ZERO, Instant::ZERO),
+        }
+    }
+
+    fn call(&mut self, words: &[&str]) -> String {
+        let mut answer = Answer { text: String::new() };
+        match words[0] {
+            "instant" => times(words, &mut answer),
+            "pcg" => randoms(words, &mut answer),
+            "pacer" => self.pacer(words, &mut answer),
+            _ => self.controller(words, &mut answer),
+        }
+        answer.text
+    }
+
+    fn pacer(&mut self, words: &[&str], answer: &mut Answer) {
+        match words[1] {
+            "new" => self.pacer = Pacer::new(number(words[2]), duration(words[3]), instant(words[4])),
+            "set" => self.pacer.set(number(words[2]), duration(words[3]), instant(words[4])),
+            "available" => {
+                let available = self.pacer.available(instant(words[2]));
+                answer.number(available);
+            }
+            "take" => {
+                let taken = self.pacer.take(number(words[2]), instant(words[3]));
+                answer.flag(taken);
+            }
+            "ready" => {
+                let ready = self.pacer.ready_at(number(words[2]), instant(words[3]));
+                answer.at(ready);
+            }
+            "preempt" => self.pacer.preempt(instant(words[2])),
+            "cancel" => self.pacer.cancel_wait(),
+            other => panic!("no such call: {other}"),
+        }
+        answer.number(self.pacer.capacity());
+    }
+
+    fn controller(&mut self, words: &[&str], answer: &mut Answer) {
+        match words[0] {
+            "new" => {
+                let mut init = Init::new(instant(words[5]), number(words[2]) as u16, duration(words[3]));
+                init.seed = number(words[4]);
+                self.controller = build(words[1], init, number(words[6]));
+                self.delivery = Delivery::default();
+                self.packets = Vec::new();
+            }
+            "sent" => {
+                let sent = Sent::new(instant(words[1]), number(words[2]) as u16, number(words[3]));
+                let mut packet = self.delivery.on_sent(sent);
+                self.controller.on_sent(sent, &mut packet);
+                self.packets.push(InFlight { sent: sent.now, bytes: sent.bytes, packet });
+            }
+            "ack" => {
+                let mut packets = Vec::new();
+                for word in &words[5..] {
+                    let parts: Vec<&str> = word.split(':').collect();
+                    let of = &self.packets[number(parts[0]) as usize];
+                    let mut acked = Acked::new(of.sent, of.bytes, of.packet);
+                    if parts.len() > 1 {
+                        acked.received = Some(duration(parts[1]));
+                    }
+                    packets.push(acked);
+                }
+                let mut ack = Ack::new(instant(words[1]), &packets, number(words[2]), duration(words[4]));
+                ack.app_limited = words[3] == "1";
+                self.delivery.on_ack(&ack);
+                self.controller.on_ack(ack, &mut self.delivery);
+            }
+            "loss" => {
+                let mut packets = Vec::new();
+                for word in &words[4..] {
+                    let of = &self.packets[number(word) as usize];
+                    packets.push(Lost::new(of.sent, of.bytes, of.packet));
+                }
+                let mut loss = Loss::new(instant(words[1]), &packets, number(words[2]));
+                loss.persistent = words[3] == "1";
+                self.delivery.on_loss(&loss);
+                self.controller.on_loss(loss, &self.delivery);
+            }
+            "ce" => {
+                let sent = self.packets[number(words[2]) as usize].sent;
+                self.controller.on_ce(Ce::new(instant(words[1]), sent));
+            }
+            "spurious" => self.controller.on_spurious_loss(),
+            "mtu" => self.controller.on_mtu_update(number(words[1]) as u16),
+            "blocked" => self.controller.on_cwnd_limited(),
+            "drained" => self.controller.on_app_limited(number(words[1]), &mut self.delivery),
+            "filled" => self.controller.on_probe_filled(number(words[1]), &mut self.delivery),
+            "frequency" => self.controller.on_ack_frequency_update(number(words[1]), duration(words[2])),
+            "clone" => self.controller = self.controller.clone_box(),
+            "pace" => {
+                let at = self.controller.pace(instant(words[1]), number(words[2]));
+                answer.at(at);
+            }
+            other => panic!("no such call: {other}"),
+        }
+        let metrics = self.controller.metrics();
+        answer.number(self.controller.window());
+        answer.optional(self.controller.burst());
+        answer.flag(self.controller.needs_dense_acks());
+        answer.flag(self.controller.probes());
+        answer.number(metrics.congestion_window);
+        answer.optional(metrics.ssthresh);
+        answer.optional(metrics.pacing_rate);
+        answer.optional(metrics.bandwidth_estimate);
+        answer.optional(metrics.probe_inflight);
+        answer.number(self.delivery.delivered());
+        answer.number(self.delivery.lost());
+        answer.flag(self.delivery.is_app_limited());
+        answer.at(self.delivery.delivered_time());
+        answer.at(self.delivery.first_send_time());
+    }
+}
+
+fn build(name: &str, init: Init, window: u64) -> Box<dyn Controller> {
+    match name {
+        "bbr3" | "kbr" | "delay" => {
+            let mut config = if name == "kbr" { kongest::bbr3::Config::kbr() } else { kongest::bbr3::Config::default() };
+            config.delay_bound(name == "delay");
+            config.initial_window(window);
+            Arc::new(config).build(init)
+        }
+        "cubic" => {
+            let mut config = kongest::cubic::Config::default();
+            config.initial_window(window);
+            Arc::new(config).build(init)
+        }
+        "unlimited" => Arc::new(Unlimited).build(init),
+        other => panic!("no such controller: {other}"),
+    }
+}
+
+/// `instant A B SECONDS NANOS`
+fn times(words: &[&str], answer: &mut Answer) {
+    let (a, b) = (instant(words[1]), instant(words[2]));
+    let step = Duration::new(number(words[3]), number(words[4]) as u32);
+    answer.flag(a < b);
+    answer.flag(a == b);
+    answer.duration(a.duration_since(b));
+    answer.duration(a.saturating_duration_since(b));
+    match a.checked_duration_since(b) {
+        Some(since) => answer.duration(since),
+        None => answer.optional(None),
+    }
+    answer.at(a.checked_add(step));
+    answer.at(a.checked_sub(step));
+    answer.at(Some(a.saturating_add(step)));
+    answer.at(Some(a.saturating_sub(step)));
+}
+
+/// `pcg SEED` and then `word`, `long`, `half` or the end of a range from 0, for each value to draw.
+fn randoms(words: &[&str], answer: &mut Answer) {
+    let mut random = Pcg32::seed_from_u64(number(words[1]));
+    for word in &words[2..] {
+        match *word {
+            "word" => answer.number(random.next_u32() as u64),
+            "long" => answer.number(random.next_u64()),
+            "half" => answer.flag(random.random_half()),
+            high => answer.number(random.random_to(number(high))),
+        }
+    }
+}

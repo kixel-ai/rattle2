@@ -2,7 +2,7 @@
 
 ## Goal
 
-The Rust crate generated from our native Rattle `kongest` via `mir2rs` passes `moq`'s own `kongest`, `kuic`, and simulation tests in place of the original, with its instruction counts compared, and the maintainer can decide whether `moq` switches.
+The Rust crate generated from our native Rattle [`kongest`](/rattle/kongest) via `mir2rs` passes `moq`'s own `kongest`, `kuic`, and simulation tests in place of the original, with its instruction counts compared, and the maintainer can decide whether `moq` switches.
 
 ## Plan
 
@@ -18,7 +18,3 @@ The Rust crate generated from our native Rattle `kongest` via `mir2rs` passes `m
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
-
-## Required
-
-- [Port kongest to native Rattle](/quest/m1/kongest-port.md) - the source to generate from

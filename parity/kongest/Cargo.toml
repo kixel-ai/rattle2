@@ -1,0 +1,15 @@
+# Not a member of the root's workspace: moq's repository takes a while to download, and only `just prove` needs it.
+[workspace]
+
+[package]
+name = "parity-kongest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kongest = { git = "https://github.com/moq-dev/moq", rev = "7274b5ec45122df3e38b0712f8ce0416d17b1f78", features = [
+  "lab",
+] }
+rand = "0.10.5"
+rand_pcg = "0.10.3"

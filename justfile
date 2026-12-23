@@ -88,3 +88,7 @@ drift:
 # Check the native path contracts and theorems with the pinned Rattle.
 paths: toolchain
     quest gate rattle/prove.sh rattle/paths
+
+# Prove rattle/kongest and its stand-ins with the pinned Rattle, and compare them with moq's kongest and the real crates.
+kongest: toolchain
+    quest gate rattle/kongest.sh

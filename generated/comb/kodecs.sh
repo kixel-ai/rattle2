@@ -23,8 +23,8 @@ mkdir -p "${copy%/*}"
 exec 9>"$copy.lock"
 flock 9
 
-if [ ! -e "$copy" ]; then
-	git init -q "$copy"
+git init -q "$copy"
+if ! git -C "$copy" cat-file -e "$commit^{commit}" 2>/dev/null; then
 	git -C "$copy" fetch -q --depth 1 https://github.com/moq-dev/kodecs "$commit"
 fi
 cd "$copy"

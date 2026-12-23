@@ -3,6 +3,11 @@
 //!
 //! Producers push into a queue with room for one, and consumers pop from it. The last producer may close it.
 
+#![expect(
+    clippy::result_large_err,
+    reason = "an error has the trace that a failure prints"
+)]
+
 use klaw::{Checker, Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use rattle_wait::{Closed, Numbers, Poll, Registered, Scheduler, Wait};
 use std::num::NonZeroUsize;

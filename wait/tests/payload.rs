@@ -2,6 +2,11 @@
 //!
 //! The lock makes a write one step, since nobody sees the value during it. Its wakes come after.
 
+#![expect(
+    clippy::result_large_err,
+    reason = "an error has the trace that a failure prints"
+)]
+
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use rattle_wait::{Notifier, Registered, State};
 

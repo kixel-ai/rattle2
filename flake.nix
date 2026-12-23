@@ -16,6 +16,8 @@
       url = "github:kixel-ai/rust2/23b1338a7c8dbd3648b9ee6bea9a92f4d5d10273";
       inputs.quest.follows = "quest";
     };
+    # The release of the `swole` that wait/Cargo.toml has, which has to match. It keeps its own nixpkgs, for Valgrind.
+    swole.url = "github:kixel-ai/swole/59ad9a247c05bc5c10a766123898c0309d977a58";
   };
 
   outputs =
@@ -24,6 +26,7 @@
       nixpkgs,
       quest,
       rust2,
+      swole,
     }:
     quest.lib.mkFlake {
       inherit self nixpkgs;
@@ -80,6 +83,15 @@
                   "rust-src"
                 ];
               })
+            ];
+          };
+          # `just wait-bench` uses this shell.
+          devShells.bench = pkgs.mkShell {
+            packages = [
+              (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
+              swole.packages.${system}.default
+              pkgs.python3
+              pkgs.valgrind
             ];
           };
           shell.packages =

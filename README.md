@@ -708,7 +708,19 @@ And with a thread for each worker, in bursts of 16, on the 8 fast cores of a Cor
 
 ### In a relay
 
-moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/13201), where 159k instructions for each frame became 110k at 4 workers, and 232k became 125k at 16. `just relay-bench sim` puts our designs behind [the same seam](https://github.com/moq-dev/moq/pull/13172), in which a viewer that has caught up takes the next group from a log, and not from the track. It is a `chat` track, with a group of one 300-byte frame every 100 ms. These are the instructions that moq's relay session code runs for each frame that a viewer gets, in Valgrind, and the difference from `moq-net` as it is:
+moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/13201), where 159k instructions for each frame became 110k at 4 workers, and 232k became 125k at 16. We put our designs behind [the same seam](https://github.com/moq-dev/moq/pull/13172), in which a viewer that has caught up takes the next group from a log, and not from the track. The benchmark is moq's `chat`: a group of one 300-byte frame every 100 ms.
+
+`just relay-process` runs moq's own harness on a real `moq-relay`, with a thread for each worker, QUIC and the kernel. These are the instructions of the whole process for each frame that it delivers, by hardware counters, as the median and range of three runs of 5 seconds each:
+
+| A real relay, 2,000 viewers | 1 worker | 4 |
+|---|---|---|
+| `moq-net` as it is | 146,896, 147k to 149k | 157,629, 155k to 161k |
+| moq's ring | 105,202 (−28.4%), 105k to 106k | 107,141 (−32.0%), 106k to 108k |
+| `fanout`, a reader for each viewer | 107,215 (−27.0%), 105k to 111k | 108,826 (−31.0%), 108k to 109k |
+| `fanout`, one reader for each worker | 106,015 (−27.8%), 106k to 109k | 111,926 (−29.0%), 109k to 112k |
+| an engine for each worker | 106,092 (−27.8%), 106k to 111k | 108,715 (−31.0%), 108k to 110k |
+
+`just relay-bench sim` counts in Valgrind only what moq's session code runs, with one thread playing all workers, which repeats to about 0.5%:
 
 | 512 viewers in all | 1 worker | 4 | 16 |
 |---|---|---|---|
@@ -716,7 +728,7 @@ moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/1320
 | moq's ring | 46,626 (−60.0%) | 42,935 (−65.5%) | 42,066 (−66.6%) |
 | `fanout`, a reader for each viewer | 47,000 (−59.7%) | 43,213 (−65.3%) | 42,432 (−66.3%) |
 | `fanout`, one reader for each worker | 47,569 (−59.2%) | 43,626 (−64.9%) | 42,815 (−66.0%) |
-| an engine for each worker | 47,844 (−58.9%) | 44,029 (−64.6%) | 43,337 (−65.6%) |
+| an engine for each worker | 47,844 (−58.9%) | 44,029 (−64.6%) | 43,347 (−65.6%) |
 
 | 64 viewers in all | 1 worker | 4 | 16 |
 |---|---|---|---|
@@ -724,12 +736,12 @@ moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/1320
 | moq's ring | 47,211 (−56.4%) | 43,677 (−62.3%) | 42,924 (−62.7%) |
 | `fanout`, a reader for each viewer | 47,860 (−55.8%) | 44,360 (−61.7%) | 44,691 (−61.2%) |
 | `fanout`, one reader for each worker | 48,443 (−55.3%) | 44,796 (−61.3%) | 45,208 (−60.7%) |
-| an engine for each worker | 48,715 (−55.0%) | 45,294 (−60.9%) | 46,274 (−59.8%) |
+| an engine for each worker | 48,681 (−55.1%) | 45,294 (−60.9%) | 46,265 (−59.8%) |
 
-- **The win stays, with any log.** All four take 55% to 67% off. That comes from skipping the track's lock, walk and records for each group, and not from which log it is.
-- **The log hardly matters.** With 512 viewers `fanout` is within 1% of moq's ring, and an engine for each worker within 3%. With 4 viewers on each of 16 workers, copies and wakes for each worker are shared by fewer, and these become 4% and 8%.
-- **One reader for each worker doesn't pay here.** It was six times cheaper [alone](#fanout) with one worker, and is 1% dearer in a relay, where passing messages on takes the seam's own lock and queue.
-- **What is left is moq's.** Taking a group from moq's ring is 351 of the 47,211 instructions with 64 viewers on one worker. Nearly all others serve one viewer: its stream, its group and its tasks. No log can take those away.
+- **The win stays, with any log.** In a real relay all four take 27% to 32% off, about 50k for each frame at 4 workers, as moq's own ring did. That comes from skipping the track's lock, walk and records for each group, and not from which log it is.
+- **The log hardly matters.** In the real relay ours are within 5% of moq's ring, and their ranges mostly overlap. In Valgrind, with 512 viewers, `fanout` is within 1% of it and an engine for each worker within 3%. With 4 viewers on each of 16 workers these become 4% and 8%, as fewer share the copies and wakes of a worker.
+- **One reader for each worker doesn't pay here.** It was six times cheaper [alone](#fanout) with one worker, but in a relay it saves nothing.
+- **What is left is moq's.** Taking a group from moq's ring is 351 of the 47,211 instructions with 64 viewers on one worker. Nearly all others serve one viewer: its stream, its group and its tasks. The real relay adds about 60k for QUIC and the kernel. No log can take those away.
 
 **Which to pursue: [an engine for each worker](#workers),** and no ring of our own. This is a judgment, as the counts don't separate them. A ring only hands groups over, and that is nearly free by now, so it has nothing left to win. An engine already owns its readers' state, without a lock or atomic, so it can take over more of what serves a viewer. That is where the other instructions are. Whether it makes them fewer is still to be shown. `fanout` stays as a reference, for where an engine's copies hurt: large groups, or few viewers on each of many workers. If moq wants the win before that, its seam is what to land, and its own ring does.
 
@@ -738,10 +750,10 @@ moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/1320
 | Claim | How we know |
 |---|---|
 | What `fanout` and `worker` promise [above](#fanout) and [below](#workers) | **Proven** by Rattle, about their MIR only |
-| Their translation, [`rattle-worker`](worker)'s queues, and [the wrapper](parity/relay/moq-net/designs.rs) that turns groups into messages and wakes viewers | **Tested** only. In the relay, each viewer gets each frame in order, also [with groups of many frames](parity/relay/tests/groups.rs), at 4 workers. It noticed all six bugs that we planted in the wrapper by hand, which no recipe repeats |
-| The counts | **Measured**, in Valgrind. The benchmark fails unless every group came through the log |
+| Their translation, [`rattle-worker`](worker)'s queues, and [the wrapper](parity/relay/moq-net/designs.rs) that turns groups into messages and wakes viewers | **Tested** only. On one thread, each viewer gets each frame in order, also [with groups of many frames](parity/relay/tests/groups.rs), at 4 workers. That noticed all six bugs that we planted in the wrapper by hand, which no recipe repeats. With threads, only the real relay ran it, and lost no group in these runs |
+| The counts | **Measured.** In Valgrind the benchmark fails unless every group came through the log. In the real relay 94% did, and the rest came while viewers were still joining |
 
-**Limits.** One thread plays all workers, so no lock is contended, no cache line moves and no thread wakes. There is no QUIC, no socket and no tokio. So these can't be compared with moq's 159k and 232k, which are hardware counters on a real process, and they don't show that ours keeps moq's gain from 4 to 16 workers. We haven't run ours in a real relay process. The track's messages never expire: with a `max_age`, `fanout` reads the clock at each poll, about 2,000 instructions for each frame here. The wrapper isn't tested with threads, and locks each engine, which a relay built for them wouldn't.
+**Limits.** We ran no real relay with 16 workers, where moq's gain was largest: moq's harness wants a fast core for each, and this Core Ultra 7 270K Plus has 8. In Valgrind no lock is contended and no thread wakes, so its 16 can't stand in for that. Other work on the machine moves the real counts: an earlier three runs, under a load of up to 78, spread from 104k to 142k for the logs, and lost groups in some. The track's messages never expire: with a `max_age`, `fanout` reads the clock at each poll, about 2,000 instructions for each frame in Valgrind. The wrapper locks each engine, which a relay built for them wouldn't.
 
 ## Slabs
 
@@ -869,7 +881,7 @@ So 300 bytes cost about 1,000 instructions for each worker, and each of its read
 
 - **The engines beat moq's model at every count of workers,** by 18 to 45 times in instructions and more in time. **Most of that isn't the sharding.** One worker shares nothing, and the gap is there already: moq's readers have ranges, expiry, statistics and groups that still grow, and an engine has none of these. Sharding costs instructions, 2% to 20% at 512 readers. What it gives is that time falls with more workers, by 3.6 times on 4, where moq's rises.
 - **A ring could be faster still,** but only if readers borrow from it. If each takes a `Bytes`, all threads write to the same count, and 4 workers are slower than one. A ring that lends has to know when the last reader is done, which `lent` leaves out, and which is the hard part to prove.
-- **It has little left to win.** Taking a whole relay, moq's [ring spike](https://github.com/moq-dev/moq/pull/13201) counts 110,000 to 125,000 instructions for each frame, on Arm. An engine's 350 are 0.3% of that. [In a relay's session code](#in-a-relay), engines and rings are within 3% of each other with 512 viewers.
+- **It has little left to win.** Taking a whole relay, moq's [ring spike](https://github.com/moq-dev/moq/pull/13201) counts 110,000 to 125,000 instructions for each frame, on Arm. An engine's 350 are 0.3% of that. [In a real relay](#in-a-relay), engines and rings are within 5% of each other.
 - **A ring would pay** for groups of many kilobytes on many workers, which it doesn't copy, or for tracks with only a few readers on each worker, as with 64 readers on 16.
 
 **Limits.** This is a model, without sockets, QUIC or tokio, and with one track. A group is one frame, and there is no expiry, no priority and no group that still grows. If a track moves twice within a few messages, a reader can lose groups, which it counts. An engine that takes on the rest of moq's features will cost more than 350 instructions.
@@ -1387,6 +1399,7 @@ just slab-bugs                  # check that Rattle refuses planted bugs in ratt
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just worker-bugs                # check that planted bugs in rattle/worker are noticed
 just relay-bench sim            # count what moq's relay runs for each frame with either, with moq's ring and as it is, or test the seam (test)
+just relay-process              # count a real moq-relay's instructions for each frame with each, over QUIC, 20 minutes
 just worker-bench bench         # time an engine per worker beside moq's shared track (or sim, latency 50 1 2048, heap 2048)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's

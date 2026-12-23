@@ -601,8 +601,8 @@ struct Mesh {
 struct Node {
     worker: Mutex<Worker>,
     door: Door,
+    /// Whether there may be something in its queues.
     is_rung: AtomicBool,
-    readers: AtomicUsize,
 }
 
 struct EnginesShared {
@@ -633,7 +633,6 @@ impl Mesh {
             worker: Mutex::new(worker),
             door: Door::default(),
             is_rung: AtomicBool::new(false),
-            readers: AtomicUsize::new(0),
         };
         Self {
             nodes: mesh(workers as u32, Config::default())
@@ -652,7 +651,7 @@ fn lend(worker: &mut Worker) {
 
 impl Node {
     fn notify(&self) {
-        if self.readers.load(Ordering::Acquire) > 0 && !self.is_rung.swap(true, Ordering::AcqRel) {
+        if !self.is_rung.swap(true, Ordering::AcqRel) {
             self.door.wake_leader();
         }
     }
@@ -724,7 +723,6 @@ impl EnginesWriter {
             lend(&mut worker);
             reader
         };
-        node.readers.fetch_add(1, Ordering::AcqRel);
         EnginesReader {
             shared: self.shared.clone(),
             worker,
@@ -795,7 +793,6 @@ impl Drop for EnginesReader {
             worker.engine.close(self.reader);
             worker.pump();
         }
-        node.readers.fetch_sub(1, Ordering::AcqRel);
         node.door.leave(self.id);
     }
 }

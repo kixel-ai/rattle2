@@ -1,3 +1,80 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index d53cb40..39c4962 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2075,6 +2075,13 @@ version = "0.3.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+ 
++[[package]]
++name = "fanout"
++version = "0.0.0"
++dependencies = [
++ "mir2rs",
++]
++
+ [[package]]
+ name = "fast_image_resize"
+ version = "6.2.0"
+@@ -4130,6 +4137,14 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "mir2rs"
++version = "0.0.0"
++dependencies = [
++ "serde",
++ "toml 1.2.3+spec-1.1.0",
++]
++
+ [[package]]
+ name = "moka"
+ version = "0.12.16"
+@@ -4631,6 +4646,7 @@ version = "0.22.3"
+ dependencies = [
+  "arrayvec",
+  "bytes",
++ "fanout",
+  "flate2",
+  "futures",
+  "hashbrown 0.17.2",
+@@ -4642,6 +4658,7 @@ dependencies = [
+  "proptest",
+  "rand 0.10.5",
+  "rangemap",
++ "rattle-worker",
+  "serde",
+  "serde_json",
+  "slab",
+@@ -6860,6 +6877,13 @@ version = "1.10.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+ 
++[[package]]
++name = "rattle-worker"
++version = "0.0.0"
++dependencies = [
++ "worker",
++]
++
+ [[package]]
+ name = "raw-window-handle"
+ version = "0.6.2"
+@@ -10548,6 +10572,13 @@ version = "0.57.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+ 
++[[package]]
++name = "worker"
++version = "0.0.0"
++dependencies = [
++ "mir2rs",
++]
++
+ [[package]]
+ name = "workspace-hack"
+ version = "0.1.0"
 diff --git a/rs/moq-net/Cargo.toml b/rs/moq-net/Cargo.toml
 index 7d916d7..6c212c4 100644
 --- a/rs/moq-net/Cargo.toml
@@ -184,3 +261,27 @@ index c7605e7..96431ce 100644
 -	std::thread::current().id()
 +	super::designs::worker()
  }
+diff --git a/rs/moq-relay/src/main.rs b/rs/moq-relay/src/main.rs
+index aff404a..048a299 100644
+--- a/rs/moq-relay/src/main.rs
++++ b/rs/moq-relay/src/main.rs
+@@ -16,6 +16,19 @@ async fn main() -> anyhow::Result<()> {
+ 	// embedder gets it by calling one function instead of copying this file.
+ 	// Extra routes and cloned handles go on the returned `Relay`; `run` keeps
+ 	// the listeners and workers.
++	// The design that a benchmark picks, for its number of workers.
++	if let Ok(name) = std::env::var("PARITY_DESIGN") {
++		let workers: usize = std::env::var("PARITY_WORKERS")?.parse()?;
++		let design = moq_net::designs::Design::ALL.into_iter().find(|it| it.name() == name);
++		// Threads that aren't workers may get groups too.
++		moq_net::designs::configure(design.expect("a known design"), workers + 2);
++		std::thread::spawn(|| {
++			loop {
++				std::thread::sleep(std::time::Duration::from_secs(1));
++				eprintln!("taken {}", moq_net::designs::taken());
++			}
++		});
++	}
+ 	let config = Config::load()?;
+ 	if config.handoff.supervise {
+ 		let code = supervise::supervise(&config.handoff).await?;

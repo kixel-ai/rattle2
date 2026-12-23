@@ -12,7 +12,7 @@ rattle/toolchain.sh
 
 # Each has a folder for its proofs, so they can run at once.
 published() {
-	RATTLE_PROOFS=$work/published rattle/mir.sh "$work/mir" || return
+	RATTLE_PROOFS=$work/published MIR_TO=$work/mir rattle/mir.sh || return
 	local folder same=yes
 	for folder in rattle/{,*/}*/mir; do diff -r "$work/mir/${folder#rattle/}" "$folder" || same=; done
 	[ "$same" ]

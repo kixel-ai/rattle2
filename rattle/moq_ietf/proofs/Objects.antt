@@ -1,0 +1,352 @@
+-- The goals of answers, of fetch streams and of datagrams.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Objects ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_coding.specs use is_some, optional, optional_byte, prefixed, varint
+from Rattle.moq_coding.specs.Lemmas.Varints use small
+use Rattle.moq_ietf.crate.needs as needs
+from Rattle.moq_ietf.specs.Objects use
+    datagram_body, datagram_kind, datagram_type, fetch_flags, is_datagram, optional_bytes, subgroup_bits, subgroup_id
+from Rattle.moq_ietf.types use
+    datagram-Kind as Kind, fetch-Flags as Flags, EndOfGroup, EndOfRange, Object, Payload, Status
+from std.Bool use cond
+from std.List use [], append-nil, append_assoc, ◌++◌
+from std.Path use sym, ◌∙◌
+
+datagram_small : (kind : Kind) → datagram_type kind < 0x40
+datagram_small kind = grind auto
+
+flags_small : (flags : Flags) → flags.subgroup ≤ 3 → fetch_flags flags < 0x80
+flags_small flags few = grind auto
+
+pub group-decode_extensions_length-returns-in_err-varint-clause-inverse {𝓁} : needs.group-decode_extensions_length-returns-in_err-varint-clause-inverse-goal {𝓁}
+group-decode_extensions_length-returns-in_err-varint-clause-inverse known len rest is few =
+    let read = known.varint.ensures.inverse len rest is (small known.args.r.old.form len omega) in
+    grind auto
+
+pub group-decode_extensions_length-returns-else-try_from-clause-inverse {𝓁} : needs.group-decode_extensions_length-returns-else-try_from-clause-inverse-goal {𝓁}
+group-decode_extensions_length-returns-else-try_from-clause-inverse known len rest is few =
+    let read = known.varint.ensures.inverse len rest is (small known.args.r.old.form len omega) in
+    grind auto
+
+pub group-decode_extensions_length-returns-then-size-gt65536-clause-inverse {𝓁} : needs.group-decode_extensions_length-returns-then-size-gt65536-clause-inverse-goal {𝓁}
+group-decode_extensions_length-returns-then-size-gt65536-clause-inverse known len rest is few =
+    let read = known.varint.ensures.inverse len rest is (small known.args.r.old.form len omega) in
+    grind auto
+
+pub group-decode_extensions_length-returns-clause-inverse {𝓁} : needs.group-decode_extensions_length-returns-clause-inverse-goal {𝓁}
+group-decode_extensions_length-returns-clause-inverse known len rest is few =
+    let read = known.varint.ensures.inverse len rest is (small known.args.r.old.form len omega) in
+    grind auto
+
+pub datagram-impl-DatagramBody-a-decode-returns-in_err-status-clause-inverse {𝓁} : needs.datagram-impl-DatagramBody-a-decode-returns-in_err-status-clause-inverse-goal {𝓁}
+datagram-impl-DatagramBody-a-decode-returns-in_err-status-clause-inverse known (Payload bytes) is kind fits = grind auto
+datagram-impl-DatagramBody-a-decode-returns-in_err-status-clause-inverse known (Status status) is kind fits =
+    let read = known.varint-status.ensures.inverse status [] (is ∙ sym (append-nil (varint known.args.r.old.form status))) fits.0 in
+    grind auto
+
+pub datagram-impl-DatagramBody-a-decode-returns-then-status-ne0-clause-inverse {𝓁} : needs.datagram-impl-DatagramBody-a-decode-returns-then-status-ne0-clause-inverse-goal {𝓁}
+datagram-impl-DatagramBody-a-decode-returns-then-status-ne0-clause-inverse known (Payload bytes) is kind fits = grind auto
+datagram-impl-DatagramBody-a-decode-returns-then-status-ne0-clause-inverse known (Status status) is kind fits =
+    let read = known.varint-status.ensures.inverse status [] (is ∙ sym (append-nil (varint known.args.r.old.form status))) fits.0 in
+    grind auto
+
+pub datagram-impl-DatagramBody-a-decode-returns-clause-inverse {𝓁} : needs.datagram-impl-DatagramBody-a-decode-returns-clause-inverse-goal {𝓁}
+datagram-impl-DatagramBody-a-decode-returns-clause-inverse known (Payload bytes) is kind fits = grind auto
+datagram-impl-DatagramBody-a-decode-returns-clause-inverse known (Status status) is kind fits =
+    let read = known.varint-status.ensures.inverse status [] (is ∙ sym (append-nil (varint known.args.r.old.form status))) fits.0 in
+    grind auto
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-in_err-varint-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-in_err-varint-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-else-decode-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-else-decode-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-else-decode-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-in_err-track_alias-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-in_err-track_alias-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-in_err-track_alias-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    let at_alias = known.varint-track_alias.ensures.inverse it.track_alias (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)))) (grind_qf (tag)) (grind_qf (tag, fits.1)) in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-in_err-group_id-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-in_err-group_id-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-in_err-group_id-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    let at_alias = known.varint-track_alias.ensures.inverse it.track_alias (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)))) (grind_qf (tag)) (grind_qf (tag, fits.1)) in
+    let at_group = known.varint-group_id.ensures.inverse it.group_id (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))) (grind_qf (at_alias)) (grind_qf (tag, at_alias, fits.2)) in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-in_err-object_id-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-in_err-object_id-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-in_err-object_id-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    let at_alias = known.varint-track_alias.ensures.inverse it.track_alias (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)))) (grind_qf (tag)) (grind_qf (tag, fits.1)) in
+    let at_group = known.varint-group_id.ensures.inverse it.group_id (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))) (grind_qf (at_alias)) (grind_qf (tag, at_alias, fits.2)) in
+    let at_object = known.varint_if-object_id.ensures.inverse it.object_id (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)) (grind_qf (at_group)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, fits.3)) in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-in_err-publisher_priority-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-in_err-publisher_priority-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-in_err-publisher_priority-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    let at_alias = known.varint-track_alias.ensures.inverse it.track_alias (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)))) (grind_qf (tag)) (grind_qf (tag, fits.1)) in
+    let at_group = known.varint-group_id.ensures.inverse it.group_id (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))) (grind_qf (at_alias)) (grind_qf (tag, at_alias, fits.2)) in
+    let at_object = known.varint_if-object_id.ensures.inverse it.object_id (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)) (grind_qf (at_group)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, fits.3)) in
+    let at_priority = known.u8_if-publisher_priority.ensures.inverse it.publisher_priority (optional_bytes form it.properties ++ datagram_body form it.body) (grind_qf (at_object)) (grind_qf (at_kind, known.in-Some.is)) in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-in_err-properties-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-in_err-properties-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-in_err-properties-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    let at_alias = known.varint-track_alias.ensures.inverse it.track_alias (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)))) (grind_qf (tag)) (grind_qf (tag, fits.1)) in
+    let at_group = known.varint-group_id.ensures.inverse it.group_id (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))) (grind_qf (at_alias)) (grind_qf (tag, at_alias, fits.2)) in
+    let at_object = known.varint_if-object_id.ensures.inverse it.object_id (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)) (grind_qf (at_group)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, fits.3)) in
+    let at_priority = known.u8_if-publisher_priority.ensures.inverse it.publisher_priority (optional_bytes form it.properties ++ datagram_body form it.body) (grind_qf (at_object)) (grind_qf (at_kind, known.in-Some.is)) in
+    let at_properties = known.decode_properties-properties.ensures.inverse it.properties (datagram_body form it.body) (grind_qf (at_priority)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, at_object, at_priority, fits.4)) in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-in_err-body-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-in_err-body-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-in_err-body-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    let at_alias = known.varint-track_alias.ensures.inverse it.track_alias (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)))) (grind_qf (tag)) (grind_qf (tag, fits.1)) in
+    let at_group = known.varint-group_id.ensures.inverse it.group_id (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))) (grind_qf (at_alias)) (grind_qf (tag, at_alias, fits.2)) in
+    let at_object = known.varint_if-object_id.ensures.inverse it.object_id (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)) (grind_qf (at_group)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, fits.3)) in
+    let at_priority = known.u8_if-publisher_priority.ensures.inverse it.publisher_priority (optional_bytes form it.properties ++ datagram_body form it.body) (grind_qf (at_object)) (grind_qf (at_kind, known.in-Some.is)) in
+    let at_properties = known.decode_properties-properties.ensures.inverse it.properties (datagram_body form it.body) (grind_qf (at_priority)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, at_object, at_priority, fits.4)) in
+    let at_body = known.decode-body.ensures.inverse it.body (grind_qf (at_properties)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, at_object, at_priority, at_properties, at_kind, known.in-Some.is, fits.5)) in
+    grind_qf
+
+pub datagram-impl-ObjectDatagram-a-decode-returns-clause-inverse {𝓁} : needs.datagram-impl-ObjectDatagram-a-decode-returns-clause-inverse-goal {𝓁}
+datagram-impl-ObjectDatagram-a-decode-returns-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (datagram_type (datagram_kind it)) (varint form it.track_alias ++ (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))))) is (small form (datagram_type (datagram_kind it)) (omega (datagram_small (datagram_kind it)))) in
+    let at_kind = known.decode-kind.ensures.inverse (datagram_kind it) (grind_qf (tag, known.in_ok-varint.is)) fits.0 in
+    let at_alias = known.varint-track_alias.ensures.inverse it.track_alias (varint form it.group_id ++ (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)))) (grind_qf (tag)) (grind_qf (tag, fits.1)) in
+    let at_group = known.varint-group_id.ensures.inverse it.group_id (optional form it.object_id ++ (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body))) (grind_qf (at_alias)) (grind_qf (tag, at_alias, fits.2)) in
+    let at_object = known.varint_if-object_id.ensures.inverse it.object_id (optional_byte it.publisher_priority ++ (optional_bytes form it.properties ++ datagram_body form it.body)) (grind_qf (at_group)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, fits.3)) in
+    let at_priority = known.u8_if-publisher_priority.ensures.inverse it.publisher_priority (optional_bytes form it.properties ++ datagram_body form it.body) (grind_qf (at_object)) (grind_qf (at_kind, known.in-Some.is)) in
+    let at_properties = known.decode_properties-properties.ensures.inverse it.properties (datagram_body form it.body) (grind_qf (at_priority)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, at_object, at_priority, fits.4)) in
+    let at_body = known.decode-body.ensures.inverse it.body (grind_qf (at_properties)) (grind_qf (at_kind, known.in-Some.is)) (grind_qf (tag, at_alias, at_group, at_object, at_priority, at_properties, at_kind, known.in-Some.is, fits.5)) in
+    grind_qf
+
+pub publish-impl-Message-a-for-PublishDone-a-decode_msg-returns-in_err-reason_phrase {𝓁} : needs.publish-impl-Message-a-for-PublishDone-a-decode_msg-returns-in_err-reason_phrase-goal {𝓁}
+publish-impl-Message-a-for-PublishDone-a-decode_msg-returns-in_err-reason_phrase known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-status_code.ensures.inverse msg.status_code (varint form msg.stream_count ++ (prefixed form msg.reason_phrase.now)) (is) fits.0 in
+    let two = known.varint-stream_count.ensures.inverse msg.stream_count (prefixed form msg.reason_phrase.now) (grind_qf (one)) (grind_qf (one, fits.1)) in
+    let three = known.str-reason_phrase.ensures.inverse msg.reason_phrase [] (grind_qf (two, append-nil (prefixed form msg.reason_phrase.now))) (grind_qf (one, two, fits.2)) in
+    grind auto; }
+
+pub publish-impl-Message-a-for-PublishDone-a-decode_msg-returns {𝓁} : needs.publish-impl-Message-a-for-PublishDone-a-decode_msg-returns-goal {𝓁}
+publish-impl-Message-a-for-PublishDone-a-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-status_code.ensures.inverse msg.status_code (varint form msg.stream_count ++ (prefixed form msg.reason_phrase.now)) (is) fits.0 in
+    let two = known.varint-stream_count.ensures.inverse msg.stream_count (prefixed form msg.reason_phrase.now) (grind_qf (one)) (grind_qf (one, fits.1)) in
+    let three = known.str-reason_phrase.ensures.inverse msg.reason_phrase [] (grind_qf (two, append-nil (prefixed form msg.reason_phrase.now))) (grind_qf (one, two, fits.2)) in
+    grind auto; }
+
+pub request-impl-Message-a-for-RequestError-a-decode_msg-returns-in_err-reason_phrase {𝓁} : needs.request-impl-Message-a-for-RequestError-a-decode_msg-returns-in_err-reason_phrase-goal {𝓁}
+request-impl-Message-a-for-RequestError-a-decode_msg-returns-in_err-reason_phrase known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-error_code.ensures.inverse msg.error_code (varint form msg.retry_interval ++ (prefixed form msg.reason_phrase.now)) (is) fits.0 in
+    let two = known.varint-retry_interval.ensures.inverse msg.retry_interval (prefixed form msg.reason_phrase.now) (grind_qf (one)) (grind_qf (one, fits.1)) in
+    let three = known.str-reason_phrase.ensures.inverse msg.reason_phrase [] (grind_qf (two, append-nil (prefixed form msg.reason_phrase.now))) (grind_qf (one, two, fits.2)) in
+    grind auto; }
+
+pub request-impl-Message-a-for-RequestError-a-decode_msg-returns-in_err-skip_details {𝓁} : needs.request-impl-Message-a-for-RequestError-a-decode_msg-returns-in_err-skip_details-goal {𝓁}
+request-impl-Message-a-for-RequestError-a-decode_msg-returns-in_err-skip_details known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-error_code.ensures.inverse msg.error_code (varint form msg.retry_interval ++ (prefixed form msg.reason_phrase.now)) (is) fits.0 in
+    let two = known.varint-retry_interval.ensures.inverse msg.retry_interval (prefixed form msg.reason_phrase.now) (grind_qf (one)) (grind_qf (one, fits.1)) in
+    let three = known.str-reason_phrase.ensures.inverse msg.reason_phrase [] (grind_qf (two, append-nil (prefixed form msg.reason_phrase.now))) (grind_qf (one, two, fits.2)) in
+    grind auto; }
+
+pub request-impl-Message-a-for-RequestError-a-decode_msg-returns {𝓁} : needs.request-impl-Message-a-for-RequestError-a-decode_msg-returns-goal {𝓁}
+request-impl-Message-a-for-RequestError-a-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-error_code.ensures.inverse msg.error_code (varint form msg.retry_interval ++ (prefixed form msg.reason_phrase.now)) (is) fits.0 in
+    let two = known.varint-retry_interval.ensures.inverse msg.retry_interval (prefixed form msg.reason_phrase.now) (grind_qf (one)) (grind_qf (one, fits.1)) in
+    let three = known.str-reason_phrase.ensures.inverse msg.reason_phrase [] (grind_qf (two, append-nil (prefixed form msg.reason_phrase.now))) (grind_qf (one, two, fits.2)) in
+    grind auto; }
+
+pub fetch-impl-FetchObject-a-decode-returns-in_err-code-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-in_err-code-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-in_err-code-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-code-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-code-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    grind_qf
+
+pub fetch-impl-FetchObject-a-decode-returns-then-code-ge128-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-then-code-ge128-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-then-code-ge128-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind auto
+fetch-impl-FetchObject-a-decode-returns-then-code-ge128-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind auto
+fetch-impl-FetchObject-a-decode-returns-then-code-ge128-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    grind auto
+
+pub fetch-impl-FetchObject-a-decode-returns-in_err-group-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-in_err-group-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-in_err-group-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-group-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-group-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    let bits = known.decode-flags.ensures.inverse flags (grind_qf (tag, known.in_ok-code.is)) (grind auto) in
+    let one = known.varint_if-group.ensures.inverse group (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest)))) (grind_qf (tag)) (grind_qf (bits)) (grind_qf (tag, fits.0)) in
+    grind_qf
+
+pub fetch-impl-FetchObject-a-decode-returns-in_err-subgroup-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-in_err-subgroup-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-in_err-subgroup-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-subgroup-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-subgroup-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    let bits = known.decode-flags.ensures.inverse flags (grind_qf (tag, known.in_ok-code.is)) (grind auto) in
+    let one = known.varint_if-group.ensures.inverse group (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest)))) (grind_qf (tag)) (grind_qf (bits)) (grind_qf (tag, fits.0)) in
+    let two = known.decode-subgroup.ensures.inverse subgroup (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))) (grind_qf (one)) (grind_qf (bits)) (grind_qf (bits)) (grind_qf (tag, one, fits.1)) in
+    grind_qf
+
+pub fetch-impl-FetchObject-a-decode-returns-in_err-object-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-in_err-object-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-in_err-object-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-object-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-object-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    let bits = known.decode-flags.ensures.inverse flags (grind_qf (tag, known.in_ok-code.is)) (grind auto) in
+    let one = known.varint_if-group.ensures.inverse group (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest)))) (grind_qf (tag)) (grind_qf (bits)) (grind_qf (tag, fits.0)) in
+    let two = known.decode-subgroup.ensures.inverse subgroup (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))) (grind_qf (one)) (grind_qf (bits)) (grind_qf (bits)) (grind_qf (tag, one, fits.1)) in
+    let three = known.varint_if-object.ensures.inverse object (optional_byte priority ++ (optional_bytes form properties ++ rest)) (grind_qf (two)) (grind_qf (bits)) (grind_qf (tag, one, two, fits.2)) in
+    grind_qf
+
+pub fetch-impl-FetchObject-a-decode-returns-in_err-priority-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-in_err-priority-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-in_err-priority-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-priority-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-priority-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    let bits = known.decode-flags.ensures.inverse flags (grind_qf (tag, known.in_ok-code.is)) (grind auto) in
+    let one = known.varint_if-group.ensures.inverse group (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest)))) (grind_qf (tag)) (grind_qf (bits)) (grind_qf (tag, fits.0)) in
+    let two = known.decode-subgroup.ensures.inverse subgroup (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))) (grind_qf (one)) (grind_qf (bits)) (grind_qf (bits)) (grind_qf (tag, one, fits.1)) in
+    let three = known.varint_if-object.ensures.inverse object (optional_byte priority ++ (optional_bytes form properties ++ rest)) (grind_qf (two)) (grind_qf (bits)) (grind_qf (tag, one, two, fits.2)) in
+    let four = known.u8_if-priority.ensures.inverse priority (optional_bytes form properties ++ rest) (grind_qf (three)) (grind_qf (bits)) in
+    grind_qf
+
+pub fetch-impl-FetchObject-a-decode-returns-in_err-properties-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-in_err-properties-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-in_err-properties-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-properties-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-in_err-properties-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    let bits = known.decode-flags.ensures.inverse flags (grind_qf (tag, known.in_ok-code.is)) (grind auto) in
+    let one = known.varint_if-group.ensures.inverse group (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest)))) (grind_qf (tag)) (grind_qf (bits)) (grind_qf (tag, fits.0)) in
+    let two = known.decode-subgroup.ensures.inverse subgroup (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))) (grind_qf (one)) (grind_qf (bits)) (grind_qf (bits)) (grind_qf (tag, one, fits.1)) in
+    let three = known.varint_if-object.ensures.inverse object (optional_byte priority ++ (optional_bytes form properties ++ rest)) (grind_qf (two)) (grind_qf (bits)) (grind_qf (tag, one, two, fits.2)) in
+    let four = known.u8_if-priority.ensures.inverse priority (optional_bytes form properties ++ rest) (grind_qf (three)) (grind_qf (bits)) in
+    let five = known.decode_block-properties.ensures.inverse properties rest (grind_qf (four)) (grind_qf (bits)) keeps in
+    grind_qf
+
+pub fetch-impl-FetchObject-a-decode-returns-clause-inverse {𝓁} : needs.fetch-impl-FetchObject-a-decode-returns-clause-inverse-goal {𝓁}
+fetch-impl-FetchObject-a-decode-returns-clause-inverse known (EndOfRange reason group object) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse reason (varint form group ++ (varint form object ++ rest)) (grind (is, append_assoc)) (small form reason (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-clause-inverse known (EndOfGroup track) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let tag = known.varint-code.ensures.inverse (cond track 0x81 0x80) rest is (small form (cond track 0x81 0x80) (grind auto)) in
+    grind_qf
+fetch-impl-FetchObject-a-decode-returns-clause-inverse known (Object subgroup group object priority properties) rest is fits keeps =
+    let form = known.args.r.old.form in
+    let flags : Flags = record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; } in
+    let tag = known.varint-code.ensures.inverse (fetch_flags flags) (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))))) (grind (is, append_assoc)) (small form (fetch_flags flags) (omega (flags_small flags (grind auto)))) in
+    let bits = known.decode-flags.ensures.inverse flags (grind_qf (tag, known.in_ok-code.is)) (grind auto) in
+    let one = known.varint_if-group.ensures.inverse group (optional form (subgroup_id subgroup) ++ (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest)))) (grind_qf (tag)) (grind_qf (bits)) (grind_qf (tag, fits.0)) in
+    let two = known.decode-subgroup.ensures.inverse subgroup (optional form object ++ (optional_byte priority ++ (optional_bytes form properties ++ rest))) (grind_qf (one)) (grind_qf (bits)) (grind_qf (bits)) (grind_qf (tag, one, fits.1)) in
+    let three = known.varint_if-object.ensures.inverse object (optional_byte priority ++ (optional_bytes form properties ++ rest)) (grind_qf (two)) (grind_qf (bits)) (grind_qf (tag, one, two, fits.2)) in
+    let four = known.u8_if-priority.ensures.inverse priority (optional_bytes form properties ++ rest) (grind_qf (three)) (grind_qf (bits)) in
+    let five = known.decode_block-properties.ensures.inverse properties rest (grind_qf (four)) (grind_qf (bits)) keeps in
+    grind_qf

@@ -1,0 +1,32 @@
+//! Negotiation for DEFLATE-compressed tracks (draft-lcurley-moq-flate).
+
+use moq_coding::Error;
+use moq_coding::coding::DecodeError;
+use moq_coding::object::Properties;
+
+use crate::{Parameters, Version, option};
+
+/// Offers the group-scoped DEFLATE format.
+pub fn into_setup(parameters: &mut Parameters) {
+    parameters.set_varint(option::FLATE, 1);
+}
+
+/// Whether the peer offered it.
+pub fn from_setup(parameters: &Parameters) -> Result<bool, DecodeError> {
+    match parameters.get_varint(option::FLATE) {
+        None => Ok(false),
+        Some(1) => Ok(true),
+        Some(_) => Err(DecodeError::InvalidValue),
+    }
+}
+
+/// Checks that a sealed object size doesn't describe a plain fallback, on another protocol either.
+pub fn egress_object(properties: &Properties, source: Option<Version>, compression: bool) -> Result<(), Error> {
+    let Some(block) = &properties.block else { return Ok(()) };
+    if compression || !block.immutable {
+        return Ok(());
+    }
+    let Some(source) = source else { return Err(Error::MalformedTrack) };
+    crate::object::compression(block.bytes.clone(), source, None)?;
+    Ok(())
+}

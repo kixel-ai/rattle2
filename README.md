@@ -11,7 +11,7 @@ import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
 
-**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original.
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) are ported too: no bytes from a peer make them panic, read out of bounds or run forever.
 
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, three `wait`'s, four `kongest`'s, and five more fail those of [owned types](#owned-types) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, three `rangemap`'s, three `wait`'s, four `kongest`'s, four [the wire codecs'](#wire-codecs), and five more fail those of [owned types](#owned-types) |
 | The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -28,6 +28,11 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
 | [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
 | `kongest` decides the same as moq's own, in Rattle and in Rust | **Tested**, [inside moq](#inside-moq) too |
+| [`rangemap`](rattle/rangemap), sets and maps of ranges, holds the keys that its operations say, in as few ranges as can be | **Proven** by Rattle, about its MIR, [as below](#ranges) |
+| `rangemap` answers as Rust's [`rangemap`](https://github.com/jeffparsons/rangemap) does | **Tested**, [as below](#ranges) |
+| [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
+| A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
+| The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | [Our fork of Rattle](#our-fork-of-rattle) accepts only what Anthropic's does | **Tested.** Anthropic's own proves all of ours again, and gives the same MIR and answers (`just verify-upstream`) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
@@ -272,16 +277,16 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 
 ## What is tested
 
-| | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Rattle's first programs |
-|---|---|---|---|---|
-| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 26 |
-| In release | 203 inputs | 203 inputs | 180 | 26 |
-| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 26 |
-| Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | |
-| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 26, only compiled |
-| aarch64 Linux, by hand, in debug | | 203 inputs | 180 | |
+| | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Wire codecs | Rattle's first programs |
+|---|---|---|---|---|---|
+| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,486 inputs | 26 |
+| In release | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
+| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | every 24th | |
+| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,486, in wasmtime | 26, only compiled |
+| aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
 
-`just ci` runs the first three columns, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
+`just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
 
 ## The comb filter
 
@@ -305,6 +310,26 @@ comb::filter_in_place(&mut right, comb)?;
 | Encoding `celt-fb-stereo` | -0.7% | No change that we can measure |
 
 With no bounds checks to stop at, LLVM filters four samples at a time, in both the cross-fade and the rest. The filter was under 2% of the decoder's instructions, and takes about 38% fewer.
+
+## Ranges
+
+[`rattle/rangemap`](rattle/rangemap) has the `RangeSet`, `RangeMap`, `RangeInclusiveSet` and `RangeInclusiveMap` that moq uses from Rust's [`rangemap`](https://github.com/jeffparsons/rangemap), written in Rattle over one `BTreeMap`. Its keys are `u64`, as moq's are, and its values are anything with `Eq`.
+
+| | How we know |
+|---|---|
+| **Each key has the value it should** after `insert`, `remove` and `clear`, up to `Eq`, and `get`, `contains` and `overlaps` tell which | **Proven** ([`map.rt`](rattle/rangemap/src/map.rt), [`set.rt`](rattle/rangemap/src/set.rt)) |
+| **Ranges are sorted and disjoint, and two that touch have different values** ([`Sorted`, `Disjoint`, `NonAdjacent`](rattle/rangemap/specs/Ranges.antt)) | **Proven**, as an invariant of the type |
+| **`gaps` gives the keys with no value,** in order, and no two gaps touch. `iter` and `overlapping` give the ranges in order, from either end | **Proven** ([`Queries.antt`](rattle/rangemap/specs/Queries.antt)) |
+| No operation panics or overflows, also at `u64::MAX`, and each ends. `==`, `extend` and `from_iter` are only proven not to panic of themselves | **Proven** |
+| What `extend` and `from_iter` leave in the map | **Tested** |
+| The Rust that we translate it to does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer and wasm32, and on those of up to 24 bytes in Miri |
+| It answers as Rust's `rangemap` 1.10 does | **Tested** on the same inputs and on [3,000 random ones](generated/rangemap/tests/cases.rs) of up to 200 operations each, 200 of them in debug |
+
+The goals hold for a 32-bit and a 64-bit `usize`, but `alloc`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
+
+It differs from Rust's `rangemap` in what it does with an empty range, which has no keys: Rust's panics. It gives ranges by value, and has no `union`, `intersection` or `into_iter`, which moq doesn't use. Rattle crates use it directly. `mir2rs` exports no type parameters, so [`generated/rangemap`](generated/rangemap) has only the test cases for Rust to call, and a Rust user would need a concrete wrapper first.
+
+**For any `BTreeMap`:** [`one_sided.rt`](rattle/rangemap/src/one_sided.rt) finds the entry at a key, or next to it, with a contract that says which, and for `before_mut` also what writing to it does to the map. [Its lemmas](rattle/rangemap/specs/Lemmas/OneSided.antt) also say that `range(k..)`, `range(..=k)` and `range_mut(..k)` never panic, though `auto` proved that by itself wherever we tried.
 
 ## Waiting
 
@@ -433,6 +458,46 @@ The pacer takes 7% fewer, as nothing in it checks for overflow. BBR3's `on_ack` 
 - `Debug` of `Delivery` and `Pacer` leaves out their private fields.
 - CUBIC takes an MTU of 0 as 1.
 
+## Wire codecs
+
+moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| A message reads back as it was written, and leaves the bytes behind it | **Proven** for those below, if the caller keeps what encoding doesn't check, which each message's `Keeps` says |
+| The same for all other messages | **Tested** |
+| What [the ledger, live ranges, path prefixes, rates](rattle/moq_wire/src) and the rest answer | **Tested**. Their proofs only say that they end and don't panic |
+| Both do the same as moq's own crates | **Tested** by [`just wire`](parity/wire/src): 4.2 million messages, 3 million of them valid and at least 38,000 of each kind, 500,000 streams of announcements, and 500,000 random scripts for each of eleven other parts. Private parts of `moq-net` too, in a copy that has our tests in it |
+
+| Proven to read back | |
+|---|---|
+| moq-lite | `SUBSCRIBE` of lite-07 with any ranges, `SUBSCRIBE_START`, `_END`, `_DROP` and `_SKIP`, `FETCH`, `GROUP`, `TRACK`, `TRACKS`, `DATAGRAMS` and its update and info, a datagram, `ANNOUNCE_REQUEST`, `ANNOUNCE_OK`, `PROBE`, `GOAWAY`, `AUTH`, `AUTH_ERROR`, the session's info, and the type of each stream |
+| moq-transport | `REQUEST_ERROR`, `GOAWAY`, `PUBLISH_DONE`, a subgroup's header, an object datagram, the header and objects of a fetch, and the location filters |
+| Both | varints, strings, paths, chains of hops, and lists of versions |
+
+Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_OK`, `PUBLISH` and `FETCH`, whose parameters are a sorted list, and moq-lite's `SETUP`, `SUBSCRIBE_UPDATE`, `TRACK_INFO` and announcements. `SUBSCRIBE` is only proven for lite-07, and where a live join's limits are whole milliseconds, which is all that the wire has.
+
+**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer and wasm32. Miri takes every 24th.
+
+**It sees mistakes.** `just wire-bugs` plants 17 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other five, such as a wrong default or a credential in a log, are proven all the same, as no contract speaks of them. The recorded inputs find those five and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
+
+**It isn't faster.** By `just wire-sim`:
+
+| Against moq's own | Instructions |
+|---|---|
+| Reading and writing five moq-lite messages | 6,634 to 6,843 (+3%) |
+| Three moq-transport messages | 6,672 to 7,078 (+6%) |
+| Scripts of paths and prefixes | -6% |
+| Live ranges | +0.5% |
+| The ledger | +18% |
+| Object properties | +25% |
+| Namespace requests | +48% |
+
+The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
+
+A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState`, `PeerImplementation` and `route` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -501,8 +566,13 @@ just wait                       # prove rattle/wait, run it, and check that plan
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just drift                      # list what changed in moq since we ported it
-just mir                        # prove what we ship as Rust again, and rewrite their MIR, answers and Rust
+just mir                        # prove what we ship as Rust again, and rewrite their MIR, answers and Rust (or name some: just mir moq_wire)
+just wire                       # compare the wire codecs with moq's own crates on random inputs
+just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
+just wire-sim                   # compare the wire codecs' instructions with moq's
+just wire-record                # record moq's answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
+just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs                     # rewrite only the Rust, from the MIR we have

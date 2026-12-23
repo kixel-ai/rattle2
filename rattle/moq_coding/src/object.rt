@@ -1,0 +1,59 @@
+//! Private relay metadata; public readers see only the frame or datagram payload.
+
+/// A property's value.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub enum Value {
+    /// A varint, under an even number.
+    Int(u64),
+    /// Bytes, under an odd number.
+    Bytes(Vec<u8>),
+}
+
+/// One property.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Property {
+    /// Which property it is.
+    pub id: u64,
+    /// What it says.
+    pub value: Value,
+}
+
+/// What an object's properties hold for a relay to pass on.
+#[derive(Clone, Debug, Default, Drop, PartialEq, Eq)]
+pub struct Properties {
+    /// The properties as they were on the wire.
+    pub block: Option<Block>,
+}
+
+/// Properties as they were on the wire.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Block {
+    /// The bytes.
+    pub bytes: Vec<u8>,
+    /// Whether a relay must not change them.
+    pub immutable: bool,
+}
+
+impl Properties {
+    /// Whether there is nothing to pass on.
+    pub fn is_empty(&self) -> bool {
+        self.block.is_none()
+    }
+
+    /// How many bytes the properties hold on the heap.
+    pub fn heap(&self) -> usize {
+        match &self.block {
+            Some(block) => block.bytes.len(),
+            None => 0,
+        }
+    }
+}
+
+/// What a track's properties hold for a relay to pass on.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct TrackProperties {
+    /// The version whose numbers these are.
+    pub version: crate::ietf::Version,
+    /// The properties.
+    pub values: Vec<Property>,
+}

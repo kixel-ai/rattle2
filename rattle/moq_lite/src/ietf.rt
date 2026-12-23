@@ -1,0 +1,217 @@
+//! The state of moq-transport objects that a hop between relays carries over moq-lite 07, once both offer it.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{BoundsExceeded, DecodeError, Decoder, EncodeError, Encoder, varint};
+use moq_coding::object::{self, Block, Property, Value};
+use moq_coding::{Error, Version as AnyVersion};
+use moq_ietf::properties::{MAX_FORWARDED_BYTES, MAX_PROPERTIES, check_immutable, understood};
+
+use crate::message::MAX_MESSAGE_SIZE;
+use crate::track::Framing;
+use crate::{Message, Version};
+
+/// The most bytes in an object's properties.
+pub const MAX_BLOCK: usize = moq_ietf::object::MAX_BLOCK;
+
+/// The property whose value has the properties that must not change.
+const IMMUTABLE: u64 = 0x0b;
+
+/// How moq-transport sent a group, which a relay preserves.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Wire {
+    /// The first object of the stream is the first of its subgroup.
+    pub first_object: bool,
+    /// The first object of the stream.
+    pub first_id: u64,
+    /// Every object says how long its properties are.
+    pub extensions: bool,
+    /// The last object of the stream is the last of the group.
+    pub has_end: bool,
+}
+
+/// The Group State of a stream. Without `wire` the group didn't come from moq-transport. `whole` says that the stream starts
+/// where the group does, and `capped` that it stops before its end.
+pub fn encode_state(wire: Option<&Wire>, whole: bool, capped: bool) -> u64
+    ensures small { result < 16 }
+{
+    let Some(wire) = wire else { return 0 };
+    let first_object = if wire.first_object && whole { 2 } else { 0 };
+    let extensions = if wire.extensions { 4 } else { 0 };
+    let has_end = if wire.has_end && !capped { 8 } else { 0 };
+    1 + first_object + extensions + has_end
+}
+
+/// Reads what [`encode_state`] gives, for a stream that starts at `frame_start`.
+pub fn decode_state(state: u64, frame_start: u64) -> Result<Option<Wire>, Error> {
+    if state == 0 {
+        return Ok(None);
+    }
+    // Every other bit needs the first.
+    if state % 2 == 0 || state >= 16 {
+        return Err(Error::MalformedTrack);
+    }
+    Ok(Some(Wire {
+        first_object: state / 2 % 2 == 1,
+        first_id: frame_start,
+        extensions: state / 4 % 2 == 1,
+        has_end: state / 8 % 2 == 1,
+    }))
+}
+
+/// What a FRAME's record says of its object: how far its id is past the one before, and whether it ends the group.
+pub fn encode_object(prior: Option<u64>, id: u64, end: bool) -> Result<u64, Error>
+    ensures inverse {
+        (code : _) → result ≡ Ok code
+        → (code ≡ specs.object_delta prior id * 2 + coding.flag end) × specs.IsNextObject prior id
+    }
+{
+    let delta = match prior {
+        None => Some(id),
+        Some(prior) if prior < id => Some(id - prior - 1),
+        Some(_) => None,
+    };
+    let Some(delta) = delta else { return Err(Error::MalformedTrack) };
+    if delta > u64::MAX / 2 {
+        return Err(Error::BoundsExceeded(BoundsExceeded));
+    }
+    Ok(delta * 2 + end as u64)
+}
+
+/// Reads what [`encode_object`] gives.
+pub fn decode_object(prior: Option<u64>, code: u64) -> Result<(u64, bool), Error>
+    ensures inverse {
+        (id : ℕ) (end : _) → code ≡ specs.object_delta prior id * 2 + coding.flag end → specs.IsNextObject prior id
+        → id < 0x10000000000000000 → result ≡ Ok (id, end)
+    }
+{
+    let delta = code / 2;
+    let id = match prior {
+        None => Some(delta),
+        Some(prior) => match prior.checked_add(1) {
+            Some(next) => next.checked_add(delta),
+            None => None,
+        },
+    };
+    match id {
+        Some(id) => Ok((id, code % 2 == 1)),
+        None => Err(Error::MalformedTrack),
+    }
+}
+
+fn encode_list(properties: &object::TrackProperties) -> Result<Vec<u8>, EncodeError> {
+    let mut w = Encoder::new(Vec::new(), properties.version.form());
+    let mut prior: u64 = 0;
+    for property in properties.values.iter() {
+        let Some(delta) = property.id.checked_sub(prior) else { return Err(EncodeError::InvalidState) };
+        w.varint(delta)?;
+        prior = property.id;
+        match &property.value {
+            Value::Int(value) if property.id % 2 == 0 => w.varint(*value)?,
+            Value::Bytes(value) if property.id % 2 == 1 => w.bytes(value)?,
+            _ => return Err(EncodeError::InvalidState),
+        }
+    }
+    Ok(w.finish())
+}
+
+/// Whether a relay can pass these on over a lite-07 hop, and out of one.
+pub fn fits(properties: &object::TrackProperties) -> bool {
+    let Ok(code) = varint::size(AnyVersion::Ietf(properties.version).code(), Version::Lite07.form()) else {
+        return false;
+    };
+    match encode_list(properties) {
+        Ok(list) => list.len() <= MAX_FORWARDED_BYTES && list.len() <= MAX_MESSAGE_SIZE.saturating_sub(code),
+        Err(_) => false,
+    }
+}
+
+fn decode_list(bytes: &[u8], version: moq_coding::ietf::Version) -> Result<Vec<Property>, DecodeError> {
+    let mut r = Decoder::new(bytes, version.form());
+    let mut values: Vec<Property> = Vec::new();
+    let mut id: u64 = 0;
+    while !r.is_empty() {
+        if values.len() >= MAX_PROPERTIES {
+            return Err(DecodeError::TooMany);
+        }
+        let Some(next) = id.checked_add(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+        id = next;
+        let value = if id % 2 == 0 { Value::Int(r.varint()?) } else { Value::Bytes(r.bytes()?.to_vec()) };
+        values.push(Property { id, value });
+    }
+    Ok(values)
+}
+
+/// What the properties of an object say.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Decoded {
+    /// What to subtract for the decode timestamp, if this only says where the group ends.
+    pub fin_tie: Option<u64>,
+    /// What a relay passes on.
+    pub properties: object::Properties,
+    /// How many Object IDs just below this one never exist.
+    pub gap: Option<u64>,
+}
+
+/// Reads an object's properties.
+pub fn decode_properties(body: &[u8], framing: Framing) -> Result<Decoded, DecodeError> {
+    if body.is_empty() {
+        return Ok(Decoded { fin_tie: None, properties: object::Properties::default(), gap: None });
+    }
+    // A track published over moq-lite has no moq-transport properties.
+    let Some(version) = framing.ietf else { return Err(DecodeError::InvalidValue) };
+    let Ok(checked) = moq_ietf::object::check(body, version) else { return Err(DecodeError::InvalidValue) };
+    let block = Block { bytes: body.to_vec(), immutable: checked.immutable };
+    Ok(Decoded { fin_tie: checked.fin_tie, properties: object::Properties { block: Some(block) }, gap: checked.gap })
+}
+
+/// Reads the properties of the object that ends a group, which has none to pass on.
+pub fn decode_end(body: &[u8], framing: Framing) -> Result<Decoded, DecodeError> {
+    let decoded = decode_properties(body, framing)?;
+    if decoded.properties.is_empty() { Ok(decoded) } else { Err(DecodeError::InvalidValue) }
+}
+
+/// The moq-transport properties of a track, or `None` for one published over moq-lite.
+#[derive(Clone, Debug, Default, Drop, PartialEq, Eq)]
+pub struct TrackProperties(pub Option<object::TrackProperties>);
+
+impl<'a> Message<'a> for TrackProperties {
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        // A track published over moq-lite is a lone 0.
+        let Some(properties) = &self.0 else { return w.varint(0) };
+        w.varint(AnyVersion::Ietf(properties.version).code())?;
+        w.slice(&encode_list(properties)?);
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<TrackProperties, DecodeError> {
+        let code = r.varint()?;
+        if code == 0 {
+            // A track published over moq-lite has no moq-transport properties.
+            return if r.is_empty() { Ok(TrackProperties(None)) } else { Err(DecodeError::InvalidValue) };
+        }
+        let Some(AnyVersion::Ietf(version)) = AnyVersion::from_code(code) else {
+            return Err(DecodeError::InvalidValue);
+        };
+        let values = decode_list(r.rest(), version)?;
+        let mut sealed = false;
+        for property in values.iter() {
+            // TRACK_INFO carries these, so a second copy could only contradict it.
+            if understood(property.id) {
+                return Err(DecodeError::InvalidValue);
+            }
+            // Egress reads the sealed keys from the block, so it must be the one ingress would keep.
+            if property.id == IMMUTABLE {
+                if sealed {
+                    return Err(DecodeError::InvalidValue);
+                }
+                sealed = true;
+            }
+        }
+        let properties = object::TrackProperties { version, values };
+        if let Some(block) = moq_ietf::properties::sealed_block(&properties) {
+            check_immutable(block, version)?;
+        }
+        Ok(TrackProperties(Some(properties)))
+    }
+}

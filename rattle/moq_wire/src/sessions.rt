@@ -1,0 +1,257 @@
+//! What two endpoints agree on before anything else: versions, credentials, and what a stream is for. Then who they are, and
+//! what `Debug` shows of all that, since logs must not have a credential.
+
+use crate::api::{
+    AnnounceDecoder, Cost, Credential, Identity, Path, Prefix, Relative, RequestSize, RequestToken, Role, SessionError, Setup, StreamError,
+    Timescale, Timestamp, Token, Version, Versions, closing_messages, codes, control, credential, data, encode_target, framed, has, ietf_version,
+    init, lite_version, minted, named, need, path_ref, random_identity, random_node, read_version, select, session_error, slice,
+    stream_code, stream_error, undecided, version, version_bytes,
+};
+use crate::script::{Script, debugged, put, put_bool, put_option, put_text, shown};
+
+/// Any version, and the last one twice.
+fn any(script: &mut Script<'_>) -> Option<Version> {
+    match script.byte() % 13 {
+        11 | 12 => Version::from_code(0xff0dad08),
+        index => version(index),
+    }
+}
+
+fn put_name(out: &mut Vec<u8>, version: Option<Version>) {
+    match version {
+        Some(version) => put_text(out, &shown(&version)),
+        None => out.push(0),
+    }
+}
+
+fn put_identity(out: &mut Vec<u8>, identity: &Identity) {
+    put_text(out, &shown(identity));
+    put_text(out, &debugged(identity));
+    put_bool(out, identity.is_minted());
+}
+
+fn time(script: &mut Script<'_>) -> Timestamp {
+    let value = script.number();
+    let scale = match script.byte() % 6 {
+        0 => return Timestamp::unscaled(value),
+        1 => Timescale::SECOND,
+        2 => Timescale::MILLI,
+        3 => Timescale::MICRO,
+        4 => Timescale::NANO,
+        _ => Timescale::new(script.number()).unwrap_or(Timescale::MILLI),
+    };
+    Timestamp::new(value, scale).unwrap_or(Timestamp::unscaled(value))
+}
+
+fn put_time(out: &mut Vec<u8>, time: Timestamp) {
+    put(out, time.value());
+    put_text(out, &debugged(&time));
+    put_text(out, &debugged(&time.scale()));
+}
+
+fn path(script: &mut Script<'_>) -> Path {
+    Path::new(&script.text()).unwrap_or(Path::empty())
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut announced = AnnounceDecoder::default();
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 8 {
+            0 => {
+                let Some(version) = any(&mut script) else { continue };
+                put_text(&mut out, &shown(&version));
+                put_name(&mut out, version.as_str().parse::<Version>().ok());
+                put_name(&mut out, script.text().parse::<Version>().ok());
+                let code = script.byte() as u32;
+                put(&mut out, version.session_code(&SessionError::from_code(code)) as u64);
+                put_text(&mut out, &shown(&session_error(version, code)));
+                put(&mut out, stream_code(version, &StreamError::from_code(code)) as u64);
+                put_text(&mut out, &shown(&stream_error(version, code)));
+                let mut bytes = version_bytes(version);
+                if step >= 192 {
+                    bytes.pop();
+                } else if step >= 128 {
+                    bytes.push(script.byte());
+                }
+                out.extend_from_slice(&bytes);
+                match read_version(&bytes, version) {
+                    Ok(version) => put_text(&mut out, &shown(&version)),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            1 => {
+                let mut some = Vec::new();
+                for _ in 0..script.byte() % 6 {
+                    if let Some(it) = any(&mut script) {
+                        some.push(it);
+                    }
+                }
+                let some = if step >= 192 { Versions::default() } else { named(some) };
+                put_name(&mut out, slice(&some).first().copied());
+                if let Some(version) = any(&mut script) {
+                    put_bool(&mut out, has(&some, version));
+                }
+                let mut offered = Vec::new();
+                for _ in 0..script.byte() % 4 {
+                    match any(&mut script) {
+                        Some(it) if script.byte() % 4 > 0 => offered.push(it.code()),
+                        _ => offered.push(script.number()),
+                    }
+                }
+                match select(&offered, &some) {
+                    Ok(version) => put_text(&mut out, &shown(&version)),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                for code in codes(&some) {
+                    put(&mut out, code);
+                }
+            }
+            2 => {
+                let (one, other) = (time(&mut script), time(&mut script));
+                put_time(&mut out, one);
+                put_time(&mut out, one.later(other));
+                put_time(&mut out, Timestamp::received(one.timed(), script.number()));
+                put_text(&mut out, &shown(&one.scale().unwrap_or(Timescale::MILLI)));
+            }
+            3 => {
+                let text = script.text();
+                match credential(&text) {
+                    Ok(it) => {
+                        put_text(&mut out, it.as_str());
+                        put_text(&mut out, &debugged::<Credential>(&it));
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                match text.parse::<Identity>() {
+                    Ok(it) => put_identity(&mut out, &it),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                let bits = script.number() as u128 * (1 << 64) + script.number() as u128;
+                put_identity(&mut out, &random_identity(bits));
+                put_identity(&mut out, &minted(bits));
+                let node = random_node(script.number());
+                put(&mut out, node.get());
+                put_text(&mut out, &shown(&node));
+            }
+            4 => {
+                let mut target = script.text();
+                target.push_str(match script.byte() % 5 {
+                    0 => "?jwt=a b",
+                    1 => "%2f?q",
+                    2 => "%2\"%zz<",
+                    3 => "~:@!$&'()*+,;=",
+                    _ => "",
+                });
+                let path = encode_target(target);
+                put_text(&mut out, &path);
+                let role = Role::from_origins(step / 8 % 2 == 0, step / 16 % 2 == 0);
+                if let Some(role) = role {
+                    put_text(&mut out, role.as_str());
+                    put_text(&mut out, &shown(&role));
+                }
+                let mut value = Vec::new();
+                for _ in 0..script.byte() % 5 {
+                    value.push(7);
+                }
+                put_text(&mut out, &closing_messages(&value, &path, script.number()));
+                let token = Token { kind: script.number(), value };
+                put_text(&mut out, &debugged(&RequestToken(token.clone())));
+                let token = if step >= 128 { Some(token) } else { None };
+                let cost = if step >= 64 { Some(script.number()) } else { None };
+                let setup = Setup { path: Some(path), role, cost, token, ..Setup::default() };
+                put_text(&mut out, &debugged(&setup));
+            }
+            5 => {
+                let mut bytes = Vec::new();
+                for _ in 0..script.byte() % 5 {
+                    let byte = script.byte();
+                    bytes.push(if step >= 128 { byte } else { byte % 12 });
+                }
+                let Some(version) = any(&mut script) else { continue };
+                for read in [control(&bytes, version), data(&bytes, version)] {
+                    match read {
+                        Ok(written) => out.extend_from_slice(&written),
+                        Err(error) => put_text(&mut out, &shown(&error)),
+                    }
+                }
+                let (needed, left) = need(&bytes, version);
+                put(&mut out, needed as u64);
+                put(&mut out, left as u64);
+            }
+            6 => {
+                put(&mut out, Cost::new(script.number()).charged(script.number()).value());
+                put_bool(&mut out, undecided((script.byte() % 40) as u64));
+                let Some(version) = lite_version(script.byte() % 7 + 1) else { continue };
+                let (scale, compressed, length_first, stamped) = framed(time(&mut script).scale(), step >= 128, version);
+                put_option(&mut out, scale.map(|it| it.as_u64()));
+                put_bool(&mut out, compressed);
+                put_bool(&mut out, length_first);
+                put_bool(&mut out, stamped);
+                let one = path(&mut script);
+                let mut size = RequestSize::new(version);
+                size.add(&one);
+                size.add(&path(&mut script));
+                size.remove(&one);
+                put_bool(&mut out, size.fits());
+            }
+            _ => {
+                let named = path(&mut script);
+                put_text(&mut out, &shown(&named));
+                put_text(&mut out, &debugged(&named));
+                let mut parts = named.parts();
+                // It has no more parts than bytes.
+                for _ in 0..named.len() {
+                    let Some(part) = parts.next_back() else { break };
+                    put_text(&mut out, part);
+                }
+                if let Ok(relative) = Relative::new(&script.text()) {
+                    put_text(&mut out, &shown(&relative));
+                    put_text(&mut out, &debugged(&relative));
+                }
+                put_text(&mut out, &debugged(&script.text().parse::<Prefix>().ok()));
+                if let Some(draft) = ietf_version(18 + script.byte() % 6) {
+                    put_text(&mut out, &shown(&draft));
+                }
+                if let Err(error) = Timescale::new(script.number()) {
+                    put_text(&mut out, &shown(&error));
+                }
+                let some = path_ref((script.byte() % 4) as u64, (script.byte() % 3) as u64, path(&mut script));
+                let some = if script.byte() % 8 == 0 { None } else { Some(some) };
+                match announced.start(some) {
+                    Ok(Some(path)) => put_text(&mut out, path.as_str()),
+                    Ok(None) => out.push(0),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                put(&mut out, announced.last());
+                // A list of a few texts, which mostly has as many as it says.
+                let count = script.byte() % 4;
+                let mut body = Vec::new();
+                body.push(count);
+                for _ in 0..count {
+                    body.push(1);
+                    body.push(b'a' + script.byte() % 26);
+                }
+                if step >= 224 {
+                    body.pop();
+                }
+                let mut bytes = Vec::new();
+                bytes.push((body.len() % 256) as u8);
+                bytes.extend_from_slice(&body);
+                let Some(version) = lite_version(script.byte() % 3 + 1) else { continue };
+                match init(&bytes, version, (script.byte() % 4) as usize) {
+                    Ok(suffixes) => {
+                        for suffix in suffixes.iter() {
+                            put_text(&mut out, suffix.as_str());
+                        }
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+        }
+    }
+    out
+}

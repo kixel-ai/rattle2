@@ -1,0 +1,179 @@
+//! The `AUTHORIZATION TOKEN` Setup Option (draft-ietf-moq-transport-22 section 9.1.4) and Message Parameter.
+//!
+//! The value is the Token structure of section 8.9: an Alias Type, then fields that type selects. We advertise no
+//! `MAX_AUTH_TOKEN_CACHE_SIZE`, so its default of 0 means no alias is ever registered and every token arrives by value.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::{Error, SessionError};
+
+use crate::error::session;
+use crate::{Param, Parameters, Version, option};
+
+/// Retire a registered alias.
+const DELETE: u64 = 0x0;
+/// Register an alias for this type and value, then use them.
+const REGISTER: u64 = 0x1;
+/// Use the type and value a registered alias names.
+const USE_ALIAS: u64 = 0x2;
+/// Use the type and value carried inline.
+const USE_VALUE: u64 = 0x3;
+
+/// A connection credential presented in SETUP: moq-transport's `AUTHORIZATION TOKEN` option, or moq-lite-07's Token
+/// parameter.
+///
+/// The transport never reads the bytes; verifying them is the application's job.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Token {
+    /// The wire Token Type, naming how [`value`](Token::value) is encoded.
+    pub kind: u64,
+    /// The token itself.
+    pub value: Vec<u8>,
+}
+
+impl Token {
+    /// Token Type 0: a format the endpoints agreed on out of band, such as a JWT.
+    pub const OUT_OF_BAND: u64 = 0x0;
+}
+
+impl fmt::Debug for Token {
+    /// The credential shows only its type and length.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Token(kind={}, <{} bytes>)", self.kind, self.value.len())
+    }
+}
+
+/// The token the peer's SETUP presented, if any.
+///
+/// A second token is already refused as a duplicate option by [`Parameters`]: one credential per connection.
+pub fn from_setup(params: &Parameters, version: Version) -> Result<Option<Token>, Error> {
+    let Some(value) = params.get_bytes(option::AUTHORIZATION_TOKEN) else { return Ok(None) };
+    match decode(value, version, true) {
+        Ok(token) => Ok(Some(token)),
+        Err(err) => Err(Error::Session(err)),
+    }
+}
+
+/// Present `token` in our SETUP, by value.
+pub fn into_setup(params: &mut Parameters, token: &Token, version: Version) -> Result<(), EncodeError> {
+    params.set_bytes(option::AUTHORIZATION_TOKEN, encode(token, version)?);
+    Ok(())
+}
+
+/// An `AUTHORIZATION TOKEN` parameter on a request message, decoded by the SETUP option's rules except that a
+/// registration overflows the cache instead of falling back to a value.
+///
+/// The parameter may repeat, so a request decodes it as a `Vec` and every identity is checked.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct RequestToken(pub Token);
+
+impl fmt::Debug for RequestToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "RequestToken(kind={}, <{} bytes>)", self.0.kind, self.0.value.len())
+    }
+}
+
+impl Param for RequestToken {
+    fn param_encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        w.bytes(&encode(&self.0, version)?)
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, version: Version) -> Result<RequestToken, DecodeError> {
+        match decode(r.bytes()?, version, false) {
+            Ok(token) => Ok(RequestToken(token)),
+            Err(err) => Err(DecodeError::Session(err)),
+        }
+    }
+}
+
+/// The one token a request carries, if any.
+///
+/// Section 8.9 lets a token repeat only with a different type or value, after resolving aliases, of which we accept none,
+/// so a repeat is [`DecodeError::MalformedAuthToken`]. Distinct tokens are legal, but authorizing on one would silently
+/// ignore the rest, so more than one is refused as [`DecodeError::MultipleAuthTokens`]. Checked once every parameter
+/// decoded, so a token that closes the session wins over either.
+pub fn single(tokens: Vec<RequestToken>) -> Result<Option<RequestToken>, DecodeError> {
+    let mut left = tokens.as_slice();
+    while let [token, rest @ ..] = left {
+        if rest.contains(token) {
+            return Err(DecodeError::MalformedAuthToken);
+        }
+        left = rest;
+    }
+    if tokens.len() > 1 {
+        return Err(DecodeError::MultipleAuthTokens);
+    }
+    let mut tokens = tokens;
+    Ok(tokens.pop())
+}
+
+/// Whether a decode error refuses only the request whose tokens caused it, leaving the session alone: a repeat
+/// (section 8.9), or more than one token.
+pub fn refuses_request(err: &DecodeError) -> bool {
+    matches!(err, DecodeError::MalformedAuthToken | DecodeError::MultipleAuthTokens)
+}
+
+/// The reason phrase for a refusal [`refuses_request`] accepts.
+pub fn reason(err: &DecodeError) -> &'static str {
+    match err {
+        DecodeError::MultipleAuthTokens => "more than one AUTHORIZATION TOKEN",
+        _ => "repeated AUTHORIZATION TOKEN",
+    }
+}
+
+/// Writes `token` by value.
+fn encode(token: &Token, version: Version) -> Result<Vec<u8>, EncodeError> {
+    let mut w = Encoder::new(Vec::new(), version.form());
+    w.varint(USE_VALUE)?;
+    w.varint(token.kind)?;
+    w.slice(&token.value);
+    Ok(w.finish())
+}
+
+/// Section 8.9: a structure that cannot be decoded closes with KEY_VALUE_FORMATTING_ERROR.
+fn field(r: &mut Decoder<'_>) -> Result<u64, SessionError> {
+    match r.varint() {
+        Ok(value) => Ok(value),
+        Err(_) => Err(session::KEY_VALUE_FORMATTING),
+    }
+}
+
+/// Reads a Token structure, refusing what this endpoint cannot accept.
+fn decode(buf: &[u8], version: Version, setup: bool) -> Result<Token, SessionError> {
+    let mut r = Decoder::new(buf, version.form());
+
+    // Every field an alias type names decodes before its meaning applies, so a truncated structure is malformed whatever
+    // its type.
+    match field(&mut r)? {
+        USE_VALUE => {}
+        REGISTER => {
+            field(&mut r)?;
+            // Section 8.9: a registration past the cache size of 0 closes the session. With no cache, section 9.1.4 treats
+            // one in SETUP as a value and the alias is unused.
+            if !setup {
+                field(&mut r)?;
+                return Err(session::AUTH_TOKEN_CACHE_OVERFLOW);
+            }
+        }
+        DELETE | USE_ALIAS => {
+            field(&mut r)?;
+            if !r.is_empty() {
+                return Err(session::KEY_VALUE_FORMATTING);
+            }
+            // Section 9.1.4: nothing can have been registered before SETUP.
+            if setup {
+                return Err(SessionError::ProtocolViolation);
+            }
+            // Section 9.1.3: a cache size of 0 prohibits aliases, so none was ever registered. Section 8.9 rejects the
+            // message, but 0x17 is only a session code (section 12.2), so the session closes.
+            return Err(session::UNKNOWN_AUTH_TOKEN_ALIAS);
+        }
+        _ => return Err(session::KEY_VALUE_FORMATTING),
+    }
+
+    let kind = field(&mut r)?;
+    Ok(Token { kind, value: r.rest().to_vec() })
+}

@@ -1,0 +1,89 @@
+//! The messages of moq-lite, by number.
+
+use moq_coding::Version as Either;
+use moq_coding::coding::{DecodeError, Decoder, Encoder};
+use moq_lite::handshake::{Client, Server};
+use moq_lite::ietf::TrackProperties;
+use moq_lite::{
+    AnnounceBroadcast, AnnounceInit, AnnounceOk, AnnounceRequest, Auth, AuthError, AuthOk, AuthReply, Datagram, Datagrams,
+    DatagramsInfo, DatagramsUpdate, Fetch, Goaway, Group, Message, Parameters, Probe, SessionInfo, Setup, Subscribe,
+    SubscribeDrop, SubscribeEnd, SubscribeOk, SubscribeResponse, SubscribeStart, SubscribeUpdate, Track, TrackInfo, Tracks,
+    TracksEvent, Version, message,
+};
+
+use crate::Decoded;
+
+/// The version with this number, from 1 to 7.
+pub fn version(number: u8) -> Option<Version> {
+    match number {
+        1 => Some(Version::Lite01),
+        2 => Some(Version::Lite02),
+        3 => Some(Version::Lite03),
+        4 => Some(Version::Lite04),
+        5 => Some(Version::Lite05),
+        6 => Some(Version::Lite06),
+        7 => Some(Version::Lite07),
+        _ => None,
+    }
+}
+
+/// Reads a message with its size, and writes it again.
+fn sized<'a, M: Message<'a> + Drop>(bytes: &'a [u8], version: Version) -> Result<Decoded, DecodeError> {
+    let mut r = Decoder::new(bytes, version.form());
+    let msg = message::decode::<M>(&mut r, version)?;
+    let mut w = Encoder::new(Vec::new(), version.form());
+    let written = message::encode(&msg, &mut w, version);
+    Ok(Decoded::new(r.position(), written, w))
+}
+
+/// Reads one that has its own layout, and writes it again.
+macro_rules! own {
+    ($Type:ident, $bytes:ident, $form:expr $(, $version:expr)?) => {{
+        let mut r = Decoder::new($bytes, $form);
+        let msg = $Type::decode(&mut r $(, $version)?)?;
+        let mut w = Encoder::new(Vec::new(), $form);
+        let written = msg.encode(&mut w $(, $version)?);
+        Ok(Decoded::new(r.position(), written, w))
+    }};
+}
+
+/// Reads the message with this number.
+pub fn decode(version: Version, kind: u8, bytes: &[u8]) -> Result<Decoded, DecodeError> {
+    let either = Either::Lite(version);
+    match kind {
+        0 => sized::<Setup>(bytes, version),
+        1 => sized::<SessionInfo>(bytes, version),
+        2 => sized::<AnnounceInit>(bytes, version),
+        3 => sized::<AnnounceRequest>(bytes, version),
+        4 => sized::<AnnounceOk>(bytes, version),
+        5 => own!(AnnounceBroadcast, bytes, version.form(), version),
+        6 => sized::<Subscribe>(bytes, version),
+        7 => sized::<SubscribeOk>(bytes, version),
+        8 => sized::<SubscribeStart>(bytes, version),
+        9 => sized::<SubscribeEnd>(bytes, version),
+        10 => sized::<SubscribeUpdate>(bytes, version),
+        11 => sized::<SubscribeDrop>(bytes, version),
+        12 => own!(SubscribeResponse, bytes, version.form(), version),
+        13 => sized::<Group>(bytes, version),
+        14 => sized::<Goaway>(bytes, version),
+        15 => sized::<Track>(bytes, version),
+        16 => sized::<TrackInfo>(bytes, version),
+        17 => sized::<Probe>(bytes, version),
+        18 => own!(Datagram, bytes, version.form(), version),
+        19 => own!(Parameters, bytes, version.form()),
+        20 => sized::<TrackProperties>(bytes, version),
+        21 => sized::<Tracks>(bytes, version),
+        22 => own!(TracksEvent, bytes, version.form(), version),
+        23 => sized::<Auth>(bytes, version),
+        24 => sized::<AuthOk>(bytes, version),
+        25 => sized::<AuthError>(bytes, version),
+        26 => own!(AuthReply, bytes, version.form(), version),
+        27 => own!(Client, bytes, either.form(), either),
+        28 => own!(Server, bytes, either.form(), either),
+        29 => sized::<Datagrams>(bytes, version),
+        30 => sized::<DatagramsUpdate>(bytes, version),
+        31 => sized::<DatagramsInfo>(bytes, version),
+        32 => sized::<Fetch>(bytes, version),
+        _ => Err(DecodeError::InvalidMessage(kind as u64)),
+    }
+}

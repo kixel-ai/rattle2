@@ -9,13 +9,16 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# name | the crates that are tested | their test | how the tests are built | file | what is there | what replaces it | what the failure says
+# name | the crates that are tested | their test, and which of its functions if they fail differently | how the tests are built | file | what is there | what replaces it | what the failure says
 planted='
 arithmetic|spike boundary|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 precondition|spike boundary|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 field-offset|spike boundary|interpreter|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
 bounds|spike boundary|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 leak|spike boundary|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+rangemap-remainder|rangemap|cases|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
+rangemap-precondition|rangemap|cases|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+rangemap-leak|rangemap|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 wait-order|wait|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 wait-precondition|wait|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wait-leak|wait|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
@@ -26,6 +29,10 @@ kongest-float|kongest|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b}
 kongest-precondition|kongest|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 kongest-less|kongest|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|left == right
 kongest-leak|kongest|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+wire-saturating|moq_wire|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|SIGABRT
+wire-precondition|moq_wire|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+wire-bounds|moq_wire|interpreter paths_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+wire-leak|moq_wire|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
@@ -47,10 +54,13 @@ plant() {
 	PY
 	cd "$copy"
 	export CARGO_TARGET_DIR=$copy/target
-	configs=() arguments=(test --no-fail-fast --test "$test")
+	configs=() arguments=(test --no-fail-fast)
+	read -ra selected <<<"$test"
+	arguments+=(--test "${selected[@]}")
 	for crate in $crates; do
 		if [ "$crate" != mir2rs ]; then configs+=("generated/$crate/mir2rs.toml"); fi
-		arguments+=(-p "$crate")
+		# Rust's `rangemap`, which ours is compared with, has the same name.
+		if [ "$crate" = rangemap ]; then arguments+=(-p rangemap@0.0.0); else arguments+=(-p "$crate"); fi
 	done
 	if [ ${#configs[@]} -gt 0 ]; then cargo run -q -p mir2rs -- "${configs[@]}"; fi
 	if [ "$build" = asan ]; then

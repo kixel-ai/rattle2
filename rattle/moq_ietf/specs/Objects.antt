@@ -1,0 +1,135 @@
+-- The bytes before an object's payload, on a fetch stream and in a datagram.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.moq_coding.specs use Fits, Form, OptionFits, is_latest, is_some, optional, optional_byte, prefixed, varint
+from Rattle.moq_coding.types use ietf-Version as Version
+from Rattle.moq_ietf.types use
+    datagram-DatagramBody as DatagramBody, datagram-Kind as Kind, datagram-ObjectDatagram as ObjectDatagram,
+    fetch-FetchObject as FetchObject, fetch-FetchSubgroup as FetchSubgroup, fetch-Flags as Flags, Datagram,
+    EndOfGroup, EndOfRange, Explicit, Object, Payload, Prior, PriorPlusOne, Status, Zero
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub optional_bytes : Form → Option (RefValue (List ℕ)) → List ℕ
+optional_bytes _ none = []
+optional_bytes form (some bytes) = prefixed form bytes.now
+
+abbrev pub BytesFit : Form → Option (RefValue (List ℕ)) → Type 0
+BytesFit _ none = Unit {0}
+BytesFit form (some bytes) = Fits form (length bytes.now)
+
+-- ---- Fetch streams
+
+abbrev pub fetch_flags : Flags → ℕ
+fetch_flags it =
+    it.subgroup + cond it.has_object 0x04 0 + cond it.has_group 0x08 0 + cond it.has_priority 0x10 0
+    + cond it.has_properties 0x20 0 + cond it.is_datagram 0x40 0
+
+abbrev pub subgroup_bits : FetchSubgroup → ℕ
+subgroup_bits Zero = 0
+subgroup_bits Prior = 1
+subgroup_bits PriorPlusOne = 2
+subgroup_bits (Explicit _) = 3
+subgroup_bits Datagram = 0
+
+abbrev pub subgroup_id : FetchSubgroup → Option ℕ
+subgroup_id Zero = none
+subgroup_id Prior = none
+subgroup_id PriorPlusOne = none
+subgroup_id (Explicit id) = some id
+subgroup_id Datagram = none
+
+abbrev pub is_datagram : FetchSubgroup → Bool
+is_datagram Zero = false
+is_datagram Prior = false
+is_datagram PriorPlusOne = false
+is_datagram (Explicit _) = false
+is_datagram Datagram = true
+
+abbrev pub ends_range : Version → ℕ → Bool
+ends_range version flags =
+    cond (eqb flags 0x8C) true (cond (eqb flags 0x10C) true (cond (eqb flags 0x20C) true
+      (cond (eqb flags 0x40C) (is_latest version) false)))
+
+abbrev pub fetch_object : Form → FetchObject → List ℕ
+fetch_object form (EndOfRange reason group object) =
+    varint form reason ++ (varint form group ++ varint form object)
+fetch_object form (EndOfGroup is_track) = varint form (cond is_track 0x81 0x80)
+fetch_object form (Object subgroup group object priority properties) =
+    varint form (fetch_flags record {
+      subgroup = subgroup_bits subgroup; has_object = is_some object; has_group = is_some group;
+      has_priority = is_some priority; has_properties = is_some properties; is_datagram = is_datagram subgroup; })
+    ++ (optional form group ++ (optional form (subgroup_id subgroup) ++ (optional form object
+      ++ (optional_byte priority ++ optional_bytes form properties))))
+
+abbrev pub IsFetchObject : Form → Version → FetchObject → Type 0
+IsFetchObject form version (EndOfRange reason group object) =
+    (ends_range version reason ≡ true) × Fits form group × Fits form object
+IsFetchObject form version (EndOfGroup _) = is_latest version ≡ true
+IsFetchObject form version (Object subgroup group object priority properties) =
+    OptionFits form group × OptionFits form (subgroup_id subgroup) × OptionFits form object × BytesFit form properties
+
+-- A receiver takes this many properties.
+abbrev pub IsSmallBlock : Option (RefValue (List ℕ)) → Type 0
+IsSmallBlock none = Unit {0}
+IsSmallBlock (some bytes) = length bytes.now ≤ 0x10000
+
+-- What encoding doesn't check.
+abbrev pub KeepsFetchObject : FetchObject → Type 0
+KeepsFetchObject (EndOfRange _ _ _) = Unit {0}
+KeepsFetchObject (EndOfGroup _) = Unit {0}
+KeepsFetchObject (Object _ _ _ _ properties) = IsSmallBlock properties
+
+-- ---- Datagrams
+
+abbrev pub datagram_type : Kind → ℕ
+datagram_type it =
+    cond it.has_properties 0x01 0 + cond it.end_of_group 0x02 0 + cond it.has_object_id 0 0x04
+    + cond it.has_priority 0 0x08 + cond it.is_status 0x20 0
+
+-- A status can't also end the group.
+abbrev pub IsDatagramKind : Kind → Type 0
+IsDatagramKind it = cond it.is_status it.end_of_group false ≡ false
+
+abbrev pub is_status : DatagramBody → Bool
+is_status (Payload _) = false
+is_status (Status _) = true
+
+abbrev pub datagram_kind : ObjectDatagram → Kind
+datagram_kind it = record {
+  has_properties = is_some it.properties;
+  end_of_group = it.end_of_group;
+  has_object_id = is_some it.object_id;
+  has_priority = is_some it.publisher_priority;
+  is_status = is_status it.body;
+}
+
+abbrev pub datagram_body : Form → DatagramBody → List ℕ
+datagram_body _ (Payload bytes) = bytes.now
+datagram_body form (Status status) = varint form status
+
+abbrev pub datagram : Form → ObjectDatagram → List ℕ
+datagram form it =
+    varint form (datagram_type (datagram_kind it)) ++ (varint form it.track_alias ++ (varint form it.group_id
+      ++ (optional form it.object_id ++ (optional_byte it.publisher_priority
+        ++ (optional_bytes form it.properties ++ datagram_body form it.body)))))
+
+-- A block of properties isn't empty, and only an object with status 0 has one.
+abbrev pub IsBlock : Form → Option (RefValue (List ℕ)) → Type 0
+IsBlock _ none = Unit {0}
+IsBlock form (some bytes) = (1 ≤ length bytes.now) × Fits form (length bytes.now)
+
+abbrev pub IsBodyOf : Form → Bool → DatagramBody → Type 0
+IsBodyOf _ _ (Payload _) = Unit {0}
+IsBodyOf form has_properties (Status status) = Fits form status × (has_properties ≡ true → status ≡ 0)
+
+abbrev pub IsDatagram : Form → ObjectDatagram → Type 0
+IsDatagram form it =
+    IsDatagramKind (datagram_kind it) × Fits form it.track_alias × Fits form it.group_id
+    × OptionFits form it.object_id × IsBlock form it.properties
+    × IsBodyOf form (is_some it.properties) it.body

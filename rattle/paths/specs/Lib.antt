@@ -1,11 +1,15 @@
+pub from Rattle.core.specs.Traits.Iterator.Ending use endless
 pub from Rattle.std.specs.Borrow use contents
 from Rattle.core.specs.Text.Utf8 use Encodes, encode_all
 from std.List use ◌++◌
-from native.List use take, drop, length, get_elem?
+from native.List use take, drop, length, get_elem?, lengths, get_elem?-eq-none
+from Rattle.core.specs.Traits.Iterator.Ending use Remaining
+from Rattle.paths.types use Parts
+from RattleOwnership.References use RefValue
 from std.Option use some, none, Option
-from std.Path use ◌≡◌
-from std.Logic use ◌⊎◌
-from Prim.Native.Nat use ℕ, ◌<◌, ◌+◌, ◌%◌
+from std.Path use ◌≡◌, ap
+from std.Logic use Lift, ◌⊎◌
+from Prim.Native.Nat use ℕ, suc, ◌<◌, ◌+◌, ◌%◌
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], ◌∷◌, reverse
@@ -71,3 +75,29 @@ abbrev pub Progress : (List ℕ → List ℕ) → List ℕ → List ℕ → List
 Progress f input out rest =
     (cs : List ℕ) → Encodes cs input →
     (left : List ℕ) × Encodes left rest × (encode_all (f cs) ≡ out ++ encode_all (f left))
+
+-- What the iterator over the parts gives, from the text that is left.
+abbrev pub Yields : Option (RefValue (List ℕ)) → Option (RefValue (List ℕ)) → Option (RefValue (List ℕ)) → Type 0
+Yields none item after = (item ≡ none) × (after ≡ none)
+Yields (some _) none _ = ⊥
+Yields (some s) (some head) none = Split s.now head.now none
+Yields (some s) (some head) (some tail) = Split s.now head.now (some tail.now)
+
+abbrev pub left : Option (RefValue (List ℕ)) → ℕ
+left none = 0
+left (some s) = suc (length s.now)
+
+-- Each part but the last takes its separator, so there are at most one more than bytes.
+abbrev pub parts_left {ℓ} : Remaining (λ (before : Parts) item after. Lift {0, ℓ} (Yields before.rest item after.rest))
+parts_left = record {
+  at_most = λ it. left it.rest;
+  shrinks = λ before x after step _. shorter before.rest x after.rest step.lower;
+}
+  where
+    shorter : (before : Option (RefValue (List ℕ))) (x : RefValue (List ℕ)) (after : Option (RefValue (List ℕ)))
+        → Yields before (some x) after → left after < left before
+    shorter none _ _ (is, _) = absurd (grind only is)
+    shorter (some s) _ none _ = omega
+    shorter (some s) _ (some tail) (i, _, (slash, _), _, is) =
+        let inside : i < length s.now = grind (get_elem?-eq-none, slash) in
+        grind (ap length is, lengths, inside)

@@ -1,0 +1,29 @@
+-- The goals of paths.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Path ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌+◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Text.Str use after_ascii, before_ascii, test_in
+use Rattle.kixel_net.crate.needs as needs
+from Rattle.kixel_net.specs.Path use scan
+from native.List use get_elem?
+from std.Option use some
+from std.Path use ◌≡◌
+
+pub path-scan-loop-byte-preserved {𝓁} : needs.path-scan-loop-byte-preserved-goal {𝓁}
+unfolding scan
+path-scan-loop-byte-preserved known = grind auto
+
+pub path-scan-returns {𝓁} : needs.path-scan-returns-goal {𝓁}
+unfolding scan
+path-scan-returns known = grind auto
+
+pub path-impl-Path-cut-index-then-left-eq0-requires {𝓁} : needs.path-impl-Path-cut-index-then-left-eq0-requires-goal {𝓁}
+path-impl-Path-cut-index-then-left-eq0-requires known =
+    let same = known.as_bytes-bytes.ensures.same in
+    let slash : get_elem? known.as_str-text.result.now known.loop-at.at ≡ some 47 = grind auto in
+    let cut = after_ascii known.as_str-text.result.now known.loop-at.at 47 (test_in known.as_bytes-bytes.ensures.is_utf8) slash omega in
+    let next : suc known.loop-at.at ≡ known.loop-at.at + 1 = omega in
+    rw next at cut

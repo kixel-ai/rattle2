@@ -1,0 +1,591 @@
+//! FETCH, its answer, and the objects on its stream.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::Path;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::namespace::{decode_track, encode_track};
+use crate::token::{RequestToken, single};
+use crate::{
+    Filter, GroupOrder, Location, Message, Opaque, Properties, RequestId, Version, decode_extensions_length, priority,
+};
+
+/// What a FETCH asks for.
+///
+/// Through draft-18 a Fetch Type tag picks one of the first three. Draft-22 dropped the tag and the joining forms, leaving
+/// [`FetchType::Filtered`].
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum FetchType<'a> {
+    /// An inclusive range of a track, through draft-18.
+    Standalone { namespace: Path, track: &'a str, start: Location, end: Location },
+    RelativeJoining { subscriber_request_id: RequestId, group_offset: u64 },
+    AbsoluteJoining { subscriber_request_id: RequestId, group_id: u64 },
+    /// A track, with the range as a LOCATION_FILTER, from draft-22 on. Unfiltered is everything from `{0, 0}` up to Largest
+    /// Object.
+    Filtered { namespace: Path, track: &'a str, filter: Filter },
+}
+
+impl<'a> FetchType<'a> {
+    /// Writes the tag, and what it says. Draft-22 has none.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        match self {
+            FetchType::Standalone { namespace, track, start, end } => {
+                w.u8(1);
+                encode_track(w, namespace, track)?;
+                start.encode(w)?;
+                end.encode(w)
+            }
+            FetchType::RelativeJoining { subscriber_request_id, group_offset } => {
+                w.u8(2);
+                subscriber_request_id.encode(w)?;
+                w.varint(*group_offset)
+            }
+            FetchType::AbsoluteJoining { subscriber_request_id, group_id } => {
+                w.u8(3);
+                subscriber_request_id.encode(w)?;
+                w.varint(*group_id)
+            }
+            FetchType::Filtered { .. } => Err(EncodeError::Version),
+        }
+    }
+
+    /// Reads a tag, and what it says.
+    pub fn decode(r: &mut Decoder<'a>) -> Result<FetchType<'a>, DecodeError> {
+        match r.varint()? {
+            0x1 => {
+                let (namespace, track) = decode_track(r)?;
+                let start = Location::decode(r)?;
+                let end = Location::decode(r)?;
+                Ok(FetchType::Standalone { namespace, track, start, end })
+            }
+            0x2 => {
+                let subscriber_request_id = RequestId::decode(r)?;
+                let group_offset = r.varint()?;
+                Ok(FetchType::RelativeJoining { subscriber_request_id, group_offset })
+            }
+            0x3 => {
+                let subscriber_request_id = RequestId::decode(r)?;
+                let group_id = r.varint()?;
+                Ok(FetchType::AbsoluteJoining { subscriber_request_id, group_id })
+            }
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+}
+
+/// FETCH (0x16).
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Fetch<'a> {
+    /// The credential authorizing this request alone.
+    pub authorization_token: Option<RequestToken>,
+    pub request_id: RequestId,
+    pub subscriber_priority: u8,
+    pub group_order: GroupOrder,
+    pub fetch_type: FetchType<'a>,
+    /// Whether the request carried a Range Filter (0x25-0x28). We advertise no MAX_FILTER_RANGES, so the request is
+    /// refused rather than served unfiltered. Never encoded; we send no range filters.
+    pub range_filters: bool,
+    /// Whether the request carried FILL_TIMEOUT (0x0A), a budget for waiting on upstream. It is accepted and ignored: a
+    /// one-group read ends with the group. Never encoded; we send no fill timeout.
+    pub fill_timeout: bool,
+    /// Whether the requester wants Track Properties in FETCH_OK (INCLUDE_PROPERTIES, draft-22). Always `true` before
+    /// draft-22, which has no way to opt out.
+    pub properties_wanted: bool,
+}
+
+impl<'a> Fetch<'a> {
+    fn decode_draft18(r: &mut Decoder<'a>, version: Version) -> Result<Fetch<'a>, DecodeError> {
+        let request_id = RequestId::decode(r)?;
+        let fetch_type = FetchType::decode(r)?;
+        decode_params!(r, version,
+            0x03 => authorization_token: Vec<RequestToken>,
+            0x0A => fill_timeout: Option<u64>,
+            0x20 => subscriber_priority: Option<u8>,
+            0x22 => group_order: Option<GroupOrder>,
+        );
+        Ok(Fetch {
+            authorization_token: single(authorization_token)?,
+            request_id,
+            subscriber_priority: subscriber_priority.unwrap_or(priority::DEFAULT_WIRE),
+            // No preference: the publisher picks the order.
+            group_order: group_order.unwrap_or(GroupOrder::Any),
+            fetch_type,
+            range_filters: false,
+            fill_timeout: fill_timeout.is_some(),
+            properties_wanted: true,
+        })
+    }
+}
+
+impl<'a> Message<'a> for Fetch<'a> {
+    const ID: u64 = 0x16;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        // GROUP_ORDER allows only Ascending or Descending, so no preference is an absent parameter rather than a 0 the peer
+        // must treat as a protocol violation.
+        let group_order = if matches!(self.group_order, GroupOrder::Any) { None } else { Some(self.group_order) };
+
+        self.request_id.encode(w)?;
+
+        if matches!(version, Version::Draft18) {
+            self.fetch_type.encode(w)?;
+            encode_params!(w, version,
+                0x03 => self.authorization_token,
+                0x20 => self.subscriber_priority,
+                0x22 => group_order,
+            );
+            return Ok(());
+        }
+        // The joining forms and the Fetch Type tag are gone in draft-22.
+        let FetchType::Filtered { namespace, track, filter } = &self.fetch_type else { return Err(EncodeError::Version) };
+        encode_track(w, namespace, track)?;
+        // INCLUDE_PROPERTIES defaults to 1, so only the opt-out is worth bytes.
+        let include_properties = if self.properties_wanted { None } else { Some(false) };
+        encode_params!(w, version,
+            0x03 => self.authorization_token,
+            0x20 => self.subscriber_priority,
+            0x21 => *filter,
+            0x22 => group_order,
+            0x35 => include_properties,
+        );
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Fetch<'a>, DecodeError> {
+        if matches!(version, Version::Draft18) {
+            return Fetch::decode_draft18(r, version);
+        }
+        // Draft-22 names the track up front and moves the range into LOCATION_FILTER.
+        let request_id = RequestId::decode(r)?;
+        let (namespace, track) = decode_track(r)?;
+        decode_params!(r, version,
+            0x03 => authorization_token: Vec<RequestToken>,
+            0x0A => fill_timeout: Option<u64>,
+            0x20 => subscriber_priority: Option<u8>,
+            0x21 => filter: Option<Filter>,
+            0x22 => group_order: Option<GroupOrder>,
+            0x25 => subgroup_filter: Vec<Opaque>,
+            0x26 => object_id_filter: Vec<Opaque>,
+            0x27 => priority_filter: Vec<Opaque>,
+            0x28 => object_property_filter: Vec<Opaque>,
+            0x35 => include_properties: Option<bool>,
+        );
+        let authorization_token = single(authorization_token)?;
+        let range_filters = !subgroup_filter.is_empty()
+            || !object_id_filter.is_empty()
+            || !priority_filter.is_empty()
+            || !object_property_filter.is_empty();
+
+        Ok(Fetch {
+            authorization_token,
+            request_id,
+            subscriber_priority: subscriber_priority.unwrap_or(priority::DEFAULT_WIRE),
+            group_order: group_order.unwrap_or(GroupOrder::Any),
+            // An absent LOCATION_FILTER fetches the whole track.
+            fetch_type: FetchType::Filtered { namespace, track, filter: filter.unwrap_or(Filter::Unfiltered) },
+            range_filters,
+            fill_timeout: fill_timeout.is_some(),
+            // Defaults to 1, so an absent parameter means the requester wants them.
+            properties_wanted: include_properties.unwrap_or(true),
+        })
+    }
+}
+
+/// The answer to a FETCH: the FETCH_OK message (0x18) through draft-22, and a REQUEST_OK (0x07) from draft-23 on, which
+/// the draft still calls FETCH_OK (section 9.3).
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct FetchOk {
+    /// Through draft-22 only: draft-23 has no such field.
+    pub end_of_track: bool,
+    /// Draft 18 uses the last object plus one, or Object 0 for the whole End Group; draft 22 uses an inclusive End
+    /// Location. Draft-23 has no such field: the answer ends at [`FetchOk::largest`] when that is set, and at the requested
+    /// End Location otherwise (section 3.2), so a decoded one holds [`FetchOk::largest`] or a zero placeholder here.
+    pub end_location: Location,
+    /// Draft-23's LARGEST_OBJECT parameter: the track's Largest Object, a MUST when it is within the requested range, where
+    /// the answer then ends (section 3.2). Not on the wire before draft-23.
+    pub largest: Option<Location>,
+    /// The track's properties, as SUBSCRIBE_OK carries them.
+    pub properties: Properties,
+}
+
+impl FetchOk {
+    fn is_request_ok(version: Version) -> bool {
+        !matches!(version, Version::Draft18 | Version::Draft20 | Version::Draft22)
+    }
+}
+
+impl<'a> Message<'a> for FetchOk {
+    const ID: u64 = 0x18;
+
+    /// Its own FETCH_OK through draft-22, and REQUEST_OK from draft-23 on, where 0x18 is reserved (section 9).
+    fn wire_id(version: Version) -> u64 {
+        if FetchOk::is_request_ok(version) { 0x07 } else { 0x18 }
+    }
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if FetchOk::is_request_ok(version) {
+            // REQUEST_OK: the parameters, then the Track Properties to the end of the message.
+            encode_params!(w, version, 0x09 => self.largest);
+            return self.properties.encode(w, version);
+        }
+        // GROUP_ORDER is not a legal FETCH_OK parameter; the order of the response is whatever the FETCH asked for.
+        w.bool(self.end_of_track);
+        self.end_location.encode(w)?;
+        w.varint(0)?;
+        // Track Properties are the final field, so nothing may follow.
+        self.properties.encode(w, version)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<FetchOk, DecodeError> {
+        if FetchOk::is_request_ok(version) {
+            // EXPIRES is read and ignored, like SUBSCRIBE_OK's.
+            decode_params!(r, version,
+                0x08 => _expires: Option<u64>,
+                0x09 => largest: Option<Location>,
+            );
+            let properties = Properties::decode(r, version)?;
+            let end_location = largest.unwrap_or(Location { group: 0, object: 0 });
+            return Ok(FetchOk { end_of_track: false, end_location, largest, properties });
+        }
+        let end_of_track = r.bool()?;
+        let end_location = Location::decode(r)?;
+        // FETCH_OK lists no parameters, so any closes the session.
+        crate::parameters::decode_none(r)?;
+        // The timescale is read but not surfaced yet: a fetched object without its own units arrives untimed.
+        let properties = Properties::decode(r, version)?;
+
+        Ok(FetchOk { end_of_track, end_location, largest: None, properties })
+    }
+}
+
+/// What starts a fetch stream.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct FetchHeader {
+    pub request_id: RequestId,
+}
+
+impl FetchHeader {
+    /// The stream's type.
+    pub const TYPE: u64 = 0x5;
+
+    /// Writes the header, without the type.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (coding.varint w.old.form self.now.request_id.field-0) }
+        ensures fits { result ≡ Ok tt → coding.Fits w.old.form self.now.request_id.field-0 }
+    {
+        self.request_id.encode(w)
+    }
+
+    /// Reads the header, without the type.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<FetchHeader, DecodeError>
+        ensures inverse {
+            (header : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form header.request_id.field-0 ++ rest
+            → coding.Fits r.old.form header.request_id.field-0 → coding.Gives r result header rest
+        }
+    {
+        Ok(FetchHeader { request_id: RequestId::decode(r)? })
+    }
+}
+
+/// How an Object on a fetch stream names its Subgroup ID: the two low bits of the Serialization Flags.
+#[derive(Debug, Clone, Copy, Default, Drop, PartialEq, Eq)]
+pub enum FetchSubgroup {
+    /// Subgroup zero.
+    #[default]
+    Zero,
+    /// The prior Object's Subgroup ID.
+    Prior,
+    /// One past the prior Object's Subgroup ID.
+    PriorPlusOne,
+    /// Spelled out on the wire.
+    Explicit(u64),
+    /// A datagram Object, which has no Subgroup ID.
+    Datagram,
+}
+
+/// One Object on a fetch stream, from its Serialization Flags through its Properties (draft-22 section 11.4).
+///
+/// The Object Payload Length and payload follow on the wire; they are streamed by the caller rather than buffered here.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum FetchObject<'a> {
+    /// An Object. A field is on the wire only when its flag says so, and an absent one inherits from the prior Object on
+    /// the stream.
+    Object {
+        /// How the Subgroup ID is spelled.
+        subgroup: FetchSubgroup,
+
+        /// The Group ID Delta. On the first Object this is the absolute Group ID; on any later one it names a *different*
+        /// group (the prior one plus or minus the delta plus one, by group order).
+        group: Option<u64>,
+
+        /// The Object ID Delta. Absolute when `group` is present, otherwise added to the prior Object ID. Absent means the
+        /// prior ID plus one.
+        object: Option<u64>,
+
+        /// The Publisher Priority, absent when it repeats the prior Object's.
+        priority: Option<u8>,
+
+        /// The Object Properties block, which carries the Timestamp.
+        properties: Option<&'a [u8]>,
+    },
+
+    /// An End of Range marker: every Location between the prior Object and this one, inclusive, does not exist (`0x8C`), is
+    /// unknown (`0x10C`), or timed out (`0x20C`). Draft-23 adds Gone (`0x40C`).
+    ///
+    /// Through draft-22 the two fields are the Location itself. Draft-23 (section 11.4.2.1) encodes them against the prior
+    /// Object or indicator, as deltas.
+    EndOfRange {
+        /// The raw Serialization Flags, which is which of them it is.
+        reason: u64,
+        /// The Group ID, or from draft-23 the Group ID Delta.
+        group: u64,
+        /// The Object ID, or from draft-23 the Object ID Delta.
+        object: u64,
+    },
+
+    /// Draft-23 only (section 11.4.2.2): the prior Object is the last in its Group, or with `track` the last in the Track,
+    /// which ends its Group too. No field follows.
+    EndOfGroup {
+        /// End of Track (`0x81`) rather than End of Group (`0x80`).
+        track: bool,
+    },
+}
+
+/// The fields of an [`FetchObject::Object`] that its flags say are there.
+#[derive(Clone, Copy, Drop)]
+struct Flags {
+    /// The two low bits: 3 is a Subgroup ID on the wire.
+    subgroup: u64,
+    has_object: bool,
+    has_group: bool,
+    has_priority: bool,
+    has_properties: bool,
+    /// The object was published as a datagram, so it has no Subgroup ID at all and the two low bits mean nothing.
+    is_datagram: bool,
+}
+
+impl Flags {
+    fn code(self) -> u64
+        requires { self.subgroup ≤ 3 }
+        ensures { result ≡ specs.fetch_flags self }
+    {
+        let mut code = self.subgroup;
+        if self.has_object {
+            code += 0x04;
+        }
+        if self.has_group {
+            code += 0x08;
+        }
+        if self.has_priority {
+            code += 0x10;
+        }
+        if self.has_properties {
+            code += 0x20;
+        }
+        if self.is_datagram {
+            code += 0x40;
+        }
+        code
+    }
+
+    fn decode(code: u64) -> Flags
+        requires { code < 0x80 }
+        ensures inverse { (flags : _) → code ≡ specs.fetch_flags flags → flags.subgroup ≤ 3 → result ≡ flags }
+    {
+        Flags {
+            subgroup: code % 4,
+            has_object: code / 0x04 % 2 == 1,
+            has_group: code / 0x08 % 2 == 1,
+            has_priority: code / 0x10 % 2 == 1,
+            has_properties: code / 0x20 % 2 == 1,
+            is_datagram: code / 0x40 == 1,
+        }
+    }
+}
+
+impl FetchSubgroup {
+    fn bits(self) -> u64
+        ensures { (result ≡ specs.subgroup_bits self) × (result ≤ 3) }
+    {
+        match self {
+            FetchSubgroup::Zero | FetchSubgroup::Datagram => 0,
+            FetchSubgroup::Prior => 1,
+            FetchSubgroup::PriorPlusOne => 2,
+            FetchSubgroup::Explicit(_) => 3,
+        }
+    }
+
+    /// Reads the Subgroup ID, if the flags say that it is there.
+    fn decode(r: &mut Decoder<'_>, flags: Flags) -> Result<FetchSubgroup, DecodeError>
+        ensures kept { coding.Kept r }
+        ensures inverse {
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.optional r.old.form (specs.subgroup_id it) ++ rest
+            → flags.subgroup ≡ specs.subgroup_bits it → flags.is_datagram ≡ specs.is_datagram it
+            → coding.OptionFits r.old.form (specs.subgroup_id it) → coding.Gives r result it rest
+        }
+    {
+        if flags.is_datagram {
+            return Ok(FetchSubgroup::Datagram);
+        }
+        match flags.subgroup {
+            0 => Ok(FetchSubgroup::Zero),
+            1 => Ok(FetchSubgroup::Prior),
+            2 => Ok(FetchSubgroup::PriorPlusOne),
+            _ => Ok(FetchSubgroup::Explicit(r.varint()?)),
+        }
+    }
+}
+
+/// Reads an object's properties, if they are there.
+fn decode_block<'a>(r: &mut Decoder<'a>, is_there: bool) -> Result<Option<&'a [u8]>, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (value : _) (rest : List ℕ) → r.old.buf.now ≡ specs.optional_bytes r.old.form value ++ rest
+        → is_there ≡ coding.is_some value → specs.IsSmallBlock value → coding.Gives r result value rest
+    }
+{
+    if !is_there {
+        return Ok(None);
+    }
+    let size = decode_extensions_length(r)?;
+    Ok(Some(r.slice(size)?))
+}
+
+impl<'a> FetchObject<'a> {
+    /// End of Non-Existent Range: the Locations it closes were never produced.
+    pub const END_OF_NON_EXISTENT_RANGE: u64 = 0x8C;
+
+    /// End of Unknown Range: whether the Locations it closes were produced is not known here.
+    pub const END_OF_UNKNOWN_RANGE: u64 = 0x10C;
+
+    /// Whether the draft has the End of Group, End of Track and End of Gone Range indicators (draft-23 section 11.4.1).
+    /// Earlier drafts refuse them like any other unnamed value.
+    pub fn has_group_end(version: Version) -> bool
+        ensures { result ≡ coding.is_latest version }
+    {
+        !matches!(version, Version::Draft18 | Version::Draft20 | Version::Draft22)
+    }
+
+    /// How far past its own value an Object ID Delta reaches within a group. Through draft-22 the Object ID is the prior one
+    /// plus the delta. Draft-23 (section 11.4.1) adds two, so a delta is only sent for a gap and zero skips one Object.
+    pub fn object_delta_bias(version: Version) -> u64 {
+        if FetchObject::has_group_end(version) { 2 } else { 0 }
+    }
+
+    /// Whether these flags end a range in this version.
+    fn ends_range(flags: u64, version: Version) -> bool
+        ensures { result ≡ specs.ends_range version flags }
+    {
+        match flags {
+            0x8C | 0x10C | 0x20C => true,
+            0x40C => FetchObject::has_group_end(version),
+            _ => false,
+        }
+    }
+
+    /// Writes the object, up to its payload.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (specs.fetch_object w.old.form self.now) }
+        ensures fits { result ≡ Ok tt → specs.IsFetchObject w.old.form version self.now }
+    {
+        match self {
+            FetchObject::EndOfRange { reason, group, object } => {
+                if !FetchObject::ends_range(*reason, version) {
+                    return Err(EncodeError::InvalidState);
+                }
+                w.varint(*reason)?;
+                w.varint(*group)?;
+                w.varint(*object)
+            }
+            FetchObject::EndOfGroup { track } => {
+                if !FetchObject::has_group_end(version) {
+                    return Err(EncodeError::InvalidState);
+                }
+                w.varint(if *track { 0x81 } else { 0x80 })
+            }
+            FetchObject::Object { subgroup, group, object, priority, properties } => {
+                let flags = Flags {
+                    subgroup: subgroup.bits(),
+                    has_object: object.is_some(),
+                    has_group: group.is_some(),
+                    has_priority: priority.is_some(),
+                    has_properties: properties.is_some(),
+                    is_datagram: matches!(subgroup, FetchSubgroup::Datagram),
+                };
+                w.varint(flags.code())?;
+
+                if let Some(group) = group {
+                    w.varint(*group)?;
+                }
+                if let FetchSubgroup::Explicit(subgroup) = subgroup {
+                    w.varint(*subgroup)?;
+                }
+                if let Some(object) = object {
+                    w.varint(*object)?;
+                }
+                if let Some(priority) = priority {
+                    w.u8(*priority);
+                }
+                if let Some(properties) = properties {
+                    w.bytes(properties)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Reads an object, up to its payload.
+    pub fn decode(r: &mut Decoder<'a>, version: Version) -> Result<FetchObject<'a>, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.fetch_object r.old.form it ++ rest
+            → specs.IsFetchObject r.old.form version it → specs.KeepsFetchObject it → coding.Gives r result it rest
+        }
+    {
+        let code = r.varint()?;
+
+        // Anything at or above 128 is a named value rather than a set of flags.
+        if code >= 0x80 {
+            return FetchObject::decode_named(r, version, code);
+        }
+
+        // Wire order: Group ID Delta, Subgroup ID, Object ID Delta, Priority, Properties.
+        let flags = Flags::decode(code);
+        let group = r.varint_if(flags.has_group)?;
+        let subgroup = FetchSubgroup::decode(r, flags)?;
+        let object = r.varint_if(flags.has_object)?;
+        let priority = r.u8_if(flags.has_priority)?;
+        let properties = decode_block(r, flags.has_properties)?;
+
+        Ok(FetchObject::Object { subgroup, group, object, priority, properties })
+    }
+
+    /// Reads what follows flags with a name.
+    fn decode_named(r: &mut Decoder<'a>, version: Version, reason: u64) -> Result<FetchObject<'a>, DecodeError>
+        requires { 0x80 ≤ reason }
+        ensures kept { coding.Kept r }
+        ensures range {
+            (group object : ℕ) (rest : List ℕ)
+            → r.old.buf.now ≡ coding.varint r.old.form group ++ (coding.varint r.old.form object ++ rest)
+            → specs.ends_range version reason ≡ true → coding.Fits r.old.form group → coding.Fits r.old.form object
+            → coding.Gives r result (types.EndOfRange reason group object) rest
+        }
+        ensures group {
+            (track : Bool) → coding.is_latest version ≡ true → reason ≡ cond track 0x81 0x80
+            → coding.Gives r result (types.EndOfGroup track) r.old.buf.now
+        }
+    {
+        if FetchObject::has_group_end(version) && (reason == 0x80 || reason == 0x81) {
+            return Ok(FetchObject::EndOfGroup { track: reason == 0x81 });
+        }
+        if !FetchObject::ends_range(reason, version) {
+            return Err(DecodeError::InvalidValue);
+        }
+        let group = r.varint()?;
+        let object = r.varint()?;
+        Ok(FetchObject::EndOfRange { reason, group, object })
+    }
+}

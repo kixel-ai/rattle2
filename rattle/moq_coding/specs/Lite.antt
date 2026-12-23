@@ -1,0 +1,55 @@
+-- Which versions of moq-lite have what.
+
+from Rattle.moq_coding.types use
+    Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07, Lite08, lite-Version as Version
+from std.Bool use Bool, false, true
+
+abbrev pub since_3 : Version → Bool
+since_3 Lite01 = false
+since_3 Lite02 = false
+since_3 Lite03 = true
+since_3 Lite04 = true
+since_3 Lite05 = true
+since_3 Lite06 = true
+since_3 Lite07 = true
+since_3 Lite08 = true
+
+abbrev pub since_4 : Version → Bool
+since_4 Lite01 = false
+since_4 Lite02 = false
+since_4 Lite03 = false
+since_4 Lite04 = true
+since_4 Lite05 = true
+since_4 Lite06 = true
+since_4 Lite07 = true
+since_4 Lite08 = true
+
+abbrev pub since_5 : Version → Bool
+since_5 Lite01 = false
+since_5 Lite02 = false
+since_5 Lite03 = false
+since_5 Lite04 = false
+since_5 Lite05 = true
+since_5 Lite06 = true
+since_5 Lite07 = true
+since_5 Lite08 = true
+
+abbrev pub since_6 : Version → Bool
+since_6 Lite01 = false
+since_6 Lite02 = false
+since_6 Lite03 = false
+since_6 Lite04 = false
+since_6 Lite05 = false
+since_6 Lite06 = true
+since_6 Lite07 = true
+since_6 Lite08 = true
+
+abbrev pub since_7 : Version → Bool
+since_7 Lite01 = false
+since_7 Lite02 = false
+since_7 Lite03 = false
+since_7 Lite04 = false
+since_7 Lite05 = false
+since_7 Lite06 = false
+since_7 Lite07 = true
+since_7 Lite08 = true

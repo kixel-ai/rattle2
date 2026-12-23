@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fetches the moq that `rattle/moq_wire` ports into `.tmp`, and adds our `moq-net` folder to its crate of that name, so that our
-# scripts can call what is private to it.
+# Fetches the moq that `rattle/moq_wire` and `rattle/moq_route` port into `.tmp`, and adds our `moq-net` and `kixel-net` folders to
+# its crates of those names, so that our scripts can call what is private to them.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -12,8 +12,19 @@ if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$mo
 	git -C "$moq" fetch -q --depth 1 https://github.com/moq-dev/moq "$commit"
 	git -C "$moq" checkout -q FETCH_HEAD
 fi
-net=$moq/rs/moq-net/src
-if ! grep -q "mod open;" "$net/lib.rs"; then
+# The scripts of the route layer, without what Rust doesn't know. moq-net has those of `rattle/moq_wire` too.
+scripts=.tmp/wire/scripts
+mkdir -p "$scripts"
+for script in drain hub mesh moved script show tree; do
+	sed -e '/^#\[derive(Drop)\]$/d' "rattle/moq_route/src/$script.rt" >"$scripts/new"
+	if [ $script = moved ]; then sed -i 's/crate::script/crate::steps/' "$scripts/new"; fi
+	# So that Cargo doesn't build what hasn't changed.
+	if ! cmp -s "$scripts/new" "$scripts/$script.rs"; then mv "$scripts/new" "$scripts/$script.rs"; fi
+done
+patched=$(sha256sum "$0")
+if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
+	git -C "$moq" checkout -q -f HEAD -- rs
+	net=$moq/rs/moq-net/src
 	# Private to a folder.
 	sed -Ei 's/^(\t*)pub\((super|in crate::ietf)\) (const )?fn /\1pub(crate) \3fn /' "$net"/ietf/{error,fetch,namespace,object,priority,token}.rs
 	sed -i 's/^mod priority;/pub(crate) mod priority;/' "$net/ietf/mod.rs"
@@ -21,9 +32,29 @@ if ! grep -q "mod open;" "$net/lib.rs"; then
 
 		#[path = "../../../../../../parity/wire/moq-net/api.rs"]
 		mod api;
+		#[path = "../../../../../../parity/wire/moq-net/moq.rs"]
+		mod moq;
 		#[path = "../../../../../../rattle/moq_wire/src/script.rt"]
 		mod script;
+		#[path = "../../../../scripts/script.rs"]
+		mod steps;
 		#[path = "../../../../../../parity/wire/moq-net/open.rs"]
 		pub mod open;
 	RUST
+	route=$moq/rs/kixel-net/src
+	sed -Ei 's/^(\t*)pub\(super\) (fn|enum|struct) /\1pub(crate) \2 /' "$route"/route/relay.rs
+	# What each stream flushes, a mount's own key, and what wakes a request that waits.
+	sed -Ei 's/^\tfn (lock|flush)\(/\tpub(crate) fn \1(/; s/^\t(key: Key|moved: kio::Shared<u64>),$/\tpub(crate) \1,/' "$route"/route/node.rs
+	cat >>"$route/lib.rs" <<-'RUST'
+
+		#[path = "../../../../../../parity/wire/kixel-net/api.rs"]
+		mod api;
+		#[path = "../../../../../../parity/wire/kixel-net/open.rs"]
+		pub mod open;
+		#[path = "../../../../scripts/script.rs"]
+		mod script;
+		#[path = "../../../../scripts/show.rs"]
+		mod show;
+	RUST
+	echo "$patched" >.tmp/wire/patched
 fi

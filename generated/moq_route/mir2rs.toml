@@ -1,0 +1,26 @@
+# Rattle's MIR, which `build.rs` has `mir2rs` translate. `just mir` proves the crate and runs it.
+mir = "../../rattle/moq_route/mir"
+
+# What safe Rust can call.
+exports = [
+  "moq_route::mesh",
+  "moq_route::hub",
+  "moq_route::drain",
+  "moq_route::tree",
+  "moq_route::moved",
+  "moq_route::mesh_cases",
+  "moq_route::hub_cases",
+  "moq_route::drain_cases",
+  "moq_route::tree_cases",
+  "moq_route::moved_cases",
+  "moq_route::impl-Trace::bytes",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_route::mesh_cases",
+  "moq_route::hub_cases",
+  "moq_route::drain_cases",
+  "moq_route::tree_cases",
+  "moq_route::moved_cases",
+]

@@ -1,4 +1,4 @@
-//! The scripts that `rattle/moq_wire` runs on its port, here on moq-net's own code. `../fetch.sh` makes this a module of it.
+//! The scripts that `rattle/moq_wire`, and `moved` of `rattle/moq_route`, run on their ports, here on moq-net's own code. `../fetch.sh` makes this a module of it.
 
 #[path = "../../../rattle/moq_wire/src/adverts.rt"]
 pub mod adverts;
@@ -10,6 +10,8 @@ pub mod clock;
 pub mod codes;
 #[path = "../../../rattle/moq_wire/src/ledger.rt"]
 pub mod ledger;
+#[path = "../../../.tmp/wire/scripts/moved.rs"]
+pub mod moved;
 #[path = "../../../rattle/moq_wire/src/objects.rt"]
 pub mod objects;
 #[path = "../../../rattle/moq_wire/src/options.rt"]

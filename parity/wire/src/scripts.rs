@@ -8,7 +8,7 @@ use moq_net::open;
 
 use crate::codec::{hex, mutate};
 
-type Run = fn(&[u8]) -> Vec<u8>;
+pub type Run = fn(&[u8]) -> Vec<u8>;
 
 /// What the real crates answer, and what the translation of the port does.
 pub const SCRIPTS: [(&str, Run, Run); 11] = [
@@ -47,21 +47,76 @@ pub const SCRIPTS: [(&str, Run, Run); 11] = [
     }),
 ];
 
-pub fn fuzz(count: u64) {
+/// The same for the route layer.
+pub const ROUTES: [(&str, Run, Run); 5] = [
+    ("mesh", kixel_net::open::mesh::run, |it| {
+        moq_route::mesh(it).bytes().to_vec()
+    }),
+    ("hub", kixel_net::open::hub::run, |it| {
+        moq_route::hub(it).bytes().to_vec()
+    }),
+    ("drain", kixel_net::open::drain::run, |it| {
+        moq_route::drain(it).bytes().to_vec()
+    }),
+    ("tree", kixel_net::open::tree::run, |it| {
+        moq_route::tree(it).bytes().to_vec()
+    }),
+    ("moved", open::moved::run, |it| {
+        moq_route::moved(it).bytes().to_vec()
+    }),
+];
+
+/// Whether the two disagree, or either panics.
+fn fails(real: Run, port: Run, script: &[u8]) -> bool {
+    let run = |run: Run| std::panic::catch_unwind(|| run(script)).ok();
+    let real = run(real);
+    real.is_none() || real != run(port)
+}
+
+/// A shorter and plainer script that still fails.
+fn shrink(real: Run, port: Run, mut script: Vec<u8>) -> Vec<u8> {
+    let mut size = script.len();
+    while size > 0 {
+        let mut at = 0;
+        while at < script.len() {
+            let end = script.len().min(at + size);
+            let mut cut = script.clone();
+            cut.drain(at..end);
+            let mut plain = script.clone();
+            plain[at..end].fill(0);
+            if fails(real, port, &cut) {
+                script = cut;
+            } else {
+                if plain != script && fails(real, port, &plain) {
+                    script = plain;
+                }
+                at = end;
+            }
+        }
+        size /= 2;
+    }
+    script
+}
+
+/// Runs `count / 8` scripts of each, up to `longest` bytes long.
+pub fn fuzz(scripts: &[(&str, Run, Run)], count: u64, longest: usize) {
     let threads = 8;
     std::thread::scope(|scope| {
-        for (index, (name, real, port)) in SCRIPTS.into_iter().enumerate() {
+        for (index, (name, real, port)) in scripts.iter().copied().enumerate() {
             for part in 0..threads / 4 {
                 scope.spawn(move || {
                     let mut random = Pcg64Mcg::seed_from_u64(index as u64 * 100 + part);
                     for _ in 0..count / 8 / (threads / 4) {
-                        let mut script = vec![0; random.random_range(0..160)];
+                        let mut script = vec![0; random.random_range(0..longest)];
                         random.fill_bytes(&mut script);
-                        let (real, port) = (real(&script), port(&script));
-                        if real != port {
+                        if fails(real, port, &script) {
+                            let script = shrink(real, port, script);
+                            eprintln!("{name} fails on {} {script:?}", hex(&script));
+                            // A panic of either is in what this prints.
+                            let (real, port) = (real(&script), port(&script));
                             let at = real.iter().zip(&port).take_while(|it| it.0 == it.1).count();
                             panic!(
-                                "{name} differs at byte {at} of {} and {}: {script:?}",
+                                "{name} differs at byte {at} of {} and {}",
                                 real.len(),
                                 port.len()
                             );
@@ -74,7 +129,7 @@ pub fn fuzz(count: u64) {
     println!(
         "scripts: the same answers to {} of each of {:?}",
         count / 8,
-        SCRIPTS.map(|it| it.0)
+        scripts.iter().map(|it| it.0).collect::<Vec<_>>()
     );
 }
 

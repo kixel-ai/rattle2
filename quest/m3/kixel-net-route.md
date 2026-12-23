@@ -1,15 +1,21 @@
-# [M] Port and prove Stage 3 kixel-net-route in native Rattle
+# [M] Prove the route layer's other prefix lookups, and each step of its router
 
 ## Goal
 
-Port and prove Stage 3 of [`rattle/PORTING.md`](/rattle/PORTING.md) (`kixel-net::{route/{prefix,reader,relay,node}, goaway}` and `moq-net::{route, goaway}`, ~180 functions) in native Rattle, proving `#[total]` convergence, loop-freedom (`NoDup hops`), and specification-twin refinement (indexed `BTreeMap` prefix router matches a linear-scan reference), subsuming 28 Kani harnesses and bridging to Agda `route-algebra`, compiled via `mir2rs` and tested against `kixel-net` vectors and `just drift`.
+[The route layer](/README.md#routes) is ported and compared with `kixel-net`. Two things that are only tested become proven in Rattle:
+
+- `within_set`, `within_any`, `below_except` and `reshaped` of [`prefix.rt`](/rattle/kixel_route/src/prefix.rt) find what a scan of the whole map does, as `below`, `below_set` and `has_below` do.
+- Each step of [`kixel_relay`](/rattle/kixel_relay)'s router is the rule's: `usable` is `arrive`, `reselect` takes the least of those by `order`, and `offer_for` is `own` or `onward`. No route that it heard, uses or sent leads through itself or crosses more than 32 nodes.
+
+These stay tested, as in moq: that the router's 15 or so indexes agree with each other, and that restating claims ends before its limit of turns (`Router::is_settled`).
 
 ## Plan
 
-- Build on [`rattle/kixel_net`](/rattle/kixel_net) and [`rattle/kio`](/rattle/kio) for lawful native `Path`, `Prefix`, `NodeId`, `Identity`, and `kio-clock` types; keep the crate sans-IO, single-owner (`&mut self`) where possible, and target-independent (omitting `#![targets("x86_64-linux")]`).
-- Replace unsized `BTreeMap::range::<str, _>` lookups in `route/prefix.rs` with Rattle's `OrdQuery` / `KeyRange` (`&str` queries) and replace `Arc<[Hop; N]>` unsized coercions in `route/relay.rs` with slice/`Vec` construction per `rattle/PORTING.md` §1.3.
-- Prove `#![never_panics]`, `#[total]` termination/convergence, loop-freedom (`NoDup hops`), and specification-twin refinement showing the indexed `BTreeMap` prefix router agrees with a simple linear-scan reference, subsuming the 28 Kani harnesses in `kixel-net/src/route/relay/proofs.rs` and bridging directly to `route-algebra`.
-- Compile via `mir2rs` for 64-bit and 32-bit (`wasm32`), verify against Rattle's interpreter and `kixel-net` test vectors in debug (`ub_checks`), release, and ASan/Miri, confirm planted router/loop bugs fail proofs and differential checks, and track upstream `moq` files in `rattle/moq.tsv` for `just drift`.
+- `within_set` follows from `below_set`, and needs nothing below.
+- `Path` says nothing of its text, since `floor` (`a/`) and `ceiling` (`a0`) are no valid paths. But `heads` skips an escaped `/`, and `specs.within` doesn't, so they agree only on valid paths. Have `floor` and `ceiling` return a `String`, which a map can be asked by, and make `IsPath` an invariant of `Path`. Then say what `heads` and `ceiling` return.
+- `below_except` must also be shown to reach the end of its range within `map.len() + 1` turns.
+- `Router::hear` already asks for a route that doesn't cross this relay. Extend that to an invariant of the router.
+- Move the bugs of [`moq_route/bugs.py`](/rattle/moq_route/bugs.py) that a new contract refuses from `UNSEEN` to `BUGS`, and plant one for each new contract.
 
 ## Hosts
 

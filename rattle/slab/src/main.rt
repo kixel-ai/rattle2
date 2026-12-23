@@ -2,6 +2,8 @@
 //! for a 32-bit `usize`.
 #![never_panics]
 
+mod cache;
+mod policy;
 pub mod store;
 
 fn main() -> u8 {

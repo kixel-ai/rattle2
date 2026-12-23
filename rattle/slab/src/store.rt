@@ -1,8 +1,9 @@
 //! Bytes in slabs of one size. Each slab has a published front, which nobody changes while anyone holds a part of it, and
 //! a writable rest. One owner has the store by `&mut`, so there is no lock and no atomic.
 
-/// How many bytes of which slab. It is linear: whoever has one gives it back with `release`, so a slab's count of readers
-/// is right by construction.
+/// Some bytes of a slab. It can't be copied, so none is given back twice. A lost one only keeps its slab from being used
+/// again, and the contracts count those.
+#[derive(Drop)]
 pub struct SliceRef {
     slab: u32,
     offset: u32,
@@ -129,8 +130,8 @@ impl StreamSlab {
     #[total]
     pub fn extend(&mut self, piece: &mut SliceRef, bytes: &[u8]) -> u32
         ensures keeps {
-            (others : _) → specs.Accounts self.old.slabs (piece.old ∷ others)
-            → specs.Accounts self.new.slabs (piece.new ∷ others) × specs.Unmoved self.old.slabs self.new.slabs others
+            (lost others : _) → specs.Accounts self.old.slabs lost (piece.old ∷ others)
+            → specs.Accounts self.new.slabs lost (piece.new ∷ others) × specs.Unmoved self.old.slabs self.new.slabs others
         }
         ensures bytes {
             specs.Held self.old.slabs piece.old
@@ -192,8 +193,8 @@ impl StreamSlab {
     #[total]
     pub fn release(&mut self, piece: SliceRef)
         ensures keeps {
-            (others : _) → specs.Accounts self.old.slabs (piece ∷ others)
-            → specs.Accounts self.new.slabs others × specs.Unmoved self.old.slabs self.new.slabs others
+            (lost others : _) → specs.Accounts self.old.slabs lost (piece ∷ others)
+            → specs.Accounts self.new.slabs lost others × specs.Unmoved self.old.slabs self.new.slabs others
         }
     {
         let SliceRef { slab: index, offset: _, len: _ } = piece;

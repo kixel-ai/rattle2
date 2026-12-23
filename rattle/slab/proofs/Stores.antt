@@ -39,7 +39,7 @@ from Rattle.slab.crate.needs use
     store-impl-StreamSlab-vacant-invariant_of-self-2-goal, store-impl-StreamSlab-vacant-returns-clause-keeps-goal,
     store-impl-StreamSlab-vacant-returns-clause-ready-goal
 from Rattle.slab.crate.proofs.Steps use
-    added, changed, even_push, even_set, even_take, follows_then, front_cut, front_stays, grown, lent, missed, popped, pushed, released, set_same, still,
+    added, changed, even_push, even_set, even_take, follows_then, front_cut, front_stays, grown, lent, missed, popped, pushed, released, set_same, some_reader, still,
     unmoved, write_back, write_front, write_joined
 from Rattle.core.specs.Sequences.Slice use Gets, GetsOr
 from Rattle.slab.specs use Accounts, Even, Follows, Held, Ready, Unmoved, content, cut, readers_of
@@ -145,7 +145,7 @@ store-impl-StreamSlab-extend-returns-else-get_mut-clause-keeps known =
       sym known.deref_mut.ensures.after ∙ missed _ known.deref_mut.result _ known.get_mut-slab.ensures.value known.in-None.is
         ∙ known.deref_mut.ensures.before in
     let new : known.args.self.new.slabs ≡ old = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ same in
-    λ others accounts. rw (new, known.end-piece) (accounts, unmoved old others)
+    λ lost others accounts. rw (new, known.end-piece) (accounts, unmoved old others)
 
 pub store-impl-StreamSlab-extend-returns-else-get_mut-clause-bytes {𝓁} : store-impl-StreamSlab-extend-returns-else-get_mut-clause-bytes-goal {𝓁}
 store-impl-StreamSlab-extend-returns-else-get_mut-clause-bytes known =
@@ -179,7 +179,7 @@ store-impl-StreamSlab-extend-returns-then-published-len-clause-keeps known =
     let same_slab : t ≡ s = elim known.after-if-published-offset-2.branch [ inl way ↦ way.end-slab | inr way ↦ way.end-slab ] in
     let same = kept old _ _ s t is same_slab in
     let new : known.args.self.new.slabs ≡ old = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ same in
-    λ others accounts. rw (new, known.end-piece) (accounts, unmoved old others)
+    λ lost others accounts. rw (new, known.end-piece) (accounts, unmoved old others)
 
 pub store-impl-StreamSlab-extend-returns-then-published-len-clause-bytes {𝓁} : store-impl-StreamSlab-extend-returns-then-published-len-clause-bytes-goal {𝓁}
 store-impl-StreamSlab-extend-returns-then-published-len-clause-bytes known =
@@ -220,9 +220,9 @@ store-impl-StreamSlab-extend-returns-clause-keeps known =
     let new : known.args.self.new.slabs ≡ set old known.args.piece.old.slab t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
     let front : take s.published t.bytes ≡ take s.published s.bytes =
       ap (take s.published) written.bytes ∙ write_front _ _ s.bytes _ known.ranges-slab.slab-invariant.split in
-    λ others accounts.
-      subst (λ slabs. Accounts slabs (known.args.piece.new ∷ others) × Unmoved old slabs others) (sym new)
-        (grown old s t known.args.piece.old known.args.piece.new others is.0 front (omega written.published) written.readers
+    λ lost others accounts.
+      subst (λ slabs. Accounts slabs lost (known.args.piece.new ∷ others) × Unmoved old slabs others) (sym new)
+        (grown old s t known.args.piece.old known.args.piece.new lost others is.0 front (omega written.published) written.readers
           (ap (λ (it : store-SliceRef). it.slab) known.end-piece)
           (grind only (known.end-piece, written.published, known.if-published-offset.is, known.if-published-len.is)) accounts)
 
@@ -313,9 +313,9 @@ store-impl-StreamSlab-slice-returns-clause-keeps known =
     let readers : t.readers ≡ s.readers + 1 = grind in
     λ held.
       let fits : piece.offset + piece.len ≤ s.published = grind only (held, is.0) in
-      (λ pieces accounts.
-          subst (λ slabs. Accounts slabs (part ∷ pieces) × Unmoved old slabs pieces) (sym new)
-            (added old s t part pieces is.0 (ap (take s.published) bytes) (omega published) (omega readers)
+      (λ lost pieces accounts.
+          subst (λ slabs. Accounts slabs lost (part ∷ pieces) × Unmoved old slabs pieces) (sym new)
+            (added old s t part lost pieces is.0 (ap (take s.published) bytes) (omega published) readers
               (omega (fits, published, offset, known.if-len-start.is, known.if-len-len.is)) accounts),
         ap (λ slabs. content slabs part) new ∙ ap (cut part) (at_set_same old piece.slab t (at_bound old piece.slab is.0))
           ∙ ap (λ b. take known.args.len (drop known.in_ok-offset.field-0 b)) bytes
@@ -331,10 +331,10 @@ store-impl-StreamSlab-release-returns-else-get_mut-clause-keeps known =
     let same : known.borrow-deref_mut.new ≡ old =
       sym known.deref_mut.ensures.after ∙ missed _ known.deref_mut.result _ known.get_mut-slab.ensures.value known.in-None.is
         ∙ known.deref_mut.ensures.before in
-    λ others accounts.
+    λ lost others accounts.
       absurd ((subst (GetsOr _ _ _) known.in-None.is known.get_mut-slab.ensures.value).0
         (at_bound known.deref_mut.result.old _
-          (ap (λ l. get_elem? l known.args.piece.slab) known.deref_mut.ensures.before ∙ accounts.1.0.1)))
+          (ap (λ l. get_elem? l known.args.piece.slab) known.deref_mut.ensures.before ∙ accounts.2.0.1)))
 
 pub store-impl-StreamSlab-release-invariant_of-self-then-readers-ne1 {𝓁} : store-impl-StreamSlab-release-invariant_of-self-then-readers-ne1-goal {𝓁}
 store-impl-StreamSlab-release-invariant_of-self-then-readers-ne1 known =
@@ -355,11 +355,12 @@ store-impl-StreamSlab-release-returns-then-readers-ne1-clause-keeps known =
     let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.slab s t
       known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
     let new : known.args.self.new.slabs ≡ set old known.args.piece.slab t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
-    λ others accounts.
-      subst (λ slabs. Accounts slabs others × Unmoved old slabs others) (sym new)
-        (released old s t known.args.piece others is.0
-          (inr (ap (λ (it : store-Slab). it.bytes) known.end-slab, ap (λ (it : store-Slab). it.published) known.end-slab,
-            ap (λ (it : store-Slab). it.readers) known.end-slab ∙ known.saturating_sub-readers.ensures.value)) accounts)
+    λ lost others accounts.
+      subst (λ slabs. Accounts slabs lost others × Unmoved old slabs others) (sym new)
+        (released old s t known.args.piece lost others is.0
+          (grind (known.end-slab, known.saturating_sub-readers.ensures.value, some_reader old s known.args.piece lost others is.0 accounts))
+          (inr (ap (λ (it : store-Slab). it.bytes) known.end-slab, ap (λ (it : store-Slab). it.published) known.end-slab))
+          accounts)
 
 pub store-impl-StreamSlab-release-invariant_of-self-2 {𝓁} : store-impl-StreamSlab-release-invariant_of-self-2-goal {𝓁}
 store-impl-StreamSlab-release-invariant_of-self-2 known =
@@ -380,9 +381,10 @@ store-impl-StreamSlab-release-returns-clause-keeps known =
     let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.slab s t
       known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
     let new : known.args.self.new.slabs ≡ set old known.args.piece.slab t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
-    λ others accounts.
-      subst (λ slabs. Accounts slabs others × Unmoved old slabs others) (sym new)
-        (released old s t known.args.piece others is.0 (inl known.if-readers-ne1.is) accounts)
+    λ lost others accounts.
+      subst (λ slabs. Accounts slabs lost others × Unmoved old slabs others) (sym new)
+        (released old s t known.args.piece lost others is.0 (grind only (known.end-slab, known.if-readers-ne1.is))
+          (inl (ap (λ (it : store-Slab). it.readers) known.end-slab)) accounts)
 
 -- ---- Receiving
 
@@ -413,11 +415,11 @@ store-impl-StreamSlab-tail-returns known =
     let front : take s.published t.bytes ≡ take s.published s.bytes = ap (take s.published) bytes ∙ front_stays _ s.bytes _ split in
     let new : known.args.self.new.slabs ≡ set old known.in_ok-index.field-0 t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
     follows_then _ _ _ [] known.writable-index.ensures.keeps
-      (λ pieces accounts.
-        subst (λ slabs. Accounts slabs pieces × Unmoved old slabs pieces) (sym new)
-          (changed old known.in_ok-index.field-0 s t pieces is.0
+      (λ lost pieces accounts.
+        subst (λ slabs. Accounts slabs lost pieces × Unmoved old slabs pieces) (sym new)
+          (changed old known.in_ok-index.field-0 s t lost pieces is.0
             (inr (front, omega (ap (λ (it : store-Slab). it.published) known.end-slab)))
-            (omega (accounts.0 _ s is.0, ap (λ (it : store-Slab). it.readers) known.end-slab)) accounts))
+            (ap (λ (it : store-Slab). it.readers) known.end-slab) accounts))
 
 pub store-impl-StreamSlab-publish-invariant_of-self-then-room-count {𝓁} : store-impl-StreamSlab-publish-invariant_of-self-then-room-count-goal {𝓁}
 store-impl-StreamSlab-publish-invariant_of-self-then-room-count known =
@@ -483,9 +485,9 @@ store-impl-StreamSlab-publish-returns known =
     let bytes : t.bytes ≡ s.bytes = ap (λ (it : store-Slab). it.bytes) known.end-slab in
     let published : t.published ≡ s.published + known.args.count = ap (λ (it : store-Slab). it.published) known.end-slab in
     let readers : t.readers ≡ s.readers + 1 = grind in
-    (λ pieces accounts.
-        subst (λ slabs. Accounts slabs (piece ∷ pieces) × Unmoved old slabs pieces) (sym new)
-          (added old s t piece pieces is.0 (ap (take s.published) bytes) (omega published) (omega readers)
+    (λ lost pieces accounts.
+        subst (λ slabs. Accounts slabs lost (piece ∷ pieces) × Unmoved old slabs pieces) (sym new)
+          (added old s t piece lost pieces is.0 (ap (take s.published) bytes) (omega published) readers
             (omega (published, known.offset.is)) accounts),
       refl)
 
@@ -507,7 +509,7 @@ store-impl-StreamSlab-trim-idle-preserved known =
       even = subst (Even known.args.self.old.size) (sym known.pop.ensures.rest) (even_take _ slabs n known.idle.invariant.even);
       keeps = follows_then _ slabs _ [] known.idle.invariant.keeps
         (subst (Follows slabs []) (sym known.pop.ensures.rest)
-          (λ pieces accounts. popped slabs n known.in-Some.field-0.now pieces some at (omega known.if-readers-gt0.is) accounts));
+          (λ lost pieces accounts. popped slabs n known.in-Some.field-0.now lost pieces some at (omega known.if-readers-gt0.is) accounts));
     }
 
 -- ---- Writing
@@ -546,9 +548,9 @@ store-impl-StreamSlab-write-returns-clause-keeps known =
     let published : t.published ≡ s.published + known.write-len.result =
       ap (λ (it : store-Slab). it.published) known.end-slab ∙ written.published in
     let readers : t.readers ≡ s.readers + 1 = ap (λ (it : store-Slab). it.readers) known.end-slab ∙ written.readers in
-    λ pieces accounts.
-      subst (λ slabs. Accounts slabs (piece ∷ pieces) × Unmoved old slabs pieces) (sym new)
-        (added old s t piece pieces is.0 front (omega published) (omega readers) (omega (published, known.offset.is)) accounts)
+    λ lost pieces accounts.
+      subst (λ slabs. Accounts slabs lost (piece ∷ pieces) × Unmoved old slabs pieces) (sym new)
+        (added old s t piece lost pieces is.0 front (omega published) readers (omega (published, known.offset.is)) accounts)
 
 pub store-impl-StreamSlab-write-returns-clause-bytes {𝓁} : store-impl-StreamSlab-write-returns-clause-bytes-goal {𝓁}
 store-impl-StreamSlab-write-returns-clause-bytes known =
@@ -598,10 +600,10 @@ store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-keeps known =
       (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after part.0 part.1 in
     let i = known.in-Some.field-0 in
     let new : known.args.self.new.slabs ≡ set old i t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
-    λ pieces accounts.
+    λ lost pieces accounts.
       let none : readers_of i pieces ≡ 0 = omega (accounts.0 i s is.0, known.if-readers-eq0.is) in
-      subst (λ slabs. Accounts slabs pieces × Unmoved old slabs pieces) (sym new)
-        (changed old i s t pieces is.0 (inl none) (omega none) accounts)
+      subst (λ slabs. Accounts slabs lost pieces × Unmoved old slabs pieces) (sym new)
+        (changed old i s t lost pieces is.0 (inl none) (ap (λ (it : store-Slab). it.readers) known.end-slab) accounts)
 
 pub store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-ready {𝓁} : store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-ready-goal {𝓁}
 store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-ready known =
@@ -652,7 +654,8 @@ store-impl-StreamSlab-vacant-returns-clause-keeps known =
     let old = known.args.self.old.slabs in
     let t = known.new.result in
     let is : known.borrow-push.new ≡ old ++ [ t ] = known.push.ensures.value ∙ ap (λ l. l ++ [ t ]) known.reuse.invariant in
-    subst (Follows old []) (sym (ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is)) (pushed old t)
+    subst (Follows old []) (sym (ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is))
+      (λ lost pieces accounts. pushed old t lost pieces known.new.ensures.value.2 accounts)
 
 pub store-impl-StreamSlab-vacant-returns-clause-ready {𝓁} : store-impl-StreamSlab-vacant-returns-clause-ready-goal {𝓁}
 store-impl-StreamSlab-vacant-returns-clause-ready known =

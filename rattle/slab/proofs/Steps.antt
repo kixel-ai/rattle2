@@ -11,7 +11,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use
 from Rattle.slab.specs use Accounts, AllHeld, Even, Follows, Held, Unmoved, content, cut, readers_of
 from Rattle.slab.types use store-Slab, store-SliceRef
 from native.List use
-    drop-append, drop-append_of_le, drop-drop, drop-take, drop_left, get_elem?, length-append, length-take, length-take_of_le, set,
+    drop-append, drop-append_of_le, drop-drop, drop-take, drop_left, get_elem?, length-append, length-set, length-take, length-take_of_le, set,
     take-add, take-append, take-append_of_le, take-take, take_left
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
@@ -88,17 +88,24 @@ all_move slabs i s t (piece ∷ rest) at how held =
     let more = all_move slabs i s t rest at (elim how [ inl none ↦ inl (omega none) | inr front ↦ inr front ]) held.1 in
     ((one.0, more.0), (one.1, more.1))
 
-pub counts_after : (slabs : Slabs) (i : ℕ) (s t : store-Slab) (pieces added : Pieces)
+abbrev Lost : Type 0
+Lost = ℕ → ℕ
+
+pub counts_after : (slabs : Slabs) (i : ℕ) (s t : store-Slab) (lost : Lost) (pieces added : Pieces)
     → get_elem? slabs i ≡ Some s
-    → ((k : ℕ) (slab : store-Slab) → get_elem? slabs k ≡ Some slab → readers_of k pieces ≤ slab.readers)
-    → ((k : ℕ) → k ≢ i → readers_of k added ≤ readers_of k pieces)
-    → readers_of i added ≤ t.readers
-    → (k : ℕ) (slab : store-Slab) → get_elem? (set slabs i t) k ≡ Some slab → readers_of k added ≤ slab.readers
-counts_after slabs i s t pieces added at counts others here k slab found =
+    → ((k : ℕ) (slab : store-Slab) → get_elem? slabs k ≡ Some slab → readers_of k pieces + lost k ≡ slab.readers)
+    → ((k : ℕ) → k ≢ i → readers_of k added ≡ readers_of k pieces)
+    → readers_of i added + lost i ≡ t.readers
+    → (k : ℕ) (slab : store-Slab) → get_elem? (set slabs i t) k ≡ Some slab → readers_of k added + lost k ≡ slab.readers
+counts_after slabs i s t lost pieces added at counts others here k slab found =
     elim (at_set slabs i k t found) [
       | inl same ↦ rw (same.0, same.1) here
       | inr other ↦ omega (others k other.0, counts k slab other.1)
       ]
+
+none_beyond : (slabs : Slabs) (i : ℕ) (t : store-Slab) (lost : Lost)
+    → ((k : ℕ) → length slabs ≤ k → lost k ≡ 0) → (k : ℕ) → length (set slabs i t) ≤ k → lost k ≡ 0
+none_beyond slabs i t lost beyond k far = beyond k (omega (length-set slabs i t, far))
 
 readers_none : (i : ℕ) (piece : store-SliceRef) (rest : Pieces) → i ≢ piece.slab → readers_of i (piece ∷ rest) ≡ readers_of i rest
 readers_none i piece rest other = grind
@@ -107,65 +114,65 @@ readers_one : (piece : store-SliceRef) (rest : Pieces) → readers_of piece.slab
 readers_one piece rest = grind
 
 -- One more reader, of a piece that is in the slab's front by now.
-pub added : (slabs : Slabs) (s t : store-Slab) (piece : store-SliceRef) (pieces : Pieces)
+pub added : (slabs : Slabs) (s t : store-Slab) (piece : store-SliceRef) (lost : Lost) (pieces : Pieces)
     → get_elem? slabs piece.slab ≡ Some s
-    → take s.published t.bytes ≡ take s.published s.bytes → s.published ≤ t.published → s.readers + 1 ≤ t.readers
+    → take s.published t.bytes ≡ take s.published s.bytes → s.published ≤ t.published → t.readers ≡ s.readers + 1
     → piece.offset + piece.len ≤ t.published
-    → Accounts slabs pieces
-    → Accounts (set slabs piece.slab t) (piece ∷ pieces) × Unmoved slabs (set slabs piece.slab t) pieces
-added slabs s t piece pieces at front grows more fits accounts =
-    let moved = all_move slabs piece.slab s t pieces at (inr (front, grows)) accounts.1 in
-    ((counts_after slabs piece.slab s t pieces (piece ∷ pieces) at accounts.0
-        (λ k other. omega (readers_none k piece pieces other))
+    → Accounts slabs lost pieces
+    → Accounts (set slabs piece.slab t) lost (piece ∷ pieces) × Unmoved slabs (set slabs piece.slab t) pieces
+added slabs s t piece lost pieces at front grows more fits accounts =
+    let moved = all_move slabs piece.slab s t pieces at (inr (front, grows)) accounts.2 in
+    ((counts_after slabs piece.slab s t lost pieces (piece ∷ pieces) at accounts.0
+        (λ k other. readers_none k piece pieces other)
         (omega (readers_one piece pieces, accounts.0 piece.slab s at, more)),
+      none_beyond slabs piece.slab t lost accounts.1,
       ((t, at_set_same slabs piece.slab t (at_bound slabs piece.slab at), fits), moved.0)),
       moved.1)
 
 -- A slab changes, and nobody comes or goes.
-pub changed : (slabs : Slabs) (i : ℕ) (s t : store-Slab) (pieces : Pieces)
-    → get_elem? slabs i ≡ Some s → Keeps s t i pieces → readers_of i pieces ≤ t.readers
-    → Accounts slabs pieces
-    → Accounts (set slabs i t) pieces × Unmoved slabs (set slabs i t) pieces
-changed slabs i s t pieces at how more accounts =
-    let moved = all_move slabs i s t pieces at how accounts.1 in
-    ((counts_after slabs i s t pieces pieces at accounts.0 (λ _ _. omega) more, moved.0), moved.1)
+pub changed : (slabs : Slabs) (i : ℕ) (s t : store-Slab) (lost : Lost) (pieces : Pieces)
+    → get_elem? slabs i ≡ Some s → Keeps s t i pieces → t.readers ≡ s.readers
+    → Accounts slabs lost pieces
+    → Accounts (set slabs i t) lost pieces × Unmoved slabs (set slabs i t) pieces
+changed slabs i s t lost pieces at how same accounts =
+    let moved = all_move slabs i s t pieces at how accounts.2 in
+    ((counts_after slabs i s t lost pieces pieces at accounts.0 (λ _ _. refl) (accounts.0 i s at ∙ sym same),
+      none_beyond slabs i t lost accounts.1, moved.0), moved.1)
 
 -- A piece grows in place.
-pub grown : (slabs : Slabs) (s t : store-Slab) (old new : store-SliceRef) (pieces : Pieces)
+pub grown : (slabs : Slabs) (s t : store-Slab) (old new : store-SliceRef) (lost : Lost) (pieces : Pieces)
     → get_elem? slabs old.slab ≡ Some s
     → take s.published t.bytes ≡ take s.published s.bytes → s.published ≤ t.published → t.readers ≡ s.readers
     → new.slab ≡ old.slab → new.offset + new.len ≤ t.published
-    → Accounts slabs (old ∷ pieces)
-    → Accounts (set slabs old.slab t) (new ∷ pieces) × Unmoved slabs (set slabs old.slab t) pieces
-grown slabs s t old new pieces at front grows same here fits accounts =
-    let counted = accounts.0 old.slab s at in
-    let after = changed slabs old.slab s t (old ∷ pieces) at (inr (front, grows)) (omega (counted, same)) accounts in
+    → Accounts slabs lost (old ∷ pieces)
+    → Accounts (set slabs old.slab t) lost (new ∷ pieces) × Unmoved slabs (set slabs old.slab t) pieces
+grown slabs s t old new lost pieces at front grows same here fits accounts =
+    let after = changed slabs old.slab s t lost (old ∷ pieces) at (inr (front, grows)) same accounts in
     let at_new : get_elem? (set slabs old.slab t) new.slab ≡ Some t =
       ap (get_elem? (set slabs old.slab t)) here ∙ at_set_same slabs old.slab t (at_bound slabs old.slab at) in
     let count : (k : ℕ) → readers_of k (new ∷ pieces) ≡ readers_of k (old ∷ pieces) =
       λ k. ap (λ slab. cond (eqb slab k) 1 0 + readers_of k pieces) here in
-    (((λ k slab found. omega (count k, after.0.0 k slab found)), ((t, at_new, fits), after.0.1.1)), after.1.1)
+    (((λ k slab found. omega (count k, after.0.0 k slab found)), after.0.1, ((t, at_new, fits), after.0.2.1)), after.1.1)
 
 -- One reader less.
-pub released : (slabs : Slabs) (s t : store-Slab) (piece : store-SliceRef) (pieces : Pieces)
+pub released : (slabs : Slabs) (s t : store-Slab) (piece : store-SliceRef) (lost : Lost) (pieces : Pieces)
     → get_elem? slabs piece.slab ≡ Some s
-    → ((s.readers ≡ 1) ⊎ ((t.bytes ≡ s.bytes) × (t.published ≡ s.published) × (t.readers ≡ s.readers - 1)))
-    → Accounts slabs (piece ∷ pieces)
-    → Accounts (set slabs piece.slab t) pieces × Unmoved slabs (set slabs piece.slab t) pieces
-released slabs s t piece pieces at how accounts =
-    let least : suc (readers_of piece.slab pieces) ≤ s.readers = omega (readers_one piece pieces, accounts.0 piece.slab s at) in
-    let before : Accounts slabs pieces =
-      ((λ k slab found. elim (same_or_not k piece.slab) [
-          | inl here ↦ grind (readers_one piece pieces, accounts.0 k slab found)
-          | inr other ↦ omega (readers_none k piece pieces other, accounts.0 k slab found)
-        ]), accounts.1.1) in
-    elim how [
-      | inl last ↦
-        let none : readers_of piece.slab pieces ≡ 0 = omega in
-        changed slabs piece.slab s t pieces at (inl none) (omega none) before
-      | inr one ↦
-        changed slabs piece.slab s t pieces at (inr (ap (take s.published) one.0, omega one.1)) (omega (one.2, least)) before
-      ]
+    → t.readers + 1 ≡ s.readers
+    → (t.readers ≡ 0) ⊎ ((t.bytes ≡ s.bytes) × (t.published ≡ s.published))
+    → Accounts slabs lost (piece ∷ pieces)
+    → Accounts (set slabs piece.slab t) lost pieces × Unmoved slabs (set slabs piece.slab t) pieces
+released slabs s t piece lost pieces at less how accounts =
+    let here : readers_of piece.slab pieces + lost piece.slab ≡ t.readers =
+      omega (readers_one piece pieces, accounts.0 piece.slab s at, less) in
+    let moved = all_move slabs piece.slab s t pieces at
+      (elim how [ inl none ↦ inl (omega (none, here)) | inr same ↦ inr (ap (take s.published) same.0, omega same.1) ]) accounts.2.1 in
+    ((counts_after slabs piece.slab s t lost (piece ∷ pieces) pieces at accounts.0
+        (λ k other. sym (readers_none k piece pieces other)) here,
+      none_beyond slabs piece.slab t lost accounts.1, moved.0), moved.1)
+
+pub some_reader : (slabs : Slabs) (s : store-Slab) (piece : store-SliceRef) (lost : Lost) (pieces : Pieces)
+    → get_elem? slabs piece.slab ≡ Some s → Accounts slabs lost (piece ∷ pieces) → 1 ≤ s.readers
+some_reader slabs s piece lost pieces at accounts = omega (readers_one piece pieces, accounts.0 piece.slab s at)
 
 -- ---- A slab more, or one less
 
@@ -177,21 +184,33 @@ all_front slabs more (piece ∷ rest) held =
     let others = all_front slabs more rest held.1 in
     (((held.0.0, same ∙ held.0.1, held.0.2), others.0), (ap (cut piece) same, others.1))
 
+last_is : (slabs : Slabs) (t : store-Slab) (k : ℕ) (slab : store-Slab) → length slabs ≤ k
+    → get_elem? (slabs ++ [ t ]) k ≡ Some slab → t ≡ slab
+last_is slabs t k slab behind found =
+    let last : get_elem? [ t ] (k - length slabs) ≡ Some slab =
+      sym (at_back slabs [ t ] k (k - length slabs) (omega behind)) ∙ found in
+    let zeroth : k - length slabs < 1 = at_bound [ t ] (k - length slabs) last in
+    grind
+
 none_behind : (slabs : Slabs) (i : ℕ) (pieces : Pieces) → length slabs ≤ i → AllHeld slabs pieces → readers_of i pieces ≡ 0
 none_behind _ _ [] _ _ = refl
 none_behind slabs i (piece ∷ rest) behind held =
     let inside = at_bound slabs piece.slab held.0.1 in
     readers_none i piece rest (λ e. absurd (omega (e, inside, behind))) ∙ none_behind slabs i rest behind held.1
 
-pub pushed : (slabs : Slabs) (t : store-Slab) (pieces : Pieces) → Accounts slabs pieces
-    → Accounts (slabs ++ [ t ]) pieces × Unmoved slabs (slabs ++ [ t ]) pieces
-pushed slabs t pieces accounts =
-    let moved = all_front slabs [ t ] pieces accounts.1 in
+pub pushed : (slabs : Slabs) (t : store-Slab) (lost : Lost) (pieces : Pieces) → t.readers ≡ 0 → Accounts slabs lost pieces
+    → Accounts (slabs ++ [ t ]) lost pieces × Unmoved slabs (slabs ++ [ t ]) pieces
+pushed slabs t lost pieces fresh accounts =
+    let moved = all_front slabs [ t ] pieces accounts.2 in
     let split : (k : ℕ) → (k < length slabs) ⊎ (length slabs ≤ k) = λ k. omega in
     ((λ k slab found. elim (split k) [
         | inl inside ↦ accounts.0 k slab (sym (at_front slabs [ t ] k inside) ∙ found)
-        | inr behind ↦ omega (none_behind slabs k pieces behind accounts.1)
-      ], moved.0), moved.1)
+        | inr behind ↦
+          omega (none_behind slabs k pieces behind accounts.2, accounts.1 k behind, fresh,
+            ap (λ (it : store-Slab). it.readers) (last_is slabs t k slab behind found))
+      ],
+      (λ k far. accounts.1 k (omega (length-append slabs [ t ], far))),
+      moved.0), moved.1)
 
 all_fewer : (slabs : Slabs) (n : ℕ) (pieces : Pieces) → n + 1 ≡ length slabs → readers_of n pieces ≡ 0 → AllHeld slabs pieces
     → AllHeld (take n slabs) pieces × Unmoved slabs (take n slabs) pieces
@@ -203,15 +222,19 @@ all_fewer slabs n (piece ∷ rest) long none held =
     let others = all_fewer slabs n rest long (omega none) held.1 in
     (((held.0.0, same ∙ held.0.1, held.0.2), others.0), (ap (cut piece) same, others.1))
 
-pub popped : (slabs : Slabs) (n : ℕ) (s : store-Slab) (pieces : Pieces) → n + 1 ≡ length slabs → get_elem? slabs n ≡ Some s
-    → s.readers ≡ 0 → Accounts slabs pieces
-    → Accounts (take n slabs) pieces × Unmoved slabs (take n slabs) pieces
-popped slabs n s pieces long at idle accounts =
-    let moved = all_fewer slabs n pieces long (omega (accounts.0 n s at, idle)) accounts.1 in
+pub popped : (slabs : Slabs) (n : ℕ) (s : store-Slab) (lost : Lost) (pieces : Pieces) → n + 1 ≡ length slabs → get_elem? slabs n ≡ Some s
+    → s.readers ≡ 0 → Accounts slabs lost pieces
+    → Accounts (take n slabs) lost pieces × Unmoved slabs (take n slabs) pieces
+popped slabs n s lost pieces long at idle accounts =
+    let moved = all_fewer slabs n pieces long (omega (accounts.0 n s at, idle)) accounts.2 in
     ((λ k slab found.
         let inside : k < length (take n slabs) = at_bound (take n slabs) k found in
         let below : k < n = grind (length-take) in
-        accounts.0 k slab (sym (at_take slabs n k below) ∙ found), moved.0), moved.1)
+        accounts.0 k slab (sym (at_take slabs n k below) ∙ found),
+      (λ k far.
+        let there : (k ≡ n) ⊎ (length slabs ≤ k) = omega (length-take n slabs, long, far) in
+        elim there [ inl e ↦ (rw e (omega (accounts.0 n s at, idle))) | inr more ↦ accounts.1 k more ]),
+      moved.0), moved.1)
 
 -- ---- One step after another
 
@@ -224,12 +247,12 @@ unmoved_then _ _ _ [] _ _ = _
 unmoved_then a b c (_ ∷ rest) one two = (two.0 ∙ one.0, unmoved_then a b c rest one.1 two.1)
 
 pub still : (slabs : Slabs) → Follows slabs [] slabs
-still slabs pieces accounts = (accounts, unmoved slabs pieces)
+still slabs lost pieces accounts = (accounts, unmoved slabs pieces)
 
 pub follows_then : (a b c : Slabs) (new : Pieces) → Follows a [] b → Follows b new c → Follows a new c
-follows_then a b c new one two pieces accounts =
-    let first = one pieces accounts in
-    let second = two pieces first.0 in
+follows_then a b c new one two lost pieces accounts =
+    let first = one lost pieces accounts in
+    let second = two lost pieces first.0 in
     (second.0, unmoved_then a b c pieces first.1 second.1)
 
 -- ---- Every slab is of one size
@@ -244,12 +267,7 @@ even_push size slabs t same even k slab found =
     let split : (k < length slabs) ⊎ (length slabs ≤ k) = omega in
     elim split [
       | inl inside ↦ even k slab (sym (at_front slabs [ t ] k inside) ∙ found)
-      | inr behind ↦
-        let last : get_elem? [ t ] (k - length slabs) ≡ Some slab =
-          sym (at_back slabs [ t ] k (k - length slabs) (omega behind)) ∙ found in
-        let zeroth : k - length slabs < 1 = at_bound [ t ] (k - length slabs) last in
-        let is : t ≡ slab = grind in
-        ap (λ it. length it.bytes) (sym is) ∙ same
+      | inr behind ↦ ap (λ it. length it.bytes) (sym (last_is slabs t k slab behind found)) ∙ same
       ]
 
 pub even_take : (size : ℕ) (slabs : Slabs) (n : ℕ) → Even size slabs → Even size (take n slabs)

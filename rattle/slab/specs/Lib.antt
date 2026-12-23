@@ -28,10 +28,11 @@ readers_of slab (piece ∷ rest) = cond (eqb piece.slab slab) 1 0 + readers_of s
 
 -- ---- Who reads
 
--- These pieces are out. Each slab counts at least those of it, and more if a caller has lost some.
-abbrev pub Accounts : List store-Slab → List store-SliceRef → Type 0
-Accounts slabs pieces =
-    ((i : ℕ) (slab : store-Slab) → get_elem? slabs i ≡ Some slab → readers_of i pieces ≤ slab.readers)
+-- These pieces are out, and callers have lost so many more of each slab. Its count is exactly those.
+abbrev pub Accounts : List store-Slab → (ℕ → ℕ) → List store-SliceRef → Type 0
+Accounts slabs lost pieces =
+    ((i : ℕ) (slab : store-Slab) → get_elem? slabs i ≡ Some slab → readers_of i pieces + lost i ≡ slab.readers)
+    × ((i : ℕ) → length slabs ≤ i → lost i ≡ 0)
     × AllHeld slabs pieces
 
 -- Each of the pieces reads the same bytes as before.
@@ -43,7 +44,8 @@ Unmoved old new (piece ∷ rest) = (content new piece ≡ content old piece) × 
 -- others didn't move. This is for any list of pieces, so for the ones that the callers have.
 abbrev pub Follows : List store-Slab → List store-SliceRef → List store-Slab → Type 0
 Follows old added new =
-    (pieces : List store-SliceRef) → Accounts old pieces → Accounts new (added ++ pieces) × Unmoved old new pieces
+    (lost : ℕ → ℕ) (pieces : List store-SliceRef)
+    → Accounts old lost pieces → Accounts new lost (added ++ pieces) × Unmoved old new pieces
 
 -- ---- Room
 

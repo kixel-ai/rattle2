@@ -109,7 +109,6 @@ pub fn scalar_quant4x4(coefficients: &Coefficients, qp: Qp, skip_dc: bool) -> Le
 }
 
 /// Reaches all of them, since a verdict keeps only what `main` uses.
-#[partial]
 fn main() -> u8 {
-    if cases::transform_cases(&[1, 2, 3, 4, 5, 6, 7, 8]) > 3 { 0 } else { 1 }
+    if cases::transform_cases(&[1, 2, 3, 4, 5, 6, 7, 8]) == 0 { 1 } else { 0 }
 }

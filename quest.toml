@@ -34,7 +34,8 @@ rattle/crates.sh | while read -r it; do rattle/sources.sh "$it" | diff "rattle/$
 cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
-rustfmt --check parity/wire/src/main.rs parity/wire/benches/wire.rs parity/wire/moq-net/*.rs
+# Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
+for it in parity/wire/{src,benches,moq-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --release -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest -p moq_wire

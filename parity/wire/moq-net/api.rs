@@ -1,5 +1,9 @@
 //! What the scripts call, by the names that `rattle/moq_wire/src/api.rt` has for the port.
-#![allow(dead_code, unreachable_pub, reason = "the port has the same names in public")]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    reason = "the port has the same names in public"
+)]
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -19,28 +23,32 @@ pub use kixel_net::auth::Grant;
 pub use kixel_net::path::Relative;
 pub use kixel_net::{Identity, NodeId, Path, Prefix, Prefixes, Rate};
 
-pub(crate) use crate::ietf::active_count::{from_setup as active_count, into_setup as set_active_count};
+pub(crate) use crate::ietf::active_count::{
+    from_setup as active_count, into_setup as set_active_count,
+};
 pub(crate) use crate::ietf::cluster::{link_cost, peer_into_setup as set_peer};
 pub(crate) use crate::ietf::error::{
-    from_session_code as ietf_session_error, from_stream_code as ietf_stream_error, to_session_code as ietf_session_code,
-    to_stream_code as ietf_stream_code,
+    from_session_code as ietf_session_error, from_stream_code as ietf_stream_error,
+    to_session_code as ietf_session_code, to_stream_code as ietf_stream_code,
 };
 pub(crate) use crate::ietf::flate::{from_setup as flate, into_setup as set_flate};
 pub(crate) use crate::ietf::object::{
-    check_status, compression, inflated as check_inflated, own_properties, status_defined, timestamp_object_id, write,
-    write_with_tie,
+    check_status, compression, inflated as check_inflated, own_properties, status_defined,
+    timestamp_object_id, write, write_with_tie,
 };
 pub(crate) use crate::ietf::token::{from_setup as token, into_setup as set_token};
-pub(crate) use crate::setup::Token;
 pub(crate) use crate::ietf::{Parameters, Version as Draft};
 pub(crate) use crate::lite::ietf::{decode_object, decode_state, encode_object};
 pub(crate) use crate::lite::{
-    Anchor, AnnounceBroadcast, AnnounceEncoder, Applied, Clock, LiveRanges, Policy, Range, RangeEdit, RequestSize,
-    Retune, request_parts,
+    Anchor, AnnounceBroadcast, AnnounceEncoder, Applied, Clock, LiveRanges, Policy, Range,
+    RangeEdit, RequestSize, Retune, request_parts,
 };
 pub(crate) use crate::model::{Hop, Hops, InvalidHop};
+pub(crate) use crate::setup::Token;
 pub(crate) use crate::track::{Order, Position};
-pub(crate) use crate::{Error, SessionError, StreamError, TimeOverflow, Timescale, Timestamp, Version, Versions};
+pub(crate) use crate::{
+    Error, SessionError, StreamError, TimeOverflow, Timescale, Timestamp, Version, Versions,
+};
 pub(crate) use request::Kind;
 
 pub fn instant(nanos: u64) -> Instant {
@@ -96,7 +104,9 @@ impl Timers {
     }
 
     pub fn poll(&mut self, index: u8) -> bool {
-        self.all[index as usize].poll(&kio::Waiter::noop()).is_ready()
+        self.all[index as usize]
+            .poll(&kio::Waiter::noop())
+            .is_ready()
     }
 
     pub fn finish(self) {}
@@ -116,7 +126,10 @@ impl From<Keys> for std::ops::Range<u64> {
 
 impl From<std::ops::Range<u64>> for Keys {
     fn from(keys: std::ops::Range<u64>) -> Self {
-        Keys { start: keys.start, end: keys.end }
+        Keys {
+            start: keys.start,
+            end: keys.end,
+        }
     }
 }
 
@@ -186,13 +199,19 @@ impl Ledger {
 
     /// The port gives nothing for no keys, where moq-net's iterator may give a range without any.
     pub fn next_accounted(&self, groups: Keys, from: u64) -> Option<Keys> {
-        let found = self.0.accounted(groups.into()).find(|it| !it.is_empty() && it.end > from);
+        let found = self
+            .0
+            .accounted(groups.into())
+            .find(|it| !it.is_empty() && it.end > from);
         found.map(Keys::from)
     }
 
     pub fn next_gap(&self, groups: Keys, from: u64) -> Option<Gap> {
         let (keys, since) = self.0.gaps(groups.into()).find(|it| it.0.end > from)?;
-        Some(Gap { keys: keys.into(), since })
+        Some(Gap {
+            keys: keys.into(),
+            since,
+        })
     }
 
     /// moq-net doesn't say at which revision a run changed, so this looks for the last that still gives as many.
@@ -203,9 +222,16 @@ impl Ledger {
         let (mut low, mut high) = (revision, changes.revision());
         while high - low > 1 {
             let middle = low + (high - low) / 2;
-            if changes.since(middle).count() == count { low = middle } else { high = middle }
+            if changes.since(middle).count() == count {
+                low = middle
+            } else {
+                high = middle
+            }
         }
-        Some(Change { revision: low + 1, keys: keys.into() })
+        Some(Change {
+            revision: low + 1,
+            keys: keys.into(),
+        })
     }
 }
 
@@ -250,7 +276,9 @@ pub fn version(index: u8) -> Option<Version> {
 
 pub(crate) fn lite_version(number: u8) -> Option<crate::lite::Version> {
     use crate::lite::Version::{Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07};
-    [Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07].get(usize::from(number).checked_sub(1)?).copied()
+    [Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07]
+        .get(usize::from(number).checked_sub(1)?)
+        .copied()
 }
 
 pub(crate) fn ietf_version(draft: u8) -> Option<Draft> {
@@ -302,7 +330,10 @@ pub(crate) fn unframed(bytes: &[u8], draft: Draft) -> Result<Properties, Error> 
 }
 
 pub(crate) fn relayed(properties: &Properties) -> Vec<u8> {
-    properties.block.as_ref().map_or_else(Vec::new, |it| it.bytes.to_vec())
+    properties
+        .block
+        .as_ref()
+        .map_or_else(Vec::new, |it| it.bytes.to_vec())
 }
 
 pub(crate) fn group_fin(
@@ -338,10 +369,18 @@ pub(crate) fn encode_state(wire: Option<&Wire>, whole: bool, capped: bool) -> u6
 }
 
 pub(crate) fn framing(version: crate::lite::Version, draft: Option<Draft>) -> Framing {
-    Framing { timescale: None, ietf: draft, compressed: false, length_first: version.has_length_first() }
+    Framing {
+        timescale: None,
+        ietf: draft,
+        compressed: false,
+        length_first: version.has_length_first(),
+    }
 }
 
-pub(crate) fn record(body: &[u8], framing: Framing) -> Result<(Option<u64>, Properties, Option<u64>), DecodeError> {
+pub(crate) fn record(
+    body: &[u8],
+    framing: Framing,
+) -> Result<(Option<u64>, Properties, Option<u64>), DecodeError> {
     let decoded = crate::lite::ietf::decode_properties(body, framing)?;
     Ok((decoded.fin_tie, decoded.properties, decoded.gap))
 }
@@ -352,16 +391,25 @@ pub(crate) fn record_end(body: &[u8], framing: Framing) -> Result<(), DecodeErro
 
 pub(crate) fn refused(bytes: &[u8], draft: Draft, info: u8) -> u8 {
     let mut r = Decoder::new(bytes, draft.into());
-    let Ok(read) = properties::Properties::decode(&mut r, draft) else { return 1 };
+    let Ok(read) = properties::Properties::decode(&mut r, draft) else {
+        return 1;
+    };
     let mut own = crate::track::Info::default();
-    own.timescale = if info % 2 == 1 { Timescale::new(2).ok() } else { None };
+    own.timescale = if info % 2 == 1 {
+        Timescale::new(2).ok()
+    } else {
+        None
+    };
     // The wire has it from 0 up, and the other way around.
     own.priority = (info / 2 % 2) as i8 - 127;
     own.refresh.ratio = (info / 4 % 2 == 1).then_some(1);
     if info / 8 % 2 == 1 {
         own.compression = crate::track::Compression::Deflate;
     }
-    let track = TrackProperties { version: draft, values: read.unknown };
+    let track = TrackProperties {
+        version: draft,
+        values: read.unknown,
+    };
     match track.refused(&own) {
         Some(properties::Refused::Extension) => 2,
         Some(properties::Refused::Unsupported) => 3,

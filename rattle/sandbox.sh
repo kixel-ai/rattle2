@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# sandbox.sh [--offline] [--build CHECKOUT] [--proofs] [--bind | --ro-bind FROM TO]... COMMAND...
+# sandbox.sh [--offline] [--build CHECKOUT] [--proofs | --proofs-in FOLDER] [--trials] [--bind | --ro-bind FROM TO]... COMMAND...
 #
 # Runs a command on the pinned Rattle, whose repository is code we don't trust. It sees the Nix store, the checkout at
 # /rattle and this folder at /ours (all read-only) and a home directory of its own, but not ours, our environment or the
 # sockets in our folders. Without --offline it shares our network, so it can also reach what listens on localhost.
 # With --build it gets that checkout instead, and can write to it. With --proofs it also gets the proven standard library
-# at /stdlib, and .tmp/proofs at /proofs, which only one such command uses at a time. The last two add a folder of ours.
+# at /stdlib, and .tmp/proofs at /proofs, which only one such command uses at a time. With --proofs-in it gets that folder
+# at /proofs instead, for a job that runs beside others, and .tmp/proofs only to read, at /seed. With --trials it gets the
+# library and .tmp/trials, which no proof reads, at /trials. The last two add a folder of ours.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,18 +17,25 @@ source "$repo/rattle/pin.sh"
 network=()
 checkout=(--ro-bind "$RATTLE_CACHE/src")
 folders=()
+# use FOLDER PLACE: gives the command this folder of outputs, after any other that uses it, and the standard library.
+use() {
+	mkdir -p "$1"
+	folders+=(--ro-bind "$STDLIB" /stdlib --bind "$1" "$2")
+	exec 7>"$1.lock"
+	flock 7
+}
 while :; do
 	case ${1:-} in
 	--offline) network=(--unshare-net) && shift ;;
 	--build) checkout=(--bind "$2") && shift 2 ;;
-	--proofs)
-		proofs=$repo/.tmp/proofs
-		mkdir -p "$proofs"
-		folders+=(--ro-bind "$STDLIB" /stdlib --bind "$proofs" /proofs)
-		exec 7>"$proofs.lock"
-		flock 7
-		shift
+	--proofs) use "$repo/.tmp/proofs" /proofs && shift ;;
+	--proofs-in)
+		mkdir -p "$repo/.tmp/proofs"
+		use "$(realpath -m "$2")" /proofs
+		folders+=(--ro-bind "$repo/.tmp/proofs" /seed)
+		shift 2
 		;;
+	--trials) use "$repo/.tmp/trials" /trials && shift ;;
 	--bind | --ro-bind) folders+=("$1" "$2" "$3") && shift 3 ;;
 	*) break ;;
 	esac

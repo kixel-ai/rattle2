@@ -10,32 +10,24 @@ use track_parts::timeline::Timeline;
 
 ghost { from Rattle.track_parts.specs use cost_of };
 
-/// A track that has a group, and under which key.
-#[derive(Clone, Copy)]
-pub(crate) struct Owner {
-    pub track: Id,
-    pub key: u64,
-    /// When a later group landed there, or `u64::MAX`.
-    pub passed: u64,
-}
-
 /// One group, with what decides when it goes.
 pub(crate) struct Cached {
     pub group: Group,
     /// What it costs beside its content, and its content.
     pub fixed: Bill,
     pub content: Bill,
-    /// The track that pays for it, and others that show the same group.
-    pub owner: Owner,
-    pub others: Vec<Owner>,
-    /// How many tracks have it as their newest.
-    pub edges: u32,
+    pub track: Id,
+    pub key: u64,
+    /// When a later group landed, or `u64::MAX`.
+    pub passed: u64,
+    /// Whether it is its track's newest.
+    pub is_edge: bool,
     pub pins: u32,
     pub floor: bool,
     /// It was asked for, and so many readers are here for the answer.
     pub asked: bool,
     pub holders: u32,
-    /// The account of the owner's session, and whether that has a budget.
+    /// The account of the track's session, and whether that has a budget.
     pub tab: u32,
     pub bounded: bool,
     pub stamp: u64,
@@ -51,34 +43,6 @@ impl Cached {
     #[total]
     fn is_pinned(&self) -> bool {
         self.pins > 0 || (self.floor && self.bounded)
-    }
-
-    /// What the group is in a track, if that shows it.
-    #[inline]
-    #[total]
-    pub fn shown_in(&self, track: Id) -> Option<Owner> {
-        if self.owner.track == track {
-            return Some(self.owner);
-        }
-        'others: for it in self.others.iter() {
-            if it.track == track {
-                return Some(*it);
-            }
-        }
-        None
-    }
-
-    /// A later group landed in a track.
-    #[total]
-    pub fn pass(&mut self, track: Id, now: u64) {
-        if self.owner.track == track {
-            self.owner.passed = self.owner.passed.min(now);
-        }
-        'others: for it in self.others.iter_mut() {
-            if it.track == track {
-                it.passed = it.passed.min(now);
-            }
-        }
     }
 
     #[total]
@@ -103,7 +67,7 @@ impl Cached {
     #[total]
     pub fn fixed_entry(&self, bytes: u64) -> Entry {
         let tab = if self.floor { self.tab } else { FREE };
-        Entry { bytes, class: self.class(self.edges > 0), tab, pin: self.pin(), stamp: 0, sampled: false }
+        Entry { bytes, class: self.class(self.is_edge), tab, pin: self.pin(), stamp: 0, sampled: false }
     }
 
     /// What its content counts for. A live edge that still grows can lose its front, so only a finished one is spared.
@@ -111,15 +75,14 @@ impl Cached {
     pub fn content_entry(&self) -> Entry
         ensures { result.bytes ≡ cost_of self.now.group }
     {
-        let edge = self.edges > 0;
-        let tab = if self.floor || edge { self.tab } else { FREE };
+        let tab = if self.floor || self.is_edge { self.tab } else { FREE };
         Entry {
             bytes: self.group.cost(),
-            class: self.class(edge && !self.group.is_open()),
+            class: self.class(self.is_edge && !self.group.is_open()),
             tab,
             pin: self.pin(),
             stamp: self.stamp,
-            sampled: !edge && !self.is_pinned(),
+            sampled: !self.is_edge && !self.is_pinned(),
         }
     }
 }

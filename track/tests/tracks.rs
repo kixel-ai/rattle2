@@ -1,6 +1,6 @@
 //! What a caller sees: who is woken, what it reads, and that the budget holds.
 
-use rattle_track::{Config, Event, Group, Reader, Step, Taken, Track, Tracks};
+use rattle_track::{Config, Event, Reader, Step, Taken, Track, Tracks};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
@@ -343,70 +343,8 @@ fn a_finished_track_still_has_its_newest_group() {
     );
 }
 
-/// A group in two tracks, as the newest of both, and a reader of each that waits in it.
-fn shared() -> (Tracks, [Track; 2], Group, [Viewer; 2]) {
-    let (mut tracks, first) = open(Config::new(1 << 20));
-    let mut commands = tracks.commands();
-    let second = commands.open_track(None, 0, true).expect("room");
-    let group = commands.begin(first, 0).expect("room");
-    assert!(commands.share(second, 0, group));
-    drop(commands);
-    let viewers = [first, second].map(|track| {
-        let mut viewer = Viewer::new(&mut tracks, track, None, 5);
-        assert_eq!(viewer.read(&mut tracks), [Step::Group(0)]);
-        viewer
-    });
-    (tracks, [first, second], group, viewers)
-}
-
-#[test]
-fn another_track_sets_no_deadline() {
-    for index in 0..2 {
-        let (mut tracks, ids, _, mut viewers) = shared();
-        tracks.commands().begin(ids[index], 1).expect("room");
-        for viewer in &mut viewers {
-            assert_eq!(viewer.read(&mut tracks), []);
-        }
-        tracks.commands().advance(5);
-        assert!(viewers[index].is_woken());
-        let steps = viewers[index].read(&mut tracks);
-        assert_eq!(steps, [Step::Dropped(0), Step::Group(1)]);
-        assert_eq!(viewers[1 - index].read(&mut tracks), []);
-    }
-}
-
-#[test]
-fn a_track_that_closes_leaves_nobody_in_a_shared_group() {
-    for index in 0..2 {
-        let (mut tracks, ids, group, mut viewers) = shared();
-        tracks.commands().close_track(ids[index]);
-        assert!(viewers[index].is_woken());
-        let steps = viewers[index].read(&mut tracks);
-        assert_eq!(steps, [Step::Dropped(0), Step::End]);
-        // The other one still has it.
-        assert_eq!(viewers[1 - index].read(&mut tracks), []);
-        tracks.commands().write(group, b"0", true);
-        assert!(viewers[1 - index].is_woken());
-    }
-}
-
 #[test]
 fn a_pin_ends_with_its_track() {
-    // It isn't the one that the group is billed to.
-    let (mut tracks, [first, second], group, _) = shared();
-    let mut commands = tracks.commands();
-    commands.write(group, b"0", true);
-    commands.finish(group);
-    commands.pin(second, 0, 0).expect("room");
-    commands.begin(second, 1).expect("room");
-    commands.finish_track(first);
-    commands.resize(0);
-    assert!(commands.group_size(second, 0) > 0);
-    commands.finish_track(second);
-    commands.resize(0);
-    assert_eq!(commands.group_size(second, 0), 0);
-    drop(commands);
-
     // The first group of the pin is gone before.
     let (mut tracks, track) = open(Config::new(1 << 20));
     let group = tracks.commands().begin(track, 0).expect("room");
@@ -420,31 +358,6 @@ fn a_pin_ends_with_its_track() {
     commands.finish_track(track);
     commands.resize(0);
     assert_eq!(commands.group_size(track, 1), 0);
-}
-
-#[test]
-fn a_track_shows_a_group_once() {
-    let (mut tracks, [_, second], group, [_, mut viewer]) = shared();
-    // It isn't the one that the group is billed to.
-    assert!(!tracks.commands().share(second, 1, group));
-    // So nothing came after it, and it has no deadline.
-    tracks.commands().advance(100);
-    assert_eq!(viewer.read(&mut tracks), []);
-}
-
-#[test]
-fn a_closed_track_gives_no_more_of_a_shared_group() {
-    for index in 0..2 {
-        let (mut tracks, ids, group, mut viewers) = shared();
-        // It is there before the reader looks again.
-        tracks.commands().write(group, b"0", true);
-        tracks.commands().close_track(ids[index]);
-        let steps = viewers[index].read(&mut tracks);
-        assert_eq!(steps, [Step::Dropped(0), Step::End]);
-        let (len, last) = (1, true);
-        let steps = viewers[1 - index].read(&mut tracks);
-        assert_eq!(steps, [Step::Chunk { len, last }]);
-    }
 }
 
 /// What tracks remember of other groups is billed too, and what has no room isn't remembered.
@@ -500,29 +413,4 @@ fn small_groups_share_a_slab() {
         publish(&mut tracks, small, 0, b"catalog");
         publish(&mut tracks, large, key, &[7; 60_000]);
     }
-}
-
-#[test]
-fn a_session_sheds_only_what_it_pays_for() {
-    let mut tracks = Tracks::new(Config::new(1 << 20));
-    let mut commands = tracks.commands();
-    let session = commands.open_session(Some(4000), false).expect("room");
-    let first = commands.open_track(None, 0, false).expect("room");
-    let [second, third] = [0, 1].map(|rank| {
-        commands
-            .open_track(Some(session), rank, false)
-            .expect("room")
-    });
-    let group = commands.begin(first, 0).expect("room");
-    assert!(commands.share(second, 0, group));
-    commands.write(group, &[7; 1000], true);
-    // Half a frame, which can only go with the whole group.
-    commands.write(group, &[7; 1000], false);
-    let size = commands.group_size(first, 0);
-    let other = commands.begin(third, 0).expect("room");
-    for _ in 0..10 {
-        commands.write(other, &[7; 1000], true);
-    }
-    assert_eq!(commands.group_size(first, 0), size);
-    assert!(commands.tab(session) <= 4000);
 }

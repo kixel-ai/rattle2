@@ -279,14 +279,6 @@ public_fn "moq_track::edge::impl-Engine::begin" {
     parameter "u64"
     result "Option<Group>" "moq_track::edge::Group"
 }
-public_fn "moq_track::edge::impl-Engine::share" {
-    on "Engine" "moq_track::edge::Engine"
-    receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
-    parameter "u64"
-    parameter "Group" "moq_track::edge::Group"
-    result "bool"
-}
 public_fn "moq_track::edge::impl-Engine::refuse" {
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
@@ -521,14 +513,6 @@ public_fn "moq_track::engine::impl-Engine::next_key" {
     receiver "&self" "moq_track::engine::Engine"
     parameter "Id"
     result "Option<u64>"
-}
-public_fn "moq_track::engine::impl-Engine::share" {
-    on "Engine" "moq_track::engine::Engine"
-    receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
-    parameter "Id"
-    result "bool"
 }
 public_fn "moq_track::engine::impl-Engine::write" {
     on "Engine" "moq_track::engine::Engine"

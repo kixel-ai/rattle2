@@ -40,7 +40,7 @@ UNSEEN = [
     # Doesn't note when a reader gives up on a group, so that no `advance` wakes it.
     ("moq_track", "read.rt", "                if until != u64::MAX {\n                    let track = it.track;\n                    self.wait_until(track, until);\n                }\n", "", "engine"),
     # Leaves a new live edge on the account of the groups that eviction can take.
-    ("moq_track", "engine.rt", "            cached.edges = cached.edges.saturating_add(1);\n        }\n        self.refresh(id);\n", "            cached.edges = cached.edges.saturating_add(1);\n        }\n", "engine"),
+    ("moq_track", "engine.rt", "            cached.is_edge = true;\n        }\n        self.refresh(id);\n", "            cached.is_edge = true;\n        }\n", "engine"),
 ]
 
 # What Rattle says of a linear value that nobody has any more.

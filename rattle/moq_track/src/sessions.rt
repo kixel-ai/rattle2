@@ -75,14 +75,6 @@ impl Engine {
         }
     }
 
-    /// A track's live edge, if the track pays for it. Another one may show it too, and shedding it there frees nothing of
-    /// what that one's session holds.
-    #[total]
-    pub(crate) fn paid_edge(&self, track: Id) -> Option<Id> {
-        let latest = self.tracks.get(track)?.latest?;
-        if self.groups.get(latest)?.owner.track == track { Some(latest) } else { None }
-    }
-
     /// Brings a session back within its budget. Floors go first, which costs no reader anything now, then what readers
     /// took, and then whole live edges. The track that wrote keeps its newest frame.
     #[total]
@@ -115,9 +107,9 @@ impl Engine {
             it.order.remove(&key);
             if let Some(it) = self.tracks.get_mut(track) {
                 it.queued = false;
-            }
-            if let Some(latest) = self.paid_edge(track) {
-                self.shed_whole(latest);
+                if let Some(latest) = it.latest {
+                    self.shed_whole(latest);
+                }
             }
         }
         if !has_paid {
@@ -152,7 +144,7 @@ impl Engine {
             let Some((_, track)) = it.listed.pop_first() else { break };
             let Some(it) = self.tracks.get_mut(track) else { continue };
             it.listed = false;
-            let Some(latest) = self.paid_edge(track) else { continue };
+            let Some(latest) = it.latest else { continue };
             let Some(cached) = self.groups.get_mut(latest) else { continue };
             let end = cached.taken;
             if cached.group.head_bytes() > 0 && end >= cached.group.base() {
@@ -182,7 +174,8 @@ impl Engine {
         if cap == 0 {
             return;
         }
-        let Some(latest) = self.paid_edge(track) else { return };
+        let Some(it) = self.tracks.get(track) else { return };
+        let Some(latest) = it.latest else { return };
         let Some(cached) = self.groups.get(latest) else { return };
         self.shed(latest, Shed { end: cached.group.spare(), debt: u64::MAX, cap });
     }
@@ -204,15 +197,13 @@ impl Engine {
         let room = session.limit.saturating_sub(self.ledger.sum(session.tab));
         if self.size(demoted) <= room {
             if let Some(cached) = self.groups.get_mut(demoted) {
-                if cached.owner.track == track {
-                    cached.floor = true;
-                    if let Some(it) = self.tracks.get_mut(track) {
-                        it.floor.push_back(demoted);
-                    }
-                    if !is_listed {
-                        if let Some(session) = self.sessions.get_mut(id) {
-                            session.floored.insert(track.serial(), track);
-                        }
+                cached.floor = true;
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.floor.push_back(demoted);
+                }
+                if !is_listed {
+                    if let Some(session) = self.sessions.get_mut(id) {
+                        session.floored.insert(track.serial(), track);
                     }
                 }
             }

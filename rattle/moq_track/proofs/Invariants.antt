@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_track.crate.given use
     cases-answer_all-given, cases-ends-given, cases-read_all-given, cases-read_one-given, cases-run-given,
-    engine-impl-Engine-end-given, engine-impl-Engine-let_go-given, engine-impl-Engine-write-given,
+    engine-impl-Engine-end-given, engine-impl-Engine-write-given,
     policy-impl-Engine-bill_gaps-given, policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-found-given, policy-impl-Engine-lose-given,
     policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
     policy-impl-Engine-shrink-given, script-cache_cases-given, script-read-given, script-trace-given,
@@ -63,12 +63,6 @@ engine-impl-Engine-end = record {
   readers-measure = λ now. length now.self.readers.places;
   spares = λ now. (now.self.old.groups.places ≡ []) × (now.self.old.tracks.places ≡ []) × (now.self.old.readers.places ≡ []);
   spares-measure = λ now. length now.self.spares;
-}
-
-abbrev pub engine-impl-Engine-let_go {𝓁} : engine-impl-Engine-let_go-given {𝓁, _}
-engine-impl-Engine-let_go = record {
-  others = λ _. 0 ≤ 0;
-  others-measure = λ now. length now.cached.others - now.at;
 }
 
 abbrev pub engine-impl-Engine-write {𝓁} : engine-impl-Engine-write-given {𝓁, _}

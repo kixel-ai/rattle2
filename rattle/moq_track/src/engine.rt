@@ -1,7 +1,7 @@
 //! The engine's commands for a writer. Each leaves who to wake and what else to do in `woken` and `events`.
 
 use crate::config::Config;
-use crate::parts::{Cached, Owner, Pinned, Reader, Session, Track, turn};
+use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
 use rangemap::set::RangeInclusiveSet;
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
@@ -356,9 +356,10 @@ impl Engine {
             group: Group::new(self.config.price),
             fixed,
             content,
-            owner: Owner { track, key, passed: u64::MAX },
-            others: Vec::new(),
-            edges: 0,
+            track,
+            key,
+            passed: u64::MAX,
+            is_edge: false,
             pins: 0,
             floor: false,
             asked,
@@ -388,9 +389,10 @@ impl Engine {
             group,
             fixed,
             content,
-            owner: _,
-            others: _,
-            edges: _,
+            track: _,
+            key: _,
+            passed: _,
+            is_edge: _,
             pins: _,
             floor: _,
             asked: _,
@@ -415,14 +417,14 @@ impl Engine {
         let grace = self.config.grace;
         let Some(it) = self.tracks.get_mut(track) else { return };
         let leaves_gap = match it.line.land(key, id, now, &mut self.woken) {
-            // `begin` and `share` looked, but if there was one, this one wouldn't stay for nothing.
+            // `begin` looked, but if there was one, this one wouldn't stay for nothing.
             Landed::Refused => {
                 self.let_go(track, key, id);
                 return;
             }
             Landed::Late => {
                 it.order.push_back(id);
-                self.pass(track, id);
+                self.pass(id);
                 self.refresh(id);
                 self.bill_gaps(track);
                 return;
@@ -436,7 +438,7 @@ impl Engine {
         }
         if let Some(before) = before {
             it.order.push_back(before);
-            self.pass(track, before);
+            self.pass(before);
             self.retire(before);
         }
         self.bill_gaps(track);
@@ -447,38 +449,20 @@ impl Engine {
         }
     }
 
-    /// Shows a group of one track in another too, as its newest if the key says so. It is billed once, to the first. False
-    /// if that track shows it already, or can't.
-    #[total]
-    pub fn share(&mut self, track: Id, key: u64, group: Id) -> bool {
-        let Some(it) = self.tracks.get(track) else { return false };
-        if it.line.get(key).is_some() || !it.line.is_open() || key == u64::MAX {
-            return false;
-        }
-        let Some(cached) = self.groups.get_mut(group) else { return false };
-        // Each track shows it once, since a reader asks for it by its track.
-        if cached.shown_in(track).is_some() {
-            return false;
-        }
-        cached.others.push(Owner { track, key, passed: u64::MAX });
-        self.land(track, key, group);
-        true
-    }
-
     /// The track has a later group. Its readers only stay for as long as they like from now on, so each has to look again.
     #[total]
-    fn pass(&mut self, track: Id, id: Id) {
+    fn pass(&mut self, id: Id) {
         if let Some(cached) = self.groups.get_mut(id) {
-            cached.pass(track, self.now);
+            cached.passed = cached.passed.min(self.now);
             cached.group.expire(u64::MAX, &mut self.woken);
         }
     }
 
-    /// The group isn't the newest of one of its tracks any more.
+    /// The group isn't its track's newest any more.
     #[total]
     fn retire(&mut self, id: Id) {
         if let Some(cached) = self.groups.get_mut(id) {
-            cached.edges = cached.edges.saturating_sub(1);
+            cached.is_edge = false;
         }
         self.refresh(id);
     }
@@ -486,7 +470,7 @@ impl Engine {
     #[total]
     fn promote(&mut self, id: Id) {
         if let Some(cached) = self.groups.get_mut(id) {
-            cached.edges = cached.edges.saturating_add(1);
+            cached.is_edge = true;
         }
         self.refresh(id);
     }
@@ -555,12 +539,12 @@ impl Engine {
             self.abort(id);
             return Wrote::Gone;
         }
-        let owner = cached.owner.track;
-        let is_edge = cached.edges > 0;
-        if let Some(it) = self.tracks.get_mut(owner) {
+        let track = cached.track;
+        let is_edge = cached.is_edge;
+        if let Some(it) = self.tracks.get_mut(track) {
             it.written = it.written.saturating_add(cost.saturating_sub(before));
             if is_edge && !it.queued && it.limit != u64::MAX {
-                self.queue(owner);
+                self.queue(track);
             }
         }
         if cost > self.config.tail {
@@ -598,13 +582,14 @@ impl Engine {
     #[total]
     pub fn abort(&mut self, id: Id) {
         let Some(cached) = self.groups.get(id) else { return };
-        let owner = cached.owner;
-        let mut others = Vec::new();
-        others.extend_from_copies(&cached.others);
-        'others: for it in others.iter() {
-            self.forget(*it, id);
+        let (track, key) = (cached.track, cached.key);
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.line.remove(key);
+            if it.latest == Some(id) {
+                it.latest = None;
+            }
         }
-        self.forget(owner, id);
+        self.let_go(track, key, id);
     }
 
     /// Nobody has the group that a `Fetch` asked for.
@@ -619,50 +604,13 @@ impl Engine {
         }
     }
 
-    /// A track has a group no more.
-    #[total]
-    fn forget(&mut self, owner: Owner, id: Id) {
-        if let Some(it) = self.tracks.get_mut(owner.track) {
-            it.line.remove(owner.key);
-            if it.latest == Some(id) {
-                it.latest = None;
-            }
-        }
-        self.let_go(owner.track, owner.key, id);
-    }
-
-    /// One of a group's tracks doesn't show it any more, whose map doesn't have it either. The last one's end is the
-    /// group's.
+    /// Ends a group that its track's map doesn't have any more.
     #[total]
     pub(crate) fn let_go(&mut self, track: Id, key: u64, id: Id) {
         self.events.push_back(Event::Evicted { track, key });
-        let Some(cached) = self.groups.get_mut(id) else { return };
-        if cached.owner.track == track {
-            let Some(heir) = cached.others.pop() else {
-                if let Some(cached) = self.groups.take(id) {
-                    self.end_group(cached);
-                }
-                return;
-            };
-            cached.owner = heir;
-            cached.floor = false;
-            (cached.tab, cached.bounded) = match self.tracks.get(heir.track) {
-                Some(it) => (it.tab, it.limit != u64::MAX),
-                None => (FREE, false),
-            };
-        } else {
-            let mut at = 0;
-            'others: while at < cached.others.len() {
-                if cached.others[at].track == track {
-                    cached.others.swap_remove(at);
-                    break;
-                }
-                at += 1;
-            }
+        if let Some(cached) = self.groups.take(id) {
+            self.end_group(cached);
         }
-        // The track's readers have to leave it, for nobody asks it for their deadlines now.
-        cached.group.expire(u64::MAX, &mut self.woken);
-        self.refresh(id);
     }
 
     /// Someone used the group, so it is evicted later.
@@ -684,7 +632,7 @@ impl Engine {
     pub(crate) fn shed(&mut self, id: Id, shed: Shed) -> u64 {
         let warm = self.config.warm;
         let Some(cached) = self.groups.get_mut(id) else { return 0 };
-        let warm = if cached.edges > 0 { warm } else { 0 };
+        let warm = if cached.is_edge { warm } else { 0 };
         let unbilled = cached.group.shed(&mut self.store, shed, warm);
         let freed = unbilled.freed();
         unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
@@ -696,7 +644,7 @@ impl Engine {
     #[total]
     fn settle(&mut self, id: Id) {
         let Some(cached) = self.groups.get(id) else { return };
-        let track = cached.owner.track;
+        let track = cached.track;
         let Some(it) = self.tracks.get_mut(track) else { return };
         let over = it.limit != u64::MAX && self.ledger.sum(it.tab) > it.limit;
         let pays = it.written >= SETTLE_BYTES;

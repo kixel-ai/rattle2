@@ -5,7 +5,7 @@
 //! record.
 
 use crate::engine::{Engine, Event, ORDER_SLACK};
-use crate::parts::{Lost, Owner};
+use crate::parts::Lost;
 use std::collections::VecDeque;
 use track_parts::group::Shed;
 use track_parts::ledger::{Entry, FLOATING, FREE, HELD, PINNED, RECORDED};
@@ -76,7 +76,7 @@ impl Engine {
     fn is_spared(&self, id: Id) -> bool {
         match self.groups.get(id) {
             Some(it) => {
-                it.edges > 0
+                it.is_edge
                     || it.pins > 0
                     || (it.floor && (it.bounded || self.floors_fit()))
                     || (it.holders > 0 && self.holds_fit())
@@ -207,20 +207,16 @@ impl Engine {
     /// Takes a group from a track. A reader can ask for it again if the source has it, and `lose` says so.
     #[total]
     fn evict(&mut self, track: Id, id: Id, lose: bool) {
-        let Some(owner) = self.owner_in(track, id) else { return };
+        let Some(cached) = self.groups.get(id) else { return };
+        let key = cached.key;
         if let Some(it) = self.tracks.get_mut(track) {
-            it.line.remove(owner.key);
+            it.line.remove(key);
         }
-        self.let_go(track, owner.key, id);
+        self.let_go(track, key, id);
         // Afterwards, so that what the group cost has room for it.
         if lose {
-            self.lose(track, owner.key);
+            self.lose(track, key);
         }
-    }
-
-    #[total]
-    fn owner_in(&self, track: Id, id: Id) -> Option<Owner> {
-        self.groups.get(id)?.shown_in(track)
     }
 
     /// Remembers that a group was here.
@@ -443,7 +439,8 @@ impl Engine {
             self.shed_gaps(track, &mut now, u64::MAX);
             self.shed_lost(track, &mut now, u64::MAX);
             let cap = self.excess();
-            let Some(latest) = self.paid_edge(track) else { continue };
+            let Some(it) = self.tracks.get(track) else { continue };
+            let Some(latest) = it.latest else { continue };
             let Some(cached) = self.groups.get(latest) else { continue };
             if cap > 0 && cached.group.is_open() && cached.pins == 0 && cached.holders == 0 {
                 // However large the frames are, since the write can't wait.
@@ -512,7 +509,7 @@ impl Engine {
                 cached.dated = now;
             }
             let is_unused = cached.dated != u64::MAX && now.saturating_sub(cached.dated) > expiry;
-            if is_unused && cached.edges == 0 && !(cached.holders > 0 && is_held) {
+            if is_unused && !cached.is_edge && !(cached.holders > 0 && is_held) {
                 self.evict(track, id, false);
             }
         }

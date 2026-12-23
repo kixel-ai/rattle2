@@ -31,7 +31,6 @@ exports = [
   "moq_track::edge::impl-Engine::refuse",
   "moq_track::edge::impl-Engine::resize",
   "moq_track::edge::impl-Engine::set_rank",
-  "moq_track::edge::impl-Engine::share",
   "moq_track::edge::impl-Engine::sweep",
   "moq_track::edge::impl-Engine::tab",
   "moq_track::edge::impl-Engine::take_encoder",

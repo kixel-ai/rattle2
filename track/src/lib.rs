@@ -247,12 +247,6 @@ impl Commands<'_> {
         self.tracks.engine.begin(track, key)
     }
 
-    /// Shows a group of one track in another too. It is billed once, to the first. False if that track shows it already, or
-    /// can't.
-    pub fn share(&mut self, track: Track, key: u64, group: Group) -> bool {
-        self.tracks.engine.share(track, key, group)
-    }
-
     /// Nobody has the group that a `Fetch` asked for.
     pub fn refuse(&mut self, track: Track, key: u64) {
         self.tracks.engine.refuse(track, key)

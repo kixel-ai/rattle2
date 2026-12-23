@@ -239,16 +239,6 @@ impl Engine {
         Some(Group(self.it_mut()?.begin(track.0, key)?))
     }
 
-    /// Shows a group of one track in another too. It is billed once, to the first. False if that track shows it already, or
-    /// can't.
-    #[total]
-    pub fn share(&mut self, track: Track, key: u64, group: Group) -> bool {
-        match self.it_mut() {
-            Some(it) => it.share(track.0, key, group.0),
-            None => false,
-        }
-    }
-
     /// Nobody has the group that a `Fetch` asked for.
     #[total]
     pub fn refuse(&mut self, track: Track, key: u64) {

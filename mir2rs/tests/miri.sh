@@ -31,7 +31,7 @@ if [ $# = 0 ]; then
 	tests+=(varint_run_cases xor_cases the_examples_of varints_of_every the_example_of the_packet_number masks_of_every)
 	tests+=(mesh_cases hub_cases drain_cases tree_cases moved_cases real_routes_agree routers_settle)
 	tests+=(hashed_cases sorted_cases delivered_cases skips_cases record_cases expiry_cases pace_cases waking_cases flate_cases peer_cases moq_net_agrees)
-	tests+=(engine_cases cache_cases all_that whoever_parked a_dropped_engine the_last_waker an_evicted a_late_group never_costs nothing_happens a_track_shows a_closed_track gaps_never what_is_remembered a_long_group small_groups a_session_sheds)
+	tests+=(engine_cases cache_cases all_that whoever_parked a_dropped_engine the_last_waker an_evicted a_late_group never_costs nothing_happens gaps_never what_is_remembered a_long_group small_groups)
 	tests+=(frames_come_back a_reset_forgets another_size what_is_not_deflate keeps_the_order takes_any_bytes)
 fi
 # The runtime's own, where the futex is the one of targets that aren't tested.

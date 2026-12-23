@@ -50,11 +50,10 @@ struct Writer {
     count: u64,
 }
 
-/// What each byte of a group has to be. Every third is the same in all tracks, so that they can share it.
+/// What each byte of a group has to be.
 #[total]
 fn wanted(track: usize, key: u64) -> u8 {
-    let track = if key % 3 == 0 { 0 } else { track as u64 % 3 };
-    ((track * 57 + key % 251 * 7) % 251) as u8
+    ((track as u64 % 3 * 57 + key % 251 * 7) % 251) as u8
 }
 
 /// A reader, and whether its waker came out since it last waited.
@@ -173,7 +172,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 }
                 10
             }
-            // A late group, an encoder, or a group of one track in another.
+            // A late group, an encoder, or another rank.
             _ => match more % 4 {
                 0 => {
                     let key = writer.key.saturating_sub(1);
@@ -188,12 +187,8 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 1 => engine.park_encoder(64) as u64,
                 2 => engine.take_encoder() as u64,
                 _ => {
-                    if more % 8 < 4 {
-                        engine.set_rank(writer.track, more);
-                        12
-                    } else {
-                        share(engine, &mut writers, at, (at + 1 + more as usize / 8 % 2) % 3)
-                    }
+                    engine.set_rank(writer.track, more);
+                    12
                 }
             },
         };
@@ -275,23 +270,6 @@ fn start(engine: &mut Engine, writers: &mut Vec<Writer>, at: usize, key: u64) ->
     it.group = engine.begin(it.track, key);
     it.key = key;
     if it.group.is_some() { 20 } else { 21 }
-}
-
-/// Shows a track's newest group in another track under the same key, if its bytes don't tell of the track.
-#[total]
-fn share(engine: &mut Engine, writers: &mut Vec<Writer>, from: usize, to: usize) -> u64 {
-    let Some(it) = writers.get(from).copied() else { return 0 };
-    let Some(group) = it.group else { return 13 };
-    let Some(other) = writers.get_mut(to) else { return 0 };
-    if it.key % 3 != 0 || !engine.share(other.track, it.key, group) {
-        return 14;
-    }
-    if it.key > other.key {
-        // Two writers go on with it.
-        other.key = it.key;
-        other.group = it.group;
-    }
-    15
 }
 
 #[total]

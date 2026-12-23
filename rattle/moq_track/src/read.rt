@@ -147,17 +147,11 @@ impl Engine {
             it.next = key.saturating_add(1);
             return Step::Dropped(key);
         };
-        // The reader's track may have let go of the group, though another one still has it.
-        let Some(shown) = cached.shown_in(it.track) else {
-            let key = it.next;
-            self.leave(reader);
-            return Step::Dropped(key);
-        };
         match cached.group.at(it.position) {
             Found::Chunk(chunk) => {
                 let step = Step::Chunk { len: chunk.piece().len(), last: chunk.is_last() };
                 it.position = it.position.saturating_add(1);
-                let is_edge = cached.edges > 0;
+                let is_edge = cached.is_edge;
                 if cached.taken < it.position {
                     cached.taken = it.position;
                 }
@@ -169,7 +163,7 @@ impl Engine {
                 step
             }
             Found::Pending => {
-                let until = shown.passed.saturating_add(it.budget);
+                let until = cached.passed.saturating_add(it.budget);
                 if until <= self.now {
                     let key = it.next;
                     self.leave(reader);
@@ -326,7 +320,7 @@ impl Engine {
         }
         self.bill_gaps(track);
         if let Some(cached) = self.groups.get_mut(id) {
-            cached.pass(track, self.now);
+            cached.passed = self.now;
         }
         self.events.push_back(Event::Fetch { track, key });
         self.enter(reader, id);

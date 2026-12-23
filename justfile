@@ -23,3 +23,11 @@ bootstrap:
 # Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
 mir: toolchain
     quest gate rattle/mir.sh
+
+# Prove rattle/kongest with the pinned Rattle, and compare it with moq's. Needed after any change to what it covers.
+prove: toolchain
+    quest gate rattle/prove.sh
+
+# List what changed on moq's main since we ported it, and fail if anything did. Needs the network.
+drift:
+    rattle/drift.sh

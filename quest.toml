@@ -21,6 +21,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "mir2c/**",
+  "parity/**",
   "python/**",
   "rattle/spike/mir/**",
 ]
@@ -28,6 +29,15 @@ run = """
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+"""
+
+# Only `just prove` proves anything, so this fails if a file that it covers has changed since.
+[tests.proved]
+tier = "gate"
+paths = ["rattle/**", "parity/kongest/**"]
+run = """
+cargo fmt --manifest-path parity/kongest/Cargo.toml --check
+diff rattle/proved.sha256 <(rattle/sums.sh)
 """
 
 [tests.python]

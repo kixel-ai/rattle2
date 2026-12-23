@@ -6,7 +6,7 @@
 
 ## Plan
 
-- Use the `tools/native` migrator from [toolchain](/quest/m1/toolchain.md) (if landed) and the stand-in decisions from [the sans-IO trial](/quest/m1/moq-net-trial.md) to port `coding/`, `ietf/`, `lite/`, and `path`/`route`/`ledger` inside `rattle2`, tracking `moq`'s `main` with `just drift` (from [kongest-port](/quest/m1/kongest-port.md) if landed, or adding the manifest check here).
+- Use the `tools/native` migrator from [toolchain](/quest/m1/toolchain.md) (if landed) and the stand-in decisions from [the sans-IO trial](/quest/m1/moq-net-trial.md) to port `coding/`, `ietf/`, `lite/`, and `path`/`route`/`ledger` inside `rattle2`, tracking `moq`'s `main` with `just drift`, by adding each ported file to [its manifest](/rattle/ported.txt).
 - Keep the port strictly sans-IO (zero `tokio`, `kuic`, or `moq-auth` dependencies) and omit `#![targets("x86_64-linux")]` so the crate's own function proofs hold over 32-bit and 64-bit `usize` (while `mir2rs` keeps `.strict` arithmetic checked on `wasm32`).
 - Prove `#[total]` parsing and encoding on arbitrary hostile byte slices plus round-trip `decode(encode(msg)) == Ok(msg)` for core wire messages; confirm planted parser/bounds bugs fail verification and differential interpreter checks.
 - Compile via `mir2rs` for 64-bit and `wasm32`, run `moq-net`'s codec tests and fuzz corpora in debug (`ub_checks`), release, and ASan/Miri, and compare `swole` instruction counts against Rust `moq-net`.
@@ -24,4 +24,3 @@
 ## Related
 
 - [Non-Bazel driver and pre-checked stdlib bundle](/quest/m1/toolchain.md) - `tools/native` migrator if landed
-- [Port kongest to native Rattle](/quest/m1/kongest-port.md) - `just drift` manifest helper if landed

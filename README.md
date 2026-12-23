@@ -11,6 +11,8 @@ import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
 
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). We don't translate it to other languages yet.
+
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
 ## What is proven, and what is only tested
@@ -24,6 +26,20 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 `tally` only exists to test the translator. Rattle proves that it is safe, but not what it returns.
 
 The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
+
+## kongest
+
+| Claim | How we know |
+|---|---|
+| No function in [`kongest`](rattle/kongest/src) panics, overflows, divides by zero or indexes out of bounds, and no float operator gives a NaN | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| Every function in it ends, except `clone_box`, which copies a controller behind a `dyn` | **Proven** |
+| The port does what moq's `kongest` does | **Tested.** Both give the same answers to 1.8 million calls, from a [simulated bottleneck](parity/kongest/src/simulate.rs) that runs each controller on 12 paths. Of six planted mistakes in the port, five fail that test. A 1% change to how fast the delay detector's threshold falls passes it |
+| [`kio::clock::Instant`](rattle/kio) and [`rand_pcg`](rattle/rand_pcg) stand in for the real crates | **Tested** against them on [557 calls](parity/stand_ins.txt). Three planted mistakes all fail that test |
+| BBR3 and CUBIC are good congestion controllers | Neither |
+
+A few things differ from moq's code. The struct that holds each bandwidth, gain or time also states how large it can be, which is what rules out a NaN. Many counters saturate where moq's would panic in a debug build. CUBIC takes an MTU of 0 as 1. Its cube root is the nearest float, where Rust's depends on the platform. `lab`'s controllers aren't ported.
+
+`just prove` proves it and compares it with moq's, and records [the files that this covers](rattle/proved.sha256). `just ci` fails if one has changed since. `just drift` fails if [a file that we ported](rattle/ported.txt) has changed on moq's `main`.
 
 ## From Rattle to C
 
@@ -229,6 +245,8 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle, and check its hash
 just mir                        # prove rattle/spike again, and rewrite its MIR, answers and C
+just prove                      # prove rattle/kongest again, and compare it with moq's
+just drift                      # list what changed in moq since we ported it
 just bootstrap                  # build the pinned Rattle from source instead, which takes hours
 ```
 

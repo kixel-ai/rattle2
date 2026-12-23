@@ -1,0 +1,168 @@
+//! What the compiler found out about a crate's public items, from the interface file that its proof read too.
+//!
+//! The source only has names for types, and says nothing of `Send` and `Sync`. For those, the compiler goes by a type's
+//! fields, and the crate's theorem has to prove each `unsafe impl`.
+
+use base::ItemId;
+use file_header::Header;
+use resolve::Interface;
+use std::fs;
+use types::{Head, Impl, Item, ItemKind, LangItem, Lifetime, Owner, Table, Ty};
+
+pub struct Checked {
+    interface: Interface,
+}
+
+impl Checked {
+    pub fn read(path: &str) -> Result<Checked, String> {
+        let damaged = || format!("{path} isn't a crate's interface");
+        let file = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
+        let start = {
+            let (header, rest) = Header::split(&file).ok_or_else(damaged)?;
+            if header.kind != b"interface" {
+                return Err(damaged());
+            }
+            let (_, rest) = file_header::split_versions(rest).ok_or_else(damaged)?;
+            file.len() - rest.len()
+        };
+        match Interface::from_bytes_at(file, start) {
+            Ok(interface) => Ok(Checked { interface }),
+            Err(_) => Err(damaged()),
+        }
+    }
+
+    pub fn find(&self, path: &str) -> Option<&Item> {
+        self.interface.items().iter().find(|it| it.path().as_str() == path)
+    }
+
+    fn by_id(&self, id: ItemId) -> Option<&Item> {
+        self.interface.items().iter().find(|it| it.id() == id)
+    }
+
+    /// The method with this name in an impl of this module, for the type whose name ends like that, which it also gives.
+    /// It is `None` if there isn't one, or more than one.
+    pub fn method(&self, module: &str, type_name: &str, name: &str) -> Option<(&Item, &Item)> {
+        let mut found = None;
+        for item in self.interface.items() {
+            let ItemKind::Function(signature) = item.kind() else { continue };
+            let Owner::Impl(owner) = signature.owner() else { continue };
+            let Some(parent) = self.by_id(owner) else { continue };
+            let ItemKind::Impl(it) = parent.kind() else { continue };
+            if it.implements().is_some() || last(item.path().as_str()) != name || before_last(parent.path().as_str()) != module {
+                continue;
+            }
+            let Head::Named(id) = parent.table().head_at(it.self_ty()) else { continue };
+            let Some(ty) = self.by_id(id) else { continue };
+            if last(ty.path().as_str()) != type_name {
+                continue;
+            }
+            if found.is_some() {
+                return None;
+            }
+            found = Some((item, ty));
+        }
+        found
+    }
+
+    /// The paths of the crate's own types in each parameter of a function, and in its result, in the order in which the
+    /// source names them.
+    pub fn types_of(&self, function: &Item) -> Result<(Vec<String>, String), String> {
+        let ItemKind::Function(signature) = function.kind() else {
+            return Err(format!("{} isn't a function", function.path().as_str()));
+        };
+        let table = function.table();
+        let mut children = table.children_at(signature.ty()).iter();
+        let Some(result) = children.next() else {
+            return Err(format!("{} has no result", function.path().as_str()));
+        };
+        let mut parameters = Vec::new();
+        for ty in children {
+            parameters.push(self.names_in(table, *ty));
+        }
+        Ok((parameters, self.names_in(table, *result)))
+    }
+
+    fn names_in(&self, table: &Table, ty: Ty) -> String {
+        let mut names = String::new();
+        if let Head::Named(id) = table.head_at(ty)
+            && let Some(item) = self.by_id(id)
+            && item.krate() == self.interface.krate()
+        {
+            names.push_str(&format!(" \"{}\"", item.path().as_str()));
+        }
+        for child in table.children_at(ty) {
+            names.push_str(&self.names_in(table, *child));
+        }
+        names
+    }
+
+    /// Whether every value of the type has the marker, whatever its lifetimes are.
+    pub fn has_marker(&self, ty: &Item, marker: &str) -> bool {
+        let marker = ItemId::root("core").child("marker").child(marker);
+        let by_fields = match ty.kind() {
+            ItemKind::Type(it) => match it.marker_conditions(marker) {
+                Some(conditions) => conditions.is_empty(),
+                None => false,
+            },
+            _ => false,
+        };
+        by_fields || self.impl_of(ty, marker).is_some()
+    }
+
+    /// The path of the function that drops the type, and then its fields.
+    pub fn drop_of(&self, ty: &Item) -> Option<String> {
+        let drop = ItemId::root("core").child("ops").child("Drop");
+        Some(format!("{}::drop", self.impl_of(ty, drop)?.path().as_str()))
+    }
+
+    /// The impl of a trait for this type, if it is for all of the type's lifetimes and asks nothing.
+    fn impl_of(&self, ty: &Item, of: ItemId) -> Option<&Item> {
+        for item in self.interface.items() {
+            let ItemKind::Impl(it) = item.kind() else { continue };
+            if is_for_all(item, it, ty) && implements(item, it, of) {
+                return Some(item);
+            }
+        }
+        None
+    }
+}
+
+fn implements(item: &Item, it: &Impl, of: ItemId) -> bool {
+    match it.implements() {
+        Some(bound) => matches!(item.table().head_at(bound), Head::Bound { trait_id, .. } if trait_id == of),
+        None => false,
+    }
+}
+
+fn is_for_all(item: &Item, it: &Impl, ty: &Item) -> bool {
+    let (table, generics) = (item.table(), item.generics());
+    if !matches!(table.head_at(it.self_ty()), Head::Named(id) if id == ty.id())
+        || !generics.parameters().is_empty()
+        || !generics.outlives().is_empty()
+        || !ty.generics().parameters().is_empty()
+    {
+        return false;
+    }
+    let mut seen = Vec::new();
+    for lifetime in table.lifetimes_at(it.self_ty()) {
+        match *lifetime {
+            Lifetime::Declared(index) if !seen.contains(&index) => seen.push(index),
+            _ => return false,
+        }
+    }
+    true
+}
+
+pub fn last(path: &str) -> &str {
+    match path.rfind("::") {
+        Some(at) => &path[at + 2..],
+        None => path,
+    }
+}
+
+fn before_last(path: &str) -> &str {
+    match path.rfind("::") {
+        Some(at) => &path[..at],
+        None => "",
+    }
+}

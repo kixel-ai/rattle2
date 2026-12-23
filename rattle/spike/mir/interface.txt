@@ -4,15 +4,26 @@ public_type spike::Rect {
     derive "Copy"
     field "width" "u32" private
     field "height" "u32" private
+    send
+    sync
+}
+public_fn "spike::impl-Rect::width" {
+    on "Rect" "spike::Rect"
+    receiver "&self" "spike::Rect"
+    result "u32"
+    clause "ensures"
 }
 public_type spike::Packet {
     derive "Drop"
     field "payload" "Vec<u8>" private
+    send
+    sync
+    drop "spike::Packet::impl-Drop::drop"
 }
 public_fn spike::route {
-    parameter "Packet"
+    parameter "Packet" "spike::Packet"
     parameter "bool"
-    parameter "&mut Vec<Packet>"
+    parameter "&mut Vec<Packet>" "spike::Packet"
 }
 public_fn spike::sum {
     parameter "&[u8]"
@@ -26,10 +37,12 @@ public_type spike::Summable {
     derive "Copy"
     field "bytes" "&'a [u8]" private
     ghost "fits"
+    send
+    sync
 }
 public_impl spike "TryFrom<&'a [u8]>" for "Summable<'a>"
 public_fn spike::sum_of {
-    parameter "Summable<'_>"
+    parameter "Summable<'_>" "spike::Summable"
     result "u64"
     clause "ensures"
 }

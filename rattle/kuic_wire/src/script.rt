@@ -1,0 +1,254 @@
+//! What Rattle's interpreter and the translation run, to compare them.
+//!
+//! `parity/kuic_wire` compiles this same file as Rust, with `kuic`'s own code behind `api`. So the two run the same steps,
+//! and their answers have to be the same. Random bytes are rarely a frame or a header, so the script builds what mostly is.
+
+use crate::api;
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+fn fold(log: &[u64]) -> u64 {
+    let mut hash = SEED;
+    for word in log {
+        hash = (hash ^ *word).wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Mostly a small number, which is also a varint of one byte.
+fn small(byte: u8) -> u8 {
+    match byte {
+        0..=127 => byte % 8,
+        128..=223 => byte % 64,
+        _ => byte,
+    }
+}
+
+/// Takes a byte, or 0 if none is left.
+fn byte(rest: &mut &[u8]) -> u8 {
+    let Some((first, more)) = rest.split_first() else { return 0 };
+    *rest = more;
+    *first
+}
+
+/// Takes a number with a varint, mostly a small one.
+fn number(rest: &mut &[u8]) -> u64 {
+    let first = byte(rest);
+    if first >= 160 {
+        if let Some((word, more)) = rest.split_first_chunk::<8>() {
+            *rest = more;
+            return u64::from_be_bytes(*word) >> (2 + (first % 56) as u32);
+        }
+    }
+    (first % 64) as u64
+}
+
+/// Takes up to as many bytes.
+fn take<'a>(rest: &mut &'a [u8], len: usize) -> &'a [u8] {
+    let all = *rest;
+    let (front, more) = all.split_at(len.min(all.len()));
+    *rest = more;
+    front
+}
+
+const TYPES: [u64; 50] = [
+    0x00, 0x01, 0x02, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13,
+    0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x24, 0x30, 0x31, 0xaf, 0x9f81a6, 0x9f81a7, 0x03178307,
+    0x03178308, 0x3e, 0x3f, 0x3e75, 0x3e76, 0x3e78, 0x3e79, 0x3e7c, 0x03178309, 0x0317830a,
+];
+
+/// Reads packets. The first frame of each has a type, and mostly small numbers follow, which are types too.
+pub fn frames_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    'packets: while let [kind, len, more @ ..] = rest {
+        rest = more;
+        let body = take(&mut rest, *len as usize % 48);
+        let mut packet = Vec::new();
+        if *kind < 250 {
+            api::put_var(&mut packet, TYPES[*kind as usize % 50]);
+            for it in body {
+                packet.push(small(*it));
+            }
+        } else {
+            for it in body {
+                packet.push(*it);
+            }
+        }
+        api::frames(&packet, *kind < 200, &mut log);
+    }
+    fold(&log)
+}
+
+/// Writes frames, and reads them again.
+pub fn writes_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    'frames: while let [kind, len, more @ ..] = rest {
+        rest = more;
+        let numbers = [number(&mut rest), number(&mut rest), number(&mut rest), number(&mut rest)];
+        let body = take(&mut rest, *len as usize % 32);
+        match *kind % 32 {
+            0..=20 => api::write(*kind % 32, numbers, body, &mut log),
+            21 | 22 => api::name(numbers[0], *len, &mut log),
+            _ => acknowledge(*kind, numbers, body, &mut log),
+        }
+    }
+    fold(&log)
+}
+
+/// Writes an ACK of ranges that these bytes say, and if there is room, of times.
+fn acknowledge(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>) {
+    let [start, delay, mark, time] = numbers;
+    let mut ranges = Vec::new();
+    let mut end = start / 2;
+    for it in body {
+        let first = end.saturating_add(1 + (*it % 8) as u64);
+        end = first.saturating_add(1 + (*it / 32) as u64);
+        ranges.push((first, end));
+    }
+    let marks = if kind >= 128 { Some([mark, delay, start]) } else { None };
+    if kind % 32 < 28 {
+        api::ack(if kind % 2 == 0 { None } else { Some((mark % 0x100000000) as u32) }, delay, &ranges, marks, log);
+        return;
+    }
+    // The newest arrival first. Some packets arrived in order, so they share a range.
+    let mut received = Vec::new();
+    let mut packet = end;
+    let mut time = time;
+    'times: for it in body {
+        if packet == 0 {
+            break 'times;
+        }
+        packet = packet.saturating_sub(1 + if *it % 4 == 0 { (*it / 16) as u64 } else { 0 });
+        time = time.saturating_sub((*it % 32) as u64 * 9);
+        received.push((packet, time));
+    }
+    api::ack_times(delay, &ranges, marks, &received, (mark % 80) as usize, log);
+}
+
+/// Reads and writes headers, protected by a key that is no secret.
+pub fn packets_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    'packets: while let [kind, first, len, more @ ..] = rest {
+        rest = more;
+        if *kind % 4 == 3 {
+            let numbers = [number(&mut rest), number(&mut rest), number(&mut rest), number(&mut rest)];
+            let cids = [take(&mut rest, *len as usize % 21), take(&mut rest, *first as usize % 21)];
+            let token = take(&mut rest, *kind as usize % 32);
+            api::packet_number(numbers[0], numbers[1], numbers[2], &mut log);
+            api::write_packet(*kind / 4, numbers, cids, token, &mut log);
+            continue 'packets;
+        }
+        let body = take(&mut rest, *len as usize % 64);
+        let mut datagram = Vec::new();
+        if *kind >= 192 {
+            // A 0-RTT packet, which is skipped.
+            for it in [0xd0, 0, 0, 0, 1, 0, 1, 9, 2, 7, 7] {
+                datagram.push(it);
+            }
+        }
+        datagram.push(*first | if *kind % 8 == 0 { 0 } else { 0x40 });
+        if *first >= 0x80 {
+            for it in match *kind % 16 {
+                1 => [0; 4],
+                2 => [*kind, 1, 2, 3],
+                _ => [0, 0, 0, 1],
+            } {
+                datagram.push(it);
+            }
+        }
+        for it in body {
+            datagram.push(small(*it));
+        }
+        api::packet(&datagram, *kind as usize % 21, *kind % 5 == 0, &mut log);
+    }
+    fold(&log)
+}
+
+const IDS: [u64; 28] = [
+    0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0e, 0x1b, 0x02, 0x0c, 0x20, 0x0d, 0x00, 0x0f, 0x10, 0x2ab2,
+    0xff04de1b, 0x1d, 0x4ac07, 0x4ac26, 0x3e, 0x9f81a176, 0x3a, 0x11,
+];
+
+/// Builds parameters, reads them, writes them in another order, and reads them again.
+pub fn parameters_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    'all: while let [side, count, more @ ..] = rest {
+        rest = more;
+        let mut out = Vec::new();
+        let mut next = 0u8;
+        for _ in 0..*count % 12 {
+            let twist = byte(&mut rest);
+            // Mostly another than those before, since one that comes twice is an error.
+            if twist >= 16 {
+                next = next.wrapping_add(1 + twist % 4);
+            }
+            let slot = next as usize % 28;
+            api::put_var(&mut out, IDS[slot]);
+            let mut value = parameter(slot, &mut rest);
+            // A few have a byte too many, or are cut.
+            if twist < 4 {
+                value.push(twist);
+            } else if twist < 8 {
+                value.truncate(value.len() / 2);
+            }
+            api::put_var(&mut out, value.len() as u64);
+            for it in &value {
+                out.push(*it);
+            }
+        }
+        if *side >= 250 {
+            out.truncate(out.len().saturating_sub(1));
+        }
+        let mut order = [0; 26];
+        for at in 0..26 {
+            order[at] = at as u8;
+        }
+        for at in 1..26 {
+            order.swap(at, byte(&mut rest) as usize % (at + 1));
+        }
+        api::parameters(&out, *side % 4 != 0, order, number(&mut rest), &mut log);
+    }
+    fold(&log)
+}
+
+/// A value for a parameter, which it may mostly have.
+fn parameter(slot: usize, rest: &mut &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    match slot {
+        13 | 19 | 21 => {}
+        11 | 26 | 27 => bytes_of(&mut out, rest, 5),
+        12 => bytes_of(&mut out, rest, 16),
+        15 => {
+            bytes_of(&mut out, rest, 24);
+            let len = byte(rest) % 22;
+            out.push(len);
+            bytes_of(&mut out, rest, len as usize + 16);
+        }
+        16..=18 => {
+            let len = byte(rest) % 22;
+            bytes_of(&mut out, rest, len as usize);
+        }
+        // Few are legal that aren't small.
+        8..=10 | 23 => api::put_var(&mut out, number(rest) % 22),
+        25 => api::put_var(&mut out, number(rest) % 4),
+        1 => api::put_var(&mut out, number(rest).saturating_add(1190)),
+        // Two bytes, for a number that needs one.
+        2 => {
+            out.push(0x40);
+            out.push(byte(rest));
+        }
+        _ => api::put_var(&mut out, number(rest)),
+    }
+    out
+}
+
+/// So many bytes, with 0 for those that are missing.
+fn bytes_of(out: &mut Vec<u8>, rest: &mut &[u8], count: usize) {
+    for _ in 0..count {
+        out.push(byte(rest));
+    }
+}

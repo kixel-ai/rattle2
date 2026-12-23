@@ -1,98 +1,52 @@
 //! Compares `rattle/kuic_base` and `rattle/kuic_buffer` with the files of `kuic` that they port.
 
+mod harness;
+
+use harness::Script;
 use parity_kuic::{buffer_script, script};
-use rand::{Rng, RngExt, SeedableRng};
-use rand_pcg::Pcg64Mcg;
 
-type Run = fn(&[u8]) -> u64;
-
-/// What kuic's own code answers, and what the translation of the port does.
-const BASE: &[(&str, Run, Run)] = &[
-    ("sets", script::sets_cases, kuic_base::sets_cases),
-    ("varint", script::varint_cases, kuic_base::varint_cases),
-    ("codec", script::codec_cases, kuic_base::codec_cases),
+const BASE: &[Script] = &[
+    Script {
+        name: "sets",
+        kuic: script::sets_cases,
+        port: kuic_base::sets_cases,
+        distinct: 90,
+    },
+    Script {
+        name: "varint",
+        kuic: script::varint_cases,
+        port: kuic_base::varint_cases,
+        distinct: 90,
+    },
+    Script {
+        name: "codec",
+        kuic: script::codec_cases,
+        port: kuic_base::codec_cases,
+        distinct: 90,
+    },
 ];
-const BUFFER: &[(&str, Run, Run)] = &[
-    (
-        "assembler",
-        buffer_script::assembler_cases,
-        kuic_buffer::assembler_cases,
-    ),
-    (
-        "send_buffer",
-        buffer_script::send_buffer_cases,
-        kuic_buffer::send_buffer_cases,
-    ),
+const BUFFER: &[Script] = &[
+    Script {
+        name: "assembler",
+        kuic: buffer_script::assembler_cases,
+        port: kuic_buffer::assembler_cases,
+        distinct: 90,
+    },
+    Script {
+        name: "send_buffer",
+        kuic: buffer_script::send_buffer_cases,
+        port: kuic_buffer::send_buffer_cases,
+        distinct: 90,
+    },
 ];
 
-fn input(random: &mut Pcg64Mcg, most: usize) -> Vec<u8> {
-    let mut bytes = vec![0; random.random_range(0..most)];
-    random.fill_bytes(&mut bytes);
-    bytes
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|it| format!("{it:02x}")).collect()
-}
-
-/// Inputs with kuic's answers, for the tests that can't download it.
-fn record(scripts: &[(&str, Run, Run)]) {
-    let mut random = Pcg64Mcg::seed_from_u64(9);
-    let mut inputs: Vec<Vec<u8>> = vec![vec![], vec![0], vec![0xff]];
-    // Each length at first, so that every read ends early somewhere.
-    inputs.extend((1..40).map(|length| {
-        let mut bytes = vec![0; length];
-        random.fill_bytes(&mut bytes);
-        bytes
-    }));
-    inputs.extend((0..400).map(|_| input(&mut random, 120)));
-    inputs.extend((0..20).map(|_| input(&mut random, 900)));
-    for bytes in inputs {
-        let answers: Vec<String> = scripts
-            .iter()
-            .map(|(_, real, _)| real(&bytes).to_string())
-            .collect();
-        println!("{} {}", hex(&bytes), answers.join(" "));
-    }
-}
-
-fn fuzz(scripts: &[(&'static str, Run, Run)], count: u64) {
-    let threads = 8;
-    std::thread::scope(|scope| {
-        for (index, (name, real, port)) in scripts.iter().copied().enumerate() {
-            for part in 0..threads {
-                scope.spawn(move || {
-                    let mut random = Pcg64Mcg::seed_from_u64(index as u64 * 100 + part);
-                    let mut answers = std::collections::HashSet::new();
-                    for round in 0..count / threads {
-                        let bytes = input(&mut random, 300);
-                        let (real, port) = (real(&bytes), port(&bytes));
-                        assert_eq!(real, port, "{name} {}", hex(&bytes));
-                        if round < 1000 {
-                            answers.insert(real);
-                        }
-                    }
-                    assert!(answers.len() as u64 * 10 > count.min(1000 * threads) / threads * 9);
-                });
-            }
-        }
-    });
-    println!("{count} inputs of each kind: kuic and the port agree");
-}
-
-/// `base` or `buffer`, and then a number to compare that many random inputs of each kind, or `record` to print its `moq.txt`.
+/// `base` or `buffer`, and then what `harness::run` takes.
 fn main() {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [name, work] = &arguments[..] else {
-        panic!("two arguments: `base` or `buffer`, and a count or `record`");
+    let mut arguments = std::env::args().skip(1);
+    let scripts = match arguments.next().as_deref() {
+        Some("base") => BASE,
+        Some("buffer") => BUFFER,
+        it => panic!("`base` or `buffer`, not {it:?}"),
     };
-    let scripts = match name.as_str() {
-        "base" => BASE,
-        "buffer" => BUFFER,
-        _ => panic!("no scripts for {name}"),
-    };
-    match work.as_str() {
-        "record" => record(scripts),
-        count => fuzz(scripts, count.parse().expect("a count, or `record`")),
-    }
+    harness::run(scripts, arguments.next().as_deref());
 }

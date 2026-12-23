@@ -16,3 +16,5 @@ rattle/kixel_route/proofs/Vectors.antt linguist-generated
 # Written by `just kuic-base-record` and `just kuic-buffer-record`.
 rattle/kuic_base/moq.txt linguist-generated -diff
 rattle/kuic_buffer/moq.txt linguist-generated -diff
+# Written by `just kuic-wire-record`.
+rattle/kuic_wire/moq.txt linguist-generated -diff

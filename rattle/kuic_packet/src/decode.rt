@@ -1,0 +1,305 @@
+//! Reading a header, first as far as anyone can, and the rest with a key.
+
+use crate::crypto::HeaderKey;
+use crate::encode::Header;
+use crate::error::PacketError;
+use crate::number::PacketNumber;
+use crate::{FIXED_BIT, KEY_PHASE_BIT, LONG_HEADER_FORM, LONG_RESERVED_BITS, SHORT_RESERVED_BITS, SPIN_BIT, SpaceId, VERSION};
+use kuic_base::coding::{Codec, Reader, get_var};
+use kuic_fields::{ConnectionId, Field, take};
+
+/// Knows how long the connection IDs are that this end chose, since a short header doesn't say.
+pub trait CidParser {
+    fn parse(&self, buf: &mut Reader<'_>) -> Result<ConnectionId, PacketError>
+        ensures { (cid : _) → result ≡ Ok cid → length buf.new.rest.now ≤ length buf.old.rest.now };
+}
+
+/// They all have this many bytes.
+#[derive(Copy, Clone)]
+pub struct FixedLength {
+    len: usize,
+    ghost fits: { len ≤ 20 },
+}
+
+impl FixedLength {
+    pub fn new(len: usize) -> FixedLength
+        requires { len ≤ 20 }
+    {
+        FixedLength { len }
+    }
+}
+
+impl CidParser for FixedLength {
+    fn parse(&self, buf: &mut Reader<'_>) -> Result<ConnectionId, PacketError> {
+        match take(buf, self.len as u64) {
+            Ok(bytes) => Ok(ConnectionId::new(bytes)),
+            Err(_) => Err(PacketError::InvalidHeader("packet too small")),
+        }
+    }
+}
+
+/// What a header says without a key.
+#[derive(Copy, Clone)]
+pub enum Protected {
+    /// The token is at `token_at` in the packet. `len` counts the packet number and all after it.
+    Initial { dst_cid: ConnectionId, src_cid: ConnectionId, token_at: usize, token_len: usize, len: u64, version: u32 },
+    Handshake { dst_cid: ConnectionId, src_cid: ConnectionId, len: u64, version: u32 },
+    Retry { dst_cid: ConnectionId, src_cid: ConnectionId, version: u32 },
+    Short { spin: bool, dst_cid: ConnectionId },
+    VersionNegotiate { random: u8, dst_cid: ConnectionId, src_cid: ConnectionId },
+}
+
+impl Protected {
+    pub fn dst_cid(&self) -> ConnectionId {
+        match self {
+            Protected::Initial { dst_cid, .. }
+            | Protected::Handshake { dst_cid, .. }
+            | Protected::Retry { dst_cid, .. }
+            | Protected::Short { dst_cid, .. }
+            | Protected::VersionNegotiate { dst_cid, .. } => *dst_cid,
+        }
+    }
+
+    /// What has the keys that it takes to read on, or none if it takes no key.
+    pub fn space(&self) -> Option<SpaceId>
+        ensures { specs.has_number self.now ≡ false → result ≡ None }
+        ensures needs { specs.has_number self.now ≡ true → result ≢ None }
+    {
+        match self {
+            Protected::Initial { .. } => Some(SpaceId::Initial),
+            Protected::Handshake { .. } => Some(SpaceId::Handshake),
+            Protected::Short { .. } => Some(SpaceId::Data),
+            Protected::Retry { .. } | Protected::VersionNegotiate { .. } => None,
+        }
+    }
+
+    pub fn has_long_header(&self) -> bool {
+        !matches!(self, Protected::Short { .. })
+    }
+}
+
+/// A packet of a datagram, whose number and what is after it are still protected.
+#[derive(Copy, Clone)]
+pub struct PartialDecode {
+    header: Protected,
+    /// Where the packet starts in the datagram. Before it are 0-RTT packets, which are dropped unread.
+    start: usize,
+    /// How many bytes it has.
+    len: usize,
+    /// How many of them were read.
+    read: usize,
+    ghost within: { (0 < read) × (read ≤ len) × (start + len < 2 ^ 63) },
+    ghost token: { specs.token_end header ≤ read },
+}
+
+/// What one header gave.
+struct Read {
+    /// None for a 0-RTT packet, all of which was read.
+    header: Option<Protected>,
+    /// How many bytes were read.
+    read: usize,
+}
+
+impl PartialDecode {
+    /// Reads the first packet of a datagram that isn't 0-RTT.
+    pub fn new<P: CidParser>(datagram: &[u8], parser: &P, grease_quic_bit: bool) -> Result<PartialDecode, PacketError>
+        ensures { (it : _) → result ≡ Ok it → it.start + it.len ≤ length datagram.now }
+    {
+        let mut start = 0;
+        'packets: loop {
+            let packet = &datagram[start..];
+            let Read { header, read } = read_header(packet, parser, grease_quic_bit)?;
+            let Some(header) = header else {
+                start += read;
+                if start == datagram.len() {
+                    return Err(PacketError::ZeroRtt);
+                }
+                continue 'packets;
+            };
+            let len = match header {
+                Protected::Initial { len, .. } | Protected::Handshake { len, .. } => {
+                    if len > (packet.len() - read) as u64 {
+                        return Err(PacketError::InvalidHeader("packet too short to contain payload length"));
+                    }
+                    read + len as usize
+                }
+                _ => packet.len(),
+            };
+            return Ok(PartialDecode { header, start, len, read });
+        }
+    }
+
+    pub fn header(&self) -> Protected
+        ensures { result ≡ self.now.header }
+    {
+        self.header
+    }
+
+    /// Where the packet starts in the datagram.
+    pub fn start(&self) -> usize
+        ensures { result ≡ self.now.start }
+    {
+        self.start
+    }
+
+    /// How many bytes the packet has. If the datagram has more, those are another packet.
+    pub fn len(&self) -> usize
+        ensures { result ≡ self.now.len }
+    {
+        self.len
+    }
+
+    /// Reads the packet's number too, which the key shows in place. A Retry and a Version Negotiation have none.
+    pub fn finish<K: HeaderKey>(self, packet: &mut [u8], key: Option<&K>) -> Result<Packet, PacketError>
+        requires len { length packet.old ≡ self.len }
+        requires key { specs.has_number self.header ≡ true → key ≢ None }
+        ensures len { length packet.new ≡ length packet.old }
+        ensures { (it : _) → result ≡ Ok it → it.header_len ≤ length packet.new }
+    {
+        let (header, header_len) = match self.header {
+            Protected::Initial { dst_cid, src_cid, token_at, token_len, version, .. } => {
+                let (_, number, header_len) = show(packet, self.read, key)?;
+                (Header::Initial { dst_cid, src_cid, token_at, token_len, number, version }, header_len)
+            }
+            Protected::Handshake { dst_cid, src_cid, version, .. } => {
+                let (_, number, header_len) = show(packet, self.read, key)?;
+                (Header::Handshake { dst_cid, src_cid, number, version }, header_len)
+            }
+            Protected::Retry { dst_cid, src_cid, version } => (Header::Retry { dst_cid, src_cid, version }, self.read),
+            Protected::Short { spin, dst_cid } => {
+                let (first, number, header_len) = show(packet, self.read, key)?;
+                (Header::Short { spin, key_phase: first & KEY_PHASE_BIT != 0, dst_cid, number }, header_len)
+            }
+            Protected::VersionNegotiate { random, dst_cid, src_cid } => {
+                (Header::VersionNegotiate { random, dst_cid, src_cid }, self.read)
+            }
+        };
+        Ok(Packet { header, header_len })
+    }
+}
+
+/// Shows a packet's first byte and number, and gives them with where the payload starts.
+fn show<K: HeaderKey>(packet: &mut [u8], at: usize, key: Option<&K>) -> Result<(u8, PacketNumber, usize), PacketError>
+    requires { at ≤ length packet.old }
+    requires key { key ≢ None }
+    ensures len { length packet.new ≡ length packet.old }
+    ensures { (it : _) → result ≡ Ok it → (at < it.2) × (it.2 ≤ length packet.new) }
+{
+    let Some(key) = key else { unreachable!() };
+    if packet.len() - at < 4 + key.sample_size() {
+        return Err(PacketError::InvalidHeader("packet too short to extract header protection sample"));
+    }
+    key.decrypt(at, packet);
+    let first = packet[0];
+    let len = PacketNumber::len_from(first);
+    let number = PacketNumber::read(&mut Reader::new(&packet[at..]), len)?;
+    Ok((first, number, at + len))
+}
+
+/// A packet's header, and where its payload starts.
+#[derive(Copy, Clone)]
+pub struct Packet {
+    pub header: Header,
+    pub header_len: usize,
+    ghost token: { specs.header_token_end header ≤ header_len },
+}
+
+impl Packet {
+    /// Whether the bits are 0 that have to be, which is known only once the payload was decrypted.
+    pub fn reserved_bits_valid(&self, first: u8) -> bool {
+        match self.header {
+            Header::Short { .. } => first & SHORT_RESERVED_BITS == 0,
+            _ => first & LONG_RESERVED_BITS == 0,
+        }
+    }
+
+    /// The token of an Initial packet, from its bytes.
+    pub fn token<'a>(&self, packet: &'a [u8]) -> &'a [u8]
+        requires { self.now.header_len ≤ length packet.now }
+    {
+        match self.header {
+            Header::Initial { token_at, token_len, .. } => &packet[token_at..token_at + token_len],
+            _ => &[],
+        }
+    }
+}
+
+/// Reads a connection ID of a long header.
+fn long_cid(buf: &mut Reader<'_>) -> Result<ConnectionId, PacketError>
+    ensures { (cid : _) → result ≡ Ok cid → length buf.new.rest.now ≤ length buf.old.rest.now }
+{
+    match ConnectionId::read(buf) {
+        Ok(cid) => Ok(cid),
+        Err(_) => Err(PacketError::InvalidHeader("malformed cid")),
+    }
+}
+
+/// Reads a header up to the packet's number.
+fn read_header<P: CidParser>(packet: &[u8], parser: &P, grease_quic_bit: bool) -> Result<Read, PacketError>
+    ensures {
+        (it : _) → result ≡ Ok it → (0 < it.read) × (it.read ≤ length packet.now) × (specs.read_token_end it.header ≤ it.read)
+    }
+{
+    let mut buf = Reader::new(packet);
+    let [first] = buf.array::<1>()?;
+    if !grease_quic_bit && first & FIXED_BIT == 0 {
+        return Err(PacketError::InvalidHeader("fixed bit unset"));
+    }
+    if first & LONG_HEADER_FORM == 0 {
+        let dst_cid = parser.parse(&mut buf)?;
+        let header = Protected::Short { spin: first & SPIN_BIT != 0, dst_cid };
+        return Ok(Read { header: Some(header), read: packet.len() - buf.remaining() });
+    }
+    let version = u32::read(&mut buf)?;
+    let dst_cid = long_cid(&mut buf)?;
+    let src_cid = long_cid(&mut buf)?;
+    if version == 0 {
+        let header = Protected::VersionNegotiate { random: first % 0x80, dst_cid, src_cid };
+        return Ok(Read { header: Some(header), read: packet.len() - buf.remaining() });
+    }
+    if version != VERSION {
+        return Err(PacketError::UnsupportedVersion { src_cid, dst_cid, version });
+    }
+    let header = read_type(&mut buf, packet.len(), first, dst_cid, src_cid)?;
+    Ok(Read { header, read: packet.len() - buf.remaining() })
+}
+
+/// Reads what is after the connection IDs of a long header, in a packet of `size` bytes. It gives none for a 0-RTT packet, and
+/// then reads all of that.
+fn read_type(
+    buf: &mut Reader<'_>,
+    size: usize,
+    first: u8,
+    dst_cid: ConnectionId,
+    src_cid: ConnectionId,
+) -> Result<Option<Protected>, PacketError>
+    requires { length buf.old.rest.now ≤ size }
+    ensures {
+        (it : _) → result ≡ Ok it
+        → (length buf.new.rest.now ≤ length buf.old.rest.now) × (specs.read_token_end it + length buf.new.rest.now ≤ size)
+    }
+{
+    let version = VERSION;
+    match first / 0x10 % 4 {
+        0 => {
+            let token_len = get_var(buf)?;
+            let token_at = size - buf.remaining();
+            let token = match take(buf, token_len) {
+                Ok(token) => token,
+                Err(_) => return Err(PacketError::InvalidHeader("token out of bounds")),
+            };
+            let len = get_var(buf)?;
+            Ok(Some(Protected::Initial { dst_cid, src_cid, token_at, token_len: token.len(), len, version }))
+        }
+        1 => {
+            // 0-RTT isn't supported, so it is skipped.
+            let len = get_var(buf)?;
+            match take(buf, len) {
+                Ok(_) => Ok(None),
+                Err(_) => Err(PacketError::InvalidHeader("packet too short to contain payload length")),
+            }
+        }
+        2 => Ok(Some(Protected::Handshake { dst_cid, src_cid, len: get_var(buf)?, version })),
+        _ => Ok(Some(Protected::Retry { dst_cid, src_cid, version })),
+    }
+}

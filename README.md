@@ -20,8 +20,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [78 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
-| The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [96 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
@@ -34,6 +34,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `kuic_base` answers as moq's own `kuic` does | **Tested**, [as below](#quic-base) |
 | [`kuic_buffer`](#quic-buffers), what QUIC keeps of a stream on each side, gives back each byte that came, once and in order, and buffers no more than its window | **Proven** by Rattle, about its MIR, [as below](#quic-buffers) |
 | `kuic_buffer` answers as moq's own `kuic` does | **Tested**, [as below](#quic-buffers) |
+| [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
+| A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
+| They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -255,16 +258,17 @@ Some of its rules guard against Rust's own undefined behavior:
 
 | In Rattle | In Rust |
 |---|---|
-| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `Option`, `Result` | The same |
+| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `[u8; 4]`, tuples, `Option`, `Result` | The same. An array's length has to be a number in the source |
 | `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](rattle/spike/src/main.rt) |
-| A public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom` |
-| `&[T]` and `&mut [T]` of such a struct | The same, with no copy |
+| A public struct whose fields are all `pub`, with no invariant and no destructor of its own | [A Rust struct](#plain-structs) with the same `pub` fields |
+| Any other public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom`, whose error can be a type of the crate too |
+| `&[T]` and `&mut [T]` of a `Copy` struct | The same, with no copy |
 | A public `enum` | [A Rust enum](#enums-and-buffers) with the same variants, whose data can be anything in this table but a callback or a reference to a type of the crate. One with an invariant is refused |
-| `Vec<u8>`, `&mut Vec<u8>` | [The same](#enums-and-buffers), with no copy |
-| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused, and so is a callback that takes or gives a type of the crate or a `Vec` |
+| `Vec<T>`, `String`, `&mut Vec<T>`, `&mut String` | [The same](#enums-and-buffers), with no copy if both lay out a `T` in one way |
+| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. It can take and give any type here by value, but no reference to a type of the crate. A function that could keep it is refused |
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
-| Any other `Vec`, `Box`, `Duration` and others of the library | Refused |
+| `Box`, `Duration` and others of the library | Refused |
 | A generic function or a trait whose laws a proof uses | Refused |
 
 ```rust
@@ -284,9 +288,22 @@ match boundary::decode(&out)? {
 ```
 
 - **An enum has no secrets in Rust**, since anyone can make any of its values. So `mir2rs` refuses one with a `ghost` field, an `Owns` or a destructor of its own, and names it. Put an invariant in a struct, which an enum can hold.
-- **Its value is converted variant by variant**, as Rust lays out an enum in its own way. So there is no slice of an enum and no `&mut` to one, and a `&` only to one that is `Copy`.
-- **A `Vec<u8>` keeps its block.** Rattle's allocator is Rust's here, and both give it the capacity and an alignment of 1, so either side can grow or free what the other made.
-- **A `&mut Vec<u8>` or a `&` to an enum lasts for one call**, in which MIR has a value of its own in its place. A function that could keep one is refused.
+- **Its value is converted variant by variant**, as Rust lays out an enum in its own way. So there is no slice of an enum.
+- **A `Vec` or a `String` keeps its block.** Rattle's allocator is Rust's here, and both give it the same size and alignment, so either side can grow or free what the other made. Only a `Vec` of what Rust lays out in its own way, such as a `Vec<String>`, has each element converted, when it crosses by value.
+- **A `&` or `&mut` to an enum, a `Vec` or a `String` lasts for one call**, in which MIR has a value of its own in its place. That moves a few words and copies no block. A function that could keep one is refused, and so is a `&` to something that could change behind it.
+
+### Plain structs
+
+```rust
+let mut message = boundary::Message::new("track", [1, 2, 3, 4]);
+message.body = vec![5, 6]; // Rust's block
+message.push(7);           // which proven code grows
+assert_eq!(message.body, [5, 6, 7]);
+```
+
+- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that, and the crate has no such impl of its own.
+- **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
+- **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
 Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on 203 inputs, on each target [below](#what-is-tested).
 
@@ -311,7 +328,15 @@ std::thread::scope(|scope| {
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on 203 inputs, with threads, and for leaks and double frees |
 
-A crate can use another that only its proof needs in Rattle. [`boundary`](generated/boundary/mir2rs.toml) is proven with [`rattle/clock`](rattle/clock), and runs with [`stand-ins`](stand-ins/src/clock.rs), which is `kio`'s clock.
+### Stand-ins
+
+A crate can use another that only its proof needs in Rattle. [`boundary`](generated/boundary/mir2rs.toml) is proven with [`rattle/clock`](rattle/clock) and [`rattle/codec`](rattle/codec), and runs with [`stand-ins`](stand-ins/src/lib.rs): `kio`'s clock, and Rust that works on buffers, as a cipher or a compressor does.
+
+```rust
+pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize>
+```
+
+A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tuples, `Vec`, `Option` and `Result` of what isn't a slice. It gives the same but a slice, as nothing says how long that lives. A pointer, a float or a type of a crate is refused by name. **The proof trusts the Rattle crate's contracts**, so what the Rust does is only tested.
 
 ## What is tested
 
@@ -490,9 +515,9 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | In order, each copied to the reader's buffer, window of 64 KiB | 33,005, 2.85 µs | 386,143, 7.17 µs | **45,293, 2.83 µs** |
 | The same, 4 MiB | 33,005, 2.85 µs | 648,287, 8.33 µs | **45,293, 2.59 µs** |
 | The same, 16 MiB | 33,005, 2.85 µs | 2,221,471, 15.3 µs | **45,293, 2.56 µs** |
-| In order, each taken as `Bytes`, 64 KiB | 20,845, 2.34 µs | 375,330, 6.76 µs | 68,450, 3.37 µs |
-| The same, 4 MiB | 20,845, 2.34 µs | 637,474, 7.99 µs | 68,450, 3.46 µs |
-| The same, 16 MiB | 20,845, 2.33 µs | 2,210,658, 15.0 µs | 71,906, 3.63 µs |
+| In order, each taken as `Bytes`, 64 KiB | 20,845, 2.34 µs | 375,330, 6.76 µs | 68,578, 3.37 µs |
+| The same, 4 MiB | 20,845, 2.34 µs | 637,474, 7.99 µs | 68,578, 3.46 µs |
+| The same, 16 MiB | 20,845, 2.33 µs | 2,210,658, 15.0 µs | 72,034, 3.63 µs |
 | The first is lost and comes last | 28,738, 3.24 µs | 135,971, 4.82 µs | 112,417, 4.50 µs |
 | Shuffled | 42,980, 3.74 µs | 186,354, 7.66 µs | 142,750, 5.71 µs |
 | Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,635, 9.00 µs |
@@ -506,6 +531,34 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 - **A reader that keeps up** costs about as much as in `kuic`, whatever the window, if it calls `read_into`. `read` allocates for each packet. Neither side counts what a datagram's own allocation costs, which only `kuic` keeps past the packet.
 - **What waits for a gap or an acknowledgement** fills several slabs, and all but one are freed and zeroed again each time. That is half of the port's cycles there. To keep more would cost memory on each idle stream.
 - **The window of large frames** takes 2.6 times as long, as it checks and copies one `Option<u8>` at a time.
+
+## QUIC wire
+
+Five crates on top of it read and write all that `kuic` puts in a datagram, but for the encryption, at [`08e77e1`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/kuic): [`kuic_fields`](rattle/kuic_fields), [`kuic_ack`](rattle/kuic_ack), [`kuic_frame`](rattle/kuic_frame), [`kuic_packet`](rattle/kuic_packet) and [`kuic_params`](rattle/kuic_params). They port `frame.rs`, `packet.rs`, `transport_parameters.rs` and `transport_error.rs`. [`kuic_wire`](rattle/kuic_wire) is the program that runs them, since Rattle only gives a program a verdict.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer sends (`#![never_panics]`) | **Proven** |
+| **The parsers and writers always end** (`#[total]`), and each frame takes at least a byte. The program and its scripts aren't total | **Proven** |
+| **What was checked once is never checked again:** to iterate over an ACK's ranges and times can't fail, by an [invariant](rattle/kuic_ack/src/blocks.rt) of its type | **Proven** |
+| **ACK, STREAM, CRYPTO, MAX_DATA, MAX_STREAM_DATA and both kinds of CONNECTION_CLOSE are read as their bytes say** ([`Reads`](rattle/kuic_frame/specs), [`Frames::next`](rattle/kuic_frame/src/frame.rt)), and those are the bytes that are written ([`Written`](rattle/kuic_frame/lemmas/Written.antt)). A close whose reason is too long is cut to the space that there is | **Proven**, for ACKs without times |
+| **Transport parameters read back as they were written,** in any order and with any reserved one among them, if they are legal, and are refused if they aren't ([`read`](rattle/kuic_params/src/params.rt)). Each getter and setter is for its own parameter | **Proven** |
+| A header's parts are within its packet, and a header is [the bytes that its spec has](rattle/kuic_packet/specs). A packet number that is close enough to the expected one is found again | **Proven** |
+| A header, and any other frame that has a writer, reads back as it was written. PING, HANDSHAKE_DONE, IMMEDIATE_ACK, PATH_CHALLENGE, PATH_RESPONSE, MAX_STREAMS and the three that say a limit blocks data or streams have none, as `kuic` writes them in its connection. Which error a peer's mistake gives, and how it is shown | **Tested** |
+| What a key does. [`HeaderKey` and `PacketKey`](rattle/kuic_packet/src/crypto.rt) say what we ask of one, such as that it keeps a packet's length | Trusted. The tests' keys only mix bytes |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_wire/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just kuic-wire` on 2 million random inputs of each kind |
+
+`just kuic-wire-bugs` plants 33 bugs, such as a length that is trusted, a sample past the end of its packet, and a parameter that may come twice. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` in shape, not in its answers:**
+
+- It parses `&[u8]`, and a frame borrows its bytes. A header says where a packet's parts are, and whoever owns the datagram splits it.
+- A close's reason stays bytes, where `kuic` replaces what isn't UTF-8.
+- Transport parameters have a [getter and a setter](rattle/kuic_params/src/access.rt) each instead of a field. Inside is a table of 26 slots, so one proof covers reading and writing them all. That takes about 1.8 KB, a few times what `kuic`'s struct does, so it isn't `Copy`.
+- `ResetToken` has no `==`. Comparing two in constant time is the crypto provider's job, as Rattle proves nothing about time.
+- Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
+
+Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
 
 ## Waiting
 
@@ -684,13 +737,16 @@ Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reaso
 |---|---|
 | No function in [`kongest`](rattle/kongest/src) panics, overflows, divides by zero or indexes out of bounds, and no float operator gives a NaN | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
 | Every function in it ends, except `clone_box`, which copies a controller behind a `dyn` | **Proven** |
-| The port does what moq's `kongest` does | **Tested.** Both give the same answers to 1.8 million calls, from a [simulated bottleneck](parity/kongest/src/simulate.rs) that runs each controller on 12 paths. Of six planted mistakes in the port, five fail that test. A 1% change to how fast the delay detector's threshold falls passes it |
+| BBR3's window is never below 4 datagrams, nor CUBIC's below 2. BBR3's send quantum is 1,200 bytes to 64 KiB | **Proven** |
+| A bucket never holds more than its burst, and holds no credit while it is in debt. At a given rate, a packet only leaves once all before it are paid for. The time to earn some bytes is rounded up, by less than a nanosecond | **Proven** |
+| Rattle would see it if one of these didn't hold | **Tested.** It refuses [14 planted bugs](rattle/kongest/bugs.py), each in the function that has it |
+| The port does what moq's `kongest` does | **Tested.** Both give the same answers to 2.2 million calls, from a [simulated bottleneck](parity/kongest/src/simulate.rs) that runs each controller on 14 paths. Of six planted mistakes in the port, five fail that test. A 1% change to how fast the delay detector's threshold falls passes it |
 | [`kio::clock::Instant`](rattle/kio) and [`rand_pcg`](rattle/rand_pcg) stand in for the real crates | **Tested** against them on [557 calls](parity/stand_ins.txt). Three planted mistakes all fail that test |
 | BBR3 and CUBIC are good congestion controllers | Neither |
 
-A few things differ from moq's code. The struct that holds each bandwidth, gain or time also states how large it can be, which is what rules out a NaN. Many counters saturate where moq's would panic in a debug build. CUBIC takes an MTU of 0 as 1. Its cube root is the nearest float, where Rust's depends on the platform. `lab`'s controllers aren't ported.
+A few things differ from moq's code. The struct that holds each bandwidth, gain or time also states how large it can be, which is what rules out a NaN. Many counters saturate where moq's would panic in a debug build. CUBIC takes an MTU of 0 as 1. Its cube root is the nearest float, where Rust's depends on the platform. `lab`'s controllers aren't ported. Unlike moq's code, the port keeps what several packets or ACKs would work out again: the pacing rate in whole bytes, the burst, the bytes a delayed ACK may hold back, and CUBIC's curves.
 
-[`just kongest`](rattle/kongest.sh) proves it and makes both comparisons. `just ci` makes only the second, from what the first recorded. `just drift` lists [the files that we ported](rattle/moq.tsv) and have changed on moq's `main` since.
+[`just kongest`](rattle/kongest.sh) proves it and makes both comparisons, and `just kongest-bugs` plants the bugs. `just ci` makes only the second, from what the first recorded. `just drift` lists [the files that we ported](rattle/moq.tsv) and have changed on moq's `main` since.
 
 ### Inside moq
 
@@ -708,21 +764,28 @@ We ran that in a copy of moq at [`7274b5e`](https://github.com/moq-dev/moq/tree/
 | The same, with AddressSanitizer, but for 7 of `kuic`'s that leak in the original too | All 1,533 pass | All 1,660 pass |
 | `just rs quic-sim`, 4,096 random connections and the long comparisons | Pass | Pass |
 | `bench/cc-sim`, which compares stacks behind a bottleneck | The same scorecard | The same scorecard |
+| `kongest` and `kuic` on ARM64 Linux, in release | Not run | All 1,666 pass |
 
 - 127 tests read or write private fields of moq's, so `replace` leaves them out. Once such a test changes moq's state itself, `lockstep` stops comparing, as it does in 60 of `kongest`'s.
 - The [`_ablation`](https://github.com/moq-dev/moq/blob/7274b5ec45122df3e38b0712f8ce0416d17b1f78/rs/kongest/Cargo.toml) switches aren't ported. With one, `replace` runs moq's own BBR3. `cc-sim` sets one on each BBR3, so there only `lockstep` says anything about it.
 
-**It isn't faster.** By `swole sim`:
+**It takes fewer instructions**, by `swole sim` on x86-64:
 
 | Against moq's own | Instructions |
 |---|---|
 | `kuic`'s 166 benchmarks, whose controller does nothing, so only `Delivery` differs | -0.2% to +0.1%, median 0 |
-| 8 of those with BBR3 as moq configures it | -0.1% to +0.8%, median 0 |
-| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | -3.1% to +2.2%, median +1.4% |
+| 8 of those with BBR3 as moq configures it | -2.1% to 0%, median -1.0% |
+| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | BBR3: -30% to -16%. CUBIC: -17% to -5% |
 
-The pacer takes fewer, as nothing in it checks for overflow. BBR3's `on_ack` takes more: the translation copies whole structs where the original changes a field, and it takes an ACK's packets one by one. Each loss event allocates once, for the list of its packets.
+Most of that is not from Rattle: before the port kept those values, it took 3% fewer to 2% more. moq's own Rust could keep them too.
 
-**So moq keeps its own `kongest`**, and `lockstep` checks it against the translation. To ship the translation instead, moq's next breaking release would have to say:
+- With one packet an ACK, BBR3 but for its pacer goes from 13.1 to 8.6 million. The rate sample stays a local, and the bandwidth's product with the ACK delay is only worked out when one of the two changes.
+- Its pacer's `delay` goes from 5.3 to 3.6 million. It divides 64 bits, not 128, whenever they are enough, and a new burst is only worked out for a new rate.
+- BBR3's gain is smallest with 64 packets an ACK, where less of the work is on ACKs.
+- CUBIC gains least with one packet an ACK, as it then still works out its curves for each packet.
+- Each loss event allocates once, for the list of its packets, where the original never does. The benchmark's executable has 10% more code.
+
+**So moq keeps its own `kongest`**, to get the same optimizations by hand, and `lockstep` checks it against the translation. To ship the translation instead, moq's next breaking release would have to say:
 
 - `kongest`, and all that uses it, no longer compiles for 32-bit targets but wasm32 and armv7. moq ships its CLI and its Android library for armv7, where we test `kongest` alone and not inside moq.
 - `kio::clock::Instant` gets `to_nanos` and `from_nanos`, which only `kio` has now.
@@ -733,7 +796,7 @@ The pacer takes fewer, as nothing in it checks for overflow. BBR3's `on_ack` tak
 
 ## Wire codecs
 
-moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
+moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
 
 | Claim | How we know |
 |---|---|
@@ -818,9 +881,9 @@ Agda has no unavailable claims, so nothing here speaks of those. Its down links 
 
 **The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
-**It sees mistakes.** `just route-bugs` plants 33 bugs. Rattle refuses 28, such as offering a route to a relay that is on it, or taking one that leads through this one. The other five, such as a router that never says which session closed, are proven all the same, and the recorded scripts find each. They miss nine of the 28, such as a path at the longest length, moving to a route that is no better than the one in use, and offering a route back to the neighbour that it came from. Two more aren't run: a loop with no end, and one that only drops what a function asks of its caller.
+**It sees mistakes.** `just route-bugs` plants 38 bugs. Rattle refuses 29, such as offering a route to a relay that is on it, or taking one that leads through this one. The other nine, such as a router that never says which session closed or forgets that it is leaving one, are proven all the same, and the recorded scripts find each. They miss nine of the 29, such as a path at the longest length, moving to a route that is no better than the one in use, and offering a route back to the neighbour that it came from. Two more aren't run: a loop with no end, and one that only drops what a function asks of its caller.
 
-`kixel-net` has since added leaving a session for another, which this [doesn't have](quest/m5/kixel-relay-leave.md).
+**Leaving a session** for another to the same peer ranks its routes last at both ends, and names neither node as draining to the rest of the mesh. That the routes over a session marked as being left rank as draining, those it gives and those it is offered, is **proven**, as part of the router's steps above. That leaving marks the session, says so at once and names no node is **tested**, by those scripts and four of the bugs.
 
 ## Groups and frames
 
@@ -938,6 +1001,7 @@ just slab-bugs                  # check that Rattle refuses planted bugs in ratt
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
+just kongest-bugs               # check that Rattle refuses planted bugs in it
 just drift                      # list what changed in moq since we ported it
 just mir                        # prove what we ship as Rust again, and rewrite their MIR and answers (or name some: just mir moq_wire)
 just wire                       # compare the wire codecs with moq's own crates on random inputs
@@ -967,6 +1031,9 @@ just kuic-buffer                # the same three for the QUIC buffers
 just kuic-buffer-record
 just kuic-buffer-bugs
 just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or count instructions (sim)
+just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
+just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
+just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

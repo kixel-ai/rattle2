@@ -1,0 +1,52 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Fields use prefixed
+from Rattle.kuic_params.crate.given use
+    order-impl-Order-new-given, params-impl-TransportParameters-read-given, params-impl-TransportParameters-write-given,
+    slot-impl-Slot-from_id-given
+from Rattle.kuic_params.specs.Params use Distinct, Extra, Holds, Permutes, has, id, written
+from Rattle.kuic_params.specs.Lemmas.Params use Agrees
+from native.List use get_or, length, take
+from std.Bool use false, true
+from std.List use List, [], ◌++◌
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+abbrev pub slot-impl-Slot-from_id {𝓁} : slot-impl-Slot-from_id-given {𝓁, _}
+slot-impl-Slot-from_id = record {
+  ids = λ now. (now.index ≤ 26) × ((slot : ℕ) → slot < now.index → slot ≢ 11 → now.id ≢ id slot);
+  ids-measure = λ now. 26 - now.index;
+}
+
+abbrev pub order-impl-Order-new {𝓁} : order-impl-Order-new-given {𝓁, _}
+order-impl-Order-new = record {
+  slots = λ now. (done : List ℕ) × (now.slots ≡ now.left.now ++ done) × Distinct done
+      × ((slot : ℕ) → slot < 26 → get_or now.seen slot true ≡ has slot done);
+  slots-measure = λ now. length now.left;
+  seen = λ now. (now.slot ≤ 26) × ((slot : ℕ) → slot < now.slot → get_or now.seen slot true ≡ true);
+  seen-measure = λ now. 26 - now.slot;
+}
+
+abbrev pub params-impl-TransportParameters-write {𝓁} : params-impl-TransportParameters-write-given {𝓁, _}
+params-impl-TransportParameters-write = record {
+  slots = λ now.
+      let extra : List ℕ = elim now.args.reserved [ some it ↦ varint it.now.id ++ prefixed (take it.now.len it.now.payload) | none ↦ [] ] in
+      Distinct now.left.now
+      × (now.out.old ++ written now.args.self.now.values extra now.left.now
+          ≡ now.args.out.old ++ written now.args.self.now.values extra now.args.order.now.slots);
+  slots-measure = λ now. length now.left;
+}
+
+abbrev pub params-impl-TransportParameters-read {𝓁} : params-impl-TransportParameters-read-given {𝓁, _}
+params-impl-TransportParameters-read = record {
+  params = λ now. (values : _) (extra order : List ℕ) → Holds values → length values ≡ 26 → Permutes order → Extra extra
+      → now.args.bytes.now ≡ written values extra order
+      → (left : List ℕ) × (now.buf.rest.now ≡ written values extra left) × Distinct left
+        × Agrees values left now.found.params.values now.found.seen;
+  params-measure = λ now. length now.buf.rest.now;
+}

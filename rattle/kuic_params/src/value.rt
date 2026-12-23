@@ -1,0 +1,231 @@
+//! What a parameter's value is, and its bytes.
+
+use crate::slot::{Kind, Slot};
+use crate::Error;
+use kuic_base::coding::Reader;
+use kuic_base::varint::VarInt;
+use kuic_fields::{ConnectionId, Field, MAX_CID_SIZE, PathId, ResetToken};
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+/// Who tells the other its address (draft-ietf-quic-address-discovery-01).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum AddressDiscovery {
+    /// The one that says this.
+    Send,
+    /// The other.
+    Receive,
+    Both,
+}
+
+/// Where a server would rather be reached, on either version of IP.
+#[derive(Copy, Clone)]
+pub struct PreferredAddress {
+    /// An address and a port. If all of it is 0, there is none.
+    v4: (Ipv4Addr, u16),
+    v6: (Ipv6Addr, u16),
+    cid: ConnectionId,
+    token: ResetToken,
+    ghost any: { specs.Reachable v4 v6 },
+}
+
+impl PreferredAddress {
+    /// None, if it says neither address.
+    pub fn new(v4: (Ipv4Addr, u16), v6: (Ipv6Addr, u16), cid: ConnectionId, token: ResetToken) -> Option<PreferredAddress>
+        ensures { specs.Reachable v4 v6 → result ≡ Some (record { v4 = v4; v6 = v6; cid = cid; token = token }) }
+        ensures some {
+            (it : _) → result ≡ Some it → (it ≡ record { v4 = v4; v6 = v6; cid = cid; token = token }) × specs.Reachable v4 v6
+        }
+    {
+        if v4.0.to_bits() == 0 && v4.1 == 0 && v6.0.to_bits() == 0 && v6.1 == 0 {
+            return None;
+        }
+        Some(PreferredAddress { v4, v6, cid, token })
+    }
+
+    pub fn v4(&self) -> Option<(Ipv4Addr, u16)> {
+        if self.v4.0.to_bits() == 0 && self.v4.1 == 0 { None } else { Some(self.v4) }
+    }
+
+    pub fn v6(&self) -> Option<(Ipv6Addr, u16)> {
+        if self.v6.0.to_bits() == 0 && self.v6.1 == 0 { None } else { Some(self.v6) }
+    }
+
+    pub fn connection_id(&self) -> ConnectionId
+        ensures { result ≡ self.now.cid }
+    {
+        self.cid
+    }
+
+    pub fn stateless_reset_token(&self) -> ResetToken {
+        self.token
+    }
+}
+
+/// The value of a parameter.
+#[derive(Copy, Clone)]
+pub enum Value {
+    Number(VarInt),
+    Flag,
+    Cid(ConnectionId),
+    Token(ResetToken),
+    Address(PreferredAddress),
+    Discovery(AddressDiscovery),
+    Path(PathId),
+}
+
+impl Value {
+    pub fn kind(&self) -> Kind
+        ensures { result ≡ specs.kind_of self.now }
+    {
+        match self {
+            Value::Number(_) => Kind::Number,
+            Value::Flag => Kind::Flag,
+            Value::Cid(_) => Kind::Cid,
+            Value::Token(_) => Kind::Token,
+            Value::Address(_) => Kind::Address,
+            Value::Discovery(_) => Kind::Discovery,
+            Value::Path(_) => Kind::Path,
+        }
+    }
+
+    /// Does nothing, but for the proof: the types that a value is made of keep it within what its bytes can say.
+    #[inline]
+    pub fn within_limits(&self)
+        ensures { specs.Small self.now }
+    {
+        match self {
+            Value::Number(number) => {
+                let _number = number.into_inner();
+            }
+            Value::Cid(cid) => {
+                let _len = cid.len();
+            }
+            Value::Address(it) => {
+                let _limits = (it.v4.0.to_bits(), it.v6.0.to_bits(), it.cid.len());
+            }
+            Value::Flag | Value::Token(_) | Value::Discovery(_) | Value::Path(_) => {}
+        }
+    }
+
+    /// Whether the parameter says no more with it than without it.
+    pub fn is_default(&self, slot: Slot) -> bool
+        ensures { result ≡ specs.is_default (specs.default slot.index) self.now }
+    {
+        match (self, slot.default()) {
+            (Value::Number(number), Some(default)) => number.into_inner() == default as u64,
+            _ => false,
+        }
+    }
+
+    /// Reads a value that is all of these bytes.
+    pub fn read(kind: Kind, bytes: &[u8]) -> Result<Value, Error>
+        ensures inverse {
+            (value : _) → specs.kind_of value ≡ kind → specs.Small value → bytes.now ≡ specs.value value → result ≡ Ok value
+        }
+        ensures fits { (value : _) → result ≡ Ok value → (specs.kind_of value ≡ kind) × specs.Small value }
+    {
+        // Of bytes with both, a value that it may not have is what `kuic` reports.
+        let (value, whole) = match kind {
+            Kind::Number => {
+                let (number, whole): (VarInt, bool) = front(bytes)?;
+                let _value = number.into_inner();
+                (Value::Number(number), whole)
+            }
+            Kind::Flag => (Value::Flag, bytes.is_empty()),
+            Kind::Cid => {
+                if bytes.len() > MAX_CID_SIZE {
+                    return Err(Error::Malformed);
+                }
+                (Value::Cid(ConnectionId::new(bytes)), true)
+            }
+            Kind::Token => {
+                let (token, whole) = front(bytes)?;
+                (Value::Token(token), whole)
+            }
+            Kind::Address => {
+                let (it, whole) = read_address(bytes)?;
+                (Value::Address(it), whole)
+            }
+            Kind::Discovery => {
+                let (it, whole) = read_discovery(bytes)?;
+                (Value::Discovery(it), whole)
+            }
+            Kind::Path => (Value::Path(read_path(bytes)?), true),
+            Kind::Reserved => return Err(Error::Malformed),
+        };
+        if whole { Ok(value) } else { Err(Error::Malformed) }
+    }
+
+    pub fn write(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.value self.now }
+        ensures small { specs.Small self.now }
+        ensures short { length (specs.value self.now) ≤ 64 }
+    {
+        match self {
+            Value::Number(number) => number.write(out),
+            Value::Flag => {}
+            Value::Cid(cid) => out.extend_from_copies(cid.as_slice()),
+            Value::Token(token) => token.write(out),
+            Value::Address(it) => (it.v4, (it.v6, (it.cid, it.token))).write(out),
+            Value::Discovery(it) => {
+                let number = match it {
+                    AddressDiscovery::Send => 0,
+                    AddressDiscovery::Receive => 1,
+                    AddressDiscovery::Both => 2,
+                };
+                VarInt::from_u32(number).write(out);
+            }
+            Value::Path(path) => VarInt::from(*path).write(out),
+        }
+    }
+}
+
+/// Reads a field at the front of these bytes, and says whether it was all of them.
+fn front<'a, T: Field<'a> + Drop>(bytes: &'a [u8]) -> Result<(T, bool), Error>
+    ensures inverse { (value : _) → T-Field.Fits value → bytes.now ≡ T-Field.wire value → result ≡ Ok (value, true) }
+{
+    let mut buf = Reader::new(bytes);
+    let value = T::read(&mut buf)?;
+    Ok((value, buf.remaining() == 0))
+}
+
+type Parts = ((Ipv4Addr, u16), ((Ipv6Addr, u16), (ConnectionId, ResetToken)));
+
+fn read_address(bytes: &[u8]) -> Result<(PreferredAddress, bool), Error>
+    ensures inverse { (it : _) → specs.AddressFits it → bytes.now ≡ specs.address it → result ≡ Ok (it, true) }
+    ensures fits { (it : _) → result ≡ Ok it → specs.AddressFits it.0 }
+{
+    let (parts, whole): (Parts, bool) = front(bytes)?;
+    let (v4, (v6, (cid, token))) = parts;
+    let _limits = (v4.0.to_bits(), v6.0.to_bits(), cid.len());
+    match PreferredAddress::new(v4, v6, cid, token) {
+        Some(it) => Ok((it, whole)),
+        None => Err(Error::IllegalValue),
+    }
+}
+
+fn read_discovery(bytes: &[u8]) -> Result<(AddressDiscovery, bool), Error>
+    ensures inverse { (it : _) → bytes.now ≡ specs.varint (specs.discovery it) → result ≡ Ok (it, true) }
+{
+    let (number, whole): (VarInt, bool) = front(bytes)?;
+    let it = match number.into_inner() {
+        0 => AddressDiscovery::Send,
+        1 => AddressDiscovery::Receive,
+        2 => AddressDiscovery::Both,
+        _ => return Err(Error::IllegalValue),
+    };
+    Ok((it, whole))
+}
+
+fn read_path(bytes: &[u8]) -> Result<PathId, Error>
+    ensures inverse { (it : _) → it.field-0 < 2 ^ 32 → bytes.now ≡ specs.varint it.field-0 → result ≡ Ok it }
+{
+    let (number, whole): (VarInt, bool) = front(bytes)?;
+    if !whole {
+        return Err(Error::Malformed);
+    }
+    match PathId::from_varint(number) {
+        Some(path) => Ok(path),
+        None => Err(Error::IllegalValue),
+    }
+}

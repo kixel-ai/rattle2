@@ -439,20 +439,22 @@ impl Router {
     {
         let to = self.peers.get(&peer)?;
         let to_id = to.routing()?;
-        if self.is_self(origin) {
+        let offer = if self.is_self(origin) {
             // Nothing routes to an identity that announces nothing.
             if !self.revs.contains_key(&origin) {
                 return None;
             }
-            return Offer::own(self.me(), origin, to.port.upstream);
-        }
-        let best = self.routes.best().get(&origin)?;
-        // Never back over the session it came on.
-        if best.via == peer {
-            return None;
-        }
-        let via = self.peers.get(&best.via)?;
-        best.offer.onward(self.me(), via.session, to_id, to.port.upstream)
+            Offer::own(self.me(), origin, to.port.upstream)?
+        } else {
+            let best = self.routes.best().get(&origin)?;
+            // Never back over the session it came on.
+            if best.via == peer {
+                return None;
+            }
+            let via = self.peers.get(&best.via)?;
+            best.offer.onward(self.me(), via.session, to_id, to.port.upstream)?
+        };
+        Some(to.offered(offer))
     }
 
     /// Tell every routing neighbour of each route that changed, and a neighbour that newly asked of every route.

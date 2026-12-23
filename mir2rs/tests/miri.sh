@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 PATH=$(tr ':' '\n' <<<"$PATH" | grep -v mbx | paste -sd:)
 export PATH MIRIFLAGS=-Zmiri-strict-provenance CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}/miri
 unset RUSTC_WRAPPER
-cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p h264_transform -p wire_simd --no-run
+cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p h264_transform -p wire_simd --no-run
 cargo miri test -p mir2rs --lib --no-run
 tests=("$@")
 if [ $# = 0 ]; then
@@ -15,10 +15,11 @@ if [ $# = 0 ]; then
 	tests+=(an_invariant borrows_cross a_callback_keeps time_stops threads_share)
 	tests+=(owned_values borrows_of_owned a_shared_borrow markers_are)
 	tests+=(crossing_values a_vec_crosses either_side slices_of_a_type a_fieldless)
+	tests+=(values_cases values_agree a_borrowed_value a_callback_owns a_plain_struct an_error_can a_stand_in)
 	tests+=(comb_cases matches_kodecs_on_audio matches_kodecs_on_noise matches_kodecs_on_any_floats)
 	tests+=(kongest_cases)
 	tests+=(rangemap_cases before_mut_cases upstream_agrees)
-	tests+=(sets_cases varint_cases codec_cases)
+	tests+=(sets_cases varint_cases codec_cases frames_cases writes_cases packets_cases parameters_cases)
 	tests+=(assembler_cases send_buffer_cases assembler_is_a_map send_buffer_is_a_map gaps_cost_no_more idle_streams_free busy_streams_free)
 	tests+=(slab_cases slab_cache_cases evicts_what evicts_for a_pin_keeps a_pin_ends a_shrink_frees quiet_tracks evicts_across a_stale_tail lanes_share trim_leaves writes_keep)
 	tests+=(a_piece_is bytes_outlive a_reader_keeps a_socket_fills a_foreign_piece a_frame_is)
@@ -41,5 +42,5 @@ if [ $# = 0 ]; then RUSTFLAGS="--cfg mir2rs_scalar" cargo miri test -p h264_tran
 # Each is a program of its own, and Miri runs on one core.
 # shellcheck disable=SC2016 # The inner Bash expands it.
 printf '%s\n' "${tests[@]}" | xargs -P 12 -I{} bash -c '
-	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p h264_transform -p wire_simd --tests {} 2>&1) || { echo "$output"; exit 1; }
+	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p h264_transform -p wire_simd --tests {} 2>&1) || { echo "$output"; exit 1; }
 	grep "^test .*ok$" <<<"$output"'

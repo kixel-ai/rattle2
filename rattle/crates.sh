@@ -6,12 +6,13 @@
 set -euo pipefail
 
 case ${1-} in
-"") printf '%s\n' spike boundary comb rangemap slab wait hls kongest moq_wire moq_auth moq_route moq_model kuic_base kuic_buffer h264_transform wire_simd ;;
+"") printf '%s\n' spike boundary comb rangemap slab wait hls kongest moq_wire moq_auth moq_route moq_model kuic_base kuic_buffer kuic_wire h264_transform wire_simd ;;
 spike | comb | h264_transform | rangemap | slab | wait | hls) echo "$1" ;;
-boundary) printf '%s\n' clock boundary ;;
+boundary) printf '%s\n' clock codec boundary ;;
 kongest) printf '%s\n' kio rand_pcg kongest kongest/facade ;;
 kuic_base) printf '%s\n' rangemap kuic_base ;;
 kuic_buffer) printf '%s\n' rangemap kuic_base slab kuic_buffer ;;
+kuic_wire) printf '%s\n' rangemap kuic_base kuic_fields kuic_ack kuic_frame kuic_packet kuic_params kuic_wire ;;
 wire_simd) printf '%s\n' rangemap kuic_base wire_simd ;;
 moq_auth) printf '%s\n' kio paths kixel_net moq_auth ;;
 moq_wire) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite moq_wire ;;

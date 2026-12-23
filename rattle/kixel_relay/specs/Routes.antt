@@ -67,13 +67,17 @@ AllSent me sent =
 abbrev pub key_cmp : ℕ → ℕ → Ordering
 key_cmp = nat_cmp
 
+-- Whether what a neighbour gives ranks as draining: it sent GOAWAY, it is stale, or its session is being left.
+abbrev pub demoted : Peer → Bool
+demoted peer = (peer.draining || peer.stale) || peer.leaving
+
 -- What a node makes of what one neighbour offers it.
 abbrev pub arrives : Known → BTreeMap ℕ Peer → ℕ × Heard → Option Offer
 arrives known peers (via, heard) =
     cond heard.ended None
       (elim (lookup (nat_cmp via) (entries peers)) [
         | None ↦ None
-        | Some peer ↦ arrive known peer.port.cost peer.port.priority peer.port.upstream (peer.draining || peer.stale) heard.offer
+        | Some peer ↦ arrive known peer.port.cost peer.port.priority peer.port.upstream (demoted peer) heard.offer
       ])
 
 abbrev pub with_via : ℕ → Option Offer → List Best → List Best
@@ -142,6 +146,20 @@ offer_on me peers (Some best) to node upstream =
         | Some via ↦ onward best.offer me via.session node.relay.id upstream
       ])
 
+-- An offer as it is sent over a session, which ranks last at the other end too if it is being left.
+abbrev pub offered : (leaving : Bool) → Offer → Offer
+offered leaving offer = record {
+  path = offer.path;
+  draining = leaving || offer.draining;
+  priority = offer.priority;
+  cost = offer.cost;
+  marked = offer.marked;
+}
+
+abbrev pub all_offered : (leaving : Bool) → Option Offer → Option Offer
+all_offered _ None = None
+all_offered leaving (Some offer) = Some (offered leaving offer)
+
 abbrev pub is_own : (me origin : NodeName) → Bool
 is_own me origin = same origin me || same origin (marked_of me)
 
@@ -152,8 +170,8 @@ offer_for me peers announced best origin to =
       | None ↦ None
       | Some peer ↦ elim (routing peer.port.role) [
         | None ↦ None
-        | Some node ↦ cond (is_own me origin) (offer_own me origin announced peer.port.upstream)
-            (offer_on me peers best to node peer.port.upstream)
+        | Some node ↦ all_offered peer.leaving (cond (is_own me origin) (offer_own me origin announced peer.port.upstream)
+            (offer_on me peers best to node peer.port.upstream))
       ]
     ]
 

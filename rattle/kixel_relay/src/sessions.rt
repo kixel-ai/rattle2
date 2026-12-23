@@ -75,6 +75,7 @@ impl Router {
                 tag,
                 draining: false,
                 stale: false,
+                leaving: false,
                 answering: false,
                 asked: BTreeMap::new(),
                 asking,
@@ -266,6 +267,34 @@ impl Router {
             return;
         }
         state.stale = stale;
+        self.rerank(peer);
+    }
+
+    /// This node is leaving its session with `peer`: every route and claim `peer` gave ranks as draining here, and every
+    /// route this node offers over that session is offered as draining, so readers at both ends move to a successor's
+    /// routes as they land. Unlike a GOAWAY it names no node draining: both are healthy, and a successor session ranks as
+    /// usual.
+    pub fn leave(&mut self, peer: Key) {
+        let Some(state) = self.peers.get_mut(&peer) else { return };
+        if state.leaving {
+            return;
+        }
+        state.leaving = true;
+        let mut sent: Vec<NodeName> = Vec::new();
+        if let Some(told) = self.routes.sent(peer) {
+            for origin in told.keys() {
+                sent.push(*origin);
+            }
+        }
+        for origin in sent {
+            self.advertise_to(origin, peer);
+        }
+        self.rerank(peer);
+    }
+
+    /// What `peer` offers and gave changed rank here.
+    fn rerank(&mut self, peer: Key) {
+        let Some(state) = self.peers.get(&peer) else { return };
         let origins = copied(&state.offers);
         let mut given = Vec::new();
         for broadcast in state.broadcasts() {

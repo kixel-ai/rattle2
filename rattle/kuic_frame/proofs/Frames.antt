@@ -1,0 +1,177 @@
+-- Reading a frame, one kind after another.
+from RattleGenerated.Prelude use ThisTarget
+mod Frames ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_frame.crate.needs as needs
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
+from Rattle.kuic_frame.specs.Frames use AckReads, Reads
+from Rattle.kuic_frame.specs.Lemmas.Frames use kinds
+from Rattle.kuic_frame.types use frame-Frame as Frame
+from RattleGenerated.Prelude use Ok
+from native.Bool use eqb
+from native.List use length, length-append
+from std.List use append_assoc, ◌++◌
+from std.Bool use false, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub frame-impl-Frame-a-read-returns-in_err-read-clause-inverse {𝓁} : needs.frame-impl-Frame-a-read-returns-in_err-read-clause-inverse-goal {𝓁}
+frame-impl-Frame-a-read-returns-in_err-read-clause-inverse known value body rest reads is =
+    elim (kinds _ value body rest reads) [
+      inl it ↦ let got = known.read.ensures.inverse it.0 body rest (subst (λ at. AckReads (eqb at 3) false it.0 body) known.in_2.is it.2) is in grind_qf only (got.0, known.in_err-read.is)
+      | inr (inl it) ↦ absurd (omega (it.2, known.in_2.is))
+      | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, known.in_2.is))
+      | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, known.in_2.is))
+      | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, known.in_2.is))
+      | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, known.in_2.is))
+      | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, known.in_2.is))
+    ]
+
+pub frame-impl-Frame-a-read-returns-in_err-read-2-clause-inverse {𝓁} : needs.frame-impl-Frame-a-read-returns-in_err-read-2-clause-inverse-goal {𝓁}
+frame-impl-Frame-a-read-returns-in_err-read-2-clause-inverse known value body rest reads is =
+    elim (kinds _ value body rest reads) [
+      inl it ↦ let got = known.read-in_3.ensures.inverse it.0 body rest (subst (λ at. AckReads (eqb at 3) false it.0 body) known.in_3.is it.2) is in grind_qf only (got.0, known.in_err-read-2.is)
+      | inr (inl it) ↦ absurd (omega (it.2, known.in_3.is))
+      | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, known.in_3.is))
+      | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, known.in_3.is))
+      | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, known.in_3.is))
+      | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, known.in_3.is))
+      | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, known.in_3.is))
+    ]
+
+pub frame-impl-Frame-a-read-returns-in_err-id-clause-inverse {𝓁} : needs.frame-impl-Frame-a-read-returns-in_err-id-clause-inverse-goal {𝓁}
+frame-impl-Frame-a-read-returns-in_err-id-clause-inverse known value body rest reads is =
+    elim (kinds _ value body rest reads) [
+      inl it ↦ absurd (omega (it.3, it.4, known.in_17.is))
+      | inr (inl it) ↦ absurd (omega (it.2, known.in_17.is))
+      | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, known.in_17.is))
+      | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, known.in_17.is))
+      | inr (inr (inr (inr (inl it)))) ↦ let got = known.read-id.ensures.inverse (it.0, it.1) rest (it.4, it.5) (is ∙ ap (λ all. all ++ rest) it.6) in grind_qf only (got.0, known.in_err-id.is)
+      | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, known.in_17.is))
+      | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, known.in_17.is))
+    ]
+
+pub frame-impl-Frame-a-read-returns-in_err-read-7-clause-inverse {𝓁} : needs.frame-impl-Frame-a-read-returns-in_err-read-7-clause-inverse-goal {𝓁}
+frame-impl-Frame-a-read-returns-in_err-read-7-clause-inverse known value body rest reads is =
+    elim (kinds _ value body rest reads) [
+      inl it ↦ absurd (omega (it.3, it.4, known.if-ty-ge8.is, known.if-ty-le15.is))
+      | inr (inl it) ↦ absurd (omega (it.2, known.if-ty-ge8.is, known.if-ty-le15.is))
+      | inr (inr (inl it)) ↦ let got = known.read-then-ty-le15.ensures.inverse it.0 body rest it.2 is in grind_qf only (got.0, known.in_err-read-7.is)
+      | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, known.if-ty-ge8.is, known.if-ty-le15.is))
+      | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, known.if-ty-ge8.is, known.if-ty-le15.is))
+      | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, known.if-ty-ge8.is, known.if-ty-le15.is))
+      | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, known.if-ty-ge8.is, known.if-ty-le15.is))
+    ]
+
+pub frame-impl-Frame-a-read-returns-clause-inverse {𝓁} : needs.frame-impl-Frame-a-read-returns-clause-inverse-goal {𝓁}
+frame-impl-Frame-a-read-returns-clause-inverse known value body rest reads is =
+    elim known.after-match-ty.branch [
+      inl way ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ let got = way.read.ensures.inverse it.0 body rest (subst (λ at. AckReads (eqb at 3) false it.0 body) way.in_2.is it.2) is in grind_qf only (got, way.in_ok-read.is, way.value-is, it.1)
+          | inr (inl it) ↦ absurd (omega (it.2, way.in_2.is))
+          | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, way.in_2.is))
+          | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, way.in_2.is))
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, way.in_2.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, way.in_2.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, way.in_2.is))
+        ]
+      | inr (inl way) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ let got = way.read-in_3.ensures.inverse it.0 body rest (subst (λ at. AckReads (eqb at 3) false it.0 body) way.in_3.is it.2) is in grind_qf only (got, way.in_ok-read-2.is, way.value-is, it.1)
+          | inr (inl it) ↦ absurd (omega (it.2, way.in_3.is))
+          | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, way.in_3.is))
+          | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, way.in_3.is))
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, way.in_3.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, way.in_3.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, way.in_3.is))
+        ]
+      | inr (inr (inl way)) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ absurd (omega (it.3, it.4, way.in_6.is))
+          | inr (inl it) ↦ let got = way.read-in_6.ensures.inverse it.0 rest it.3 (is ∙ ap (λ all. all ++ rest) it.4) in grind_qf only (got, way.in_ok-read-3.is, way.value-is, it.1)
+          | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, way.in_6.is))
+          | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, way.in_6.is))
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, way.in_6.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, way.in_6.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, way.in_6.is))
+        ]
+      | inr (inr (inr (inl way))) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ absurd (omega (it.3, it.4, way.in_16.is))
+          | inr (inl it) ↦ absurd (omega (it.2, way.in_16.is))
+          | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, way.in_16.is))
+          | inr (inr (inr (inl it))) ↦ let got = way.read-in_16.ensures.inverse it.0 rest it.3 (is ∙ ap (λ all. all ++ rest) it.4) in grind_qf only (got, way.in_ok-read-4.is, way.value-is, it.1)
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, way.in_16.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, way.in_16.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, way.in_16.is))
+        ]
+      | inr (inr (inr (inr (inl way)))) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ absurd (omega (it.3, it.4, way.in_17.is))
+          | inr (inl it) ↦ absurd (omega (it.2, way.in_17.is))
+          | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, way.in_17.is))
+          | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, way.in_17.is))
+          | inr (inr (inr (inr (inl it)))) ↦ let got = way.read-id.ensures.inverse (it.0, it.1) rest (it.4, it.5) (is ∙ ap (λ all. all ++ rest) it.6) in grind_qf only (got, way.in_ok-id.is, way.value-is, it.2)
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, way.in_17.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, way.in_17.is))
+        ]
+      | inr (inr (inr (inr (inr (inl way))))) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ absurd (omega (it.3, it.4, way.in_28.is))
+          | inr (inl it) ↦ absurd (omega (it.2, way.in_28.is))
+          | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, way.in_28.is))
+          | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, way.in_28.is))
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, way.in_28.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ let got = way.read-in_28.ensures.inverse it.0 rest it.3 (is ∙ ap (λ all. all ++ rest) it.4) in grind_qf only (got, way.in_ok-read-5.is, way.value-is, it.1)
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, way.in_28.is))
+        ]
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ absurd (omega (it.3, it.4, way.in_29.is))
+          | inr (inl it) ↦ absurd (omega (it.2, way.in_29.is))
+          | inr (inr (inl it)) ↦ absurd (omega (it.3, it.4, way.in_29.is))
+          | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, way.in_29.is))
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, way.in_29.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, way.in_29.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ let got = way.read-in_29.ensures.inverse it.0 rest it.3 (is ∙ ap (λ all. all ++ rest) it.4) in grind_qf only (got, way.in_ok-read-6.is, way.value-is, it.1)
+        ]
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ absurd (omega (it.3, it.4, way.if-ty-ge8.is, way.if-ty-le15.is))
+          | inr (inl it) ↦ absurd (omega (it.2, way.if-ty-ge8.is, way.if-ty-le15.is))
+          | inr (inr (inl it)) ↦ let got = way.read-then-ty-le15.ensures.inverse it.0 body rest it.2 is in grind_qf only (got, way.in_ok-read-7.is, way.value-is, it.1)
+          | inr (inr (inr (inl it))) ↦ absurd (omega (it.2, way.if-ty-ge8.is, way.if-ty-le15.is))
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (omega (it.3, way.if-ty-ge8.is, way.if-ty-le15.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (omega (it.2, way.if-ty-ge8.is, way.if-ty-le15.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (omega (it.2, way.if-ty-ge8.is, way.if-ty-le15.is))
+        ]
+      | inr (inr (inr (inr (inr (inr (inr (inr (way)))))))) ↦ elim (kinds _ value body rest reads) [
+          inl it ↦ absurd (grind_qf only (it.3, it.4, way.in_default.is))
+          | inr (inl it) ↦ absurd (grind_qf only (it.2, way.in_default.is))
+          | inr (inr (inl it)) ↦ elim way.not-then-ty-ge8.branch [
+              inl side ↦ absurd (omega (it.3, side.if-ty-ge8.is))
+              | inr side ↦ absurd (omega (it.4, side.if-ty-le15.is))
+            ]
+          | inr (inr (inr (inl it))) ↦ absurd (grind_qf only (it.2, way.in_default.is))
+          | inr (inr (inr (inr (inl it)))) ↦ absurd (grind_qf only (it.3, way.in_default.is))
+          | inr (inr (inr (inr (inr (inl it))))) ↦ absurd (grind_qf only (it.2, way.in_default.is))
+          | inr (inr (inr (inr (inr (inr it))))) ↦ absurd (grind_qf only (it.2, way.in_default.is))
+        ]
+    ]
+
+-- ---- The frames of a packet
+
+pub frame-impl-Frames-a-next-returns-clause-moves {𝓁} : needs.frame-impl-Frames-a-next-returns-clause-moves-goal {𝓁}
+frame-impl-Frames-a-next-returns-clause-moves known = grind
+
+pub frame-impl-Frames-a-next-returns-clause-inverse {𝓁} : needs.frame-impl-Frames-a-next-returns-clause-inverse-goal {𝓁}
+frame-impl-Frames-a-next-returns-clause-inverse known ty value body rest small reads is =
+    let one = known.decode.ensures.finds (varint ty) (body ++ rest) ty (reads_own ty small) (grind_qf only (is, known.new-buf.ensures)) in
+    let two : (known.match-decode.read ≡ Ok value) × (known.match-decode.buf.rest.now ≡ rest) =
+      elim known.match-decode.branch [
+        inl way ↦
+          let number : ty ≡ way.into_inner.result = grind_qf only (one.0, way.in-Ok.is, way.into_inner.ensures) in
+          let got = way.read-read.ensures.inverse value body rest (subst (λ it. Reads it value body rest) number reads) one.1 in
+          (way.read-is ∙ got.0, ap (λ it. it.rest.now) way.buf-is ∙ got.1)
+        | inr way ↦ absurd (grind_qf only (one.0, way.in-Err.is))
+      ] in
+    let last = ap (λ it. it.rest.now) known.end-self in
+    elim known.match-read.branch [
+      inl way ↦ grind_qf only (two, way.in-Ok-read.is, way.rest-rest.ensures, way.self-rest-is, way.value-is, last)
+      | inr way ↦ absurd (grind_qf only (two.0, way.in-Err-read.is))
+    ]

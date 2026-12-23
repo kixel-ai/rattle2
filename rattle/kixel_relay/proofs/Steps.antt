@@ -17,12 +17,12 @@ from Rattle.kixel_net.contracts use node-NodeId-impl-PartialEq-members
 from Rattle.kixel_relay.crate.invariants use picked
 from Rattle.kixel_relay.crate.proofs.Maps use finds-it
 from Rattle.kixel_relay.specs.Routes use
-    AllHeard, Apart, Held, If, Key, Sent, arrives, best_of, better, heard_of, is_less, key_order, least, marked_of, maybe_cmp, offers_of, usable, via_of,
+    AllHeard, Apart, Held, If, Key, Sent, arrives, best_of, better, heard_of, is_less, is_own, key_order, least, marked_of, maybe_cmp, offers_of, usable, via_of,
     with_via
 from Rattle.kixel_relay.types use peer-Heard as Heard, peer-Peer as Peer
 from Rattle.kixel_route.contracts use
     offer-Best-impl-Clone-members, offer-Best-impl-PartialEq-members, offer-Hop-impl-PartialEq-members, offer-NodeName-impl-PartialEq-members, offer-NodeName-impl-PartialOrd-members
-from Rattle.kixel_route.specs.Rule use Known, arrive, crosses, held, knows, node_cmp, onward, route_order
+from Rattle.kixel_route.specs.Rule use Known, arrive, crosses, held, knows, node_cmp, onward, own, route_order
 from Rattle.kixel_route.types use
     offer-Best as Best, offer-Hop as Hop, offer-NodeName as NodeName, offer-Offer as Offer
 from Rattle.std.specs.Collections.BTree use Each, entries, lookup, seen
@@ -227,17 +227,30 @@ onward-sent me session to upstream best holds = by (crosses to best.offer.path |
     by true = tt
     by false = ((best.offer.path, session, refl, inl holds.0), let more = longer best.offer.path (record { node = me; session = session }) in omega only (more, holds.1))
 
+own-sent : (me origin : NodeName) (upstream : Bool) (offer : Offer) → is_own me origin ≡ true → own me origin upstream ≡ Some offer
+    → Sent me offer
+own-sent me origin upstream offer self is = grind (self, is)
+
 pub routes-impl-Router-offer_for-returns-clause-sent {𝓁} : needs.routes-impl-Router-offer_for-returns-clause-sent-goal {𝓁}
 routes-impl-Router-offer_for-returns-clause-sent known =
     let me = known.args.self.now.routes.me in
-    let best = known.in_ok-best.field-0 in
-    let session = known.in_ok-via.field-0.now.session in
-    let to = known.in_ok-to_id.field-0 in
     let upstream = known.in_ok-to.field-0.now.port.upstream in
-    let holds : Held me.relay.id best.now = finds-it (Held me.relay.id) (node_cmp known.args.origin) _ known.best.ensures.held best.now
-      (sym known.get-best.ensures.value ∙ ap seen known.in_ok-best.is) in
-    subst⁻¹ (If (Sent me)) (known.onward.ensures.value ∙ ap (λ me. onward best.now.offer me session to.relay.id upstream) known.me-2.ensures.value)
-      (onward-sent me session to.relay.id upstream best.now holds)
+    let sent : Sent me known.if-is_self.offer = elim known.if-is_self.branch [
+      | inl way ↦ subst⁻¹ (Sent me) way.offer-is (own-sent me known.args.origin upstream way.in_ok-offer.field-0
+          (sym known.is_self.ensures.value ∙ way.if-is_self.is)
+          (ap (λ me. own me known.args.origin upstream) (sym way.me.ensures.value) ∙ sym way.own-offer.ensures.value ∙ way.in_ok-offer.is))
+      | inr way ↦
+          let best = way.in_ok-best.field-0 in
+          let session = way.in_ok-via.field-0.now.session in
+          let to = known.in_ok-to_id.field-0 in
+          let holds : Held me.relay.id best.now = finds-it (Held me.relay.id) (node_cmp known.args.origin) _ way.best.ensures.held best.now
+            (sym way.get-best.ensures.value ∙ ap seen way.in_ok-best.is) in
+          subst⁻¹ (Sent me) way.offer-is (subst (If (Sent me))
+            (ap (λ me. onward best.now.offer me session to.relay.id upstream) (sym way.me-else-is_self.ensures.value)
+              ∙ sym way.onward-offer.ensures.value ∙ way.in_ok-offer-2.is)
+            (onward-sent me session to.relay.id upstream best.now holds))
+    ] in
+    subst⁻¹ (Sent me) known.offered.ensures.value sent
 
 -- ---- Every route that may be used
 

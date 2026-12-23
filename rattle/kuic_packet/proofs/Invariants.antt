@@ -1,0 +1,13 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kuic_packet.crate.given use decode-impl-PartialDecode-new-given
+from native.List use length
+
+abbrev pub decode-impl-PartialDecode-new {𝓁} : (g : _) → decode-impl-PartialDecode-new-given {𝓁, _} g
+decode-impl-PartialDecode-new _ = record {
+  packets = λ now. now.start ≤ length now.args.datagram.now;
+  packets-measure = λ now. length now.args.datagram - now.start;
+}

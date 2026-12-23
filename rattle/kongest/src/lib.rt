@@ -68,7 +68,7 @@ pub trait Controller: Send + Sync + Drop {
     /// OnAckReceived orders them, so a loss response shapes this ACK's processing. A controller
     /// whose own state starts an application-limited phase, as BBR3's ProbeRTT does, marks
     /// `delivery` before the next packet is stamped.
-    fn on_ack(&mut self, ack: Ack<'_>, delivery: &mut Delivery);
+    fn on_ack(&mut self, ack: &Ack<'_>, delivery: &mut Delivery);
 
     /// Loss detection declared packets lost, which [`Delivery::on_loss`] already counted in
     /// `delivery`.

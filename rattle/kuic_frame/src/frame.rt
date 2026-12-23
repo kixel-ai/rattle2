@@ -1,0 +1,274 @@
+//! Reading the frames of a packet.
+
+use crate::ack::{Ack, PathAck};
+use crate::close::{ApplicationClose, Close, ConnectionClose};
+use crate::control::{
+    AckFrequency, Address, NewConnectionId, ObservedAddress, PathAbandon, ResetStream, RetireConnectionId, StopSending,
+};
+use crate::data::{Crypto, Datagram, NewToken, Stream};
+use crate::error::{Code, TransportError};
+use crate::kind::{self, FrameType};
+use kuic_base::coding::{Codec, Reader};
+use kuic_base::varint::VarInt;
+use kuic_fields::{Dir, Error, Field, PathStatus, StreamId, take_rest};
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+/// One thing that a peer says.
+#[derive(Copy, Clone)]
+pub enum Frame<'a> {
+    Padding,
+    Ping,
+    Ack(Ack<'a>),
+    ResetStream(ResetStream),
+    StopSending(StopSending),
+    Crypto(Crypto<'a>),
+    NewToken(NewToken<'a>),
+    Stream(Stream<'a>),
+    MaxData(VarInt),
+    MaxStreamData { id: StreamId, offset: VarInt },
+    MaxStreams { dir: Dir, count: VarInt },
+    DataBlocked { offset: VarInt },
+    StreamDataBlocked { id: StreamId, offset: VarInt },
+    StreamsBlocked { dir: Dir, limit: VarInt },
+    NewConnectionId(NewConnectionId),
+    RetireConnectionId(RetireConnectionId),
+    PathChallenge(u64),
+    PathResponse(u64),
+    Close(Close<'a>),
+    Datagram(Datagram<'a>),
+    AckFrequency(AckFrequency),
+    ObservedAddress(ObservedAddress),
+    ImmediateAck,
+    HandshakeDone,
+    PathAck(PathAck<'a>),
+    PathAbandon(PathAbandon),
+    PathStatus { path: VarInt, sequence: VarInt, status: PathStatus },
+    MaxPathId(VarInt),
+    PathsBlocked(VarInt),
+    PathCidsBlocked { path: VarInt, next: VarInt },
+}
+
+impl<'a> Frame<'a> {
+    /// Whether the peer is to acknowledge a packet that has it.
+    pub fn is_ack_eliciting(&self) -> bool {
+        !matches!(self, Frame::Ack(_) | Frame::PathAck(_) | Frame::Padding | Frame::Close(_))
+    }
+
+    /// Reads what follows a type. The frames of RFC 10069 have no meaning unless `multipath` was negotiated.
+    pub fn read(buf: &mut Reader<'a>, ty: u64, multipath: bool) -> Result<Frame<'a>, Error>
+        ensures inverse {
+            (value : _) (body rest : List ℕ) → specs.Reads ty value body rest → buf.old.rest.now ≡ body ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        }
+        ensures within { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        match ty {
+            kind::ACK => Ok(Frame::Ack(Ack::read(buf, false, false)?)),
+            kind::ACK_ECN => Ok(Frame::Ack(Ack::read(buf, true, false)?)),
+            kind::CRYPTO => Ok(Frame::Crypto(Crypto::read(buf)?)),
+            kind::STREAM..=kind::STREAM_LAST => Ok(Frame::Stream(Stream::read(buf, ty)?)),
+            kind::MAX_DATA => Ok(Frame::MaxData(VarInt::read(buf)?)),
+            kind::MAX_STREAM_DATA => {
+                let (id, offset) = Field::read(buf)?;
+                Ok(Frame::MaxStreamData { id, offset })
+            }
+            kind::CONNECTION_CLOSE => Ok(Frame::Close(Close::Connection(ConnectionClose::read(buf)?))),
+            kind::APPLICATION_CLOSE => Ok(Frame::Close(Close::Application(ApplicationClose::read(buf)?))),
+            _ => read_other(buf, ty, multipath),
+        }
+    }
+}
+
+/// Reads a frame that isn't one of those above.
+fn read_other<'a>(buf: &mut Reader<'a>, ty: u64, multipath: bool) -> Result<Frame<'a>, Error>
+    ensures { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+{
+    match ty {
+        kind::PADDING => {
+            // Each zero is a frame of its own. All that follow each other are given as one.
+            let mut rest = buf.rest();
+            'zeros: while let [0, after @ ..] = rest {
+                rest = after;
+            }
+            *buf = Reader::new(rest);
+            Ok(Frame::Padding)
+        }
+        kind::PING => Ok(Frame::Ping),
+        kind::ACK_RECEIVE_TIMESTAMPS => Ok(Frame::Ack(Ack::read(buf, false, true)?)),
+        kind::ACK_RECEIVE_TIMESTAMPS_ECN => Ok(Frame::Ack(Ack::read(buf, true, true)?)),
+        kind::RESET_STREAM => {
+            let (id, (error_code, final_offset)) = Field::read(buf)?;
+            Ok(Frame::ResetStream(ResetStream { id, error_code, final_offset, reliable_size: None }))
+        }
+        kind::RESET_STREAM_AT => {
+            let (id, (error_code, (final_offset, reliable_size))) = Field::read(buf)?;
+            Ok(Frame::ResetStream(ResetStream { id, error_code, final_offset, reliable_size: Some(reliable_size) }))
+        }
+        kind::STOP_SENDING => {
+            let (id, error_code) = Field::read(buf)?;
+            Ok(Frame::StopSending(StopSending { id, error_code }))
+        }
+        kind::NEW_TOKEN => Ok(Frame::NewToken(NewToken { token: Field::read(buf)? })),
+        kind::MAX_STREAMS_BIDI => Ok(Frame::MaxStreams { dir: Dir::Bi, count: Field::read(buf)? }),
+        kind::MAX_STREAMS_UNI => Ok(Frame::MaxStreams { dir: Dir::Uni, count: Field::read(buf)? }),
+        kind::DATA_BLOCKED => Ok(Frame::DataBlocked { offset: Field::read(buf)? }),
+        kind::STREAM_DATA_BLOCKED => {
+            let (id, offset) = Field::read(buf)?;
+            Ok(Frame::StreamDataBlocked { id, offset })
+        }
+        kind::STREAMS_BLOCKED_BIDI => Ok(Frame::StreamsBlocked { dir: Dir::Bi, limit: Field::read(buf)? }),
+        kind::STREAMS_BLOCKED_UNI => Ok(Frame::StreamsBlocked { dir: Dir::Uni, limit: Field::read(buf)? }),
+        kind::NEW_CONNECTION_ID => Ok(Frame::NewConnectionId(NewConnectionId::read(buf, None)?)),
+        kind::RETIRE_CONNECTION_ID => {
+            Ok(Frame::RetireConnectionId(RetireConnectionId { path: None, sequence: Field::read(buf)? }))
+        }
+        kind::PATH_CHALLENGE => Ok(Frame::PathChallenge(Field::read(buf)?)),
+        kind::PATH_RESPONSE => Ok(Frame::PathResponse(Field::read(buf)?)),
+        kind::HANDSHAKE_DONE => Ok(Frame::HandshakeDone),
+        kind::IMMEDIATE_ACK => Ok(Frame::ImmediateAck),
+        kind::DATAGRAM => Ok(Frame::Datagram(Datagram { bytes: take_rest(buf) })),
+        kind::DATAGRAM_LEN => Ok(Frame::Datagram(Datagram { bytes: Field::read(buf)? })),
+        kind::ACK_FREQUENCY => {
+            let (sequence, (ack_eliciting_threshold, (request_max_ack_delay, reordering_threshold))) = Field::read(buf)?;
+            Ok(Frame::AckFrequency(AckFrequency {
+                sequence,
+                ack_eliciting_threshold,
+                request_max_ack_delay,
+                reordering_threshold,
+            }))
+        }
+        kind::OBSERVED_ADDRESS_V4 => {
+            let (sequence, (ip, port)): (VarInt, (Ipv4Addr, u16)) = Field::read(buf)?;
+            Ok(Frame::ObservedAddress(ObservedAddress { sequence, ip: Address::V4(ip), port }))
+        }
+        kind::OBSERVED_ADDRESS_V6 => {
+            let (sequence, (ip, port)): (VarInt, (Ipv6Addr, u16)) = Field::read(buf)?;
+            Ok(Frame::ObservedAddress(ObservedAddress { sequence, ip: Address::V6(ip), port }))
+        }
+        _ => {
+            // To a connection that didn't negotiate them, these are as unknown as any other.
+            if !multipath {
+                return Err(Error::InvalidFrameId);
+            }
+            read_path(buf, ty)
+        }
+    }
+}
+
+/// Reads a frame of RFC 10069.
+fn read_path<'a>(buf: &mut Reader<'a>, ty: u64) -> Result<Frame<'a>, Error>
+    ensures { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+{
+    match ty {
+        kind::PATH_ACK..=kind::PATH_ACK_ECN
+        | kind::PATH_ABANDON..=kind::PATH_CIDS_BLOCKED
+        | kind::PATH_ACK_RECEIVE_TIMESTAMPS..=kind::PATH_ACK_RECEIVE_TIMESTAMPS_ECN => {}
+        _ => return Err(Error::InvalidFrameId),
+    }
+    // Each starts with a path, or with how many there may be.
+    let path = VarInt::read(buf)?;
+    match ty {
+        kind::PATH_ACK => Ok(Frame::PathAck(PathAck::read(buf, path, false, false)?)),
+        kind::PATH_ACK_ECN => Ok(Frame::PathAck(PathAck::read(buf, path, true, false)?)),
+        kind::PATH_ACK_RECEIVE_TIMESTAMPS => Ok(Frame::PathAck(PathAck::read(buf, path, false, true)?)),
+        kind::PATH_ACK_RECEIVE_TIMESTAMPS_ECN => Ok(Frame::PathAck(PathAck::read(buf, path, true, true)?)),
+        kind::PATH_ABANDON => Ok(Frame::PathAbandon(PathAbandon { path, error_code: Field::read(buf)? })),
+        kind::PATH_STATUS_BACKUP => {
+            Ok(Frame::PathStatus { path, sequence: Field::read(buf)?, status: PathStatus::Backup })
+        }
+        kind::PATH_STATUS_AVAILABLE => {
+            Ok(Frame::PathStatus { path, sequence: Field::read(buf)?, status: PathStatus::Available })
+        }
+        kind::PATH_NEW_CONNECTION_ID => Ok(Frame::NewConnectionId(NewConnectionId::read(buf, Some(path))?)),
+        kind::PATH_RETIRE_CONNECTION_ID => {
+            Ok(Frame::RetireConnectionId(RetireConnectionId { path: Some(path), sequence: Field::read(buf)? }))
+        }
+        kind::MAX_PATH_ID => Ok(Frame::MaxPathId(path)),
+        kind::PATHS_BLOCKED => Ok(Frame::PathsBlocked(path)),
+        kind::PATH_CIDS_BLOCKED => Ok(Frame::PathCidsBlocked { path, next: Field::read(buf)? }),
+        _ => Err(Error::InvalidFrameId),
+    }
+}
+
+/// A packet broke off, or has what is no frame.
+#[derive(Debug, Copy, Clone)]
+pub struct InvalidFrame {
+    /// The last type that could be read.
+    pub ty: Option<FrameType>,
+    pub reason: Error,
+}
+
+impl InvalidFrame {
+    /// What the connection ends with.
+    pub fn error(self) -> TransportError {
+        let mut error = TransportError::new(Code::FRAME_ENCODING_ERROR, self.reason.reason());
+        error.frame = self.ty;
+        error
+    }
+}
+
+/// The frames of a packet, in order.
+#[derive(Copy, Clone)]
+pub struct Frames<'a> {
+    rest: &'a [u8],
+    last: Option<FrameType>,
+    multipath: bool,
+}
+
+impl<'a> Frames<'a> {
+    /// A packet has to have a frame.
+    pub fn new(payload: &'a [u8], multipath: bool) -> Result<Frames<'a>, TransportError>
+        ensures {
+            elim result [
+                Ok frames ↦ (frames.rest ≡ payload) × (frames.multipath ≡ multipath) × (payload.now ≢ [])
+                | Err _ ↦ payload.now ≡ []
+            ]
+        }
+    {
+        if payload.is_empty() {
+            return Err(TransportError::new(Code::PROTOCOL_VIOLATION, "packet payload is empty"));
+        }
+        Ok(Frames { rest: payload, last: None, multipath })
+    }
+
+    /// The next frame. After one that is invalid, there are no more.
+    pub fn next(&mut self) -> Option<Result<Frame<'a>, InvalidFrame>>
+        ensures inverse {
+            (ty : ℕ) (value : _) (body rest : List ℕ) → ty < 2 ^ 62 → specs.Reads ty value body rest
+            → self.old.rest.now ≡ specs.varint ty ++ (body ++ rest)
+            → (result ≡ Some (Ok value)) × (self.new.rest.now ≡ rest)
+        }
+        ensures ends { result ≡ None → self.old.rest.now ≡ [] }
+        ensures moves { result ≢ None → length self.new.rest.now < length self.old.rest.now }
+        ensures stops { (error : _) → result ≡ Some (Err error) → self.new.rest.now ≡ [] }
+    {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let mut buf = Reader::new(self.rest);
+        let read = match VarInt::decode(&mut buf) {
+            Ok(ty) => {
+                self.last = Some(FrameType(ty));
+                Frame::read(&mut buf, ty.into_inner(), self.multipath)
+            }
+            Err(_) => Err(Error::UnexpectedEnd),
+        };
+        match read {
+            Ok(frame) => {
+                self.rest = buf.rest();
+                Some(Ok(frame))
+            }
+            Err(reason) => {
+                self.rest = &[];
+                Some(Err(InvalidFrame { ty: self.last, reason }))
+            }
+        }
+    }
+
+    /// The bytes that no frame was read from yet.
+    pub fn rest(&self) -> &'a [u8]
+        ensures { result ≡ self.now.rest }
+    {
+        self.rest
+    }
+}

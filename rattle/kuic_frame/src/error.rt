@@ -1,0 +1,137 @@
+//! Why a transport ends a connection.
+
+use crate::kind::FrameType;
+use kuic_base::varint::VarInt;
+use std::fmt;
+
+/// The code of an error, as it is in a CONNECTION_CLOSE.
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub struct Code {
+    number: u64,
+    ghost fits: { number < 2 ^ 62 },
+}
+
+macro_rules! codes {
+    ($($NAME:ident = $number:literal $text:literal;)*) => {
+        impl Code {
+            $(#[doc = $text] pub const $NAME: Code = Code { number: $number };)*
+
+            /// Its name and what it means, if it has a name.
+            pub fn known(self) -> Option<(&'static str, &'static str)> {
+                match self.number {
+                    $($number => Some((stringify!($NAME), $text)),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+codes! {
+    NO_ERROR = 0x0 "the connection is being closed abruptly in the absence of any error";
+    INTERNAL_ERROR = 0x1 "the endpoint encountered an internal error and cannot continue with the connection";
+    CONNECTION_REFUSED = 0x2 "the server refused to accept a new connection";
+    FLOW_CONTROL_ERROR = 0x3 "received more data than permitted in advertised data limits";
+    STREAM_LIMIT_ERROR = 0x4 "received a frame for a stream identifier that exceeded advertised the stream limit for the corresponding stream type";
+    STREAM_STATE_ERROR = 0x5 "received a frame for a stream that was not in a state that permitted that frame";
+    FINAL_SIZE_ERROR = 0x6 "received a STREAM frame or a RESET_STREAM frame containing a different final size to the one already established";
+    FRAME_ENCODING_ERROR = 0x7 "received a frame that was badly formatted";
+    TRANSPORT_PARAMETER_ERROR = 0x8 "received transport parameters that were badly formatted, included an invalid value, was absent even though it is mandatory, was present though it is forbidden, or is otherwise in error";
+    CONNECTION_ID_LIMIT_ERROR = 0x9 "the number of connection IDs provided by the peer exceeds the advertised active_connection_id_limit";
+    PROTOCOL_VIOLATION = 0xa "detected an error with protocol compliance that was not covered by more specific error codes";
+    INVALID_TOKEN = 0xb "received an invalid Retry Token in a client Initial";
+    APPLICATION_ERROR = 0xc "the application or application protocol caused the connection to be closed during the handshake";
+    CRYPTO_BUFFER_EXCEEDED = 0xd "received more data in CRYPTO frames than can be buffered";
+    KEY_UPDATE_ERROR = 0xe "key update error";
+    AEAD_LIMIT_REACHED = 0xf "the endpoint has reached the confidentiality or integrity limit for the AEAD algorithm";
+    NO_VIABLE_PATH = 0x10 "no viable network path exists";
+    APPLICATION_ABANDON_PATH = 0x3e "the path is abandoned at the application's request";
+    PATH_RESOURCE_LIMIT_REACHED = 0x3e75 "the path is abandoned for lack of resources to maintain it";
+    PATH_UNSTABLE_OR_POOR = 0x3e76 "the path is abandoned as unstable or poor";
+    NO_CID_AVAILABLE_FOR_PATH = 0x3e77 "the path is abandoned for lack of a connection ID";
+}
+
+impl Code {
+    /// The code for an alert of TLS.
+    pub fn crypto(alert: u8) -> Code
+        ensures { result.number ≡ 256 + alert }
+    {
+        Code { number: 0x100 + alert as u64 }
+    }
+
+    /// The alert of TLS, if it is one.
+    pub fn alert(self) -> Option<u8> {
+        u8::try_from(self.number.checked_sub(0x100)?).ok()
+    }
+}
+
+impl fmt::Debug for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some((name, _)) = self.known() {
+            return f.write_str(name);
+        }
+        match self.alert() {
+            Some(alert) => write!(f, "Code::crypto({:02x})", alert),
+            None => write!(f, "Code({:x})", self.number),
+        }
+    }
+}
+
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some((_, text)) = self.known() {
+            return f.write_str(text);
+        }
+        match self.alert() {
+            Some(alert) => write!(f, "the cryptographic handshake failed: error {}", alert),
+            None => f.write_str("unknown error"),
+        }
+    }
+}
+
+impl From<VarInt> for Code {
+    ghost from_gives = { λ value result. result.number ≡ value };
+
+    fn from(number: VarInt) -> Code {
+        Code { number: number.into_inner() }
+    }
+}
+
+impl From<Code> for VarInt {
+    ghost from_gives = { λ code result. result ≡ code.number };
+
+    fn from(code: Code) -> VarInt {
+        let Ok(number) = VarInt::from_u64(code.number) else { unreachable!() };
+        number
+    }
+}
+
+/// A peer broke the protocol. The error of the crypto provider stays with it.
+#[derive(Drop)]
+pub struct TransportError {
+    pub code: Code,
+    /// The type of the frame that did it.
+    pub frame: Option<FrameType>,
+    pub reason: String,
+}
+
+impl TransportError {
+    pub fn new(code: Code, reason: &str) -> TransportError {
+        TransportError { code, frame: None, reason: String::from(reason) }
+    }
+}
+
+impl fmt::Display for TransportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.code.fmt(f)?;
+        if let Some(frame) = self.frame {
+            f.write_str(" in ")?;
+            frame.fmt(f)?;
+        }
+        if !self.reason.is_empty() {
+            f.write_str(": ")?;
+            f.write_str(&self.reason)?;
+        }
+        Ok(())
+    }
+}

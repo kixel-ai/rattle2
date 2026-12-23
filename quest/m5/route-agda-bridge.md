@@ -12,9 +12,9 @@ Eliminate manual translation drift between `rattle/kixel_relay`'s Rattle routing
 - Decided 2026-12-22 (afk, /quest-afk): narrowed to this, since `kixel-net-route` came to include the vector check that this quest planned.
 - Plant a subtle route-preference/loop-handling discrepancy between the Rattle rule and the Agda spec outside the 649 cases, and confirm the bridge catches it.
 
-## Required
+## Related
 
-- [Port and prove Stage 3 kixel-net-route in native Rattle](/quest/m3/kixel-net-route.md)
+- [Prove the route layer's other prefix lookups, and each step of its router](/quest/m3/kixel-net-route.md)
 
 ## Hosts
 

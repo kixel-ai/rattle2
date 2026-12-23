@@ -126,7 +126,7 @@ kongest: toolchain
 # Compare rattle/moq_wire with moq's own crates, on this many random inputs of each kind. It gets moq from GitHub.
 wire count="4000000":
     parity/wire/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }}
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }} wire
 
 # Record what moq's own crates answer, which `just ci` compares with rattle/moq_wire. Then run `just mir moq_wire`.
 wire-record:
@@ -141,7 +141,42 @@ wire-sim:
 
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
-    quest gate python3 -I rattle/moq_wire/bugs.py
+    quest gate python3 -I rattle/bugs.py moq_wire
+
+# Compare rattle/moq_route with kixel-net and moq-net, on this many random scripts of each kind. It gets moq from GitHub.
+route count="100000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- $(({{ count }} * 8)) route
+
+# Write the cases that tie kixel-net's router to its Agda proof as proofs about our rule, which `just prove` checks.
+route-algebra:
+    parity/wire/fetch.sh
+    python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+
+# Record what kixel-net and moq-net answer, which `just ci` compares with rattle/moq_route. Then run `just mir moq_route`.
+route-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record route >.tmp/wire/route.txt
+    mv .tmp/wire/route.txt rattle/moq_route/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_route.
+route-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_route
+
+# Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
+auth count="4000000":
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
+auth-record:
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- record >.tmp/auth/moq.txt
+    mv .tmp/auth/moq.txt rattle/moq_auth/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_auth and the crates below it. `just mir moq_auth` proves them.
+auth-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_auth
 
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000":

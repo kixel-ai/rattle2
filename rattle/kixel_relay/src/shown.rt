@@ -1,0 +1,420 @@
+//! What a node's reader sees, and what endpoints and scoped neighbours are told.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::{Identity, Path};
+use kixel_route::claim::precedence;
+use kixel_route::prefix::{below, reshaped, within_any};
+use kixel_route::{Attr, Broadcast, Change, Claim, Key, Msg, NodeName, Precedence, Queued, Shown};
+
+use kio::clock::Instant;
+
+use crate::index::{copied, unfile};
+use crate::peer::{Gone, Source, Told, broadcasts_in};
+use crate::requests::below_by;
+use crate::router::Router;
+
+impl Router {
+    /// It is `now`: show offline each claim that waited out its debounce.
+    pub fn timeout(&mut self, now: Instant) {
+        self.clock(now);
+        let mut due: BTreeMap<Identity, BTreeMap<Path, Option<Shown>>> = BTreeMap::new();
+        let mut gone: Vec<Broadcast> = Vec::new();
+        for _ in 0..self.deadlines.len() {
+            match self.deadlines.first() {
+                Some((at, _)) if *at <= self.now => {}
+                _ => break,
+            }
+            let Some((_, broadcast)) = self.deadlines.pop_first() else { break };
+            self.waiting.remove(&broadcast);
+            self.since.remove(&broadcast);
+            self.ungone(&broadcast);
+            due.entry(broadcast.1.clone()).or_default().insert(broadcast.0.clone(), None);
+        }
+        let ended: BTreeSet<Broadcast> = BTreeSet::new();
+        for (identity, claims) in due {
+            for path in claims.keys() {
+                gone.push((path.clone(), identity.clone()));
+            }
+            self.reader.apply(&identity, None, claims, &ended);
+        }
+        // An endpoint or scoped neighbour hears it lost only now.
+        for broadcast in gone.iter() {
+            self.exports(broadcast);
+        }
+        if let Some(log) = &mut self.log {
+            for broadcast in gone {
+                log.broadcasts.insert(broadcast);
+            }
+        }
+    }
+
+    /// Bring what the reader sees, and what endpoints and scoped neighbours are told, up to date for every broadcast that
+    /// may have changed. Every input ends with it, and routes wait for [`Router::drain`].
+    pub(crate) fn refresh(&mut self) {
+        let dirty = std::mem::take(&mut self.dirty);
+        if let Some(log) = &mut self.log {
+            for broadcast in dirty.iter() {
+                log.broadcasts.insert(broadcast.clone());
+            }
+        }
+        let mut now: BTreeMap<Identity, BTreeMap<Path, Option<Shown>>> = BTreeMap::new();
+        for broadcast in dirty.iter() {
+            if let Some(shown) = self.look(broadcast) {
+                now.entry(broadcast.1.clone()).or_default().insert(broadcast.0.clone(), shown);
+            }
+        }
+        for (identity, claims) in now {
+            self.reader.apply(&identity, None, claims, &self.ended);
+        }
+        // Export live broadcasts before ended ones so a successor taking over a path in the same batch reaches scoped peers
+        // before the predecessor ends.
+        let mut gone: Vec<&Broadcast> = Vec::new();
+        for broadcast in dirty.iter() {
+            if self.shows(broadcast) {
+                self.exports(broadcast);
+            } else {
+                gone.push(broadcast);
+            }
+        }
+        for broadcast in gone {
+            self.exports(broadcast);
+        }
+        for broadcast in dirty.iter() {
+            self.ended.remove(broadcast);
+        }
+        self.dropped.clear();
+    }
+
+    /// What the reader is to see of `broadcast`, which may have changed: `None` to leave it as it is.
+    fn look(&mut self, broadcast: &Broadcast) -> Option<Option<Shown>> {
+        // A copy of a claim its publisher ended claims nothing.
+        let claims = self.claims_of(broadcast);
+        // Unreachable, it still shows what the claim of the best precedence says.
+        let mut first: Option<((Precedence, NodeName), Attr)> = None;
+        for (origin, claim) in claims {
+            let key = (precedence(claim.item), origin);
+            let is_better = match &first {
+                Some((best, _)) => key < *best,
+                None => true,
+            };
+            if is_better {
+                first = Some((key, claim.item));
+            }
+        }
+        if let Some((_, unreachable)) = first {
+            let closest: Option<Attr> = match self.closest_of(broadcast, None, None) {
+                Some((_, claim)) => Some(claim.item),
+                None => None,
+            };
+            self.unwait(broadcast);
+            let item = match closest {
+                Some(item) => {
+                    self.since.remove(broadcast);
+                    item
+                }
+                None => {
+                    // Unavailable since the reader first showed it so, lost or not.
+                    if !self.since.contains_key(broadcast) {
+                        self.since.insert(broadcast.clone(), self.now);
+                    }
+                    unreachable
+                }
+            };
+            return Some(Some(Shown { item, available: closest.is_some(), presented: false }));
+        }
+        if self.ended.contains(broadcast) {
+            self.unwait(broadcast);
+            self.since.remove(broadcast);
+            return Some(None);
+        }
+        // Lost: shown unavailable for the debounce, in case a claimant returns. The debounce runs from when the reader first
+        // showed it unavailable, so a claim a scoped neighbour told unavailable and then lost goes offline about when that
+        // neighbour's reader did.
+        let Some(was) = self.reader.get(&broadcast.1, &broadcast.0) else {
+            self.since.remove(broadcast);
+            return None;
+        };
+        if self.waiting.contains_key(broadcast) {
+            return None;
+        }
+        let since = match self.since.get(broadcast) {
+            Some(since) => *since,
+            None => self.now,
+        };
+        let at = since.saturating_add(self.debounce);
+        if at <= self.now {
+            self.since.remove(broadcast);
+            return Some(None);
+        }
+        self.since.insert(broadcast.clone(), since);
+        self.keep_gone(broadcast, was.item);
+        self.await_until(broadcast, at);
+        Some(Some(Shown { item: was.item, available: false, presented: false }))
+    }
+
+    fn await_until(&mut self, broadcast: &Broadcast, at: Instant) {
+        self.waiting.insert(broadcast.clone(), at);
+        self.deadlines.insert((at, broadcast.clone()));
+    }
+
+    /// Keep the claims `broadcast`, just lost, showed: the ones with the `item` shown first, then by precedence and claimant
+    /// as an unreachable one is shown. Each neighbour is told the first it may be told.
+    fn keep_gone(&mut self, broadcast: &Broadcast, item: Attr) {
+        let Some(dropped) = self.dropped.remove(broadcast) else { return };
+        let mut ordered: BTreeMap<(bool, Precedence, NodeName, usize), Gone> = BTreeMap::new();
+        for gone in dropped {
+            let key = (gone.claim.item != item, precedence(gone.claim.item), gone.claimant, ordered.len());
+            ordered.insert(key, gone);
+        }
+        let mut kept = Vec::with_capacity(ordered.len());
+        for (_, gone) in ordered {
+            kept.push(gone);
+        }
+        self.gone.entry(broadcast.0.clone()).or_default().insert(broadcast.1.clone(), kept);
+    }
+
+    fn unwait(&mut self, broadcast: &Broadcast) {
+        if let Some(at) = self.waiting.remove(broadcast) {
+            self.deadlines.remove(&(at, broadcast.clone()));
+        }
+        self.ungone(broadcast);
+    }
+
+    fn ungone(&mut self, broadcast: &Broadcast) {
+        let Some(gone) = self.gone.get_mut(&broadcast.0) else { return };
+        gone.remove(&broadcast.1);
+        if gone.is_empty() {
+            self.gone.remove(&broadcast.0);
+        }
+    }
+
+    /// Tell each endpoint and scoped neighbour asking for `broadcast` what it shows there.
+    fn exports(&mut self, broadcast: &Broadcast) {
+        if self.askers.is_empty() {
+            return;
+        }
+        let (path, identity) = broadcast;
+        // A neighbour asking at or above the claim is shown it at its own path.
+        let mut at: Vec<Key> = Vec::new();
+        for head in path.heads() {
+            if let Some(peers) = self.askers.get(head) {
+                for peer in peers {
+                    at.push(*peer);
+                }
+            }
+        }
+        // A neighbour asking below it is shown what covers its prefix.
+        let mut under: Vec<(Path, Vec<Key>)> = Vec::new();
+        for (prefix, peers) in below(&self.askers, path) {
+            under.push((prefix.clone(), copied(peers)));
+        }
+        for peer in at {
+            self.export(peer, path, identity);
+        }
+        for (prefix, peers) in under {
+            for peer in peers {
+                self.export(peer, &prefix, identity);
+            }
+        }
+    }
+
+    /// Tell `peer`, which now asks for `prefix`, what it shows there that reads otherwise than while it asked for `before`
+    /// instead: every broadcast within it, at its own path, claimed or a lost one waiting out the debounce, and every
+    /// Identity claimed or waiting above it, presented at the prefix itself. Past the subtrees both read alike.
+    pub(crate) fn tell(&mut self, peer: Key, prefix: &Path, before: &BTreeSet<Path>) {
+        let mut inside: BTreeSet<Broadcast> = BTreeSet::new();
+        for broadcast in broadcasts_in(reshaped(&self.claimants, prefix, before)) {
+            inside.insert(broadcast);
+        }
+        for broadcast in broadcasts_in(reshaped(&self.gone, prefix, before)) {
+            inside.insert(broadcast);
+        }
+        let mut above: BTreeSet<Identity> = BTreeSet::new();
+        // Asked for before, it presents the same claims there as it did.
+        if !before.contains(prefix) {
+            for head in prefix.heads() {
+                if head.len() >= prefix.len() {
+                    continue;
+                }
+                if let Some(claims) = self.claimants.get(head) {
+                    for identity in claims.keys() {
+                        above.insert(identity.clone());
+                    }
+                }
+                if let Some(gone) = self.gone.get(head) {
+                    for identity in gone.keys() {
+                        above.insert(identity.clone());
+                    }
+                }
+            }
+        }
+        for (path, identity) in inside {
+            self.export(peer, &path, &identity);
+        }
+        for identity in above {
+            self.export(peer, prefix, &identity);
+        }
+    }
+
+    /// Tell `peer` what this node shows it of `identity` at `path` now.
+    pub(crate) fn export(&mut self, peer: Key, path: &Path, identity: &Identity) {
+        let now = self.shown_to(peer, path, identity);
+        let Some(state) = self.peers.get_mut(&peer) else { return };
+        let mut was: Option<Told> = None;
+        let mut is_empty = false;
+        if let Some(told) = state.told.get_mut(path) {
+            was = told.remove(identity);
+            is_empty = told.is_empty();
+        }
+        if is_empty {
+            state.told.remove(path);
+        }
+        let existed = was.is_some();
+        let change = match (was, now) {
+            (None, None) => return,
+            (was, Some(now)) => {
+                let claim = now.claim.clone();
+                state.told.entry(path.clone()).or_default().insert(identity.clone(), now);
+                if let Some(was) = was {
+                    // The same claim, perhaps standing for another: nothing to say.
+                    if was.claim == claim {
+                        return;
+                    }
+                }
+                Change::Live(claim)
+            }
+            (Some(was), None) => {
+                // It ended only if the publisher of the claim it stood for ended it.
+                if self.ended.contains(&(was.from, identity.clone())) { Change::Ended } else { Change::Lost }
+            }
+        };
+        let mut changes = Vec::with_capacity(1);
+        changes.push(((path.clone(), identity.clone()), change));
+        self.out.push((peer, Queued::held(Msg::Announce { changes }, existed)));
+    }
+
+    /// What `peer` is told of `identity` at `path`: what this node's reader shows of the claim there, or at a prefix it asks
+    /// for, of the most specific claim above that the reader shows, lowered to it.
+    ///
+    /// That is if it did not come from `peer`. It is the closest claim `peer` may be told while one is reachable; else the
+    /// claim of the tier's precedence, unavailable; else, while the reader waits to show it offline, the claim it showed,
+    /// unavailable. Never a withdrawal while the reader still shows the claim. A claim that reached this node over a marked
+    /// link is never told over another, as a route is never sent, and a neighbour reading the local view is told only this
+    /// node's own claims that a local neighbour gave it.
+    fn shown_to(&self, peer: Key, path: &Path, identity: &Identity) -> Option<Told> {
+        let state = self.peers.get(&peer)?;
+        if !within_any(path, &state.asks) {
+            return None;
+        }
+        // At a prefix it asks for, the claim a request there takes, wherever its tier is filed; inside one, the claim filed
+        // at the path, which stands for itself.
+        let tier = if state.asks.contains(path) {
+            self.covering_tier(&(path.clone(), identity.clone()))
+        } else {
+            let mut own = Vec::with_capacity(1);
+            own.push(path.clone());
+            self.tier(path, identity, own)
+        };
+        // It resolves among the claims `peer` may be told, so a better-ranked copy from elsewhere, or one that crossed a
+        // marked link toward an upstream, hides nothing.
+        let (from, source, claim) = match self.resolve(identity, &tier, Some(peer)) {
+            Some(taken) => {
+                let origin = taken.key.3;
+                let mut claim = taken.claim.clone();
+                if !self.is_self(origin) {
+                    claim = taken.claim.over(&self.best.get(&origin)?.offer);
+                }
+                (taken.from.clone(), self.source_of(origin, taken.from, identity), claim)
+            }
+            None => match self.unreachable(peer, identity, &tier) {
+                Some(found) => found,
+                None => self.waited(peer, identity, &tier)?,
+            },
+        };
+        if let Some(source) = source {
+            if source.peer == peer || (state.tag.is_some() && source.tag == state.tag) {
+                return None;
+            }
+        }
+        let claim = claim.exported(self.me.relay, self.forwards, state.port.upstream)?;
+        Some(Told { claim: claim.lowered(below_by(path, &from)), from })
+    }
+
+    /// The neighbour behind `origin`'s claim, if it is this node's own.
+    fn source_of(&self, origin: NodeName, from: &Path, identity: &Identity) -> Option<Source> {
+        if !self.is_self(origin) {
+            return None;
+        }
+        match self.sources.get(&(from.clone(), identity.clone())) {
+            Some(source) => Some(*source),
+            None => None,
+        }
+    }
+
+    /// A claim of the tier's precedence that `peer` may be told and nothing reaches, of the first claimant.
+    fn unreachable(
+        &self,
+        peer: Key,
+        identity: &Identity,
+        tier: &[(Path, Precedence)],
+    ) -> Option<(Path, Option<Source>, Claim)> {
+        let mut pick: Option<(NodeName, Path, &Claim)> = None;
+        for (from, at) in tier {
+            let broadcast = (from.clone(), identity.clone());
+            for (origin, claim) in self.claims_of(&broadcast) {
+                if precedence(claim.item) != *at || !self.tellable(peer, origin, &broadcast) {
+                    continue;
+                }
+                let is_better = match &pick {
+                    Some((best, _, _)) => origin < *best,
+                    None => true,
+                };
+                if is_better {
+                    pick = Some((origin, from.clone(), claim));
+                }
+            }
+        }
+        let (origin, from, claim) = pick?;
+        let marked = self.crossed_mark(origin, &(from.clone(), identity.clone()));
+        let source = self.source_of(origin, &from, identity);
+        Some((from, source, claim.clone().stranded(marked)))
+    }
+
+    /// Lost, and waiting out the debounce: the first of what it showed that `peer` may be told, as [`Router::tellable`]
+    /// admits a claim still held.
+    fn waited(
+        &self,
+        peer: Key,
+        identity: &Identity,
+        tier: &[(Path, Precedence)],
+    ) -> Option<(Path, Option<Source>, Claim)> {
+        let port = &self.peers.get(&peer)?.port;
+        for (from, at) in tier {
+            let Some(claims) = self.gone.get(from) else { continue };
+            let Some(gone) = claims.get(identity) else { continue };
+            for gone in gone {
+                // What a local view is not shown: a claim that entered the origin elsewhere.
+                let is_local = match gone.source {
+                    Some(source) => source.local,
+                    None => false,
+                };
+                if precedence(gone.claim.item) == *at
+                    && (!port.view_local || is_local)
+                    && !(port.upstream && gone.claim.marked)
+                    && gone.claim.fits(self.me.relay, self.forwards)
+                {
+                    return Some((from.clone(), gone.source, gone.claim.clone()));
+                }
+            }
+        }
+        None
+    }
+
+    /// `peer` no longer asks for `prefix`.
+    pub(crate) fn unask(&mut self, prefix: &Path, peer: Key) {
+        if unfile(&mut self.askers, prefix, &peer) {
+            self.rewatch(prefix, &BTreeSet::new());
+        }
+    }
+}

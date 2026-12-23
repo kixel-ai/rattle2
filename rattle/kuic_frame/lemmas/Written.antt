@@ -1,7 +1,19 @@
--- What is written is read.
-from Prim.Native.Nat use ℕ
-from std.List use List, append_assoc, ◌++◌
-from std.Path use ap, ◌∙◌, ◌≡◌
+-- What is written is read: the bytes that `ack::write` and `StreamMeta::write` promise are those that `Frames::next` reads.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_ack.specs.Blocks use blocks, newest, newest_first
+from Rattle.kuic_ack.specs.Lemmas.Blocks use few, from_zero, newest_first_length, written_newest, written_walk
+from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
+from Rattle.kuic_base.specs.Sets use All, Apart, Intervals
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_frame.specs.Frames use
+    AckReads, Counted, Reads, ack_fields, counts, stream_header, stream_type
+from Rattle.kuic_frame.types use ack-Ack as Ack, data-Stream as Stream, data-StreamMeta as StreamMeta, frame-Frame as Frame
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub flat : (a b c d e rest : List ℕ)
     → (a ++ (b ++ (c ++ (d ++ e)))) ++ rest ≡ a ++ (b ++ (c ++ (d ++ (e ++ rest))))
@@ -9,3 +21,75 @@ flat a b c d e rest =
     append_assoc a (b ++ (c ++ (d ++ e))) rest
     ∙ ap (λ it. a ++ it) (append_assoc b (c ++ (d ++ e)) rest
       ∙ ap (λ it. b ++ it) (append_assoc c (d ++ e) rest ∙ ap (λ it. c ++ it) (append_assoc d e rest)))
+
+short : (a b c d rest : List ℕ) → (a ++ (b ++ (c ++ d))) ++ rest ≡ a ++ (b ++ (c ++ (d ++ rest)))
+short a b c d rest =
+    append_assoc a (b ++ (c ++ d)) rest
+    ∙ ap (λ it. a ++ it) (append_assoc b (c ++ d) rest ∙ ap (λ it. b ++ it) (append_assoc c d rest))
+
+-- The frame that a set, a delay and counts are written as, and that the set's ranges are what its blocks say.
+abbrev pub ack_of : (delay : ℕ) → Intervals → Option EcnCounts → Ack
+ack_of delay ranges ecn = record {
+  delay = delay;
+  blocks = record { largest = newest (newest_first ranges); bytes = record { now = blocks (newest_first ranges) } };
+  ecn = ecn;
+  timestamps = none;
+}
+
+abbrev pub is_some : Option EcnCounts → Bool
+is_some none = false
+is_some (some _) = true
+
+abbrev pub CountsFit : Option EcnCounts → Type 0
+CountsFit none = Unit {0}
+CountsFit (some it) = (it.ect0 < 2 ^ 62) × (it.ect1 < 2 ^ 62) × (it.ce < 2 ^ 62)
+
+counted : (ecn : Option EcnCounts) → CountsFit ecn → Counted (is_some ecn) ecn
+counted none _ = refl
+counted (some _) fits = (refl, fits.0, fits.1, fits.2)
+
+pub ack_reads : (delay : ℕ) (ranges : Intervals) (ecn : Option EcnCounts) → delay < 2 ^ 62 → 0 < length ranges → Apart ranges
+    → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges → CountsFit ecn
+    → AckReads (is_some ecn) false (ack_of delay ranges ecn) (ack_fields delay ranges ecn)
+ack_reads delay ranges ecn delay_fits any apart small fits =
+    let sized = newest_first_length ranges in
+    let count = few 0 (2 ^ 62) ranges apart (from_zero ranges) small omega in
+    let list = newest_first ranges in
+    ( list, length list - 1, written_walk ranges apart small, omega (sized, any),
+      short (varint (newest list)) (varint delay) (varint (length list - 1)) (blocks list) (counts ecn),
+      written_newest ranges apart small, delay_fits, omega (sized, count, any), counted ecn fits, refl, refl )
+
+-- A STREAM's bytes follow what is written before them.
+pub stream_reads : (it : StreamMeta) (bytes rest : List ℕ) (sized : Bool) → it.id.field-0 < 2 ^ 62 → it.offset < 2 ^ 62
+    → it.len < 2 ^ 62 → length bytes ≡ it.len → (sized ≡ false → rest ≡ [])
+    → (ty : ℕ) × (body : List ℕ) × (stream_header it sized ++ bytes ≡ varint ty ++ body)
+      × Reads ty (Frame.Stream (record { id = it.id; offset = it.offset; fin = it.fin; bytes = record { now = bytes } })) body rest
+stream_reads it bytes rest sized id_fits offset_fits len_fits is last =
+    by_offset (eqb it.offset 0) refl
+  where
+    by_offset : (none_ : Bool) → eqb it.offset 0 ≡ none_
+        → (ty : ℕ) × (body : List ℕ) × (stream_header it sized ++ bytes ≡ varint ty ++ body)
+          × Reads ty (Frame.Stream (record { id = it.id; offset = it.offset; fin = it.fin; bytes = record { now = bytes } })) body rest
+    by_offset true at = by_length sized last
+      where
+        by_length : (sized_ : Bool) → (sized_ ≡ false → rest ≡ [])
+            → (ty : ℕ) × (body : List ℕ) × (stream_header it sized_ ++ bytes ≡ varint ty ++ body)
+              × Reads ty (Frame.Stream (record { id = it.id; offset = it.offset; fin = it.fin; bytes = record { now = bytes } })) body rest
+        by_length true last_ =
+            ( stream_type false true it.fin, varint it.id.field-0 ++ (varint (length bytes) ++ bytes), grind (at, is, append_assoc),
+              (false, true, refl, refl, id_fits, offset_fits, omega (is, len_fits), λ _. grind_qf only at, last_) )
+        by_length false last_ =
+            ( stream_type false false it.fin, varint it.id.field-0 ++ bytes, grind (at, append_assoc),
+              (false, false, refl, refl, id_fits, offset_fits, omega (is, len_fits), λ _. grind_qf only at, last_) )
+    by_offset false at = by_length sized last
+      where
+        by_length : (sized_ : Bool) → (sized_ ≡ false → rest ≡ [])
+            → (ty : ℕ) × (body : List ℕ) × (stream_header it sized_ ++ bytes ≡ varint ty ++ body)
+              × Reads ty (Frame.Stream (record { id = it.id; offset = it.offset; fin = it.fin; bytes = record { now = bytes } })) body rest
+        by_length true last_ =
+            ( stream_type true true it.fin, varint it.id.field-0 ++ (varint it.offset ++ (varint (length bytes) ++ bytes)),
+              grind (at, is, append_assoc),
+              (true, true, refl, refl, id_fits, offset_fits, omega (is, len_fits), λ no. absurd (grind_qf only no), last_) )
+        by_length false last_ =
+            ( stream_type true false it.fin, varint it.id.field-0 ++ (varint it.offset ++ bytes), grind (at, append_assoc),
+              (true, false, refl, refl, id_fits, offset_fits, omega (is, len_fits), λ no. absurd (grind_qf only no), last_) )

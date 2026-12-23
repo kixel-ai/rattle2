@@ -1,7 +1,7 @@
 -- What is written of ranges is read as them.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.kuic_ack.specs.Blocks use Gaps, Walks, blocks, gaps, newest, newest_first
-from Rattle.kuic_base.specs.Lemmas.Ranges use all_weaken, apart_split
+from Rattle.kuic_base.specs.Lemmas.Ranges use all_join, all_weaken, apart_split
 from Rattle.kuic_base.specs.Sets use All, Apart, Intervals
 from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
 from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
@@ -149,3 +149,44 @@ pub flat : (out a b c d rest : List ℕ) → (((((out ++ a) ++ b) ++ c) ++ d) ++
 flat out a b c d rest =
     append_assoc (((out ++ a) ++ b) ++ c) d rest ∙ append_assoc ((out ++ a) ++ b) c (d ++ rest)
     ∙ append_assoc (out ++ a) b (c ++ (d ++ rest)) ∙ append_assoc out a (b ++ (c ++ (d ++ rest)))
+
+-- ---- What is written of a set is read as its ranges
+
+falls_last : (low : ℕ) (list : List (ℕ × ℕ)) (range : ℕ × ℕ) → Falls low list → range.0 < range.1 → range.1 < low
+    → All (λ (it : ℕ × ℕ). range.1 < it.0) list → Falls low (list ++ [ (range.0, range.1 - 1) ])
+falls_last _ [] _ _ ordered below _ = (omega ordered, omega (ordered, below), record {})
+falls_last _ (it ∷ list) range falls ordered _ above = (falls.0, falls.1, falls_last it.0 list range falls.2 ordered above.0 above.1)
+
+all_newest : (low : ℕ) (ranges : Intervals) → All (λ (it : ℕ × ℕ). low < it.0) ranges
+    → All (λ (it : ℕ × ℕ). low < it.0) (newest_first ranges)
+all_newest _ [] all = all
+all_newest low (range ∷ more) all =
+    all_join (newest_first more) [ (range.0, range.1 - 1) ] (all_newest low more all.1) (all.0, record {})
+
+newest_falls : (low : ℕ) (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). it.1 < low) ranges
+    → Falls low (newest_first ranges)
+newest_falls _ [] _ _ = record {}
+newest_falls low (range ∷ more) apart below =
+    falls_last low (newest_first more) range (newest_falls low more apart.2 below.1) apart.0 below.0 (all_newest range.1 more apart.1)
+
+falls_walk : (low : ℕ) (ranges : List (ℕ × ℕ)) → low ≤ 2 ^ 62 + 1 → Falls low ranges → Walks (newest ranges) (blocks ranges) ranges
+falls_walk _ [] _ _ = refl
+falls_walk low (range ∷ more) small falls =
+    ( varint (range.1 - range.0), gaps range.0 more, refl, refl, falls.0, reads_own _ (omega (small, falls.1)),
+      gaps_walk range.0 more (omega (small, falls.0, falls.1)) falls.2 )
+
+pub written_walk : (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges
+    → Walks (newest (newest_first ranges)) (blocks (newest_first ranges)) (newest_first ranges)
+written_walk ranges apart small =
+    falls_walk (2 ^ 62 + 1) (newest_first ranges) omega
+      (newest_falls (2 ^ 62 + 1) ranges apart (all_weaken ranges (λ _ it. omega it) small))
+
+newest_small : (low : ℕ) (ranges : List (ℕ × ℕ)) → low ≤ 2 ^ 62 + 1 → Falls low ranges → newest ranges < 2 ^ 62
+newest_small _ [] _ _ = omega
+newest_small _ (range ∷ _) small falls = omega (small, falls.1)
+
+pub written_newest : (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges
+    → newest (newest_first ranges) < 2 ^ 62
+written_newest ranges apart small =
+    newest_small (2 ^ 62 + 1) (newest_first ranges) omega
+      (newest_falls (2 ^ 62 + 1) ranges apart (all_weaken ranges (λ _ it. omega it) small))

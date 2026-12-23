@@ -10,7 +10,7 @@ from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
 from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
 from Rattle.kuic_frame.specs.Frames use Counted, counts, named, number
 from Rattle.kuic_frame.specs.Lemmas.Written use flat
-from native.List use length, length-append, length-take, take, take_all
+from native.List use length, length-append, length-take, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌
 from std.Logic use inl, inr
 from std.Bool use Bool, false, true
@@ -44,7 +44,7 @@ close-impl-ConnectionClose-a-read-returns-clause-inverse known value rest fits i
     let got = known.read-code.ensures.inverse (value.code.number, (number value.frame, value.reason)) rest (fits.0, (fits.1, fits.2)) is in
     let frame : known.named.result ≡ value.frame =
       known.named.ensures.value ∙ ap named (grind_qf only (got.0, known.in_ok-code.is)) ∙ fits.3 in
-    grind_qf only (got, known.in_ok-code.is, known.from-code.ensures, frame)
+    grind_qf only (got, known.in_ok-code.is, known.from.ensures, frame)
 
 pub close-impl-ConnectionClose-a-write-returns {𝓁} : needs.close-impl-ConnectionClose-a-write-returns-goal {𝓁}
 close-impl-ConnectionClose-a-write-returns known =

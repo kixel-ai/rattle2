@@ -1,0 +1,1297 @@
+//! Vectors in the registers of the target. `mir2rs` copies this file into each crate.
+//!
+//! Most functions also take what they do in one lane, which is their whole meaning. If the target has an instruction for
+//! that, it does the same to a register of lanes at once. Otherwise LLVM gets a loop over the lanes. Moves of lanes are
+//! copies of each lane or byte here, since LLVM finds the best instructions for these by itself, but only between values
+//! that are in registers.
+//!
+//! There are registers on x86-64, with SSE2 or AVX2, on 64-bit ARM with NEON, and on wasm32 with `simd128`. The
+//! compiler's `target-feature`s decide, and not the CPU at run time. `--cfg mir2rs_scalar` leaves only the loops.
+
+use Kind::*;
+use arch::{Narrow, Wide};
+use core::mem::MaybeUninit;
+
+/// What a lane holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    I8,
+    U8,
+    I16,
+    U16,
+    I32,
+    U32,
+    I64,
+    U64,
+    F32,
+    F64,
+}
+
+/// A number that a register can hold.
+pub trait Lane: Copy {
+    const KIND: Kind;
+    const ZERO: Self;
+    /// Its top bit, and no other.
+    const TOP: Self;
+    /// One less than its width, which a float has no use for.
+    const LAST_BIT: Self;
+}
+
+macro_rules! lanes {
+    ($($ty:ident $kind:ident $top:expr;)+) => {$(
+        impl Lane for $ty {
+            const KIND: Kind = $kind;
+            const ZERO: Self = 0 as $ty;
+            const TOP: Self = $top;
+            const LAST_BIT: Self = (8 * size_of::<$ty>() - 1) as $ty;
+        }
+    )+};
+}
+lanes! {
+    i8 I8 i8::MIN;
+    u8 U8 1 << 7;
+    i16 I16 i16::MIN;
+    u16 U16 1 << 15;
+    i32 I32 i32::MIN;
+    u32 U32 1 << 31;
+    i64 I64 i64::MIN;
+    u64 U64 1 << 63;
+    f32 F32 -0.0;
+    f64 F64 -0.0;
+}
+#[cfg(target_pointer_width = "64")]
+lanes! { isize I64 isize::MIN; usize U64 1 << 63; }
+#[cfg(target_pointer_width = "32")]
+lanes! { isize I32 isize::MIN; usize U32 1 << 31; }
+
+/// An operator on two lanes of one type. On integers it wraps unless it says otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    SaturatingAdd,
+    SaturatingSub,
+    Min,
+    Max,
+    And,
+    Or,
+    Xor,
+    /// This and the other comparisons give all ones, or zero.
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// A register of the target, as the bytes that memory would have.
+trait Register: Copy {
+    /// Whether the target has it. If not, it has no instructions at all.
+    const EXISTS: bool;
+    const BYTES: usize;
+
+    /// # Safety
+    /// This many bytes have to be readable.
+    unsafe fn load(from: *const u8) -> Self;
+
+    /// # Safety
+    /// This many bytes have to be writable.
+    unsafe fn store(self, to: *mut u8);
+
+    /// None if there is no instruction for it. Of the comparisons, only `Eq` and `Gt` may have one.
+    fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self>;
+
+    /// Moves the bits of each lane by one amount, which is less than its width.
+    fn shift(is_left: bool, kind: Kind, a: Self, amount: u32) -> Option<Self>;
+
+    /// Moves the bits of each lane by the amount in the other's, which is less than its width.
+    fn shift_each(is_left: bool, kind: Kind, a: Self, amounts: Self) -> Option<Self>;
+
+    /// The top bit of each lane, with the first one lowest.
+    fn top_bits(kind: Kind, a: Self) -> Option<u64>;
+
+    /// Lanes of twice the size from the first half of these, which are integers of this kind.
+    fn widen(kind: Kind, a: Self) -> Option<Self>;
+
+    /// The low halves of the lanes of both, which are integers of this kind.
+    fn narrow(kind: Kind, a: Self, b: Self) -> Option<Self>;
+
+    /// The byte of the table at each index, or 0 if it is past the end.
+    fn look_up(table: Self, indices: Self) -> Option<Self>;
+}
+
+// ---- What each target has
+
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(mir2rs_scalar)))]
+mod arch {
+    use super::{Kind, Kind::*, Op, Op::*, Register};
+    use core::arch::x86_64::*;
+
+    /// One table for both widths, whose instructions have the names that each module below imports. The ones that need
+    /// more than SSE2 wait for AVX2, so there are only two kinds of x86-64 to test.
+    macro_rules! register {
+        ($Register:ident $bytes:literal) => {
+            // SAFETY of each block: the target has these instructions, by the `cfg`s.
+            impl Register for $Register {
+                const EXISTS: bool = true;
+                const BYTES: usize = $bytes;
+
+                #[inline(always)]
+                unsafe fn load(from: *const u8) -> Self {
+                    // SAFETY: as above, and the caller promises the bytes.
+                    unsafe { load(from.cast()) }
+                }
+
+                #[inline(always)]
+                unsafe fn store(self, to: *mut u8) {
+                    // SAFETY: as above, and the caller promises the bytes.
+                    unsafe { store(to.cast(), self) }
+                }
+
+                #[inline(always)]
+                fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self> {
+                    // SAFETY: as above.
+                    Some(unsafe {
+                        match (op, kind) {
+                            (Add, I8 | U8) => add8(a, b),
+                            (Add, I16 | U16) => add16(a, b),
+                            (Add, I32 | U32) => add32(a, b),
+                            (Add, I64 | U64) => add64(a, b),
+                            (Add, F32) => of_f32(add_f32(as_f32(a), as_f32(b))),
+                            (Add, F64) => of_f64(add_f64(as_f64(a), as_f64(b))),
+                            (Sub, I8 | U8) => sub8(a, b),
+                            (Sub, I16 | U16) => sub16(a, b),
+                            (Sub, I32 | U32) => sub32(a, b),
+                            (Sub, I64 | U64) => sub64(a, b),
+                            (Sub, F32) => of_f32(sub_f32(as_f32(a), as_f32(b))),
+                            (Sub, F64) => of_f64(sub_f64(as_f64(a), as_f64(b))),
+                            (Mul, I16 | U16) => mul16(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Mul, I32 | U32) => mul32(a, b),
+                            (Mul, F32) => of_f32(mul_f32(as_f32(a), as_f32(b))),
+                            (Mul, F64) => of_f64(mul_f64(as_f64(a), as_f64(b))),
+                            (Div, F32) => of_f32(div_f32(as_f32(a), as_f32(b))),
+                            (Div, F64) => of_f64(div_f64(as_f64(a), as_f64(b))),
+                            (SaturatingAdd, I8) => adds_i8(a, b),
+                            (SaturatingAdd, U8) => adds_u8(a, b),
+                            (SaturatingAdd, I16) => adds_i16(a, b),
+                            (SaturatingAdd, U16) => adds_u16(a, b),
+                            (SaturatingSub, I8) => subs_i8(a, b),
+                            (SaturatingSub, U8) => subs_u8(a, b),
+                            (SaturatingSub, I16) => subs_i16(a, b),
+                            (SaturatingSub, U16) => subs_u16(a, b),
+                            (Min, U8) => min_u8(a, b),
+                            (Min, I16) => min_i16(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Min, I8) => min_i8(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Min, U16) => min_u16(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Min, I32) => min_i32(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Min, U32) => min_u32(a, b),
+                            (Max, U8) => max_u8(a, b),
+                            (Max, I16) => max_i16(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Max, I8) => max_i8(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Max, U16) => max_u16(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Max, I32) => max_i32(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Max, U32) => max_u32(a, b),
+                            (And, _) => and(a, b),
+                            (Or, _) => or(a, b),
+                            (Xor, _) => xor(a, b),
+                            (Eq, I8 | U8) => eq8(a, b),
+                            (Eq, I16 | U16) => eq16(a, b),
+                            (Eq, I32 | U32) => eq32(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Eq, I64 | U64) => eq64(a, b),
+                            (Gt, I8) => gt8(a, b),
+                            (Gt, I16) => gt16(a, b),
+                            (Gt, I32) => gt32(a, b),
+                            #[cfg(target_feature = "avx2")]
+                            (Gt, I64) => gt64(a, b),
+                            _ => return None,
+                        }
+                    })
+                }
+
+                #[inline(always)]
+                fn shift(is_left: bool, kind: Kind, a: Self, amount: u32) -> Option<Self> {
+                    // SAFETY: as above.
+                    Some(unsafe {
+                        let amount = _mm_cvtsi32_si128(amount as i32);
+                        match (is_left, kind) {
+                            (true, I16 | U16) => sll16(a, amount),
+                            (true, I32 | U32) => sll32(a, amount),
+                            (true, I64 | U64) => sll64(a, amount),
+                            (false, U16) => srl16(a, amount),
+                            (false, U32) => srl32(a, amount),
+                            (false, U64) => srl64(a, amount),
+                            (false, I16) => sra16(a, amount),
+                            (false, I32) => sra32(a, amount),
+                            _ => return None,
+                        }
+                    })
+                }
+
+                #[cfg(not(target_feature = "avx2"))]
+                #[inline(always)]
+                fn shift_each(_: bool, _: Kind, _: Self, _: Self) -> Option<Self> {
+                    None
+                }
+
+                #[cfg(target_feature = "avx2")]
+                #[inline(always)]
+                fn shift_each(is_left: bool, kind: Kind, a: Self, amounts: Self) -> Option<Self> {
+                    // SAFETY: as above.
+                    Some(unsafe {
+                        match (is_left, kind) {
+                            (true, I32 | U32) => sllv32(a, amounts),
+                            (true, I64 | U64) => sllv64(a, amounts),
+                            (false, U32) => srlv32(a, amounts),
+                            (false, U64) => srlv64(a, amounts),
+                            (false, I32) => srav32(a, amounts),
+                            _ => return None,
+                        }
+                    })
+                }
+
+                #[inline(always)]
+                fn top_bits(kind: Kind, a: Self) -> Option<u64> {
+                    // SAFETY: as above.
+                    Some(unsafe {
+                        match kind {
+                            I8 | U8 => mask8(a) as u32 as u64,
+                            // Makes bytes of them, in each half of the register by itself.
+                            I16 | U16 => {
+                                let bits = mask8(pack16(a, a)) as u32;
+                                (bits & 0xff | (bits >> 8) & 0xff00) as u64
+                            }
+                            I32 | U32 => mask32(as_f32(a)) as u64,
+                            I64 | U64 => mask64(as_f64(a)) as u64,
+                            _ => return None,
+                        }
+                    })
+                }
+
+                /// AVX2 has lanes of 16 bytes that these don't leave, so LLVM's own way is better there.
+                #[inline(always)]
+                fn widen(kind: Kind, a: Self) -> Option<Self> {
+                    if $bytes != 16 {
+                        return None;
+                    }
+                    // SAFETY: as above.
+                    Some(unsafe {
+                        let zero = splat8(0);
+                        match kind {
+                            U8 => low8(a, zero),
+                            U16 => low16(a, zero),
+                            U32 => low32(a, zero),
+                            // With its copy in the upper half, each moves down with its sign.
+                            I8 => sra16(low8(a, a), _mm_cvtsi32_si128(8)),
+                            I16 => sra32(low16(a, a), _mm_cvtsi32_si128(16)),
+                            I32 => low32(a, gt32(zero, a)),
+                            _ => return None,
+                        }
+                    })
+                }
+
+                /// The packs saturate, so they only get what fits.
+                #[inline(always)]
+                fn narrow(kind: Kind, a: Self, b: Self) -> Option<Self> {
+                    if $bytes != 16 {
+                        return None;
+                    }
+                    // SAFETY: as above.
+                    Some(unsafe {
+                        match kind {
+                            I16 | U16 => {
+                                let low = sra16(splat8(-1), _mm_cvtsi32_si128(8));
+                                let low = srl16(low, _mm_cvtsi32_si128(8));
+                                packus16(and(a, low), and(b, low))
+                            }
+                            I32 | U32 => {
+                                let half = _mm_cvtsi32_si128(16);
+                                pack32(sra32(sll32(a, half), half), sra32(sll32(b, half), half))
+                            }
+                            I64 | U64 => of_f32(evens(as_f32(a), as_f32(b))),
+                            _ => return None,
+                        }
+                    })
+                }
+
+                #[cfg(not(target_feature = "avx2"))]
+                #[inline(always)]
+                fn look_up(_: Self, _: Self) -> Option<Self> {
+                    None
+                }
+
+                /// An index above 15 has to have its top bit, and then the instruction gives 0.
+                #[cfg(target_feature = "avx2")]
+                #[inline(always)]
+                fn look_up(table: Self, indices: Self) -> Option<Self> {
+                    if $bytes != 16 {
+                        return None;
+                    }
+                    // SAFETY: as above.
+                    Some(unsafe { shuffle8(table, adds_u8(indices, splat8(0x70))) })
+                }
+            }
+        };
+    }
+
+    pub type Narrow = __m128i;
+
+    mod narrow {
+        use super::*;
+        #[cfg_attr(
+            not(target_feature = "avx2"),
+            expect(unused_imports, reason = "SSE2 has fewer of them")
+        )]
+        use core::arch::x86_64::{
+            _mm_add_epi8 as add8, _mm_add_epi16 as add16, _mm_add_epi32 as add32,
+            _mm_add_epi64 as add64, _mm_add_pd as add_f64, _mm_add_ps as add_f32,
+            _mm_adds_epi8 as adds_i8, _mm_adds_epi16 as adds_i16, _mm_adds_epu8 as adds_u8,
+            _mm_adds_epu16 as adds_u16, _mm_and_si128 as and, _mm_castpd_si128 as of_f64,
+            _mm_castps_si128 as of_f32, _mm_castsi128_pd as as_f64, _mm_castsi128_ps as as_f32,
+            _mm_cmpeq_epi8 as eq8, _mm_cmpeq_epi16 as eq16, _mm_cmpeq_epi32 as eq32,
+            _mm_cmpeq_epi64 as eq64, _mm_cmpgt_epi8 as gt8, _mm_cmpgt_epi16 as gt16,
+            _mm_cmpgt_epi32 as gt32, _mm_cmpgt_epi64 as gt64, _mm_div_pd as div_f64,
+            _mm_div_ps as div_f32, _mm_loadu_si128 as load, _mm_max_epi8 as max_i8,
+            _mm_max_epi16 as max_i16, _mm_max_epi32 as max_i32, _mm_max_epu8 as max_u8,
+            _mm_max_epu16 as max_u16, _mm_max_epu32 as max_u32, _mm_min_epi8 as min_i8,
+            _mm_min_epi16 as min_i16, _mm_min_epi32 as min_i32, _mm_min_epu8 as min_u8,
+            _mm_min_epu16 as min_u16, _mm_min_epu32 as min_u32, _mm_movemask_epi8 as mask8,
+            _mm_movemask_pd as mask64, _mm_movemask_ps as mask32, _mm_mul_pd as mul_f64,
+            _mm_mul_ps as mul_f32, _mm_mullo_epi16 as mul16, _mm_mullo_epi32 as mul32,
+            _mm_or_si128 as or, _mm_packs_epi16 as pack16, _mm_packs_epi32 as pack32,
+            _mm_packus_epi16 as packus16, _mm_set1_epi8 as splat8, _mm_shuffle_epi8 as shuffle8,
+            _mm_sll_epi16 as sll16, _mm_sll_epi32 as sll32, _mm_sll_epi64 as sll64,
+            _mm_sllv_epi32 as sllv32, _mm_sllv_epi64 as sllv64, _mm_sra_epi16 as sra16,
+            _mm_sra_epi32 as sra32, _mm_srav_epi32 as srav32, _mm_srl_epi16 as srl16,
+            _mm_srl_epi32 as srl32, _mm_srl_epi64 as srl64, _mm_srlv_epi32 as srlv32,
+            _mm_srlv_epi64 as srlv64, _mm_storeu_si128 as store, _mm_sub_epi8 as sub8,
+            _mm_sub_epi16 as sub16, _mm_sub_epi32 as sub32, _mm_sub_epi64 as sub64,
+            _mm_sub_pd as sub_f64, _mm_sub_ps as sub_f32, _mm_subs_epi8 as subs_i8,
+            _mm_subs_epi16 as subs_i16, _mm_subs_epu8 as subs_u8, _mm_subs_epu16 as subs_u16,
+            _mm_unpacklo_epi8 as low8, _mm_unpacklo_epi16 as low16, _mm_unpacklo_epi32 as low32,
+            _mm_xor_si128 as xor,
+        };
+        /// The even lanes of both.
+        #[target_feature(enable = "sse2")]
+        #[inline]
+        fn evens(a: __m128, b: __m128) -> __m128 {
+            _mm_shuffle_ps::<0b10_00_10_00>(a, b)
+        }
+
+        register!(__m128i 16);
+    }
+
+    #[cfg(not(target_feature = "avx2"))]
+    pub type Wide = Narrow;
+    #[cfg(target_feature = "avx2")]
+    pub type Wide = __m256i;
+
+    #[cfg(target_feature = "avx2")]
+    mod wide {
+        use super::*;
+        use core::arch::x86_64::{
+            _mm256_add_epi8 as add8, _mm256_add_epi16 as add16, _mm256_add_epi32 as add32,
+            _mm256_add_epi64 as add64, _mm256_add_pd as add_f64, _mm256_add_ps as add_f32,
+            _mm256_adds_epi8 as adds_i8, _mm256_adds_epi16 as adds_i16,
+            _mm256_adds_epu8 as adds_u8, _mm256_adds_epu16 as adds_u16, _mm256_and_si256 as and,
+            _mm256_castpd_si256 as of_f64, _mm256_castps_si256 as of_f32,
+            _mm256_castsi256_pd as as_f64, _mm256_castsi256_ps as as_f32, _mm256_cmpeq_epi8 as eq8,
+            _mm256_cmpeq_epi16 as eq16, _mm256_cmpeq_epi32 as eq32, _mm256_cmpeq_epi64 as eq64,
+            _mm256_cmpgt_epi8 as gt8, _mm256_cmpgt_epi16 as gt16, _mm256_cmpgt_epi32 as gt32,
+            _mm256_cmpgt_epi64 as gt64, _mm256_div_pd as div_f64, _mm256_div_ps as div_f32,
+            _mm256_loadu_si256 as load, _mm256_max_epi8 as max_i8, _mm256_max_epi16 as max_i16,
+            _mm256_max_epi32 as max_i32, _mm256_max_epu8 as max_u8, _mm256_max_epu16 as max_u16,
+            _mm256_max_epu32 as max_u32, _mm256_min_epi8 as min_i8, _mm256_min_epi16 as min_i16,
+            _mm256_min_epi32 as min_i32, _mm256_min_epu8 as min_u8, _mm256_min_epu16 as min_u16,
+            _mm256_min_epu32 as min_u32, _mm256_movemask_epi8 as mask8,
+            _mm256_movemask_pd as mask64, _mm256_movemask_ps as mask32, _mm256_mul_pd as mul_f64,
+            _mm256_mul_ps as mul_f32, _mm256_mullo_epi16 as mul16, _mm256_mullo_epi32 as mul32,
+            _mm256_or_si256 as or, _mm256_packs_epi16 as pack16, _mm256_packs_epi32 as pack32,
+            _mm256_packus_epi16 as packus16, _mm256_set1_epi8 as splat8,
+            _mm256_shuffle_epi8 as shuffle8, _mm256_sll_epi16 as sll16, _mm256_sll_epi32 as sll32,
+            _mm256_sll_epi64 as sll64, _mm256_sllv_epi32 as sllv32, _mm256_sllv_epi64 as sllv64,
+            _mm256_sra_epi16 as sra16, _mm256_sra_epi32 as sra32, _mm256_srav_epi32 as srav32,
+            _mm256_srl_epi16 as srl16, _mm256_srl_epi32 as srl32, _mm256_srl_epi64 as srl64,
+            _mm256_srlv_epi32 as srlv32, _mm256_srlv_epi64 as srlv64, _mm256_storeu_si256 as store,
+            _mm256_sub_epi8 as sub8, _mm256_sub_epi16 as sub16, _mm256_sub_epi32 as sub32,
+            _mm256_sub_epi64 as sub64, _mm256_sub_pd as sub_f64, _mm256_sub_ps as sub_f32,
+            _mm256_subs_epi8 as subs_i8, _mm256_subs_epi16 as subs_i16,
+            _mm256_subs_epu8 as subs_u8, _mm256_subs_epu16 as subs_u16,
+            _mm256_unpacklo_epi8 as low8, _mm256_unpacklo_epi16 as low16,
+            _mm256_unpacklo_epi32 as low32, _mm256_xor_si256 as xor,
+        };
+        /// As the other's, in each half.
+        #[target_feature(enable = "avx2")]
+        #[inline]
+        fn evens(a: __m256, b: __m256) -> __m256 {
+            _mm256_shuffle_ps::<0b10_00_10_00>(a, b)
+        }
+
+        register!(__m256i 32);
+    }
+}
+
+#[cfg(all(target_arch = "aarch64", target_feature = "neon", not(mir2rs_scalar)))]
+mod arch {
+    use super::{Kind, Kind::*, Op, Op::*, Register};
+    use core::arch::aarch64::*;
+    use core::mem::transmute;
+
+    pub type Narrow = uint8x16_t;
+    pub type Wide = Narrow;
+
+    /// Runs an instruction on registers that hold other lanes.
+    macro_rules! on {
+        ($instruction:ident($($value:expr),+)) => {
+            transmute($instruction($(transmute($value)),+))
+        };
+    }
+
+    // SAFETY of each block: the target has NEON, by the `cfg`, and a register's bits are a value of each type of register.
+    impl Register for uint8x16_t {
+        const EXISTS: bool = true;
+        const BYTES: usize = 16;
+
+        #[inline(always)]
+        unsafe fn load(from: *const u8) -> Self {
+            // SAFETY: as above, and the caller promises the bytes.
+            unsafe { vld1q_u8(from) }
+        }
+
+        #[inline(always)]
+        unsafe fn store(self, to: *mut u8) {
+            // SAFETY: as above, and the caller promises the bytes.
+            unsafe { vst1q_u8(to, self) }
+        }
+
+        #[inline(always)]
+        fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                match (op, kind) {
+                    (Add, I8 | U8) => vaddq_u8(a, b),
+                    (Add, I16 | U16) => on!(vaddq_u16(a, b)),
+                    (Add, I32 | U32) => on!(vaddq_u32(a, b)),
+                    (Add, I64 | U64) => on!(vaddq_u64(a, b)),
+                    (Add, F32) => on!(vaddq_f32(a, b)),
+                    (Add, F64) => on!(vaddq_f64(a, b)),
+                    (Sub, I8 | U8) => vsubq_u8(a, b),
+                    (Sub, I16 | U16) => on!(vsubq_u16(a, b)),
+                    (Sub, I32 | U32) => on!(vsubq_u32(a, b)),
+                    (Sub, I64 | U64) => on!(vsubq_u64(a, b)),
+                    (Sub, F32) => on!(vsubq_f32(a, b)),
+                    (Sub, F64) => on!(vsubq_f64(a, b)),
+                    (Mul, I8 | U8) => vmulq_u8(a, b),
+                    (Mul, I16 | U16) => on!(vmulq_u16(a, b)),
+                    (Mul, I32 | U32) => on!(vmulq_u32(a, b)),
+                    (Mul, F32) => on!(vmulq_f32(a, b)),
+                    (Mul, F64) => on!(vmulq_f64(a, b)),
+                    (Div, F32) => on!(vdivq_f32(a, b)),
+                    (Div, F64) => on!(vdivq_f64(a, b)),
+                    (SaturatingAdd, I8) => on!(vqaddq_s8(a, b)),
+                    (SaturatingAdd, U8) => vqaddq_u8(a, b),
+                    (SaturatingAdd, I16) => on!(vqaddq_s16(a, b)),
+                    (SaturatingAdd, U16) => on!(vqaddq_u16(a, b)),
+                    (SaturatingAdd, I32) => on!(vqaddq_s32(a, b)),
+                    (SaturatingAdd, U32) => on!(vqaddq_u32(a, b)),
+                    (SaturatingAdd, I64) => on!(vqaddq_s64(a, b)),
+                    (SaturatingAdd, U64) => on!(vqaddq_u64(a, b)),
+                    (SaturatingSub, I8) => on!(vqsubq_s8(a, b)),
+                    (SaturatingSub, U8) => vqsubq_u8(a, b),
+                    (SaturatingSub, I16) => on!(vqsubq_s16(a, b)),
+                    (SaturatingSub, U16) => on!(vqsubq_u16(a, b)),
+                    (SaturatingSub, I32) => on!(vqsubq_s32(a, b)),
+                    (SaturatingSub, U32) => on!(vqsubq_u32(a, b)),
+                    (SaturatingSub, I64) => on!(vqsubq_s64(a, b)),
+                    (SaturatingSub, U64) => on!(vqsubq_u64(a, b)),
+                    (Min, I8) => on!(vminq_s8(a, b)),
+                    (Min, U8) => vminq_u8(a, b),
+                    (Min, I16) => on!(vminq_s16(a, b)),
+                    (Min, U16) => on!(vminq_u16(a, b)),
+                    (Min, I32) => on!(vminq_s32(a, b)),
+                    (Min, U32) => on!(vminq_u32(a, b)),
+                    (Max, I8) => on!(vmaxq_s8(a, b)),
+                    (Max, U8) => vmaxq_u8(a, b),
+                    (Max, I16) => on!(vmaxq_s16(a, b)),
+                    (Max, U16) => on!(vmaxq_u16(a, b)),
+                    (Max, I32) => on!(vmaxq_s32(a, b)),
+                    (Max, U32) => on!(vmaxq_u32(a, b)),
+                    (And, _) => vandq_u8(a, b),
+                    (Or, _) => vorrq_u8(a, b),
+                    (Xor, _) => veorq_u8(a, b),
+                    (Eq, I8 | U8) => vceqq_u8(a, b),
+                    (Eq, I16 | U16) => on!(vceqq_u16(a, b)),
+                    (Eq, I32 | U32) => on!(vceqq_u32(a, b)),
+                    (Eq, I64 | U64) => on!(vceqq_u64(a, b)),
+                    (Gt, I8) => on!(vcgtq_s8(a, b)),
+                    (Gt, U8) => vcgtq_u8(a, b),
+                    (Gt, I16) => on!(vcgtq_s16(a, b)),
+                    (Gt, U16) => on!(vcgtq_u16(a, b)),
+                    (Gt, I32) => on!(vcgtq_s32(a, b)),
+                    (Gt, U32) => on!(vcgtq_u32(a, b)),
+                    (Gt, I64) => on!(vcgtq_s64(a, b)),
+                    (Gt, U64) => on!(vcgtq_u64(a, b)),
+                    _ => return None,
+                }
+            })
+        }
+
+        #[inline(always)]
+        fn shift(is_left: bool, kind: Kind, a: Self, amount: u32) -> Option<Self> {
+            // SAFETY: as above.
+            let amounts = unsafe {
+                match kind {
+                    I8 | U8 => vdupq_n_u8(amount as u8),
+                    I16 | U16 => transmute(vdupq_n_u16(amount as u16)),
+                    I32 | U32 => transmute(vdupq_n_u32(amount)),
+                    _ => transmute(vdupq_n_u64(amount as u64)),
+                }
+            };
+            Self::shift_each(is_left, kind, a, amounts)
+        }
+
+        /// To the left, or by less than nothing to the right.
+        #[inline(always)]
+        fn shift_each(is_left: bool, kind: Kind, a: Self, amounts: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                match kind {
+                    I8 | U8 => {
+                        let by = vreinterpretq_s8_u8(amounts);
+                        let by = if is_left { by } else { vnegq_s8(by) };
+                        match kind {
+                            I8 => on!(vshlq_s8(a, by)),
+                            _ => vshlq_u8(a, by),
+                        }
+                    }
+                    I16 | U16 => {
+                        let by = vreinterpretq_s16_u8(amounts);
+                        let by = if is_left { by } else { vnegq_s16(by) };
+                        match kind {
+                            I16 => on!(vshlq_s16(a, by)),
+                            _ => on!(vshlq_u16(a, by)),
+                        }
+                    }
+                    I32 | U32 => {
+                        let by = vreinterpretq_s32_u8(amounts);
+                        let by = if is_left { by } else { vnegq_s32(by) };
+                        match kind {
+                            I32 => on!(vshlq_s32(a, by)),
+                            _ => on!(vshlq_u32(a, by)),
+                        }
+                    }
+                    I64 | U64 => {
+                        let by = vreinterpretq_s64_u8(amounts);
+                        let by = if is_left { by } else { vnegq_s64(by) };
+                        match kind {
+                            I64 => on!(vshlq_s64(a, by)),
+                            _ => on!(vshlq_u64(a, by)),
+                        }
+                    }
+                    F32 | F64 => return None,
+                }
+            })
+        }
+
+        /// There is no such instruction, but one that adds the lanes, each of which has a bit of its own here.
+        #[inline(always)]
+        fn top_bits(kind: Kind, a: Self) -> Option<u64> {
+            const EACH_8: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+            const EACH_16: [u16; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
+            const EACH_32: [u32; 4] = [1, 2, 4, 8];
+            const EACH_64: [u64; 2] = [1, 2];
+            // SAFETY: as above.
+            Some(unsafe {
+                match kind {
+                    I8 | U8 => {
+                        let bits = vandq_u8(vcltzq_s8(transmute(a)), transmute(EACH_8));
+                        // Each adds neighbors, until those of a half are in one byte.
+                        let pairs = vpaddq_u8(bits, bits);
+                        let fours = vpaddq_u8(pairs, pairs);
+                        let halves = vpaddq_u8(fours, fours);
+                        vgetq_lane_u16::<0>(vreinterpretq_u16_u8(halves)) as u64
+                    }
+                    I16 | U16 => {
+                        vaddvq_u16(vandq_u16(vcltzq_s16(transmute(a)), transmute(EACH_16))) as u64
+                    }
+                    I32 | U32 => {
+                        vaddvq_u32(vandq_u32(vcltzq_s32(transmute(a)), transmute(EACH_32))) as u64
+                    }
+                    I64 | U64 => {
+                        vaddvq_u64(vandq_u64(vcltzq_s64(transmute(a)), transmute(EACH_64)))
+                    }
+                    F32 | F64 => return None,
+                }
+            })
+        }
+
+        #[inline(always)]
+        fn widen(kind: Kind, a: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                match kind {
+                    I8 => transmute(vmovl_s8(vget_low_s8(transmute(a)))),
+                    U8 => transmute(vmovl_u8(vget_low_u8(a))),
+                    I16 => transmute(vmovl_s16(vget_low_s16(transmute(a)))),
+                    U16 => transmute(vmovl_u16(vget_low_u16(transmute(a)))),
+                    I32 => transmute(vmovl_s32(vget_low_s32(transmute(a)))),
+                    U32 => transmute(vmovl_u32(vget_low_u32(transmute(a)))),
+                    _ => return None,
+                }
+            })
+        }
+
+        /// The first of each two parts of the lanes is the low one.
+        #[inline(always)]
+        fn narrow(kind: Kind, a: Self, b: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                match kind {
+                    I16 | U16 => vuzp1q_u8(a, b),
+                    I32 | U32 => on!(vuzp1q_u16(a, b)),
+                    I64 | U64 => on!(vuzp1q_u32(a, b)),
+                    _ => return None,
+                }
+            })
+        }
+
+        #[inline(always)]
+        fn look_up(table: Self, indices: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe { vqtbl1q_u8(table, indices) })
+        }
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128", not(mir2rs_scalar)))]
+mod arch {
+    use super::{Kind, Kind::*, Op, Op::*, Register};
+    use core::arch::wasm32::*;
+
+    pub type Narrow = v128;
+    pub type Wide = Narrow;
+
+    impl Register for v128 {
+        const EXISTS: bool = true;
+        const BYTES: usize = 16;
+
+        #[inline(always)]
+        unsafe fn load(from: *const u8) -> Self {
+            // SAFETY: the caller promises the bytes.
+            unsafe { v128_load(from.cast()) }
+        }
+
+        #[inline(always)]
+        unsafe fn store(self, to: *mut u8) {
+            // SAFETY: the caller promises the bytes.
+            unsafe { v128_store(to.cast(), self) }
+        }
+
+        #[inline(always)]
+        fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self> {
+            Some(match (op, kind) {
+                (Add, I8 | U8) => i8x16_add(a, b),
+                (Add, I16 | U16) => i16x8_add(a, b),
+                (Add, I32 | U32) => i32x4_add(a, b),
+                (Add, I64 | U64) => i64x2_add(a, b),
+                (Add, F32) => f32x4_add(a, b),
+                (Add, F64) => f64x2_add(a, b),
+                (Sub, I8 | U8) => i8x16_sub(a, b),
+                (Sub, I16 | U16) => i16x8_sub(a, b),
+                (Sub, I32 | U32) => i32x4_sub(a, b),
+                (Sub, I64 | U64) => i64x2_sub(a, b),
+                (Sub, F32) => f32x4_sub(a, b),
+                (Sub, F64) => f64x2_sub(a, b),
+                (Mul, I16 | U16) => i16x8_mul(a, b),
+                (Mul, I32 | U32) => i32x4_mul(a, b),
+                (Mul, I64 | U64) => i64x2_mul(a, b),
+                (Mul, F32) => f32x4_mul(a, b),
+                (Mul, F64) => f64x2_mul(a, b),
+                (Div, F32) => f32x4_div(a, b),
+                (Div, F64) => f64x2_div(a, b),
+                (SaturatingAdd, I8) => i8x16_add_sat(a, b),
+                (SaturatingAdd, U8) => u8x16_add_sat(a, b),
+                (SaturatingAdd, I16) => i16x8_add_sat(a, b),
+                (SaturatingAdd, U16) => u16x8_add_sat(a, b),
+                (SaturatingSub, I8) => i8x16_sub_sat(a, b),
+                (SaturatingSub, U8) => u8x16_sub_sat(a, b),
+                (SaturatingSub, I16) => i16x8_sub_sat(a, b),
+                (SaturatingSub, U16) => u16x8_sub_sat(a, b),
+                (Min, I8) => i8x16_min(a, b),
+                (Min, U8) => u8x16_min(a, b),
+                (Min, I16) => i16x8_min(a, b),
+                (Min, U16) => u16x8_min(a, b),
+                (Min, I32) => i32x4_min(a, b),
+                (Min, U32) => u32x4_min(a, b),
+                (Max, I8) => i8x16_max(a, b),
+                (Max, U8) => u8x16_max(a, b),
+                (Max, I16) => i16x8_max(a, b),
+                (Max, U16) => u16x8_max(a, b),
+                (Max, I32) => i32x4_max(a, b),
+                (Max, U32) => u32x4_max(a, b),
+                (And, _) => v128_and(a, b),
+                (Or, _) => v128_or(a, b),
+                (Xor, _) => v128_xor(a, b),
+                (Eq, I8 | U8) => i8x16_eq(a, b),
+                (Eq, I16 | U16) => i16x8_eq(a, b),
+                (Eq, I32 | U32) => i32x4_eq(a, b),
+                (Eq, I64 | U64) => i64x2_eq(a, b),
+                (Gt, I8) => i8x16_gt(a, b),
+                (Gt, U8) => u8x16_gt(a, b),
+                (Gt, I16) => i16x8_gt(a, b),
+                (Gt, U16) => u16x8_gt(a, b),
+                (Gt, I32) => i32x4_gt(a, b),
+                (Gt, U32) => u32x4_gt(a, b),
+                (Gt, I64) => i64x2_gt(a, b),
+                _ => return None,
+            })
+        }
+
+        #[inline(always)]
+        fn shift(is_left: bool, kind: Kind, a: Self, amount: u32) -> Option<Self> {
+            Some(match (is_left, kind) {
+                (true, I8 | U8) => i8x16_shl(a, amount),
+                (true, I16 | U16) => i16x8_shl(a, amount),
+                (true, I32 | U32) => i32x4_shl(a, amount),
+                (true, I64 | U64) => i64x2_shl(a, amount),
+                (false, I8) => i8x16_shr(a, amount),
+                (false, U8) => u8x16_shr(a, amount),
+                (false, I16) => i16x8_shr(a, amount),
+                (false, U16) => u16x8_shr(a, amount),
+                (false, I32) => i32x4_shr(a, amount),
+                (false, U32) => u32x4_shr(a, amount),
+                (false, I64) => i64x2_shr(a, amount),
+                (false, U64) => u64x2_shr(a, amount),
+                (_, F32 | F64) => return None,
+            })
+        }
+
+        #[inline(always)]
+        fn shift_each(_: bool, _: Kind, _: Self, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn top_bits(kind: Kind, a: Self) -> Option<u64> {
+            Some(match kind {
+                I8 | U8 => i8x16_bitmask(a) as u64,
+                I16 | U16 => i16x8_bitmask(a) as u64,
+                I32 | U32 => i32x4_bitmask(a) as u64,
+                I64 | U64 => i64x2_bitmask(a) as u64,
+                F32 | F64 => return None,
+            })
+        }
+
+        #[inline(always)]
+        fn widen(kind: Kind, a: Self) -> Option<Self> {
+            Some(match kind {
+                I8 => i16x8_extend_low_i8x16(a),
+                U8 => u16x8_extend_low_u8x16(a),
+                I16 => i32x4_extend_low_i16x8(a),
+                U16 => u32x4_extend_low_u16x8(a),
+                I32 => i64x2_extend_low_i32x4(a),
+                U32 => u64x2_extend_low_u32x4(a),
+                _ => return None,
+            })
+        }
+
+        /// The first of each two parts of the lanes is the low one.
+        #[inline(always)]
+        fn narrow(kind: Kind, a: Self, b: Self) -> Option<Self> {
+            Some(match kind {
+                I16 | U16 => {
+                    i8x16_shuffle::<0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30>(a, b)
+                }
+                I32 | U32 => i16x8_shuffle::<0, 2, 4, 6, 8, 10, 12, 14>(a, b),
+                I64 | U64 => i32x4_shuffle::<0, 2, 4, 6>(a, b),
+                _ => return None,
+            })
+        }
+
+        #[inline(always)]
+        fn look_up(table: Self, indices: Self) -> Option<Self> {
+            Some(i8x16_swizzle(table, indices))
+        }
+    }
+}
+
+#[cfg(any(
+    mir2rs_scalar,
+    not(any(
+        all(target_arch = "x86_64", target_feature = "sse2"),
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "wasm32", target_feature = "simd128"),
+    )),
+))]
+mod arch {
+    use super::{Kind, Op, Register};
+
+    /// Has no instructions, so only the loops are left.
+    #[derive(Clone, Copy)]
+    pub struct Narrow([u8; 16]);
+    pub type Wide = Narrow;
+
+    impl Register for Narrow {
+        const EXISTS: bool = false;
+        const BYTES: usize = 16;
+
+        #[inline(always)]
+        unsafe fn load(from: *const u8) -> Self {
+            // SAFETY: the caller promises the bytes.
+            Narrow(unsafe { from.cast::<[u8; 16]>().read_unaligned() })
+        }
+
+        #[inline(always)]
+        unsafe fn store(self, to: *mut u8) {
+            // SAFETY: the caller promises the bytes.
+            unsafe { to.cast::<[u8; 16]>().write_unaligned(self.0) }
+        }
+
+        #[inline(always)]
+        fn zip(_: Op, _: Kind, _: Self, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn shift(_: bool, _: Kind, _: Self, _: u32) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn shift_each(_: bool, _: Kind, _: Self, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn top_bits(_: Kind, _: Self) -> Option<u64> {
+            None
+        }
+
+        #[inline(always)]
+        fn widen(_: Kind, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn narrow(_: Kind, _: Self, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn look_up(_: Self, _: Self) -> Option<Self> {
+            None
+        }
+    }
+}
+
+// ---- Vectors as arrays of lanes
+
+/// The register at this byte of a vector. Zeros follow a vector that ends within it.
+#[inline(always)]
+fn load<R: Register, T: Lane, const N: usize>(vector: &[T; N], at: usize) -> R {
+    let from = (&raw const *vector).cast::<u8>();
+    let size = size_of::<[T; N]>();
+    // SAFETY: each reads only bytes of the vector, all of which a number has, or of `part`, which is as large as the
+    // largest register.
+    unsafe {
+        if at + R::BYTES <= size {
+            return R::load(from.add(at));
+        }
+        let mut part = [0u8; 32];
+        core::ptr::copy_nonoverlapping(from.add(at), part.as_mut_ptr(), size - at);
+        R::load(part.as_ptr())
+    }
+}
+
+/// Makes a vector from what `register` gives for each of its registers, by their first byte. None if one is.
+#[inline(always)]
+fn build<R: Register, U: Lane, const N: usize>(
+    register: impl Fn(usize) -> Option<R>,
+) -> Option<[U; N]> {
+    let size = size_of::<[U; N]>();
+    let mut vector = MaybeUninit::<[U; N]>::uninit();
+    let to = vector.as_mut_ptr().cast::<u8>();
+    let mut at = 0;
+    while at < size {
+        let value = register(at)?;
+        // SAFETY: each writes only bytes of the vector, or of `part`, which is as large as the largest register.
+        unsafe {
+            if at + R::BYTES <= size {
+                value.store(to.add(at));
+            } else {
+                let mut part = [0u8; 32];
+                value.store(part.as_mut_ptr());
+                core::ptr::copy_nonoverlapping(part.as_ptr(), to.add(at), size - at);
+            }
+        }
+        at += R::BYTES;
+    }
+    // SAFETY: the loop wrote all of its bytes, and any are a number.
+    Some(unsafe { vector.assume_init() })
+}
+
+/// Tries the wide registers if the vector fills one, and then the narrow ones.
+macro_rules! in_registers {
+    ($size:expr, |$R:ident| $attempt:expr) => {{
+        let mut result = None;
+        if Wide::BYTES > Narrow::BYTES && $size >= Wide::BYTES {
+            type $R = Wide;
+            result = $attempt;
+        }
+        if result.is_none() {
+            type $R = Narrow;
+            result = $attempt;
+        }
+        result
+    }};
+}
+
+#[inline(always)]
+fn zip_registers<T: Lane, U: Lane, const N: usize>(
+    op: Op,
+    a: &[T; N],
+    b: &[T; N],
+) -> Option<[U; N]> {
+    in_registers!(size_of::<[T; N]>(), |R| build(|at| R::zip(
+        op,
+        T::KIND,
+        load(a, at),
+        load(b, at)
+    )))
+}
+
+/// The lanes that hold numbers with a sign of this one's width.
+const fn signed(kind: Kind) -> Kind {
+    match kind {
+        U8 => I8,
+        U16 => I16,
+        U32 => I32,
+        U64 => I64,
+        it => it,
+    }
+}
+
+/// `Gt`, also for numbers without a sign where only those with one have an instruction.
+#[inline(always)]
+fn greater<T: Lane, U: Lane, const N: usize>(a: &[T; N], b: &[T; N]) -> Option<[U; N]> {
+    let with_sign = signed(T::KIND);
+    if with_sign == T::KIND {
+        return zip_registers(Op::Gt, a, b);
+    }
+    zip_registers(Op::Gt, a, b).or_else(|| {
+        in_registers!(size_of::<[T; N]>(), |R| build(|at| {
+            let top: R = load(&[T::TOP; N], at);
+            let a = R::zip(Op::Xor, T::KIND, load(a, at), top)?;
+            let b = R::zip(Op::Xor, T::KIND, load(b, at), top)?;
+            R::zip(Op::Gt, with_sign, a, b)
+        }))
+    })
+}
+
+#[inline(always)]
+fn inverted<U: Lane, const N: usize>(a: [U; N]) -> Option<[U; N]> {
+    in_registers!(size_of::<[U; N]>(), |R| build(|at| {
+        // SAFETY: the array is as large as the largest register.
+        let ones: R = unsafe { R::load([0xffu8; 32].as_ptr()) };
+        R::zip(Op::Xor, U::KIND, load(&a, at), ones)
+    }))
+}
+
+/// Applies an operator to each pair of lanes.
+#[inline(always)]
+pub fn zip<T: Lane, U: Lane, const N: usize>(
+    op: Op,
+    a: [T; N],
+    b: [T; N],
+    in_lane: impl Fn(T, T) -> U,
+) -> [U; N] {
+    let has_order = !matches!(T::KIND, F32 | F64);
+    let found = match op {
+        _ if size_of::<T>() != size_of::<U>() => None,
+        // A NaN is neither greater nor not.
+        Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge if !has_order => None,
+        Op::Ne => zip_registers(Op::Eq, &a, &b).and_then(inverted),
+        Op::Gt => greater(&a, &b),
+        Op::Lt => greater(&b, &a),
+        Op::Le => greater(&a, &b).and_then(inverted),
+        Op::Ge => greater(&b, &a).and_then(inverted),
+        _ => zip_registers(op, &a, &b),
+    };
+    match found {
+        Some(it) => it,
+        None => core::array::from_fn(|i| in_lane(a[i], b[i])),
+    }
+}
+
+/// Moves the bits of each lane by the amount in the other's, modulo a lane's width.
+#[inline(always)]
+pub fn shift<T: Lane, const N: usize>(
+    is_left: bool,
+    a: [T; N],
+    amounts: [T; N],
+    count: impl Fn(T) -> u32,
+    in_lane: impl Fn(T, T) -> T,
+) -> [T; N] {
+    let (size, bits) = (size_of::<[T; N]>(), 8 * size_of::<T>() as u32);
+    // Most amounts are one number in every lane, and then LLVM decides this at compile time.
+    let first = count(amounts[0]) % bits;
+    let found = if amounts.iter().all(|it| count(*it) % bits == first) {
+        in_registers!(size, |R| build(|at| R::shift(
+            is_left,
+            T::KIND,
+            load(&a, at),
+            first
+        )))
+    } else {
+        in_registers!(size, |R| build(|at| {
+            let last = load(&[T::LAST_BIT; N], at);
+            let amounts = R::zip(Op::And, T::KIND, load(&amounts, at), last)?;
+            R::shift_each(is_left, T::KIND, load(&a, at), amounts)
+        }))
+    };
+    match found {
+        Some(it) => it,
+        None => core::array::from_fn(|i| in_lane(a[i], amounts[i])),
+    }
+}
+
+/// Without their signs, though the least number stays as it is.
+#[inline(always)]
+pub fn abs<T: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> T) -> [T; N] {
+    let found = zip_registers(Op::Sub, &[T::ZERO; N], &a)
+        .and_then(|negative| zip_registers(Op::Max, &a, &negative));
+    match found {
+        Some(it) => it,
+        None => core::array::from_fn(|i| in_lane(a[i])),
+    }
+}
+
+/// Keeps the low bits of each lane, or extends it by its sign or by zeros.
+#[inline(always)]
+pub fn cast<T: Lane, U: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> U) -> [U; N] {
+    // Known before any loop is unrolled. LLVM would otherwise split the vectors into the lanes that the other way writes.
+    if const { !Narrow::EXISTS || is_float(T::KIND) || is_float(U::KIND) } {
+        return core::array::from_fn(|i| in_lane(a[i]));
+    }
+    let found = if size_of::<U>() < size_of::<T>() {
+        build::<Narrow, U, N>(|at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
+    } else {
+        build::<Narrow, U, N>(|at| widened(&a, at / size_of::<U>(), size_of::<U>()))
+    };
+    found.expect("every register can cast integers")
+}
+
+const fn is_float(kind: Kind) -> bool {
+    matches!(kind, F32 | F64)
+}
+
+/// An integer of this kind's sign, with twice its size.
+const fn double(kind: Kind) -> Kind {
+    match kind {
+        I8 => I16,
+        U8 => U16,
+        I16 => I32,
+        U16 => U32,
+        I32 => I64,
+        _ => U64,
+    }
+}
+
+/// An integer of half this kind's size.
+const fn half(kind: Kind) -> Kind {
+    match kind {
+        I64 | U64 => U32,
+        I32 | U32 => U16,
+        _ => U8,
+    }
+}
+
+/// A register of lanes from the one with this number, each extended to `size` bytes.
+#[inline(always)]
+fn widened<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Option<Narrow> {
+    let at = first * size_of::<T>();
+    // Each step widens one half of a register, so all that come from the same half share it.
+    let mut lanes: Narrow = load(a, at / 16 * 16);
+    let mut within = at % 16;
+    let (mut kind, mut own) = (T::KIND, size_of::<T>());
+    while own < size {
+        if within >= 8 {
+            lanes = moved_down::<8>(lanes);
+        }
+        lanes = Narrow::widen(kind, lanes)?;
+        within = within % 8 * 2;
+        (kind, own) = (double(kind), own * 2);
+    }
+    Some(lanes)
+}
+
+/// A register of lanes from the one with this number, each cut to `size` bytes.
+#[inline(always)]
+fn narrowed<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Option<Narrow> {
+    let zero: Narrow = load(&[0u8; 16], 0);
+    let (mut parts, mut count) = ([zero; 8], size_of::<T>() / size);
+    for (i, part) in parts.iter_mut().enumerate().take(count) {
+        let at = first * size_of::<T>() + 16 * i;
+        if at < size_of::<[T; N]>() {
+            *part = load(a, at);
+        }
+    }
+    let mut kind = T::KIND;
+    while count > 1 {
+        count /= 2;
+        for i in 0..count {
+            parts[i] = Narrow::narrow(kind, parts[2 * i], parts[2 * i + 1])?;
+        }
+        kind = half(kind);
+    }
+    Some(parts[0])
+}
+
+/// Whether this target has the instructions.
+#[inline(always)]
+pub const fn has_registers() -> bool {
+    Narrow::EXISTS
+}
+
+/// Each lane of `a` where the mask has its top bit, and of `b` elsewhere.
+#[inline(always)]
+pub fn select<M: Lane, T: Lane, const N: usize>(
+    mask: [M; N],
+    a: [T; N],
+    b: [T; N],
+    is_set: impl Fn(M) -> bool,
+) -> [T; N] {
+    let found = if size_of::<M>() == size_of::<T>() {
+        in_registers!(size_of::<[T; N]>(), |R| build(|at| {
+            let zero: R = load(&[M::ZERO; N], at);
+            let mask = R::zip(Op::Gt, signed(M::KIND), zero, load(&mask, at))?;
+            let (a, b): (R, R) = (load(&a, at), load(&b, at));
+            let changed = R::zip(Op::And, T::KIND, R::zip(Op::Xor, T::KIND, a, b)?, mask)?;
+            R::zip(Op::Xor, T::KIND, changed, b)
+        }))
+    } else {
+        None
+    };
+    match found {
+        Some(it) => it,
+        None => core::array::from_fn(|i| if is_set(mask[i]) { a[i] } else { b[i] }),
+    }
+}
+
+/// Each lane of `a` whose bit is set, with the first one lowest, and of `b` elsewhere.
+#[inline(always)]
+pub fn select_by_bits<T: Lane, const N: usize>(bits: u64, a: [T; N], b: [T; N]) -> [T; N] {
+    core::array::from_fn(|i| if bits >> i & 1 == 1 { a[i] } else { b[i] })
+}
+
+/// Combines the lanes by an operator for which their order doesn't matter, and then `start`.
+#[inline(always)]
+pub fn fold<T: Lane, const N: usize>(
+    op: Op,
+    start: T,
+    a: [T; N],
+    in_lane: impl Fn(T, T) -> T,
+) -> T {
+    match folded(op, &a) {
+        Some(it) => in_lane(start, it),
+        None => a.iter().fold(start, |so_far, it| in_lane(so_far, *it)),
+    }
+}
+
+#[inline(always)]
+fn folded<T: Lane, const N: usize>(op: Op, a: &[T; N]) -> Option<T> {
+    let size = size_of::<[T; N]>();
+    // Zeros after the end of a vector would be lanes too.
+    if !size.is_multiple_of(16) {
+        return None;
+    }
+    let mut all: Narrow = load(a, 0);
+    let mut at = 16;
+    while at < size {
+        all = Narrow::zip(op, T::KIND, all, load(a, at))?;
+        at += 16;
+    }
+    // Each step leaves half as many bytes, until those of one lane.
+    all = halved::<8>(op, T::KIND, all)?;
+    if size_of::<T>() < 8 {
+        all = halved::<4>(op, T::KIND, all)?;
+    }
+    if size_of::<T>() < 4 {
+        all = halved::<2>(op, T::KIND, all)?;
+    }
+    if size_of::<T>() < 2 {
+        all = halved::<1>(op, T::KIND, all)?;
+    }
+    let mut lanes = [T::ZERO; 16];
+    // SAFETY: the array has at least a byte for each of its 16 lanes.
+    unsafe { all.store(lanes.as_mut_ptr().cast()) };
+    Some(lanes[0])
+}
+
+/// Combines the first bytes with as many that follow them.
+#[inline(always)]
+fn halved<const LEFT: usize>(op: Op, kind: Kind, all: Narrow) -> Option<Narrow> {
+    Narrow::zip(op, kind, all, moved_down::<LEFT>(all))
+}
+
+/// The register's bytes from this one on, and then those before it.
+#[inline(always)]
+fn moved_down<const FROM: usize>(all: Narrow) -> Narrow {
+    let mut bytes = [0u8; 16];
+    // SAFETY: the arrays are as large as the registers.
+    unsafe {
+        all.store(bytes.as_mut_ptr());
+        let moved: [u8; 16] = core::array::from_fn(|i| bytes[(i + FROM) % 16]);
+        Narrow::load(moved.as_ptr())
+    }
+}
+
+/// The byte of the table at each index, or 0 if it is past the end.
+#[inline(always)]
+pub fn look_up<T: Lane, const LENGTH: usize, const N: usize>(
+    table: [T; LENGTH],
+    indices: [T; N],
+    index: impl Fn(T) -> usize,
+) -> [T; N] {
+    if (LENGTH, N) == (16, 16)
+        && T::KIND == U8
+        && let Some(it) = build(|at| Narrow::look_up(load(&table, at), load(&indices, at)))
+    {
+        return it;
+    }
+    core::array::from_fn(|i| table.get(index(indices[i])).copied().unwrap_or(T::ZERO))
+}
+
+/// A bit for each lane, with the first one lowest.
+#[inline(always)]
+pub fn bitmask<T: Lane, const N: usize>(lanes: [T; N], is_set: impl Fn(T) -> bool) -> u64 {
+    in_registers!(size_of::<[T; N]>(), |R| bits_in::<R, T, N>(&lanes)).unwrap_or_else(|| {
+        let mut bits = 0;
+        for (lane, it) in lanes.into_iter().enumerate() {
+            bits |= (is_set(it) as u64) << lane;
+        }
+        bits
+    })
+}
+
+#[inline(always)]
+fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> {
+    let (size, mut bits, mut at) = (size_of::<[T; N]>(), 0, 0);
+    while at < size {
+        bits |= R::top_bits(T::KIND, load(lanes, at))? << (at / size_of::<T>());
+        at += R::BYTES;
+    }
+    Some(bits)
+}

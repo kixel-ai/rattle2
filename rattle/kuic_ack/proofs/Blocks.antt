@@ -1,0 +1,425 @@
+-- Reading the ranges of an ACK: what is read is some, and what some are written as is read as them.
+from RattleGenerated.Prelude use ThisTarget
+mod Blocks ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_ack.crate.needs as needs
+from Rattle.kuic_ack.specs.Blocks use Gaps, Next, Walks, fields, gaps, newest_first
+from Rattle.kuic_ack.specs.Lemmas.Blocks use
+    Read, apart_last, few, first, flat, from_zero, newest_first_last, newest_first_length, next_first, next_none, next_then,
+    no_walk, none_more, read_first, read_then, then_more
+from Rattle.kuic_fields.specs.Lemmas.Lists use split_is
+from Rattle.kuic_base.specs.Lemmas.Ranges use all_split, all_weaken
+from Rattle.kuic_base.specs.Sets use All, Apart, Intervals
+from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from native.List use drop, length, length-append, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub blocks-impl-Blocks-a-read-returns-in_err-first-clause-inverse {𝓁} : needs.blocks-impl-Blocks-a-read-returns-in_err-first-clause-inverse-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-in_err-first-clause-inverse known bytes rest ranges walks sized is =
+    let (size, after, start, more, all, _, reads, _, _) = first _ _ _ bytes rest ranges walks sized is in
+    let got = known.get_var-first.ensures.finds size (after ++ rest) _ reads (grind_qf) in grind_qf only (got.0, known.in_err-first.is)
+
+pub blocks-impl-Blocks-a-read-returns-else-checked_sub-clause-inverse {𝓁} : needs.blocks-impl-Blocks-a-read-returns-else-checked_sub-clause-inverse-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-else-checked_sub-clause-inverse known bytes rest ranges walks sized is =
+    let (size, after, start, more, all, _, reads, _, _) = first _ _ _ bytes rest ranges walks sized is in
+    let got = known.get_var-first.ensures.finds size (after ++ rest) _ reads (grind_qf) in grind_qf
+
+pub blocks-impl-Blocks-a-read-blocks-init {𝓁} : needs.blocks-impl-Blocks-a-read-blocks-init-goal {𝓁}
+blocks-impl-Blocks-a-read-blocks-init known = record {
+  count = omega;
+  forward =
+    let (size, reads, is) = known.get_var-first.ensures.reads _ known.in_ok-first.is in
+    let here = known.checked_sub-smallest.ensures.value in
+    let some = known.in-Some.is in
+    let low : known.in-Some.field-0 ≤ known.args.largest = grind_qf only (here, some) in
+    let gap : known.in_ok-first.field-0 ≡ known.args.largest - known.in-Some.field-0 = grind_qf only (here, some) in
+    (size, grind_qf only (is, known.new-rest.ensures, known.rest-start.ensures),
+      read_first _ _ size low (subst (λ it. ReadsVarint size it) gap reads));
+  back = λ bytes rest ranges walks sized is.
+    let (size, after, start, more, all, ordered, reads, others, count) = first _ _ _ bytes rest ranges walks sized is in
+    let got = known.get_var-first.ensures.finds size (after ++ rest) _ reads (grind_qf) in
+    let here = known.checked_sub-smallest.ensures.value in
+    let low : start ≡ known.in-Some.field-0 = grind_qf only (here, known.in-Some.is, got.0, known.in_ok-first.is, ordered) in
+    (after, more, subst (λ it. Gaps it after more) low others, got.1, omega count);
+}
+
+-- What the rest is at the head of the loop, if there was something to find.
+pub blocks-impl-Blocks-a-read-returns-in_err-gap-clause-inverse {𝓁} : needs.blocks-impl-Blocks-a-read-returns-in_err-gap-clause-inverse-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-in_err-gap-clause-inverse known bytes rest ranges walks sized is =
+    let (tail, others, left, here, count) = known.blocks.invariant.back bytes rest ranges walks sized is in
+    let (gap, size, after, start, end, more, all, ordered, below, gap_reads, size_reads, _, _) =
+      then_more _ (known.args.more - known.blocks.done) _ tail rest others left (omega count) (omega (known.blocks-test.is)) here in
+    let got = known.get_var-gap.ensures.finds gap _ _ gap_reads all in
+    grind_qf only (got.0, known.in_err-gap.is)
+
+pub blocks-impl-Blocks-a-read-returns-else-checked_sub-2-clause-inverse {𝓁} : needs.blocks-impl-Blocks-a-read-returns-else-checked_sub-2-clause-inverse-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-else-checked_sub-2-clause-inverse known bytes rest ranges walks sized is =
+    let (tail, others, left, here, count) = known.blocks.invariant.back bytes rest ranges walks sized is in
+    let (gap, size, after, start, end, more, all, ordered, below, gap_reads, size_reads, _, _) =
+      then_more _ (known.args.more - known.blocks.done) _ tail rest others left (omega count) (omega (known.blocks-test.is)) here in
+    let got = known.get_var-gap.ensures.finds gap _ _ gap_reads all in
+    grind_qf only (got.0, known.in_ok-gap.is, known.checked_sub-end.ensures, known.in-None-checked_sub.is, below)
+
+pub blocks-impl-Blocks-a-read-returns-in_err-size-clause-inverse {𝓁} : needs.blocks-impl-Blocks-a-read-returns-in_err-size-clause-inverse-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-in_err-size-clause-inverse known bytes rest ranges walks sized is =
+    let (tail, others, left, here, count) = known.blocks.invariant.back bytes rest ranges walks sized is in
+    let (gap, size, after, start, end, more, all, ordered, below, gap_reads, size_reads, _, _) =
+      then_more _ (known.args.more - known.blocks.done) _ tail rest others left (omega count) (omega (known.blocks-test.is)) here in
+    let got = known.get_var-gap.ensures.finds gap _ _ gap_reads all in
+    let last = known.get_var-size.ensures.finds size _ _ size_reads got.1 in
+    grind_qf only (last.0, known.in_err-size.is)
+
+pub blocks-impl-Blocks-a-read-returns-else-checked_sub-3-clause-inverse {𝓁} : needs.blocks-impl-Blocks-a-read-returns-else-checked_sub-3-clause-inverse-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-else-checked_sub-3-clause-inverse known bytes rest ranges walks sized is =
+    let (tail, others, left, here, count) = known.blocks.invariant.back bytes rest ranges walks sized is in
+    let (gap, size, after, start, end, more, all, ordered, below, gap_reads, size_reads, _, _) =
+      then_more _ (known.args.more - known.blocks.done) _ tail rest others left (omega count) (omega (known.blocks-test.is)) here in
+    let got = known.get_var-gap.ensures.finds gap _ _ gap_reads all in
+    let last = known.get_var-size.ensures.finds size _ _ size_reads got.1 in
+    let top : known.in-Some-checked_sub.field-0 ≡ end =
+      grind_qf only (got.0, known.in_ok-gap.is, known.checked_sub-end.ensures, known.in-Some-checked_sub.is, below) in
+    grind_qf only (last.0, top, known.in_ok-size.is, known.checked_sub-start.ensures, known.in-None-checked_sub-2.is, ordered)
+
+pub blocks-impl-Blocks-a-read-blocks-preserved {𝓁} : needs.blocks-impl-Blocks-a-read-blocks-preserved-goal {𝓁}
+blocks-impl-Blocks-a-read-blocks-preserved known =
+    let end = known.in-Some-checked_sub.field-0 in
+    let start = known.in-Some-checked_sub-2.field-0 in
+    let below : end + 2 ≤ known.blocks.smallest = grind_qf only (known.checked_sub-end.ensures, known.in-Some-checked_sub.is) in
+    let gap_is : known.in_ok-gap.field-0 ≡ known.blocks.smallest - (end + 2) =
+      grind_qf only (known.checked_sub-end.ensures, known.in-Some-checked_sub.is) in
+    let ordered : start ≤ end = grind_qf only (known.checked_sub-start.ensures, known.in-Some-checked_sub-2.is) in
+    let size_is : known.in_ok-size.field-0 ≡ end - start =
+      grind_qf only (known.checked_sub-start.ensures, known.in-Some-checked_sub-2.is) in
+    record {
+      count = omega (known.blocks-test.is, known.done.is);
+      forward =
+        let (consumed, all, before) = known.blocks.invariant.forward in
+        let (gap, gap_reads, one) = known.get_var-gap.ensures.reads _ known.in_ok-gap.is in
+        let (size, size_reads, two) = known.get_var-size.ensures.reads _ known.in_ok-size.is in
+        let after = known.borrow-get_var-3.new.rest.now in
+        ( consumed ++ (gap ++ size),
+          all ∙ ap (λ it. consumed ++ it) (one ∙ ap (λ it. gap ++ it) two ∙ sym (append_assoc gap size after))
+            ∙ sym (append_assoc consumed (gap ++ size) after),
+          subst (λ it. Read known.args.largest start it (consumed ++ (gap ++ size))) (sym known.done.is)
+            (read_then known.args.largest known.blocks.smallest known.blocks.done start end consumed gap size before ordered below
+              (subst (λ it. ReadsVarint gap it) gap_is gap_reads) (subst (λ it. ReadsVarint size it) size_is size_reads)) );
+      back = λ bytes rest ranges walks sized is.
+        let (tail, others, left, here, count) = known.blocks.invariant.back bytes rest ranges walks sized is in
+        let (gap, size, after, start2, end2, more, all, ordered2, below2, gap_reads, size_reads, last, few) =
+          then_more _ (known.args.more - known.blocks.done) _ tail rest others left (omega count) (omega (known.blocks-test.is)) here in
+        let got = known.get_var-gap.ensures.finds gap _ _ gap_reads all in
+        let got2 = known.get_var-size.ensures.finds size _ _ size_reads got.1 in
+        let same_end : end2 ≡ end = grind_qf only (got.0, known.in_ok-gap.is, gap_is, below, below2) in
+        let same : start2 ≡ start = grind_qf only (got2.0, known.in_ok-size.is, size_is, ordered, ordered2, same_end) in
+        (after, more, subst (λ it. Gaps it after more) same last, got2.1, omega (few, known.done.is, known.blocks-test.is));
+    }
+
+pub blocks-impl-Blocks-a-read-invariant_of-result {𝓁} : needs.blocks-impl-Blocks-a-read-invariant_of-result-goal {𝓁}
+blocks-impl-Blocks-a-read-invariant_of-result known =
+    let (consumed, all, before) = known.blocks.invariant.forward in
+    let (ranges, walks, _) = before [] [] refl in
+    let whole : known.rest-start.result.now ≡ consumed ++ known.blocks.rest.rest.now = grind_qf only (all, known.rest-start.ensures) in
+    let parts = split_is _ consumed _ _ _ _ whole (grind_qf only (known.len.ensures, known.remaining.ensures))
+          known.split_at-bytes.ensures.front known.split_at-bytes.ensures.rest in
+    record { walked = (ranges, subst (λ it. Walks known.args.largest it ranges) (append-nil consumed ∙ sym parts.0) walks) }
+
+pub blocks-impl-Blocks-a-read-returns-clause-reads {𝓁} : needs.blocks-impl-Blocks-a-read-returns-clause-reads-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-clause-reads known read is =
+    let (consumed, all, before) = known.blocks.invariant.forward in
+    let (ranges, walks, sized) = before [] [] refl in
+    let whole : known.rest-start.result.now ≡ consumed ++ known.blocks.rest.rest.now = grind_qf only (all, known.rest-start.ensures) in
+    let parts = split_is _ consumed _ _ _ _ whole (grind_qf only (known.len.ensures, known.remaining.ensures))
+          known.split_at-bytes.ensures.front known.split_at-bytes.ensures.rest in
+    let bytes : consumed ≡ read.bytes.now = grind_qf only (is, parts.0) in
+    ( grind_qf only (all, bytes, parts.1, known.end-buf, known.new-buf.ensures),
+      grind_qf only is,
+      (ranges, subst (λ it. Walks known.args.largest it ranges) (append-nil consumed ∙ bytes) walks,
+        omega (sized, known.blocks.invariant.count, known.blocks-test.is)) )
+
+pub blocks-impl-Blocks-a-read-returns-clause-inverse {𝓁} : needs.blocks-impl-Blocks-a-read-returns-clause-inverse-goal {𝓁}
+blocks-impl-Blocks-a-read-returns-clause-inverse known bytes rest ranges walks sized is =
+    let (tail, others, left, here, count) = known.blocks.invariant.back bytes rest ranges walks sized is in
+    let none = none_more _ tail others left (omega (count, known.blocks-test.is)) in
+    let after : known.blocks.rest.rest.now ≡ rest = here ∙ ap (λ it. it ++ rest) none in
+    let whole : known.rest-start.result.now ≡ bytes ++ known.blocks.rest.rest.now = grind_qf only (is, after, known.rest-start.ensures) in
+    let parts = split_is _ bytes _ _ _ _ whole (grind_qf only (known.len.ensures, known.remaining.ensures))
+          known.split_at-bytes.ensures.front known.split_at-bytes.ensures.rest in
+    grind_qf only (parts.0, parts.1, after, known.end-buf, known.new-buf.ensures)
+
+-- ---- Iterating
+
+pub blocks-impl-AckIter-a-next-overflow_sub-start {𝓁} : needs.blocks-impl-AckIter-a-next-overflow_sub-start-goal {𝓁}
+blocks-impl-AckIter-a-next-overflow_sub-start known =
+    let (ranges, walks) = known.ranges.self-invariant.walked in
+    let (size, after, start, more, _, split, ordered, reads, others) =
+      next_first _ _ ranges walks (grind_qf only (known.is_empty.ensures, known.if-is_empty.is)) in
+    let got = known.get_var-size.ensures.finds size after _ reads (grind_qf only (split, known.new-rest.ensures)) in
+    grind_qf only (got.0, known.in-Ok.is)
+
+pub blocks-impl-AckIter-a-next-overflow_sub-largest {𝓁} : needs.blocks-impl-AckIter-a-next-overflow_sub-largest-goal {𝓁}
+blocks-impl-AckIter-a-next-overflow_sub-largest known =
+    let (ranges, walks) = known.ranges.self-invariant.walked in
+    let (size, after, start, more, _, split, ordered, reads, others) =
+      next_first _ _ ranges walks (grind_qf only (known.is_empty.ensures, known.if-is_empty.is)) in
+    let got = known.get_var-size.ensures.finds size after _ reads (grind_qf only (split, known.new-rest.ensures)) in
+    let some : 0 < length after = grind_qf only (got.1, known.remaining.ensures, known.if-remaining-gt0.is) in
+    let (gap, last, end, split2, below, gap_reads, _) = next_then _ _ more others some in
+    let got2 = known.get_var-gap.ensures.finds gap last _ gap_reads (got.1 ∙ split2) in
+    grind_qf only (got.0, known.in-Ok.is, known.start.is, ordered, got2.0, known.in-Ok-get_var.is, below)
+
+pub blocks-impl-AckIter-a-next-overflow_sub-largest-then-remaining-gt0 {𝓁} : needs.blocks-impl-AckIter-a-next-overflow_sub-largest-then-remaining-gt0-goal {𝓁}
+blocks-impl-AckIter-a-next-overflow_sub-largest-then-remaining-gt0 known =
+    let (ranges, walks) = known.ranges.self-invariant.walked in
+    let (size, after, start, more, _, split, ordered, reads, others) =
+      next_first _ _ ranges walks (grind_qf only (known.is_empty.ensures, known.if-is_empty.is)) in
+    let got = known.get_var-size.ensures.finds size after _ reads (grind_qf only (split, known.new-rest.ensures)) in
+    let some : 0 < length after = grind_qf only (got.1, known.remaining.ensures, known.if-remaining-gt0.is) in
+    let (gap, last, end, split2, below, gap_reads, _) = next_then _ _ more others some in
+    let got2 = known.get_var-gap.ensures.finds gap last _ gap_reads (got.1 ∙ split2) in
+    grind_qf only (got.0, known.in-Ok.is, known.start.is, ordered, got2.0, known.in-Ok-get_var.is, below)
+
+pub blocks-impl-AckIter-a-next-returns {𝓁} : needs.blocks-impl-AckIter-a-next-returns-goal {𝓁}
+blocks-impl-AckIter-a-next-returns known ranges walks =
+    let (size, after, start, more, all, split, ordered, reads, others) =
+      next_first _ _ ranges walks (grind_qf only (known.is_empty.ensures, known.if-is_empty.is)) in
+    let got = known.get_var-size.ensures.finds size after _ reads (grind_qf only (split, known.new-rest.ensures)) in
+    let start_is : start ≡ known.start.result = grind_qf only (got.0, known.in-Ok.is, known.start.is, ordered) in
+    let bytes : known.rest-bytes.result.now ≡ known.if-remaining-gt0.rest.rest.now = grind_qf only known.rest-bytes.ensures in
+    let left : Walks known.if-remaining-gt0.self-largest known.rest-bytes.result.now more =
+      elim known.if-remaining-gt0.branch [
+        inl way ↦
+          let some : 0 < length after = grind_qf only (got.1, known.remaining.ensures, way.if-remaining-gt0.is) in
+          let (gap, last, end, split2, below, gap_reads, walks2) = next_then _ _ more others some in
+          let got2 = way.get_var-gap.ensures.finds gap last _ gap_reads (got.1 ∙ split2) in
+          let last_is : last ≡ known.rest-bytes.result.now = grind_qf only (got2.1, bytes, way.rest-is) in
+          let end_is : end ≡ known.if-remaining-gt0.self-largest =
+            grind_qf only (got2.0, way.in-Ok-get_var.is, way.self-largest-is, start_is, below) in
+          subst (λ it. Walks known.if-remaining-gt0.self-largest it more) last_is (subst (λ it. Walks it last more) end_is walks2)
+        | inr way ↦
+          let nothing = next_none _ _ more others (grind_qf only (got.1, known.remaining.ensures, way.if-remaining-gt0.is)) in
+          subst (λ it. Walks known.if-remaining-gt0.self-largest known.rest-bytes.result.now it) (sym nothing.0)
+            (bytes ∙ grind_qf only (way.rest-is, got.1, nothing.1))
+      ] in
+    let rest : Walks known.args.self.new.largest known.args.self.new.bytes.now more =
+      subst (λ it. Walks it.largest it.bytes.now more) (sym known.end-self) left in
+    subst (λ it. Next it (some (known.start.result, known.args.self.old.largest)) (Walks known.args.self.new.largest known.args.self.new.bytes.now)) (sym all)
+      (grind_qf only start_is, rest)
+
+pub blocks-impl-AckIter-a-next-invariant_of-self {𝓁} : needs.blocks-impl-AckIter-a-next-invariant_of-self-goal {𝓁}
+blocks-impl-AckIter-a-next-invariant_of-self known =
+    let (ranges, walks) = known.ranges.self-invariant.walked in
+    let (size, after, start, more, all, split, ordered, reads, others) =
+      next_first _ _ ranges walks (grind_qf only (known.is_empty.ensures, known.if-is_empty.is)) in
+    let got = known.get_var-size.ensures.finds size after _ reads (grind_qf only (split, known.new-rest.ensures)) in
+    let start_is : start ≡ known.start.result = grind_qf only (got.0, known.in-Ok.is, known.start.is, ordered) in
+    let bytes : known.rest-bytes.result.now ≡ known.if-remaining-gt0.rest.rest.now = grind_qf only known.rest-bytes.ensures in
+    let left : Walks known.if-remaining-gt0.self-largest known.rest-bytes.result.now more =
+      elim known.if-remaining-gt0.branch [
+        inl way ↦
+          let some : 0 < length after = grind_qf only (got.1, known.remaining.ensures, way.if-remaining-gt0.is) in
+          let (gap, last, end, split2, below, gap_reads, walks2) = next_then _ _ more others some in
+          let got2 = way.get_var-gap.ensures.finds gap last _ gap_reads (got.1 ∙ split2) in
+          let last_is : last ≡ known.rest-bytes.result.now = grind_qf only (got2.1, bytes, way.rest-is) in
+          let end_is : end ≡ known.if-remaining-gt0.self-largest =
+            grind_qf only (got2.0, way.in-Ok-get_var.is, way.self-largest-is, start_is, below) in
+          subst (λ it. Walks known.if-remaining-gt0.self-largest it more) last_is (subst (λ it. Walks it last more) end_is walks2)
+        | inr way ↦
+          let nothing = next_none _ _ more others (grind_qf only (got.1, known.remaining.ensures, way.if-remaining-gt0.is)) in
+          subst (λ it. Walks known.if-remaining-gt0.self-largest known.rest-bytes.result.now it) (sym nothing.0)
+            (bytes ∙ grind_qf only (way.rest-is, got.1, nothing.1))
+      ] in
+    record { walked = (more, left) }
+
+-- ---- Writing
+
+-- What `next_back` gave, and what it left.
+last_of : (before after : Intervals) (range : ℕ × ℕ) (most : ℕ) → before ≡ after ++ [ range ] → Apart before
+    → All (λ (it : ℕ × ℕ). it.1 ≤ most) before
+    → Apart after × (range.0 < range.1) × All (λ (it : ℕ × ℕ). it.1 < range.0) after × (range.1 ≤ most)
+      × (newest_first before ≡ (range.0, range.1 - 1) ∷ newest_first after)
+last_of before after range most is apart within =
+    let kept = apart_last after range (subst Apart is apart) in
+    ( kept.0, kept.1, kept.2, (all_split after [ range ] (subst (All (λ (it : ℕ × ℕ). it.1 ≤ most)) is within)).1.0,
+      ap newest_first is ∙ newest_first_last after range )
+
+last_with : (before after : Intervals) (range : ℕ × ℕ) → before ≡ after ++ [ range ] → Apart before
+    → Apart after × (range.0 < range.1) × All (λ (it : ℕ × ℕ). it.1 < range.0) after
+      × (newest_first before ≡ (range.0, range.1 - 1) ∷ newest_first after)
+last_with before after range is apart =
+    let kept = apart_last after range (subst Apart is apart) in
+    (kept.0, kept.1, kept.2, ap newest_first is ∙ newest_first_last after range)
+
+pub blocks-write-overflow_sub-end {𝓁} : needs.blocks-write-overflow_sub-end-goal {𝓁}
+blocks-write-overflow_sub-end known =
+    let range : ℕ × ℕ = (known.in-Some.field-0.start, known.in-Some.field-0.end) in
+    let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
+      grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
+    let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
+    omega (some_, within)
+
+pub blocks-write-write_var-requires {𝓁} : needs.blocks-write-write_var-requires-goal {𝓁}
+blocks-write-write_var-requires known =
+    let range : ℕ × ℕ = (known.in-Some.field-0.start, known.in-Some.field-0.end) in
+    let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
+      grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
+    let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
+    omega (some_, within)
+
+pub blocks-write-overflow_sub-end-2 {𝓁} : needs.blocks-write-overflow_sub-end-2-goal {𝓁}
+blocks-write-overflow_sub-end-2 known =
+    let range : ℕ × ℕ = (known.in-Some.field-0.start, known.in-Some.field-0.end) in
+    let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
+      grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
+    let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
+    omega (some_, within)
+
+pub blocks-write-overflow_sub-end-3 {𝓁} : needs.blocks-write-overflow_sub-end-3-goal {𝓁}
+blocks-write-overflow_sub-end-3 known =
+    let range : ℕ × ℕ = (known.in-Some.field-0.start, known.in-Some.field-0.end) in
+    let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
+      grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
+    let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
+    omega (some_, within)
+
+pub blocks-write-write_var-4-requires {𝓁} : needs.blocks-write-write_var-4-requires-goal {𝓁}
+blocks-write-write_var-4-requires known =
+    let range : ℕ × ℕ = (known.in-Some.field-0.start, known.in-Some.field-0.end) in
+    let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
+      grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
+    let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
+    omega (some_, within)
+
+pub blocks-write-write_var-3-requires {𝓁} : needs.blocks-write-write_var-3-requires-goal {𝓁}
+blocks-write-write_var-3-requires known =
+    let count = few 0 (2 ^ 62) _ known.len.ensures.apart (from_zero _) known.requires.small omega in
+    omega (count, known.len.ensures.value)
+
+pub blocks-write-blocks-init {𝓁} : needs.blocks-write-blocks-init-goal {𝓁}
+blocks-write-blocks-init known =
+    let range : ℕ × ℕ = (known.in-Some.field-0.start, known.in-Some.field-0.end) in
+    let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
+      grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
+    let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
+    let low = known.in-Some.field-0.start in
+    let end = known.in-Some.field-0.end in
+    let rest = newest_first known.borrow-next_back.new in
+    let sized : known.count.result ≡ length ((low, end - 1) ∷ rest) =
+      known.count.is ∙ known.len.ensures.value ∙ sym (newest_first_length _) ∙ ap length order in
+    record {
+      low = omega (some_, within);
+      before = below;
+      apart = apart;
+      wrote =
+        ap (λ it. it ++ gaps low rest)
+            (known.write_var-4.ensures.value ∙ ap (λ it. it ++ varint (end - 1 - low)) (known.write_var-3.ensures.value
+              ∙ ap (λ it. it ++ varint (known.count.result - 1)) (known.write_var-2.ensures.value ∙ ap (λ it. it ++ varint known.args.delay) known.write_var.ensures.value)))
+          ∙ flat known.args.out.old _ _ _ _ (gaps low rest)
+          ∙ ap (λ it. known.args.out.old ++ (varint (end - 1) ++ (varint known.args.delay ++ (varint (it - 1) ++ (varint (end - 1 - low) ++ gaps low rest))))) sized
+          ∙ ap (λ it. known.args.out.old ++ fields known.args.delay it) (sym order);
+    }
+
+pub blocks-write-overflow_sub-low {𝓁} : needs.blocks-write-overflow_sub-low-goal {𝓁}
+blocks-write-overflow_sub-low known =
+    let range : ℕ × ℕ = (known.in-Some-next_back.field-0.start, known.in-Some-next_back.field-0.end) in
+    let is : known.blocks.rest ≡ known.borrow-next_back-2.new ++ [ range ] =
+      grind_qf only (known.next_back.ensures.value.lower, known.in-Some-next_back.is) in
+    let before = subst (All (λ (it : ℕ × ℕ). it.1 < known.blocks.low)) is known.blocks.invariant.before in
+    let ends = all_split known.borrow-next_back-2.new [ range ] before in
+    let (apart, some_, below, order) = last_with _ _ range is known.blocks.invariant.apart in
+    omega (some_, ends.1.0, known.blocks.invariant.low)
+
+pub blocks-write-overflow_sub-low-in-Some {𝓁} : needs.blocks-write-overflow_sub-low-in-Some-goal {𝓁}
+blocks-write-overflow_sub-low-in-Some known =
+    let range : ℕ × ℕ = (known.in-Some-next_back.field-0.start, known.in-Some-next_back.field-0.end) in
+    let is : known.blocks.rest ≡ known.borrow-next_back-2.new ++ [ range ] =
+      grind_qf only (known.next_back.ensures.value.lower, known.in-Some-next_back.is) in
+    let before = subst (All (λ (it : ℕ × ℕ). it.1 < known.blocks.low)) is known.blocks.invariant.before in
+    let ends = all_split known.borrow-next_back-2.new [ range ] before in
+    let (apart, some_, below, order) = last_with _ _ range is known.blocks.invariant.apart in
+    omega (some_, ends.1.0, known.blocks.invariant.low)
+
+pub blocks-write-overflow_sub-end-in-Some {𝓁} : needs.blocks-write-overflow_sub-end-in-Some-goal {𝓁}
+blocks-write-overflow_sub-end-in-Some known =
+    let range : ℕ × ℕ = (known.in-Some-next_back.field-0.start, known.in-Some-next_back.field-0.end) in
+    let is : known.blocks.rest ≡ known.borrow-next_back-2.new ++ [ range ] =
+      grind_qf only (known.next_back.ensures.value.lower, known.in-Some-next_back.is) in
+    let before = subst (All (λ (it : ℕ × ℕ). it.1 < known.blocks.low)) is known.blocks.invariant.before in
+    let ends = all_split known.borrow-next_back-2.new [ range ] before in
+    let (apart, some_, below, order) = last_with _ _ range is known.blocks.invariant.apart in
+    omega (some_, ends.1.0, known.blocks.invariant.low)
+
+pub blocks-write-overflow_sub-end-in-Some-2 {𝓁} : needs.blocks-write-overflow_sub-end-in-Some-2-goal {𝓁}
+blocks-write-overflow_sub-end-in-Some-2 known =
+    let range : ℕ × ℕ = (known.in-Some-next_back.field-0.start, known.in-Some-next_back.field-0.end) in
+    let is : known.blocks.rest ≡ known.borrow-next_back-2.new ++ [ range ] =
+      grind_qf only (known.next_back.ensures.value.lower, known.in-Some-next_back.is) in
+    let before = subst (All (λ (it : ℕ × ℕ). it.1 < known.blocks.low)) is known.blocks.invariant.before in
+    let ends = all_split known.borrow-next_back-2.new [ range ] before in
+    let (apart, some_, below, order) = last_with _ _ range is known.blocks.invariant.apart in
+    omega (some_, ends.1.0, known.blocks.invariant.low)
+
+pub blocks-write-write_var-in-Some-2-requires {𝓁} : needs.blocks-write-write_var-in-Some-2-requires-goal {𝓁}
+blocks-write-write_var-in-Some-2-requires known =
+    let range : ℕ × ℕ = (known.in-Some-next_back.field-0.start, known.in-Some-next_back.field-0.end) in
+    let is : known.blocks.rest ≡ known.borrow-next_back-2.new ++ [ range ] =
+      grind_qf only (known.next_back.ensures.value.lower, known.in-Some-next_back.is) in
+    let before = subst (All (λ (it : ℕ × ℕ). it.1 < known.blocks.low)) is known.blocks.invariant.before in
+    let ends = all_split known.borrow-next_back-2.new [ range ] before in
+    let (apart, some_, below, order) = last_with _ _ range is known.blocks.invariant.apart in
+    omega (some_, ends.1.0, known.blocks.invariant.low)
+
+pub blocks-write-blocks-preserved {𝓁} : needs.blocks-write-blocks-preserved-goal {𝓁}
+blocks-write-blocks-preserved known =
+    let range : ℕ × ℕ = (known.in-Some-next_back.field-0.start, known.in-Some-next_back.field-0.end) in
+    let is : known.blocks.rest ≡ known.borrow-next_back-2.new ++ [ range ] =
+      grind_qf only (known.next_back.ensures.value.lower, known.in-Some-next_back.is) in
+    let before = subst (All (λ (it : ℕ × ℕ). it.1 < known.blocks.low)) is known.blocks.invariant.before in
+    let ends = all_split known.borrow-next_back-2.new [ range ] before in
+    let (apart, some_, below, order) = last_with _ _ range is known.blocks.invariant.apart in
+    let low = known.in-Some-next_back.field-0.start in
+    let end = known.in-Some-next_back.field-0.end in
+    let rest = newest_first known.borrow-next_back-2.new in
+    let first_ = varint (known.blocks.low - end - 1) in
+    let second = varint (end - 1 - low) in
+    let same : known.blocks.low - end - 1 ≡ known.blocks.low - (end - 1 + 2) = omega some_ in
+    record {
+      low = omega (some_, ends.1.0, known.blocks.invariant.low);
+      before = below;
+      apart = apart;
+      wrote =
+        ap (λ it. it ++ gaps low rest) (known.write_var-in-Some-2.ensures.value ∙ ap (λ it. it ++ second) known.write_var-in-Some.ensures.value)
+          ∙ append_assoc (known.blocks.out ++ first_) second (gaps low rest)
+          ∙ append_assoc known.blocks.out first_ (second ++ gaps low rest)
+          ∙ ap (λ it. known.blocks.out ++ (varint it ++ (second ++ gaps low rest)))
+              same
+          ∙ ap (λ it. known.blocks.out ++ gaps known.blocks.low it) (sym order)
+          ∙ known.blocks.invariant.wrote;
+    }
+
+pub blocks-impl-AckIter-a-next-unreachable!abort-allowed {𝓁} : needs.blocks-impl-AckIter-a-next-unreachable!abort-allowed-goal {𝓁}
+blocks-impl-AckIter-a-next-unreachable!abort-allowed known =
+    let (ranges, walks) = known.ranges.self-invariant.walked in
+    let (size, after, start, more, _, split, ordered, reads, others) =
+      next_first _ _ ranges walks (grind_qf only (known.is_empty.ensures, known.if-is_empty.is)) in
+    let got = known.get_var-size.ensures.finds size after _ reads (grind_qf only (split, known.new-rest.ensures)) in
+    absurd (grind_qf only (got.0, known.in-Err.is))
+
+pub blocks-impl-AckIter-a-next-unreachable!abort-else-get_var-allowed {𝓁} : needs.blocks-impl-AckIter-a-next-unreachable!abort-else-get_var-allowed-goal {𝓁}
+blocks-impl-AckIter-a-next-unreachable!abort-else-get_var-allowed known =
+    let (ranges, walks) = known.ranges.self-invariant.walked in
+    let (size, after, start, more, _, split, ordered, reads, others) =
+      next_first _ _ ranges walks (grind_qf only (known.is_empty.ensures, known.if-is_empty.is)) in
+    let got = known.get_var-size.ensures.finds size after _ reads (grind_qf only (split, known.new-rest.ensures)) in
+    let some_ : 0 < length after = grind_qf only (got.1, known.remaining.ensures, known.if-remaining-gt0.is) in
+    let (gap, last, end, split2, below, gap_reads, _) = next_then _ _ more others some_ in
+    absurd (grind_qf only (known.get_var-gap.ensures.finds gap last _ gap_reads (got.1 ∙ split2), known.in-Err-get_var.is))

@@ -220,32 +220,6 @@ macro_rules! saturate {
 }
 pub(crate) use saturate;
 
-/// A bit for each lane, with the first one lowest.
-#[inline(always)]
-pub fn bitmask<T: Copy, const LANES: usize>(lanes: [T; LANES], test: impl Fn(T) -> bool) -> u64 {
-    let is_set = |lane: usize| test(lanes[lane]);
-    let mut bits = 0;
-    // LLVM only finds this instruction for a loop if it also sees the comparison that made the lanes.
-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-    for start in (0..LANES).step_by(16) {
-        let mut bytes = [0i8; 16];
-        for lane in start..Ord::min(start + 16, LANES) {
-            bytes[lane - start] = if is_set(lane) { -1 } else { 0 };
-        }
-        // SAFETY: the target has SSE2, and the array is as large as the vector.
-        let mask = unsafe {
-            use core::arch::x86_64::{_mm_loadu_si128, _mm_movemask_epi8};
-            _mm_movemask_epi8(_mm_loadu_si128((&raw const bytes).cast()))
-        };
-        bits |= (mask as u64) << start;
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
-    for lane in 0..LANES {
-        bits |= (is_set(lane) as u64) << lane;
-    }
-    bits
-}
-
 /// -1, 0 or 1.
 #[inline(always)]
 pub fn three_way<T: PartialOrd>(left: T, right: T) -> i8 {
@@ -610,20 +584,34 @@ pub unsafe fn reallocate(block: *mut u8, size: usize, new_size: usize, align: us
     }
 }
 
-/// What a Rust `Vec<u8>` is made of: its block, its capacity and its length. Rattle's has the same, and also gives its
-/// allocator the capacity and an alignment of 1. As that is [`allocate`], either side can grow or free the block.
+/// What a Rust `Vec` is made of: its block, its capacity and its length. Rattle's has the same, and also gives its
+/// allocator the size and the alignment of that many elements. As that is [`allocate`], either side can grow or free the
+/// block.
 #[inline]
-pub fn vec_parts(bytes: Vec<u8>) -> (*mut u8, usize, usize) {
-    let mut bytes = core::mem::ManuallyDrop::new(bytes);
-    (bytes.as_mut_ptr(), bytes.capacity(), bytes.len())
+pub fn vec_parts<T>(items: Vec<T>) -> (*mut u8, usize, usize) {
+    const {
+        assert!(
+            size_of::<T>() > 0,
+            "Rattle counts the room for these differently"
+        )
+    };
+    let mut items = core::mem::ManuallyDrop::new(items);
+    (items.as_mut_ptr().cast(), items.capacity(), items.len())
 }
 
 /// # Safety
-/// They have to be from [`vec_parts`], or of a `Vec<u8>` of Rattle's. The result owns the block.
+/// They have to be from [`vec_parts`], or of a `Vec` of Rattle's, whose elements have this type's layout. The result owns
+/// the block.
 #[inline]
-pub unsafe fn vec_from(block: *mut u8, capacity: usize, len: usize) -> Vec<u8> {
+pub unsafe fn vec_from<T>(block: *mut u8, capacity: usize, len: usize) -> Vec<T> {
+    const {
+        assert!(
+            size_of::<T>() > 0,
+            "Rattle counts the room for these differently"
+        )
+    };
     // SAFETY: the caller promises it, and Rust's allocator made the block, if there is one.
-    unsafe { Vec::from_raw_parts(block, len, capacity) }
+    unsafe { Vec::from_raw_parts(block.cast(), len, capacity) }
 }
 
 // ---- The rest of the machine

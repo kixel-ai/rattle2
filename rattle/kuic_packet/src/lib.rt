@@ -1,0 +1,35 @@
+//! QUIC's packet headers.
+//!
+//! The parser takes no buffer apart. It says where a packet's parts are, and that they are within it, so whoever owns the
+//! datagram can split it. The keys are the crypto provider's, behind [`HeaderKey`] and [`PacketKey`].
+#![total]
+
+pub mod crypto;
+pub mod decode;
+pub mod encode;
+pub mod error;
+pub mod number;
+
+pub use crypto::{HeaderKey, PacketKey};
+pub use decode::{CidParser, FixedLength, Packet, PartialDecode, Protected};
+pub use encode::{Header, PartialEncode};
+pub use error::PacketError;
+pub use number::PacketNumber;
+
+/// The only version that is spoken here.
+pub const VERSION: u32 = 1;
+
+pub const LONG_HEADER_FORM: u8 = 0x80;
+pub const FIXED_BIT: u8 = 0x40;
+pub const SPIN_BIT: u8 = 0x20;
+pub const KEY_PHASE_BIT: u8 = 0x04;
+pub const SHORT_RESERVED_BITS: u8 = 0x18;
+pub const LONG_RESERVED_BITS: u8 = 0x0c;
+
+/// What numbers its packets apart, with keys of its own.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum SpaceId {
+    Initial,
+    Handshake,
+    Data,
+}

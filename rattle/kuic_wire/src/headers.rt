@@ -1,0 +1,245 @@
+//! Reading and writing packets' headers, with keys that hide nothing from anyone.
+
+use crate::log::{note_bytes, note_flag, note_shown, note_some};
+use kuic_fields::{ConnectionId, PathId};
+use kuic_packet::{
+    FixedLength, Header, HeaderKey, Packet, PacketError, PacketKey, PacketNumber, PartialDecode, Protected, SpaceId, VERSION,
+};
+
+/// Covers what a header key has to with a mask of the two bytes that it looks at.
+struct Mask;
+
+impl Mask {
+    fn apply(&self, number_at: usize, packet: &mut [u8], hides: bool)
+        requires { number_at + 6 ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old }
+    {
+        let mask = packet[number_at + 4] ^ packet[number_at + 5].rotate_left(3);
+        let first = packet[0];
+        let shown = first ^ (mask & if first & 0x80 == 0 { 0x1f } else { 0x0f });
+        packet[0] = shown;
+        // The bits that say how long the number is are among those.
+        let len = if hides { first } else { shown } as usize % 4 + 1;
+        'number: for at in 0..len {
+            packet[number_at + at] = packet[number_at + at] ^ mask.rotate_left(at as u32 + 1);
+        }
+    }
+}
+
+impl HeaderKey for Mask {
+    ghost sample = { λ _. 2 };
+
+    fn sample_size(&self) -> usize {
+        2
+    }
+
+    fn decrypt(&self, number_at: usize, packet: &mut [u8]) {
+        self.apply(number_at, packet, false);
+    }
+
+    fn encrypt(&self, number_at: usize, packet: &mut [u8]) {
+        self.apply(number_at, packet, true);
+    }
+}
+
+/// Changes every byte of a payload, and ends it with a sum of three.
+struct Seal;
+
+impl PacketKey for Seal {
+    ghost tag = { λ _. 3 };
+
+    fn tag_len(&self) -> usize {
+        3
+    }
+
+    fn encrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+        let end = packet.len() - 3;
+        let key = (number % 0x100) as u8 ^ (path.0 % 0x100) as u8;
+        let mut sum = key;
+        'payload: for at in 0..end {
+            if at >= header_len {
+                packet[at] = packet[at] ^ key;
+            }
+            sum = sum.rotate_left(1) ^ packet[at];
+        }
+        packet[end] = sum;
+        packet[end + 1] = key;
+        packet[end + 2] = !sum;
+    }
+}
+
+fn note_ids(log: &mut Vec<u64>, dst_cid: ConnectionId, src_cid: ConnectionId, version: u32) {
+    note_bytes(log, dst_cid.as_slice());
+    note_bytes(log, src_cid.as_slice());
+    log.push(version as u64);
+}
+
+fn note_drop(log: &mut Vec<u64>, error: &PacketError) {
+    note_shown(log, error);
+    if let PacketError::UnsupportedVersion { src_cid, dst_cid, version } = error {
+        note_ids(log, *dst_cid, *src_cid, *version);
+    }
+}
+
+fn note_protected(log: &mut Vec<u64>, header: &Protected) {
+    match header {
+        Protected::Initial { dst_cid, src_cid, token_at, token_len, len, version } => {
+            log.push(0);
+            note_ids(log, *dst_cid, *src_cid, *version);
+            log.push(*token_at as u64);
+            log.push(*token_len as u64);
+            log.push(*len);
+        }
+        Protected::Handshake { dst_cid, src_cid, len, version } => {
+            log.push(1);
+            note_ids(log, *dst_cid, *src_cid, *version);
+            log.push(*len);
+        }
+        Protected::Retry { dst_cid, src_cid, version } => {
+            log.push(2);
+            note_ids(log, *dst_cid, *src_cid, *version);
+        }
+        Protected::Short { spin, dst_cid } => {
+            log.push(3);
+            note_flag(log, *spin);
+            note_bytes(log, dst_cid.as_slice());
+        }
+        Protected::VersionNegotiate { random, dst_cid, src_cid } => {
+            log.push(4);
+            note_ids(log, *dst_cid, *src_cid, *random as u32);
+        }
+    }
+    note_bytes(log, header.dst_cid().as_slice());
+    note_flag(log, header.has_long_header());
+    note_some(log, match header.space() {
+        Some(space) => Some(space_number(space)),
+        None => None,
+    });
+}
+
+fn space_number(space: SpaceId) -> u64 {
+    match space {
+        SpaceId::Initial => 0,
+        SpaceId::Handshake => 1,
+        SpaceId::Data => 2,
+    }
+}
+
+fn note_header(log: &mut Vec<u64>, header: &Header) {
+    match header {
+        Header::Initial { dst_cid, src_cid, version, .. } => {
+            log.push(0);
+            note_ids(log, *dst_cid, *src_cid, *version);
+        }
+        Header::Handshake { dst_cid, src_cid, version, .. } => {
+            log.push(1);
+            note_ids(log, *dst_cid, *src_cid, *version);
+        }
+        Header::Retry { dst_cid, src_cid, version } => {
+            log.push(2);
+            note_ids(log, *dst_cid, *src_cid, *version);
+        }
+        Header::Short { spin, dst_cid, .. } => {
+            log.push(3);
+            note_flag(log, *spin);
+            note_bytes(log, dst_cid.as_slice());
+        }
+        Header::VersionNegotiate { random, dst_cid, src_cid } => {
+            log.push(4);
+            note_ids(log, *dst_cid, *src_cid, *random as u32);
+        }
+    }
+    if let Some(number) = header.number() {
+        log.push(number.len() as u64);
+        log.push(number.expand(0));
+    }
+    note_flag(log, header.is_protected());
+    note_flag(log, header.key_phase());
+    note_flag(log, header.is_short());
+    log.push(space_number(header.space()));
+    note_bytes(log, header.dst_cid().as_slice());
+}
+
+/// Reads each packet of a datagram, as far as there is one.
+pub fn packet(datagram: &[u8], cid_len: usize, grease: bool, log: &mut Vec<u64>) {
+    let parser = FixedLength::new(cid_len.min(20));
+    let mut left = datagram;
+    for _ in 0..8 {
+        let it = match PartialDecode::new(left, &parser, grease) {
+            Ok(it) => it,
+            Err(error) => return note_drop(log, &error),
+        };
+        let (_, from) = left.split_at(it.start());
+        let (packet, rest) = from.split_at(it.len());
+        log.push(packet.len() as u64);
+        log.push(rest.len() as u64);
+        note_protected(log, &it.header());
+        let mut packet = packet.to_vec();
+        match it.finish(&mut packet, Some(&Mask)) {
+            Ok(it) => note_packet(log, &it, &packet),
+            Err(error) => note_drop(log, &error),
+        }
+        if rest.is_empty() {
+            return;
+        }
+        left = rest;
+    }
+}
+
+fn note_packet(log: &mut Vec<u64>, it: &Packet, packet: &[u8])
+    requires { it.now.header_len ≤ length packet.now }
+{
+    note_header(log, &it.header);
+    let (header, payload) = packet.split_at(it.header_len);
+    note_bytes(log, header);
+    note_bytes(log, payload);
+    note_bytes(log, it.token(packet));
+    if let Some(first) = header.first() {
+        note_flag(log, it.reserved_bits_valid(*first));
+    }
+}
+
+/// Shortens a number, and finds it again from what is expected.
+pub fn packet_number(n: u64, acked: u64, expected: u64, log: &mut Vec<u64>) {
+    match PacketNumber::new(n, acked) {
+        Some(short) => {
+            log.push(short.len() as u64);
+            log.push(short.expand(expected));
+            log.push(short.expand(acked.saturating_add(1)));
+        }
+        None => log.push(0),
+    }
+}
+
+fn cid(bytes: &[u8]) -> ConnectionId {
+    ConnectionId::new(&bytes[..bytes.len().min(20)])
+}
+
+/// Writes a packet whose payload is the token too, and reads it again.
+pub fn write_packet(kind: u8, numbers: [u64; 4], cids: [&[u8]; 2], token: &[u8], log: &mut Vec<u64>) {
+    let [n, distance, most, path] = numbers;
+    let Some(number) = PacketNumber::new(n, n.saturating_sub(distance % 0x100000000)) else { return log.push(0) };
+    if token.len() > 64 {
+        return;
+    }
+    let (dst_cid, src_cid, version) = (cid(cids[0]), cid(cids[1]), VERSION);
+    let flag = most % 2 == 0;
+    let header = match kind % 8 {
+        0 | 1 => Header::Initial { dst_cid, src_cid, token_at: 0, token_len: token.len(), number, version },
+        2 | 3 => Header::Handshake { dst_cid, src_cid, number, version },
+        4 => Header::Retry { dst_cid, src_cid, version },
+        5 => Header::VersionNegotiate { random: kind, dst_cid, src_cid },
+        _ => Header::Short { spin: kind % 3 == 0, key_phase: flag, dst_cid, number },
+    };
+    let mut out = Vec::new();
+    out.push(9);
+    let partial = header.write(&mut out, token, if most % 4 < 2 { 1200 } else { 1 << 14 });
+    log.push(partial.start as u64);
+    log.push(partial.header_len as u64);
+    out.extend_from_copies(token);
+    out.extend_from_copies(&[kind; 8]);
+    let key = if kind % 3 == 1 { None } else { Some((PathId((path % 0x100000000) as u32), n, &Seal)) };
+    partial.finish(&mut out[partial.start..], &Mask, key);
+    note_bytes(log, &out);
+    packet(&out[1..], dst_cid.len(), false, log);
+}

@@ -1,0 +1,18 @@
+//! Where timestamps count from: the arithmetic of moq-net's `model/clock.rs`. Whoever owns a model reads the clocks.
+
+use std::time::Duration;
+
+/// How many jitters there are, in milliseconds.
+const JITTERS: u64 = 69_419;
+
+/// How late a clock's timestamps read, from a hash of its seed and its origin. So nobody takes them for the wall clock,
+/// and code that takes two broadcasts to be in step fails early.
+pub fn jitter(hash: u64) -> Duration {
+    Duration::from_millis(1 + hash % JITTERS)
+}
+
+/// The timestamp of a clock's origin: the wall time since moq's epoch, less the jitter. It is zero where the wall clock is
+/// before that, since only a start that isn't negative matters.
+pub fn offset(since_epoch: Option<Duration>, jitter: Duration) -> Duration {
+    since_epoch.unwrap_or(Duration::ZERO).saturating_sub(jitter)
+}

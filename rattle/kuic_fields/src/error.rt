@@ -1,0 +1,33 @@
+//! Why a field can't be read.
+
+use kuic_base::coding::UnexpectedEnd;
+
+/// Why bytes aren't what they should be.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Drop)]
+pub enum Error {
+    /// There are too few.
+    UnexpectedEnd,
+    /// No frame has this type, or not without an extension that wasn't negotiated.
+    InvalidFrameId,
+    /// They break a rule.
+    Malformed,
+}
+
+impl Error {
+    /// As it is in a CONNECTION_CLOSE.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Error::UnexpectedEnd => "unexpected end",
+            Error::InvalidFrameId => "invalid frame ID",
+            Error::Malformed => "malformed",
+        }
+    }
+}
+
+impl From<UnexpectedEnd> for Error {
+    ghost from_gives = { λ _ result. result ≡ types.UnexpectedEnd };
+
+    fn from(_: UnexpectedEnd) -> Error {
+        Error::UnexpectedEnd
+    }
+}

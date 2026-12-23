@@ -1,0 +1,293 @@
+//! What the cases call, by names that `parity/auth` has for the real crate too.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use kio::clock::{Instant, Wall};
+
+use crate::access::Access;
+use crate::grant::{Deadline, Link, Publish};
+use crate::lease::{Bytes, Closed, Due, Lease, Reason};
+use crate::rate::Rate;
+use crate::refusal::{self, Detail, Refusal};
+use crate::token_id::TokenId;
+use crate::wire::Grants;
+
+pub use crate::claims::{Claims, Scope};
+pub use crate::error::shown;
+pub use crate::grant::Grant;
+pub use kixel_net::{InvalidPrefix, Prefix, Prefixes};
+
+pub fn parse(text: &str) -> Result<Prefix, InvalidPrefix> {
+    Prefix::parse(text)
+}
+
+pub fn set(prefixes: Vec<Prefix>) -> Prefixes {
+    Prefixes::from_vec(prefixes)
+}
+
+pub fn texts(prefixes: &Prefixes) -> Vec<String> {
+    let mut all = Vec::new();
+    for prefix in prefixes.as_slice() {
+        all.push(prefix.as_str().to_string());
+    }
+    all
+}
+
+pub fn access(path: Prefixes) -> Access {
+    Access::new(path)
+}
+
+pub fn publish(path: Prefixes) -> Publish {
+    Publish::new(path)
+}
+
+pub fn wall(nanos: u64) -> Wall {
+    Wall::from_nanos(nanos)
+}
+
+fn checked(text: &str, result: Result<(), crate::error::Error>) -> Result<String, String> {
+    match result {
+        Ok(()) => Ok(text.to_string()),
+        Err(error) => Err(shown(&error)),
+    }
+}
+
+pub fn valid_root(text: &str) -> Result<String, String> {
+    checked(text, crate::path::validate(text))
+}
+
+pub fn signable(text: &str) -> Result<String, String> {
+    checked(text, crate::path::signable(text))
+}
+
+pub fn tier(text: &str) -> Result<String, String> {
+    checked(text, crate::tier::validate(text))
+}
+
+pub fn token_id(text: &str) -> Result<String, String> {
+    match TokenId::decode(text) {
+        Ok(id) => Ok(id.as_str().to_string()),
+        Err(error) => Err(shown(&error)),
+    }
+}
+
+pub fn detail(text: &str) -> Result<String, String> {
+    match Detail::new(text) {
+        Ok(detail) => Ok(detail.as_str().to_string()),
+        Err(error) => Err(shown(&error)),
+    }
+}
+
+pub fn link(text: &str) -> Result<String, String> {
+    match text.parse::<Link>() {
+        Ok(link) => Ok(shown(&link)),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+pub fn reason(text: &str) -> String {
+    shown(&Reason::read(text))
+}
+
+/// The pattern that a grant writes for what it read.
+pub fn patterns(text: &str) -> Result<String, String> {
+    match crate::wire::read(text) {
+        Ok(prefix) => Ok(crate::wire::written(&prefix)),
+        Err(error) => Err(shown(&error)),
+    }
+}
+
+/// The root that a refusal keeps.
+pub fn rooted(text: &str) -> Option<String> {
+    match Refusal::read(refusal::Reason::Refused, Some(text), None, None) {
+        Ok(refusal) => refusal.root,
+        Err(_) => None,
+    }
+}
+
+pub fn metadata(items: &[&str]) -> BTreeMap<String, String> {
+    let mut all = BTreeMap::new();
+    for item in items {
+        if let Some((key, value)) = item.split_once('=') {
+            let _ = all.insert(key.to_string(), value.to_string());
+        }
+    }
+    all
+}
+
+pub fn validated(grant: &Grant, now: u64) -> Result<String, String> {
+    match grant.validate(wall(now)) {
+        Ok(()) => Ok(String::new()),
+        Err(error) => Err(shown(&error)),
+    }
+}
+
+fn owned(items: Vec<&str>) -> Vec<String> {
+    let mut all = Vec::new();
+    for item in items {
+        all.push(item.to_string());
+    }
+    all
+}
+
+fn role(items: Option<Vec<&str>>) -> Result<Option<Access>, String> {
+    let Some(items) = items else { return Ok(None) };
+    let mut prefixes = Vec::new();
+    for item in items {
+        match crate::wire::read(item) {
+            Ok(prefix) => prefixes.push(prefix),
+            Err(error) => return Err(shown(&error)),
+        }
+    }
+    Ok(Some(Access::new(set(prefixes))))
+}
+
+pub fn decoded(
+    put: Option<Vec<&str>>,
+    get: Option<Vec<&str>>,
+    publish: Option<Vec<&str>>,
+    subscribe: Option<Vec<&str>>,
+) -> Result<(Prefixes, Prefixes), String> {
+    let grants = Grants {
+        put: put.map(|it| owned(it)),
+        get: get.map(|it| owned(it)),
+        publish: role(publish)?,
+        subscribe: role(subscribe)?,
+    };
+    let (publish, subscribe) = grants.decode()?;
+    Ok((publish.path, subscribe.path))
+}
+
+pub fn read(link: &str, peer: Option<bool>) -> Result<String, String> {
+    match crate::wire::link(link.parse::<Link>().ok(), peer)? {
+        Some(link) => Ok(shown(&link)),
+        None => Ok(String::new()),
+    }
+}
+
+pub fn claims_seconds(seconds: u64) -> Option<u64> {
+    crate::wire::from_seconds(seconds).map(|it| it.to_nanos())
+}
+
+pub fn written_seconds(nanos: u64) -> (u64, u64) {
+    (crate::wire::seconds(wall(nanos)), crate::wire::seconds_after(wall(nanos)))
+}
+
+pub fn cadence(cadence: Duration) -> u64 {
+    crate::wire::cadence_seconds(cadence)
+}
+
+pub fn bps(bps: u64) -> Result<String, String> {
+    match Rate::from_bps(bps) {
+        Ok(rate) => Ok(shown(&rate)),
+        Err(error) => Err(shown(&error)),
+    }
+}
+
+/// A lease and the clocks it is judged by.
+#[derive(Drop)]
+pub struct Held {
+    lease: Lease,
+    now: Instant,
+    wall: Wall,
+}
+
+fn grant(expires: Option<u64>, revalidate: Option<u64>) -> Grant {
+    let mut grant = Grant::default();
+    grant.expires = expires.map(|it| wall(it));
+    grant.revalidate = revalidate.map(|it| Duration::from_nanos(it));
+    grant
+}
+
+fn ended(closed: &Closed) -> String {
+    let mut text = shown(&closed.reason);
+    text.push(' ');
+    text.push_str(&shown(&closed.bytes.sent));
+    text
+}
+
+impl Held {
+    pub fn new(expires: Option<u64>, revalidate: Option<u64>, now: u64, at: u64) -> Held {
+        let (now, at) = (Instant::from_nanos(now), wall(at));
+        Held { lease: Lease::new(grant(expires, revalidate), now, at), now, wall: at }
+    }
+
+    pub fn advance(&mut self, now: u64, at: u64) {
+        self.now = Instant::from_nanos(now);
+        self.wall = wall(at);
+    }
+
+    pub fn due(&mut self) -> &'static str {
+        match self.lease.due(self.now) {
+            Some(Due::Expired) => "expired",
+            Some(Due::Revalidate) => "revalidate",
+            None => "nothing",
+        }
+    }
+
+    pub fn failed(&mut self, jitter: u32) -> u64 {
+        // moq-auth draws from this range.
+        self.lease.failed(self.now, 750 + jitter % 501).as_nanos().try_into().unwrap_or(u64::MAX)
+    }
+
+    pub fn ask(&mut self) {
+        self.lease.revalidate();
+    }
+
+    pub fn immediate(&mut self) {
+        self.lease.immediate();
+    }
+
+    pub fn renew(&mut self, expires: Option<u64>, revalidate: Option<u64>) {
+        self.lease.renew(grant(expires, revalidate), self.now, self.wall);
+    }
+
+    /// The session ends it.
+    pub fn close(&mut self, reason: &str, sent: u64) -> String {
+        shown(&self.lease.close(Reason::read(reason), Bytes { sent, received: 0 }).reason)
+    }
+
+    pub fn forbid(&mut self, detail: &str) -> String {
+        let closed = Closed { reason: Reason::Forbidden, bytes: Bytes::default(), detail: Detail::new(detail).ok() };
+        shown(&self.lease.end(closed).reason)
+    }
+
+    pub fn refuse(&mut self, reason: &str, detail: &str) -> String {
+        let reason = match reason {
+            "forbidden" => refusal::Reason::Forbidden,
+            "expired" => refusal::Reason::Expired,
+            "malformed" => refusal::Reason::Malformed,
+            _ => refusal::Reason::Refused,
+        };
+        match Refusal::read(reason, None, None, Some(detail)) {
+            Ok(refusal) => ended(self.lease.end(Closed::refused(refusal))),
+            Err(error) => shown(&error),
+        }
+    }
+
+    pub fn next(&self) -> Option<u64> {
+        self.lease.clock().next().map(|it| it.to_nanos())
+    }
+
+    pub fn expires(&self) -> Option<u64> {
+        match self.lease.clock().expires() {
+            Deadline::At(at) => Some(at.to_nanos()),
+            Deadline::Never | Deadline::OutOfRange => None,
+        }
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.lease.epoch()
+    }
+
+    pub fn closed(&self) -> String {
+        let Some(closed) = self.lease.closed() else { return "no".to_string() };
+        let mut text = ended(closed);
+        if let Some(detail) = &closed.detail {
+            text.push(' ');
+            text.push_str(detail.as_str());
+        }
+        text
+    }
+}

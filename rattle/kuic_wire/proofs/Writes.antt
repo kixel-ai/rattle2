@@ -1,0 +1,41 @@
+-- The packets and the times that a script says can be written.
+from RattleGenerated.Prelude use ThisTarget
+mod Writes ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_wire.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_base.specs.Lemmas.Ranges use all_weaken
+from Rattle.kuic_base.specs.Sets use All, Apart, Intervals, covers
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use subst, ◌≡◌
+
+-- If no number of a set is past the largest, no range ends past the one after it.
+ends : (ranges : Intervals) (largest : ℕ) → Apart ranges → ((key : ℕ) → covers ranges key ≡ true → key ≤ largest)
+    → All (λ (it : ℕ × ℕ). it.1 ≤ largest + 1) ranges
+ends [] _ _ _ = record {}
+ends (range ∷ rest) largest apart most =
+    let some = apart.0 in
+    let last = most (range.1 - 1) in
+    ((let is : covers (range ∷ rest) (range.1 - 1) ≡ true = grind_qf only some in let here = last is in omega (here, some)),
+      ends rest largest apart.2 (λ key is. most key (grind_qf only is)))
+
+pub writes-packets-returns {𝓁} : needs.writes-packets-returns-goal {𝓁}
+writes-packets-returns known set is =
+    elim known.after-if-len-gt0.branch [
+      inl taken ↦
+        let same : known.loop-start.set ≡ set = grind_qf only (is, taken.value-is) in
+        let largest = known.in_ok-largest.field-0 in
+        let bound : largest < 2 ^ 62 = taken.if-largest.is in
+        let most : (key : ℕ) → covers known.loop-start.set key ≡ true → key ≤ largest =
+          (subst (λ (it : Option ℕ). elim it [
+              some it ↦ (covers known.loop-start.set it ≡ true) × ((key : ℕ) → covers known.loop-start.set key ≡ true → key ≤ it)
+              | none ↦ known.loop-start.set ≡ []
+            ]) known.in_ok-largest.is known.max-largest.ensures.value).1 in
+        subst (λ (it : Intervals). (it ≢ []) × All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) it) same
+          ((λ none. let size = known.len.ensures.value in let some = taken.if-len-gt0.is in grind_qf),
+            all_weaken _ (λ range upto. omega (upto, bound)) (ends _ largest known.len.ensures.apart most))
+      | inr empty ↦ grind_qf only (is, empty.value-is)
+    ]

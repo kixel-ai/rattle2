@@ -29,4 +29,4 @@ macro_rules! agree {
 }
 
 // The interpreter runs `rattle/clock` for `remaining_cases`, and this runs `kio`.
-agree! { count_cases crossing_cases deposit_cases digit_cases levels mask_cases operators owned_cases remaining_cases reverse_cases zoo }
+agree! { count_cases crossing_cases deposit_cases digit_cases levels mask_cases operators owned_cases remaining_cases reverse_cases values_cases vectors zoo }

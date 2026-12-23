@@ -1,0 +1,142 @@
+//! The frames that carry bytes.
+
+use crate::kind::{self, put};
+use kuic_ack::timestamps::size;
+use kuic_base::coding::{Reader, write_var};
+use kuic_base::varint::VarInt;
+use kuic_fields::{Error, Field, StreamId, take_rest};
+
+/// Bytes of a stream.
+#[derive(Copy, Clone)]
+pub struct Stream<'a> {
+    pub id: StreamId,
+    pub offset: VarInt,
+    /// Whether the stream ends after them.
+    pub fin: bool,
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Stream<'a> {
+    /// Reads what follows a type. If that says that there is no length, it takes all.
+    pub fn read(buf: &mut Reader<'a>, ty: u64) -> Result<Stream<'a>, Error>
+        requires { 8 ≤ ty × ty < 16 }
+        ensures inverse {
+            (value : _) (body rest : List ℕ) → specs.StreamReads ty value body rest → buf.old.rest.now ≡ body ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        }
+        ensures within { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        let id = StreamId::read(buf)?;
+        let offset = if ty >= 0x0c { VarInt::read(buf)? } else { VarInt::from_u32(0) };
+        let bytes = if ty % 4 >= 2 { <&'a [u8]>::read(buf)? } else { take_rest(buf) };
+        Ok(Stream { id, offset, fin: ty % 2 == 1, bytes })
+    }
+}
+
+/// All of a STREAM but its bytes.
+#[derive(Debug, Copy, Clone)]
+pub struct StreamMeta {
+    pub id: StreamId,
+    pub offset: VarInt,
+    pub len: VarInt,
+    pub fin: bool,
+}
+
+impl StreamMeta {
+    /// Writes all that goes before the bytes. Without a length, they have to end the packet.
+    pub fn write(&self, out: &mut Vec<u8>, length: bool)
+        ensures { out.new ≡ out.old ++ specs.stream_header self.now length }
+    {
+        let offset = self.offset.into_inner();
+        let mut ty = kind::STREAM;
+        if offset != 0 {
+            ty += 4;
+        }
+        if length {
+            ty += 2;
+        }
+        if self.fin {
+            ty += 1;
+        }
+        put(out, ty, &self.id);
+        if offset != 0 {
+            write_var(out, offset);
+        }
+        if length {
+            write_var(out, self.len.into_inner());
+        }
+    }
+}
+
+/// Bytes of the handshake.
+#[derive(Copy, Clone)]
+pub struct Crypto<'a> {
+    pub offset: VarInt,
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Crypto<'a> {
+    pub fn read(buf: &mut Reader<'a>) -> Result<Crypto<'a>, Error>
+        ensures inverse {
+            (value : _) (rest : List ℕ) → specs.CryptoFits value → buf.old.rest.now ≡ specs.crypto value ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        }
+        ensures within { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        let (offset, bytes) = Field::read(buf)?;
+        Ok(Crypto { offset, bytes })
+    }
+
+    pub fn write(&self, out: &mut Vec<u8>)
+        requires { length self.now.bytes.now < 2 ^ 62 }
+        ensures { out.new ≡ out.old ++ (specs.varint 6 ++ specs.crypto self.now) }
+    {
+        put(out, kind::CRYPTO, &(self.offset, self.bytes));
+    }
+}
+
+/// A token for the client's next connection.
+#[derive(Copy, Clone)]
+pub struct NewToken<'a> {
+    pub token: &'a [u8],
+}
+
+impl<'a> NewToken<'a> {
+    pub fn write(&self, out: &mut Vec<u8>)
+        requires { length self.now.token.now < 2 ^ 62 }
+    {
+        put(out, kind::NEW_TOKEN, &self.token);
+    }
+
+    /// How many bytes it is written as.
+    pub fn size(&self) -> usize
+        requires { length self.now.token.now < 2 ^ 31 }
+    {
+        1 + size(self.token.len() as u64) + self.token.len()
+    }
+}
+
+/// Bytes that may be lost (RFC 9221).
+#[derive(Copy, Clone)]
+pub struct Datagram<'a> {
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Datagram<'a> {
+    pub fn write(&self, out: &mut Vec<u8>)
+        requires { length self.now.bytes.now < 2 ^ 62 }
+    {
+        put(out, kind::DATAGRAM_LEN, &self.bytes);
+    }
+
+    /// The most bytes that fit in a frame with a length of at most `budget` bytes, if any frame does.
+    pub fn max_payload(budget: u64) -> Option<u64> {
+        let most = budget.checked_sub(2)?;
+        // A length of one byte leaves the most room, and one that takes more leaves less.
+        let mut payload = most;
+        'less: while payload > 0 && 1 + size(payload) as u64 > budget - payload {
+            payload -= 1;
+        }
+        Some(payload)
+    }
+}

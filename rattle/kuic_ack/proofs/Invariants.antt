@@ -1,0 +1,80 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_ack.crate.given use
+    blocks-impl-Blocks-a-read-given, blocks-write-given, timestamps-impl-ReceiveTimestamps-a-next-given,
+    timestamps-impl-Timestamps-a-read-given, timestamps-write-given
+from Rattle.kuic_ack.specs use All, Apart, Gaps, Stamps, Times, Walks, fields, gaps, newest_first
+from native.List use length
+from std.List use List, ◌++◌
+from std.Option use Option, none
+from std.Path use ◌≡◌
+
+abbrev pub blocks-impl-Blocks-a-read {𝓁} : blocks-impl-Blocks-a-read-given {𝓁, _}
+blocks-impl-Blocks-a-read = record {
+  blocks = λ now. record {
+    count : now.done ≤ now.args.more;
+    forward : (consumed : List ℕ)
+        × (now.args.buf.old.rest.now ≡ consumed ++ now.rest.rest.now)
+        × ((tail : List ℕ) (more : List (ℕ × ℕ)) → Gaps now.smallest tail more
+           → (ranges : List (ℕ × ℕ)) × Walks now.args.largest (consumed ++ tail) ranges × length ranges ≡ now.done + 1 + length more);
+    back : (bytes after : List ℕ) (ranges : List (ℕ × ℕ)) → Walks now.args.largest bytes ranges
+        → length ranges ≡ now.args.more + 1 → now.args.buf.old.rest.now ≡ bytes ++ after
+        → (tail : List ℕ) × (more : List (ℕ × ℕ)) × Gaps now.smallest tail more × (now.rest.rest.now ≡ tail ++ after)
+          × length more + now.done ≡ now.args.more;
+  };
+  blocks-measure = λ now. now.args.more - now.done;
+}
+
+abbrev pub blocks-write {𝓁} : blocks-write-given {𝓁, _}
+blocks-write = record {
+  blocks = λ now. record {
+    low : now.low < 2 ^ 62;
+    before : All (λ (it : ℕ × ℕ). it.1 < now.low) now.rest;
+    apart : Apart now.rest;
+    wrote : now.out.old ++ gaps now.low (newest_first now.rest)
+        ≡ now.args.out.old ++ fields now.args.delay (newest_first now.args.ranges.now);
+  };
+  blocks-measure = λ now. length now.rest;
+}
+
+abbrev pub timestamps-impl-Timestamps-a-read {𝓁} : timestamps-impl-Timestamps-a-read-given {𝓁, _}
+timestamps-impl-Timestamps-a-read = record {
+  ranges = λ now. record {
+    count : now.done ≤ now.ranges;
+    walks : (consumed : List ℕ) × (now.start.now ≡ consumed ++ now.rest.rest.now)
+        × ((tail : List ℕ) → Stamps (now.ranges - now.done) now.args.largest now.time tail
+           → Stamps now.ranges now.args.largest none (consumed ++ tail));
+  };
+  ranges-measure = λ now. now.ranges - now.done;
+  times = λ now. record {
+    count : now.read ≤ now.count;
+    walks : (consumed : List ℕ) × (now.start.now ≡ consumed ++ now.rest.rest.now)
+        × ((tail : List ℕ) → Times (now.count - now.read) now.time tail (Stamps (now.ranges - now.done - 1) now.args.largest)
+           → Stamps now.ranges now.args.largest none (consumed ++ tail));
+  };
+  times-measure = λ now. now.count - now.read;
+}
+
+abbrev pub timestamps-impl-ReceiveTimestamps-a-next {𝓁} : timestamps-impl-ReceiveTimestamps-a-next-given {𝓁, _}
+timestamps-impl-ReceiveTimestamps-a-next = record {
+  ranges = λ now. record {
+    walked : Times now.left now.args.self.old.time now.rest.rest.now (Stamps now.ranges now.args.self.old.largest);
+    enough : now.left ≤ now.packet + 1;
+  };
+  ranges-measure = λ now. now.ranges;
+}
+
+abbrev pub timestamps-write {𝓁} : timestamps-write-given {𝓁, _}
+timestamps-write = record {
+  fits = λ now. (now.kept ≤ length now.args.received.now) × (now.ranges ≤ now.kept) × (now.run ≤ now.kept);
+  fits-measure = λ now. length now.args.received - now.kept;
+  ranges = λ now. now.at ≤ now.kept;
+  ranges-measure = λ now. now.kept - now.at;
+  run = λ now. (now.at < now.end) × (now.end ≤ now.kept);
+  run-measure = λ now. now.kept - now.end;
+  times = λ now. now.at ≤ now.end;
+  times-measure = λ now. now.end - now.at;
+}

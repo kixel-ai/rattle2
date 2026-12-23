@@ -76,7 +76,7 @@ fn inputs(config: &Path, own: &Config) -> Result<[PathBuf; 2]> {
 }
 
 /// The names and the text of the files that the crate of this `mir2rs.toml` has.
-pub fn generate(config: &Path, goal: Goal) -> Result<[(&'static str, String); 4]> {
+pub fn generate(config: &Path, goal: Goal) -> Result<[(&'static str, String); 5]> {
     let own = parse_config(config)?;
     let [mir, interface_text] = inputs(config, &own)?.map(|it| read(&it));
     let (mir, interface_text) = (mir?, interface_text?);
@@ -101,16 +101,20 @@ pub fn generate(config: &Path, goal: Goal) -> Result<[(&'static str, String); 4]
     let library = "// Written by mir2rs. Don't edit it.\n\
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
-         mod rt;\n\npub use api::*;\n";
+         mod rt;\n\
+         #[allow(dead_code, unexpected_cfgs, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
+         mod simd;\n\npub use api::*;\n";
     let api = format!(
         "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
     ) + "\n";
+    let [(rt, rt_text), (simd, simd_text)] = RUNTIME;
     Ok([
         ("api.rs", api),
         ("lib.rs", library.to_string()),
         ("mir.rs", crate::module(&output.mir)),
-        ("rt.rs", RUNTIME.to_string()),
+        (rt, rt_text.to_string()),
+        (simd, simd_text.to_string()),
     ])
 }
 

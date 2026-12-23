@@ -75765,30 +75765,27 @@ fn moq_ietf::namespace::encode_track(_0: non_null, _1: non_null, _2: t3) -> t2 {
     term t1 = moq_coding::coding::error::EncodeError
     term t2 = core::result::Result<t0, t1>
     term t3 = core::str::RefStr
-    term t4 = u8
-    term t5 = alloc::alloc::Global
-    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t7 = alloc::vec::Vec<t4, t5, t6>
-    term t8 = alloc::vec::Vec<t7, t5, t6>
-    term t9 = usize
-    term t10 = generated_5515cc7a453fbe40<t8, t9>
-    term t11 = core::result::Result<t10, t1>
-    term t12 = core::slice::RefSlice<t7>
-    term t13 = moq_coding::coding::encode::Encoder
-    term t14 = impl "core::ops::impl-Drop-for-T"<t4>
-    term t15 = impl "core::ops::impl-Drop-for-T"<t5>
-    term t16 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t4, t5, t14, t6, t15>
-    term t17 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t7, t5, t16, t6, t15>
-    term t18 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t7, t5, t6>
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t3, t4, t5>
+    term t7 = usize
+    term t8 = generated_5515cc7a453fbe40<t6, t7>
+    term t9 = core::result::Result<t8, t1>
+    term t10 = core::slice::RefSlice<t3>
+    term t11 = moq_coding::coding::encode::Encoder
+    term t12 = impl "core::ops::impl-Drop-for-T"<t3>
+    term t13 = impl "core::ops::impl-Drop-for-T"<t4>
+    term t14 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t3, t4, t12, t5, t13>
+    term t15 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t3, t4, t5>
     let _3: t2
     let _4: non_null
     let _5: usize
-    let _6: t10
-    let _7: t11
-    let _8: t10
+    let _6: t8
+    let _7: t9
+    let _8: t8
     let _9: t1
     let _10: t2
-    let _11: t8
+    let _11: t6
     let _12: bool
     let _13: usize
     let _14: usize
@@ -75797,7 +75794,7 @@ fn moq_ietf::namespace::encode_track(_0: non_null, _1: non_null, _2: t3) -> t2 {
     let _17: t2
     let _18: non_null
     let _19: non_null
-    let _20: t12
+    let _20: t10
     let _21: non_null
     let _22: non_null
     let _23: unit
@@ -75813,7 +75810,7 @@ fn moq_ietf::namespace::encode_track(_0: non_null, _1: non_null, _2: t3) -> t2 {
     let _33: raw_pointer
     let _34: non_null
     let _35: non_null
-    with_storage _4: t8 {
+    with_storage _4: t6 {
         _7 = call moq_ietf::namespace::fields(_1)
         _31 = variant_of _7
         switch _31 {
@@ -75831,7 +75828,7 @@ fn moq_ietf::namespace::encode_track(_0: non_null, _1: non_null, _2: t3) -> t2 {
             }
         }
         _11 = extract _6.0.0
-        store *(_4: t8) = _11
+        store *(_4: t6) = _11
         _5 = extract _6.0.1
         _14 = call "core::str::impl-RefStr-a::len"(_2)
         _13 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_5, _14)
@@ -75839,14 +75836,14 @@ fn moq_ietf::namespace::encode_track(_0: non_null, _1: non_null, _2: t3) -> t2 {
         cond _12 {
             _16 = construct t1.0()
             _15 = construct t2.1(_16)
-            _28 = address_of *(_4: t8)
-            _32 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t5, t16, t6, t15>(_28)
+            _28 = address_of *(_4: t6)
+            _32 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t12, t5, t13>(_28)
             return _15
         }
-        _21 = address_of *(_4: t8)
-        _22 = address_of *(_21: t8)
-        _20 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t7, t5, t6>(_22)
-        _19 = address_of *(_0: t13)
+        _21 = address_of *(_4: t6)
+        _22 = address_of *(_21: t6)
+        _20 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_22)
+        _19 = address_of *(_0: t11)
         _17 = call moq_ietf::namespace::write_fields(_19, _20)
         _31 = variant_of _17
         switch _31 {
@@ -75857,18 +75854,18 @@ fn moq_ietf::namespace::encode_track(_0: non_null, _1: non_null, _2: t3) -> t2 {
             1 => {
                 _25 = extract _17.1.0
                 _26 = construct t2.1(_25)
-                _28 = address_of *(_4: t8)
-                _32 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t5, t16, t6, t15>(_28)
+                _28 = address_of *(_4: t6)
+                _32 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t12, t5, t13>(_28)
                 return _26
             }
             otherwise => {
                 unreachable
             }
         }
-        _27 = address_of *(_0: t13)
+        _27 = address_of *(_0: t11)
         _3 = call "moq_coding::coding::encode::impl-Encoder::string"(_27, _2)
-        _28 = address_of *(_4: t8)
-        _32 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t5, t16, t6, t15>(_28)
+        _28 = address_of *(_4: t6)
+        _32 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t12, t5, t13>(_28)
     }
     return _3
 }
@@ -115692,30 +115689,28 @@ fn moq_ietf::namespace::encode_namespace(_0: non_null, _1: non_null) -> t2 {
     term t0 = unit
     term t1 = moq_coding::coding::error::EncodeError
     term t2 = core::result::Result<t0, t1>
-    term t3 = u8
-    term t4 = alloc::alloc::Global
-    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t6 = alloc::vec::Vec<t3, t4, t5>
-    term t7 = core::slice::RefSlice<t6>
-    term t8 = alloc::vec::Vec<t6, t4, t5>
-    term t9 = usize
-    term t10 = generated_5515cc7a453fbe40<t8, t9>
-    term t11 = core::result::Result<t10, t1>
-    term t12 = moq_coding::coding::encode::Encoder
-    term t13 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t6, t4, t5>
-    term t14 = impl "core::ops::impl-Drop-for-T"<t3>
-    term t15 = impl "core::ops::impl-Drop-for-T"<t4>
-    term t16 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t3, t4, t14, t5, t15>
-    term t17 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t6, t4, t16, t5, t15>
+    term t3 = core::str::RefStr
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t3, t5, t6>
+    term t8 = usize
+    term t9 = generated_5515cc7a453fbe40<t7, t8>
+    term t10 = core::result::Result<t9, t1>
+    term t11 = moq_coding::coding::encode::Encoder
+    term t12 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t3, t5, t6>
+    term t13 = impl "core::ops::impl-Drop-for-T"<t3>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t3, t5, t13, t6, t14>
     let _2: t2
     let _3: non_null
     let _4: non_null
-    let _5: t7
+    let _5: t4
     let _6: non_null
     let _7: non_null
-    let _8: t11
+    let _8: t10
     let _9: non_null
-    let _10: t10
+    let _10: t9
     let _11: t1
     let _12: t2
     let _13: non_null
@@ -115726,13 +115721,13 @@ fn moq_ietf::namespace::encode_namespace(_0: non_null, _1: non_null) -> t2 {
     let _18: raw_pointer
     let _19: non_null
     let _20: non_null
-    with_storage _7: t10 {
+    with_storage _7: t9 {
         _8 = call moq_ietf::namespace::fields(_1)
         _16 = variant_of _8
         switch _16 {
             0 => {
                 _10 = extract _8.0.0
-                store *(_7: t10) = _10
+                store *(_7: t9) = _10
             }
             1 => {
                 _11 = extract _8.1.0
@@ -115743,13 +115738,13 @@ fn moq_ietf::namespace::encode_namespace(_0: non_null, _1: non_null) -> t2 {
                 unreachable
             }
         }
-        _6 = address_of *(_7: t10).0.0
-        _9 = address_of *(_6: t8)
-        _5 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t6, t4, t5>(_9)
-        _4 = address_of *(_0: t12)
+        _6 = address_of *(_7: t9).0.0
+        _9 = address_of *(_6: t7)
+        _5 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t5, t6>(_9)
+        _4 = address_of *(_0: t11)
         _2 = call moq_ietf::namespace::write_fields(_4, _5)
-        _13 = address_of *(_7: t10).0.0
-        _17 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t6, t4, t16, t5, t15>(_13)
+        _13 = address_of *(_7: t9).0.0
+        _17 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t5, t13, t6, t14>(_13)
     }
     return _2
 }
@@ -116943,50 +116938,51 @@ fn moq_ietf::namespace::decode_fields(_0: non_null) -> t4 {
     return _1
 }
 
-fn moq_ietf::namespace::fields(_0: non_null) -> t8 {
-    term t0 = u8
+fn moq_ietf::namespace::fields(_0: non_null) -> t7 {
+    term t0 = core::str::RefStr
     term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = alloc::vec::Vec<t3, t1, t2>
-    term t5 = usize
-    term t6 = generated_5515cc7a453fbe40<t4, t5>
-    term t7 = moq_coding::coding::error::EncodeError
-    term t8 = core::result::Result<t6, t7>
-    term t9 = paths::Parts
-    term t10 = core::str::RefStr
-    term t11 = core::option::Option<t10>
+    term t4 = usize
+    term t5 = generated_5515cc7a453fbe40<t3, t4>
+    term t6 = moq_coding::coding::error::EncodeError
+    term t7 = core::result::Result<t5, t6>
+    term t8 = paths::Parts
+    term t9 = core::option::Option<t0>
+    term t10 = u8
+    term t11 = alloc::vec::Vec<t10, t1, t2>
     term t12 = impl "paths::impl-Iterator-for-Parts-a"
-    term t13 = impl "paths::Parts::impl-Drop"
-    term t14 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t15 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t16 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t14, t2, t15>
-    term t17 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t3, t1, t16, t2, t15>
-    let _1: t8
+    term t13 = impl "core::ops::impl-Drop-for-T"<t10>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t10, t1, t13, t2, t14>
+    term t16 = impl "paths::Parts::impl-Drop"
+    term t17 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t18 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t17, t2, t14>
+    let _1: t7
     let _2: non_null
     let _3: usize
-    let _4: t4
-    let _5: t9
+    let _4: t3
+    let _5: t8
     let _6: non_null
-    let _7: t11
+    let _7: t9
     let _8: non_null
-    let _9: t10
-    let _10: non_null
-    let _11: t3
+    let _9: t0
+    let _10: usize
+    let _11: usize
     let _12: usize
-    let _13: usize
-    let _14: usize
+    let _13: bool
+    let _14: non_null
     let _15: non_null
-    let _16: non_null
-    let _17: unit
-    let _18: t3
+    let _16: t11
+    let _17: non_null
+    let _18: unit
     let _19: bool
     let _20: usize
     let _21: non_null
-    let _22: t8
-    let _23: t7
-    let _24: t6
-    let _25: t4
+    let _22: t7
+    let _23: t6
+    let _24: t5
+    let _25: t3
     let _26: non_null
     let _27: non_null
     let _28: usize
@@ -116995,35 +116991,41 @@ fn moq_ietf::namespace::fields(_0: non_null) -> t8 {
     let _31: raw_pointer
     let _32: non_null
     let _33: non_null
-    with_storage _2: t4 {
-        _4 = call "alloc::vec::impl-Vec-T::new"<t3>()
-        store *(_2: t4) = _4
+    with_storage _2: t3 {
+        _4 = call "alloc::vec::impl-Vec-T::new"<t0>()
+        store *(_2: t3) = _4
         _3 = 0:usize
         _5 = call "kixel_net::path::impl-Path::parts"(_0)
         block {
             block {
-                with_storage _6: t9 {
-                    store *(_6: t9) = _5
+                with_storage _6: t8 {
+                    store *(_6: t8) = _5
                     block {
                         loop {
-                            _8 = address_of *(_6: t9)
+                            _8 = address_of *(_6: t8)
                             _7 = call "paths::impl-Iterator-for-Parts-a::next"(_8)
                             _29 = variant_of _7
                             switch _29 {
                                 1 => {
                                     _9 = extract _7.1.0
-                                    with_storage _10: t3 {
-                                        _11 = call moq_ietf::namespace::unescape(_9)
-                                        store *(_10: t3) = _11
-                                        _13 = _3
-                                        _15 = address_of *(_10: t3)
-                                        _14 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_15)
-                                        _12 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_13, _14)
-                                        _3 = _12
-                                        _16 = address_of *(_2: t4)
-                                        _18 = load *(_10: t3)
-                                        _17 = call "alloc::vec::impl-Vec-T-A::push"<t3, t1, t2>(_16, _18)
+                                    _11 = _3
+                                    _13 = call moq_ietf::namespace::is_plain(_9)
+                                    cond _13 {
+                                        _12 = call "core::str::impl-RefStr-a::len"(_9)
+                                    } else {
+                                        with_storage _15: t11 {
+                                            _16 = call moq_ietf::namespace::unescape(_9)
+                                            store *(_15: t11) = _16
+                                            _14 = address_of *(_15: t11)
+                                            _12 = call "alloc::vec::impl-Vec-T-A-2::len"<t10, t1, t2>(_14)
+                                            _26 = address_of *(_15: t11)
+                                            _30 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t10, t1, t13, t2, t14>(_26)
+                                        }
                                     }
+                                    _10 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_11, _12)
+                                    _3 = _10
+                                    _17 = address_of *(_2: t3)
+                                    _18 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_17, _9)
                                 }
                                 0 => {
                                     exit 1
@@ -117034,47 +117036,51 @@ fn moq_ietf::namespace::fields(_0: non_null) -> t8 {
                             }
                         }
                     }
-                    _26 = address_of *(_6: t9)
+                    _26 = address_of *(_6: t8)
                     _30 = call "paths::Parts::impl-Drop::drop"(_26)
                 }
                 exit 1
             }
         }
-        _21 = address_of *(_2: t4)
-        _20 = call "alloc::vec::impl-Vec-T-A-2::len"<t3, t1, t2>(_21)
+        _21 = address_of *(_2: t3)
+        _20 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_21)
         _19 = gt usize _20, 32:usize
         cond _19 {
-            _23 = construct t7.0()
-            _22 = construct t8.1(_23)
-            _26 = address_of *(_2: t4)
-            _30 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t1, t16, t2, t15>(_26)
+            _23 = construct t6.0()
+            _22 = construct t7.1(_23)
+            _26 = address_of *(_2: t3)
+            _30 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t17, t2, t14>(_26)
             return _22
         }
-        _25 = load *(_2: t4)
-        _24 = construct t6.0(_25, _3)
-        _1 = construct t8.0(_24)
+        _25 = load *(_2: t3)
+        _24 = construct t5.0(_25, _3)
+        _1 = construct t7.0(_24)
     }
     return _1
 }
 
-fn moq_ietf::namespace::write_fields(_0: non_null, _1: t7) -> t2 {
+fn moq_ietf::namespace::write_fields(_0: non_null, _1: t4) -> t2 {
     term t0 = unit
     term t1 = moq_coding::coding::error::EncodeError
     term t2 = core::result::Result<t0, t1>
-    term t3 = u8
-    term t4 = alloc::alloc::Global
-    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t6 = alloc::vec::Vec<t3, t4, t5>
-    term t7 = core::slice::RefSlice<t6>
-    term t8 = moq_coding::coding::encode::Encoder
-    term t9 = core::slice::iter::Iter<t6>
-    term t10 = non_null
-    term t11 = core::option::Option<t10>
-    term t12 = core::slice::RefSlice<t3>
-    term t13 = impl "core::slice::iter::impl-IntoIterator-for-a-T"<t6>
-    term t14 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t6>
-    term t15 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t3, t4, t5>
-    term t16 = impl "core::slice::iter::Iter::impl-Drop"<t6>
+    term t3 = core::str::RefStr
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = moq_coding::coding::encode::Encoder
+    term t6 = core::slice::iter::Iter<t3>
+    term t7 = non_null
+    term t8 = core::option::Option<t7>
+    term t9 = u8
+    term t10 = core::slice::RefSlice<t9>
+    term t11 = alloc::alloc::Global
+    term t12 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t13 = alloc::vec::Vec<t9, t11, t12>
+    term t14 = impl "core::slice::iter::impl-IntoIterator-for-a-T"<t3>
+    term t15 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t3>
+    term t16 = impl "core::slice::iter::Iter::impl-Drop"<t3>
+    term t17 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t9, t11, t12>
+    term t18 = impl "core::ops::impl-Drop-for-T"<t9>
+    term t19 = impl "core::ops::impl-Drop-for-T"<t11>
+    term t20 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t9, t11, t18, t12, t19>
     let _2: t2
     let _3: t2
     let _4: non_null
@@ -117085,34 +117091,50 @@ fn moq_ietf::namespace::write_fields(_0: non_null, _1: t7) -> t2 {
     let _9: unit
     let _10: t1
     let _11: t2
-    let _12: t9
+    let _12: t6
     let _13: non_null
-    let _14: t11
+    let _14: t8
     let _15: non_null
     let _16: non_null
-    let _17: t2
-    let _18: non_null
-    let _19: non_null
-    let _20: t12
+    let _17: bool
+    let _18: t3
+    let _19: t2
+    let _20: non_null
     let _21: non_null
-    let _22: unit
-    let _23: unit
-    let _24: t1
-    let _25: t2
-    let _26: non_null
-    let _27: non_null
-    let _28: usize
-    let _29: u32
-    let _30: unit
-    let _31: raw_pointer
-    let _32: non_null
+    let _22: t10
+    let _23: t10
+    let _24: t3
+    let _25: unit
+    let _26: unit
+    let _27: t1
+    let _28: t2
+    let _29: t2
+    let _30: non_null
+    let _31: non_null
+    let _32: t10
     let _33: non_null
-    _7 = call "core::slice::impl-RefSlice-a-T-3::len"<t6>(_1)
+    let _34: non_null
+    let _35: t3
+    let _36: non_null
+    let _37: t13
+    let _38: unit
+    let _39: unit
+    let _40: t1
+    let _41: t2
+    let _42: non_null
+    let _43: non_null
+    let _44: usize
+    let _45: u32
+    let _46: unit
+    let _47: raw_pointer
+    let _48: non_null
+    let _49: non_null
+    _7 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_1)
     _6 = cast usize -> u64 _7
-    _5 = address_of *(_0: t8)
+    _5 = address_of *(_0: t5)
     _3 = call "moq_coding::coding::encode::impl-Encoder::varint"(_5, _6)
-    _29 = variant_of _3
-    switch _29 {
+    _45 = variant_of _3
+    switch _45 {
         0 => {
             _8 = extract _3.0.0
             _9 = _8
@@ -117126,38 +117148,77 @@ fn moq_ietf::namespace::write_fields(_0: non_null, _1: t7) -> t2 {
             unreachable
         }
     }
-    _12 = call "core::slice::iter::impl-IntoIterator-for-a-T::into_iter"<t6>(_1)
+    _12 = call "core::slice::iter::impl-IntoIterator-for-a-T::into_iter"<t3>(_1)
     block {
         block {
-            with_storage _13: t9 {
-                store *(_13: t9) = _12
+            with_storage _13: t6 {
+                store *(_13: t6) = _12
                 block {
                     loop {
-                        _15 = address_of *(_13: t9)
-                        _14 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t6>(_15)
-                        _29 = variant_of _14
-                        switch _29 {
+                        _15 = address_of *(_13: t6)
+                        _14 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_15)
+                        _45 = variant_of _14
+                        switch _45 {
                             1 => {
                                 _16 = extract _14.1.0
-                                _21 = address_of *(_16: t6)
-                                _20 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_21)
-                                _19 = address_of *(_0: t8)
-                                _17 = call "moq_coding::coding::encode::impl-Encoder::bytes"(_19, _20)
-                                _29 = variant_of _17
-                                switch _29 {
-                                    0 => {
-                                        _22 = extract _17.0.0
-                                        _23 = _22
+                                _18 = load *(_16: t3)
+                                _17 = call moq_ietf::namespace::is_plain(_18)
+                                cond _17 {
+                                    _24 = load *(_16: t3)
+                                    _23 = call "core::str::impl-RefStr-a::as_bytes"(_24)
+                                    _44 = extract _23.0.1
+                                    _42 = extract _23.0.0
+                                    _22 = construct t10.0(_42, _44)
+                                    _21 = address_of *(_0: t5)
+                                    _19 = call "moq_coding::coding::encode::impl-Encoder::bytes"(_21, _22)
+                                    _45 = variant_of _19
+                                    switch _45 {
+                                        0 => {
+                                            _25 = extract _19.0.0
+                                            _26 = _25
+                                        }
+                                        1 => {
+                                            _27 = extract _19.1.0
+                                            _28 = construct t2.1(_27)
+                                            _42 = address_of *(_13: t6)
+                                            _46 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_42)
+                                            return _28
+                                        }
+                                        otherwise => {
+                                            unreachable
+                                        }
                                     }
-                                    1 => {
-                                        _24 = extract _17.1.0
-                                        _25 = construct t2.1(_24)
-                                        _26 = address_of *(_13: t9)
-                                        _30 = call "core::slice::iter::Iter::impl-Drop::drop"<t6>(_26)
-                                        return _25
-                                    }
-                                    otherwise => {
-                                        unreachable
+                                } else {
+                                    with_storage _34: t13 {
+                                        _35 = load *(_16: t3)
+                                        _37 = call moq_ietf::namespace::unescape(_35)
+                                        store *(_34: t13) = _37
+                                        _33 = address_of *(_34: t13)
+                                        _36 = address_of *(_33: t13)
+                                        _32 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t9, t11, t12>(_36)
+                                        _31 = address_of *(_0: t5)
+                                        _29 = call "moq_coding::coding::encode::impl-Encoder::bytes"(_31, _32)
+                                        _45 = variant_of _29
+                                        switch _45 {
+                                            0 => {
+                                                _38 = extract _29.0.0
+                                                _39 = _38
+                                            }
+                                            1 => {
+                                                _40 = extract _29.1.0
+                                                _41 = construct t2.1(_40)
+                                                _42 = address_of *(_34: t13)
+                                                _46 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t11, t18, t12, t19>(_42)
+                                                _42 = address_of *(_13: t6)
+                                                _46 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_42)
+                                                return _41
+                                            }
+                                            otherwise => {
+                                                unreachable
+                                            }
+                                        }
+                                        _42 = address_of *(_34: t13)
+                                        _46 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t9, t11, t18, t12, t19>(_42)
                                     }
                                 }
                             }
@@ -117170,8 +117231,8 @@ fn moq_ietf::namespace::write_fields(_0: non_null, _1: t7) -> t2 {
                         }
                     }
                 }
-                _26 = address_of *(_13: t9)
-                _30 = call "core::slice::iter::Iter::impl-Drop::drop"<t6>(_26)
+                _42 = address_of *(_13: t6)
+                _46 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_42)
             }
             exit 1
         }
@@ -140877,6 +140938,32 @@ fn moq_ietf::namespace::from_tuple(_0: t4) -> t2 {
     return _1
 }
 
+fn moq_ietf::namespace::is_plain(_0: t0) -> bool {
+    term t0 = core::str::RefStr
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = impl "core::cmp::scalars::impl-PartialEq-for-u8"
+    let _1: bool
+    let _2: bool
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = call "core::str::impl-RefStr-a::as_bytes"(_0)
+    _5 = static_pointer "moq_ietf::namespace::is_plain::promoted-0"
+    _4 = address_of *(_5: u8)
+    _2 = call "core::slice::search::impl-RefSlice-a-T::contains"<t1, t3>(_3, _4)
+    _1 = not bool _2
+    return _1
+}
+
 fn moq_ietf::namespace::unescape(_0: t4) -> t3 {
     term t0 = u8
     term t1 = alloc::alloc::Global
@@ -153318,6 +153405,10 @@ fn "moq_coding::ietf::impl-Version::forward_state::closure-1::FnOnce::call_once"
     _2 = extract _1.0.0
     _3 = not bool _2
     return _3
+}
+
+static "moq_ietf::namespace::is_plain::promoted-0": u8 {
+    initial 92:u8
 }
 
 fn "core::slice::sort::order::impl-Order-T-for-ByKey-a-T-F-K::is_less"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: non_null, _2: non_null) -> bool {

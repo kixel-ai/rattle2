@@ -44,6 +44,7 @@ Not in scope: other languages, and exporting a Rust crate.
 ## Required
 
 - [Print `#[total]`](/quest/m13/mirtext-total.md) - `interface.txt` doesn't say yet which functions end
+- [The gate on ARM64 and macOS](/quest/m13/gate-on-arm-and-macos.md) - this and all that builds on it can't be pushed from those hosts before
 
 ## Related
 

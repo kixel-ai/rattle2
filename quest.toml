@@ -20,6 +20,7 @@ tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
+  "ffi/**",
   "generated/**",
   "migrate/**",
   "mir2rs/**",
@@ -198,6 +199,23 @@ paths = [
   "rattle/spike/mir/**",
 ]
 run = "python/test.sh"
+
+# moq-lite's messages and the frame cache, from TypeScript, Python and C.
+[tests.ffi]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "flake.*",
+  "rust-toolchain.toml",
+  "ffi/**",
+  "generated/moq_wire/**",
+  "generated/slab/**",
+  "mir2rs/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/moq_wire/moq.txt",
+  "rattle/slab/mir/**",
+]
+run = "ffi/test.sh"
 
 # Reads every quest and root file it links.
 [tests.quest-check]

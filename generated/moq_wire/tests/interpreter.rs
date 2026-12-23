@@ -30,5 +30,5 @@ macro_rules! agree {
 
 agree! {
     lite_cases ietf_cases announces_cases clock_cases ledger_cases paths_cases times_cases codes_cases objects_cases
-    options_cases ranges_cases requests_cases adverts_cases sessions_cases
+    options_cases ranges_cases requests_cases adverts_cases sessions_cases message_cases
 }

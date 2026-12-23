@@ -86,6 +86,7 @@ owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
 owned-sync|boundary|owned|debug|boundary.rs|("Sync", shape.is_sync)|("Sync", true)|as Rattle has them
 enum-variant|boundary|crossing|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", index ^ 1, whole(&rust, outgoing)|unreachable_unchecked
+wire-variant|moq_wire|moq values_cross|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", index ^ 1, whole(&rust, outgoing)|unreachable_unchecked
 enum-field|boundary|crossing a_vec_crosses|debug|surface.rs|number(narrow.offsets[variant][field], wide.offsets[variant][field])|number(narrow.offsets[variant][0], wide.offsets[variant][0])|misaligned pointer
 enum-invariant|mir2rs|refuse|debug|boundary.rs|variant.ghosts.first()|variant.ghosts.get(1)|real_types_that_safe_rust_cannot_have
 enum-drop|mir2rs|refuse|debug|boundary.rs|if *it == format!("{path}::impl-Drop::drop")|if !it.is_empty()|real_types_that_safe_rust_cannot_have

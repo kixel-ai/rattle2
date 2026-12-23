@@ -114,6 +114,14 @@ slab-bugs: toolchain
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
 
+# Measure the TypeScript and Python of rattle2-moq: the size of the .wasm, calls and copies across the boundary, and times.
+ffi-measure:
+    quest gate ffi/measure.sh
+
+# Time the same calls from Rust.
+ffi-bench:
+    nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls
+
 # Check that Rattle, or for what it can't prove the cases, notices planted bugs in rattle/worker. `just mir worker` proves it.
 worker-bugs: toolchain
     quest gate python3 -I rattle/worker/bugs.py

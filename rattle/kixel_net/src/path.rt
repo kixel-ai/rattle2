@@ -211,7 +211,9 @@ impl Path {
     /// What sorts right after every path below this one, which isn't the root: `a0` for `a`, since `0` follows `/`.
     ///
     /// It is a key to seek and not a path below this one.
-    pub fn ceiling(&self) -> Path {
+    pub fn ceiling(&self) -> Path
+        ensures { result.text ≡ self.now.text ++ [ 48 ] }
+    {
         let mut text = String::with_capacity(self.len().saturating_add(1));
         text.push_str(self.as_str());
         text.push('0');
@@ -288,7 +290,9 @@ impl Path {
     }
 
     /// This path and every prefix above it as text, the root first. A map keyed by paths is looked up by each.
-    pub fn heads(&self) -> Vec<&str> {
+    pub fn heads(&self) -> Vec<&str>
+        ensures { specs.texts result ≡ specs.heads self.now.text }
+    {
         let text = self.as_str();
         let bytes = text.as_bytes();
         let mut heads = Vec::new();

@@ -12,10 +12,10 @@ from Rattle.kixel_net.crate.given use
     path-impl-Path-cut-given, path-impl-Path-heads-given, path-impl-Path-relative-given, path-scan-given
 from Rattle.kixel_net.specs.Lemmas.Sets use Sweep, deeper, within
 from Rattle.kixel_net.specs.Lemmas.Steps use Whole, rest_is, rest_order
-from Rattle.kixel_net.specs.Path use scan, start
+from Rattle.kixel_net.specs.Path use heads, heads_on, scan, start, texts
 from Rattle.kixel_net.specs.Prefix use Segments, grants, is_prefix, order, reaches, seen_from, starts_with
 from Rattle.paths.specs use cuts_left, endless, joined, left, names, names_left
-from native.List use length
+from native.List use drop, length, take
 from std.Bool use true, ◌||◌
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -34,7 +34,8 @@ path-impl-Path-cut = record {
 
 abbrev pub path-impl-Path-heads {𝓁} : path-impl-Path-heads-given {𝓁, _}
 path-impl-Path-heads = record {
-  bytes = λ now. now.at ≤ length now.text.now;
+  bytes = λ now. (now.at ≤ length now.text.now)
+      × (texts now.heads ++ heads_on now.escaping (take now.at now.text.now) (drop now.at now.text.now) ≡ heads now.text.now);
   bytes-measure = λ now. length now.text.now - now.at;
 }
 

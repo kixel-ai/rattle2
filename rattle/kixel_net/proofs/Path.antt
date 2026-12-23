@@ -3,20 +3,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Path ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Text.Str use after_ascii, before_ascii, test_in
 use Rattle.kixel_net.crate.needs as needs
-from Rattle.kixel_net.specs.Path use floor, scan, starts, within
+from Rattle.kixel_net.specs.Path use ended, floor, heads, heads_on, scan, starts, texts, within
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.kixel_net.specs.Lemmas.Paths use heads_step, texts_push
+from Rattle.paths.specs use bare, escapes
 from native.Bool use eqb
-from native.List use drop, get_elem?, length, take
+from native.List use drop, drop_of_length-le, get_elem?, length, lengths, take, take_of_length-le
 from std.Bool use Bool, false, true, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use some
-from std.Path use ap, refl, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub path-scan-loop-byte-preserved {𝓁} : needs.path-scan-loop-byte-preserved-goal {𝓁}
 unfolding scan
@@ -33,6 +36,71 @@ path-impl-Path-cut-index-then-left-eq0-requires known =
     let cut = after_ascii known.as_str-text.result.now known.loop-at.at 47 (test_in known.as_bytes-bytes.ensures.is_utf8) slash omega in
     let next : suc known.loop-at.at ≡ known.loop-at.at + 1 = omega in
     rw next at cut
+
+-- ---- Heads
+
+pub path-impl-Path-heads-bytes-init {𝓁} : needs.path-impl-Path-heads-bytes-init-goal {𝓁}
+path-impl-Path-heads-bytes-init known = (omega, ap (λ it. texts it ++ heads_on false [] known.as_str-text.result.now)
+    (known.push.ensures.value ∙ ap (λ it. it ++ [ record { now = [] } ]) known.new-heads.ensures.value))
+
+pub path-impl-Path-heads-bytes-preserved {𝓁} : needs.path-impl-Path-heads-bytes-preserved-goal {𝓁}
+path-impl-Path-heads-bytes-preserved known =
+    let text = known.as_str-text.result.now in
+    let at = known.bytes.at in
+    let byte = known.element-bytes.value in
+    let escaping = known.bytes.escaping in
+    let found : get_elem? text at ≡ some byte = grind_qf only (known.element-bytes.is, known.as_bytes-bytes.ensures.same) in
+    let next : known.after-if-byte-eq92.value ≡ escapes escaping byte = grind_qf only (known.after-if-byte-eq92.branch) in
+    let walked : ((bare escaping byte ≡ true) × (texts known.after-if-byte-eq47.heads ≡ texts known.bytes.heads ++ [ take at text ]))
+          ⊎ ((bare escaping byte ≡ false) × (texts known.after-if-byte-eq47.heads ≡ texts known.bytes.heads)) =
+      elim known.after-if-byte-eq47.branch [
+        | inl way ↦ inl (grind_qf only (way.if-byte-eq47.is, way.if-not-escaping.is),
+            ap texts (way.heads-is ∙ way.push-then-not-escaping.ensures.value)
+              ∙ texts_push known.bytes.heads way.index.result
+              ∙ ap (λ it. texts known.bytes.heads ++ [ it ]) (grind only (way.index.ensures.value)))
+        | inr way ↦ inr (grind_qf only (way.not-then-byte-eq47.branch), ap texts way.heads-is)
+      ] in
+    let step = heads_step (texts known.bytes.heads) (texts known.after-if-byte-eq47.heads) escaping (take at text) byte
+        (drop (at + 1) text) walked in
+    let now : (known.at.result ≤ length text)
+        × (texts known.after-if-byte-eq47.heads ++ heads_on (escapes escaping byte) (take (at + 1) text) (drop (at + 1) text)
+          ≡ heads text) =
+      (grind only (known.at.is, known.bytes-test.is, known.len.ensures.value, known.as_bytes-bytes.ensures.same),
+       ap (λ it. texts known.after-if-byte-eq47.heads ++ heads_on (escapes escaping byte) it (drop (at + 1) text)) (take_next text at found)
+         ∙ step
+         ∙ ap (λ it. texts known.bytes.heads ++ heads_on escaping (take at text) it) (sym (drop_next text at found))
+         ∙ known.bytes.invariant.1) in
+    (now.0,
+     (λ i. texts known.after-if-byte-eq47.heads ++ heads_on (next i) (take (known.at.is i) text) (drop (known.at.is i) text)) ∙ now.1)
+
+pub path-impl-Path-heads-returns {𝓁} : needs.path-impl-Path-heads-returns-goal {𝓁}
+path-impl-Path-heads-returns known =
+    let text = known.as_str-text.result.now in
+    let ended_at : known.bytes.at ≡ length text =
+      grind only (known.bytes.invariant.0, known.bytes-test.is, known.len.ensures.value, known.as_bytes-bytes.ensures.same) in
+    let walked : texts known.bytes.heads ++ ended text ≡ heads text =
+      by text known.bytes.at ended_at known.bytes.escaping ∙ known.bytes.invariant.1 in
+    let all : texts known.if-not-is_empty.heads ≡ texts known.bytes.heads ++ ended text = elim known.if-not-is_empty.branch [
+      | inl way ↦ ap texts (way.heads-is ∙ way.push-then-not-is_empty.ensures.value)
+          ∙ texts_push known.bytes.heads known.as_str-text.result
+          ∙ ap (λ it. texts known.bytes.heads ++ it) (sym (some text (grind only (way.if-not-is_empty.is, known.is_empty.ensures.value))))
+      | inr way ↦ ap texts way.heads-is ∙ sym (append-nil (texts known.bytes.heads))
+          ∙ ap (λ it. texts known.bytes.heads ++ it) (sym (none text (grind only (way.if-not-is_empty.is, known.is_empty.ensures.value))))
+    ] in
+    all ∙ walked ∙ ap heads known.as_str-text.ensures.value
+  where
+    some : (text : List ℕ) → eqb (length text) 0 ≡ false → ended text ≡ [ text ]
+    some [] is = absurd (grind only is)
+    some (x ∷ text) is = refl
+    none : (text : List ℕ) → eqb (length text) 0 ≡ true → ended text ≡ []
+    none [] is = refl
+    none (x ∷ text) is = absurd (grind only (is, lengths))
+    by : {T : List (List ℕ)} (text : List ℕ) (at : ℕ) → at ≡ length text → (escaping : Bool)
+        → T ++ ended text ≡ T ++ heads_on escaping (take at text) (drop at text)
+    by {T} text at is escaping =
+        let whole : take at text ≡ text = take_of_length-le text (omega is) in
+        let over : drop at text ≡ [] = drop_of_length-le text (omega is) in
+        ap (λ it. T ++ it) (sym ((λ i. heads_on escaping (whole i) (over i))))
 
 -- ---- Prefixes
 

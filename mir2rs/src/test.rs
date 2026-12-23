@@ -121,9 +121,9 @@ fn a_futex_wakes_as_many_as_asked_and_only_of_its_word() {
     };
     let wake = |word: &AtomicU32, count| rt::sleepers::wake(word.as_ptr(), count);
     /// Whether a wake ever has exactly this many, and none before it has more.
-    fn reaches(count: u32, wake: impl Fn(u32) -> std::ffi::c_long) -> bool {
+    fn reaches(count: u8, wake: impl Fn(u32) -> std::ffi::c_long) -> bool {
         loop {
-            let woken = wake(count);
+            let woken = wake(count.into());
             if woken == count.into() {
                 return true;
             }

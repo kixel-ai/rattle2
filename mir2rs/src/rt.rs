@@ -657,7 +657,8 @@ pub fn old<T>(outcome: Result<T, T>) -> T {
     }
 }
 
-/// A futex. Rattle's locks are proven on top of it, and their MIR is translated like any other.
+/// A futex. Rattle's locks are proven on top of it, and their MIR is translated like any other. A lock that nobody waits
+/// for never gets here, so none of this may be inlined into one.
 mod futex {
     use std::time::Duration;
 
@@ -666,6 +667,8 @@ mod futex {
     ///
     /// # Safety
     /// The word has to be a `u32` that threads may share.
+    #[cold]
+    #[inline(never)]
     pub unsafe extern "C" fn wait(word: *mut u8, expected: u32, timeout: Option<Duration>) {
         if timeout == Some(Duration::ZERO) {
             return std::thread::yield_now();
@@ -675,6 +678,8 @@ mod futex {
     }
 
     /// Wakes this many of the word's sleepers, or all if there are fewer. Nothing reads the word, which may be gone.
+    #[cold]
+    #[inline(never)]
     pub extern "C" fn wake(word: *mut u8, count: u32) {
         super::sleepers::wake(word.cast(), count);
     }

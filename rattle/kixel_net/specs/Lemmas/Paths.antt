@@ -10,7 +10,7 @@ from Rattle.paths.specs use bare, ends, escapes
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use drop, length, lengths, take
-from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -55,17 +55,25 @@ pub starts_front : (start rest : Text) → starts start (start ++ rest) ≡ true
 starts_front [] rest = refl
 starts_front (x ∷ start) rest = grind (starts_front start rest)
 
--- What lies below a path that isn't the root goes on after it with a `/`.
+-- What lies below a path that isn't the root goes on after it with a `/` that nothing escapes.
 pub under_split : (first : ℕ) (above text : Text) → under (first ∷ above) text ≡ true
-    → (rest : Text) × (text ≡ (first ∷ above) ++ 47 ∷ rest)
+    → (rest : Text) × (text ≡ (first ∷ above) ++ 47 ∷ rest) × (ends false (first ∷ above) ≡ false)
 under_split first above text is =
-    let (rest, same) = starts_split (first ∷ (above ++ [ 47 ])) text is in
-    (rest, same ∙ ap (λ it. first ∷ it) (append_assoc above [ 47 ] rest))
+    let (rest, same) = starts_split (first ∷ (above ++ [ 47 ])) text (grind only is) in
+    (rest, same ∙ ap (λ it. first ∷ it) (append_assoc above [ 47 ] rest), grind only is)
 
-pub under_front : (first : ℕ) (above rest : Text) → under (first ∷ above) ((first ∷ above) ++ 47 ∷ rest) ≡ true
-under_front first above rest =
-    ap (λ it. starts (first ∷ (above ++ [ 47 ])) (first ∷ it)) (sym (append_assoc above [ 47 ] rest))
+pub under_front : (first : ℕ) (above rest : Text) → ends false (first ∷ above) ≡ false
+    → under (first ∷ above) ((first ∷ above) ++ 47 ∷ rest) ≡ true
+under_front first above rest off =
+    ap (λ it. not it && starts (first ∷ (above ++ [ 47 ])) ((first ∷ above) ++ 47 ∷ rest)) off
+      ∙ ap (λ it. starts (first ∷ (above ++ [ 47 ])) (first ∷ it)) (sym (append_assoc above [ 47 ] rest))
       ∙ starts_front (first ∷ (above ++ [ 47 ])) rest
+
+-- Nothing lies below a text that ends in a `\` that escapes.
+pub under_whole : (above text : Text) → under above text ≡ true → ends false above ≡ false
+unfolding ends
+under_whole [] text is = refl
+under_whole (x ∷ above) text is = let (_, _, off) = under_split x above text is in off
 
 -- ---- The `\` at the end
 
@@ -181,20 +189,18 @@ head_within text head (inr has) =
     by one (inl is) = rw is (ap (λ it. it || under text text) (text_itself text))
     by [] (inr (rest, is, off)) = ap (within []) is
     by (x ∷ one) (inr (rest, is, off)) =
-        let below : under (x ∷ one) text ≡ true = ap (under (x ∷ one)) is ∙ under_front x one rest in
+        let below : under (x ∷ one) text ≡ true = ap (under (x ∷ one)) is ∙ under_front x one rest off in
         grind only below
 
--- A text that ends in a `\` that escapes is no head of what lies below it.
-pub within_head : (text above : Text) → ends false above ≡ false → within above text ≡ true → Has above (heads text)
-within_head text [] whole is = inl refl
-within_head text (x ∷ above) whole is =
+pub within_head : (text above : Text) → within above text ≡ true → Has above (heads text)
+within_head text [] is = inl refl
+within_head text (x ∷ above) is =
     inr (cut_heads false [] (x ∷ above) text (by (list_eq eqb (x ∷ above) text) refl) (λ none. grind only none))
   where
     by : (it : Bool) → list_eq eqb (x ∷ above) text ≡ it → Cut false (x ∷ above) text
     by true same = inl (text_is (x ∷ above) text same)
     by false other =
-        let (rest, split) = under_split x above text (grind only (is, other)) in
-        inr (rest, split, whole)
+        inr (under_split x above text (grind only (is, other)))
 
 pub itself_head : (text : Text) → Has text (heads text)
 itself_head [] = inl refl

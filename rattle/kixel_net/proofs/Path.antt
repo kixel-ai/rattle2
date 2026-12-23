@@ -15,7 +15,7 @@ from Rattle.kixel_net.specs.Lemmas.Paths use Has, ends_after, ends_append, ends_
 from Rattle.paths.specs use bare, ends, escapes
 from native.Bool use eqb
 from native.List use drop, drop_of_length-le, get_elem?, length, lengths, take, take_of_length-le
-from std.Bool use Bool, false, true, ◌||◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use some
@@ -123,9 +123,10 @@ after-found [] (y ∷ text) found = grind
 after-found (x ∷ above) [] found = grind
 after-found (x ∷ above) (y ∷ text) found = grind (after-found above text)
 
-within-after : (above text : List ℕ) → length above ≢ 0 → within above text ≡ after above text
-within-after [] text some_left = absurd (some_left refl)
-within-after (x ∷ above) text some_left = refl
+within-after : (above text : List ℕ) → ends false above ≡ false → length above ≢ 0 → within above text ≡ after above text
+within-after [] text whole some_left = absurd (some_left refl)
+within-after (x ∷ above) text whole some_left =
+    ap (λ it. list_eq eqb (x ∷ above) text || (not it && starts (floor (x ∷ above)) text)) whole
 
 within-root : (above text : List ℕ) → length above ≡ 0 → within above text ≡ true
 within-root [] [] none = refl
@@ -152,14 +153,14 @@ pub path-impl-Path-strip-returns-in_err-rest {𝓁} : needs.path-impl-Path-strip
 path-impl-Path-strip-returns-in_err-rest known =
     let above = known.args.prefix.now.text in
     let text = known.args.self.now.text in
-    grind (within-after above text, after-missing above text)
+    grind (within-after above text known.ranges.prefix-invariant.whole, after-missing above text)
 
 pub path-impl-Path-strip-returns {𝓁} : needs.path-impl-Path-strip-returns-goal {𝓁}
 path-impl-Path-strip-returns known =
     let above = known.args.prefix.now.text in
     let text = known.args.self.now.text in
     let rest = drop (length above) text in
-    grind (within-after above text, after-found above text, ends-nothing rest, ends-slash rest, ends-other rest)
+    grind (within-after above text known.ranges.prefix-invariant.whole, after-found above text, ends-nothing rest, ends-slash rest, ends-other rest)
 
 -- ---- No path ends in a `\` that escapes
 

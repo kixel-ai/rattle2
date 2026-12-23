@@ -5,7 +5,6 @@ from Rattle.core.specs.Sequences.Slice.Bound use Bound, Excluded, Included
 from Rattle.core.specs.Traits.Cmp use Greater, Less, Ordering, list_eq
 from Rattle.kixel_net.specs.Path use floor, text_cmp, under, within
 from Rattle.kixel_net.types use path-Path as Path
-from Rattle.paths.specs use ends
 from Rattle.std.specs.Collections.BTree use Each, has
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
@@ -78,10 +77,6 @@ any_between _ _ _ [] = false
 any_between above text set (head ∷ rest) =
     ((ltb (length above) (length head) && ltb (length head) (length text)) && has (looks_up head) set)
       || any_between above text set rest
-
--- None of the set ends in a `\` that escapes.
-abbrev pub AreWhole : List (Path × Unit {0}) → Type 0
-AreWhole set = Each (λ (it : Path × Unit {0}). ends false it.0.text ≡ false) set
 
 mod _ {V : Type 0} where
   -- What a list of borrowed entries reads.

@@ -11,15 +11,16 @@ from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_cmp
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, is_eq, list_cmp, nat_cmp, text_eq
 from Rattle.core.crate.declarations use str-RefStr-Value
 use Rattle.kixel_route.crate.needs as needs
-from Rattle.kixel_net.specs.Lemmas.Paths use Has
+from Rattle.kixel_net.specs.Lemmas.Paths use Has, under_whole
 from Rattle.kixel_net.specs.Path use floor, heads, starts, text_cmp, texts, under
 from Rattle.kixel_route.crate.proofs.Scans use
     covered-is, entry_of, first-within, has-is, in-skips, is_found, key-at, key-is, key-none, key-some, keyed, lookup-at, open-is, reshaped-covered,
     reshaped-open, reshaped-shut, shut-is, skip-is, skips-none, within-is
 from Rattle.kixel_net.types use path-Path as Path
 from Rattle.kixel_route.specs.Prefix use
-    AreWhole, At, Beyond, Climbs, Ends, any_between, any_covers, bare, first_in, is_skipped, is_in, is_some_in, looks_up, names,
+    At, Beyond, Climbs, Ends, any_between, any_covers, bare, first_in, is_skipped, is_in, is_some_in, looks_up, names,
     nows, scan_at, scan_below, scan_except, start_by
+from Rattle.paths.specs use ends
 from Rattle.std.contracts use
     collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
     collections-btree_set-BTreeSet-kept_invariants-Hidden, collections-btree_set-BTreeSet-read-Hidden,
@@ -54,12 +55,12 @@ starts-between (x ∷ start) (y ∷ text) (z ∷ later) from up is = grind (star
 
 under-starts : (above text : List ℕ) → under above text ≡ true → starts (floor above) text ≡ true
 under-starts [] text is = refl
-under-starts (x ∷ above) text is = is
+under-starts (x ∷ above) text is = grind only is
 
-starts-under : (above text : List ℕ) → At above text → starts (floor above) text ≡ true → under above text ≡ true
-starts-under [] [] at is = absurd (at.1 refl refl)
-starts-under [] (y ∷ text) at is = refl
-starts-under (x ∷ above) text at is = is
+starts-under : (above text : List ℕ) → ends false above ≡ false → At above text → starts (floor above) text ≡ true → under above text ≡ true
+starts-under [] [] whole at is = absurd (at.1 refl refl)
+starts-under [] (y ∷ text) whole at is = refl
+starts-under (x ∷ above) text whole at is = ap (λ it. not it && starts (floor (x ∷ above)) text) whole ∙ is
 
 at-later : (above text later : List ℕ) → At above text → text_cmp text later ≡ Less → At above later
 at-later above text later at up =
@@ -187,8 +188,9 @@ mod _ {V : Type 0} where
       skips : (text : List ℕ) → pick (and_then (text_cmp start.now.text text) Equal) Less Less Greater ≡ Greater
           → under (x ∷ above) text ≡ false
       skips text late =
-          starts-late (floor (x ∷ above)) text
-            (after _ (subst (λ first. pick (and_then (text_cmp first text) Equal) Less Less Greater ≡ Greater) is late))
+          let off : starts (floor (x ∷ above)) text ≡ false = starts-late (floor (x ∷ above)) text
+                (after _ (subst (λ first. pick (and_then (text_cmp first text) Equal) Less Less Greater ≡ Greater) is late)) in
+          grind only off
         where
           after : (it : Ordering) → pick (and_then it Equal) Less Less Greater ≡ Greater → it ≡ Greater
           after Less is = grind
@@ -389,7 +391,7 @@ prefix-below-entries-preserved generics known =
     let starting : take (length (floor above)) it.0.now.text ≡ floor above =
       grind_qf only (known.starts_with.ensures.value, known.if-not-starts_with.is, known.as_str.ensures.value,
         known.as_str-2.ensures.value, known.floor-floor.ensures.value) in
-    let is = starts-under above it.0.now.text now.2.0 (taken-starts (floor above) it.0.now.text starting) in
+    let is = starts-under above it.0.now.text known.ranges.prefix-invariant.whole now.2.0 (taken-starts (floor above) it.0.now.text starting) in
     (ap (λ found. nows found ++ scan_below above known.borrow-next.new) known.push.ensures.value
        ∙ ap (λ front. front ++ scan_below above known.borrow-next.new) (nows-push known.entries.found it)
        ∙ took above (nows known.entries.found) (it.0.now, it.1.now) known.borrow-next.new all is now.0,
@@ -419,13 +421,13 @@ prefix-below-returns generics known =
 
 -- The first entry of the range lies below the path if any does.
 first-below : (above : List ℕ) {V : Type 0} (first : Path × V) (rest list : List (Path × V))
-    → Rest above list (first ∷ rest) → is_some_in (scan_below above list) ≡ starts (floor above) first.0.text
-first-below above first rest list is = by (starts (floor above) first.0.text) refl
+    → ends false above ≡ false → Rest above list (first ∷ rest) → is_some_in (scan_below above list) ≡ starts (floor above) first.0.text
+first-below above first rest list whole is = by (starts (floor above) first.0.text) refl
   where
     by : (it : Bool) → starts (floor above) first.0.text ≡ it
         → is_some_in (scan_below above list) ≡ starts (floor above) first.0.text
     by true it =
-        ap is_some_in (sym is.0) ∙ grind (starts-under above first.0.text is.2.0 it, it)
+        ap is_some_in (sym is.0) ∙ grind (starts-under above first.0.text whole is.2.0 it, it)
     by false it =
         ap is_some_in (sym is.0)
         ∙ grind (under-starts above first.0.text, none-left above first rest is.2.0 it is.1.0, it)
@@ -448,7 +450,8 @@ prefix-has_below-returns generics known =
           let it = way.in-Some.field-0 in
           let split : known.range.result ≡ (it.0.now, it.1.now) ∷ known.borrow-next.new =
             grind_qf only (known.next.ensures.value, way.in-Some.is) in
-          let first = first-below above (it.0.now, it.1.now) known.borrow-next.new list (subst (Rest above list) split rest) in
+          let first = first-below above (it.0.now, it.1.now) known.borrow-next.new list known.ranges.prefix-invariant.whole
+                (subst (Rest above list) split rest) in
           let texts : (way.as_str.result.now ≡ it.0.now.text) × (way.as_str-in-Some.result.now ≡ floor above) =
             grind_qf only (way.as_str.ensures.value, way.as_str-in-Some.ensures.value, known.floor-floor.ensures.value) in
           let by : (has : Bool) → way.starts_with.result ≡ has → has ≡ starts (floor above) way.in-Some.field-0.0.now.text = λ has.
@@ -491,7 +494,7 @@ prefix-below_set-paths-preserved known =
     let starting : take (length (floor above)) it.now.text ≡ floor above =
       grind_qf only (known.starts_with.ensures.value, known.if-not-starts_with.is, known.as_str.ensures.value,
         known.as_str-2.ensures.value, known.floor-floor.ensures.value) in
-    let is = starts-under above it.now.text now.2.0 (taken-starts (floor above) it.now.text starting) in
+    let is = starts-under above it.now.text known.ranges.prefix-invariant.whole now.2.0 (taken-starts (floor above) it.now.text starting) in
     (ap (λ found. names found ++ scan_below above (bare known.borrow-next.new)) known.push.ensures.value
        ∙ ap (λ front. front ++ scan_below above (bare known.borrow-next.new)) (names-push known.paths.found it)
        ∙ took above (names known.paths.found) (it.now, tt) (bare known.borrow-next.new) all is now.0,
@@ -587,11 +590,11 @@ pub prefix-first_in-returns-clause-climbs {𝓁} : needs.prefix-first_in-returns
 prefix-first_in-returns-clause-climbs known = climbs known.args.regions.now known.is_empty.ensures.valid.ascends
 
 pub prefix-within_any-returns {𝓁} : needs.prefix-within_any-returns-goal {𝓁}
-prefix-within_any-returns known whole =
+prefix-within_any-returns known =
     known.is_some.ensures.value
     ∙ by known.first_in.result
     ∙ ap is_found known.first_in.ensures.value
-    ∙ first-within known.args.regions.now known.args.path.now.text known.first_in.ensures.climbs whole
+    ∙ first-within known.args.regions.now known.args.path.now.text known.first_in.ensures.climbs
   where
     by : (it : Option (RefValue (List ℕ)))
         → elim it [ Some _ ↦ true | None ↦ false ] ≡ is_found (elim it [ Some head ↦ Some head.now | None ↦ None ])
@@ -647,10 +650,10 @@ prefix-skipped-heads-2-preserved known =
     (sym step ∙ known.heads-2.invariant.0, λ at inside. known.heads-2.invariant.1 at (subst⁻¹ (λ it. Has at (texts it)) split (inr inside)))
 
 pub prefix-skipped-returns {𝓁} : needs.prefix-skipped-returns-goal {𝓁}
-prefix-skipped-returns known whole =
+prefix-skipped-returns known =
     let up = climbs known.args.skips.now known.is_empty.ensures.valid.ascends in
     let none : known.heads-2.heads-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
-    skips-none known.args.prefix.now.text known.args.path.now.text known.args.skips.now up whole
+    skips-none known.args.prefix.now.text known.args.path.now.text known.args.skips.now up
       (sym known.heads-2.invariant.0
         ∙ ap (λ it. any_between known.args.prefix.now.text known.args.path.now.text known.args.skips.now (texts it)) none)
 
@@ -659,18 +662,17 @@ prefix-skipped-returns known whole =
 mod _ {V : Type 0} (above : List ℕ) (skips : List (Path × Unit {0})) (map : List (Path × V)) where
   -- What the loop keeps, given what it found.
   abbrev Kept : (found part : List (Path × V)) → Type 0
-  Kept found part = (AreWhole skips → found ++ scan_except above skips part ≡ scan_except above skips map) × Climbs part
+  Kept found part = (found ++ scan_except above skips part ≡ scan_except above skips map) × Climbs part
       × Beyond above part × Ends map part
 
   ends-next : (first : Path × V) (rest : List (Path × V)) → Ends map (first ∷ rest) → Ends map rest
   ends-next first rest (front, is) = (front ++ [ first ], is ∙ sym (append_assoc front [ first ] rest))
 
   keeps-first : (found : List (Path × V)) (first : Path × V) (rest : List (Path × V)) → Kept found (first ∷ rest)
-      → under above first.0.text ≡ true → (AreWhole skips → is_skipped above skips first.0.text ≡ false) → Kept (found ++ [ first ]) rest
+      → under above first.0.text ≡ true → is_skipped above skips first.0.text ≡ false → Kept (found ++ [ first ]) rest
   keeps-first found first rest now low free =
-      let taken : AreWhole skips → scan_except above skips (first ∷ rest) ≡ first ∷ scan_except above skips rest =
-        λ whole. (let here = free whole in grind only (low, here)) in
-      (λ whole. append_assoc found [ first ] (scan_except above skips rest) ∙ ap (λ it. found ++ it) (sym (taken whole)) ∙ now.0 whole,
+      let taken : scan_except above skips (first ∷ rest) ≡ first ∷ scan_except above skips rest = grind only (low, free) in
+      (append_assoc found [ first ] (scan_except above skips rest) ∙ ap (λ it. found ++ it) (sym taken) ∙ now.0,
        now.1.1, now.2.1, ends-next first rest now.3)
 
   jumps : (skip ceiling : Path) → ceiling.text ≡ skip.text ++ [ 48 ] → Climbs map
@@ -678,9 +680,10 @@ mod _ {V : Type 0} (above : List ℕ) (skips : List (Path × Unit {0})) (map : L
       → is_in skip.text skips ≡ true → under above skip.text ≡ true → under skip.text first.0.text ≡ true
       → Kept found (after-ceiling ceiling map) × (length (after-ceiling ceiling map) ≤ length rest)
   jumps skip ceiling is up found first rest now has_it low on =
+      let whole = under_whole skip.text first.0.text on in
       let on_floor : starts (skip.text ++ [ 47 ]) first.0.text ≡ true = floors skip.text low first.0.text on in
       let inside : (text : List ℕ) → starts (skip.text ++ [ 47 ]) text ≡ true → is_skipped above skips text ≡ true =
-        λ text on. in-skips above skip.text text skips has_it low (unders skip.text low text on) in
+        λ text on. in-skips above skip.text text skips has_it low (unders skip.text whole low text on) in
       let (front, split) = now.3 in
       let late : text_cmp ceiling.text first.0.text ≡ Greater =
         ap (λ top. text_cmp top first.0.text) is ∙ under-ceiling skip.text first.0.text on_floor in
@@ -693,7 +696,7 @@ mod _ {V : Type 0} (above : List ℕ) (skips : List (Path × Unit {0})) (map : L
       let (more, ends_rest) = left.3 in
       let (before, ends_map) = ends-next first rest now.3 in
       subst⁻¹ (λ part. Kept found part × (length part ≤ length rest)) same
-        ((λ whole. ap (λ it. found ++ it) (left.0 ∙ sym gone) ∙ now.0 whole, left.1, left.2,
+        ((ap (λ it. found ++ it) (left.0 ∙ sym gone) ∙ now.0, left.1, left.2,
           (before ++ more, ends_map ∙ ap (λ it. before ++ it) ends_rest ∙ sym (append_assoc before more (after-ceiling ceiling rest)))),
          fits)
     where
@@ -704,15 +707,15 @@ mod _ {V : Type 0} (above : List ℕ) (skips : List (Path × Unit {0})) (map : L
           nothing : (above : List ℕ) → under above [] ≡ true → ⊥
           nothing [] on = grind only on
           nothing (x ∷ above) on = grind only on
-      floors (x ∷ skip) low text on = on
-      unders : (skip : List ℕ) → under above skip ≡ true → (text : List ℕ) → starts (skip ++ [ 47 ]) text ≡ true
+      floors (x ∷ skip) low text on = grind only on
+      unders : (skip : List ℕ) → ends false skip ≡ false → under above skip ≡ true → (text : List ℕ) → starts (skip ++ [ 47 ]) text ≡ true
           → under skip text ≡ true
-      unders [] low text on = absurd (nothing above low)
+      unders [] whole low text on = absurd (nothing above low)
         where
           nothing : (above : List ℕ) → under above [] ≡ true → ⊥
           nothing [] on = grind only on
           nothing (x ∷ above) on = grind only on
-      unders (x ∷ skip) low text on = on
+      unders (x ∷ skip) whole low text on = ap (λ it. not it && starts (floor (x ∷ skip)) text) whole ∙ on
 
 pub prefix-below_except-entries-init {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
     → ⦃b : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
@@ -733,7 +736,7 @@ prefix-below_except-entries-init generics known =
     let scans : scan_except above skips part ≡ scan_except above skips list =
       except-of above skips part ∙ ap (unskipped above skips) rest.0 ∙ sym (except-of above skips list) in
     subst⁻¹ (λ found. Kept above skips list (nows found) known.range-entries.result) known.new-found.ensures.value
-      (subst⁻¹ (Kept above skips list []) same (λ _. scans, rest.1, rest.2, asked-ends (floor above) start list))
+      (subst⁻¹ (Kept above skips list []) same (scans, rest.1, rest.2, asked-ends (floor above) start list))
 
 pub prefix-below_except-skipped-requires {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
     → ⦃b : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
@@ -749,7 +752,7 @@ prefix-below_except-skipped-requires generics known =
     let starting : take (length (floor above)) it.0.now.text ≡ floor above =
       grind_qf only (known.starts_with.ensures.value, known.if-not-starts_with.is, known.as_str.ensures.value,
         known.as_str-in-Some.ensures.value, known.floor-floor.ensures.value) in
-    starts-under above it.0.now.text now.2.0 (taken-starts (floor above) it.0.now.text starting)
+    starts-under above it.0.now.text known.ranges.prefix-invariant.whole now.2.0 (taken-starts (floor above) it.0.now.text starting)
 
 -- One turn keeps the invariant, and leaves fewer entries.
 turn {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
@@ -772,14 +775,14 @@ turn generics known =
     let starting : take (length (floor above)) it.0.now.text ≡ floor above =
       grind_qf only (known.starts_with.ensures.value, known.if-not-starts_with.is, known.as_str.ensures.value,
         known.as_str-in-Some.ensures.value, known.floor-floor.ensures.value) in
-    let low = starts-under above it.0.now.text now.2.0 (taken-starts (floor above) it.0.now.text starting) in
+    let low = starts-under above it.0.now.text known.ranges.prefix-invariant.whole now.2.0 (taken-starts (floor above) it.0.now.text starting) in
     let long : length known.entries.entries ≡ suc (length known.borrow-next.new) = ap length split in
     elim known.match-skipped.branch [
       | inl way ↦
-          let free : AreWhole skips → is_skipped above skips it.0.now.text ≡ false =
+          let free : is_skipped above skips it.0.now.text ≡ false =
             subst (λ (skip : Option (RefValue Path)). elim skip [
               | Some skip ↦ (is_in skip.now.text skips ≡ true) × (under above skip.now.text ≡ true) × (under skip.now.text it.0.now.text ≡ true)
-              | None ↦ AreWhole skips → is_skipped above skips it.0.now.text ≡ false
+              | None ↦ is_skipped above skips it.0.now.text ≡ false
             ]) way.in-None-skipped.is known.skipped.ensures.value in
           let found : nows known.match-skipped.found ≡ nows known.entries.found ++ [ first ] =
             ap nows (way.found-is ∙ way.push.ensures.value) ∙ nows-push known.entries.found it in
@@ -791,7 +794,7 @@ turn generics known =
           let skip = way.in-Some-skipped.field-0 in
           let on = subst (λ (skip : Option (RefValue Path)). elim skip [
               | Some skip ↦ (is_in skip.now.text skips ≡ true) × (under above skip.now.text ≡ true) × (under skip.now.text it.0.now.text ≡ true)
-              | None ↦ AreWhole skips → is_skipped above skips it.0.now.text ≡ false
+              | None ↦ is_skipped above skips it.0.now.text ≡ false
             ]) way.in-Some-skipped.is known.skipped.ensures.value in
           let entries : known.match-skipped.entries ≡ after-ceiling way.ceiling.result list =
             way.entries-is ∙ way.range-entries-in-Some.ensures.all 
@@ -822,7 +825,7 @@ pub prefix-below_except-returns {𝓁} : ⦃a : collections-btree_map-BTreeMap-r
     → ⦃c : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
     → ⦃d : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → ⦃e : shared-ArcStr-read-Hidden {𝓁}⦄
     → needs.prefix-below_except-returns-goal {𝓁}
-prefix-below_except-returns generics known whole =
+prefix-below_except-returns generics known =
     let above = known.args.prefix.now.text in
     let skips = known.args.skips.now in
     let list = known.args.map.now in
@@ -841,11 +844,11 @@ prefix-below_except-returns generics known whole =
           sym (append-nil (nows known.entries.found))
             ∙ ap (λ rest. nows known.entries.found ++ rest)
                 (ap (unskipped above skips) none ∙ sym (except-of above skips (first ∷ known.borrow-next.new)))
-            ∙ now.0 whole
+            ∙ now.0
       | inr way ↦
           let none : known.entries.entries ≡ [] = grind_qf only (known.next.ensures.value, way.in-None.is) in
           sym (append-nil (nows known.entries.found))
-            ∙ (subst (Kept above skips list (nows known.entries.found)) none known.entries.invariant).0 whole
+            ∙ (subst (Kept above skips list (nows known.entries.found)) none known.entries.invariant).0
     ]
 
 -- ---- What a reader's region reshapes
@@ -873,14 +876,14 @@ pub prefix-reshaped-returns-then-is_itself {𝓁} : ⦃a : collections-btree_map
     → ⦃c : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
     → ⦃d : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → ⦃e : shared-ArcStr-read-Hidden {𝓁}⦄
     → needs.prefix-reshaped-returns-then-is_itself-goal {𝓁}
-prefix-reshaped-returns-then-is_itself generics known whole = elim known.match-covering.branch [
+prefix-reshaped-returns-then-is_itself generics known = elim known.match-covering.branch [
   | inl way ↦
       let region = known.args.region.now.text in
       let is : way.in-Some.field-0.now ≡ region =
         text-same way.in-Some.field-0.now region
           (ap (text_eq way.in-Some.field-0.now) (sym way.as_str.ensures.value)
             ∙ sym way.eq-is_itself.ensures.value ∙ sym way.is_itself-is ∙ known.if-is_itself.is) in
-      let shut = shut-is region known.args.other.now way.in-Some.field-0.now known.first_in-covering.ensures.climbs whole
+      let shut = shut-is region known.args.other.now way.in-Some.field-0.now known.first_in-covering.ensures.climbs
         (sym known.first_in-covering.ensures.value ∙ ap read way.in-Some.is) is in
       ap nows known.new-found.ensures.value ∙ sym (reshaped-shut region known.args.other.now known.args.map.now shut.0 shut.1)
   | inr way ↦ absurd (grind_qf only (known.if-is_itself.is, way.is_itself-is))
@@ -891,7 +894,7 @@ pub prefix-reshaped-below-preserved {𝓁} : ⦃a : collections-btree_map-BTreeM
     → ⦃c : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
     → ⦃d : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → ⦃e : shared-ArcStr-read-Hidden {𝓁}⦄
     → needs.prefix-reshaped-below-preserved-goal {𝓁}
-prefix-reshaped-below-preserved generics known whole =
+prefix-reshaped-below-preserved generics known =
     let it = known.in-Some-next.field-0 in
     let rest = known.borrow-next.new in
     let split : known.below.below-iterator ≡ it ∷ rest =
@@ -900,14 +903,14 @@ prefix-reshaped-below-preserved generics known whole =
     ∙ ap (λ front. front ++ nows rest) (nows-push known.below.found it)
     ∙ append_assoc (nows known.below.found) [ (it.0.now, it.1.now) ] (nows rest)
     ∙ ap (λ rest. nows known.below.found ++ nows rest) (sym split)
-    ∙ known.below.invariant whole
+    ∙ known.below.invariant
 
 pub prefix-reshaped-returns {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
     → ⦃b : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
     → ⦃c : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
     → ⦃d : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → ⦃e : shared-ArcStr-read-Hidden {𝓁}⦄
     → needs.prefix-reshaped-returns-goal {𝓁}
-prefix-reshaped-returns generics known whole =
+prefix-reshaped-returns generics known =
     let list = known.args.map.now in
     let other = known.args.other.now in
     let region = known.args.region.now.text in
@@ -926,12 +929,12 @@ prefix-reshaped-returns generics known whole =
     elim known.if-is_none.branch [
       | inl way ↦
           let none : known.first_in-covering.result ≡ None = gone known.first_in-covering.result (sym known.is_none.ensures.value ∙ way.if-is_none.is) in
-          let clear = open-is region other covers.climbs whole (sym covers.value ∙ ap read none) in
+          let clear = open-is region other covers.climbs (sym covers.value ∙ ap read none) in
           let ended : way.below.below-iterator ≡ [] = grind_qf only (way.next.ensures.value, way.in-None-next.is) in
           ap nows way.found-is
           ∙ sym (append-nil (nows way.below.found))
           ∙ ap (λ rest. nows way.below.found ++ nows rest) (sym ended)
-          ∙ way.below.invariant whole
+          ∙ way.below.invariant
           ∙ ap (λ it. it ++ scan_except region other list) first
           ∙ sym (reshaped-open region other list up clear.0 clear.1)
       | inr way ↦

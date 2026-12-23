@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, list_cmp, list_eq, nat_cmp
 from Rattle.kixel_net.types use path-Scan as Scan
-from Rattle.paths.specs use bare, escapes
+from Rattle.paths.specs use bare, ends, escapes
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use length
@@ -54,11 +54,12 @@ abbrev pub floor : List ℕ → List ℕ
 floor [] = []
 floor (x ∷ rest) = x ∷ (rest ++ [ 47 ])
 
--- A path lies below another if it starts with that one's floor. The root is no path below itself.
+-- A path lies below another if it starts with that one's floor. The root is no path below itself, and nothing lies below
+-- a text that ends in a `\` that escapes, since that escapes the floor's `/`.
 abbrev pub under : (above text : List ℕ) → Bool
 under [] [] = false
 under [] (_ ∷ _) = true
-under (x ∷ rest) text = starts (floor (x ∷ rest)) text
+under (x ∷ rest) text = not (ends false (x ∷ rest)) && starts (floor (x ∷ rest)) text
 
 -- It is that path, or lies below it.
 abbrev pub within : (above text : List ℕ) → Bool

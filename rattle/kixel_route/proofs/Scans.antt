@@ -13,9 +13,9 @@ from Rattle.kixel_net.specs.Path use
     floor, heads, heads_on, starts, text_cmp, under, within
 from Rattle.kixel_net.types use path-Path as Path
 from Rattle.kixel_route.specs.Prefix use
-    AreWhole, Climbs, any_between, any_covers, any_within, first_in, is_in, is_reshaped, is_skipped, is_some_in, is_text,
+    Climbs, any_between, any_covers, any_within, first_in, is_in, is_reshaped, is_skipped, is_some_in, is_text,
     looks_up, scan_at, scan_below, scan_except, scan_reshaped, scan_within
-from Rattle.paths.specs use bare, ends, escapes
+from Rattle.paths.specs use bare, escapes
 from Rattle.std.specs.Collections.BTree use Each, has, lookup, lookup_key, pick
 from RattleGenerated.Prelude use None, Option, Some, inl, inr
 from native.Bool use eqb, ltb
@@ -47,14 +47,14 @@ pub under-after : (above text : Text) → under above text ≡ true → text_cmp
 under-after [] [] is = absurd (grind only is)
 under-after [] (x ∷ text) is = refl
 under-after (x ∷ above) text is =
-    let (rest, split) = under_split x above text is in
+    let (rest, split, _) = under_split x above text is in
     ap (text_cmp (x ∷ above)) split ∙ before-longer (x ∷ above) 47 rest
 
 pub under-longer : (above text : Text) → under above text ≡ true → length above < length text
 under-longer [] [] is = absurd (grind only is)
 under-longer [] (x ∷ text) is = grind only (lengths)
 under-longer (x ∷ above) text is =
-    let (rest, split) = under_split x above text is in
+    let (rest, split, _) = under_split x above text is in
     grind only (split, lengths)
 
 not-under-itself : (text : Text) → under text text ≡ false
@@ -263,15 +263,6 @@ is-false : (it : Bool) → (it ≡ true → ⊥) → it ≡ false
 is-false false not_so = refl
 is-false true not_so = absurd (not_so refl)
 
--- What is in a set of whole paths is whole.
-whole-in : (at : Text) (set : Set) → AreWhole set → is_in at set ≡ true → ends false at ≡ false
-whole-in at [] all is = absurd (grind only is)
-whole-in at (first ∷ rest) all is = by (whole-in at rest all.1) (is_text at first.0.text) refl
-  where
-    by : (is_in at rest ≡ true → ends false at ≡ false) → (it : Bool) → is_text at first.0.text ≡ it → ends false at ≡ false
-    by more true same = ap (ends false) (text_is at first.0.text same) ∙ all.0
-    by more false other = more (grind only (is, other))
-
 abbrev pub is_found : Option Text → Bool
 is_found None = false
 is_found (Some _) = true
@@ -300,8 +291,8 @@ first-none set (first ∷ rest) is at has_it = by (first-none set rest) (has (lo
     by more false off (inr next) = more (grind only (is, off)) at next
 
 -- The first of a path's heads that the set has says whether the path is within any of the set.
-pub first-within : (set : Set) (text : Text) → Climbs set → AreWhole set → is_found (first_in set (heads text)) ≡ any_within set text
-first-within set text up whole = by (first_in set (heads text)) refl
+pub first-within : (set : Set) (text : Text) → Climbs set → is_found (first_in set (heads text)) ≡ any_within set text
+first-within set text up = by (first_in set (heads text)) refl
   where
     by : (it : Option Text) → first_in set (heads text) ≡ it → is_found (first_in set (heads text)) ≡ any_within set text
     by (Some at) is =
@@ -309,7 +300,7 @@ first-within set text up whole = by (first_in set (heads text)) refl
         ap is_found is ∙ sym (in-within at text set (sym (has-is at set up) ∙ found.1) (head_within text at found.0))
     by None is = ap is_found is ∙ sym (is-false (any_within set text) (λ on.
         let (at, inside_it, inside) = within-in text set on in
-        let off = first-none set (heads text) is at (within_head text at (whole-in at set whole inside) inside_it) in
+        let off = first-none set (heads text) is at (within_head text at inside_it) in
         grind only (off, has-is at set up, inside)))
 
 -- ---- The first head is the shortest
@@ -377,7 +368,7 @@ starts-both (x ∷ start) (y ∷ one) (z ∷ text) a b fits =
 starts-under : (above text : Text) → under above text ≡ true → starts above text ≡ true
 starts-under [] text is = refl
 starts-under (x ∷ above) text is =
-    let (rest, split) = under_split x above text is in
+    let (rest, split, _) = under_split x above text is in
     ap (starts (x ∷ above)) split ∙ starts_front (x ∷ above) (47 ∷ rest)
 
 -- Of two that a text lies below, the shorter has the longer below it.
@@ -386,7 +377,9 @@ between : (above at text : Text) → under above text ≡ true → under at text
 between [] [] text low on longer = absurd (omega only longer)
 between [] (x ∷ at) text low on longer = refl
 between (x ∷ above) at text low on longer =
-    starts-both (x ∷ (above ++ [ 47 ])) at text low (starts-under at text on) (grind only (longer, lengths))
+    let (_, _, whole) = under_split x above text low in
+    let start = starts-both (x ∷ (above ++ [ 47 ])) at text (grind only low) (starts-under at text on) (grind only (longer, lengths)) in
+    ap (λ it. not it && starts (x ∷ (above ++ [ 47 ])) at) whole ∙ start
 
 proper : (at text : Text) → within at text ≡ true → length at < length text → under at text ≡ true
 proper at text on shorter = by (is_text at text) refl
@@ -413,12 +406,12 @@ between-has above text set (first ∷ rest) at (inl same) longer shorter on =
 between-has above text set (first ∷ rest) at (inr next) longer shorter on =
     grind only (between-has above text set rest at next longer shorter on)
 
-pub skips-none : (above text : Text) (set : Set) → Climbs set → AreWhole set → any_between above text set (heads text) ≡ false
+pub skips-none : (above text : Text) (set : Set) → Climbs set → any_between above text set (heads text) ≡ false
     → is_skipped above set text ≡ false
-skips-none above text set up whole none = is-false (is_skipped above set text) (λ is.
+skips-none above text set up none = is-false (is_skipped above set text) (λ is.
     let (at, low, on, inside) = skips-in above text set is in
     let inside_it : within at text ≡ true = grind only on in
-    let some = between-has above text set (heads text) at (within_head text at (whole-in at set whole inside) inside_it) (under-longer above at low)
+    let some = between-has above text set (heads text) at (within_head text at inside_it) (under-longer above at low)
           (under-longer at text (grind only on)) (has-is at set up ∙ inside) in
     grind only (some, none))
 
@@ -475,13 +468,13 @@ mod _ {V : Type 0} where
   reshaped-shut region other [] none on = refl
   reshaped-shut region other (first ∷ rest) none on = grind only (none, on, reshaped-shut region other rest none on)
 
-pub open-is : (region : Text) (other : Set) → Climbs other → AreWhole other → first_in other (heads region) ≡ None
+pub open-is : (region : Text) (other : Set) → Climbs other → first_in other (heads region) ≡ None
     → (any_covers other region ≡ false) × (is_in region other ≡ false)
-open-is region other up whole none =
+open-is region other up none =
     (is-false (any_covers other region) (λ is.
       let (at, on, inside) = covers-in region other is in
       let inside_it : within at region ≡ true = grind only on in
-      let off = first-none other (heads region) none at (within_head region at (whole-in at other whole inside) inside_it) in
+      let off = first-none other (heads region) none at (within_head region at inside_it) in
       grind only (off, has-is at other up, inside)),
      sym (has-is region other up) ∙ first-none other (heads region) none region (itself_head region))
 
@@ -496,14 +489,14 @@ covered-is region other at up is differs =
     by true same on = absurd (differs (text_is at region same))
     by false off on = grind only (off, on)
 
-pub shut-is : (region : Text) (other : Set) (at : Text) → Climbs other → AreWhole other → first_in other (heads region) ≡ Some at
+pub shut-is : (region : Text) (other : Set) (at : Text) → Climbs other → first_in other (heads region) ≡ Some at
     → at ≡ region → (any_covers other region ≡ false) × (is_in region other ≡ true)
-shut-is region other at up whole is same =
+shut-is region other at up is same =
     let found = first-has other (heads region) at is in
     (is-false (any_covers other region) (λ covers.
       let (cover, on, inside) = covers-in region other covers in
       let inside_it : within cover region ≡ true = grind only on in
-      let least = first-shortest other (heads region) at cover (all-rise region) is (within_head region cover (whole-in cover other whole inside) inside_it)
+      let least = first-shortest other (heads region) at cover (all-rise region) is (within_head region cover inside_it)
             (has-is cover other up ∙ inside) in
       let shorter = under-longer cover region (grind only on) in
       grind only (least, shorter, same)),

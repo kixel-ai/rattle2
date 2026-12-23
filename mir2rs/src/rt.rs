@@ -223,13 +223,14 @@ pub(crate) use saturate;
 /// A bit for each lane, with the first one lowest.
 #[inline(always)]
 pub fn bitmask<T: Copy, const LANES: usize>(lanes: [T; LANES], test: impl Fn(T) -> bool) -> u64 {
+    let is_set = |lane: usize| test(lanes[lane]);
     let mut bits = 0;
     // LLVM only finds this instruction for a loop if it also sees the comparison that made the lanes.
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     for start in (0..LANES).step_by(16) {
         let mut bytes = [0i8; 16];
         for lane in start..Ord::min(start + 16, LANES) {
-            bytes[lane - start] = if test(lanes[lane]) { -1 } else { 0 };
+            bytes[lane - start] = if is_set(lane) { -1 } else { 0 };
         }
         // SAFETY: the target has SSE2, and the array is as large as the vector.
         let mask = unsafe {
@@ -239,8 +240,8 @@ pub fn bitmask<T: Copy, const LANES: usize>(lanes: [T; LANES], test: impl Fn(T) 
         bits |= (mask as u64) << start;
     }
     #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
-    for (lane, it) in lanes.into_iter().enumerate() {
-        bits |= (test(it) as u64) << lane;
+    for lane in 0..LANES {
+        bits |= (is_set(lane) as u64) << lane;
     }
     bits
 }

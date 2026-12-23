@@ -36,7 +36,7 @@ place-alignment|mir2rs|runs|debug|body.rs|place.pointer, !place.is_unaligned|pla
 pointer-units|mir2rs|runs|debug|emit.rs|if self.has_pointer(ty)? {|if false {|an_enum_with_a_pointer
 non-null|mir2rs|runs|debug|body.rs|Type::NonNull => format!("rt::non_null({value})")|it if Scalar::of(it) == Some(Scalar::Pointer) => format!("rt::non_null({value})")|unsafe precondition
 field-alignment|spike boundary|interpreter|debug|emit.rs|rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>|[u8; {align} * {count}]|another alignment
-bitmask|boundary|interpreter|debug|rt.rs|{ -1 } else { 0 }|{ 0 } else { -1 }|left == right
+bitmask|boundary|interpreter|debug|rt.rs|test(lanes[lane])|!test(lanes[lane])|left == right
 select|kongest|interpreter|debug|body.rs|({condition}, {a}, {b})|({condition}, {b}, {a})|left == right
 wide|boundary kongest|interpreter|armv7|emit.rs|int.bits() == 128|int.bits() == 256|another alignment
 wide-slice|mir2rs|refuse|debug|surface.rs|ends_with("128")|ends_with("256")|it has another alignment
@@ -84,7 +84,11 @@ names=" $* "
 jobs=()
 while IFS= read -r line; do
 	if [ -z "$line" ] || { [ $# -gt 0 ] && [[ $names != *" ${line%%|*} "* ]]; }; then continue; fi
-	(plant "$line") >"$work/${line%%|*}.out" 2>&1 &
+	(
+		# These add up to gigabytes, so none outlives its test.
+		trap 'rm -rf "$work/${line%%|*}"' EXIT
+		plant "$line"
+	) >"$work/${line%%|*}.out" 2>&1 &
 	jobs+=("$!:${line%%|*}")
 done <<<"$planted"
 failed=0

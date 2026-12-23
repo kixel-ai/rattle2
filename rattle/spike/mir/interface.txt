@@ -1,0 +1,52 @@
+crate spike "x86_64-linux"
+public_type spike::Rect {
+    derive "Clone"
+    derive "Copy"
+    field "width" "u32" private
+    field "height" "u32" private
+    send
+    sync
+}
+public_fn "spike::impl-Rect::width" {
+    on "Rect" "spike::Rect"
+    receiver "&self" "spike::Rect"
+    result "u32"
+    clause "ensures"
+}
+public_type spike::Packet {
+    derive "Drop"
+    field "payload" "Vec<u8>" private
+    send
+    sync
+    drop "spike::Packet::impl-Drop::drop"
+}
+public_fn spike::route {
+    parameter "Packet" "spike::Packet"
+    parameter "bool"
+    parameter "&mut Vec<Packet>" "spike::Packet"
+}
+public_fn spike::sum {
+    parameter "&[u8]"
+    result "u64"
+    clause "requires"
+    clause "ensures"
+}
+public_type spike::Summable {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "bytes" "&'a [u8]" private
+    ghost "fits"
+    send
+    sync
+}
+public_impl spike "TryFrom<&'a [u8]>" for "Summable<'a>"
+public_fn spike::sum_of {
+    parameter "Summable<'_>" "spike::Summable"
+    result "u64"
+    clause "ensures"
+}
+public_fn spike::tally {
+    parameter "&[u8]"
+    result "u64"
+}

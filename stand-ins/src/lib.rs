@@ -1,0 +1,5 @@
+//! The Rust that `mir2rs` calls in place of a Rattle crate that only stands in for it. A `mir2rs.toml` names the module.
+//!
+//! A proof trusts what the Rattle crate's contract says of this Rust. Tests compare the two.
+
+pub mod clock;

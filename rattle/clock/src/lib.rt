@@ -1,0 +1,19 @@
+//! Stands in for `kio::clock`, whose `Instant` is a `u64` of nanoseconds. `mir2rs` calls the real one.
+//!
+//! What a proof learns here is only as true as `kio`. Tests compare the two.
+
+/// `Instant::saturating_add`.
+#[total]
+pub fn after(at: u64, nanoseconds: u64) -> u64
+    ensures { result ≡ min (at + nanoseconds) 18446744073709551615 }
+{
+    at.saturating_add(nanoseconds)
+}
+
+/// `Instant::saturating_duration_since`.
+#[total]
+pub fn since(at: u64, earlier: u64) -> u64
+    ensures { result ≡ at - earlier }
+{
+    at.saturating_sub(earlier)
+}

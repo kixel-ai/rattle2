@@ -6,8 +6,8 @@
 
 ## Plan
 
-- First build the small native `.rt` `kio-clock` stand-in (`Instant`, `Wall`, `Deadline`, differentially tested against `kio::clock`) and `kixel-net-core` (`path/{parts,mod,prefix}`, `identity`, `node`, `rate`, `auth::Grant` with entropy injected from Rust) so `moq-wire` gets lawful native `Instant`/`Path`/`Prefix`/`NodeId`/`Identity` keys.
-- Use `just migrate` and the stand-in decisions from [`rattle/PORTING.md`](/rattle/PORTING.md) (no `bytes::Bytes` stand-in in Rattle; pure `&[u8]`/`Vec<u8>` codecs with `model/time.rs` and `model/object.rs` included; stateful `ietf/request_update`, `PeerSetupState`/`PeerImplementation`, and `route` excluded) to port `moq-wire` inside `rattle2`, tracking `moq`'s `main` with `just drift` (from [kongest-port](/quest/m1/kongest-port.md) if landed, or adding the manifest check here).
+- First add `Wall` and `Deadline` to the native `kio` stand-in ([`rattle/kio`](/rattle/kio) has `Instant`), differentially tested against `kio::clock`, and build `kixel-net-core` (`path/{parts,mod,prefix}`, `identity`, `node`, `rate`, `auth::Grant` with entropy injected from Rust) so `moq-wire` gets lawful native `Instant`/`Path`/`Prefix`/`NodeId`/`Identity` keys.
+- Use `just migrate` and the stand-in decisions from [`rattle/PORTING.md`](/rattle/PORTING.md) (no `bytes::Bytes` stand-in in Rattle; pure `&[u8]`/`Vec<u8>` codecs with `model/time.rs` and `model/object.rs` included; stateful `ietf/request_update`, `PeerSetupState`/`PeerImplementation`, and `route` excluded) to port `moq-wire` inside `rattle2`, tracking `moq`'s `main` with `just drift`.
 - Keep the port strictly sans-IO (zero `tokio`, `kuic`, or `moq-auth` dependencies) and omit `#![targets("x86_64-linux")]` so the crate's own function proofs hold over 32-bit and 64-bit `usize` (while `mir2rs` keeps `.strict` arithmetic checked on `wasm32`).
 - Prove `#[total]` parsing and encoding on arbitrary hostile byte slices plus round-trip `decode(encode(msg)) == Ok(msg)` for core wire messages; confirm planted parser/bounds bugs fail verification and differential interpreter checks.
 - Compile via `mir2rs` for 64-bit and `wasm32`, run `moq-net`'s codec tests and fuzz corpora in debug (`ub_checks`), release, and ASan/Miri, and compare `swole` instruction counts against Rust `moq-net`.
@@ -16,11 +16,3 @@
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
-
-## Required
-
-- [Translate Rattle MIR to unsafe Rust](/quest/m1/mir2rs.md) - compiles the proven MIR to Rust
-
-## Related
-
-- [Port kongest to native Rattle](/quest/m1/kongest-port.md) - `just drift` manifest helper if landed

@@ -11,12 +11,17 @@ export RATTLE_PIN=upstream
 rattle/toolchain.sh
 
 # Each has a folder for its proofs, so they can run at once.
-spike() { RATTLE_PROOFS=$work/spike rattle/mir.sh "$work/mir" && diff -r "$work/mir" rattle/spike/mir; }
-wait_core() { RATTLE_PROOFS=$work/wait rattle/prove.sh rattle/wait rattle/wait/race; }
+published() {
+	RATTLE_PROOFS=$work/published rattle/mir.sh "$work/mir" || return
+	local folder same=yes
+	for folder in rattle/{,*/}*/mir; do diff -r "$work/mir/${folder#rattle/}" "$folder" || same=; done
+	[ "$same" ]
+}
+race() { RATTLE_PROOFS=$work/race rattle/prove.sh rattle/wait rattle/wait/race; }
 paths() { RATTLE_PROOFS=$work/paths rattle/prove.sh rattle/paths; }
 
 jobs=()
-for it in spike wait_core paths; do
+for it in published race paths; do
 	$it &
 	jobs+=($!)
 done

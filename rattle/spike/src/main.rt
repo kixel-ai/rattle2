@@ -1,4 +1,4 @@
-//! The functions whose MIR the README shows, and `tally`. We translate `sum` and `tally`.
+//! The functions whose MIR the README shows, and what we translate: `sum`, its safe form `sum_of`, and `tally`.
 
 #![targets("x86_64-linux")]
 
@@ -41,6 +41,29 @@ pub fn sum(bytes: &[u8]) -> u64
         i += 1;
     }
     total
+}
+
+/// Bytes that `sum` can add up. Safe Rust makes one with `try_from`, and so never meets the `requires`.
+#[derive(Clone, Copy)]
+pub struct Summable<'a> {
+    bytes: &'a [u8],
+    ghost fits: { specs.total bytes.now < 2 ^ 64 },
+}
+
+impl<'a> TryFrom<&'a [u8]> for Summable<'a> {
+    type Error = ();
+
+    /// Fails only on more than 2^56 bytes.
+    fn try_from(bytes: &'a [u8]) -> Result<Summable<'a>, ()> {
+        if bytes.len() <= 72057594037927936 { Ok(Summable { bytes }) } else { Err(()) }
+    }
+}
+
+#[total]
+pub fn sum_of(bytes: Summable<'_>) -> u64
+    ensures { result ≡ specs.total bytes.bytes.now }
+{
+    sum(bytes.bytes)
 }
 
 #[derive(Clone, Copy)]
@@ -86,5 +109,6 @@ fn main() -> u8 {
     route(Packet { payload: Vec::new() }, false, &mut inbox);
 
     let rect = Rect { width: 3, height: 4 };
-    if rect.width() == 3 && sum(&[1, 2, 3]) == 6 && tally(&[]) != 0 && inbox.len() == 1 { 0 } else { 1 }
+    let summed = Summable::try_from(&[1u8, 2, 3][..]).map_or(0, sum_of);
+    if rect.width() == 3 && summed == 6 && tally(&[]) != 0 && inbox.len() == 1 { 0 } else { 1 }
 }

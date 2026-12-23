@@ -1,15 +1,17 @@
 # rattle2
 
-Experiments that compile [Rattle](https://github.com/anthropics/rattle)'s MIR to other languages, starting with C.
+Experiments that take [Rattle](https://github.com/anthropics/rattle)'s proven MIR to other platforms and languages, through Rust.
 
-Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so translating it to C could take a proven function to any platform, and through [rust2](https://github.com/kixel-ai/rust2) to any language.
+Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](mir2rs) translates it to `unsafe` Rust, which `rustc` takes to any platform and [rust2](https://github.com/kixel-ai/rust2) to any language. Around that it writes a safe API, or refuses.
 
-**It works for one small function.** `sum` is proven in Rattle, translated to C, and called from Python:
+`sum` is proven in Rattle, [translated to Rust](generated/spike/src/mir.rs), and called from Python:
 
 ```python
 import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
+
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original.
 
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
@@ -18,19 +20,26 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR, and [`mir2c`](mir2c) translates it to C | **Tested.** `sum` and `tally` give the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), with the C under ASan and UBSan. [Eight planted mistakes](mir2c/tests/interpreter.rs) all fail that test |
-| The [Rust function](python/src/lib.rs) keeps `sum`'s precondition, and rust2 exports it to Python | **Tested** on the same inputs. The C compiler, rustc, rust2 and Python are trusted |
-| [Our fork of Rattle](#our-fork-of-rattle) accepts only what Anthropic's does | **Tested.** Anthropic's own proves all of the above again, and gives the same MIR and answers (`just verify-upstream`) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, three `wait`'s, four `kongest`'s, and five more fail those of [owned types](#owned-types) |
+| The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
+| A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
+| rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
+| [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
+| `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
+| [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
+| `kongest` decides the same as moq's own, in Rattle and in Rust | **Tested**, [inside moq](#inside-moq) too |
+| [Our fork of Rattle](#our-fork-of-rattle) accepts only what Anthropic's does | **Tested.** Anthropic's own proves all of ours again, and gives the same MIR and answers (`just verify-upstream`) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
+| [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 
-`tally` only exists to test the translator. Rattle proves that it is safe, but not what it returns.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
 
-The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
+`tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
-## From Rattle to C
+## From Rattle to Rust
 
 <table>
-<tr><th>Rattle</th><th>MIR</th><th>C</th></tr>
+<tr><th>Rattle</th><th>MIR</th><th>Rust</th></tr>
 <tr valign="top"><td>
 
 ```rust
@@ -97,44 +106,43 @@ fn spike::sum(_0: t1) -> u64 {
 
 </td><td>
 
-```c
-uint64_t spike_sum(struct core_slice_RefSlice__u8 _0) {
-    uint64_t _1 = 0;
-    uint64_t _2 = 0;
-    uint64_t _3 = 0;
-    uint8_t _4 = 0;
-    uint64_t _5 = 0;
-    uint64_t _6 = 0;
-    uint64_t _7 = 0;
-    uint64_t _8 = 0;
-    uint8_t _9 = 0;
-    unsigned char *_10 = 0;
-    uint64_t _12 = 0;
-    unsigned char *_16 = 0;
-    _2 = UINT64_C(0);
-    _3 = UINT64_C(0);
-    {
-        for (;;) {
+```rust
+pub unsafe fn f3_sum(mut _0: T1_RefSlice) -> u64 {
+    let mut _1: u64 = rt::zeroed();
+    let mut _2: u64 = rt::zeroed();
+    let mut _3: usize = rt::zeroed();
+    let mut _4: bool = rt::zeroed();
+    let mut _5: usize = rt::zeroed();
+    let mut _6: usize = rt::zeroed();
+    let mut _7: u64 = rt::zeroed();
+    let mut _8: usize = rt::zeroed();
+    let mut _9: u8 = rt::zeroed();
+    let mut _10: *mut u8 = rt::zeroed();
+    let mut _12: usize = rt::zeroed();
+    let mut _16: *mut u8 = rt::zeroed();
+    _2 = 0u64;
+    _3 = 0usize;
+    'b0: {
+        'l1: loop {
             _5 = _3;
-            _6 = core_slice_impl_RefSlice_a_T_3_len__u8(_0);
+            _6 = f4_len(_0);
             _4 = _5 < _6;
-            if (_4) {
+            if _4 {
                 _8 = _3;
                 _12 = _0.f1;
                 _10 = _0.f0;
-                _12 = _12 - _8;
-                _12 = _12 - UINT64_C(1);
-                _16 = (unsigned char *)((uintptr_t)_10 + _8);
-                memcpy(&_9, _16, 1);
-                _7 = (uint64_t)_9;
-                _2 = _2 + _7;
-                _3 = _3 + UINT64_C(1);
+                _12 = rt::Int::sub(_12, _8);
+                _12 = rt::Int::sub(_12, 1usize);
+                _16 = _10.wrapping_add(_8);
+                _9 = _16.read();
+                _7 = _9 as u64;
+                _2 = rt::Int::add(_2, _7);
+                _3 = rt::Int::add(_3, 1usize);
             } else {
-                goto end1;
+                break 'b0;
             }
         }
     }
-    end1:;
     _1 = _2;
     return _1;
 }
@@ -143,7 +151,7 @@ uint64_t spike_sum(struct core_slice_RefSlice__u8 _0) {
 </td></tr>
 </table>
 
-The proof is [one invariant and one measure](rattle/spike/proofs/Invariants.antt) for the loop, and [a set of lemmas](rattle/spike/proofs/Lib.antt) for Rattle's tactic. The MIR on this page leaves out variables that are listed and never used.
+The proof is [one invariant and one measure](rattle/spike/proofs/Invariants.antt) for the loop, and [a set of lemmas](rattle/spike/proofs/Lib.antt) for Rattle's tactic. The MIR on this page leaves out variables that are listed and never used. `rt::Int::sub` is `unchecked_sub` on a 64-bit machine, where a debug build checks it, and aborts on overflow on a 32-bit one.
 
 ## A drop flag
 
@@ -204,21 +212,103 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 
 ## What the translator covers
 
-- **Types**: unsigned integers up to 64 bits, `bool`, `()`, pointers, structs and arrays.
-- **Values**: arithmetic, comparisons, casts, `load`, `store` and addresses of fields and elements.
-- **Control flow**: `cond`, `switch`, `block`, `loop`, `exit`, `return`, stack storage and direct calls.
+- **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
+- **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
+- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
+- **Platforms**: little-endian ones with 64 bits, and wasm32. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones.
 
-It refuses anything else and names it: enums, signed integers, floats, traits, allocation, threads and system calls. So it refuses `route`, whose `Vec` is generic over an allocator. The C is for 64-bit little-endian machines, since Rattle lays out types before it writes MIR, and it refuses to compile elsewhere. We have only run it on x86-64 Linux.
+It refuses anything else and names it, such as spawning a thread, files, the network and other system calls.
 
-Three of its rules guard against C's own undefined behavior:
+All 26 of [Rattle's first programs](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs) translate, so `mir2rs` refuses none, and each prints what Rattle expects. Six of them are meant to panic, and those abort.
 
-- Arithmetic is on `uint64_t` and then cut to its type, since C turns a `uint8_t` into a signed `int`.
-- Every access is a `memcpy`, since MIR has no aliasing rules.
-- An address is worked out as a number, since a C pointer may not leave its object.
+Some of its rules guard against Rust's own undefined behavior:
+
+- MIR has no aliasing rules, so there are only raw pointers and no references.
+- A Rattle `Relaxed` atomic promises more than Rust's, so it becomes `Acquire`, `Release` or `AcqRel`.
+- Rattle proved most arithmetic can't overflow, so on 64-bit machines it is `unchecked_add` and the like.
+
+## What safe Rust can call
+
+`mir2rs` writes a safe function only if a caller can't break what Rattle's proof takes for granted. Otherwise it refuses, and says why:
+
+| In Rattle | In Rust |
+|---|---|
+| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `Option`, `Result` | The same |
+| `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](rattle/spike/src/main.rt) |
+| A public `Copy` type | A type with private fields, which only proven code can make, such as its `TryFrom` |
+| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused |
+| A public type with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
+| A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
+| `Vec`, `Box`, `Duration` and others of the library | Refused. Give a `&[u8]` from a method instead |
+| A generic function or a trait whose laws a proof uses | Refused |
+
+```rust
+let column = boundary::Column::try_from(5)?; // fails for 8 and above
+boundary::mask(column); // 32, with nothing left to check
+```
+
+### Owned types
+
+`Drop` in Rust calls the destructor that Rattle proved, which also drops what the value holds:
+
+```rust
+let vault = boundary::Vault::new(); // a `Mutex<Vec<u64>>` in Rattle
+std::thread::scope(|scope| {
+    for amount in 0..4 {
+        let vault = &vault;
+        scope.spawn(move || vault.deposit(amount)); // it is `Sync`
+    }
+}); // `vault` is freed at the end of its scope
+```
+
+| Claim | How we know |
+|---|---|
+| A destructor and each method have no undefined behavior, on any value that proven code made | **Proven** by Rattle, about their MIR |
+| Forgetting a value is safe | Rattle's own `forget` is a safe function of any type, so its proofs allow that |
+| A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
+| `mirtext` copies that, and what each reference leads to, from [the compiler's file](rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on 203 inputs, with threads, and for leaks and double frees |
+
+A crate can use another that only its proof needs in Rattle. [`boundary`](generated/boundary/mir2rs.toml) is proven with [`rattle/clock`](rattle/clock), and runs with [`stand-ins`](stand-ins/src/clock.rs), which is `kio`'s clock.
+
+## What is tested
+
+| | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Rattle's first programs |
+|---|---|---|---|---|
+| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 26 |
+| In release | 203 inputs | 203 inputs | 180 | 26 |
+| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 26 |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | |
+| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 26, only compiled |
+| aarch64 Linux, by hand, in debug | | 203 inputs | 180 | |
+
+`just ci` runs the first three columns, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
+
+## The comb filter
+
+[`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/comb/src/api.rs) checks only how long the slices are:
+
+```rust
+let fade = comb::fade(old, new, Some(Window::try_from(&weights[..])?));
+let comb = comb::comb(fade, at, n).ok_or(TooShort)?; // both periods fit before `at`
+comb::filter_in_place(&mut left, comb)?;             // fails only if a slice is too short
+comb::filter_in_place(&mut right, comb)?;
+```
+
+**Proven**: every index is in bounds, nothing overflows, and both filters end. [The proof](rattle/comb/proofs/Invariants.antt) is one bound and one measure per loop, and Rattle's tactic does the rest. It refuses [six planted bugs](rattle/comb/bugs.py). It says nothing about which samples come out.
+
+**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer and wasm32, and in Miri for all of the first and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
+
+| [`swole`](generated/comb/kodecs.sh), against today's `kodecs-opus` | Instructions | Time |
+|---|---|---|
+| `kernel/comb_filter`, 20 ms into another slice | 14,887 to 8,330 (-44%) | 407 to 303 ns (-26%) |
+| Decoding `celt-fb-stereo`, which filters in place | -0.7% | No change that we can measure |
+| Encoding `celt-fb-stereo` | -0.7% | No change that we can measure |
+
+With no bounds checks to stop at, LLVM filters four samples at a time, in both the cross-fade and the rest. The filter was under 2% of the decoder's instructions, and takes about 38% fewer.
 
 ## Waiting
 
-[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. It isn't translated to Rust yet. A poll that can't finish returns what it waits for, and registering that is a separate step:
+[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. A poll that can't finish returns what it waits for, and registering that is a separate step:
 
 ```rust
 match queue.poll_pop(&mut tasks) {
@@ -238,20 +328,119 @@ match queue.poll_pop(&mut tasks) {
 | **Each ready task is queued once,** a task woken while it runs is run again, and a late wake can't reach a slot's next task | **Proven** of [what the scheduler's lock guards](rattle/wait/src/tasks.rt) |
 | **No deadlock** between these locks, and no panic | **Proven** if callers take locks in order of level, as [`race`](rattle/wait/race/src/main.rt) does. Its two threads are proven to end |
 | Two threads that sleep and wake through all of it finish | **Tested** by running `race`. It fails with two of the planted bugs below |
-| [The part for Rust](rattle/wait/src/export.rt) calls its callback | **Tested.** It is proven safe, but nothing is known of the callback, so what calls it isn't proven to end |
+| [The part for Rust](rattle/wait/src/export.rt) calls the caller's callback for each ticket before it returns | **Proven** that no ticket is dropped, and **tested** that the callback runs. Nothing is known of it, so what calls it isn't proven to end |
 
 The proofs use no axioms, and hold for a 32-bit and a 64-bit `usize`. Rattle refuses [five planted bugs](rattle/wait/bugs.py), each for its own reason: registering without looking again, looking for whom to wake too early, waking everyone, dropping a ticket, and dropping all of them.
 
 They don't say that a woken task runs soon, or that a caller who gets `AlreadyMet` polls again.
 
+### Waiting in Rust
+
+[`rattle-wait`](wait/src/lib.rs) wraps [what `mir2rs` made of it](generated/wait/src/api.rs), without the generic `Channel` and `select!`. Whoever waits is a number, and so is an item:
+
+```rust
+match numbers.poll_pop(|task| { scheduler.wake(task); }) {
+    Poll::Ready(number) => use_it(number),
+    Poll::Pending(wait) => match numbers.register(task, wait) {
+        Registered::Waiting => sleep(),
+        Registered::AlreadyMet => poll_again(),
+    },
+}
+```
+
+A `Wait` is a plain value, and `Notifier`, `Numbers` and `Scheduler` have `Clone`, `Eq` and `Hash`, so a model checker's states can hold them. [`Channel<T>`](wait/src/channel.rs) is a `Mutex<T>` beside a `Notifier`, with a `Waker` for each reader. [An example](wait/examples/track.rs) tells the readers of a MoQ track of its groups and frames.
+
+Nothing here is proven beyond the MIR. All of this is **tested**:
+
+| Claim | How |
+|---|---|
+| The translation does what Rattle's interpreter does | 203 inputs that run each exported function, in debug, release, AddressSanitizer and wasm32, and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/wait/tests/interpreter.rs) gets the same |
+| No schedule of [up to four tasks on two threads](wait/tests/tasks.rs) loses a wake or a number, and each comes to rest | [`klaw`](https://github.com/kixel-ai/klaw) visits every state, up to 6,686 of them, with the generated engine inside. Each call is one step. It finds all six planted bugs: four that lose a wake or a number, and two that never rest |
+| No reader misses a value that [has a lock of its own](wait/tests/payload.rs) | `klaw`, for two readers. It finds both planted bugs. The model has `Channel`'s steps, and not its code |
+| `Channel` and the engine work on real threads | [Tests](wait/tests/channel.rs) on x86-64 and ARM64, also in AddressSanitizer and Miri |
+
+`just wait-bench` compares it with `kio` 0.7.3. `engine` is a `Notifier` or `Numbers` alone, where a task is a number. `channel` also has the value and the wakers, as `kio` does.
+
+| | `kio` | `engine` | `channel` |
+|---|---|---|---|
+| **x86-64**, Core Ultra 7 270K Plus: wake 1 reader, which waits again | 73 ns | 57 ns | 117 ns |
+| 128 readers | 6.0 µs | 6.0 µs | 10.1 µs |
+| Only 1 of 128 waits for this change | 4.5 µs | 0.11 µs | |
+| Push, pop, and wait again | 53 ns | 56 ns | |
+| Poll again while waiting | 10 ns | | 36 ns |
+| **ARM64**, Azure: wake 1 reader, which waits again | 122 ns | 106 ns | 187 ns |
+| 128 readers | 9.6 µs | 9.7 µs | 15.6 µs |
+| Only 1 of 128 waits for this change | 7.3 µs | 0.16 µs | |
+| Push, pop, and wait again | 74 ns | 102 ns | |
+| Poll again while waiting | 17 ns | | 57 ns |
+
+It runs 2% to 7% more instructions than `kio` to wake all, 46% to 50% more for the queue, and a tenth when one of 128 waits. `channel` runs 65% to 71% more to wake all. `kio` wakes every waiter, and skips its locks for one that still waits.
+
+**What `moq` takes.** `kio` is to adopt the design, a `Wait` with a key, and keep its own locks and wakers ([decision](https://github.com/moq-dev/moq/issues/13169#issuecomment-7976661710)). This crate stays here as a reference to test `kio` against.
+
+**What Rattle's memory model costs.** MIR has no weaker order than acquire and release together. On ARM64 a copy whose lock has only what it needs is 0.5% to 4.2% faster. A lock by itself takes the same time with either, and with `Relaxed`, on both machines.
+
+## kongest
+
+| Claim | How we know |
+|---|---|
+| No function in [`kongest`](rattle/kongest/src) panics, overflows, divides by zero or indexes out of bounds, and no float operator gives a NaN | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| Every function in it ends, except `clone_box`, which copies a controller behind a `dyn` | **Proven** |
+| The port does what moq's `kongest` does | **Tested.** Both give the same answers to 1.8 million calls, from a [simulated bottleneck](parity/kongest/src/simulate.rs) that runs each controller on 12 paths. Of six planted mistakes in the port, five fail that test. A 1% change to how fast the delay detector's threshold falls passes it |
+| [`kio::clock::Instant`](rattle/kio) and [`rand_pcg`](rattle/rand_pcg) stand in for the real crates | **Tested** against them on [557 calls](parity/stand_ins.txt). Three planted mistakes all fail that test |
+| BBR3 and CUBIC are good congestion controllers | Neither |
+
+A few things differ from moq's code. The struct that holds each bandwidth, gain or time also states how large it can be, which is what rules out a NaN. Many counters saturate where moq's would panic in a debug build. CUBIC takes an MTU of 0 as 1. Its cube root is the nearest float, where Rust's depends on the platform. `lab`'s controllers aren't ported.
+
+[`just kongest`](rattle/kongest.sh) proves it and makes both comparisons. `just ci` makes only the second, from what the first recorded. `just drift` lists [the files that we ported](rattle/moq.tsv) and have changed on moq's `main` since.
+
+### Inside moq
+
+`mir2rs` can't export a trait object or a `Duration`, so a second proven crate, [`facade`](rattle/kongest/facade/src/main.rt), has a plain type for each controller, which takes times as integers. [`generated/kongest`](generated/kongest) is its Rust. [One file](generated/kongest/moq/translated.rs), which is only tested, puts that behind moq's own types and traits, so no code that uses `kongest` changes.
+
+We ran that in a copy of moq at [`7274b5e`](https://github.com/moq-dev/moq/tree/7274b5ec45122df3e38b0712f8ce0416d17b1f78), in two ways:
+
+- **`replace`**: moq gets the translation wherever it makes BBR3, CUBIC, their `Delivery` or a `Pacer`. 23 of its tests fail if one `<` is translated as `<=`.
+- **`lockstep`**: moq's own code runs, and asks the translation the same. The first answer or counter that isn't the same, to the last bit, panics. That same mistake fails 637 tests.
+
+| **Tested**, each both ways | `replace` | `lockstep` |
+|---|---|---|
+| `kongest`, `kuic`, `moq-tokio` and `moq-uring`, in debug, with `lab` | All 2,340 pass | All 2,467 pass |
+| `kongest` and `kuic`, in release | All 1,539 pass | All 1,666 pass |
+| The same, with AddressSanitizer, but for 7 of `kuic`'s that leak in the original too | All 1,533 pass | All 1,660 pass |
+| `just rs quic-sim`, 4,096 random connections and the long comparisons | Pass | Pass |
+| `bench/cc-sim`, which compares stacks behind a bottleneck | The same scorecard | The same scorecard |
+
+- 127 tests read or write private fields of moq's, so `replace` leaves them out. Once such a test changes moq's state itself, `lockstep` stops comparing, as it does in 60 of `kongest`'s.
+- The [`_ablation`](https://github.com/moq-dev/moq/blob/7274b5ec45122df3e38b0712f8ce0416d17b1f78/rs/kongest/Cargo.toml) switches aren't ported. With one, `replace` runs moq's own BBR3. `cc-sim` sets one on each BBR3, so there only `lockstep` says anything about it.
+
+**It isn't faster.** By `swole sim`:
+
+| Against moq's own | Instructions |
+|---|---|
+| `kuic`'s 166 benchmarks, whose controller does nothing, so only `Delivery` differs | -0.2% to +0.1%, median 0 |
+| 8 of those with BBR3 as moq configures it | +0.0% to +0.9% |
+| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | -2.0% to +4.5%, median +2.4% |
+
+The pacer takes 7% fewer, as nothing in it checks for overflow. BBR3's `on_ack` takes 22% more: the translation copies whole structs where the original changes a field, and it takes an ACK's packets one by one. Each loss event allocates once, for the list of its packets.
+
+**So moq keeps its own `kongest`**, and `lockstep` checks it against the translation. To ship the translation instead, moq's next breaking release would have to say:
+
+- `kongest`, and all that uses it, no longer compiles for 32-bit targets but wasm32. moq ships its CLI and its Android library for armv7, so that has to come first: `mir2rs` refuses it until we test it there.
+- `kio::clock::Instant` gets `to_nanos` and `from_nanos`, which only `kio` has now.
+- What moq's debug builds panic at, such as a counter that overflows, saturates.
+- What isn't proven, such as running out of memory, aborts rather than panics.
+- `Debug` of `Delivery` and `Pacer` leaves out their private fields.
+- CUBIC takes an MTU of 0 as 1.
+
 ## Was it painful?
 
-Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to C almost line by line. What it cost:
+Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
 
 - **The toolchain.** Anthropic publishes no compiler, and building it took 2 hours and 10 minutes on 24 cores. [Others got the same file](https://github.com/anthropics/rattle/issues/13), byte for byte. Each user then has to prove the standard library too. We did both once, and `just toolchain` downloads the result.
 - **The sandbox.** This took the most fixing. Rattle's build expects an ordinary Linux, and Ubuntu's AppArmor lets only its own `bwrap` make a sandbox.
-- **Generics.** Even `bytes.len()` is a call to a generic function, so the translator has to make an instance for each type.
-- **Allocation.** `route` reaches 14 functions, and those need traits, enums and aborts. That is the next real piece of work.
+- **Generics.** Even `bytes.len()` is a call to a generic function, so the translator has to make an instance for each type, and work out which `impl` it uses.
+- **The boundary.** Most of what a proof takes for granted isn't in the MIR, so `mirtext` reads it from the source.
 
 ## Proving a crate
 
@@ -307,7 +496,16 @@ just toolchain                  # download the pinned Rattle and its proven stan
 just verify-upstream            # prove everything again with Anthropic's Rattle, not our fork
 just timings                    # compare how long the two take
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
-just mir                        # prove rattle/spike again, and rewrite its MIR, answers and C
+just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
+just kongest                    # prove rattle/kongest, and compare it with moq's
+just drift                      # list what changed in moq since we ported it
+just mir                        # prove what we ship as Rust again, and rewrite their MIR, answers and Rust
+just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
+just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
+just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
+just mir2rs                     # rewrite only the Rust, from the MIR we have
+just first-programs             # translate Rattle's first programs, and compare what they print
+just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes
 just bootstrap                  # build the compiler from source instead, which takes hours

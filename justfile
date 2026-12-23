@@ -10,7 +10,8 @@ ci *args:
 
 # Apply formatters without changing program behavior.
 fix:
-    quest fmt
+    # `mir2rs --check` compares its files byte for byte.
+    quest fmt --excludes 'generated/*/src/*'
 
 # Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. `just ci` needs neither.
 toolchain:
@@ -23,11 +24,6 @@ prove +folders: toolchain
 # Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical.
 migrate from to *conditions: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ conditions }}
-
-# Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
-mir: toolchain
-    quest gate rattle/mir.sh rattle/spike/mir
-    cargo run -q -p mir2c -- spike::sum spike::tally <rattle/spike/mir/program.mir >python/src/spike.c
 
 # Test `just prove` on crates that hold and crates that don't.
 test-prove: toolchain
@@ -51,6 +47,22 @@ bootstrap:
 rebuild:
     quest gate --timeout 2h rattle/toolchain.sh --rebuild
 
+# Prove rattle/spike, rattle/boundary, rattle/comb, rattle/wait and rattle/kongest with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
+mir: toolchain
+    quest gate rattle/mir.sh
+
+# Write only our Rust again, from the MIR we have.
+mir2rs:
+    cargo run -q -p mir2rs -- generated/*/mir2rs.toml
+
+# Translate Rattle's own first programs, and compare what they print with its answers.
+first-programs *names: toolchain
+    quest gate rattle/first_programs.sh {{ names }}
+
+# Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
+miri *args:
+    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}
+
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
     mkdir -p .tmp
@@ -63,6 +75,22 @@ on host +recipe:
 # Prove rattle/wait with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
 wait: toolchain
     quest gate rattle/wait.sh
+
+# Compare the translated wait core with kio (sim, bench or counts), or its lock with a weaker one (order).
+wait-bench mode *args:
+    nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
+
+# Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
+comb-bugs: toolchain
+    quest gate python3 -I rattle/comb/bugs.py
+
+# Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
+comb mode:
+    quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Run moq's own tests on the translated kongest (replace or lockstep; debug, release, asan, sims or cc-sim), or compare its instructions (count; controllers, kuic or kuic-kbr).
+moq patch what:
+    quest gate generated/kongest/moq.sh {{ patch }} {{ what }}
 
 # Compare the ported sources with one snapshot of moq main (commit, blob ID, path).
 drift:
@@ -82,3 +110,7 @@ drift:
 # Check the native path contracts and theorems with the pinned Rattle.
 paths: toolchain
     quest gate rattle/prove.sh rattle/paths
+
+# Prove rattle/kongest and its stand-ins with the pinned Rattle, and compare them with moq's kongest and the real crates.
+kongest: toolchain
+    quest gate rattle/kongest.sh

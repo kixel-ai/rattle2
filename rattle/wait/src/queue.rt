@@ -125,6 +125,46 @@ impl<T: Drop> Queue<T> {
     }
 }
 
+impl Queue<u64> {
+    /// Another one with the same items and waiters.
+    pub fn copy(&self) -> Self
+        ghost level: { specs.mutex.MaybeLevel }
+        ensures { result.inner ≡ level }
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let inner = self.inner.lock();
+        let copy = Queued { table: inner.table.copy(), items: inner.items.clone(), capacity: inner.capacity };
+        inner.unlock();
+        Queue { inner: Mutex::with_level(copy) }
+    }
+
+    pub fn write(&self, words: &mut Vec<u64>)
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let inner = self.inner.lock();
+        inner.table.write(words);
+        for item in inner.items.iter() {
+            words.push(*item);
+        }
+        inner.unlock();
+    }
+}
+
+impl<T: Drop> Queue<T> {
+    /// Waits for the key, unless it is met.
+    pub fn wait_for(&self, waker: u64, key: WaitKey) -> Registered
+        total_if { specs.MayLock self.now.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut inner = self.inner.lock();
+        let registered = inner.table.wait_for(waker, key);
+        inner.unlock();
+        registered
+    }
+}
+
 impl<T: Drop> Source for Queue<T> {
     type Wait = Wait;
 

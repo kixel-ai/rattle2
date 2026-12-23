@@ -1,0 +1,25 @@
+[package]
+name = "rattle-wait"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+wait = { path = "../generated/wait" }
+
+[dev-dependencies]
+kio = { workspace = true }
+klaw = "0.6"
+swole = "=0.2.0"
+
+[[bench]]
+name = "wait"
+harness = false
+
+[lints]
+workspace = true
+
+# So that `cargo test` runs its tests.
+[[example]]
+name = "track"
+test = true

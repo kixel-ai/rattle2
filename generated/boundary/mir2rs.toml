@@ -1,0 +1,65 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/boundary/mir"
+
+# What safe Rust can call.
+exports = [
+  "boundary::mask",
+  "boundary::remaining",
+  "boundary::count_if",
+  "boundary::deposit",
+  "boundary::first_digit",
+  "boundary::reverse",
+  "boundary::operators",
+  "boundary::zoo",
+  "boundary::levels",
+  "boundary::count_cases",
+  "boundary::deposit_cases",
+  "boundary::digit_cases",
+  "boundary::mask_cases",
+  "boundary::remaining_cases",
+  "boundary::reverse_cases",
+  "boundary::owned::hash",
+  "boundary::owned::joined",
+  "boundary::owned::longer",
+  "boundary::owned::owned_cases",
+  "boundary::owned::returned",
+  "boundary::owned::impl-Address::is_none",
+  "boundary::owned::impl-Address::none",
+  "boundary::owned::impl-Counter::add",
+  "boundary::owned::impl-Counter::new",
+  "boundary::owned::impl-Journal::append",
+  "boundary::owned::impl-Journal::bytes",
+  "boundary::owned::impl-Journal::bytes_mut",
+  "boundary::owned::impl-Journal::finish",
+  "boundary::owned::impl-Journal::new",
+  "boundary::owned::impl-Journal::push",
+  "boundary::owned::impl-Journal::reader",
+  "boundary::owned::impl-Journal::take",
+  "boundary::owned::impl-Loan::new",
+  "boundary::owned::impl-Loan::notes",
+  "boundary::owned::impl-Reader-a::next",
+  "boundary::owned::impl-Reader-a::rest",
+  "boundary::owned::impl-Shared::add",
+  "boundary::owned::impl-Shared::again",
+  "boundary::owned::impl-Shared::new",
+  "boundary::owned::impl-Vault::deposit",
+  "boundary::owned::impl-Vault::new",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "boundary::operators",
+  "boundary::zoo",
+  "boundary::levels",
+  "boundary::count_cases",
+  "boundary::deposit_cases",
+  "boundary::digit_cases",
+  "boundary::mask_cases",
+  "boundary::remaining_cases",
+  "boundary::reverse_cases",
+  "boundary::owned::owned_cases",
+]
+
+# Rattle proves the crate with its own crate, and Rust runs it with this module. The tests compare the two.
+[stand-ins]
+clock = "stand_ins::clock"

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent
-CRATES = {"spike": ["spike"], "wait and race": ["wait", "wait/race"], "paths": ["paths"]}
+CRATES = {"spike": ["spike"], "wait and race": ["wait", "wait/race"], "paths": ["paths"], "kongest": ["kio", "rand_pcg", "kongest"]}
 
 
 def prove(pin, proofs, folders):

@@ -9,6 +9,20 @@ rattle2 is a private set of experiments that compile [Rattle](https://github.com
 - Rattle takes no contributions, so work around problems here instead of filing them upstream.
 - Lean on Rattle's own primitives (ghost state, linear types, separation-logic borrows, `#[total]`, leveled locks) instead of porting Rust workarounds, and factor recurring proof patterns into reusable helpers.
 
+# Rattle & AnTT highlights
+
+You have no training data on Rattle, and it isn't Rust. Before you write any, read the [`rattle`](.agents/skills/rattle/SKILL.md) and [`antt`](.agents/skills/antt/SKILL.md) skills and [rattle/GUIDE.md](rattle/GUIDE.md).
+
+- **Order**: test and time with `just prove --unproved` (it checks no index or overflow), then prove, then plant bugs and see each refused.
+- **Buffers**: `std::slot::{Slot, Slots}`, not raw pointers or `Vec<Option<T>>`.
+- **Linear by default**: a value must be used up. Opt out with `#[derive(Drop)]`, or `#[derive_where(Drop)]` to ask nothing of `T`.
+- **Locks**: `Mutex<T, Leveled>`. `lock()` gives the guard, with no `.unwrap()`. Never `drop(guard)`: call `guard.unlock()` or end the scope.
+- **Maps**: look up by `HashKey`/`HashQuery` or `OrdKey`/`OrdQuery`. Seed maps of peers' keys with a `SeededState`, since `HashMap::new()` has a fixed seed.
+- **Numbers**: every operator, index and `as` is a goal, and `as` never truncates. Use `try_from` or `cast_unsigned`, and `MaybeNan` or `Simd<T, N>` for floats that may be NaN.
+- **Hot loops**: check the slack once, run a fixed-width loop, then a simple tail. Copy fields to locals. `#[inline]` and `#[cold]` steer only Rattle's optimizer, so time the generated Rust.
+- **Scale**: keep crates near 1,000 lines, far below 3,000 functions, and label loops.
+- **Clauses**: an uppercase name in a pattern binds a variable, and `-` on `ℕ` stops at 0.
+
 # Development
 
 PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). `just ci` never needs Rattle itself.

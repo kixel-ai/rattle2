@@ -1,0 +1,404 @@
+//! MIR as `mirtext` prints it. `logic/semantics/language/src/Syntax.antt` in Rattle says what each part means.
+
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Int {
+    U8,
+    U16,
+    U32,
+    U64,
+    U128,
+    I8,
+    I16,
+    I32,
+    I64,
+    I128,
+}
+
+impl Int {
+    pub fn rust(self) -> &'static str {
+        match self {
+            Int::U8 => "u8",
+            Int::U16 => "u16",
+            Int::U32 => "u32",
+            Int::U64 => "u64",
+            Int::U128 => "u128",
+            Int::I8 => "i8",
+            Int::I16 => "i16",
+            Int::I32 => "i32",
+            Int::I64 => "i64",
+            Int::I128 => "i128",
+        }
+    }
+
+    pub fn bits(self) -> u32 {
+        match self {
+            Int::U8 | Int::I8 => 8,
+            Int::U16 | Int::I16 => 16,
+            Int::U32 | Int::I32 => 32,
+            Int::U64 | Int::I64 => 64,
+            Int::U128 | Int::I128 => 128,
+        }
+    }
+
+    pub fn is_signed(self) -> bool {
+        matches!(self, Int::I8 | Int::I16 | Int::I32 | Int::I64 | Int::I128)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Format {
+    F32,
+    F64,
+}
+
+/// A type as one item writes it, where `Term` is a parameter or a term of that item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ty {
+    Unit,
+    Bool,
+    Usize,
+    Isize,
+    RawPointer,
+    NonNull,
+    Int(Int),
+    Float(Format),
+    /// A float whose NaN has no bits.
+    MaybeNan(Format),
+    Term(usize),
+}
+
+/// A type, a number, or a witness that a type implements a trait.
+#[derive(Debug)]
+pub enum Term {
+    Type(Ty),
+    Named(String, Vec<usize>),
+    FixedArray(Ty, u64),
+    Array(usize, usize),
+    MaybeUninit(Ty),
+    FixedSimd(Ty, u64),
+    Simd(usize, usize),
+    Const(u64),
+    Impl(String, Vec<usize>),
+    /// A witness's `Self`, associated type or supertrait.
+    Part(usize, usize),
+    /// A witness with more arguments.
+    Apply(usize, Vec<usize>),
+}
+
+#[derive(Debug, Default)]
+pub struct Generics {
+    pub parameters: usize,
+    pub terms: Vec<Term>,
+}
+
+#[derive(Debug, Default)]
+pub struct Repr {
+    /// Each variant's field numbers as they lie in memory. One that is missing or empty is in order.
+    pub orders: Vec<Vec<usize>>,
+    pub discriminants: Vec<i64>,
+    pub tag: Option<Int>,
+    pub align: u64,
+    /// The first and last valid value of a struct of one integer.
+    pub valid: Option<(u64, u64)>,
+    pub hides_niche: bool,
+}
+
+/// An enum, or a struct, which has one variant.
+#[derive(Debug)]
+pub struct Definition {
+    pub generics: Generics,
+    pub variants: Vec<Vec<Ty>>,
+    pub repr: Repr,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Operand {
+    Copy(usize),
+    Constant(u128, Ty),
+}
+
+#[derive(Debug)]
+pub enum Projection {
+    Field(usize, usize),
+    /// The place of the same type that is this many further on.
+    Further(Operand),
+    Element(Operand),
+    Unaligned,
+}
+
+#[derive(Debug)]
+pub struct Place {
+    pub pointer: Operand,
+    pub ty: Ty,
+    pub projections: Vec<Projection>,
+}
+
+/// A term, or a witness that a `dyn`'s table stands for.
+#[derive(Clone, Copy, Debug)]
+pub enum Generic {
+    Known(usize),
+    Table(Operand),
+    TablePart(Operand, usize),
+}
+
+#[derive(Debug)]
+pub enum Callee {
+    Function(String, Vec<Generic>),
+    /// A witness, its trait, the method's index there, and the method's own arguments.
+    Method(Generic, String, usize, Vec<Generic>),
+    Indirect(Operand),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Strict,
+    Wrapping,
+    Saturating,
+    AnyNan,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rounding {
+    TowardZero,
+    TowardNegative,
+    TowardPositive,
+    TiesAway,
+    TiesEven,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unary {
+    Neg,
+    Not,
+    Abs(Mode),
+    LeadingZeros,
+    TrailingZeros,
+    CountOnes,
+    SwapBytes,
+    ReverseBits,
+    IsNan,
+    Canonical,
+    Sqrt,
+    ToWhole(Rounding),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binary {
+    Add(Mode),
+    Sub(Mode),
+    Mul(Mode),
+    Div(Mode),
+    Rem(Mode),
+    Min,
+    Max,
+    Minimum,
+    Maximum,
+    CopySign,
+    BitAnd,
+    BitOr,
+    BitXor,
+    BitNand,
+    Shl(Mode),
+    Shr(Mode),
+    RotateLeft,
+    RotateRight,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    ThreeWay,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cast {
+    /// It never changes the number.
+    Exact,
+    Truncating,
+    Saturating,
+    Rounding,
+    Bits,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    AcquireRelease,
+    SeqCst,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Intrinsic {
+    OverflowingAdd,
+    OverflowingSub,
+    OverflowingMul,
+    WideningMul,
+    FunnelShl,
+    FunnelShr,
+    Select,
+    Repeat,
+    BlackBox,
+    Transmute,
+    Prefetch,
+    SpinLoop,
+    Offset,
+    Distance,
+    Addr,
+    WithAddr,
+    ExposeProvenance,
+    WithExposedProvenance,
+    AtomicLoad(Order),
+    AtomicStore(Order),
+    Swap(Order),
+    CompareExchange(Order),
+    Fetch(Binary, Order),
+    Fence,
+    Wait,
+    Wake,
+    SystemCall(String),
+}
+
+#[derive(Debug)]
+pub enum Rvalue {
+    Operand(Operand),
+    Unary(Unary, Ty, Operand),
+    Binary(Binary, Ty, Operand, Operand),
+    MulAdd(Ty, [Operand; 3]),
+    Cast(Cast, Ty, Ty, Operand),
+    ChooseBits(Format, Operand),
+    Construct(Ty, usize, Vec<Operand>),
+    Extract(Operand, usize, usize),
+    VariantOf(Operand),
+    Load(Place),
+    AddressOf(Place),
+    VariantAt(Place),
+    SizeOf(Ty),
+    AlignOf(Ty),
+    SizeFrom(Generic),
+    AlignFrom(Generic),
+    ConstValue(usize),
+    IsSame(Generic, Generic),
+    FunctionPointer(Callee),
+    TablePointer(usize),
+    StaticPointer(String),
+    ThreadLocalPointer(String),
+    Intrinsic(Intrinsic, Vec<Ty>, Vec<Operand>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bulk {
+    Copy,
+    CopyNonoverlapping,
+    Fill,
+    Compare,
+}
+
+/// A scalar operand stands for itself in every lane.
+#[derive(Debug)]
+pub enum Vector {
+    EachLane(Rvalue),
+    /// A test in each lane, as an integer of all ones or zero.
+    AllOnesIf(Rvalue),
+    FromArray(Operand),
+    ToArray(Operand),
+    /// A bit for each lane, from its top bit or its `bool`.
+    ToBitmask(Operand),
+}
+
+#[derive(Debug)]
+pub enum Statement {
+    Assign(usize, Rvalue),
+    Store(Place, Operand),
+    Bulk(usize, Bulk, Vec<Operand>),
+    Vector(usize, Vector),
+    Call(usize, Callee, Vec<Operand>),
+    /// Loads a constant of a witness, by its trait and its index there.
+    ReadConstant(usize, Generic, String, usize),
+    /// Sets a local to the address of memory for a value of this type, which lasts as long as the body.
+    Storage(usize, Ty, Vec<Statement>),
+    /// Opens a table of this trait. The body has its witness, and then more terms and variables.
+    WithWitness(Box<Opened>),
+    Cond(Operand, Vec<Statement>, Vec<Statement>),
+    Switch(Operand, Vec<(Vec<u128>, Vec<Statement>)>, Vec<Statement>),
+    Block(Vec<Statement>),
+    Loop(Vec<Statement>),
+    /// Jumps to the end of an enclosing block or the top of an enclosing loop. The innermost is 0.
+    Exit(usize),
+    Return(Operand),
+    Abort,
+    Unreachable,
+}
+
+#[derive(Debug)]
+pub struct Opened {
+    pub table: Operand,
+    pub trait_name: String,
+    pub witness: usize,
+    pub terms: Vec<Term>,
+    /// The number of the first, and their types.
+    pub variables: (usize, Vec<Ty>),
+    pub body: Vec<Statement>,
+}
+
+#[derive(Debug)]
+pub struct Function {
+    pub generics: Generics,
+    /// The parameters, and then the variables.
+    pub locals: Vec<Ty>,
+    pub parameters: usize,
+    pub result: Ty,
+    /// The construct that has no translation, if there is one. The program may not reach this function.
+    pub body: Result<Vec<Statement>, String>,
+}
+
+#[derive(Debug)]
+pub enum ImplConstant {
+    Static(String),
+    /// A constant of a witness parameter, by its trait and its index there.
+    Forwarded(usize, String, usize),
+    Parameter(usize),
+}
+
+#[derive(Debug)]
+pub struct Impl {
+    pub trait_name: String,
+    pub generics: Generics,
+    pub parts: Vec<usize>,
+    pub constants: Vec<ImplConstant>,
+    pub methods: Vec<(String, Vec<usize>)>,
+}
+
+#[derive(Debug)]
+pub enum Constant {
+    Scalar(u128, Ty),
+    Aggregate(Ty, usize, Vec<Constant>),
+    Bytes(Ty, usize, Vec<u8>),
+    Repeat(Ty, u64, Box<Constant>),
+    Function(String, Vec<usize>),
+    Table(usize),
+    Static(String, u64),
+}
+
+#[derive(Debug)]
+pub struct Static {
+    pub terms: Vec<Term>,
+    pub ty: Ty,
+    pub initial: Constant,
+}
+
+#[derive(Debug)]
+pub struct ThreadLocal {
+    pub terms: Vec<Term>,
+    pub ty: Ty,
+}
+
+#[derive(Debug, Default)]
+pub struct Program {
+    pub functions: BTreeMap<String, Function>,
+    pub definitions: BTreeMap<String, Definition>,
+    pub impls: BTreeMap<String, Impl>,
+    pub statics: BTreeMap<String, Static>,
+    pub thread_locals: BTreeMap<String, ThreadLocal>,
+}

@@ -20,20 +20,89 @@ tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
+  "generated/**",
   "migrate/**",
-  "mir2c/**",
+  "mir2rs/**",
+  "parity/**",
   "python/**",
-  "rattle/spike/mir/**",
+  "rattle/**",
+  "stand-ins/**",
+  "wait/**",
 ]
 run = """
+rattle/sources.sh | diff rattle/spike/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/boundary/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/comb/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/kongest/facade/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/wait/mir/sources.sha256 -
+cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
+cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test --release -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest
 """
+
+# AddressSanitizer, also for leaks.
+[tests.asan]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/**",
+  "mir2rs/tests/asan.sh",
+  "rattle/*/mir/**",
+  "rattle/comb/clip.s16le",
+  "rattle/kongest/facade/mir/**",
+  "rattle/kongest/facade/src/cases.rt",
+  "stand-ins/**",
+  "wait/**",
+]
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest --tests"
+
+# The interpreter's answers have to hold for pointers of 32 bits too.
+[tests.wasm32]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/**",
+  "mir2rs/tests/wasm32.sh",
+  "rattle/*/mir/**",
+  "rattle/comb/clip.s16le",
+  "rattle/kongest/facade/mir/**",
+  "rattle/kongest/facade/src/cases.rt",
+  "stand-ins/**",
+  "wait/**",
+]
+run = "mir2rs/tests/wasm32.sh"
+
+# That the tests above would see a mistake in the translator.
+[tests.planted]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/**",
+  "mir2rs/**",
+  "rattle/*/mir/**",
+  "rattle/comb/clip.s16le",
+  "rattle/kongest/facade/mir/**",
+  "rattle/kongest/facade/src/cases.rt",
+  "stand-ins/**",
+  "wait/**",
+]
+run = "mir2rs/tests/planted.sh"
 
 [tests.python]
 tier = "gate"
-paths = ["Cargo.*", "rust-toolchain.toml", "python/**", "rattle/spike/mir/**"]
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/spike/**",
+  "python/**",
+  "rattle/spike/mir/**",
+]
 run = "python/test.sh"
 
 # Reads every quest and root file it links.

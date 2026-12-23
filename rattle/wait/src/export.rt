@@ -1,68 +1,83 @@
 //! What Rust gets: no type parameters, no `requires`, and no value that has to be used up. Every wake is delivered to the
-//! registered callback before a function returns.
+//! caller's own callback before a function returns.
 //!
 //! Nothing is known of the callback, so what calls it isn't proved to end. The rest is.
 
 ghost { use std.Option as option };
-ghost { from Rattle.wait.types use Pending, Ready };
 
 #[cfg(test)]
 mod test;
 
-use crate::queue::{Closed, Queue};
+use crate::queue::Queue;
 use crate::set::Source;
-use crate::signal::{Refused, Signal};
+use crate::signal::Signal;
 use crate::state::{State, WaitKey};
-use crate::table::{Poll, Registered, Wait};
+use crate::table::{Poll, Registered};
+use crate::tasks::Tasks;
 use crate::ticket::Dispatch;
 use std::num::NonZero;
 
-/// Called with `context` and the number that a waiter registered. No lock is held, so it may call back in here.
-#[derive(Clone, Copy)]
-pub struct Callback {
-    pub context: usize,
-    pub wake: fn(usize, u64),
+/// The caller's callback, for as long as one call. No lock is held when it runs, so it may call back in here.
+#[derive(Drop)]
+struct Waking<'a> {
+    wake: &'a mut (dyn FnMut(u64) + Unconditional + Drop),
 }
 
-impl Dispatch for Callback {
-    ghost wakes = { λ old _ new. new ≡ old };
+impl Dispatch for Waking<'_> {
+    ghost wakes = { λ _ _ _. ⊤ };
 
     fn wake(&mut self, waker: u64) {
-        (self.wake)(self.context, waker)
+        (self.wake)(waker)
     }
 }
 
-/// A `Signal` and whom it calls.
+/// All that a source's or a scheduler's later behavior depends on, as numbers. Two that differ have different ones.
+#[derive(Drop)]
+pub struct Snapshot {
+    words: Vec<u64>,
+}
+
+impl Snapshot {
+    #[total]
+    pub fn words(&self) -> &[u64] {
+        self.words.as_slice()
+    }
+}
+
+/// A `Signal`, for any number of threads.
 #[derive(Drop)]
 pub struct Notifier {
     signal: Signal,
-    callback: Callback,
 }
 
 impl Notifier {
-    pub fn new(callback: Callback) -> Notifier
+    pub fn new() -> Notifier
         ensures { result.signal.table ≡ option.some 0 }
         total_if { ⊤ }
         panics_only_if { ⊥ }
     {
-        Notifier { signal: Signal::new(), callback }
+        Notifier { signal: Signal::new() }
     }
 
-    /// Whether the key is met. If it isn't, register the `Wait` to be woken once it is. A notifier has no items and no
-    /// room, so only closing it meets `AtLeast` or `RoomFor` of 1 or more.
-    pub fn poll(&self, key: WaitKey) -> Poll<State, Wait>
-        ensures { elim result [ Ready state ↦ specs.eval key state ≡ true | Pending wait ↦ wait.key ≡ key ] }
+    /// The state if it meets the key. If it is `None`, `register` the key to be woken once one does. A notifier has no
+    /// items and no room, so only closing it meets `at_least` or `room_for` of 1 or more.
+    pub fn poll(&self, key: WaitKey) -> Option<State>
+        ensures { elim result [ Some state ↦ specs.eval key state ≡ true | None ↦ ⊤ ] }
         total_if { specs.MayLock self.now.signal.table this-call.lock_limit }
         panics_only_if { ⊥ }
     {
-        self.signal.poll(key)
+        match self.signal.poll(key) {
+            Poll::Ready(state) => Some(state),
+            Poll::Pending(_) => None,
+        }
     }
 
-    pub fn register(&self, waker: u64, wait: Wait) -> Registered
+    /// Whether the waiter waits now, and is woken once. If not, the key is met by now, so poll again.
+    pub fn register(&self, waker: u64, key: WaitKey) -> bool
         total_if { specs.MayLock self.now.signal.table this-call.lock_limit }
         panics_only_if { ⊥ }
     {
-        self.signal.register(waker, wait)
+        is_waiting(self.signal.wait_for(waker, key))
     }
 
     /// Forgets the waiter, if it is there.
@@ -73,53 +88,80 @@ impl Notifier {
         self.signal.cancel(waker)
     }
 
-    /// Moves on to the next version, which it returns.
-    pub fn publish(&self) -> Result<u64, Refused> {
-        let mut callback = self.callback;
-        self.signal.publish(&mut callback)
+    /// Moves on to the next version, which it returns. It is `None` once closed, or once all 2^64 versions are used.
+    pub fn publish(&self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop)) -> Option<u64> {
+        self.signal.publish(&mut Waking { wake }).ok()
     }
 
     /// Meets every key for good, and wakes everyone.
-    pub fn close(&self) {
-        let mut callback = self.callback;
-        self.signal.close(&mut callback)
+    pub fn close(&self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop)) {
+        self.signal.close(&mut Waking { wake })
+    }
+
+    /// Another one in the same state with the same waiters, for a model checker to branch from.
+    pub fn copy(&self) -> Notifier
+        ensures { result.signal.table ≡ option.some 0 }
+        total_if { specs.MayLock self.now.signal.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        Notifier { signal: self.signal.copy() }
+    }
+
+    pub fn snapshot(&self) -> Snapshot
+        total_if { specs.MayLock self.now.signal.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut words = Vec::new();
+        self.signal.write(&mut words);
+        Snapshot { words }
     }
 }
 
-/// A `Queue` of numbers and whom it calls. A number may stand for an item that is kept elsewhere.
+/// A `Queue` of numbers. A number may stand for an item that is kept elsewhere.
 #[derive(Drop)]
 pub struct Numbers {
     queue: Queue<u64>,
-    callback: Callback,
 }
 
 impl Numbers {
-    pub fn new(capacity: NonZero<usize>, callback: Callback) -> Numbers
-        ensures { result.queue.inner ≡ option.some 0 }
+    /// It is `None` for a capacity of 0.
+    pub fn new(capacity: usize) -> Option<Numbers>
+        ensures { elim result [ Some it ↦ it.queue.inner ≡ option.some 0 | None ↦ capacity ≡ 0 ] }
         total_if { ⊤ }
         panics_only_if { ⊥ }
     {
-        Numbers { queue: Queue::new(capacity), callback }
+        match NonZero::new(capacity) {
+            Some(capacity) => Some(Numbers { queue: Queue::new(capacity) }),
+            None => None,
+        }
     }
 
-    /// Only takes the number if it is ready with `Ok`.
-    pub fn poll_push(&self, number: u64) -> Poll<Result<(), Closed>, Wait> {
-        let mut callback = self.callback;
+    /// `Some(Err(()))` once closed. `None` while there is no room, and then the caller still has the number: `register`
+    /// `room_for(1)`.
+    pub fn poll_push(&self, number: u64, wake: &mut (dyn FnMut(u64) + Unconditional + Drop)) -> Option<Result<(), ()>> {
         let mut item = Some(number);
-        self.queue.poll_push(&mut item, &mut callback)
+        match self.queue.poll_push(&mut item, &mut Waking { wake }) {
+            Poll::Ready(Ok(())) => Some(Ok(())),
+            Poll::Ready(Err(_)) => Some(Err(())),
+            Poll::Pending(_) => None,
+        }
     }
 
-    /// The oldest number, or `None` once the queue is closed and empty.
-    pub fn poll_pop(&self) -> Poll<Option<u64>, Wait> {
-        let mut callback = self.callback;
-        self.queue.poll_pop(&mut callback)
+    /// The oldest number, or `Some(None)` once the queue is closed and empty. `None` while it is only empty: `register`
+    /// `at_least(1)`.
+    pub fn poll_pop(&self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop)) -> Option<Option<u64>> {
+        match self.queue.poll_pop(&mut Waking { wake }) {
+            Poll::Ready(number) => Some(number),
+            Poll::Pending(_) => None,
+        }
     }
 
-    pub fn register(&self, waker: u64, wait: Wait) -> Registered
+    /// Whether the waiter waits now, and is woken once. If not, the key is met by now, so poll again.
+    pub fn register(&self, waker: u64, key: WaitKey) -> bool
         total_if { specs.MayLock self.now.queue.inner this-call.lock_limit }
         panics_only_if { ⊥ }
     {
-        self.queue.register(waker, wait)
+        is_waiting(self.queue.wait_for(waker, key))
     }
 
     /// Forgets the waiter, if it is there.
@@ -131,8 +173,110 @@ impl Numbers {
     }
 
     /// Refuses further pushes, and wakes everyone. What is queued can still be popped.
-    pub fn close(&self) {
-        let mut callback = self.callback;
-        self.queue.close(&mut callback)
+    pub fn close(&self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop)) {
+        self.queue.close(&mut Waking { wake })
+    }
+
+    /// Another one with the same numbers and waiters, for a model checker to branch from.
+    pub fn copy(&self) -> Numbers
+        ensures { result.queue.inner ≡ option.some 0 }
+        total_if { specs.MayLock self.now.queue.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        Numbers { queue: self.queue.copy() }
+    }
+
+    pub fn snapshot(&self) -> Snapshot
+        total_if { specs.MayLock self.now.queue.inner this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut words = Vec::new();
+        self.queue.write(&mut words);
+        Snapshot { words }
+    }
+}
+
+/// `Tasks`, whose own functions have a lock level that Rust can't name.
+#[derive(Drop)]
+pub struct Scheduler {
+    tasks: Tasks,
+}
+
+impl Scheduler {
+    pub fn new() -> Scheduler
+        ensures { result.tasks.board ≡ option.some 0 }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        Scheduler { tasks: Tasks::new() }
+    }
+
+    /// The id of a new task, which is ready. It is `None` if there are 2^32 tasks.
+    pub fn spawn(&self) -> Option<u64>
+        total_if { specs.MayLock self.now.tasks.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.tasks.spawn()
+    }
+
+    /// Makes the task run, or run again if it is running. Says if there is one more for `next`, so that a thread that
+    /// sleeps can be told.
+    pub fn wake(&self, id: u64) -> bool
+        total_if { specs.MayLock self.now.tasks.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.tasks.wake(id)
+    }
+
+    /// The task that has been ready for longest. Poll it, then call `park` or `finish`.
+    pub fn next(&self) -> Option<u64>
+        total_if { specs.MayLock self.now.tasks.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.tasks.next()
+    }
+
+    /// The task's poll was pending. If it was woken in the meantime it is ready again, and this says so.
+    pub fn park(&self, id: u64) -> bool
+        total_if { specs.MayLock self.now.tasks.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.tasks.park(id)
+    }
+
+    /// The running task is done. Its id never names another task.
+    pub fn finish(&self, id: u64)
+        total_if { specs.MayLock self.now.tasks.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.tasks.finish(id)
+    }
+
+    /// Another scheduler with the same tasks, for a model checker to branch from.
+    pub fn copy(&self) -> Scheduler
+        ensures { result.tasks.board ≡ option.some 0 }
+        total_if { specs.MayLock self.now.tasks.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        Scheduler { tasks: self.tasks.copy() }
+    }
+
+    pub fn snapshot(&self) -> Snapshot
+        total_if { specs.MayLock self.now.tasks.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut words = Vec::new();
+        self.tasks.write(&mut words);
+        Snapshot { words }
+    }
+}
+
+#[total]
+fn is_waiting(registered: Registered) -> bool
+    ensures { result ≡ true → registered ≡ types.Waiting }
+{
+    match registered {
+        Registered::Waiting => true,
+        Registered::AlreadyMet => false,
     }
 }

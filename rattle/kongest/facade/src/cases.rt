@@ -1,0 +1,278 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/kongest` compile this same
+//! file as Rust, against the translation, so it has to mean the same in both languages.
+//!
+//! Each case drives BBR3 and CUBIC over one simulated bottleneck, and folds all that they answer into a hash.
+
+use crate::{Bbr3, Cubic, Delivery, Losses, Metrics, Pacer, Packet, Path, Time};
+
+const SECOND: u64 = 1_000_000_000;
+const MILLI: u64 = 1_000_000;
+
+#[derive(Clone, Copy)]
+struct Hash {
+    value: u64,
+}
+
+impl Hash {
+    fn add(&mut self, value: u64) {
+        self.value = (self.value ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
+    }
+
+    fn optional(&mut self, value: Option<u64>) {
+        match value {
+            Some(it) => self.add(it),
+            None => self.add(0x9e3779b97f4a7c15),
+        }
+    }
+
+    fn metrics(&mut self, it: Metrics) {
+        self.optional(it.ssthresh());
+        self.optional(it.pacing_rate());
+        self.optional(it.bandwidth_estimate());
+        self.optional(it.probe_inflight());
+    }
+}
+
+/// A packet on its way.
+#[derive(Clone, Copy)]
+struct Flying {
+    sent: u64,
+    bytes: u16,
+    /// When its ACK arrives.
+    back: u64,
+    packet: Packet,
+}
+
+fn time(nanos: u64) -> Time {
+    Time::new(nanos / SECOND, (nanos % SECOND) as u32)
+}
+
+struct World {
+    hash: Hash,
+    bbr: Bbr3,
+    cubic: Cubic,
+    pacer: Pacer,
+    delivery: Delivery,
+    now: u64,
+    mtu: u16,
+    rtt: u64,
+    /// How long the bottleneck takes for one byte.
+    per_byte: u64,
+    /// When it is done with all that was sent.
+    free: u64,
+    /// Whose window and pace the sender keeps to.
+    is_cubic: bool,
+    app_limited: bool,
+    in_flight: u64,
+    flying: Vec<Flying>,
+}
+
+impl World {
+    fn answers(&mut self) {
+        self.hash.add(self.bbr.window());
+        self.hash.optional(self.bbr.burst());
+        self.hash.add(self.bbr.needs_dense_acks() as u64);
+        self.hash.metrics(self.bbr.metrics());
+        self.hash.add(self.cubic.window());
+        self.hash.add(self.cubic.needs_dense_acks() as u64);
+        self.hash.metrics(self.cubic.metrics());
+        self.hash.add(self.delivery.delivered());
+        self.hash.add(self.delivery.lost());
+        self.hash.add(self.delivery.is_app_limited() as u64);
+        self.hash.optional(self.delivery.delivered_time());
+        self.hash.optional(self.delivery.first_send_time());
+    }
+
+    /// Sends a packet, or waits for the pacer or the next ACK.
+    fn run(&mut self) {
+        let bytes = self.mtu as u64;
+        let window = if self.is_cubic { self.cubic.window() } else { self.bbr.window() };
+        let fits = self.in_flight.saturating_add(bytes) <= window && self.flying.len() < 400;
+        let by_bbr = self.bbr.pace(self.now, bytes);
+        let by_cubic = self.cubic.pace(self.now, bytes);
+        self.hash.optional(by_bbr);
+        self.hash.optional(by_cubic);
+        let pace = if self.is_cubic { by_cubic } else { by_bbr };
+        let next = self.flying.first().map(|it| it.back);
+        if fits {
+            match pace {
+                None => self.send(),
+                Some(at) => match next {
+                    Some(back) if back <= at => self.ack(back),
+                    _ => self.now = self.now.max(at),
+                },
+            }
+            return;
+        }
+        self.bbr.on_cwnd_limited();
+        if let Some(back) = next {
+            self.ack(back);
+        }
+    }
+
+    fn send(&mut self) {
+        let bytes = self.mtu;
+        self.in_flight = self.in_flight.saturating_add(bytes as u64);
+        let packet = self.delivery.on_sent(self.now, bytes, self.in_flight);
+        self.bbr.on_sent(self.now, bytes, self.in_flight, packet.is_app_limited());
+        self.cubic.on_sent(self.now, bytes, self.in_flight);
+        self.hash.add(packet.delivered());
+        self.hash.add(packet.delivered_time());
+        self.hash.add(packet.first_send_time());
+        self.hash.add(packet.lost());
+        self.hash.add(packet.tx_in_flight() as u64);
+        let taken = self.pacer.take(bytes as u64, self.now);
+        self.hash.add(taken as u64);
+        if !taken {
+            let ready = self.pacer.ready_at(bytes as u64, self.now);
+            self.hash.optional(ready);
+        }
+
+        self.free = self.free.max(self.now).saturating_add(self.per_byte.saturating_mul(bytes as u64));
+        let back = self.free.saturating_add(self.rtt);
+        self.flying.push(Flying { sent: self.now, bytes, back, packet });
+    }
+
+    /// Acknowledges all packets whose ACK arrives within a millisecond of `back`.
+    fn ack(&mut self, back: u64) {
+        self.now = self.now.max(back).saturating_add(MILLI);
+        let mut rest: Vec<Flying> = Vec::new();
+        let rtt = self.now.saturating_sub(self.flying.first().map_or(self.now, |it| it.sent));
+        self.cubic.on_ack(time(rtt));
+        for it in self.flying.iter() {
+            let it = *it;
+            if it.back > self.now {
+                rest.push(it);
+                continue;
+            }
+            self.in_flight = self.in_flight.saturating_sub(it.bytes as u64);
+            self.delivery.on_acked(self.now, it.sent, it.bytes);
+            // The stamp takes the long way, as when a transport keeps it in a type of its own.
+            let packet = Packet::new(
+                it.packet.delivered(),
+                it.packet.delivered_time(),
+                it.packet.first_send_time(),
+                it.packet.lost(),
+                it.packet.tx_in_flight(),
+                it.packet.is_app_limited(),
+            );
+            let received = if it.sent % 7 == 0 { None } else { Some(time(it.back)) };
+            self.bbr.on_acked(it.sent, it.bytes, packet, received);
+            self.cubic.on_acked(self.now, it.sent, it.bytes, self.app_limited);
+        }
+        self.flying = rest;
+        self.bbr.on_ack(self.now, self.in_flight, self.app_limited, &mut self.delivery);
+        self.answers();
+    }
+
+    /// Loses up to `count` of the oldest packets.
+    fn lose(&mut self, count: usize, persistent: bool) {
+        let mut losses = Losses::new();
+        let mut rest: Vec<Flying> = Vec::new();
+        for (index, it) in self.flying.iter().enumerate() {
+            let it = *it;
+            if index < count {
+                self.in_flight = self.in_flight.saturating_sub(it.bytes as u64);
+                self.delivery.on_lost(it.bytes);
+                losses.push(it.sent, it.bytes, it.packet);
+            } else {
+                rest.push(it);
+            }
+        }
+        self.flying = rest;
+        self.bbr.on_loss(self.now, &losses, self.in_flight, persistent, &self.delivery);
+        self.cubic.on_loss(self.now, &losses, persistent);
+    }
+
+    fn step(&mut self, byte: u8) {
+        let low = byte % 32;
+        let high = (byte / 32) as u64;
+        if low >= 12 {
+            for _ in 0..low {
+                self.run();
+            }
+            return;
+        }
+        match low {
+            0 => self.lose(1 + high as usize, false),
+            1 => self.lose(high as usize * 8, true),
+            2 => {
+                let sent = self.flying.first().map_or(self.now, |it| it.sent);
+                self.bbr.on_ce(self.now, sent);
+                self.cubic.on_ce(self.now, sent);
+            }
+            3 => {
+                self.bbr.on_spurious_loss();
+                self.cubic.on_spurious_loss();
+            }
+            4 => {
+                self.mtu = 1200 + high as u16 * 200;
+                self.bbr.on_mtu_update(self.mtu);
+                self.cubic.on_mtu_update(self.mtu);
+            }
+            5 => {
+                self.app_limited = !self.app_limited;
+                self.bbr.on_app_limited(self.in_flight, &mut self.delivery);
+            }
+            6 => self.bbr.on_probe_filled(self.in_flight, &mut self.delivery),
+            7 => self.bbr.on_ack_frequency_update(high * high, time(high * 9 * MILLI)),
+            // The path becomes slower, faster or longer.
+            8 => self.per_byte = 1 + high * high * high * 40,
+            9 => self.rtt = 1 + high * 25 * MILLI,
+            10 => {
+                self.now = self.now.saturating_add(high * high * 120 * MILLI);
+                self.pacer.set(high * 1_000_000, time(high * 3 * MILLI), self.now);
+            }
+            _ => {
+                self.bbr = self.bbr.duplicate();
+                self.cubic = self.cubic.duplicate();
+                self.delivery = self.delivery.duplicate();
+                self.pacer = self.pacer.duplicate();
+                self.pacer.preempt(self.now);
+                let available = self.pacer.available(self.now);
+                self.hash.add(available);
+                self.pacer.cancel_wait();
+                self.hash.add(self.pacer.capacity());
+                self.delivery.mark_app_limited(high);
+            }
+        }
+        self.answers();
+    }
+
+    /// Rattle lets nothing go out of scope that has no `Drop`, and Rust has no `derive` for that, so this takes it apart.
+    fn finish(mut self) -> u64 {
+        self.answers();
+        let World { hash, bbr: _bbr, cubic: _cubic, pacer: _pacer, delivery: _delivery, flying: _flying, .. } = self;
+        hash.value
+    }
+}
+
+pub fn kongest_cases(bytes: &[u8]) -> u64 {
+    let byte = |at: usize| bytes.get(at).map_or(0, |it| *it as u64);
+    let flags = byte(0);
+    let now = 1 + byte(1) * SECOND;
+    let mtu = 1200 + byte(2) as u16;
+    let rtt = 1 + byte(3) * MILLI;
+    let path = Path::new(now, mtu, time(rtt), byte(4) * 0x9e3779b97f4a7);
+    let window = byte(5) * 1000;
+    let mut world = World {
+        hash: Hash { value: flags },
+        bbr: Bbr3::new(window, flags % 2 == 1, flags / 2 % 2 == 1, path),
+        cubic: Cubic::new(window, path),
+        pacer: Pacer::new(byte(6) * 100_000, time(byte(7) * MILLI), now),
+        delivery: Delivery::new(),
+        now,
+        mtu,
+        rtt,
+        per_byte: 1 + byte(6) * 30,
+        free: 0,
+        is_cubic: flags / 4 % 2 == 1,
+        app_limited: false,
+        in_flight: 0,
+        flying: Vec::new(),
+    };
+    for it in bytes.iter().skip(8) {
+        world.step(*it);
+    }
+    world.finish()
+}

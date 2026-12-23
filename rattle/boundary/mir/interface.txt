@@ -1,0 +1,270 @@
+public_type boundary::owned::Journal {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    send
+    sync
+    drop "boundary::owned::Journal::impl-Drop::drop"
+}
+public_fn "boundary::owned::impl-Journal::new" {
+    on "Journal" "boundary::owned::Journal"
+    result "Self" "boundary::owned::Journal"
+}
+public_fn "boundary::owned::impl-Journal::push" {
+    on "Journal" "boundary::owned::Journal"
+    receiver "&mut self" "boundary::owned::Journal"
+    parameter "u8"
+}
+public_fn "boundary::owned::impl-Journal::bytes" {
+    on "Journal" "boundary::owned::Journal"
+    receiver "&self" "boundary::owned::Journal"
+    result "&[u8]"
+}
+public_fn "boundary::owned::impl-Journal::bytes_mut" {
+    on "Journal" "boundary::owned::Journal"
+    receiver "&mut self" "boundary::owned::Journal"
+    result "&mut [u8]"
+}
+public_fn "boundary::owned::impl-Journal::append" {
+    on "Journal" "boundary::owned::Journal"
+    receiver "&mut self" "boundary::owned::Journal"
+    parameter "Journal" "boundary::owned::Journal"
+}
+public_fn "boundary::owned::impl-Journal::take" {
+    on "Journal" "boundary::owned::Journal"
+    receiver "&mut self" "boundary::owned::Journal"
+    result "Option<Self>" "boundary::owned::Journal"
+}
+public_fn "boundary::owned::impl-Journal::finish" {
+    on "Journal" "boundary::owned::Journal"
+    receiver "self" "boundary::owned::Journal"
+    result "u64"
+}
+public_fn "boundary::owned::impl-Journal::reader" {
+    on "Journal" "boundary::owned::Journal"
+    receiver "&self" "boundary::owned::Journal"
+    result "Reader<'_>" "boundary::owned::Reader"
+}
+public_fn boundary::owned::hash {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::owned::longer {
+    lifetime "'a"
+    parameter "&'a Journal" "boundary::owned::Journal"
+    parameter "&'a Journal" "boundary::owned::Journal"
+    result "&'a Journal" "boundary::owned::Journal"
+}
+public_fn boundary::owned::joined {
+    parameter "Option<Journal>" "boundary::owned::Journal"
+    parameter "Option<&Journal>" "boundary::owned::Journal"
+    result "Journal" "boundary::owned::Journal"
+}
+public_type boundary::owned::Reader {
+    lifetime "'a"
+    derive "Drop"
+    field "rest" "&'a [u8]" private
+    send
+    sync
+    drop "boundary::owned::Reader::impl-Drop::drop"
+}
+public_fn "boundary::owned::impl-Reader-a::next" {
+    on "Reader<'a>" "boundary::owned::Reader"
+    on_lifetime "'a"
+    receiver "&mut self" "boundary::owned::Reader"
+    result "Option<u8>"
+}
+public_fn "boundary::owned::impl-Reader-a::rest" {
+    on "Reader<'a>" "boundary::owned::Reader"
+    on_lifetime "'a"
+    receiver "&self" "boundary::owned::Reader"
+    result "&'a [u8]"
+}
+public_type boundary::owned::Vault {
+    derive "Drop"
+    field "amounts" "Mutex<Vec<u64>>" private
+    send
+    sync
+    drop "boundary::owned::Vault::impl-Drop::drop"
+}
+public_fn "boundary::owned::impl-Vault::new" {
+    on "Vault" "boundary::owned::Vault"
+    result "Vault" "boundary::owned::Vault"
+}
+public_fn "boundary::owned::impl-Vault::deposit" {
+    on "Vault" "boundary::owned::Vault"
+    receiver "&self" "boundary::owned::Vault"
+    parameter "u64"
+    result "u64"
+}
+public_type boundary::owned::Counter {
+    derive "Drop"
+    field "count" "Cell<u32>" private
+    send
+    drop "boundary::owned::Counter::impl-Drop::drop"
+}
+public_fn "boundary::owned::impl-Counter::new" {
+    on "Counter" "boundary::owned::Counter"
+    result "Counter" "boundary::owned::Counter"
+}
+public_fn "boundary::owned::impl-Counter::add" {
+    on "Counter" "boundary::owned::Counter"
+    receiver "&self" "boundary::owned::Counter"
+    parameter "u32"
+    result "u32"
+}
+public_type boundary::owned::Shared {
+    derive "Drop"
+    field "count" "Rc<Cell<u32>>" private
+    drop "boundary::owned::Shared::impl-Drop::drop"
+}
+public_fn "boundary::owned::impl-Shared::new" {
+    on "Shared" "boundary::owned::Shared"
+    result "Shared" "boundary::owned::Shared"
+}
+public_fn "boundary::owned::impl-Shared::again" {
+    on "Shared" "boundary::owned::Shared"
+    receiver "&self" "boundary::owned::Shared"
+    result "Shared" "boundary::owned::Shared"
+}
+public_fn "boundary::owned::impl-Shared::add" {
+    on "Shared" "boundary::owned::Shared"
+    receiver "&self" "boundary::owned::Shared"
+    parameter "u32"
+    result "u32"
+}
+public_type boundary::owned::Loan {
+    field "amount" "u64" private
+    field "notes" "Vec<u8>" private
+    sync
+    drop "boundary::owned::impl-Drop-for-Loan::drop"
+}
+public_impl boundary::owned "Drop" for "Loan"
+public_fn "boundary::owned::impl-Loan::new" {
+    on "Loan" "boundary::owned::Loan"
+    parameter "u64"
+    parameter "&[u8]"
+    result "Loan" "boundary::owned::Loan"
+}
+public_fn "boundary::owned::impl-Loan::notes" {
+    on "Loan" "boundary::owned::Loan"
+    receiver "&self" "boundary::owned::Loan"
+    result "&[u8]"
+}
+public_fn boundary::owned::returned {
+    result "u64"
+}
+public_type boundary::owned::Address {
+    derive "Clone"
+    derive "Copy"
+    field "pointer" "*const u8" private
+    send
+}
+public_impl boundary::owned "Send" for "Address"
+public_fn "boundary::owned::impl-Address::none" {
+    on "Address" "boundary::owned::Address"
+    result "Address" "boundary::owned::Address"
+}
+public_fn "boundary::owned::impl-Address::is_none" {
+    on "Address" "boundary::owned::Address"
+    receiver "&self" "boundary::owned::Address"
+    result "bool"
+}
+public_type boundary::owned::Bound {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "pointer" "*const u8" private
+    field "of" "std::marker::PhantomData<&'a u8>" private
+}
+public_impl boundary::owned "Send" for "Bound<'static>"
+public_type boundary::owned::Ticket {
+    field "number" "u32" private
+    send
+    sync
+}
+public_fn boundary::owned::ticket {
+    parameter "u32"
+    result "Ticket" "boundary::owned::Ticket"
+}
+public_fn boundary::owned::redeem {
+    parameter "Ticket" "boundary::owned::Ticket"
+    result "u32"
+}
+public_fn boundary::owned::owned_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::mask {
+    parameter "Column" "boundary::Column"
+    result "u8"
+}
+public_fn boundary::remaining {
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    result "u64"
+}
+public_fn boundary::count_if {
+    parameter "&[u8]"
+    parameter "&mut (dyn FnMut(u8) -> bool + Unconditional + Drop)"
+    result "usize"
+}
+public_fn boundary::deposit {
+    parameter "u64"
+    result "u64"
+}
+public_fn boundary::first_digit {
+    parameter "&str"
+    result "Option<u32>"
+}
+public_fn boundary::reverse {
+    parameter "&mut [u8]"
+}
+public_impl boundary "Shape" for "Square"
+public_impl boundary "Shape" for "Boxes"
+public_fn boundary::zoo {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::levels {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::operators {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::remaining_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::mask_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::count_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::deposit_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::digit_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn boundary::reverse_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type boundary::Column {
+    derive "Clone"
+    derive "Copy"
+    field "value" "u32" private invariant
+    ghost "below"
+    send
+    sync
+}
+public_impl boundary "TryFrom < u32 >" for "Column"
+public_impl boundary "From < Column >" for "u32"

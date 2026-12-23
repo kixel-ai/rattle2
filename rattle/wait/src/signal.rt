@@ -54,6 +54,39 @@ impl Signal {
         }
     }
 
+    /// Waits for the key, unless it is met.
+    pub fn wait_for(&self, waker: u64, key: WaitKey) -> Registered
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut table = self.table.lock();
+        let registered = table.wait_for(waker, key);
+        table.unlock();
+        registered
+    }
+
+    /// Another one in the same state, with the same waiters.
+    pub fn copy(&self) -> Signal
+        ghost level: { specs.mutex.MaybeLevel }
+        ensures { result.table ≡ level }
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let table = self.table.lock();
+        let copy = table.copy();
+        table.unlock();
+        Signal { table: Mutex::with_level(copy) }
+    }
+
+    pub fn write(&self, words: &mut Vec<u64>)
+        total_if { specs.MayLock self.now.table this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let table = self.table.lock();
+        table.write(words);
+        table.unlock();
+    }
+
     /// Moves on to the next version, and wakes whoever waited for it before it returns.
     pub fn publish<D: Dispatch>(&self, dispatch: &mut D) -> Result<u64, Refused>
         ensures {

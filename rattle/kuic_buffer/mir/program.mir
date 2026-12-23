@@ -475,25 +475,17 @@ fn "kuic_buffer::assembler::impl-Assembler::read"(_0: non_null, _1: usize) -> t4
     let _26: non_null
     let _27: unit
     let _28: t13
-    let _29: u64
-    let _30: u64
-    let _31: u64
-    let _32: u64
-    let _33: u64
-    let _34: u64
-    let _35: non_null
-    let _36: non_null
-    let _37: u64
-    let _38: unit
-    let _39: t3
-    let _40: non_null
-    let _41: non_null
-    let _42: usize
-    let _43: u32
-    let _44: unit
-    let _45: raw_pointer
-    let _46: non_null
-    let _47: non_null
+    let _29: non_null
+    let _30: unit
+    let _31: t3
+    let _32: non_null
+    let _33: non_null
+    let _34: usize
+    let _35: u32
+    let _36: unit
+    let _37: raw_pointer
+    let _38: non_null
+    let _39: non_null
     with_storage _6: t3 {
         _9 = address_of *(_0: t6).0.4
         _8 = call "std::collections::vec_deque::impl-VecDeque-T::is_empty"<t7>(_9)
@@ -505,8 +497,8 @@ fn "kuic_buffer::assembler::impl-Assembler::read"(_0: non_null, _1: usize) -> t4
         }
         _14 = address_of *(_0: t6).0.3
         _13 = call "kuic_buffer::pieces::impl-Pieces::span"(_14, 0:usize)
-        _43 = variant_of _13
-        switch _43 {
+        _35 = variant_of _13
+        switch _35 {
             1 => {
                 _15 = extract _13.1.0
                 _12 = _15
@@ -535,26 +527,87 @@ fn "kuic_buffer::assembler::impl-Assembler::read"(_0: non_null, _1: usize) -> t4
         with_storage _26: t13 {
             _28 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_4, _5)
             store *(_26: t13) = _28
-            _42 = load *(_26: t13).0.0.0.1
-            _40 = load *(_26: t13).0.0.0.0
-            _25 = construct t5.0(_40, _42)
+            _34 = load *(_26: t13).0.0.0.1
+            _32 = load *(_26: t13).0.0.0.0
+            _25 = construct t5.0(_32, _34)
             _24 = address_of *(_6: t3)
             _27 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t0, t1, t2, t14>(_24, _25)
         }
-        _29 = cast usize -> u64 _5
-        _30 = load *(_0: t6).0.1
-        _31 = add.strict u64 _30, _29
-        store *(_0: t6).0.1 = _31
-        _32 = cast usize -> u64 _5
-        _33 = load *(_0: t6).0.2
-        _34 = sub.strict u64 _33, _32
-        store *(_0: t6).0.2 = _34
-        _37 = load *(_0: t6).0.1
-        _36 = address_of *(_0: t6).0.3
-        _38 = call "kuic_buffer::pieces::impl-Pieces::skip"(_36, _37)
-        _39 = load *(_6: t3)
-        _2 = construct t4.1(_39)
+        _29 = address_of *(_0: t6)
+        _30 = call "kuic_buffer::assembler::impl-Assembler::advance"(_29, _5)
+        _31 = load *(_6: t3)
+        _2 = construct t4.1(_31)
     }
+    return _2
+}
+
+fn "kuic_buffer::assembler::impl-Assembler::read_into"(_0: non_null, _1: t1) -> usize {
+    term t0 = u8
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = usize
+    term t4 = core::option::Option<t3>
+    term t5 = kuic_buffer::assembler::Assembler
+    let _2: usize
+    let _3: usize
+    let _4: bool
+    let _5: usize
+    let _6: usize
+    let _7: t2
+    let _8: usize
+    let _9: t4
+    let _10: non_null
+    let _11: non_null
+    let _12: t1
+    let _13: usize
+    let _14: usize
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    _3 = 0:usize
+    block {
+        loop {
+            _5 = _3
+            _17 = extract _1.0.1
+            _15 = extract _1.0.0
+            _7 = construct t2.0(_15, _17)
+            _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_7)
+            _4 = lt usize _5, _6
+            cond _4 {
+                block {
+                    block {
+                        _17 = extract _1.0.1
+                        _15 = extract _1.0.0
+                        _12 = construct t1.0(_15, _17)
+                        _13 = _3
+                        _11 = address_of *(_0: t5)
+                        _9 = call "kuic_buffer::assembler::impl-Assembler::read_piece"(_11, _12, _13)
+                        _18 = variant_of _9
+                        switch _18 {
+                            1 => {
+                            }
+                            otherwise => {
+                                exit 0
+                            }
+                        }
+                        _8 = extract _9.1.0
+                        exit 1
+                    }
+                    _14 = _3
+                    return _14
+                }
+                _3 = add.strict usize _3, _8
+            } else {
+                exit 1
+            }
+        }
+    }
+    _2 = _3
     return _2
 }
 
@@ -778,23 +831,26 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
     term t12 = core::num::TryFromIntError
     term t13 = core::result::Result<t11, t12>
     term t14 = core::option::Option<t10>
-    term t15 = u64
-    term t16 = const 2
-    term t17 = core::array::iter::IntoIter<t15, t16>
-    term t18 = [t15; t16]
-    term t19 = core::option::Option<t15>
-    term t20 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t8, t9>
-    term t21 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t22 = impl "core::ops::impl-Drop-for-T"<t8>
-    term t23 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t8, t21, t9, t22>
-    term t24 = impl "core::convert::fallible::impl-TryFrom-u64-for-usize"
-    term t25 = impl "core::ops::impl-Drop-for-T"<t11>
-    term t26 = impl "core::ops::impl-Drop-for-T"<t12>
-    term t27 = impl "core::array::iter::impl-IntoIterator-for-T-N"<t15, t16>
-    term t28 = impl "core::array::iter::impl-Iterator-for-IntoIter-T-N"<t15, t16>
-    term t29 = impl "core::ops::impl-Drop-for-T"<t15>
-    term t30 = impl "core::array::iter::impl-Drop-for-IntoIter-T-N"<t15, t16, t29>
-    term t31 = impl "kuic_buffer::assembler::Assembler::impl-Drop"
+    term t15 = core::slice::MutSlice<t0>
+    term t16 = u64
+    term t17 = const 2
+    term t18 = core::array::iter::IntoIter<t16, t17>
+    term t19 = [t16; t17]
+    term t20 = core::option::Option<t16>
+    term t21 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t8, t9>
+    term t22 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t23 = impl "core::ops::impl-Drop-for-T"<t8>
+    term t24 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t8, t22, t9, t23>
+    term t25 = impl "core::convert::fallible::impl-TryFrom-u64-for-usize"
+    term t26 = impl "core::ops::impl-Drop-for-T"<t11>
+    term t27 = impl "core::ops::impl-Drop-for-T"<t12>
+    term t28 = impl "core::clone::impl-Clone-for-T"<t0>
+    term t29 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t8, t9>
+    term t30 = impl "core::array::iter::impl-IntoIterator-for-T-N"<t16, t17>
+    term t31 = impl "core::array::iter::impl-Iterator-for-IntoIter-T-N"<t16, t17>
+    term t32 = impl "core::ops::impl-Drop-for-T"<t16>
+    term t33 = impl "core::array::iter::impl-Drop-for-IntoIter-T-N"<t16, t17, t32>
+    term t34 = impl "kuic_buffer::assembler::Assembler::impl-Drop"
     let _1: u64
     let _2: non_null
     let _3: u64
@@ -873,99 +929,121 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
     let _76: usize
     let _77: usize
     let _78: non_null
-    let _79: non_null
-    let _80: unit
+    let _79: bool
+    let _80: bool
     let _81: non_null
-    let _82: non_null
-    let _83: u64
-    let _84: u64
-    let _85: u64
-    let _86: unit
-    let _87: bool
-    let _88: non_null
+    let _82: usize
+    let _83: t10
+    let _84: non_null
+    let _85: non_null
+    let _86: usize
+    let _87: t13
+    let _88: u64
     let _89: unit
-    let _90: bool
-    let _91: bool
-    let _92: u64
-    let _93: u64
+    let _90: non_null
+    let _91: t15
+    let _92: non_null
+    let _93: non_null
     let _94: u64
-    let _95: u8
+    let _95: u64
     let _96: u64
-    let _97: bool
-    let _98: u64
-    let _99: u64
-    let _100: u64
-    let _101: u64
-    let _102: u64
-    let _103: u64
-    let _104: u8
-    let _105: non_null
-    let _106: t1
-    let _107: non_null
-    let _108: non_null
-    let _109: non_null
-    let _110: unit
-    let _111: t10
+    let _97: u64
+    let _98: t1
+    let _99: non_null
+    let _100: non_null
+    let _101: non_null
+    let _102: unit
+    let _103: non_null
+    let _104: non_null
+    let _105: u64
+    let _106: u64
+    let _107: u64
+    let _108: unit
+    let _109: bool
+    let _110: non_null
+    let _111: unit
     let _112: bool
-    let _113: u64
+    let _113: bool
     let _114: u64
     let _115: u64
     let _116: u64
-    let _117: bool
+    let _117: u8
     let _118: u64
-    let _119: u64
+    let _119: bool
     let _120: u64
     let _121: u64
-    let _122: non_null
-    let _123: t1
-    let _124: non_null
-    let _125: non_null
-    let _126: non_null
-    let _127: unit
-    let _128: t10
-    let _129: u64
-    let _130: u64
-    let _131: u64
-    let _132: non_null
-    let _133: u64
-    let _134: u64
+    let _122: u64
+    let _123: u64
+    let _124: u64
+    let _125: u64
+    let _126: u8
+    let _127: non_null
+    let _128: t1
+    let _129: non_null
+    let _130: non_null
+    let _131: non_null
+    let _132: unit
+    let _133: t10
+    let _134: bool
     let _135: u64
-    let _136: non_null
-    let _137: t17
-    let _138: t18
-    let _139: u64
+    let _136: u64
+    let _137: u64
+    let _138: u64
+    let _139: bool
     let _140: u64
-    let _141: non_null
-    let _142: t19
-    let _143: non_null
-    let _144: u64
-    let _145: bool
-    let _146: u64
+    let _141: u64
+    let _142: u64
+    let _143: u64
+    let _144: non_null
+    let _145: t1
+    let _146: non_null
     let _147: non_null
-    let _148: u64
-    let _149: u64
-    let _150: bool
-    let _151: non_null
-    let _152: t14
-    let _153: non_null
+    let _148: non_null
+    let _149: unit
+    let _150: t10
+    let _151: u64
+    let _152: u64
+    let _153: u64
     let _154: non_null
-    let _155: t10
+    let _155: u64
     let _156: u64
     let _157: u64
-    let _158: t1
-    let _159: non_null
-    let _160: non_null
+    let _158: non_null
+    let _159: t18
+    let _160: t19
     let _161: u64
     let _162: u64
     let _163: non_null
-    let _164: non_null
+    let _164: t20
     let _165: non_null
-    let _166: usize
-    let _167: u32
-    let _168: unit
-    let _169: raw_pointer
-    let _170: non_null
-    let _171: non_null
+    let _166: u64
+    let _167: bool
+    let _168: u64
+    let _169: non_null
+    let _170: u64
+    let _171: u64
+    let _172: bool
+    let _173: non_null
+    let _174: t14
+    let _175: non_null
+    let _176: non_null
+    let _177: t10
+    let _178: u64
+    let _179: u64
+    let _180: t1
+    let _181: non_null
+    let _182: non_null
+    let _183: u64
+    let _184: u64
+    let _185: non_null
+    let _186: non_null
+    let _187: non_null
+    let _188: usize
+    let _189: u32
+    let _190: unit
+    let _191: raw_pointer
+    let _192: non_null
+    let _193: non_null
     with_storage _2: t2 {
         _5 = call kuic_buffer::buffers::assembler()
         store *(_2: t2) = _5
@@ -978,8 +1056,8 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                         with_storage _6: t5 {
                             _9 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t6>(_4)
                             store *(_6: t5) = _9
-                            _167 = variant_at *(_6: t5)
-                            switch _167 {
+                            _189 = variant_at *(_6: t5)
+                            switch _189 {
                                 1 => {
                                 }
                                 otherwise => {
@@ -988,26 +1066,26 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                             }
                             _7 = load *(_6: t5).1.0.0.0
                             _8 = load *(_6: t5).1.0.0.1
-                            _166 = extract _8.0.1
-                            _164 = extract _8.0.0
-                            _16 = construct t1.0(_164, _166)
+                            _188 = extract _8.0.1
+                            _186 = extract _8.0.0
+                            _16 = construct t1.0(_186, _188)
                             _4 = _16
                             _17 = 0:usize
                             _18 = 1:usize
                             _19 = 2:usize
                             _20 = 3:usize
                             _21 = 0:usize
-                            _170 = address_of *(_7: t7)[_21]
-                            _10 = load *(_170: u8)
+                            _192 = address_of *(_7: t7)[_21]
+                            _10 = load *(_192: u8)
                             _22 = 1:usize
-                            _170 = address_of *(_7: t7)[_22]
-                            _11 = load *(_170: u8)
+                            _192 = address_of *(_7: t7)[_22]
+                            _11 = load *(_192: u8)
                             _23 = 2:usize
-                            _170 = address_of *(_7: t7)[_23]
-                            _12 = load *(_170: u8)
+                            _192 = address_of *(_7: t7)[_23]
+                            _12 = load *(_192: u8)
                             _24 = 3:usize
-                            _170 = address_of *(_7: t7)[_24]
-                            _13 = load *(_170: u8)
+                            _192 = address_of *(_7: t7)[_24]
+                            _13 = load *(_192: u8)
                             _25 = address_of *(_2: t2)
                             _14 = call "kuic_buffer::assembler::impl-Assembler::bytes_read"(_25)
                             _27 = rem.strict u8 _11, 64:u8
@@ -1038,8 +1116,8 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                         _40 = address_of *(_37: t10)
                                         _36 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_40)
                                         _41 = call kuic_buffer::buffers::insert(_35, _32, _36)
-                                        _164 = address_of *(_38: t10)
-                                        _168 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t21, t9, t22>(_164)
+                                        _186 = address_of *(_38: t10)
+                                        _190 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t22, t9, t23>(_186)
                                     }
                                     exit 1
                                 }
@@ -1069,8 +1147,8 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                         _56 = address_of *(_53: t10)
                                         _52 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_56)
                                         _57 = call kuic_buffer::buffers::insert(_51, _45, _52)
-                                        _164 = address_of *(_54: t10)
-                                        _168 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t21, t9, t22>(_164)
+                                        _186 = address_of *(_54: t10)
+                                        _190 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t22, t9, t23>(_186)
                                     }
                                     exit 1
                                 }
@@ -1080,14 +1158,14 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                     } else {
                                         exit 0
                                     }
-                                    _60 = le u8 _28, 24:u8
+                                    _60 = le u8 _28, 21:u8
                                     cond _60 {
                                     } else {
                                         exit 0
                                     }
                                     _63 = call kuic_buffer::script::length(_12)
                                     _62 = call "core::convert::fallible::impl-TryFrom-u64-for-usize::try_from"(_63)
-                                    _61 = call "core::result::impl-Result-T-E::unwrap_or"<t11, t12, t25, t26>(_62, 0:usize)
+                                    _61 = call "core::result::impl-Result-T-E::unwrap_or"<t11, t12, t26, t27>(_62, 0:usize)
                                     block {
                                         loop {
                                             _64 = gt usize _61, 0:usize
@@ -1097,8 +1175,8 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                                         block {
                                                             _67 = address_of *(_2: t2)
                                                             _66 = call kuic_buffer::buffers::read(_67, _61)
-                                                            _167 = variant_of _66
-                                                            switch _167 {
+                                                            _189 = variant_of _66
+                                                            switch _189 {
                                                                 1 => {
                                                                 }
                                                                 otherwise => {
@@ -1124,8 +1202,8 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                                     _77 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t8, t9>(_78)
                                                     _75 = call "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_76, _77)
                                                     _61 = _75
-                                                    _164 = address_of *(_65: t10)
-                                                    _168 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t21, t9, t22>(_164)
+                                                    _186 = address_of *(_65: t10)
+                                                    _190 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t22, t9, t23>(_186)
                                                 }
                                             } else {
                                                 exit 1
@@ -1134,31 +1212,68 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                     }
                                     exit 1
                                 }
+                                block {
+                                    _79 = ge u8 _28, 22:u8
+                                    cond _79 {
+                                    } else {
+                                        exit 0
+                                    }
+                                    _80 = le u8 _28, 24:u8
+                                    cond _80 {
+                                    } else {
+                                        exit 0
+                                    }
+                                    with_storage _81: t10 {
+                                        _83 = call "alloc::vec::impl-Vec-T::new"<t0>()
+                                        store *(_81: t10) = _83
+                                        _88 = call kuic_buffer::script::length(_12)
+                                        _87 = call "core::convert::fallible::impl-TryFrom-u64-for-usize::try_from"(_88)
+                                        _86 = call "core::result::impl-Result-T-E::unwrap_or"<t11, t12, t26, t27>(_87, 0:usize)
+                                        _85 = address_of *(_81: t10)
+                                        _89 = call "alloc::vec::editing::impl-Vec-T-A::resize"<t0, t8, t9, t28, t22>(_85, _86, 0:u8)
+                                        _90 = address_of *(_2: t2)
+                                        _92 = address_of *(_81: t10)
+                                        _93 = address_of *(_92: t10)
+                                        _91 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t8, t9>(_93)
+                                        _82 = call kuic_buffer::buffers::read_into(_90, _91)
+                                        _96 = _3
+                                        _97 = cast usize -> u64 _82
+                                        _95 = call kuic_buffer::script::fold(_96, _97)
+                                        _99 = address_of *(_81: t10)
+                                        _100 = address_of *(_99: t10)
+                                        _98 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_100)
+                                        _94 = call kuic_buffer::script::fold_bytes(_95, _98)
+                                        _3 = _94
+                                        _186 = address_of *(_81: t10)
+                                        _190 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t22, t9, t23>(_186)
+                                    }
+                                    exit 1
+                                }
                                 _29 = _28
                                 switch _29 {
                                     25 => {
                                         block {
-                                            _79 = address_of *(_2: t2)
-                                            _80 = call "kuic_buffer::assembler::impl-Assembler::truncate"(_79, _15)
+                                            _101 = address_of *(_2: t2)
+                                            _102 = call "kuic_buffer::assembler::impl-Assembler::truncate"(_101, _15)
                                             exit 1
                                         }
                                     }
                                     26 => {
                                         block {
-                                            _85 = cast u8 -> u64 _11
-                                            _84 = mul.strict u64 _85, 200:u64
-                                            _83 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_14, _84)
-                                            _82 = address_of *(_2: t2)
-                                            _86 = call "kuic_buffer::assembler::impl-Assembler::truncate"(_82, _83)
+                                            _107 = cast u8 -> u64 _11
+                                            _106 = mul.strict u64 _107, 200:u64
+                                            _105 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_14, _106)
+                                            _104 = address_of *(_2: t2)
+                                            _108 = call "kuic_buffer::assembler::impl-Assembler::truncate"(_104, _105)
                                             exit 1
                                         }
                                     }
                                     27 => {
                                         block {
-                                            _87 = lt u8 _12, 32:u8
-                                            cond _87 {
-                                                _88 = address_of *(_2: t2)
-                                                _89 = call "kuic_buffer::assembler::impl-Assembler::clear"(_88)
+                                            _109 = lt u8 _12, 32:u8
+                                            cond _109 {
+                                                _110 = address_of *(_2: t2)
+                                                _111 = call "kuic_buffer::assembler::impl-Assembler::clear"(_110)
                                             }
                                             exit 1
                                         }
@@ -1167,47 +1282,47 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                     }
                                 }
                                 block {
-                                    _90 = ge u8 _28, 28:u8
-                                    cond _90 {
+                                    _112 = ge u8 _28, 28:u8
+                                    cond _112 {
                                     } else {
                                         exit 0
                                     }
-                                    _91 = le u8 _28, 30:u8
-                                    cond _91 {
+                                    _113 = le u8 _28, 30:u8
+                                    cond _113 {
                                     } else {
                                         exit 0
                                     }
-                                    _92 = 0:u64
+                                    _114 = 0:u64
                                     block {
                                         block {
-                                            _93 = _92
-                                            _95 = rem.strict u8 _12, 32:u8
-                                            _94 = cast u8 -> u64 _95
+                                            _115 = _114
+                                            _117 = rem.strict u8 _12, 32:u8
+                                            _116 = cast u8 -> u64 _117
                                             block {
                                                 block {
-                                                    _96 = _94
+                                                    _118 = _116
                                                     block {
                                                         loop {
-                                                            _97 = lt u64 _93, _96
-                                                            cond _97 {
-                                                                _98 = _93
-                                                                _99 = add.wrapping u64 _93, 1:u64
-                                                                _93 = _99
-                                                                _104 = rem.strict u8 _13, 3:u8
-                                                                _103 = cast u8 -> u64 _104
-                                                                _102 = add.strict u64 2:u64, _103
-                                                                _101 = mul.strict u64 _98, _102
-                                                                _100 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_15, _101)
-                                                                with_storage _108: t10 {
-                                                                    _105 = address_of *(_2: t2)
-                                                                    _111 = call kuic_buffer::script::stream(_100, 1:u64)
-                                                                    store *(_108: t10) = _111
-                                                                    _107 = address_of *(_108: t10)
-                                                                    _109 = address_of *(_107: t10)
-                                                                    _106 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_109)
-                                                                    _110 = call kuic_buffer::buffers::insert(_105, _100, _106)
-                                                                    _164 = address_of *(_108: t10)
-                                                                    _168 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t21, t9, t22>(_164)
+                                                            _119 = lt u64 _115, _118
+                                                            cond _119 {
+                                                                _120 = _115
+                                                                _121 = add.wrapping u64 _115, 1:u64
+                                                                _115 = _121
+                                                                _126 = rem.strict u8 _13, 3:u8
+                                                                _125 = cast u8 -> u64 _126
+                                                                _124 = add.strict u64 2:u64, _125
+                                                                _123 = mul.strict u64 _120, _124
+                                                                _122 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_15, _123)
+                                                                with_storage _130: t10 {
+                                                                    _127 = address_of *(_2: t2)
+                                                                    _133 = call kuic_buffer::script::stream(_122, 1:u64)
+                                                                    store *(_130: t10) = _133
+                                                                    _129 = address_of *(_130: t10)
+                                                                    _131 = address_of *(_129: t10)
+                                                                    _128 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_131)
+                                                                    _132 = call kuic_buffer::buffers::insert(_127, _122, _128)
+                                                                    _186 = address_of *(_130: t10)
+                                                                    _190 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t22, t9, t23>(_186)
                                                                 }
                                                             } else {
                                                                 exit 1
@@ -1223,35 +1338,35 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                     exit 1
                                 }
                                 block {
-                                    _112 = lt u8 _12, 24:u8
-                                    cond _112 {
-                                        _113 = 0:u64
+                                    _134 = lt u8 _12, 24:u8
+                                    cond _134 {
+                                        _135 = 0:u64
                                         block {
                                             block {
-                                                _114 = _113
-                                                _115 = 2100:u64
+                                                _136 = _135
+                                                _137 = 2100:u64
                                                 block {
                                                     block {
-                                                        _116 = _115
+                                                        _138 = _137
                                                         block {
                                                             loop {
-                                                                _117 = lt u64 _114, _116
-                                                                cond _117 {
-                                                                    _118 = _114
-                                                                    _119 = add.wrapping u64 _114, 1:u64
-                                                                    _114 = _119
-                                                                    _121 = mul.strict u64 _118, 2:u64
-                                                                    _120 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_15, _121)
-                                                                    with_storage _125: t10 {
-                                                                        _122 = address_of *(_2: t2)
-                                                                        _128 = call kuic_buffer::script::stream(_120, 1:u64)
-                                                                        store *(_125: t10) = _128
-                                                                        _124 = address_of *(_125: t10)
-                                                                        _126 = address_of *(_124: t10)
-                                                                        _123 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_126)
-                                                                        _127 = call kuic_buffer::buffers::insert(_122, _120, _123)
-                                                                        _164 = address_of *(_125: t10)
-                                                                        _168 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t21, t9, t22>(_164)
+                                                                _139 = lt u64 _136, _138
+                                                                cond _139 {
+                                                                    _140 = _136
+                                                                    _141 = add.wrapping u64 _136, 1:u64
+                                                                    _136 = _141
+                                                                    _143 = mul.strict u64 _140, 2:u64
+                                                                    _142 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_15, _143)
+                                                                    with_storage _147: t10 {
+                                                                        _144 = address_of *(_2: t2)
+                                                                        _150 = call kuic_buffer::script::stream(_142, 1:u64)
+                                                                        store *(_147: t10) = _150
+                                                                        _146 = address_of *(_147: t10)
+                                                                        _148 = address_of *(_146: t10)
+                                                                        _145 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_148)
+                                                                        _149 = call kuic_buffer::buffers::insert(_144, _142, _145)
+                                                                        _186 = address_of *(_147: t10)
+                                                                        _190 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t22, t9, t23>(_186)
                                                                     }
                                                                 } else {
                                                                     exit 1
@@ -1268,41 +1383,41 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                     exit 1
                                 }
                             }
-                            _130 = _3
-                            _132 = address_of *(_2: t2)
-                            _131 = call "kuic_buffer::assembler::impl-Assembler::bytes_read"(_132)
-                            _129 = call kuic_buffer::script::fold(_130, _131)
-                            _3 = _129
-                            _134 = _3
-                            _136 = address_of *(_2: t2)
-                            _135 = call "kuic_buffer::assembler::impl-Assembler::unread_before"(_136, _15)
-                            _133 = call kuic_buffer::script::fold(_134, _135)
-                            _3 = _133
-                            _140 = cast u8 -> u64 _13
-                            _139 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_14, _140)
-                            _138 = construct t18.0(_15, _139)
-                            _137 = call "core::array::iter::impl-IntoIterator-for-T-N::into_iter"<t15, t16>(_138)
+                            _152 = _3
+                            _154 = address_of *(_2: t2)
+                            _153 = call "kuic_buffer::assembler::impl-Assembler::bytes_read"(_154)
+                            _151 = call kuic_buffer::script::fold(_152, _153)
+                            _3 = _151
+                            _156 = _3
+                            _158 = address_of *(_2: t2)
+                            _157 = call "kuic_buffer::assembler::impl-Assembler::unread_before"(_158, _15)
+                            _155 = call kuic_buffer::script::fold(_156, _157)
+                            _3 = _155
+                            _162 = cast u8 -> u64 _13
+                            _161 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_14, _162)
+                            _160 = construct t19.0(_15, _161)
+                            _159 = call "core::array::iter::impl-IntoIterator-for-T-N::into_iter"<t16, t17>(_160)
                             block {
                                 block {
-                                    with_storage _141: t17 {
-                                        store *(_141: t17) = _137
+                                    with_storage _163: t18 {
+                                        store *(_163: t18) = _159
                                         block {
                                             loop {
-                                                _143 = address_of *(_141: t17)
-                                                _142 = call "core::array::iter::impl-Iterator-for-IntoIter-T-N::next"<t15, t16>(_143)
-                                                _167 = variant_of _142
-                                                switch _167 {
+                                                _165 = address_of *(_163: t18)
+                                                _164 = call "core::array::iter::impl-Iterator-for-IntoIter-T-N::next"<t16, t17>(_165)
+                                                _189 = variant_of _164
+                                                switch _189 {
                                                     1 => {
-                                                        _144 = extract _142.1.0
-                                                        _147 = address_of *(_2: t2)
-                                                        _146 = call "kuic_buffer::assembler::impl-Assembler::bytes_read"(_147)
-                                                        _145 = lt u64 _146, _144
-                                                        cond _145 {
-                                                            _149 = _3
-                                                            _151 = address_of *(_2: t2)
-                                                            _150 = call "kuic_buffer::assembler::impl-Assembler::is_contiguous_to"(_151, _144)
-                                                            _148 = call kuic_buffer::script::fold_flag(_149, _150)
-                                                            _3 = _148
+                                                        _166 = extract _164.1.0
+                                                        _169 = address_of *(_2: t2)
+                                                        _168 = call "kuic_buffer::assembler::impl-Assembler::bytes_read"(_169)
+                                                        _167 = lt u64 _168, _166
+                                                        cond _167 {
+                                                            _171 = _3
+                                                            _173 = address_of *(_2: t2)
+                                                            _172 = call "kuic_buffer::assembler::impl-Assembler::is_contiguous_to"(_173, _166)
+                                                            _170 = call kuic_buffer::script::fold_flag(_171, _172)
+                                                            _3 = _170
                                                         }
                                                     }
                                                     0 => {
@@ -1314,8 +1429,8 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                                                 }
                                             }
                                         }
-                                        _164 = address_of *(_141: t17)
-                                        _168 = call "core::array::iter::impl-Drop-for-IntoIter-T-N::drop"<t15, t16, t29>(_164)
+                                        _186 = address_of *(_163: t18)
+                                        _190 = call "core::array::iter::impl-Drop-for-IntoIter-T-N::drop"<t16, t17, t32>(_186)
                                     }
                                     exit 1
                                 }
@@ -1331,27 +1446,27 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
             loop {
                 block {
                     block {
-                        with_storage _154: t10 {
-                            _153 = address_of *(_2: t2)
-                            _152 = call kuic_buffer::buffers::read(_153, 1000:usize)
-                            _167 = variant_of _152
-                            switch _167 {
+                        with_storage _176: t10 {
+                            _175 = address_of *(_2: t2)
+                            _174 = call kuic_buffer::buffers::read(_175, 1000:usize)
+                            _189 = variant_of _174
+                            switch _189 {
                                 1 => {
                                 }
                                 otherwise => {
                                     exit 0
                                 }
                             }
-                            _155 = extract _152.1.0
-                            store *(_154: t10) = _155
-                            _157 = _3
-                            _159 = address_of *(_154: t10)
-                            _160 = address_of *(_159: t10)
-                            _158 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_160)
-                            _156 = call kuic_buffer::script::fold_bytes(_157, _158)
-                            _3 = _156
-                            _164 = address_of *(_154: t10)
-                            _168 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t21, t9, t22>(_164)
+                            _177 = extract _174.1.0
+                            store *(_176: t10) = _177
+                            _179 = _3
+                            _181 = address_of *(_176: t10)
+                            _182 = address_of *(_181: t10)
+                            _180 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t8, t9>(_182)
+                            _178 = call kuic_buffer::script::fold_bytes(_179, _180)
+                            _3 = _178
+                            _186 = address_of *(_176: t10)
+                            _190 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t8, t22, t9, t23>(_186)
                         }
                         exit 1
                     }
@@ -1359,12 +1474,12 @@ fn kuic_buffer::script::assembler_cases(_0: t1) -> u64 {
                 }
             }
         }
-        _161 = _3
-        _163 = address_of *(_2: t2)
-        _162 = call "kuic_buffer::assembler::impl-Assembler::bytes_read"(_163)
-        _1 = call kuic_buffer::script::fold(_161, _162)
-        _164 = address_of *(_2: t2)
-        _168 = call "kuic_buffer::assembler::Assembler::impl-Drop::drop"(_164)
+        _183 = _3
+        _185 = address_of *(_2: t2)
+        _184 = call "kuic_buffer::assembler::impl-Assembler::bytes_read"(_185)
+        _1 = call kuic_buffer::script::fold(_183, _184)
+        _186 = address_of *(_2: t2)
+        _190 = call "kuic_buffer::assembler::Assembler::impl-Drop::drop"(_186)
     }
     return _1
 }
@@ -3625,105 +3740,196 @@ fn "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t0, t1, t2, t3>(_0: no
     return 0:unit
 }
 
-fn "kuic_buffer::pieces::impl-Pieces::skip"(_0: non_null, _1: u64) -> unit {
-    term t0 = non_null
-    term t1 = core::option::Option<t0>
-    term t2 = kuic_buffer::pieces::Pieces
-    term t3 = kuic_buffer::pieces::Chunk
-    term t4 = std::collections::vec_deque::VecDeque<t3>
-    term t5 = slab::store::StreamSlab
-    term t6 = slab::store::SliceRef
-    term t7 = core::option::Option<t3>
-    let _2: t1
-    let _3: non_null
-    let _4: non_null
-    let _5: bool
+fn "kuic_buffer::assembler::impl-Assembler::advance"(_0: non_null, _1: usize) -> unit {
+    term t0 = kuic_buffer::assembler::Assembler
+    term t1 = kuic_buffer::pieces::Pieces
+    let _2: u64
+    let _3: u64
+    let _4: u64
+    let _5: u64
     let _6: u64
-    let _7: non_null
-    let _8: bool
-    let _9: u64
-    let _10: non_null
-    let _11: non_null
-    let _12: u32
-    let _13: u64
-    let _14: unit
-    let _15: u64
-    let _16: t7
-    let _17: non_null
+    let _7: u64
+    let _8: non_null
+    let _9: non_null
+    let _10: u64
+    let _11: unit
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _2 = cast usize -> u64 _1
+    _3 = load *(_0: t0).0.1
+    _4 = add.strict u64 _3, _2
+    store *(_0: t0).0.1 = _4
+    _5 = cast usize -> u64 _1
+    _6 = load *(_0: t0).0.2
+    _7 = sub.strict u64 _6, _5
+    store *(_0: t0).0.2 = _7
+    _10 = load *(_0: t0).0.1
+    _9 = address_of *(_0: t0).0.3
+    _11 = call "kuic_buffer::pieces::impl-Pieces::skip"(_9, _10)
+    return 0:unit
+}
+
+fn "kuic_buffer::assembler::impl-Assembler::read_piece"(_0: non_null, _1: t3, _2: usize) -> t1 {
+    term t0 = usize
+    term t1 = core::option::Option<t0>
+    term t2 = u8
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = core::slice::RefSlice<t2>
+    term t5 = kuic_buffer::assembler::Assembler
+    term t6 = core::option::Option<t2>
+    term t7 = std::collections::vec_deque::VecDeque<t6>
+    term t8 = alloc::alloc::Global
+    term t9 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t10 = alloc::vec::Vec<t2, t8, t9>
+    term t11 = core::option::Option<t10>
+    term t12 = u64
+    term t13 = generated_5515cc7a453fbe40<t12, t12>
+    term t14 = core::option::Option<t13>
+    term t15 = kuic_buffer::pieces::Pieces
+    term t16 = generated_5515cc7a453fbe40<t4, t4>
+    term t17 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t2, t8, t9>
+    term t18 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t19 = impl "core::ops::impl-Drop-for-T"<t8>
+    term t20 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t2, t8, t18, t9, t19>
+    let _3: t1
+    let _4: usize
+    let _5: u64
+    let _6: t4
+    let _7: usize
+    let _8: usize
+    let _9: t4
+    let _10: bool
+    let _11: bool
+    let _12: non_null
+    let _13: non_null
+    let _14: t11
+    let _15: non_null
+    let _16: t10
+    let _17: t1
     let _18: t3
-    let _19: t6
-    let _20: non_null
-    let _21: unit
+    let _19: t3
+    let _20: t4
+    let _21: non_null
     let _22: non_null
     let _23: unit
-    let _24: non_null
-    let _25: non_null
-    let _26: usize
-    let _27: u32
-    let _28: unit
-    let _29: raw_pointer
-    let _30: non_null
-    let _31: non_null
-    block {
-        loop {
-            block {
-                block {
-                    _3 = address_of *(_0: t2).0.1
-                    _2 = call "std::collections::vec_deque::impl-VecDeque-T::front_mut"<t3>(_3)
-                    _27 = variant_of _2
-                    switch _27 {
-                        1 => {
-                        }
-                        otherwise => {
-                            exit 0
-                        }
-                    }
-                    _4 = extract _2.1.0
-                    _7 = address_of *(_4: t3)
-                    _6 = call "kuic_buffer::pieces::impl-Chunk::end"(_7)
-                    _5 = gt u64 _6, _1
-                    cond _5 {
-                        _9 = load *(_4: t3).0.0
-                        _8 = lt u64 _9, _1
-                        cond _8 {
-                            _10 = address_of *(_0: t2).0.0
-                            _11 = address_of *(_4: t3).0.1
-                            _15 = load *(_4: t3).0.0
-                            _13 = sub.strict u64 _1, _15
-                            _12 = cast u64 -> u32 _13
-                            _14 = call "slab::store::impl-StreamSlab::advance"(_10, _11, _12)
-                            store *(_4: t3).0.0 = _1
-                        }
-                        return 0:unit
-                    }
-                    block {
-                        block {
-                            _17 = address_of *(_0: t2).0.1
-                            _16 = call "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t3>(_17)
-                            _27 = variant_of _16
-                            switch _27 {
-                                1 => {
-                                }
-                                otherwise => {
-                                    exit 0
-                                }
-                            }
-                            _18 = extract _16.1.0
-                            _19 = extract _18.0.1
-                            _20 = address_of *(_0: t2).0.0
-                            _21 = call "slab::store::impl-StreamSlab::release_and_free"(_20, _19)
-                            exit 1
-                        }
-                    }
-                    exit 1
+    let _24: t1
+    let _25: usize
+    let _26: non_null
+    let _27: t13
+    let _28: t14
+    let _29: non_null
+    let _30: t13
+    let _31: t1
+    let _32: bool
+    let _33: u64
+    let _34: t1
+    let _35: non_null
+    let _36: usize
+    let _37: t3
+    let _38: t3
+    let _39: t4
+    let _40: non_null
+    let _41: unit
+    let _42: t16
+    let _43: non_null
+    let _44: unit
+    let _45: non_null
+    let _46: non_null
+    let _47: usize
+    let _48: u32
+    let _49: unit
+    let _50: raw_pointer
+    let _51: non_null
+    let _52: non_null
+    _47 = extract _1.0.1
+    _45 = extract _1.0.0
+    _9 = construct t4.0(_45, _47)
+    _8 = call "core::slice::impl-RefSlice-a-T-3::len"<t2>(_9)
+    _4 = sub.strict usize _8, _2
+    _12 = address_of *(_0: t5).0.4
+    _11 = call "std::collections::vec_deque::impl-VecDeque-T::is_empty"<t6>(_12)
+    _10 = not bool _11
+    cond _10 {
+        with_storage _13: t10 {
+            _15 = address_of *(_0: t5)
+            _14 = call "kuic_buffer::assembler::impl-Assembler::read_cells"(_15, _4)
+            _48 = variant_of _14
+            switch _48 {
+                1 => {
+                    _16 = extract _14.1.0
+                    store *(_13: t10) = _16
                 }
-                exit 2
+                0 => {
+                    _17 = construct t1.0()
+                    return _17
+                }
+                otherwise => {
+                    unreachable
+                }
             }
+            _21 = address_of *(_13: t10)
+            _22 = address_of *(_21: t10)
+            _20 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t2, t8, t9>(_22)
+            _47 = extract _1.0.1
+            _45 = extract _1.0.0
+            _19 = construct t3.0(_45, _47)
+            _23 = call kuic_buffer::assembler::copy(_19, _2, _20)
+            _26 = address_of *(_13: t10)
+            _25 = call "alloc::vec::impl-Vec-T-A-2::len"<t2, t8, t9>(_26)
+            _24 = construct t1.1(_25)
+            _45 = address_of *(_13: t10)
+            _49 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t8, t18, t9, t19>(_45)
+            return _24
         }
     }
-    _22 = address_of *(_0: t2).0.0
-    _23 = call "slab::store::impl-StreamSlab::trim"(_22)
-    return 0:unit
+    _29 = address_of *(_0: t5).0.3
+    _28 = call "kuic_buffer::pieces::impl-Pieces::span"(_29, 0:usize)
+    _48 = variant_of _28
+    switch _48 {
+        1 => {
+            _30 = extract _28.1.0
+            _27 = _30
+        }
+        0 => {
+            _31 = construct t1.0()
+            return _31
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _5 = extract _27.0.0
+    _33 = load *(_0: t5).0.1
+    _32 = gt u64 _5, _33
+    cond _32 {
+        _34 = construct t1.0()
+        return _34
+    }
+    _35 = address_of *(_0: t5).0.3
+    _6 = call "kuic_buffer::pieces::impl-Pieces::bytes"(_35, 0:usize)
+    _36 = call "core::slice::impl-RefSlice-a-T-3::len"<t2>(_6)
+    _7 = call "core::cmp::impl-usize::min"(_36, _4)
+    with_storage _40: t16 {
+        _42 = call "core::slice::impl-RefSlice-a-T::split_at"<t2>(_6, _7)
+        store *(_40: t16) = _42
+        _47 = load *(_40: t16).0.0.0.1
+        _45 = load *(_40: t16).0.0.0.0
+        _39 = construct t4.0(_45, _47)
+        _47 = extract _1.0.1
+        _45 = extract _1.0.0
+        _38 = construct t3.0(_45, _47)
+        _41 = call kuic_buffer::assembler::copy(_38, _2, _39)
+    }
+    _43 = address_of *(_0: t5)
+    _44 = call "kuic_buffer::assembler::impl-Assembler::advance"(_43, _7)
+    _3 = construct t1.1(_7)
+    return _3
 }
 
 fn "kuic_buffer::pieces::impl-Pieces::cut"(_0: non_null, _1: u64) -> u64 {
@@ -3768,15 +3974,13 @@ fn "kuic_buffer::pieces::impl-Pieces::cut"(_0: non_null, _1: u64) -> u64 {
     let _32: unit
     let _33: t5
     let _34: non_null
-    let _35: unit
-    let _36: non_null
-    let _37: non_null
-    let _38: usize
-    let _39: u32
-    let _40: unit
-    let _41: raw_pointer
-    let _42: non_null
-    let _43: non_null
+    let _35: non_null
+    let _36: usize
+    let _37: u32
+    let _38: unit
+    let _39: raw_pointer
+    let _40: non_null
+    let _41: non_null
     _3 = 0:u64
     block {
         loop {
@@ -3784,8 +3988,8 @@ fn "kuic_buffer::pieces::impl-Pieces::cut"(_0: non_null, _1: u64) -> u64 {
                 block {
                     _5 = address_of *(_0: t2).0.1
                     _4 = call "std::collections::vec_deque::impl-VecDeque-T::back_mut"<t3>(_5)
-                    _39 = variant_of _4
-                    switch _39 {
+                    _37 = variant_of _4
+                    switch _37 {
                         1 => {
                         }
                         otherwise => {
@@ -3819,8 +4023,8 @@ fn "kuic_buffer::pieces::impl-Pieces::cut"(_0: non_null, _1: u64) -> u64 {
                         block {
                             _24 = address_of *(_0: t2).0.1
                             _23 = call "std::collections::vec_deque::impl-VecDeque-T::pop_back"<t3>(_24)
-                            _39 = variant_of _23
-                            switch _39 {
+                            _37 = variant_of _23
+                            switch _37 {
                                 1 => {
                                 }
                                 otherwise => {
@@ -3848,8 +4052,6 @@ fn "kuic_buffer::pieces::impl-Pieces::cut"(_0: non_null, _1: u64) -> u64 {
             }
         }
     }
-    _34 = address_of *(_0: t2).0.0
-    _35 = call "slab::store::impl-StreamSlab::trim"(_34)
     _2 = _3
     return _2
 }
@@ -4250,6 +4452,16 @@ impl "core::convert::fallible::impl-TryFrom-u64-for-usize" {
     part t1
     part t2
     method "core::convert::fallible::impl-TryFrom-u64-for-usize::try_from"
+}
+
+impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2> {
+    trait #ceb81cf592511032
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
+    term t5 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2>
+    part t3
+    part t4
+    method "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>
 }
 
 impl "core::array::iter::impl-IntoIterator-for-T-N"<t0, t1> {
@@ -4814,6 +5026,168 @@ fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: 
     let _9: non_null
     let _10: non_null
     _2 = sub.saturating usize _0, _1
+    return _2
+}
+
+fn "alloc::vec::impl-Vec-T::new"<t0>() -> t3 {
+    hint inline
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = non_null
+    term t5 = alloc::vec::Header<t0>
+    term t6 = u8
+    term t7 = raw_pointer
+    let _0: t3
+    let _1: usize
+    let _2: non_null
+    let _3: raw_pointer
+    let _4: raw_pointer
+    let _5: t5
+    let _6: t1
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _1 = call alloc::vec::buffer::dangling_address<t0>()
+    _4 = 0:raw_pointer
+    _3 = intrinsic with_addr(_4, _1)
+    _2 = _3
+    _5 = construct t5.0(_2, 0:usize, 0:usize)
+    _6 = construct t1.0()
+    _0 = construct t3.0(_5, _6)
+    return _0
+}
+
+fn "alloc::vec::editing::impl-Vec-T-A::resize"<t0, t1, t2, t3, t4>(_0: non_null, _1: usize, _2: t0) -> unit {
+    term t5 = alloc::vec::Vec<t0, t1, t2>
+    term t6 = usize
+    term t7 = non_null
+    term t8 = generated_5515cc7a453fbe40<t6, t7>
+    term t9 = "alloc::vec::editing::impl-Vec-T-A::resize::closure-1"<t0, t1, t2, t3, t4, t6, t7>
+    term t10 = impl "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce"<t0, t1, t2, t3, t4>
+    let _3: non_null
+    let _4: usize
+    let _5: usize
+    let _6: non_null
+    let _7: non_null
+    let _8: bool
+    let _9: non_null
+    let _10: unit
+    let _11: t8
+    let _12: usize
+    let _13: usize
+    let _14: non_null
+    let _15: non_null
+    let _16: non_null
+    let _17: t9
+    let _18: unit
+    let _19: non_null
+    let _20: unit
+    let _21: t0
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    with_storage _3: t0 {
+        store *(_3: t0) = _2
+        _7 = address_of *(_0: t5)
+        _4 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_7)
+        _8 = le usize _1, _4
+        cond _8 {
+            _9 = address_of *(_0: t5)
+            _10 = call "alloc::vec::impl-Vec-T-A-2::truncate"<t0, t1, t2, t4>(_9, _1)
+            _22 = address_of *(_3: t0)
+            _26 = call method t4.#bb6fbcc5043d0a1c.0(_22)
+            return 0:unit
+        }
+        _13 = sub.strict usize _1, _4
+        _12 = sub.strict usize _13, 1:usize
+        _14 = address_of *(_3: t0)
+        _11 = construct t8.0(_12, _14)
+        _5 = extract _11.0.0
+        _6 = extract _11.0.1
+        _17 = construct t9.0(_5, _6)
+        _16 = address_of *(_0: t5)
+        _18 = call alloc::vec::gap::replace_with<t5, t9, t10>(_16, _17)
+        _19 = address_of *(_0: t5)
+        _21 = load *(_3: t0)
+        _20 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_19, _21)
+        return 0:unit
+    }
+}
+
+fn "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
+    term t3 = core::slice::MutSlice<t0>
+    term t4 = alloc::vec::Vec<t0, t1, t2>
+    term t5 = alloc::vec::Header<t0>
+    term t6 = non_null
+    term t7 = raw_pointer
+    let _1: t3
+    let _2: t3
+    let _3: raw_pointer
+    let _4: raw_pointer
+    let _5: t3
+    let _6: t3
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: usize
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    _4 = address_of *(_0: t4)
+    _3 = _4
+    _8 = load *(_3: t5).0.0
+    _7 = _8
+    _9 = load *(_3: t5).0.2
+    _6 = call core::slice::from_raw_parts_mut<t0>(_7, _9)
+    _12 = extract _6.0.1
+    _10 = extract _6.0.0
+    _5 = construct t3.0(_10, _12)
+    _12 = extract _5.0.1
+    _10 = extract _5.0.0
+    _2 = construct t3.0(_10, _12)
+    _12 = extract _2.0.1
+    _10 = extract _2.0.0
+    _1 = construct t3.0(_10, _12)
+    return _1
+}
+
+fn kuic_buffer::buffers::read_into(_0: non_null, _1: t1) -> usize {
+    term t0 = u8
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = kuic_buffer::assembler::Assembler
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _8 = extract _1.0.1
+    _6 = extract _1.0.0
+    _5 = construct t1.0(_6, _8)
+    _4 = address_of *(_0: t2)
+    _2 = call "kuic_buffer::assembler::impl-Assembler::read_into"(_4, _5)
     return _2
 }
 
@@ -7677,289 +8051,122 @@ fn "alloc::vec::editing::impl-Vec-T-A::append_clones"<t0, t1, t2, t3>(_0: non_nu
     return 0:unit
 }
 
-fn "std::collections::vec_deque::impl-VecDeque-T::front_mut"<t0>(_0: non_null) -> t2 {
-    hint inline
-    term t1 = non_null
-    term t2 = core::option::Option<t1>
-    term t3 = std::collections::vec_deque::VecDeque<t0>
-    let _1: t2
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t3)
-    _1 = call "std::collections::vec_deque::impl-VecDeque-T::get_mut"<t0>(_2, 0:usize)
-    return _1
-}
-
-fn "slab::store::impl-StreamSlab::advance"(_0: non_null, _1: non_null, _2: u32) -> unit {
-    hint inline
+fn "kuic_buffer::pieces::impl-Pieces::skip"(_0: non_null, _1: u64) -> unit {
     term t0 = non_null
     term t1 = core::option::Option<t0>
-    term t2 = slab::store::Slab
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = slab::store::StreamSlab
-    term t5 = alloc::alloc::Global
-    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t7 = alloc::vec::Vec<t2, t5, t6>
-    term t8 = slab::store::SliceRef
-    term t9 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t2, t5, t6>
-    term t10 = usize
-    term t11 = impl "core::slice::index::impl-SliceIndex-a-T-for-usize"<t2>
+    term t2 = kuic_buffer::pieces::Pieces
+    term t3 = kuic_buffer::pieces::Chunk
+    term t4 = std::collections::vec_deque::VecDeque<t3>
+    term t5 = slab::store::StreamSlab
+    term t6 = slab::store::SliceRef
+    term t7 = core::option::Option<t3>
+    let _2: t1
     let _3: non_null
-    let _4: usize
-    let _5: t1
-    let _6: t3
+    let _4: non_null
+    let _5: bool
+    let _6: u64
     let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: u32
-    let _11: bool
-    let _12: bool
-    let _13: bool
-    let _14: u32
-    let _15: usize
-    let _16: usize
-    let _17: usize
-    let _18: usize
-    let _19: u32
-    let _20: u32
-    let _21: u32
-    let _22: u32
+    let _8: bool
+    let _9: u64
+    let _10: non_null
+    let _11: non_null
+    let _12: u32
+    let _13: u64
+    let _14: unit
+    let _15: u64
+    let _16: t7
+    let _17: non_null
+    let _18: t3
+    let _19: t6
+    let _20: non_null
+    let _21: unit
+    let _22: non_null
     let _23: non_null
-    let _24: non_null
-    let _25: usize
-    let _26: u32
-    let _27: unit
-    let _28: raw_pointer
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
     let _29: non_null
-    let _30: non_null
     block {
-        block {
-            _7 = address_of *(_0: t4).0.0
-            _6 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t2, t5, t6>(_7)
-            _9 = load *(_1: t8).0.0
-            _8 = cast u32 -> usize _9
-            _5 = call "core::slice::impl-RefSlice-a-T::get"<t2, t10, t11>(_6, _8)
-            _26 = variant_of _5
-            switch _26 {
-                1 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _3 = extract _5.1.0
-            exit 1
-        }
-        return 0:unit
-    }
-    _10 = load *(_1: t8).0.1
-    _4 = cast u32 -> usize _10
-    block {
-        block {
+        loop {
             block {
                 block {
+                    _3 = address_of *(_0: t2).0.1
+                    _2 = call "std::collections::vec_deque::impl-VecDeque-T::front_mut"<t3>(_3)
+                    _25 = variant_of _2
+                    switch _25 {
+                        1 => {
+                        }
+                        otherwise => {
+                            exit 0
+                        }
+                    }
+                    _4 = extract _2.1.0
+                    _7 = address_of *(_4: t3)
+                    _6 = call "kuic_buffer::pieces::impl-Chunk::end"(_7)
+                    _5 = gt u64 _6, _1
+                    cond _5 {
+                        _9 = load *(_4: t3).0.0
+                        _8 = lt u64 _9, _1
+                        cond _8 {
+                            _10 = address_of *(_0: t2).0.0
+                            _11 = address_of *(_4: t3).0.1
+                            _15 = load *(_4: t3).0.0
+                            _13 = sub.strict u64 _1, _15
+                            _12 = cast u64 -> u32 _13
+                            _14 = call "slab::store::impl-StreamSlab::advance"(_10, _11, _12)
+                            store *(_4: t3).0.0 = _1
+                        }
+                        return 0:unit
+                    }
                     block {
                         block {
-                            _14 = load *(_1: t8).0.2
-                            _11 = lt u32 _14, _2
-                            cond _11 {
-                            } else {
-                                exit 0
+                            _17 = address_of *(_0: t2).0.1
+                            _16 = call "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t3>(_17)
+                            _25 = variant_of _16
+                            switch _25 {
+                                1 => {
+                                }
+                                otherwise => {
+                                    exit 0
+                                }
                             }
-                            exit 1
-                        }
-                        _15 = load *(_3: t2).0.1
-                        _12 = lt usize _15, _4
-                        cond _12 {
-                        } else {
+                            _18 = extract _16.1.0
+                            _19 = extract _18.0.1
+                            _20 = address_of *(_0: t2).0.0
+                            _21 = call "slab::store::impl-StreamSlab::release_and_free"(_20, _19)
                             exit 1
                         }
                     }
                     exit 1
                 }
-                _18 = load *(_3: t2).0.1
-                _16 = sub.strict usize _18, _4
-                _17 = cast u32 -> usize _2
-                _13 = lt usize _16, _17
-                cond _13 {
-                } else {
-                    exit 1
-                }
+                exit 2
             }
-            return 0:unit
         }
     }
-    _19 = load *(_1: t8).0.1
-    _20 = add.strict u32 _19, _2
-    store *(_1: t8).0.1 = _20
-    _21 = load *(_1: t8).0.2
-    _22 = sub.strict u32 _21, _2
-    store *(_1: t8).0.2 = _22
     return 0:unit
 }
 
-fn "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_0: non_null) -> t1 {
-    hint inline
-    term t1 = core::option::Option<t0>
-    term t2 = std::collections::vec_deque::VecDeque<t0>
-    term t3 = alloc::vec::block::Slots<t0>
-    let _1: t1
-    let _2: usize
-    let _3: bool
-    let _4: usize
-    let _5: t1
-    let _6: usize
-    let _7: usize
-    let _8: non_null
-    let _9: usize
-    let _10: usize
-    let _11: t0
-    let _12: non_null
-    let _13: non_null
-    let _14: non_null
-    let _15: usize
-    let _16: u32
-    let _17: unit
-    let _18: raw_pointer
-    let _19: non_null
-    let _20: non_null
-    _4 = load *(_0: t2).0.2
-    _3 = eq usize _4, 0:usize
-    cond _3 {
-        _5 = construct t1.0()
-        return _5
-    }
-    _2 = load *(_0: t2).0.1
-    _8 = address_of *(_0: t2).0.0
-    _7 = call "alloc::vec::block::impl-Slots-T-2::capacity"<t0>(_8)
-    _6 = call std::collections::vec_deque::ring::next(_7, _2)
-    store *(_0: t2).0.1 = _6
-    _9 = load *(_0: t2).0.2
-    _10 = sub.strict usize _9, 1:usize
-    store *(_0: t2).0.2 = _10
-    _12 = address_of *(_0: t2).0.0
-    _11 = call "alloc::vec::block::impl-Slots-T-2::take"<t0>(_12, _2)
-    _1 = construct t1.1(_11)
-    return _1
-}
-
-fn "slab::store::impl-StreamSlab::release_and_free"(_0: non_null, _1: t0) -> unit {
-    term t0 = slab::store::SliceRef
-    term t1 = slab::store::StreamSlab
-    term t2 = usize
-    term t3 = core::option::Option<t2>
-    term t4 = u32
-    term t5 = alloc::alloc::Global
-    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t7 = alloc::vec::Vec<t4, t5, t6>
-    term t8 = core::option::Option<t4>
-    term t9 = non_null
-    term t10 = core::option::Option<t9>
-    term t11 = core::slice::RefSlice<t4>
-    term t12 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t4, t5, t6>
-    term t13 = impl "core::slice::index::impl-SliceIndex-a-T-for-usize"<t4>
-    let _2: usize
-    let _3: u32
+fn kuic_buffer::assembler::copy(_0: t1, _1: usize, _2: t2) -> unit {
+    term t0 = u8
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = generated_5515cc7a453fbe40<t1, t1>
+    term t4 = core::panicking::Location
+    let _3: non_null
     let _4: non_null
-    let _5: unit
-    let _6: t3
-    let _7: usize
-    let _8: non_null
-    let _9: t8
-    let _10: t10
-    let _11: t11
-    let _12: non_null
-    let _13: bool
-    let _14: non_null
-    let _15: non_null
-    let _16: non_null
-    let _17: usize
-    let _18: u32
-    let _19: unit
-    let _20: raw_pointer
-    let _21: non_null
-    let _22: non_null
-    _4 = address_of *(_0: t1)
-    _5 = call "slab::store::impl-StreamSlab::release"(_4, _1)
-    block {
-        block {
-            _8 = address_of *(_0: t1).0.1
-            _7 = call "alloc::vec::impl-Vec-T-A-2::len"<t4, t5, t6>(_8)
-            _6 = call "core::num::unsigned::arithmetic::impl-usize::checked_sub"(_7, 2:usize)
-            _18 = variant_of _6
-            switch _18 {
-                1 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _2 = extract _6.1.0
-            exit 1
-        }
-        return 0:unit
-    }
-    block {
-        block {
-            _12 = address_of *(_0: t1).0.1
-            _11 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t4, t5, t6>(_12)
-            _10 = call "core::slice::impl-RefSlice-a-T::get"<t4, t2, t13>(_11, _2)
-            _9 = call "core::option::impl-Option-T-5::copied"<t4>(_10)
-            _18 = variant_of _9
-            switch _18 {
-                1 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _3 = extract _9.1.0
-            exit 1
-        }
-        return 0:unit
-    }
-    _14 = address_of *(_0: t1)
-    _13 = call "slab::store::impl-StreamSlab::discard"(_14, _3)
-    return 0:unit
-}
-
-fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
-    term t0 = u32
-    term t1 = alloc::alloc::Global
-    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = slab::store::StreamSlab
-    term t5 = core::num::TryFromIntError
-    term t6 = core::result::Result<t0, t5>
-    term t7 = slab::store::Slab
-    term t8 = alloc::vec::Vec<t7, t1, t2>
-    term t9 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t10 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t11 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t9, t2, t10>
-    term t12 = impl "core::convert::fallible::impl-TryFrom-usize-for-u32"
-    term t13 = impl "core::ops::impl-Drop-for-T"<t5>
-    let _1: t3
-    let _2: u32
-    let _3: u32
-    let _4: u32
-    let _5: t6
-    let _6: usize
-    let _7: non_null
-    let _8: u32
-    let _9: bool
-    let _10: u32
-    let _11: u32
-    let _12: bool
-    let _13: non_null
-    let _14: non_null
-    let _15: unit
+    let _5: t1
+    let _6: t1
+    let _7: t1
+    let _8: usize
+    let _9: t1
+    let _10: t1
+    let _11: t2
+    let _12: unit
+    let _13: t3
+    let _14: t3
+    let _15: t4
     let _16: non_null
     let _17: non_null
     let _18: usize
@@ -7968,43 +8175,27 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
     let _21: raw_pointer
     let _22: non_null
     let _23: non_null
-    _1 = call "alloc::vec::impl-Vec-T::new"<t0>()
-    _16 = address_of *(_0: t4).0.1
-    _20 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t9, t2, t10>(_16)
-    store *(_16: t3) = _1
-    _2 = 0:u32
-    block {
-        block {
-            _3 = _2
-            _7 = address_of *(_0: t4).0.0
-            _6 = call "alloc::vec::impl-Vec-T-A-2::len"<t7, t1, t2>(_7)
-            _5 = call "core::convert::fallible::impl-TryFrom-usize-for-u32::try_from"(_6)
-            _4 = call "core::result::impl-Result-T-E::unwrap_or"<t0, t5, t9, t13>(_5, 4294967295:u32)
-            block {
-                block {
-                    _8 = _4
-                    block {
-                        loop {
-                            _9 = lt u32 _3, _8
-                            cond _9 {
-                                _10 = _3
-                                _11 = add.wrapping u32 _3, 1:u32
-                                _3 = _11
-                                _13 = address_of *(_0: t4)
-                                _12 = call "slab::store::impl-StreamSlab::discard"(_13, _10)
-                                cond _12 {
-                                    _14 = address_of *(_0: t4).0.1
-                                    _15 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_14, _10)
-                                }
-                            } else {
-                                exit 1
-                            }
-                        }
-                    }
-                    exit 1
-                }
-            }
-            exit 1
+    with_storage _3: t3 {
+        with_storage _4: t3 {
+            _18 = extract _0.0.1
+            _16 = extract _0.0.0
+            _5 = construct t1.0(_16, _18)
+            _13 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_5, _1)
+            store *(_4: t3) = _13
+            _8 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_2)
+            _18 = load *(_4: t3).0.1.0.1
+            _16 = load *(_4: t3).0.1.0.0
+            _7 = construct t1.0(_16, _18)
+            _14 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_7, _8)
+            store *(_3: t3) = _14
+            _18 = extract _2.0.1
+            _16 = extract _2.0.0
+            _11 = construct t2.0(_16, _18)
+            _18 = load *(_3: t3).0.0.0.1
+            _16 = load *(_3: t3).0.0.0.0
+            _10 = construct t1.0(_16, _18)
+            _15 = construct t4.0()
+            _12 = call "core::slice::edit::impl-MutSlice-a-T::copy_from_slice"<t0>(_10, _11, _15)
         }
     }
     return 0:unit
@@ -8111,6 +8302,96 @@ fn "slab::store::impl-SliceRef::len"(_0: non_null) -> u32 {
     let _9: non_null
     _1 = load *(_0: t0).0.2
     return _1
+}
+
+fn "slab::store::impl-StreamSlab::release_and_free"(_0: non_null, _1: t0) -> unit {
+    term t0 = slab::store::SliceRef
+    term t1 = slab::store::StreamSlab
+    term t2 = usize
+    term t3 = core::option::Option<t2>
+    term t4 = u32
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t4, t5, t6>
+    term t8 = core::option::Option<t4>
+    term t9 = non_null
+    term t10 = core::option::Option<t9>
+    term t11 = core::slice::RefSlice<t4>
+    term t12 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t4, t5, t6>
+    term t13 = impl "core::slice::index::impl-SliceIndex-a-T-for-usize"<t4>
+    let _2: usize
+    let _3: u32
+    let _4: non_null
+    let _5: unit
+    let _6: t3
+    let _7: usize
+    let _8: non_null
+    let _9: usize
+    let _10: bool
+    let _11: non_null
+    let _12: t8
+    let _13: t10
+    let _14: t11
+    let _15: non_null
+    let _16: bool
+    let _17: non_null
+    let _18: non_null
+    let _19: non_null
+    let _20: usize
+    let _21: u32
+    let _22: unit
+    let _23: raw_pointer
+    let _24: non_null
+    let _25: non_null
+    _4 = address_of *(_0: t1)
+    _5 = call "slab::store::impl-StreamSlab::release"(_4, _1)
+    block {
+        block {
+            _8 = address_of *(_0: t1).0.1
+            _7 = call "alloc::vec::impl-Vec-T-A-2::len"<t4, t5, t6>(_8)
+            _11 = address_of *(_0: t1)
+            _10 = call "slab::store::impl-StreamSlab::is_idle"(_11)
+            cond _10 {
+                _9 = 1:usize
+            } else {
+                _9 = 2:usize
+            }
+            _6 = call "core::num::unsigned::arithmetic::impl-usize::checked_sub"(_7, _9)
+            _21 = variant_of _6
+            switch _21 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _2 = extract _6.1.0
+            exit 1
+        }
+        return 0:unit
+    }
+    block {
+        block {
+            _15 = address_of *(_0: t1).0.1
+            _14 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t4, t5, t6>(_15)
+            _13 = call "core::slice::impl-RefSlice-a-T::get"<t4, t2, t13>(_14, _2)
+            _12 = call "core::option::impl-Option-T-5::copied"<t4>(_13)
+            _21 = variant_of _12
+            switch _21 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _3 = extract _12.1.0
+            exit 1
+        }
+        return 0:unit
+    }
+    _17 = address_of *(_0: t1)
+    _16 = call "slab::store::impl-StreamSlab::discard"(_17, _3)
+    return 0:unit
 }
 
 impl "core::cmp::scalars::impl-PartialEq-for-u64" {
@@ -8771,40 +9052,6 @@ fn "core::slice::arrays::impl-RefSlice-a-T::as_array"<t0, t1>(_0: t4) -> t3 {
     return _1
 }
 
-fn "alloc::vec::impl-Vec-T::new"<t0>() -> t3 {
-    hint inline
-    term t1 = alloc::alloc::Global
-    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = non_null
-    term t5 = alloc::vec::Header<t0>
-    term t6 = u8
-    term t7 = raw_pointer
-    let _0: t3
-    let _1: usize
-    let _2: non_null
-    let _3: raw_pointer
-    let _4: raw_pointer
-    let _5: t5
-    let _6: t1
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _1 = call alloc::vec::buffer::dangling_address<t0>()
-    _4 = 0:raw_pointer
-    _3 = intrinsic with_addr(_4, _1)
-    _2 = _3
-    _5 = construct t5.0(_2, 0:usize, 0:usize)
-    _6 = construct t1.0()
-    _0 = construct t3.0(_5, _6)
-    return _0
-}
-
 fn kuic_buffer::script::byte(_0: u64) -> u8 {
     let _1: u8
     let _2: u64
@@ -9072,6 +9319,75 @@ fn "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0: u64, _1: u64) -
     let _9: non_null
     let _10: non_null
     _2 = mul.wrapping u64 _0, _1
+    return _2
+}
+
+fn alloc::vec::buffer::dangling_address<t0>() -> usize {
+    hint inline
+    let _0: usize
+    let _1: usize
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _1 = align_of t0
+    _2 = lt usize _1, 16:usize
+    cond _2 {
+        _0 = 16:usize
+    } else {
+        _0 = _1
+    }
+    return _0
+}
+
+impl "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce"<t0, t1, t2, t3, t4> {
+    trait #d94be6825ba71cb0
+    term t5 = usize
+    term t6 = non_null
+    term t7 = "alloc::vec::editing::impl-Vec-T-A::resize::closure-1"<t0, t1, t2, t3, t4, t5, t6>
+    term t8 = alloc::vec::Vec<t0, t1, t2>
+    term t9 = generated_f8fa5e1c5000811a<t8>
+    term t10 = impl "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce"<t0, t1, t2, t3, t4>
+    part t7
+    part t8
+    part t9
+    method "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce::call_once"<t0, t1, t2, t3, t4>
+}
+
+fn core::slice::from_raw_parts_mut<t0>(_0: raw_pointer, _1: usize) -> t1 {
+    hint inline
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = non_null
+    term t3 = const 0
+    term t4 = [t0; t3]
+    term t5 = raw_pointer
+    let _2: t1
+    let _3: t1
+    let _4: usize
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _4 = size_of t4
+    _6 = _0
+    _5 = construct t1.0(_6, _1)
+    _9 = extract _5.0.1
+    _7 = extract _5.0.0
+    _3 = construct t1.0(_7, _9)
+    _9 = extract _3.0.1
+    _7 = extract _3.0.0
+    _2 = construct t1.0(_7, _9)
     return _2
 }
 
@@ -9361,58 +9677,6 @@ fn "alloc::vec::into_iter::impl-IntoIter-T-A::new"<t0, t1, t2>(_0: t4) -> t3 {
     let _10: non_null
     _2 = call "alloc::vec::slots::impl-Vec-T-A::into_slots"<t0, t1, t2>(_0)
     _1 = construct t3.0(_2, 0:usize)
-    return _1
-}
-
-impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2> {
-    trait #ceb81cf592511032
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
-    term t5 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2>
-    part t3
-    part t4
-    method "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>
-}
-
-fn "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_0: non_null) -> t3 {
-    hint inline
-    term t3 = core::slice::MutSlice<t0>
-    term t4 = alloc::vec::Vec<t0, t1, t2>
-    term t5 = alloc::vec::Header<t0>
-    term t6 = non_null
-    term t7 = raw_pointer
-    let _1: t3
-    let _2: t3
-    let _3: raw_pointer
-    let _4: raw_pointer
-    let _5: t3
-    let _6: t3
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: usize
-    let _10: non_null
-    let _11: non_null
-    let _12: usize
-    let _13: u32
-    let _14: unit
-    let _15: raw_pointer
-    let _16: non_null
-    let _17: non_null
-    _4 = address_of *(_0: t4)
-    _3 = _4
-    _8 = load *(_3: t5).0.0
-    _7 = _8
-    _9 = load *(_3: t5).0.2
-    _6 = call core::slice::from_raw_parts_mut<t0>(_7, _9)
-    _12 = extract _6.0.1
-    _10 = extract _6.0.0
-    _5 = construct t3.0(_10, _12)
-    _12 = extract _5.0.1
-    _10 = extract _5.0.0
-    _2 = construct t3.0(_10, _12)
-    _12 = extract _2.0.1
-    _10 = extract _2.0.0
-    _1 = construct t3.0(_10, _12)
     return _1
 }
 
@@ -10245,29 +10509,6 @@ impl "slab::store::Slab::impl-Drop" {
     method core::ops::Drop::drops_nothing<t0, t1>
 }
 
-fn alloc::vec::buffer::dangling_address<t0>() -> usize {
-    hint inline
-    let _0: usize
-    let _1: usize
-    let _2: bool
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _1 = align_of t0
-    _2 = lt usize _1, 16:usize
-    cond _2 {
-        _0 = 16:usize
-    } else {
-        _0 = _1
-    }
-    return _0
-}
-
 fn "alloc::vec::block::impl-Slots-T-2::as_mut_slice"<t0>(_0: non_null) -> t2 {
     hint inline
     term t1 = core::slot::Slot<t0>
@@ -10840,6 +11081,51 @@ fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
     return _2
 }
 
+fn "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_0: non_null) -> t1 {
+    hint inline
+    term t1 = core::option::Option<t0>
+    term t2 = std::collections::vec_deque::VecDeque<t0>
+    term t3 = alloc::vec::block::Slots<t0>
+    let _1: t1
+    let _2: usize
+    let _3: bool
+    let _4: usize
+    let _5: t1
+    let _6: usize
+    let _7: usize
+    let _8: non_null
+    let _9: usize
+    let _10: usize
+    let _11: t0
+    let _12: non_null
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    _4 = load *(_0: t2).0.2
+    _3 = eq usize _4, 0:usize
+    cond _3 {
+        _5 = construct t1.0()
+        return _5
+    }
+    _2 = load *(_0: t2).0.1
+    _8 = address_of *(_0: t2).0.0
+    _7 = call "alloc::vec::block::impl-Slots-T-2::capacity"<t0>(_8)
+    _6 = call std::collections::vec_deque::ring::next(_7, _2)
+    store *(_0: t2).0.1 = _6
+    _9 = load *(_0: t2).0.2
+    _10 = sub.strict usize _9, 1:usize
+    store *(_0: t2).0.2 = _10
+    _12 = address_of *(_0: t2).0.0
+    _11 = call "alloc::vec::block::impl-Slots-T-2::take"<t0>(_12, _2)
+    _1 = construct t1.1(_11)
+    return _1
+}
+
 impl "core::slice::index::impl-SliceIndex-a-T-for-usize"<t0> {
     trait #61658d6f8d179538
     term t1 = usize
@@ -11158,6 +11444,247 @@ fn "alloc::vec::impl-Vec-T-A::clone_into_spare"<t0, t1, t2, t3>(_0: non_null, _1
     return 0:unit
 }
 
+fn "std::collections::vec_deque::impl-VecDeque-T::front_mut"<t0>(_0: non_null) -> t2 {
+    hint inline
+    term t1 = non_null
+    term t2 = core::option::Option<t1>
+    term t3 = std::collections::vec_deque::VecDeque<t0>
+    let _1: t2
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t3)
+    _1 = call "std::collections::vec_deque::impl-VecDeque-T::get_mut"<t0>(_2, 0:usize)
+    return _1
+}
+
+fn "slab::store::impl-StreamSlab::advance"(_0: non_null, _1: non_null, _2: u32) -> unit {
+    hint inline
+    term t0 = non_null
+    term t1 = core::option::Option<t0>
+    term t2 = slab::store::Slab
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = slab::store::StreamSlab
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t2, t5, t6>
+    term t8 = slab::store::SliceRef
+    term t9 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t2, t5, t6>
+    term t10 = usize
+    term t11 = impl "core::slice::index::impl-SliceIndex-a-T-for-usize"<t2>
+    let _3: non_null
+    let _4: usize
+    let _5: t1
+    let _6: t3
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: u32
+    let _11: bool
+    let _12: bool
+    let _13: bool
+    let _14: u32
+    let _15: usize
+    let _16: usize
+    let _17: usize
+    let _18: usize
+    let _19: u32
+    let _20: u32
+    let _21: u32
+    let _22: u32
+    let _23: non_null
+    let _24: non_null
+    let _25: usize
+    let _26: u32
+    let _27: unit
+    let _28: raw_pointer
+    let _29: non_null
+    let _30: non_null
+    block {
+        block {
+            _7 = address_of *(_0: t4).0.0
+            _6 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t2, t5, t6>(_7)
+            _9 = load *(_1: t8).0.0
+            _8 = cast u32 -> usize _9
+            _5 = call "core::slice::impl-RefSlice-a-T::get"<t2, t10, t11>(_6, _8)
+            _26 = variant_of _5
+            switch _26 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _3 = extract _5.1.0
+            exit 1
+        }
+        return 0:unit
+    }
+    _10 = load *(_1: t8).0.1
+    _4 = cast u32 -> usize _10
+    block {
+        block {
+            block {
+                block {
+                    block {
+                        block {
+                            _14 = load *(_1: t8).0.2
+                            _11 = lt u32 _14, _2
+                            cond _11 {
+                            } else {
+                                exit 0
+                            }
+                            exit 1
+                        }
+                        _15 = load *(_3: t2).0.1
+                        _12 = lt usize _15, _4
+                        cond _12 {
+                        } else {
+                            exit 1
+                        }
+                    }
+                    exit 1
+                }
+                _18 = load *(_3: t2).0.1
+                _16 = sub.strict usize _18, _4
+                _17 = cast u32 -> usize _2
+                _13 = lt usize _16, _17
+                cond _13 {
+                } else {
+                    exit 1
+                }
+            }
+            return 0:unit
+        }
+    }
+    _19 = load *(_1: t8).0.1
+    _20 = add.strict u32 _19, _2
+    store *(_1: t8).0.1 = _20
+    _21 = load *(_1: t8).0.2
+    _22 = sub.strict u32 _21, _2
+    store *(_1: t8).0.2 = _22
+    return 0:unit
+}
+
+fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = generated_5515cc7a453fbe40<t1, t1>
+    term t3 = non_null
+    let _2: t2
+    let _3: non_null
+    let _4: usize
+    let _5: non_null
+    let _6: t1
+    let _7: t1
+    let _8: t1
+    let _9: t1
+    let _10: non_null
+    let _11: usize
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _3 = extract _0.0.0
+    _4 = extract _0.0.1
+    _5 = call core::slice::element<t0>(_3, _1)
+    _7 = construct t1.0(_3, _1)
+    _14 = extract _7.0.1
+    _12 = extract _7.0.0
+    _6 = construct t1.0(_12, _14)
+    _10 = _5
+    _11 = sub.strict usize _4, _1
+    _9 = construct t1.0(_10, _11)
+    _14 = extract _9.0.1
+    _12 = extract _9.0.0
+    _8 = construct t1.0(_12, _14)
+    _2 = construct t2.0(_6, _8)
+    return _2
+}
+
+fn "core::slice::edit::impl-MutSlice-a-T::copy_from_slice"<t0>(_0: t1, _1: t2, _2: t3) -> unit {
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = core::panicking::Location
+    term t4 = core::str::RefStr
+    term t5 = u8
+    term t6 = core::slice::RefSlice<t5>
+    term t7 = generated_7f443bcd057b90f4
+    term t8 = const 26
+    let _3: usize
+    let _4: bool
+    let _5: usize
+    let _6: t2
+    let _7: t4
+    let _8: non_null
+    let _9: t6
+    let _10: t7
+    let _11: bool
+    let _12: t1
+    let _13: t1
+    let _14: t2
+    let _15: unit
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
+    let _22: non_null
+    let _23: non_null
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
+    _18 = extract _0.0.1
+    _16 = extract _0.0.0
+    _6 = construct t2.0(_16, _18)
+    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_6)
+    _4 = ne usize _5, _3
+    cond _4 {
+        _8 = static_pointer "core::slice::edit::impl-MutSlice-a-T::copy_from_slice::string-0"
+        _18 = const_value t8
+        _9 = construct t6.0(_8, _18)
+        _7 = construct t4.0(_9)
+        _10 = call core::panicking::abort(_7, _2)
+        unreachable
+    }
+    _11 = gt usize _3, 0:usize
+    cond _11 {
+        _18 = extract _1.0.1
+        _16 = extract _1.0.0
+        _14 = construct t2.0(_16, _18)
+        _18 = extract _0.0.1
+        _16 = extract _0.0.0
+        _13 = construct t1.0(_16, _18)
+        _15 = call core::slice::copying::copy_all<t0>(_13, _14)
+    }
+    return 0:unit
+}
+
+fn "core::num::unsigned::arithmetic::impl-usize::wrapping_sub"(_0: usize, _1: usize) -> usize {
+    hint inline
+    term t0 = usize
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = sub.wrapping usize _0, _1
+    return _2
+}
+
 fn "std::collections::vec_deque::impl-VecDeque-T::get_mut"<t0>(_0: non_null, _1: usize) -> t2 {
     hint inline
     term t1 = non_null
@@ -11190,26 +11717,19 @@ fn "std::collections::vec_deque::impl-VecDeque-T::get_mut"<t0>(_0: non_null, _1:
     return _2
 }
 
-fn std::collections::vec_deque::ring::next(_0: usize, _1: usize) -> usize {
+fn "core::cmp::impl-u32::min"(_0: u32, _1: u32) -> u32 {
     hint inline
-    let _2: usize
-    let _3: usize
-    let _4: bool
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _3 = add.strict usize _1, 1:usize
-    _4 = eq usize _3, _0
-    cond _4 {
-        _2 = 0:usize
-    } else {
-        _2 = _3
-    }
+    term t0 = u32
+    let _2: u32
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = min.strict u32 _0, _1
     return _2
 }
 
@@ -11368,6 +11888,75 @@ fn "slab::store::impl-StreamSlab::release"(_0: non_null, _1: t0) -> unit {
     return 0:unit
 }
 
+fn "slab::store::impl-StreamSlab::is_idle"(_0: non_null) -> bool {
+    term t0 = slab::store::StreamSlab
+    term t1 = u32
+    term t2 = core::option::Option<t1>
+    term t3 = non_null
+    term t4 = core::option::Option<t3>
+    term t5 = slab::store::Slab
+    term t6 = core::slice::RefSlice<t5>
+    term t7 = alloc::alloc::Global
+    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t9 = alloc::vec::Vec<t5, t7, t8>
+    term t10 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t5, t7, t8>
+    term t11 = usize
+    term t12 = impl "core::slice::index::impl-SliceIndex-a-T-for-usize"<t5>
+    let _1: bool
+    let _2: u32
+    let _3: non_null
+    let _4: t4
+    let _5: t6
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    block {
+        block {
+            _12 = variant_at *(_0: t0).0.2
+            switch _12 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _2 = load *(_0: t0).0.2.1.0
+            exit 1
+        }
+        return 0:bool
+    }
+    block {
+        block {
+            _6 = address_of *(_0: t0).0.0
+            _5 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t5, t7, t8>(_6)
+            _7 = cast u32 -> usize _2
+            _4 = call "core::slice::impl-RefSlice-a-T::get"<t5, t11, t12>(_5, _7)
+            _12 = variant_of _4
+            switch _12 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _3 = extract _4.1.0
+            exit 1
+        }
+        return 0:bool
+    }
+    _8 = load *(_3: t5).0.2
+    _1 = eq u32 _8, 0:u32
+    return _1
+}
+
 fn "core::num::unsigned::arithmetic::impl-usize::checked_sub"(_0: usize, _1: usize) -> t1 {
     hint inline
     term t0 = usize
@@ -11494,84 +12083,6 @@ fn "slab::store::impl-StreamSlab::discard"(_0: non_null, _1: u32) -> bool {
     _11 = address_of *(_0: t4)
     _12 = call "slab::store::impl-StreamSlab::leave"(_11, _1)
     _2 = 1:bool
-    return _2
-}
-
-impl "core::convert::fallible::impl-TryFrom-usize-for-u32" {
-    trait #eb779eaba881e241
-    term t0 = u32
-    term t1 = core::num::TryFromIntError
-    term t2 = usize
-    term t3 = impl "core::convert::fallible::impl-TryFrom-usize-for-u32"
-    part t0
-    part t1
-    part t2
-    method "core::convert::fallible::impl-TryFrom-usize-for-u32::try_from"
-}
-
-fn "core::convert::fallible::impl-TryFrom-usize-for-u32::try_from"(_0: usize) -> t2 {
-    hint inline
-    term t0 = u32
-    term t1 = core::num::TryFromIntError
-    term t2 = core::result::Result<t0, t1>
-    term t3 = usize
-    term t4 = impl "core::num::overflow::impl-Overflow-for-usize"
-    let _1: t2
-    let _2: u32
-    let _3: bool
-    let _4: bool
-    let _5: usize
-    let _6: t1
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _2 = truncating_cast usize -> u32 _0
-    _5 = truncating_cast u32 -> usize _2
-    _4 = eq usize _5, _0
-    _3 = bit_and bool _4, 1:bool
-    cond _3 {
-        _1 = construct t2.0(_2)
-    } else {
-        _6 = call "core::num::overflow::impl-Overflow-for-usize::overflow"(_0)
-        _1 = construct t2.1(_6)
-    }
-    return _1
-}
-
-fn "core::num::unsigned::arithmetic::impl-usize::wrapping_sub"(_0: usize, _1: usize) -> usize {
-    hint inline
-    term t0 = usize
-    let _2: usize
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = sub.wrapping usize _0, _1
-    return _2
-}
-
-fn "core::cmp::impl-u32::min"(_0: u32, _1: u32) -> u32 {
-    hint inline
-    term t0 = u32
-    let _2: u32
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = min.strict u32 _0, _1
     return _2
 }
 
@@ -12159,6 +12670,31 @@ fn "core::result::Result::impl-Drop::drops_nothing"<t0, t1, t2, t3>() -> bool {
     return _3
 }
 
+fn "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce::call_once"<t0, t1, t2, t3, t4>(_0: t8, _1: t9) -> t5 {
+    term t5 = alloc::vec::Vec<t0, t1, t2>
+    term t6 = usize
+    term t7 = non_null
+    term t8 = "alloc::vec::editing::impl-Vec-T-A::resize::closure-1"<t0, t1, t2, t3, t4, t6, t7>
+    term t9 = generated_f8fa5e1c5000811a<t5>
+    let _2: t5
+    let _3: t5
+    let _4: usize
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _2 = extract _1.0.0
+    _4 = extract _0.0.0
+    _5 = extract _0.0.1
+    _3 = call alloc::vec::editing::with_clones_of<t0, t1, t3, t2>(_2, _4, _5)
+    return _3
+}
+
 fn core::mem::needs_drop<t0, t1>() -> bool {
     hint inline
     let _0: bool
@@ -12384,38 +12920,6 @@ fn "alloc::vec::slots::impl-Vec-T-A::into_slots"<t0, t1, t2>(_0: t5) -> t4 {
         _2 = construct t4.0(_13, _6)
         return _2
     }
-}
-
-fn core::slice::from_raw_parts_mut<t0>(_0: raw_pointer, _1: usize) -> t1 {
-    hint inline
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = non_null
-    term t3 = const 0
-    term t4 = [t0; t3]
-    term t5 = raw_pointer
-    let _2: t1
-    let _3: t1
-    let _4: usize
-    let _5: t1
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _4 = size_of t4
-    _6 = _0
-    _5 = construct t1.0(_6, _1)
-    _9 = extract _5.0.1
-    _7 = extract _5.0.0
-    _3 = construct t1.0(_7, _9)
-    _9 = extract _3.0.1
-    _7 = extract _3.0.0
-    _2 = construct t1.0(_7, _9)
-    return _2
 }
 
 fn "core::slot::impl-Drop-for-Slot-T::drop"<t0>(_0: non_null) -> unit {
@@ -14184,6 +14688,29 @@ fn core::slice::slots::fill_with_copies<t0>(_0: t2, _1: t0) -> unit {
     return 0:unit
 }
 
+fn std::collections::vec_deque::ring::next(_0: usize, _1: usize) -> usize {
+    hint inline
+    let _2: usize
+    let _3: usize
+    let _4: bool
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = add.strict usize _1, 1:usize
+    _4 = eq usize _3, _0
+    cond _4 {
+        _2 = 0:usize
+    } else {
+        _2 = _3
+    }
+    return _2
+}
+
 fn "core::slice::index::impl-SliceIndex-a-T-for-usize::get"<t0>(_0: usize, _1: t3) -> t2 {
     hint inline
     term t1 = non_null
@@ -14440,6 +14967,44 @@ fn alloc::vec::clone_at<t0, t1>(_0: t2, _1: usize) -> t0 {
     return _2
 }
 
+static "core::slice::edit::impl-MutSlice-a-T::copy_from_slice::string-0": t0 {
+    term t0 = [u8; 26]
+    initial bytes t0.0 "74686520736c6963657327206c656e6774687320646966666572"
+}
+
+fn core::slice::copying::copy_all<t0>(_0: t1, _1: t2) -> unit {
+    hint inline
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = non_null
+    term t4 = raw_pointer
+    let _2: non_null
+    let _3: usize
+    let _4: non_null
+    let _5: raw_pointer
+    let _6: raw_pointer
+    let _7: usize
+    let _8: usize
+    let _9: unit
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    _2 = extract _0.0.0
+    _3 = extract _0.0.1
+    _4 = extract _1.0.0
+    _5 = _2
+    _6 = _4
+    _8 = size_of t0
+    _7 = mul.strict usize _3, _8
+    _9 = bulk copy_nonoverlapping(_5, _6, _7)
+    return 0:unit
+}
+
 impl "core::slice::index::impl-SliceIndex-a-mut-T-for-usize"<t0> {
     trait #61658d6f8d179538
     term t1 = usize
@@ -14595,33 +15160,6 @@ fn "slab::store::impl-StreamSlab::leave"(_0: non_null, _1: u32) -> unit {
     _14 = address_of *(_0: t2)
     _15 = call "slab::store::impl-StreamSlab::forget_tail"(_14, _1)
     return 0:unit
-}
-
-impl "core::num::overflow::impl-Overflow-for-usize" {
-    trait #677b4e80514da514
-    term t0 = usize
-    term t1 = impl "core::num::overflow::impl-Overflow-for-usize"
-    part t0
-    method "core::num::overflow::impl-Overflow-for-usize::overflow"
-}
-
-fn "core::num::overflow::impl-Overflow-for-usize::overflow"(_0: usize) -> t0 {
-    hint inline
-    term t0 = core::num::TryFromIntError
-    term t1 = core::str::parse::IntErrorKind
-    let _1: t0
-    let _2: t1
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = construct t1.2()
-    _1 = construct t0.0(_2)
-    return _1
 }
 
 fn core::cmp::scalars::eq_by_blocks<t0, t1>(_0: t4, _1: t4) -> t3 {
@@ -15023,6 +15561,84 @@ fn alloc::vec::buffer::resize_or_abort<t0, t1>(_0: non_null, _1: raw_pointer, _2
         }
     }
     return _6
+}
+
+fn alloc::vec::editing::with_clones_of<t0, t1, t2, t3>(_0: t4, _1: usize, _2: non_null) -> t4 {
+    hint inline
+    term t4 = alloc::vec::Vec<t0, t1, t3>
+    term t5 = core::slot::Slot<t0>
+    term t6 = alloc::vec::Vec<t5, t1, t3>
+    term t7 = core::slice::MutSlice<t5>
+    term t8 = generated_5515cc7a453fbe40<t7, t7>
+    term t9 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t5, t1, t3>
+    let _3: non_null
+    let _4: t4
+    let _5: usize
+    let _6: non_null
+    let _7: non_null
+    let _8: t4
+    let _9: t6
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: unit
+    let _14: non_null
+    let _15: non_null
+    let _16: t7
+    let _17: non_null
+    let _18: t7
+    let _19: t7
+    let _20: t7
+    let _21: unit
+    let _22: t8
+    let _23: t8
+    let _24: t6
+    let _25: usize
+    let _26: non_null
+    let _27: non_null
+    let _28: usize
+    let _29: u32
+    let _30: unit
+    let _31: raw_pointer
+    let _32: non_null
+    let _33: non_null
+    with_storage _3: t4 {
+        store *(_3: t4) = _0
+        with_storage _6: t6 {
+            _7 = address_of *(_3: t4)
+            _5 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t3>(_7)
+            _8 = load *(_3: t4)
+            _9 = call "alloc::vec::slots::impl-Vec-T-A::into_slots"<t0, t1, t3>(_8)
+            store *(_6: t6) = _9
+            _12 = add.strict usize _1, 1:usize
+            _11 = address_of *(_6: t6)
+            _13 = call "alloc::vec::slots::impl-Vec-Slot-T-A::add_slots"<t0, t1, t3>(_11, _12)
+            with_storage _14: t8 {
+                with_storage _15: t8 {
+                    _17 = address_of *(_6: t6)
+                    _16 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t5, t1, t3>(_17)
+                    _28 = extract _16.0.1
+                    _26 = extract _16.0.0
+                    _18 = construct t7.0(_26, _28)
+                    _22 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t5>(_18, _5)
+                    store *(_15: t8) = _22
+                    _28 = load *(_15: t8).0.1.0.1
+                    _26 = load *(_15: t8).0.1.0.0
+                    _19 = construct t7.0(_26, _28)
+                    _23 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t5>(_19, _1)
+                    store *(_14: t8) = _23
+                    _28 = load *(_14: t8).0.0.0.1
+                    _26 = load *(_14: t8).0.0.0.0
+                    _20 = construct t7.0(_26, _28)
+                    _21 = call core::slice::slots::fill<t0, t2>(_20, _2)
+                }
+            }
+            _24 = load *(_6: t6)
+            _25 = add.strict usize _5, _1
+            _4 = call alloc::vec::gap::first_values<t0, t1, t3>(_24, _25)
+        }
+        return _4
+    }
 }
 
 fn "core::ops::impl-Drop-for-T-N::drops_nothing"<t0, t1, t2>() -> bool {
@@ -17082,46 +17698,6 @@ fn "alloc::vec::slots::impl-Vec-Slot-T-A::add_slots"<t0, t1, t2>(_0: non_null, _
     return 0:unit
 }
 
-fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
-    hint inline
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = generated_5515cc7a453fbe40<t1, t1>
-    term t3 = non_null
-    let _2: t2
-    let _3: non_null
-    let _4: usize
-    let _5: non_null
-    let _6: t1
-    let _7: t1
-    let _8: t1
-    let _9: t1
-    let _10: non_null
-    let _11: usize
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _3 = extract _0.0.0
-    _4 = extract _0.0.1
-    _5 = call core::slice::element<t0>(_3, _1)
-    _7 = construct t1.0(_3, _1)
-    _14 = extract _7.0.1
-    _12 = extract _7.0.0
-    _6 = construct t1.0(_12, _14)
-    _10 = _5
-    _11 = sub.strict usize _4, _1
-    _9 = construct t1.0(_10, _11)
-    _14 = extract _9.0.1
-    _12 = extract _9.0.0
-    _8 = construct t1.0(_12, _14)
-    _2 = construct t2.0(_6, _8)
-    return _2
-}
-
 fn core::slice::slots::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
     hint inline
     term t2 = core::slot::Slot<t0>
@@ -17857,6 +18433,36 @@ fn alloc::vec::buffer::resize<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, 
     return _6
 }
 
+fn core::slice::slots::fill<t0, t1>(_0: t3, _1: non_null) -> unit {
+    hint inline
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    let _2: bool
+    let _3: t3
+    let _4: t3
+    let _5: unit
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _8 = extract _0.0.1
+    _6 = extract _0.0.0
+    _3 = construct t3.0(_6, _8)
+    _2 = call core::slice::slots::fill_in_bulk<t0, t1>(_3, _1)
+    cond _2 {
+        return 0:unit
+    }
+    _8 = extract _0.0.1
+    _6 = extract _0.0.0
+    _4 = construct t3.0(_6, _8)
+    _5 = call core::slice::slots::put_clones_of<t0, t1>(_4, _1)
+    return 0:unit
+}
+
 fn "std::collections::btree_map::raw::impl-RawMap-K-V::len"<t0, t1>(_0: non_null) -> usize {
     term t2 = std::collections::btree_map::raw::RawMap<t0, t1>
     let _1: usize
@@ -18402,63 +19008,6 @@ fn "alloc::vec::impl-Vec-T-A-2::as_mut_slice"<t0, t1, t2>(_0: non_null) -> t3 {
     _5 = extract _2.0.0
     _1 = construct t3.0(_5, _7)
     return _1
-}
-
-fn "core::slice::edit::impl-MutSlice-a-T::copy_from_slice"<t0>(_0: t1, _1: t2, _2: t3) -> unit {
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = core::slice::RefSlice<t0>
-    term t3 = core::panicking::Location
-    term t4 = core::str::RefStr
-    term t5 = u8
-    term t6 = core::slice::RefSlice<t5>
-    term t7 = generated_7f443bcd057b90f4
-    term t8 = const 26
-    let _3: usize
-    let _4: bool
-    let _5: usize
-    let _6: t2
-    let _7: t4
-    let _8: non_null
-    let _9: t6
-    let _10: t7
-    let _11: bool
-    let _12: t1
-    let _13: t1
-    let _14: t2
-    let _15: unit
-    let _16: non_null
-    let _17: non_null
-    let _18: usize
-    let _19: u32
-    let _20: unit
-    let _21: raw_pointer
-    let _22: non_null
-    let _23: non_null
-    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
-    _18 = extract _0.0.1
-    _16 = extract _0.0.0
-    _6 = construct t2.0(_16, _18)
-    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_6)
-    _4 = ne usize _5, _3
-    cond _4 {
-        _8 = static_pointer "core::slice::edit::impl-MutSlice-a-T::copy_from_slice::string-0"
-        _18 = const_value t8
-        _9 = construct t6.0(_8, _18)
-        _7 = construct t4.0(_9)
-        _10 = call core::panicking::abort(_7, _2)
-        unreachable
-    }
-    _11 = gt usize _3, 0:usize
-    cond _11 {
-        _18 = extract _1.0.1
-        _16 = extract _1.0.0
-        _14 = construct t2.0(_16, _18)
-        _18 = extract _0.0.1
-        _16 = extract _0.0.0
-        _13 = construct t1.0(_16, _18)
-        _15 = call core::slice::copying::copy_all<t0>(_13, _14)
-    }
-    return 0:unit
 }
 
 fn "slab::store::impl-StreamSlab::open"(_0: non_null, _1: t2, _2: usize) -> t1 {
@@ -20184,6 +20733,114 @@ fn "std::collections::btree_map::key_range::impl-End-K-for-K-2::key"<t0>(_0: non
     return _1
 }
 
+fn core::slice::slots::fill_in_bulk<t0, t1>(_0: t3, _1: non_null) -> bool {
+    hint inline
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = core::slice::RefSlice<t2>
+    let _2: bool
+    let _3: bool
+    let _4: bool
+    let _5: usize
+    let _6: t4
+    let _7: t3
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    block {
+        block {
+            _10 = extract _0.0.1
+            _8 = extract _0.0.0
+            _6 = construct t4.0(_8, _10)
+            _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t2>(_6)
+            _3 = le usize 16:usize, _5
+            cond _3 {
+            } else {
+                exit 0
+            }
+            _10 = extract _0.0.1
+            _8 = extract _0.0.0
+            _7 = construct t3.0(_8, _10)
+            _4 = call method t1.#44d90972256ccd7.2(_7, _1)
+            cond _4 {
+            } else {
+                exit 0
+            }
+            _2 = 1:bool
+            exit 1
+        }
+        _2 = 0:bool
+    }
+    return _2
+}
+
+fn core::slice::slots::put_clones_of<t0, t1>(_0: t3, _1: non_null) -> unit {
+    hint inline
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = usize
+    term t5 = generated_5515cc7a453fbe40<t4, t4>
+    term t6 = core::slice::RefSlice<t2>
+    let _2: usize
+    let _3: usize
+    let _4: t5
+    let _5: usize
+    let _6: t6
+    let _7: bool
+    let _8: usize
+    let _9: non_null
+    let _10: non_null
+    let _11: non_null
+    let _12: t0
+    let _13: unit
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _16 = extract _0.0.1
+    _14 = extract _0.0.0
+    _6 = construct t6.0(_14, _16)
+    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t2>(_6)
+    _4 = construct t5.0(0:usize, _5)
+    _2 = extract _4.0.0
+    _3 = extract _4.0.1
+    block {
+        loop {
+            _7 = ne usize _2, _3
+            cond _7 {
+                _8 = _2
+                _16 = extract _0.0.1
+                _14 = extract _0.0.0
+                _16 = sub.strict usize _16, _8
+                _16 = sub.strict usize _16, 1:usize
+                _20 = address_of *(_14: t2).further(_8)
+                _9 = address_of *(_20: t2)
+                _12 = call method t1.#44d90972256ccd7.0(_1)
+                _16 = extract _0.0.1
+                _14 = extract _0.0.0
+                _16 = sub.strict usize _16, _8
+                _16 = sub.strict usize _16, 1:usize
+                _20 = address_of *(_14: t2).further(_8)
+                _11 = address_of *(_20: t2)
+                _13 = call "core::slot::impl-Slot-T::put"<t0>(_11, _12)
+                _2 = add.strict usize _2, 1:usize
+            } else {
+                exit 1
+            }
+        }
+    }
+    return 0:unit
+}
+
 fn std::collections::btree_map::leaves::end_index<t0, t1>(_0: non_null, _1: bool) -> usize {
     hint inline_always
     let _2: usize
@@ -20749,44 +21406,6 @@ fn "std::collections::btree_map::by_key::impl-RawMap-K-V-2::insert_by"<t0, t1, t
         _5 = construct t6.0()
         return _5
     }
-}
-
-static "core::slice::edit::impl-MutSlice-a-T::copy_from_slice::string-0": t0 {
-    term t0 = [u8; 26]
-    initial bytes t0.0 "74686520736c6963657327206c656e6774687320646966666572"
-}
-
-fn core::slice::copying::copy_all<t0>(_0: t1, _1: t2) -> unit {
-    hint inline
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = core::slice::RefSlice<t0>
-    term t3 = non_null
-    term t4 = raw_pointer
-    let _2: non_null
-    let _3: usize
-    let _4: non_null
-    let _5: raw_pointer
-    let _6: raw_pointer
-    let _7: usize
-    let _8: usize
-    let _9: unit
-    let _10: non_null
-    let _11: non_null
-    let _12: usize
-    let _13: u32
-    let _14: unit
-    let _15: raw_pointer
-    let _16: non_null
-    let _17: non_null
-    _2 = extract _0.0.0
-    _3 = extract _0.0.1
-    _4 = extract _1.0.0
-    _5 = _2
-    _6 = _4
-    _8 = size_of t0
-    _7 = mul.strict usize _3, _8
-    _9 = bulk copy_nonoverlapping(_5, _6, _7)
-    return 0:unit
 }
 
 fn "slab::store::impl-StreamSlab::vacant"(_0: non_null) -> t1 {
@@ -42526,6 +43145,11 @@ type alloc::vec::Vec<t0, t1, t2> {
     variant(t3, t1)
 }
 
+type core::slice::MutSlice<t0> {
+    term t1 = non_null
+    variant(non_null, usize)
+}
+
 type core::ops::range::Range<t0> {
     variant(t0, t0)
 }
@@ -42622,6 +43246,10 @@ type kuic_base::range_set::Overlapping {
     variant(t5)
 }
 
+type "alloc::vec::editing::impl-Vec-T-A::resize::closure-1"<t0, t1, t2, t3, t4, t5, t6> {
+    variant(t5, t6)
+}
+
 type core::array::iter::Window<t0, t1> {
     term t2 = core::slot::Slot<t0>
     term t3 = [t2; t1]
@@ -42631,11 +43259,6 @@ type core::array::iter::Window<t0, t1> {
 type core::slot::Slot<t0> {
     term t1 = maybe_uninit t0
     variant(t1)
-}
-
-type core::slice::MutSlice<t0> {
-    term t1 = non_null
-    variant(non_null, usize)
 }
 
 type rangemap::runs::Runs<t0, t1> {

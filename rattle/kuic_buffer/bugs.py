@@ -9,7 +9,7 @@ ROUNDS = [
          ["assembler-place-"]),
         # Cursor: moves one too far.
         ("assembler.rt", "        self.read += count as u64;", "        self.read += count as u64 + 1;",
-         ["assembler-impl-Assembler-read-"]),
+         ["assembler-impl-Assembler-advance-"]),
         # Accounting: counts all bytes of a frame, also those that came before.
         ("assembler.rt", "                cells[at] = Some(*byte);\n                *buffered += 1;\n            }",
          "                cells[at] = Some(*byte);\n            }\n            *buffered += 1;", ["assembler-write-"]),
@@ -56,13 +56,20 @@ ROUNDS = [
         ("assembler.rt", "bytes.split_at((self.read - offset) as usize).1;",
          "bytes.split_at(((self.read - offset) as usize).saturating_sub(1)).1;", ["assembler-impl-Assembler-insert-"]),
         # Accounting: reads a byte that still counts.
-        ("assembler.rt", "self.buffered -= count as u64;", "self.buffered -= count.saturating_sub(1) as u64;", ["assembler-impl-Assembler-read-"]),
+        ("assembler.rt", "self.buffered -= count as u64;", "self.buffered -= count.saturating_sub(1) as u64;", ["assembler-impl-Assembler-advance-"]),
         # The same from the window.
         ("assembler.rt", "self.buffered -= out.len() as u64;", "self.buffered -= out.len().saturating_sub(1) as u64;", ["assembler-impl-Assembler-read_cells-"]),
         # The last byte that came for an offset wins, and counts twice.
         ("assembler.rt", "if cells[at].is_none() {", "if cells[at].is_some() {", ["assembler-write-"]),
         # Gives more than it was asked for.
         ("assembler.rt", "while out.len() < most {", "while out.len() <= most {", ["assembler-take-"]),
+        # Leaves the last byte of a reader's buffer alone, though it is there.
+        ("assembler.rt", "'fill: while done < out.len() {", "'fill: while done + 1 < out.len() {", ["assembler-impl-Assembler-read_into-"]),
+        # Writes the second piece over the first.
+        ("assembler.rt", "copy(out, at, bytes.split_at(count).0);", "copy(out, 0, bytes.split_at(count).0);",
+         ["assembler-impl-Assembler-read_piece-"]),
+        # Writes one byte too early.
+        ("assembler.rt", "out.split_at_mut(at).1", "out.split_at_mut(at.saturating_sub(1)).1", ["assembler-copy-"]),
         # Counts cells that have no byte.
         ("assembler.rt", "if let Some(Some(_)) = cells.pop_back() {", "if let Some(_) = cells.pop_back() {",
          ["assembler-keep-"]),

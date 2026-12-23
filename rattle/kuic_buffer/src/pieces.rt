@@ -167,7 +167,8 @@ impl Pieces {
         self.insert(index, offset, bytes)
     }
 
-    /// Forgets all bytes before `to`.
+    /// Forgets all bytes before `to`. One slab stays for the next bytes, also if none are left: a stream whose reader keeps
+    /// up is empty after each packet.
     #[total]
     pub fn skip(&mut self, to: u64)
         ensures { self.new ≡ specs.skip to self.old }
@@ -185,8 +186,6 @@ impl Pieces {
                 self.slab.release_and_free(piece);
             }
         }
-        // A stream that waits for more has no memory.
-        self.slab.trim();
     }
 
     /// Forgets all bytes at `end` or later, and returns how many those were.
@@ -212,7 +211,6 @@ impl Pieces {
                 self.slab.release_and_free(piece);
             }
         }
-        self.slab.trim();
         count
     }
 }

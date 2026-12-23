@@ -3,14 +3,14 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc
 from Rattle.kuic_buffer.crate.given use
-    assembler-impl-Assembler-is_contiguous_to-given, assembler-keep-given, assembler-pad-given, assembler-place-given,
+    assembler-impl-Assembler-is_contiguous_to-given, assembler-impl-Assembler-read_into-given, assembler-keep-given, assembler-pad-given, assembler-place-given,
     assembler-spread-given, assembler-take-given, assembler-write-given,
     pieces-impl-Pieces-cut-given, pieces-impl-Pieces-find-given, pieces-impl-Pieces-skip-given,
     send_buffer-impl-SendBuffer-retransmit-given, send_buffer-impl-SendBuffer-write-given
 from Rattle.kuic_base.specs.Sets use Apart, covers, within
 from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Tiles, byte_at, cut, end_of, last_end, look, or_else, skip, total
 from Rattle.kuic_buffer.specs.Chunks use Kept, spans_of
-from Rattle.kuic_buffer.specs.State use cells_of, filled, flat, nones, somes, stored
+from Rattle.kuic_buffer.specs.State use Reads, cells_of, filled, flat, nones, somes, stored
 from RattleGenerated.Prelude use
     None, Some, drop, not, length, max, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌, ◌&&◌, ◌||◌
 from native.List use get_elem?
@@ -101,6 +101,18 @@ assembler-place = record {
       ≡ or_else (look now.args.pieces.old o) (byte_at now.args.offset (take (now.at - now.args.offset) now.args.bytes.now) o);
   };
   gaps-measure = λ now. length now.rest;
+}
+
+abbrev pub assembler-impl-Assembler-read_into {𝓁} : assembler-impl-Assembler-read_into-given {𝓁, _}
+assembler-impl-Assembler-read_into = record {
+  fill = λ now. record {
+    within : now.done ≤ length now.out.old;
+    len : length now.out.old ≡ length now.args.out.old;
+    reads : Reads (stored now.args.self.old) (stored now.self.old) now.args.self.old.read now.self.old.read (take now.done now.out.old);
+    rest : drop now.done now.out.old ≡ drop now.done now.args.out.old;
+    window : now.self.old.window ≡ now.args.self.old.window;
+  };
+  fill-measure = λ now. length now.out - now.done;
 }
 
 abbrev pub assembler-impl-Assembler-is_contiguous_to {𝓁} : assembler-impl-Assembler-is_contiguous_to-given {𝓁, _}

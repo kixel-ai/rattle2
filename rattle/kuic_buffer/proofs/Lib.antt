@@ -5,6 +5,7 @@ pub mod Pieces
 pub mod Acks
 pub mod Assembler
 pub mod Cells
+pub mod Filling
 pub mod Look
 pub mod Place
 pub mod Ranges

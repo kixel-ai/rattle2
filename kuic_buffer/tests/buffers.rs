@@ -73,7 +73,17 @@ fn assembler_is_a_map() {
                         map.entry(read + 2 * index).or_insert(7);
                     }
                 }
-                8..=9 => {
+                8 => {
+                    let mut out = vec![9; random.length() as usize];
+                    let count = ours.read_into(&mut out);
+                    for byte in &out[..count] {
+                        assert_eq!(map.remove(&read), Some(*byte));
+                        read += 1;
+                    }
+                    assert!(out[count..].iter().all(|it| *it == 9));
+                    assert!(count == out.len() || !map.contains_key(&read));
+                }
+                9 => {
                     let max = random.length() as usize;
                     match ours.read(max) {
                         Some(bytes) => {
@@ -253,7 +263,11 @@ fn idle_streams_free_their_slabs() {
     assert_eq!(assembler.allocated(), 0);
     assert!(assembler.insert(0, &bytes));
     while assembler.read(usize::MAX).is_some() {}
-    assert!(assembler.allocated() <= 4096, "{}", assembler.allocated());
+    // It has one, for the next packet.
+    assert_eq!(assembler.allocated(), 4096);
+    assert!(assembler.insert(60_000, &bytes));
+    assembler.truncate(60_000);
+    assert_eq!(assembler.allocated(), 4096);
     assembler.clear();
     assert_eq!(assembler.allocated(), 0);
 

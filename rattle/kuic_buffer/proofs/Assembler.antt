@@ -6,6 +6,9 @@ from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at, take_at
 from Rattle.kuic_buffer.crate.needs use
+    assembler-impl-Assembler-advance-invariant_of-self-goal,
+    assembler-impl-Assembler-advance-overflow_add-read-goal,
+    assembler-impl-Assembler-advance-returns-goal,
     assembler-impl-Assembler-buffered-returns-clause-bounded-goal,
     assembler-impl-Assembler-buffered-returns-goal,
     assembler-impl-Assembler-insert-invariant_of-self-2-goal,
@@ -18,7 +21,6 @@ from Rattle.kuic_buffer.crate.needs use
     assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no-goal,
     assembler-impl-Assembler-is_contiguous_to-returns-else-span-clause-no-goal,
     assembler-impl-Assembler-is_contiguous_to-returns-then-start-cursor-clause-no-goal,
-    assembler-impl-Assembler-read-invariant_of-self-goal,
     assembler-impl-Assembler-read-returns-goal,
     assembler-impl-Assembler-read-returns-then-start-read-goal,
     assembler-impl-Assembler-read_cells-invariant_of-self-goal,
@@ -39,7 +41,7 @@ from Rattle.kuic_buffer.crate.proofs.Stored use
     counted_spans, first_span, shifted, unclipped
 from Rattle.kuic_buffer.crate.proofs.Stream use last_at, last_join, ordered_from, ordered_last, ordered_split
 from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, byte_at, cut, end_of, last_end, look, or_else, skip, total
-from Rattle.kuic_buffer.specs.State use arrives, cell_at, cells_of, counted, filled, flat, somes
+from Rattle.kuic_buffer.specs.State use Reads, arrives, cell_at, cells_of, counted, filled, flat, somes, stored
 from Rattle.kuic_buffer.types use assembler-Assembler
 from RattleOwnership.References use RefValue
 from RattleGenerated.Prelude use
@@ -53,7 +55,7 @@ empty : {A : Type 0} (list : List A) → length list ≡ 0 → list ≡ []
 empty [] _ = refl
 empty (_ ∷ _) is = absurd (omega is)
 
-is_nil : {A : Type 0} (list : List A) {got : Bool} → got ≡ eqb (length list) 0 → got ≡ true → list ≡ []
+pub is_nil : {A : Type 0} (list : List A) {got : Bool} → got ≡ eqb (length list) 0 → got ≡ true → list ≡ []
 is_nil list says is = empty list (grind only (says, is))
 
 -- If one of the two has something, the other has nothing.
@@ -61,14 +63,14 @@ other : {A B : Type 0} (a : List A) (b : List B) → (a ≡ []) ⊎ (b ≡ []) �
 other a _ (inl none) some = absurd (omega (ap (λ (it : List _). length it) none, some))
 other _ _ (inr none) _ = none
 
-not_nil : {A : Type 0} (list : List A) {got : Bool} → got ≡ eqb (length list) 0 → got ≡ false → 0 < length list
+pub not_nil : {A : Type 0} (list : List A) {got : Bool} → got ≡ eqb (length list) 0 → got ≡ false → 0 < length list
 not_nil list says is = grind only (says, is)
 
 -- What the two have at an offset, if one is empty.
-abbrev has : (read : ℕ) → Spans → Cells → ℕ → Option ℕ
+abbrev pub has : (read : ℕ) → Spans → Cells → ℕ → Option ℕ
 has read pieces cells at = or_else (look pieces at) (cell_at read cells at)
 
-in_pieces : (read : ℕ) (pieces : Spans) (cells : Cells) (at : ℕ) → cells ≡ [] → has read pieces cells at ≡ look pieces at
+pub in_pieces : (read : ℕ) (pieces : Spans) (cells : Cells) (at : ℕ) → cells ≡ [] → has read pieces cells at ≡ look pieces at
 in_pieces read pieces cells at none =
     ap (λ (it : Cells). has read pieces it at) none ∙ ap (or_else (look pieces at)) (cell_none read at) ∙ or_none (look pieces at)
 
@@ -166,10 +168,10 @@ assembler-impl-Assembler-read_cells-returns known =
 -- ---- Reading from the pieces
 
 -- What the first span says once it starts where the reader is.
-abbrev Front : (read : ℕ) → Spans → Span → Type 0
+abbrev pub Front : (read : ℕ) → Spans → Span → Type 0
 Front read pieces span = (pieces ≡ span ∷ drop 1 pieces) × (span.0 ≡ read) × (0 < length span.1) × Ordered (end_of span) (drop 1 pieces)
 
-front_of : (read : ℕ) (pieces : Spans) (span : Span) → get_elem? pieces 0 ≡ Some span → span.0 ≤ read → Ordered read pieces → Front read pieces span
+pub front_of : (read : ℕ) (pieces : Spans) (span : Span) → get_elem? pieces 0 ≡ Some span → span.0 ≤ read → Ordered read pieces → Front read pieces span
 front_of read pieces span at starts ordered =
     let is = first_span pieces span at in
     let here = subst (Ordered read) is ordered in
@@ -186,74 +188,106 @@ assembler-impl-Assembler-read-returns-then-start-read known =
         ∙ ap (λ (spans : Spans). look spans it.read) is
         ∙ look_before span.0 (span ∷ drop 1 it.pieces) it.read (omega, here.1, here.2) (omega (start, known.if-start-read.is)))
 
-pub assembler-impl-Assembler-read-invariant_of-self {𝓁} : assembler-impl-Assembler-read-invariant_of-self-goal {𝓁}
-assembler-impl-Assembler-read-invariant_of-self known =
+-- What `advance` asks for, of the first span.
+abbrev Starts : (it : assembler-Assembler Spans) (count : ℕ) → Span → Type 0
+Starts it count span = Front it.read it.pieces span × (count ≤ length span.1)
+
+starts_of : (it : assembler-Assembler Spans) (count : ℕ) (span : Span) → Ordered it.read it.pieces
+    → ((first : Span) × (get_elem? it.pieces 0 ≡ Some first) × (first.0 ≤ it.read) × (count ≤ length first.1))
+    → get_elem? it.pieces 0 ≡ Some span → Starts it count span
+starts_of it count span ordered (first, at, before, within) here =
+    let is : Some first ≡ Some span = sym at ∙ here in
+    let same : first ≡ span = cc only is in
+    subst (Starts it count) same (front_of it.read it.pieces first at before ordered, within)
+
+-- And how far they go.
+goes : (it : assembler-Assembler Spans) (count : ℕ) (span : Span) → Starts it count span → it.read + count ≤ last_end it.read it.pieces
+goes it count span (front, within) =
+    omega (ap (last_end it.read) front.0, ordered_last (end_of span) (drop 1 it.pieces) front.3, within, front.1)
+
+pub assembler-impl-Assembler-advance-overflow_add-read {𝓁} : assembler-impl-Assembler-advance-overflow_add-read-goal {𝓁}
+assembler-impl-Assembler-advance-overflow_add-read known =
+    let it = known.args.self.old in
+    let first = known.requires.first in
+    omega (goes it known.args.count first.0 (starts_of it known.args.count first.0 known.ranges.self-invariant.ordered first first.1),
+      known.ranges.self-invariant.fits.1)
+
+pub assembler-impl-Assembler-advance-invariant_of-self {𝓁} : assembler-impl-Assembler-advance-invariant_of-self-goal {𝓁}
+assembler-impl-Assembler-advance-invariant_of-self known =
     let it = known.args.self.old in
     let was = known.ranges.self-invariant in
-    let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
-    let front = front_of it.read it.pieces span at (omega (start, known.if-start-read.is)) was.ordered in
-    let count = known.min-count.result in
+    let first = known.requires.first in
+    let span = first.0 in
+    let count = known.args.count in
+    let starts = starts_of it count span was.ordered first first.1 in
+    let front = starts.0 in
     let to = it.read + count in
-    let none = is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is in
-    let bytes = known.bytes-bytes.ensures.value span at in
-    let within : count ≤ length span.1 =
-      omega (known.min-count.ensures.value, known.len.ensures.value, ap (λ (it : List ℕ). length it) bytes) in
+    let none = known.requires.pieces in
     let new = known.skip.ensures.value in
     let begins : span.0 + count ≡ to = omega front.1 in
-    let left = total_skip span (drop 1 it.pieces) count front.3 within in
+    let left = total_skip span (drop 1 it.pieces) count front.3 starts.1 in
     let all = ap total front.0 in
     let same : total known.borrow-skip.new ≡ total (skip (span.0 + count) (span ∷ drop 1 it.pieces)) =
       ap total new ∙ ap (λ (spans : Spans). total (skip to spans)) front.0 ∙ ap (λ n. total (skip n (span ∷ drop 1 it.pieces))) (sym begins) in
-    let past : to ≤ last_end it.read it.pieces =
-      omega (ap (last_end it.read) front.0, ordered_last (end_of span) (drop 1 it.pieces) front.3, within, front.1) in
+    let past = goes it count span starts in
     let ends = last_skip to it.read it.pieces in
     let last = ap (last_end to) new in
     record {
       ordered = subst (Ordered to) (sym new) (ordered_skip to it.read it.pieces was.ordered);
       one = inl none;
-      exact = omega (was.exact, ap filled none, same, left, all, within);
+      exact = omega (was.exact, ap filled none, same, left, all, starts.1);
       inside = (omega (last, ends, past, was.inside.0), was.inside.1);
       few = omega (ap (λ (spans : Spans). length spans) new, length_skip to it.pieces, was.few);
       fits = (omega (ap (λ (cells : Cells). length cells) none, past, was.fits.1), omega (last, ends, past, was.fits.1));
     }
 
+pub assembler-impl-Assembler-advance-returns {𝓁} : assembler-impl-Assembler-advance-returns-goal {𝓁}
+assembler-impl-Assembler-advance-returns known span at =
+    let it = known.args.self.old in
+    let was = known.ranges.self-invariant in
+    let count = known.args.count in
+    let starts = starts_of it count span was.ordered known.requires.first at in
+    let front = starts.0 in
+    let within = starts.1 in
+    let rest = drop 1 it.pieces in
+    let to = it.read + count in
+    let none = known.requires.pieces in
+    let len = length-take_of_le count span.1 within in
+    let reads : known.args.self.new.read ≡ to = ap (λ (self : assembler-Assembler Spans). self.read) known.end-self in
+    let old : (o : ℕ) → has it.read it.pieces it.cells o ≡ look it.pieces o = λ o. in_pieces it.read it.pieces it.cells o none in
+    (omega (reads, len),
+      (λ o before.
+        let lt : o < to = omega (before, reads) in
+        let some : to - span.0 ≡ count = omega front.1 in
+        old o ∙ ap (λ (spans : Spans). look spans o) front.0
+          ∙ ap (or_else (byte_at span.0 span.1 o)) (look_before (end_of span) rest o front.3 (omega (lt, within, front.1)))
+          ∙ or_none (byte_at span.0 span.1 o)
+          ∙ sym (byte_take span.0 to span.1 o (omega front.1) (omega (within, front.1)) ∙ if_lt o to (byte_at span.0 span.1 o) None lt)
+          ∙ ap (λ n. byte_at span.0 (take n span.1) o) some ∙ ap (λ n. byte_at n (take count span.1) o) front.1),
+      (λ o.
+        ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
+          ∙ in_pieces to known.borrow-skip.new it.cells o none
+          ∙ ap (λ (spans : Spans). look spans o) known.skip.ensures.value ∙ look_skip to it.read it.pieces o was.ordered
+          ∙ ap (cond (ltb o to) None) (sym (old o)) ∙ ap (λ n. cond (ltb o n) None (has it.read it.pieces it.cells o)) (sym reads)))
+
 pub assembler-impl-Assembler-read-returns {𝓁} : assembler-impl-Assembler-read-returns-goal {𝓁}
 assembler-impl-Assembler-read-returns known =
     let it = known.args.self.old in
-    let was = known.ranges.self-invariant in
+    let new = known.args.self.new in
     let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
-    let front = front_of it.read it.pieces span at (omega (start, known.if-start-read.is)) was.ordered in
-    let rest = drop 1 it.pieces in
+    let front = front_of it.read it.pieces span at (omega (start, known.if-start-read.is)) known.ranges.self-invariant.ordered in
     let count = known.min-count.result in
-    let to = it.read + count in
-    let none = is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is in
     let bytes = known.bytes-bytes.ensures.value span at in
-    let within : count ≤ length span.1 =
-      omega (known.min-count.ensures.value, known.len.ensures.value, ap (λ (it : List ℕ). length it) bytes) in
+    let size = ap (λ (it : List ℕ). length it) bytes in
+    let within : count ≤ length span.1 = omega (known.min-count.ensures.value, known.len.ensures.value, size) in
     let (clones, are, made) = known.extend_from_slice.ensures.value in
     let out : known.borrow-extend_from_slice.new ≡ take count span.1 =
       made ∙ ap (λ (list : List ℕ). list ++ clones) known.with_capacity-out.ensures.value
         ∙ equal_clones known.split_at.result.0.now clones are ∙ known.split_at.ensures.front ∙ ap (take count) bytes in
     let len : length known.borrow-extend_from_slice.new ≡ count = ap (λ (it : List ℕ). length it) out ∙ length-take_of_le count span.1 within in
-    let reads : known.args.self.new.read ≡ to = ap (λ (self : assembler-Assembler Spans). self.read) known.end-self in
-    let old : (o : ℕ) → has it.read it.pieces it.cells o ≡ look it.pieces o = λ o. in_pieces it.read it.pieces it.cells o none in
-    ((omega (reads, len),
-        (λ o before.
-          let lt : o < to = omega (before, reads) in
-          let some : to - span.0 ≡ count = omega front.1 in
-          old o ∙ ap (λ (spans : Spans). look spans o) front.0
-            ∙ ap (or_else (byte_at span.0 span.1 o)) (look_before (end_of span) rest o front.3 (omega (lt, within, front.1)))
-            ∙ or_none (byte_at span.0 span.1 o)
-            ∙ sym (byte_take span.0 to span.1 o (omega front.1) (omega (within, front.1)) ∙ if_lt o to (byte_at span.0 span.1 o) None lt)
-            ∙ ap (λ n. byte_at span.0 (take n span.1) o) some ∙ ap (λ n. byte_at n (take count span.1) o) front.1
-            ∙ ap (λ (list : List ℕ). byte_at it.read list o) (sym out)),
-        (λ o.
-          ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
-            ∙ in_pieces to known.borrow-skip.new it.cells o none
-            ∙ ap (λ (spans : Spans). look spans o) known.skip.ensures.value ∙ look_skip to it.read it.pieces o was.ordered
-            ∙ ap (cond (ltb o to) None) (sym (old o)) ∙ ap (λ n. cond (ltb o n) None (has it.read it.pieces it.cells o)) (sym reads))),
+    (subst (Reads (stored it) (stored new) it.read new.read) (sym out) (known.advance.ensures.value span at),
       omega (len, known.min-count.ensures.value),
-      λ some. omega (len, known.min-count.ensures.value, known.len.ensures.value, ap (λ (it : List ℕ). length it) bytes, front.2, some))
+      λ some. omega (len, known.min-count.ensures.value, known.len.ensures.value, size, front.2, some))
 
 -- ---- Cutting
 

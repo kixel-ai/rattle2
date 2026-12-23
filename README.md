@@ -462,24 +462,50 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 |---|---|
 | **No panic, overflow or read out of bounds,** whatever a peer sends, and every method always ends (`#![never_panics]`, `#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
 | **`insert` adds exactly the bytes that are new** and in the window, and changes no other. What comes twice counts once. If it is beyond the window, nothing changes | **Proven**, for each offset ([`stored`](rattle/kuic_buffer/specs/State.antt)) |
-| **`read` gives the next bytes in order,** moves by as many, and stops only at a gap, a piece's end or `max` | **Proven** (`Reads`) |
+| **`read` gives the next bytes in order,** moves by as many, and stops only at a gap, a piece's end or `max`. `read_into` does the same into a reader's own buffer, leaves what is after them as it was, and stops only at a gap or once that is full | **Proven** (`Reads`) |
 | **Pieces are in order and never overlap,** and `buffered` is exactly how many bytes came and weren't read, at most the window | **Proven** (`Ordered`, `counted`) |
 | **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
 | **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame with its header fits in the packet | **Proven** |
 | A peer's gaps make at most 2,048 pieces, and then one window of cells | **Proven** |
-| All that takes at most four windows of memory and 8 slabs, an idle stream at most one slab, and a slab is freed once its bytes are gone, but for one to use again | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
+| All that takes at most four windows of memory and 8 slabs, an idle stream one slab at most, and none after `clear`. A slab is freed once its bytes are gone, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just kuic-buffer` on 300,000 random inputs of each kind |
 | [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
 
-`just kuic-buffer-bugs` plants 31 bugs, such as a frame that overlaps a later piece, a read cursor that is off by one, and bytes that count twice or not at all. Rattle refuses each in the function that has it.
+`just kuic-buffer-bugs` plants 34 bugs, such as a frame that overlaps a later piece, a read cursor that is off by one, and bytes that count twice or not at all. Rattle refuses each in the function that has it.
 
 **It differs from `kuic` inside.**
 
 - **Pieces.** `kuic` keeps frames that overlap, sorted by a handwritten order, and skips what is double as it reads or compacts. Ours stores only the gaps that a frame fills, so the count is exact and there is no order to define. The first byte that came for an offset stays, which matters only for a peer that breaks QUIC.
 - **The window.** `kuic` has a bitmap beside its dense bytes, about 1.125 bytes for each offset. Ours has a `VecDeque<Option<u8>>`, which takes 2. Both leave it once it is empty.
 - **Limits.** `Assembler::new` takes the window, and `insert` refuses what is beyond it. `kuic` relies on its caller for both. `ack` and `retransmit` also ignore what wasn't sent.
-- **Copies.** Each byte is copied into a slab, and out of it on a read, where `kuic` keeps the datagram's `Bytes`. We haven't compared speeds.
+- **Copies.** Each byte is copied into a slab, and out of it on a read, where `kuic` keeps the datagram's `Bytes`. `read` allocates for each piece, and `read_into` only while the bytes are in one window.
 - **One answer.** For an end that was already read, `kuic`'s `is_contiguous_to` says no in one mode if a gap follows, and yes in the other. Ours says yes. `kuic` never asks, so the comparison doesn't either.
+
+### What the buffers cost
+
+`just kuic-buffer-bench` runs the translation beside `kuic`'s own `assembler.rs` and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it freed its last slab each time a stream was empty, so that every packet in order allocated and zeroed another, and when it only had `read`. Instructions are `swole sim`'s. Times are on a shared Xeon 6973P-C without LTO, the median of three runs, but one run for "before".
+
+| 64 frames of 1,200 bytes | `kuic` | Before | Now |
+|---|---:|---:|---:|
+| In order, each copied to the reader's buffer, window of 64 KiB | 33,005, 2.85 µs | 386,143, 7.17 µs | **45,293, 2.83 µs** |
+| The same, 4 MiB | 33,005, 2.85 µs | 648,287, 8.33 µs | **45,293, 2.59 µs** |
+| The same, 16 MiB | 33,005, 2.85 µs | 2,221,471, 15.3 µs | **45,293, 2.56 µs** |
+| In order, each taken as `Bytes`, 64 KiB | 20,845, 2.34 µs | 375,330, 6.76 µs | 68,450, 3.37 µs |
+| The same, 4 MiB | 20,845, 2.34 µs | 637,474, 7.99 µs | 68,450, 3.46 µs |
+| The same, 16 MiB | 20,845, 2.33 µs | 2,210,658, 15.0 µs | 71,906, 3.63 µs |
+| The first is lost and comes last | 28,738, 3.24 µs | 135,971, 4.82 µs | 112,417, 4.50 µs |
+| Shuffled | 42,980, 3.74 µs | 186,354, 7.66 µs | 142,750, 5.71 µs |
+| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,635, 9.00 µs |
+| The same, from writes of 200 bytes | 140,527, 14.5 µs | 247,603, 12.4 µs | 241,265, 11.1 µs |
+
+| 4,200 frames, every other one first, so that both buffers use one window | `kuic` | Before | Now |
+|---|---:|---:|---:|
+| Of 1 byte | 2,763,055, 225 µs | 1,153,008, 71.0 µs | **1,157,004, 66.6 µs** |
+| Of 600 bytes | 59,991,330, 4.13 ms | 148,432,831, 11.4 ms | 150,950,571, 10.8 ms |
+
+- **A reader that keeps up** costs about as much as in `kuic`, whatever the window, if it calls `read_into`. `read` allocates for each packet. Neither side counts what a datagram's own allocation costs, which only `kuic` keeps past the packet.
+- **What waits for a gap or an acknowledgement** fills several slabs, and all but one are freed and zeroed again each time. That is half of the port's cycles there. To keep more would cost memory on each idle stream.
+- **The window of large frames** takes 2.6 times as long, as it checks and copies one `Option<u8>` at a time.
 
 ## Waiting
 
@@ -940,6 +966,7 @@ just kuic-base-bugs             # check that Rattle refuses planted bugs in ratt
 just kuic-buffer                # the same three for the QUIC buffers
 just kuic-buffer-record
 just kuic-buffer-bugs
+just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or count instructions (sim)
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

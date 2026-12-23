@@ -61,7 +61,7 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
                 let offset = read.saturating_add(a as u64 * 200 + b as u64 % 8);
                 buffers::insert(&mut it, offset, &stream(offset, length(c)));
             }
-            17..=24 => {
+            17..=21 => {
                 let mut left = usize::try_from(length(b)).unwrap_or(0);
                 'read: while left > 0 {
                     let Some(chunk) = buffers::read(&mut it, left) else {
@@ -71,6 +71,13 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
                     hash = fold_bytes(hash, &chunk);
                     left = left.saturating_sub(chunk.len());
                 }
+            }
+            22..=24 => {
+                let mut out = Vec::new();
+                out.resize(usize::try_from(length(b)).unwrap_or(0), 0);
+                let count = buffers::read_into(&mut it, &mut out);
+                // What is after those stays as it was.
+                hash = fold_bytes(fold(hash, count as u64), &out);
             }
             25 => it.truncate(near),
             26 => it.truncate(read.saturating_add(a as u64 * 200)),

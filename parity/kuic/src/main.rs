@@ -1,27 +1,8 @@
 //! Compares `rattle/kuic_base` and `rattle/kuic_buffer` with the files of `kuic` that they port.
 
-mod api;
-#[allow(unused_labels, reason = "Rattle names goals by them")]
-#[path = "../../../rattle/kuic_buffer/src/script.rt"]
-mod buffer_script;
-mod buffers;
-#[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/coding.rs"]
-mod coding;
-#[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/range_set/mod.rs"]
-mod range_set;
-#[allow(unused_labels, reason = "Rattle names goals by them")]
-#[path = "../../../rattle/kuic_base/src/script.rt"]
-mod script;
-#[path = "../../../.tmp/kuic/varint.rs"]
-mod varint;
-
+use parity_kuic::{buffer_script, script};
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
-
-// kuic's files name it so.
-pub(crate) use varint::VarInt;
 
 type Run = fn(&[u8]) -> u64;
 

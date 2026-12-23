@@ -492,7 +492,7 @@ pieces-impl-Pieces-skip-invariant_of-self-2 known =
     let chunks = known.skip.self-chunks in
     let none = lent_none known.front_mut.result (record { old = chunks; new = known.borrow-front_mut.new }) 0
       known.front_mut.ensures.value known.in-None.is in
-    record { kept = subst (Kept known.borrow-trim.new.slabs) (sym none.1) (stay slabs known.borrow-trim.new.slabs chunks known.trim.ensures.value known.skip.invariant.kept).0; }
+    record { kept = subst (Kept slabs) (sym none.1) known.skip.invariant.kept; }
 
 -- ---- Cutting
 
@@ -734,4 +734,4 @@ pieces-impl-Pieces-cut-invariant_of-self-2 known =
     let slabs = known.cut.self-slab.slabs in
     let chunks = known.cut.self-chunks in
     let none = lent_empty known.back_mut.result chunks known.borrow-back_mut.new known.back_mut.ensures.value known.in-None.is in
-    record { kept = subst (Kept known.borrow-trim.new.slabs) (sym none) (stay slabs known.borrow-trim.new.slabs chunks known.trim.ensures.value known.cut.invariant.kept).0; }
+    record { kept = subst (Kept slabs) (sym none) known.cut.invariant.kept; }

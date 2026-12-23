@@ -40,6 +40,17 @@ public_fn "kuic_buffer::assembler::impl-Assembler::read" {
     clause "ensures"
     clause "ensures"
 }
+public_fn "kuic_buffer::assembler::impl-Assembler::read_into" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&mut self" "kuic_buffer::assembler::Assembler"
+    parameter "&mut [u8]"
+    result "usize"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
 public_fn "kuic_buffer::assembler::impl-Assembler::bytes_read" {
     on "Assembler" "kuic_buffer::assembler::Assembler"
     receiver "&self" "kuic_buffer::assembler::Assembler"

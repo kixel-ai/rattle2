@@ -108,10 +108,75 @@ impl Assembler {
         let count = bytes.len().min(max);
         let mut out = Vec::with_capacity(count);
         out.extend_from_slice(bytes.split_at(count).0);
+        self.advance(count);
+        Some(out)
+    }
+
+    /// Takes the next bytes to the front of `out`, and returns how many: fewer than `out` has only if the next one didn't
+    /// come yet. It allocates only while the bytes are in one window.
+    #[total]
+    pub fn read_into(&mut self, out: &mut [u8]) -> usize
+        ensures count { result ≤ length out.old }
+        ensures { specs.Reads (specs.stored self.old) (specs.stored self.new) self.old.read self.new.read (take result out.new) }
+        ensures rest { drop result out.new ≡ drop result out.old }
+        ensures all { result < length out.old → specs.stored self.new self.new.read ≡ None }
+        ensures window { self.new.window ≡ self.old.window }
+    {
+        let mut done = 0;
+        'fill: while done < out.len() {
+            let Some(count) = self.read_piece(out, done) else { return done };
+            done += count;
+        }
+        done
+    }
+
+    /// Takes the next bytes to `out`, from `at` on, as far as they are in one piece.
+    #[total]
+    fn read_piece(&mut self, out: &mut [u8], at: usize) -> Option<usize>
+        requires { at < length out.old }
+        ensures {
+            elim result [
+                | Some count ↦ (bytes : List ℕ) × (count ≡ length bytes) × (0 < count) × (at + count ≤ length out.old)
+                    × (out.new ≡ specs.patch out.old at bytes)
+                    × specs.Reads (specs.stored self.old) (specs.stored self.new) self.old.read self.new.read bytes
+                | None ↦ (self.new ≡ self.old) × (out.new ≡ out.old) × (specs.stored self.old self.old.read ≡ None)
+            ]
+        }
+        ensures window { self.new.window ≡ self.old.window }
+    {
+        let most = out.len() - at;
+        if !self.cells.is_empty() {
+            let bytes = self.read_cells(most)?;
+            copy(out, at, &bytes);
+            return Some(bytes.len());
+        }
+        let (start, _) = self.pieces.span(0)?;
+        if start > self.read {
+            return None;
+        }
+        let bytes = self.pieces.bytes(0);
+        let count = bytes.len().min(most);
+        copy(out, at, bytes.split_at(count).0);
+        self.advance(count);
+        Some(count)
+    }
+
+    /// Forgets the next bytes, which are in the first piece.
+    #[total]
+    fn advance(&mut self, count: usize)
+        requires pieces { self.old.cells ≡ [] }
+        requires first {
+            (span : specs.Span) × (get_elem? self.old.pieces 0 ≡ Some span) × (span.0 ≤ self.old.read) × (count ≤ length span.1)
+        }
+        ensures {
+            (span : specs.Span) → get_elem? self.old.pieces 0 ≡ Some span
+            → specs.Reads (specs.stored self.old) (specs.stored self.new) self.old.read self.new.read (take count span.1)
+        }
+        ensures window { self.new.window ≡ self.old.window }
+    {
         self.read += count as u64;
         self.buffered -= count as u64;
         self.pieces.skip(self.read);
-        Some(out)
     }
 
     #[total]
@@ -220,6 +285,15 @@ impl Assembler {
         self.pieces = slabs(self.window);
         self.cells = VecDeque::new();
     }
+}
+
+/// Puts `bytes` over those of `out` from `at` on.
+#[total]
+fn copy(out: &mut [u8], at: usize, bytes: &[u8])
+    requires { at + length bytes.now ≤ length out.old }
+    ensures { out.new ≡ specs.patch out.old at bytes.now }
+{
+    out.split_at_mut(at).1.split_at_mut(bytes.len()).0.copy_from_slice(bytes);
 }
 
 /// Puts the bytes that are new between the pieces. False if the slabs have no more room, and then only some are.

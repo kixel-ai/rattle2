@@ -212,6 +212,11 @@ kuic-base count="2000000": (kuic "base" count)
 # The same for rattle/kuic_buffer.
 kuic-buffer count="500000": (kuic "buffer" count)
 
+# Compare what the buffers and kuic's own cost, with swole (sim counts instructions, bench times).
+kuic-buffer-bench mode *args:
+    parity/kuic/fetch.sh
+    cd parity/kuic && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench buffer
+
 [private]
 kuic crate count:
     parity/kuic/fetch.sh

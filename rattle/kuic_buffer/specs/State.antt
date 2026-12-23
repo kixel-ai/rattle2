@@ -5,7 +5,7 @@ from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_buffer.specs.Bytes use Spans, byte_at, end_of, look, or_else
 from Rattle.kuic_buffer.types use assembler-Assembler, send_buffer-Frame, send_buffer-SendBuffer
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, false, length, not, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
+    Bool, List, None, Option, Some, [], cond, drop, false, length, not, take, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
 from native.Bool use eqb, ltb
 from native.List use get_elem?, replicate
 from std.List use map
@@ -55,6 +55,10 @@ Reads old new from_ to bytes =
     (to ≡ from_ + length bytes)
     × ((at : ℕ) → at < to → old at ≡ byte_at from_ bytes at)
     × ((at : ℕ) → new at ≡ cond (ltb at to) None (old at))
+
+-- A list with these bytes over its own from `at` on.
+abbrev pub patch : (list : List ℕ) (at : ℕ) → List ℕ → List ℕ
+patch list at bytes = take at list ++ (bytes ++ drop (at + length bytes) list)
 
 -- How many of the `count` offsets from `from` on have a byte.
 abbrev pub counted : (ℕ → Option ℕ) → (from_ count : ℕ) → ℕ

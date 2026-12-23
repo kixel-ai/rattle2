@@ -19,6 +19,10 @@ pub fn read(it: &mut Assembler, max: usize) -> Option<Vec<u8>> {
     it.read(max)
 }
 
+pub fn read_into(it: &mut Assembler, out: &mut [u8]) -> usize {
+    it.read_into(out)
+}
+
 pub fn send_buffer() -> SendBuffer {
     SendBuffer::new()
 }

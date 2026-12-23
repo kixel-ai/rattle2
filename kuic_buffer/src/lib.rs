@@ -54,6 +54,13 @@ impl Assembler {
         self.0.read(max).map(Bytes::from)
     }
 
+    /// Takes the next bytes to the front of `out`, and returns how many: fewer than it has only if the next one didn't come
+    /// yet. Unlike `read` it allocates nothing, but while a peer's many gaps have the bytes in one window.
+    #[must_use = "says how many bytes of `out` are the stream's"]
+    pub fn read_into(&mut self, out: &mut [u8]) -> usize {
+        self.0.read_into(out)
+    }
+
     /// Where the next read begins.
     pub fn bytes_read(&self) -> u64 {
         self.0.bytes_read()

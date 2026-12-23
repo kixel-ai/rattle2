@@ -30,9 +30,6 @@ pub struct Peer {
     pub asks: BTreeSet<Path>,
     /// The forwarding nodes it offers a route to.
     pub offers: BTreeSet<NodeName>,
-    /// What it was offered of each forwarding node: `None` once a closed session this node named ended the route, until
-    /// its next offer or explicit end.
-    pub sent: BTreeMap<NodeName, Option<Offer>>,
     /// Claims it gave this node, as an endpoint or across a grant.
     pub given: BTreeMap<Path, BTreeMap<Identity, Claim>>,
     /// Claims this node announced to it, by path, as an endpoint or across a grant.
@@ -83,11 +80,15 @@ impl Peer {
     }
 
     /// Whether what it gives ranks as draining here: it sent GOAWAY, or it is stale.
-    pub fn demoted(&self) -> bool {
+    pub fn demoted(&self) -> bool
+        ensures { result ≡ self.now.draining || self.now.stale }
+    {
         self.draining || self.stale
     }
 
-    pub fn routing(&self) -> Option<NodeName> {
+    pub fn routing(&self) -> Option<NodeName>
+        ensures { result ≡ specs.routing self.now.port.role }
+    {
         self.port.routing()
     }
 }

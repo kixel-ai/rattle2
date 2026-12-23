@@ -1,17 +1,21 @@
 //! The types that cross between safe Rust and MIR, and how a value of each does.
 
 use crate::emit::{Emitter, number};
-use crate::interface::{Variant, Written};
+use crate::interface::{Form, Variant, Written};
 use crate::ops::{Number, Scalar};
 use crate::syntax::{Format, Int};
 use crate::types::{Id, Type};
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The one `Vec` that crosses, as MIR names it. Rust frees its block, so the allocator has to be the one that `rt` has.
+/// The `Vec` that crosses, as MIR names it. Rust frees its block, so the allocator has to be the one that `rt` has.
 const VEC: &str = "alloc::vec::Vec";
 const GLOBAL: &str = "alloc::alloc::Global";
 const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
+/// A `Vec<u8>` that Rattle proved is UTF-8.
+const STRING: &str = "std::string::String";
+/// How a type that the compiler made starts, such as a tuple.
+const GENERATED: &str = "generated_";
 
 /// A type in a signature, which reads the same in Rattle and in Rust apart from `MaybeNan`.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,12 +34,15 @@ pub enum Surface {
     Str {
         lifetime: Option<String>,
     },
-    /// `Vec<u8>`, whose block goes to the other side.
-    Vec,
-    /// `&mut Vec<u8>`. The two lay out a `Vec` in different ways, so MIR gets one of its own for the call.
-    VecMut {
-        lifetime: Option<String>,
+    /// Its block goes to the other side if the elements have one layout there. Otherwise each is converted.
+    Vec(Box<Surface>),
+    String,
+    Array {
+        element: Box<Surface>,
+        len: u64,
     },
+    /// Two or more.
+    Tuple(Vec<Surface>),
     Option(Box<Surface>),
     Result(Box<Surface>, Box<Surface>),
     /// A public type of the crate.
@@ -47,7 +54,8 @@ pub enum Surface {
         /// Where Rattle's compiler found it. MIR also has that, but not behind a reference.
         path: Option<String>,
     },
-    /// A reference to a public type of the crate.
+    /// A reference to a public type of the crate, or a `&mut` to a `Vec` or a `String`. If Rust lays that out in its own
+    /// way, MIR gets a value of its own for the call.
     Reference {
         lifetime: Option<String>,
         is_mut: bool,
@@ -102,12 +110,9 @@ impl Surface {
     pub fn read(written: &Written, owner: Option<&Surface>) -> Result<Surface> {
         let mut surface = Surface::parse_in(&written.text, owner)?;
         let mut paths = written.paths.iter();
-        // Nothing needs to know these, since a callback can't have a reference to one.
-        if !matches!(surface, Surface::Callback(_)) {
-            surface.find(&mut paths)?;
-            if let Some(it) = paths.next() {
-                return Err(format!("`{}` doesn't name {it}", written.text));
-            }
+        surface.find(&mut paths)?;
+        if let Some(it) = paths.next() {
+            return Err(format!("`{}` doesn't name {it}", written.text));
         }
         Ok(surface)
     }
@@ -116,14 +121,24 @@ impl Surface {
         match self {
             Surface::Option(inner)
             | Surface::Reference { target: inner, .. }
+            | Surface::Array { element: inner, .. }
             | Surface::Slice { element: inner, .. } => inner.find(paths),
+            Surface::Tuple(fields) => fields.iter_mut().try_for_each(|it| it.find(paths)),
+            Surface::Callback(it) => {
+                it.parameters.iter_mut().try_for_each(|it| it.find(paths))?;
+                it.result.find(paths)
+            }
             Surface::Result(ok, err) => {
                 ok.find(paths)?;
                 err.find(paths)
             }
-            Surface::Vec | Surface::VecMut { .. } => match paths.next() {
-                Some(it) if it == VEC => Ok(()),
+            Surface::Vec(element) => match paths.next() {
+                Some(it) if it == VEC => element.find(paths),
                 _ => Err("its `Vec` isn't the library's".into()),
+            },
+            Surface::String => match paths.next() {
+                Some(it) if it == STRING => Ok(()),
+                _ => Err("its `String` isn't the library's".into()),
             },
             Surface::Named { name, path, .. } => {
                 let found = paths.next();
@@ -159,32 +174,52 @@ impl Surface {
         }
     }
 
-    /// Whether it leads to a type of the crate, which MIR doesn't name, or to a `Vec`.
-    pub fn has_reference(&self) -> bool {
+    /// The types that it is made of.
+    fn parts(&self) -> Vec<&Surface> {
         match self {
-            Surface::Reference { .. } | Surface::VecMut { .. } => true,
-            Surface::Option(inner) => inner.has_reference(),
-            Surface::Result(ok, err) => ok.has_reference() || err.has_reference(),
-            _ => false,
+            Surface::Slice { element: it, .. }
+            | Surface::Array { element: it, .. }
+            | Surface::Vec(it)
+            | Surface::Option(it)
+            | Surface::Reference { target: it, .. } => vec![it],
+            Surface::Result(ok, err) => vec![ok, err],
+            Surface::Tuple(fields) => fields.iter().collect(),
+            Surface::Callback(it) => it.parameters.iter().chain([&*it.result]).collect(),
+            _ => Vec::new(),
         }
     }
 
-    /// Whether a callback can take or give it. The code that calls one has no name for the types of the crate.
-    fn is_plain(&self) -> bool {
-        match self {
-            Surface::Unit
-            | Surface::Scalar(_)
-            | Surface::Float(_)
-            | Surface::MaybeNan(_)
-            | Surface::Str { .. } => true,
-            Surface::Slice { element: it, .. } | Surface::Option(it) => it.is_plain(),
-            Surface::Result(ok, err) => ok.is_plain() && err.is_plain(),
-            Surface::Vec
-            | Surface::VecMut { .. }
-            | Surface::Named { .. }
-            | Surface::Reference { .. }
-            | Surface::Callback(_) => false,
+    /// Whether it leads to a value that MIR only has the address of, and doesn't name.
+    pub fn has_reference(&self) -> bool {
+        matches!(self, Surface::Reference { .. })
+            || self.parts().into_iter().any(Surface::has_reference)
+    }
+
+    /// Whether it has a type of the crate in it.
+    pub fn has_named(&self) -> bool {
+        matches!(self, Surface::Named { .. }) || self.parts().into_iter().any(Surface::has_named)
+    }
+
+    /// The same type outside of the `impl` that it is in.
+    fn without_self(mut self) -> Surface {
+        match &mut self {
+            Surface::Named { is_self, .. } => *is_self = false,
+            Surface::Slice { element: it, .. }
+            | Surface::Array { element: it, .. }
+            | Surface::Vec(it)
+            | Surface::Option(it) => **it = it.clone().without_self(),
+            Surface::Result(ok, err) => {
+                **ok = ok.clone().without_self();
+                **err = err.clone().without_self();
+            }
+            Surface::Tuple(fields) => {
+                for it in fields {
+                    *it = it.clone().without_self();
+                }
+            }
+            _ => {}
         }
+        self
     }
 
     pub fn rust(&self) -> String {
@@ -201,8 +236,13 @@ impl Surface {
                 format!("&{}{access}[{}]", lifetime(it), element.rust())
             }
             Surface::Str { lifetime: it } => format!("&{}str", lifetime(it)),
-            Surface::Vec => "Vec<u8>".into(),
-            Surface::VecMut { lifetime: it } => format!("&{}mut Vec<u8>", lifetime(it)),
+            Surface::Vec(element) => format!("Vec<{}>", element.rust()),
+            Surface::String => "String".into(),
+            Surface::Array { element, len } => format!("[{}; {len}]", element.rust()),
+            Surface::Tuple(fields) => {
+                let fields: Vec<String> = fields.iter().map(Surface::rust).collect();
+                format!("({})", fields.join(", "))
+            }
             Surface::Option(inner) => format!("Option<{}>", inner.rust()),
             Surface::Result(ok, err) => format!("Result<{}, {}>", ok.rust(), err.rust()),
             Surface::Named { is_self: true, .. } => "Self".into(),
@@ -247,7 +287,7 @@ fn lex(text: &str) -> Result<Vec<String>> {
             rest.find(|it| !is_word(it)).unwrap_or(rest.len())
         } else if rest.starts_with("->") {
             2
-        } else if "&<>()[],+".contains(first) {
+        } else if "&<>()[],;+".contains(first) {
             1
         } else {
             return Err(format!("no rule for its `{first}`"));
@@ -300,10 +340,32 @@ impl Parser<'_> {
         let word = self.next()?;
         Ok(match word.as_str() {
             "(" => {
-                self.expect(")")
-                    .map_err(|_| "it has a tuple or parentheses".to_string())?;
-                Surface::Unit
+                let mut fields = Vec::new();
+                while !self.take(")") {
+                    fields.push(self.surface()?);
+                    if !self.take(",") {
+                        self.expect(")")?;
+                        break;
+                    }
+                }
+                match fields.len() {
+                    0 => Surface::Unit,
+                    1 => return Err("it has parentheses, or a tuple of one".into()),
+                    _ => Surface::Tuple(fields),
+                }
             }
+            "[" => {
+                let element = Box::new(self.surface()?);
+                self.expect(";")?;
+                let len = self.next()?;
+                let len = len
+                    .replace('_', "")
+                    .parse()
+                    .map_err(|_| format!("the length `{len}` isn't written as a decimal number"))?;
+                self.expect("]")?;
+                Surface::Array { element, len }
+            }
+            "String" => Surface::String,
             "&" => self.reference()?,
             "f32" => Surface::Float(Format::F32),
             "f64" => Surface::Float(Format::F64),
@@ -319,11 +381,9 @@ impl Parser<'_> {
             }
             "Vec" => {
                 self.expect("<")?;
-                if self.surface()? != Surface::Scalar("u8".into()) {
-                    return Err("the only `Vec` that crosses is `Vec<u8>`".into());
-                }
+                let element = self.surface()?;
                 self.expect(">")?;
-                Surface::Vec
+                Surface::Vec(Box::new(element))
             }
             "Option" => {
                 self.expect("<")?;
@@ -377,15 +437,20 @@ impl Parser<'_> {
         let is_mut = self.take("mut");
         if self.take("[") {
             let element = self.surface()?;
+            if self.take(";") {
+                return Err("a reference to an array should be to a slice".into());
+            }
             self.expect("]")?;
             // Others would need a copy. `check` looks at a type of the crate.
             let (Surface::Scalar(_)
             | Surface::Float(_)
             | Surface::MaybeNan(_)
+            | Surface::Array { .. }
             | Surface::Named { .. }) = element
             else {
                 return Err(
-                    "a slice's elements have to be numbers, `bool` or a `Copy` struct".into(),
+                    "a slice's elements have to be numbers, `bool`, arrays or a `Copy` struct"
+                        .into(),
                 );
             };
             return Ok(Surface::Slice {
@@ -403,13 +468,18 @@ impl Parser<'_> {
             return Ok(callback);
         }
         match self.surface() {
-            Ok(target @ Surface::Named { .. }) => Ok(Surface::Reference {
-                lifetime,
-                is_mut,
-                target: Box::new(target),
-            }),
-            Ok(Surface::Vec) if is_mut => Ok(Surface::VecMut { lifetime }),
-            Ok(Surface::Vec) => Err("a `&Vec<u8>` should be a `&[u8]`".into()),
+            Ok(Surface::Vec(it)) if !is_mut => {
+                let it = it.rust();
+                Err(format!("a `&Vec<{it}>` should be a `&[{it}]`"))
+            }
+            Ok(Surface::String) if !is_mut => Err("a `&String` should be a `&str`".into()),
+            Ok(target @ (Surface::Named { .. } | Surface::Vec(_) | Surface::String)) => {
+                Ok(Surface::Reference {
+                    lifetime,
+                    is_mut,
+                    target: Box::new(target),
+                })
+            }
             _ => Err("no rule for what its reference leads to".into()),
         }
     }
@@ -444,8 +514,15 @@ impl Parser<'_> {
         {
             return Err("a callback's own types have a named lifetime".into());
         }
-        if !parameters.iter().chain([&result]).all(Surface::is_plain) {
-            return Err("no rule for a type of the crate or a `Vec` in a callback".into());
+        if parameters
+            .iter()
+            .chain([&result])
+            .any(Surface::has_reference)
+        {
+            return Err(
+                "a callback takes and gives types of the crate, a `Vec` and a `String` only by value"
+                    .into(),
+            );
         }
         let mut is_unconditional = false;
         while self.take("+") {
@@ -469,16 +546,61 @@ impl Parser<'_> {
 
 // ---- Values
 
-/// Rust lays out a `Vec` and an enum in its own way, so MIR can't have the address of one.
+/// Rust lays out what this leads to in its own way, so MIR can't have its address.
 fn only_a_parameter(surface: &Surface) -> String {
-    let way = match surface {
-        Surface::VecMut { .. } => "be a function's own parameter",
-        _ => "lead to a `Copy` enum, be a `&`, and be a function's own parameter",
-    };
     format!(
-        "no translation here for `{}`, which has to {way}",
+        "no translation here for `{}`, which has to be a function's own parameter",
         surface.rust()
     )
+}
+
+/// What a public type of the crate is in Rust.
+pub enum Kind {
+    /// Rust can only pass its values on. If all its fields are public, this is why it isn't a [`Value`].
+    Opaque(Option<String>),
+    Value(Value),
+}
+
+/// A struct or an enum with nothing to hide. Rust has one of its own, with the same variants and fields.
+pub struct Value {
+    /// The one variant of a struct has no name.
+    pub variants: Vec<(String, Form, Vec<Part>)>,
+    /// The order of a struct's fields in memory, if Rust has them just as MIR does.
+    pub order: Option<Vec<usize>>,
+    pub traits: Traits,
+}
+
+pub struct Part {
+    pub name: String,
+    pub surface: Surface,
+    pub id: Id,
+}
+
+/// What a type can derive.
+#[derive(Clone, Copy)]
+pub struct Traits {
+    pub clone: bool,
+    pub debug: bool,
+    pub partial_eq: bool,
+    pub eq: bool,
+}
+
+impl Traits {
+    pub const ALL: Traits = Traits {
+        clone: true,
+        debug: true,
+        partial_eq: true,
+        eq: true,
+    };
+
+    pub fn and(self, other: Traits) -> Traits {
+        Traits {
+            clone: self.clone && other.clone,
+            debug: self.debug && other.debug,
+            partial_eq: self.partial_eq && other.partial_eq,
+            eq: self.eq && other.eq,
+        }
+    }
 }
 
 /// A public type of the crate, once something has used it.
@@ -518,8 +640,28 @@ impl Emitter<'_, '_> {
                 }
             }
             (Surface::Str { .. }, Type::Named(path, _)) => path == "core::str::RefStr",
-            (Surface::Vec, Type::Named(..)) => id == self.vec(),
-            (Surface::VecMut { .. }, Type::NonNull) => true,
+            (Surface::Vec(element), Type::Named(path, arguments)) => match arguments[..] {
+                [own, ..] if path == VEC && id == self.vec(own) => {
+                    self.check(element, own)?;
+                    self.check_room(element, own)?;
+                    true
+                }
+                _ => false,
+            },
+            (Surface::String, Type::Named(path, _)) => path == STRING,
+            (Surface::Array { element, len }, Type::Array(own, own_len)) => {
+                self.check(element, own)?;
+                *len == own_len
+            }
+            (Surface::Tuple(surfaces), Type::Named(..)) => match self.tuple(id)? {
+                Some(own) if own.len() == surfaces.len() => {
+                    for (surface, own) in surfaces.iter().zip(own) {
+                        self.check(surface, own)?;
+                    }
+                    true
+                }
+                _ => false,
+            },
             (Surface::Option(inner), Type::Named(path, arguments)) => match arguments[..] {
                 [own] if path == "core::option::Option" => {
                     self.check(inner, own)?;
@@ -570,19 +712,149 @@ impl Emitter<'_, '_> {
     }
 
     /// Rust's slice and MIR's have the same elements only if the wrapper is MIR's own type.
-    fn check_element(&self, element: &Surface, id: Id) -> Result<()> {
-        let Surface::Named { name, .. } = element else {
+    fn check_element(&mut self, element: &Surface, id: Id) -> Result<()> {
+        // `incoming` looks at the alignment of a `u128`.
+        if let Surface::Scalar(_) = element {
             return Ok(());
-        };
-        if self.variants_of(id).is_some() {
+        }
+        if !self.is_exact(element, id)? {
             return Err(format!(
-                "a slice of the enum `{name}` would need a copy, as Rust lays it out in its own way"
+                "a slice of `{}` would need a copy, as Rust lays it out in its own way",
+                element.rust()
             ));
         }
-        if !self.is_copy(id)? {
-            return Err(format!("the elements of a slice of `{name}` aren't `Copy`"));
+        let mut element = element;
+        let mut id = id;
+        while let (Surface::Array { element: inner, .. }, Type::Array(own, _)) =
+            (element, self.types.get(id))
+        {
+            (element, id) = (inner, *own);
+        }
+        match element {
+            Surface::Named { name, .. } if !self.is_copy(id)? => {
+                Err(format!("the elements of a slice of `{name}` aren't `Copy`"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The two count the room for elements without a size differently, and Rust may align a `u128` less.
+    fn check_room(&mut self, element: &Surface, id: Id) -> Result<()> {
+        let is_empty = self.layouts(id)?.iter().any(|it| it.size == 0);
+        if is_empty || self.is_wide(id) {
+            return Err(format!(
+                "no translation for a `Vec` of `{}`, whose elements have no size or are of 128 bits",
+                element.rust()
+            ));
         }
         Ok(())
+    }
+
+    /// The fields of a tuple. It is as good as one if it only looks the same.
+    fn tuple(&mut self, id: Id) -> Result<Option<Vec<Id>>> {
+        let Type::Named(path, arguments) = self.types.get(id).clone() else {
+            return Ok(None);
+        };
+        if !path.starts_with(GENERATED) || !self.is_struct(id)? {
+            return Ok(None);
+        }
+        let variants = self.types.variants(&path, &arguments)?;
+        Ok((variants == [arguments]).then(|| variants.concat()))
+    }
+
+    /// Whether Rust has the same bytes for it as MIR, so that either can use the other's address.
+    pub fn is_exact(&mut self, surface: &Surface, id: Id) -> Result<bool> {
+        Ok(match surface {
+            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) => true,
+            Surface::Scalar(name) => !name.ends_with("128"),
+            Surface::Array { element, .. } => match *self.types.get(id) {
+                Type::Array(own, _) => self.is_exact(element, own)?,
+                _ => false,
+            },
+            Surface::Named { .. } if self.variants_of(id).is_some() => false,
+            Surface::Named { .. } => match &*self.kind(id)? {
+                Kind::Opaque(_) => true,
+                Kind::Value(it) => it.order.is_some(),
+            },
+            _ => false,
+        })
+    }
+
+    /// Whether a value of its own for MIR takes no more than moving this one. If it is also `shared`, two may be there
+    /// at once: none of its types can change through a `&`, as an opaque one might.
+    pub fn is_shallow(&mut self, surface: &Surface, id: Id, is_shared: bool) -> Result<bool> {
+        let own = match (surface, self.types.get(id).clone()) {
+            (Surface::Vec(element), Type::Named(_, arguments)) => {
+                return self.is_exact(element, arguments[0]);
+            }
+            (Surface::Slice { is_mut, .. }, _) => return Ok(!(*is_mut && is_shared)),
+            (Surface::Named { .. }, _) => {
+                let kind = self.kind(id)?;
+                let Kind::Value(it) = &*kind else {
+                    return Ok(!is_shared || self.is_copy(id)?);
+                };
+                for part in it.variants.iter().flat_map(|(.., parts)| parts) {
+                    if !self.is_shallow(&part.surface, part.id, is_shared)? {
+                        return Ok(false);
+                    }
+                }
+                return Ok(true);
+            }
+            (Surface::Tuple(_), _) => self.tuple(id)?.unwrap_or_default(),
+            (Surface::Array { .. }, Type::Array(own, _)) => vec![own],
+            (Surface::Option(_) | Surface::Result(..), Type::Named(_, arguments)) => arguments,
+            _ => return Ok(true),
+        };
+        for (surface, own) in surface.parts().into_iter().zip(own) {
+            if !self.is_shallow(surface, own, is_shared)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// What a type that has it as a field can derive.
+    pub fn traits_of(&mut self, surface: &Surface, id: Id) -> Result<Traits> {
+        let all = Traits::ALL;
+        let none = Traits {
+            clone: false,
+            debug: false,
+            partial_eq: false,
+            eq: false,
+        };
+        let own = match (surface, self.types.get(id).clone()) {
+            (Surface::Float(_) | Surface::MaybeNan(_), _) => {
+                return Ok(Traits { eq: false, ..all });
+            }
+            (Surface::Reference { .. } | Surface::Callback(_), _) => return Ok(none),
+            (Surface::Named { .. }, _) => {
+                return Ok(match &*self.kind(id)? {
+                    Kind::Value(it) => it.traits,
+                    Kind::Opaque(_) => Traits {
+                        clone: self.is_copy(id)?,
+                        ..none
+                    },
+                });
+            }
+            (Surface::Tuple(fields), _) if fields.len() > 12 => return Ok(none),
+            (Surface::Tuple(_), _) => self.tuple(id)?.unwrap_or_default(),
+            (Surface::Array { .. }, Type::Array(own, _)) => vec![own],
+            (_, Type::Named(_, arguments)) => arguments,
+            _ => Vec::new(),
+        };
+        let mut traits = all;
+        for (surface, own) in surface.parts().into_iter().zip(own) {
+            traits = traits.and(self.traits_of(surface, own)?);
+        }
+        if let Surface::Slice { is_mut: true, .. } = surface {
+            traits.clone = false;
+        }
+        Ok(traits)
+    }
+
+    /// Whether Rust has a type of its own for a public type of the crate. What is wrong with one, its wrapper says.
+    pub fn is_value(&mut self, id: Id) -> bool {
+        self.variants_of(id).is_some() || matches!(self.kind(id).as_deref(), Ok(Kind::Value(_)))
     }
 
     /// The variants of a public enum of the crate.
@@ -600,9 +872,12 @@ impl Emitter<'_, '_> {
             | Surface::Scalar(_)
             | Surface::Float(_)
             | Surface::MaybeNan(_)
-            | Surface::Vec => false,
-            Surface::Option(inner) => self.may_borrow(inner),
-            Surface::Result(ok, err) => self.may_borrow(ok) || self.may_borrow(err),
+            | Surface::String => false,
+            Surface::Vec(_)
+            | Surface::Array { .. }
+            | Surface::Tuple(_)
+            | Surface::Option(_)
+            | Surface::Result(..) => surface.parts().into_iter().any(|it| self.may_borrow(it)),
             // The source may leave its lifetimes out.
             Surface::Named { path, .. } => {
                 let shape = path.as_ref().and_then(|it| self.interface.types.get(it));
@@ -610,26 +885,23 @@ impl Emitter<'_, '_> {
             }
             Surface::Slice { .. }
             | Surface::Str { .. }
-            | Surface::VecMut { .. }
             | Surface::Reference { .. }
             | Surface::Callback(_) => true,
         }
     }
 
-    /// `Vec<u8>` in MIR.
-    pub fn vec(&mut self) -> Id {
-        let byte = self.types.intern(Type::Int(Int::U8));
+    /// The `Vec` of this in MIR.
+    pub fn vec(&mut self, element: Id) -> Id {
         let global = self.types.intern(Type::Named(GLOBAL.into(), Vec::new()));
         let witness = Type::Witness(GLOBAL_ALLOCATOR.into(), Vec::new());
         let witness = self.types.intern(witness);
         self.types
-            .intern(Type::Named(VEC.into(), vec![byte, global, witness]))
+            .intern(Type::Named(VEC.into(), vec![element, global, witness]))
     }
 
-    /// MIR's types for a `Vec<u8>`, its header and its allocator. The pin fixes what the header's numbers are: the
+    /// MIR's types for this `Vec`, its header and its allocator. The pin fixes what the header's numbers are: the
     /// capacity, and then the length.
-    fn vec_types(&mut self) -> Result<[String; 3]> {
-        let id = self.vec();
+    fn vec_types(&mut self, id: Id) -> Result<[String; 3]> {
         let changed = || "its `Vec` isn't the one that mir2rs knows".to_string();
         let Type::Named(path, arguments) = self.types.get(id).clone() else {
             return Err(changed());
@@ -652,21 +924,55 @@ impl Emitter<'_, '_> {
         Ok([self.ty(id)?, self.ty(header)?, self.ty(global)?])
     }
 
-    /// MIR's `Vec<u8>` for one of Rust's, which this takes.
-    pub fn vec_incoming(&mut self, value: &str) -> Result<String> {
-        let [ty, header, global] = self.vec_types()?;
+    /// MIR's `Vec` for one of Rust's, which this takes.
+    fn vec_incoming(&mut self, element: &Surface, id: Id, value: &str) -> Result<String> {
+        let [ty, header, global] = self.vec_types(id)?;
+        let own = self.argument(id, 0)?;
+        let items = match self.is_exact(element, own)? {
+            true => {
+                self.wrap(element, own);
+                value.to_string()
+            }
+            false => format!(
+                "{value}.into_iter().map(|it| {}).collect::<Vec<{}>>()",
+                self.incoming(element, own, "it")?,
+                self.ty(own)?
+            ),
+        };
         Ok(format!(
-            "{{ let (block, capacity, len) = rt::vec_parts({value}); \
+            "{{ let (block, capacity, len) = rt::vec_parts({items}); \
              {ty} {{ f0: {header} {{ f0: block, f1: capacity, f2: len }}, f1: {global} {{}} }} }}"
         ))
     }
 
-    /// Rust's `Vec<u8>` for one of MIR's.
-    pub fn vec_outgoing(&mut self, value: &str) -> Result<String> {
-        self.vec_types()?;
+    /// Rust's `Vec` for one of MIR's.
+    fn vec_outgoing(&mut self, element: &Surface, id: Id, value: &str) -> Result<String> {
+        self.vec_types(id)?;
+        let own = self.argument(id, 0)?;
+        let (ty, rest) = match self.is_exact(element, own)? {
+            true => {
+                self.wrap(element, own);
+                (element.rust(), String::new())
+            }
+            false => {
+                let value = self.outgoing(element, own, "it")?;
+                let rest = format!(".into_iter().map(|it| {value}).collect::<Vec<_>>()");
+                (self.ty(own)?, rest)
+            }
+        };
         Ok(format!(
-            "{{ let it = {value}.f0; rt::vec_from(it.f0, it.f1, it.f2) }}"
+            "{{ let it = {value}.f0; rt::vec_from::<{ty}>(it.f0, it.f1, it.f2){rest} }}"
         ))
+    }
+
+    /// The `Vec<u8>` in MIR's `String`.
+    fn string_bytes(&mut self, id: Id) -> Result<Id> {
+        let bytes = self.only_field(id)?;
+        let byte = self.types.intern(Type::Int(Int::U8));
+        match bytes == self.vec(byte) {
+            true => Ok(bytes),
+            false => Err("its `String` isn't the one that mir2rs knows".into()),
+        }
     }
 
     /// MIR's value for one of Rust's, which has to be a place.
@@ -703,8 +1009,31 @@ impl Emitter<'_, '_> {
                     "{ty} {{ f0: {bytes} {{ f1: {place}.len(), f0: {place}.as_ptr().cast_mut() }} }}"
                 )
             }
-            Surface::Vec => self.vec_incoming(place)?,
-            Surface::VecMut { .. } => return Err(only_a_parameter(surface)),
+            Surface::Vec(element) => self.vec_incoming(element, id, place)?,
+            Surface::String => {
+                let bytes = self.string_bytes(id)?;
+                let element = Surface::Scalar("u8".into());
+                let bytes = self.vec_incoming(&element, bytes, &format!("{place}.into_bytes()"))?;
+                format!("{ty} {{ f0: {bytes} }}")
+            }
+            Surface::Array { element, .. } => {
+                let Type::Array(own, _) = *self.types.get(id) else {
+                    return Err(format!("{} isn't an array", self.types.name(id)));
+                };
+                match self.incoming(element, own, "it")? {
+                    it if it == "it" => place.to_string(),
+                    it => format!("{place}.map(|it| {it})"),
+                }
+            }
+            Surface::Tuple(surfaces) => {
+                let own = self.tuple(id)?.unwrap_or_default();
+                let mut fields = Vec::new();
+                for (index, (surface, own)) in surfaces.iter().zip(own).enumerate() {
+                    fields.push(self.incoming(surface, own, &format!("all.{index}"))?);
+                }
+                let value = self.construct(id, 0, &fields)?;
+                format!("{{ let mut all = {place}; {value} }}")
+            }
             Surface::Option(inner) => {
                 let own = self.argument(id, 0)?;
                 let inner = self.incoming(inner, own, "it")?;
@@ -718,7 +1047,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
-                if self.variants_of(id).is_some() {
+                if self.is_value(id) {
                     return Ok(format!("{name}__into_mir({place})"));
                 }
                 match self.is_copy(id)? {
@@ -732,7 +1061,7 @@ impl Emitter<'_, '_> {
             Surface::Reference { is_mut, target, .. } => {
                 let own = self.target(target)?;
                 self.wrap(target, own);
-                if self.variants_of(own).is_some() {
+                if self.is_lent(target, own)? {
                     return Err(only_a_parameter(surface));
                 }
                 match is_mut {
@@ -769,8 +1098,30 @@ impl Emitter<'_, '_> {
             Surface::Str { .. } => format!(
                 "{{ let it = {value}.f0; core::str::from_utf8_unchecked(core::slice::from_raw_parts(it.f0, it.f1)) }}"
             ),
-            Surface::Vec => self.vec_outgoing(value)?,
-            Surface::VecMut { .. } => return Err(only_a_parameter(surface)),
+            Surface::Vec(element) => self.vec_outgoing(element, id, value)?,
+            Surface::String => {
+                let bytes = self.string_bytes(id)?;
+                let element = Surface::Scalar("u8".into());
+                let bytes = self.vec_outgoing(&element, bytes, &format!("{value}.f0"))?;
+                format!("String::from_utf8_unchecked({bytes})")
+            }
+            Surface::Array { element, .. } => {
+                let Type::Array(own, _) = *self.types.get(id) else {
+                    return Err(format!("{} isn't an array", self.types.name(id)));
+                };
+                match self.outgoing(element, own, "it")? {
+                    it if it == "it" => value.to_string(),
+                    it => format!("{value}.map(|it| {it})"),
+                }
+            }
+            Surface::Tuple(surfaces) => {
+                let own = self.tuple(id)?.unwrap_or_default();
+                let mut fields = Vec::new();
+                for (index, (surface, own)) in surfaces.iter().zip(own).enumerate() {
+                    fields.push(self.outgoing(surface, own, &format!("all.f{index}"))?);
+                }
+                format!("{{ let all: {ty} = {value}; ({}) }}", fields.join(", "))
+            }
             Surface::Option(inner) => {
                 let own = self.argument(id, 0)?;
                 let some = self.payload(inner, id, own, (1, 0))?;
@@ -788,7 +1139,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
-                if self.variants_of(id).is_some() {
+                if self.is_value(id) {
                     return Ok(format!("{name}__from_mir({value})"));
                 }
                 let value = match self.is_copy(id)? {
@@ -800,12 +1151,10 @@ impl Emitter<'_, '_> {
             Surface::Reference { is_mut, target, .. } => {
                 let own = self.target(target)?;
                 self.wrap(target, own);
-                let Surface::Named { name, .. } = &**target else {
-                    return Err("a reference has to lead to a type of the crate".into());
+                let name = match &**target {
+                    Surface::Named { name, .. } if !self.is_lent(target, own)? => name,
+                    _ => return Err(only_a_parameter(surface)),
                 };
-                if self.variants_of(own).is_some() {
-                    return Err(only_a_parameter(surface));
-                }
                 match is_mut {
                     true => format!("&mut *{value}.cast::<{name}>()"),
                     false => format!("&*{value}.cast::<{name}>()"),
@@ -815,17 +1164,87 @@ impl Emitter<'_, '_> {
         })
     }
 
+    /// Whether MIR has no use for the address of Rust's value, and needs one of its own.
+    pub fn is_lent(&mut self, target: &Surface, own: Id) -> Result<bool> {
+        Ok(match target {
+            Surface::Named { .. } => self.is_value(own) && !self.is_exact(target, own)?,
+            _ => true,
+        })
+    }
+
     /// The type that a reference leads to, which MIR doesn't say.
     pub fn target(&mut self, target: &Surface) -> Result<Id> {
         match target {
+            Surface::Vec(element) => {
+                let element = self.target(element)?;
+                Ok(self.vec(element))
+            }
+            Surface::String => Ok(self.types.intern(Type::Named(STRING.into(), Vec::new()))),
+            Surface::Scalar(name) => scalar(name).map(|it| self.types.intern(it)),
+            Surface::Float(format) => Ok(self.types.intern(Type::Float(*format))),
+            Surface::MaybeNan(format) => Ok(self.types.intern(Type::MaybeNan(*format))),
+            Surface::Array { element, len } => {
+                let element = self.target(element)?;
+                Ok(self.types.intern(Type::Array(element, *len)))
+            }
             Surface::Named {
                 path: Some(path), ..
             } => Ok(self.types.intern(Type::Named(path.clone(), Vec::new()))),
             _ => Err(format!(
-                "no translation for a reference to `{}` in a conversion",
+                "no translation for a reference to `{}` here",
                 target.rust()
             )),
         }
+    }
+
+    /// The Rust type for one of MIR's that has no source, if MIR says all that there is to know of it.
+    pub fn surface_of(&mut self, id: Id) -> Result<Surface> {
+        let own = self.types.get(id).clone();
+        if let Some(Scalar::Bool | Scalar::Number(_)) = Scalar::of(&own) {
+            return Ok(Surface::Scalar(self.types.name(id)));
+        }
+        let refused =
+            |emitter: &Self| Err(format!("no safe Rust type for {}", emitter.types.name(id)));
+        Ok(match own {
+            Type::Unit => Surface::Unit,
+            Type::Array(element, len) => Surface::Array {
+                element: Box::new(self.surface_of(element)?),
+                len,
+            },
+            Type::Named(path, arguments) => match (path.as_str(), &arguments[..]) {
+                (STRING, []) => Surface::String,
+                (VEC, &[element, ..]) if id == self.vec(element) => {
+                    Surface::Vec(Box::new(self.surface_of(element)?))
+                }
+                ("core::option::Option", &[inner]) => {
+                    Surface::Option(Box::new(self.surface_of(inner)?))
+                }
+                ("core::result::Result", &[ok, err]) => Surface::Result(
+                    Box::new(self.surface_of(ok)?),
+                    Box::new(self.surface_of(err)?),
+                ),
+                (_, []) if let Some(shape) = self.interface.types.get(&path) => {
+                    if let Some(it) = shape.lifetimes.first() {
+                        return Err(format!("no name here for the lifetime `{it}` of {path}"));
+                    }
+                    Surface::Named {
+                        name: path.rsplit("::").next().unwrap_or(&path).to_string(),
+                        lifetimes: Vec::new(),
+                        is_self: false,
+                        path: Some(path),
+                    }
+                }
+                _ => match self.tuple(id)? {
+                    Some(fields) if fields.len() > 1 => {
+                        let fields: Result<_> =
+                            fields.into_iter().map(|it| self.surface_of(it)).collect();
+                        Surface::Tuple(fields?)
+                    }
+                    _ => return refused(self),
+                },
+            },
+            _ => return refused(self),
+        })
     }
 
     /// Whether a public type of the crate is `Copy`. If it isn't, its wrapper drops it.
@@ -875,6 +1294,11 @@ impl Emitter<'_, '_> {
     }
 
     pub fn wrap(&mut self, surface: &Surface, id: Id) {
+        if let (Surface::Array { element, .. }, &Type::Array(own, _)) =
+            (surface, self.types.get(id))
+        {
+            return self.wrap(element, own);
+        }
         let Surface::Named { name, .. } = surface else {
             return;
         };
@@ -884,5 +1308,51 @@ impl Emitter<'_, '_> {
                 id,
             });
         }
+    }
+}
+
+/// MIR's type for a number or `bool`.
+fn scalar(name: &str) -> Result<Type> {
+    Ok(match name {
+        "bool" => Type::Bool,
+        "usize" => Type::Usize,
+        "isize" => Type::Isize,
+        "u8" => Type::Int(Int::U8),
+        "u16" => Type::Int(Int::U16),
+        "u32" => Type::Int(Int::U32),
+        "u64" => Type::Int(Int::U64),
+        "u128" => Type::Int(Int::U128),
+        "i8" => Type::Int(Int::I8),
+        "i16" => Type::Int(Int::I16),
+        "i32" => Type::Int(Int::I32),
+        "i64" => Type::Int(Int::I64),
+        "i128" => Type::Int(Int::I128),
+        _ => return Err(format!("`{name}` isn't a number")),
+    })
+}
+
+impl Callback {
+    /// The same one, for code that is in no `impl` and gives it no lifetime.
+    pub fn alone(&self) -> Callback {
+        let parameters = self.parameters.iter().cloned();
+        Callback {
+            lifetime: None,
+            is_mut: self.is_mut,
+            parameters: parameters.map(Surface::without_self).collect(),
+            result: Box::new(self.result.as_ref().clone().without_self()),
+        }
+    }
+
+    /// The types of the crate that it takes and gives.
+    pub fn named(&self) -> Vec<&Surface> {
+        let mut left: Vec<&Surface> = self.parameters.iter().chain([&*self.result]).collect();
+        let mut found = Vec::new();
+        while let Some(it) = left.pop() {
+            left.extend(it.parts());
+            if let Surface::Named { .. } = it {
+                found.push(it);
+            }
+        }
+        found
     }
 }

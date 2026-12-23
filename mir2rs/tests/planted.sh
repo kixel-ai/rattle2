@@ -44,14 +44,14 @@ owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
 owned-sync|boundary|owned|debug|boundary.rs|("Sync", shape.is_sync)|("Sync", true)|as Rattle has them
-enum-variant|boundary|crossing|debug|boundary.rs|{index} => {name}::{},", whole(outgoing)|{} => {name}::{},", index ^ 1, whole(outgoing)|unreachable_unchecked
+enum-variant|boundary|crossing|debug|boundary.rs|{index} => {},", whole(&rust, outgoing)|{} => {},", index ^ 1, whole(&rust, outgoing)|unreachable_unchecked
 enum-field|boundary|crossing a_vec_crosses|debug|surface.rs|number(narrow.offsets[variant][field], wide.offsets[variant][field])|number(narrow.offsets[variant][0], wide.offsets[variant][0])|misaligned pointer
 enum-invariant|mir2rs|refuse|debug|boundary.rs|variant.ghosts.first()|variant.ghosts.get(1)|real_types_that_safe_rust_cannot_have
 enum-drop|mir2rs|refuse|debug|boundary.rs|if *it == format!("{path}::impl-Drop::drop")|if !it.is_empty()|real_types_that_safe_rust_cannot_have
 slice-length|boundary|crossing|asan|surface.rs|(it.f0.cast::<{element}>(), it.f1)|(it.f0.cast::<{element}>(), it.f1 + 1)|buffer-overflow
 vec-order|boundary|crossing a_vec_crosses|debug|surface.rs|f1: capacity, f2: len|f1: len, f2: capacity|unsafe precondition
-vec-twice|boundary|crossing|asan|rt.rs|core::mem::ManuallyDrop::new(bytes)|bytes|heap-use-after-free
-vec-lost|boundary|crossing|asan|boundary.rs|back: Some(format!("*{place} = {back}; "))|back: None|LeakSanitizer
+vec-twice|boundary|crossing|asan|rt.rs|core::mem::ManuallyDrop::new(items)|items|heap-use-after-free
+vec-lost|boundary|crossing|asan|boundary.rs|Some(format!("core::ptr::write({place}, {value}); "))|None|heap-use-after-free
 vec-kept|mir2rs|refuse|debug|boundary.rs|if !before.is_empty() {|if false {|references_to_what_rust_lays_out_itself
 initialized|mir2rs|runs|debug|body.rs|left.intersection(&right)|left.union(&right)|only_a_local_that_may_be_read_early
 tag-alignment|mir2rs|runs|debug|emit.rs|(start % size == 0 && layout.align >= size)|start % size == 0|misaligned pointer
@@ -62,7 +62,19 @@ field-alignment|spike boundary|interpreter|debug|emit.rs|rt::Blob<{{ {align} }},
 bitmask|boundary|interpreter|debug|rt.rs|test(lanes[lane])|!test(lanes[lane])|left == right
 select|kongest|interpreter|debug|body.rs|({condition}, {a}, {b})|({condition}, {b}, {a})|left == right
 wide|boundary kongest|interpreter|armv7|emit.rs|int.bits() == 128|int.bits() == 256|another alignment
-wide-slice|mir2rs|refuse|debug|surface.rs|ends_with("128")|ends_with("256")|it has another alignment
+wide-slice|mir2rs|refuse|debug|surface.rs|if name.ends_with("128")|if name.ends_with("256")|it has another alignment
+value-order|boundary|values|debug|boundary.rs|Some(it) => it.clone(),|Some(it) => (0..it.len()).collect::<Vec<usize>>(),|assertion failed: core::mem::offset_of!
+value-layout|mir2rs|refuse|debug|boundary.rs|order.is_sorted()|true|structs_with_nothing_to_hide
+value-hidden|mir2rs|refuse|debug|boundary.rs|!it.is_public|it.name.is_empty()|structs_with_nothing_to_hide
+value-ghost|mir2rs|refuse|debug|boundary.rs|ghosts: shape.ghosts.clone()|ghosts: Vec::new()|structs_with_nothing_to_hide
+value-equal|mir2rs|refuse|debug|boundary.rs|(traits.partial_eq, traits.eq) = (false, false)|traits.eq = false|what_a_type_derives
+value-shared|mir2rs|refuse|debug|surface.rs|return Ok(!is_shared|return Ok(is_shared == is_shared|references_to_structs_that_rust_lays_out_itself
+tuple-field|boundary|values|debug|surface.rs|"all.f{index}"|"all.f{}", index ^ 1|mismatched types
+vec-elements|boundary|values|asan|surface.rs|let items = match self.is_exact(element, own)? {|let items = match true {|AddressSanitizer
+vec-room|mir2rs|refuse|debug|surface.rs|it.size == 0|it.size == 1|elements_without_room
+callback-field|boundary|values|debug|boundary.rs|"a1.f{at}"|"a1.f0"|mismatched types
+stand-in-slice|mir2rs|refuse|debug|boundary.rs|Surface::Slice { .. } => Err("nothing says how long its slice lives".into()),||other_crates
+stand-in-room|boundary|values|debug|surface.rs|(it.f0.cast::<{element}>(), it.f1)|(it.f0.cast::<{element}>(), it.f1 - 1)|left == right
 owned-linear|mir2rs|refuse|debug|boundary.rs|match (self.is_copy(id)?, &shape.drop)|match ([self.is_copy(id)?, shape.drop.is_none()].contains(&true), &shape.drop)|pub struct T
 '
 

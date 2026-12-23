@@ -10,8 +10,10 @@ use crate::codec::{hex, mutate};
 
 type Run = fn(&[u8]) -> Vec<u8>;
 
-/// What the real crates answer, and what the translation of the port does.
-pub const SCRIPTS: [(&str, Run, Run); 11] = [
+/// A name, what the real crates answer, and what the translation of the port does.
+pub type Script = (&'static str, Run, Run);
+
+pub const WIRE: &[Script] = &[
     ("clock", open::clock::run, |it| {
         moq_wire::clock(it).bytes().to_vec()
     }),
@@ -47,10 +49,35 @@ pub const SCRIPTS: [(&str, Run, Run); 11] = [
     }),
 ];
 
-pub fn fuzz(count: u64) {
+pub const MODEL: &[Script] = &[
+    ("hashed", open::tables::hashed, |it| {
+        moq_model::hashed(it).bytes().to_vec()
+    }),
+    ("sorted", open::tables::sorted, |it| {
+        moq_model::sorted(it).bytes().to_vec()
+    }),
+    ("delivered", open::reader::delivered, |it| {
+        moq_model::delivered(it).bytes().to_vec()
+    }),
+    ("skips", open::reader::skips, |it| {
+        moq_model::skips(it).bytes().to_vec()
+    }),
+    ("record", open::reader::record, |it| {
+        moq_model::record(it).bytes().to_vec()
+    }),
+    ("expiry", open::pacing::expiry, |it| {
+        moq_model::expiry(it).bytes().to_vec()
+    }),
+    ("pace", open::pacing::pace, |it| {
+        moq_model::pace(it).bytes().to_vec()
+    }),
+];
+
+/// An eighth of this many random scripts for each.
+pub fn fuzz(scripts: &[Script], count: u64) {
     let threads = 8;
     std::thread::scope(|scope| {
-        for (index, (name, real, port)) in SCRIPTS.into_iter().enumerate() {
+        for (index, &(name, real, port)) in scripts.iter().enumerate() {
             for part in 0..threads / 4 {
                 scope.spawn(move || {
                     let mut random = Pcg64Mcg::seed_from_u64(index as u64 * 100 + part);
@@ -74,7 +101,7 @@ pub fn fuzz(count: u64) {
     println!(
         "scripts: the same answers to {} of each of {:?}",
         count / 8,
-        SCRIPTS.map(|it| it.0)
+        scripts.iter().map(|it| it.0).collect::<Vec<_>>()
     );
 }
 

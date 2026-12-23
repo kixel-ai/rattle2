@@ -497,20 +497,42 @@ impl Body<'_, '_, '_> {
             }
             (Vector::ToBitmask(operand), Type::Int(Int::U64)) => {
                 let (value, ty) = self.operand(operand)?;
-                let Type::Simd(lane, count) = *self.emitter.types.get(ty) else {
-                    return Err("a mask isn't a vector".into());
-                };
-                let test = match Scalar::of(self.emitter.types.get(lane)) {
-                    Some(Scalar::Bool) if count <= 64 => "it".to_string(),
-                    Some(Scalar::Number(_)) if count <= 64 => "it.leading_zeros() == 0".to_string(),
-                    _ => return Err("a mask's lanes are too many, or have no top bit".into()),
-                };
+                let (count, test) = self.mask(ty)?;
+                if count > 64 {
+                    return Err("a mask's lanes are too many".into());
+                }
                 format!("rt::bitmask({value}.0, |it| {test})")
+            }
+            (Vector::Select(mask, on_true, on_false), Type::Simd(_, count)) => {
+                let (mask, ty) = self.operand(mask)?;
+                let (lanes, test) = self.mask(ty)?;
+                if lanes != count {
+                    return Err("two vectors have other numbers of lanes".into());
+                }
+                let (on_true, ty) = self.operand(on_true)?;
+                self.same(ty, own)?;
+                let (on_false, ty) = self.operand(on_false)?;
+                self.same(ty, own)?;
+                format!(
+                    "{name}(core::array::from_fn(|i| {{ let it = {mask}.0[i]; if {test} {{ {on_true}.0[i] }} else {{ {on_false}.0[i] }} }}))"
+                )
             }
             _ => return Err("a vector operation's result has another type".into()),
         };
         self.set(local, &value);
         Ok(())
+    }
+
+    /// How many lanes a mask has, and a test for whether the lane `it` is set.
+    fn mask(&self, ty: Id) -> Result<(u64, &'static str)> {
+        let Type::Simd(lane, count) = *self.emitter.types.get(ty) else {
+            return Err("a mask isn't a vector".into());
+        };
+        match Scalar::of(self.emitter.types.get(lane)) {
+            Some(Scalar::Bool) => Ok((count, "it")),
+            Some(Scalar::Number(_)) => Ok((count, "it.leading_zeros() == 0")),
+            _ => Err("a mask's lanes have no top bit".into()),
+        }
     }
 
     // ---- What code a call runs

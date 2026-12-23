@@ -348,6 +348,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_model"
+version = "0.0.0"
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 

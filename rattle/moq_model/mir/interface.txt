@@ -1,0 +1,203 @@
+public_impl moq_model::facade "Probe<u64>" for "Known"
+public_impl moq_model::facade "Pool" for "Capacity"
+public_impl moq_model::facade "Bill" for "Only"
+public_impl moq_model::facade "Beside" for "Misses"
+public_impl moq_model::facade "Skipping" for "Holes"
+public_impl moq_model::facade "Waiting<u64>" for "Tasks"
+public_fn moq_model::bound {
+    parameter "u64"
+    result "u64"
+}
+public_fn moq_model::strip {
+    parameter "Vec<u8>" "alloc::vec::Vec"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+}
+public_type moq_model::Inflated {
+    derive "Drop"
+    field "output" "Output" private
+    send
+    sync
+    drop "moq_model::Inflated::impl-Drop::drop"
+}
+public_type moq_model::Step {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "More" unit
+    variant "Done" unit
+    variant "WrongSize" unit
+    variant "Malformed" unit
+    send
+    sync
+    drop "moq_model::Step::impl-Drop::drop"
+}
+public_fn "moq_model::impl-Inflated::new" {
+    on "Inflated" "moq_model::Inflated"
+    parameter "usize"
+    result "Inflated" "moq_model::Inflated"
+}
+public_fn "moq_model::impl-Inflated::written" {
+    on "Inflated" "moq_model::Inflated"
+    receiver "&self" "moq_model::Inflated"
+    result "usize"
+}
+public_fn "moq_model::impl-Inflated::spare" {
+    on "Inflated" "moq_model::Inflated"
+    receiver "&mut self" "moq_model::Inflated"
+    result "Option<&mut [u8]>"
+}
+public_fn "moq_model::impl-Inflated::advance" {
+    on "Inflated" "moq_model::Inflated"
+    receiver "&mut self" "moq_model::Inflated"
+    parameter "usize"
+    parameter "usize"
+    parameter "usize"
+    parameter "bool"
+    result "Step" "moq_model::Step"
+}
+public_fn "moq_model::impl-Inflated::finish" {
+    on "Inflated" "moq_model::Inflated"
+    receiver "self" "moq_model::Inflated"
+    result "Option<Segments>" "moq_model::Segments"
+}
+public_type moq_model::Segments {
+    derive "Drop"
+    field "segments" "Vec<Vec<u8>>" private
+    send
+    sync
+    drop "moq_model::Segments::impl-Drop::drop"
+}
+public_fn "moq_model::impl-Segments::next" {
+    on "Segments" "moq_model::Segments"
+    receiver "&mut self" "moq_model::Segments"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+}
+public_type moq_model::PeerMap {
+    derive "Drop"
+    field "table" "moq_data::ordered::Ordered<Vec<u8>, u64>" private
+    send
+    sync
+    drop "moq_model::PeerMap::impl-Drop::drop"
+}
+public_fn "moq_model::impl-PeerMap::new" {
+    on "PeerMap" "moq_model::PeerMap"
+    parameter "u64"
+    parameter "u64"
+    result "PeerMap" "moq_model::PeerMap"
+}
+public_fn "moq_model::impl-PeerMap::len" {
+    on "PeerMap" "moq_model::PeerMap"
+    receiver "&self" "moq_model::PeerMap"
+    result "usize"
+}
+public_fn "moq_model::impl-PeerMap::insert" {
+    on "PeerMap" "moq_model::PeerMap"
+    receiver "&mut self" "moq_model::PeerMap"
+    parameter "&[u8]"
+    parameter "u64"
+    result "Option<u64>"
+}
+public_fn "moq_model::impl-PeerMap::get" {
+    on "PeerMap" "moq_model::PeerMap"
+    receiver "&self" "moq_model::PeerMap"
+    parameter "&[u8]"
+    result "Option<u64>"
+}
+public_fn "moq_model::impl-PeerMap::remove" {
+    on "PeerMap" "moq_model::PeerMap"
+    receiver "&mut self" "moq_model::PeerMap"
+    parameter "&[u8]"
+    result "Option<u64>"
+}
+public_fn "moq_model::impl-PeerMap::pop" {
+    on "PeerMap" "moq_model::PeerMap"
+    receiver "&mut self" "moq_model::PeerMap"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+}
+public_type moq_model::Trace {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    send
+    sync
+    drop "moq_model::Trace::impl-Drop::drop"
+}
+public_fn "moq_model::impl-Trace::bytes" {
+    on "Trace" "moq_model::Trace"
+    receiver "&self" "moq_model::Trace"
+    result "&[u8]"
+}
+public_fn moq_model::hashed {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
+public_fn moq_model::sorted {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
+public_fn moq_model::delivered {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
+public_fn moq_model::skips {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
+public_fn moq_model::record {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
+public_fn moq_model::expiry {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
+public_fn moq_model::pace {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
+public_fn moq_model::hashed_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::sorted_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::delivered_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::skips_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::record_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::expiry_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::pace_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::flate_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::peer_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+crate kio
+crate paths
+crate kixel_net
+crate moq_coding
+crate rangemap
+crate moq_data
+crate moq_record
+crate moq_pace

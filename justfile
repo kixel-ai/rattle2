@@ -116,12 +116,12 @@ kongest: toolchain
 # Compare rattle/moq_wire with moq's own crates, on this many random inputs of each kind. It gets moq from GitHub.
 wire count="4000000":
     parity/wire/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }}
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- wire {{ count }}
 
 # Record what moq's own crates answer, which `just ci` compares with rattle/moq_wire. Then run `just mir moq_wire`.
 wire-record:
     parity/wire/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record >.tmp/wire/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- wire record >.tmp/wire/moq.txt
     mv .tmp/wire/moq.txt rattle/moq_wire/moq.txt
 
 # Compare how many instructions rattle/moq_wire and moq's own crates take, with swole.
@@ -132,3 +132,18 @@ wire-sim:
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
     quest gate python3 -I rattle/moq_wire/bugs.py
+
+# Compare rattle/moq_model with moq-net's own model, on an eighth of this many random scripts of each kind.
+model count="4000000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- model {{ count }}
+
+# Record what moq-net's own model answers, which `just ci` compares with rattle/moq_model. Then run `just mir moq_model`.
+model-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- model record >.tmp/wire/model.txt
+    mv .tmp/wire/model.txt rattle/moq_model/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_model. `just mir moq_model` proves them.
+model-bugs: toolchain
+    quest gate python3 -I rattle/moq_model/bugs.py

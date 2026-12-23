@@ -5,7 +5,7 @@ use base::ItemId;
 use codegen::Unit;
 use mir::{
     Body, Constant, Declaration, Element, Entry, Format, Function, FunctionRef, GenericArg, Generics,
-    Impl, ImplConstant, Intrinsic, List, Operand, Place, Projection, Rvalue, Statement, Static, Term,
+    Impl, ImplConstant, Intrinsic, List, Mask, Operand, Place, Projection, Rvalue, Statement, Static, Term,
     ThreadLocal, Ty, TypeDefinition, VectorOp,
 };
 use mir_library::Bodies;
@@ -458,6 +458,12 @@ impl Printer {
             VectorOp::FromArray(it) => format!("from_array {}", operand_text(it)),
             VectorOp::ToArray(it) => format!("to_array {}", operand_text(it)),
             VectorOp::ToBitmask(it) => format!("to_bitmask {}", operand_text(it)),
+            VectorOp::Select(Mask::TopBits(mask), on_true, on_false) => format!(
+                "select {}, {}, {}",
+                operand_text(mask),
+                operand_text(on_true),
+                operand_text(on_false),
+            ),
             // `mir2rs` refuses the rest, by the first word.
             other => format!("other {}", snake(other)),
         }

@@ -7,7 +7,7 @@ use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 use crate::codec::{Pool, hex, mutate_message, real, subscribe};
-use crate::scripts::{SCRIPTS, announce_stream, announces};
+use crate::scripts::{Script, announce_stream, announces};
 
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(hash, |hash, &it| {
@@ -98,7 +98,7 @@ fn named(root: &Path) -> Vec<(&'static str, Vec<u8>)> {
     all
 }
 
-pub fn print() {
+pub fn wire() {
     let root = Path::new(".tmp/wire/moq/rs/moq-net");
     let mut random = Pcg64Mcg::seed_from_u64(9);
     let mut inputs: BTreeSet<(&str, Vec<u8>)> = named(root).into_iter().collect();
@@ -147,8 +147,14 @@ pub fn print() {
             mix(1, &announces(&stream, compress))
         );
     }
-    for (name, run, _) in SCRIPTS {
-        for _ in 0..120 {
+    scripts(crate::scripts::WIRE, 120, &mut random);
+}
+
+/// This many for each. The interpreter runs every function on all of them.
+pub fn scripts(all: &[Script], count: usize, random: &mut Pcg64Mcg) {
+    for (name, run, _) in all {
+        let mut print = |script: &[u8]| println!("{name} {} {}", hex(script), mix(1, &run(script)));
+        for _ in 0..count {
             // Of a few, the one that gives the most, since most texts are refused.
             let script = (0..12)
                 .map(|_| {
@@ -158,7 +164,14 @@ pub fn print() {
                 })
                 .max_by_key(|it| run(it).len())
                 .expect("a few");
-            println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
+            print(&script);
+        }
+        if *name == "skips" {
+            // More runs than it keeps, which random ones rarely have.
+            let mut script = vec![0; 90];
+            random.fill_bytes(&mut script);
+            script[..6].copy_from_slice(&[1, 1, 11, 0, 77, 0]);
+            print(&script);
         }
     }
 }

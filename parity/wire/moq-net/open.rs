@@ -1,4 +1,7 @@
-//! The scripts that `rattle/moq_wire` runs on its port, here on moq-net's own code. `../fetch.sh` makes this a module of it.
+//! The scripts that `rattle/moq_wire` and `rattle/moq_model` run on their ports, here on moq-net's own code. `../fetch.sh`
+//! makes this a module of it.
+
+pub use crate::facade::{deflated, inflated};
 
 #[path = "../../../rattle/moq_wire/src/adverts.rt"]
 pub mod adverts;
@@ -14,13 +17,19 @@ pub mod ledger;
 pub mod objects;
 #[path = "../../../rattle/moq_wire/src/options.rt"]
 pub mod options;
+#[path = "../../../rattle/moq_model/src/pacing.rt"]
+pub mod pacing;
 #[path = "../../../rattle/moq_wire/src/paths.rt"]
 pub mod paths;
 #[path = "../../../rattle/moq_wire/src/ranges.rt"]
 pub mod ranges;
+#[path = "../../../rattle/moq_model/src/reader.rt"]
+pub mod reader;
 #[path = "../../../rattle/moq_wire/src/requests.rt"]
 pub mod requests;
 #[path = "../../../rattle/moq_wire/src/sessions.rt"]
 pub mod sessions;
+#[path = "../../../rattle/moq_model/src/tables.rt"]
+pub mod tables;
 #[path = "../../../rattle/moq_wire/src/times.rt"]
 pub mod times;

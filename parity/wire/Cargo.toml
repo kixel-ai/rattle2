@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just wire` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just wire` and `just model` need moq's repository, which `fetch.sh` downloads.
 [workspace]
 
 [package]
@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
+moq_model = { path = "../../generated/moq_model" }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"

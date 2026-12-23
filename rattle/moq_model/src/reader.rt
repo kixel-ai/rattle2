@@ -32,6 +32,12 @@ fn run(script: &mut Script<'_>, base: u64) -> Range<u64> {
     start..start.saturating_add(1 + (script.byte() % 8) as u64)
 }
 
+/// This can be empty.
+fn stretch(script: &mut Script<'_>, base: u64) -> Range<u64> {
+    let start = key(script, base);
+    start..start.saturating_add((script.byte() % 8) as u64)
+}
+
 fn runs(script: &mut Script<'_>, base: u64) -> Vec<Range<u64>> {
     let mut runs = Vec::new();
     for _ in 0..script.byte() % 4 {
@@ -81,9 +87,9 @@ pub fn delivered(bytes: &[u8]) -> Vec<u8> {
         let at = key(&mut script, base);
         match step % 16 {
             0 | 1 | 2 | 3 | 4 => put_bool(&mut out, handed.insert(at)),
-            5 => handed.insert_run(run(&mut script, base)),
-            6 => handed.compact_skip(run(&mut script, base)),
-            7 => handed.remove(run(&mut script, base)),
+            5 => handed.insert_run(stretch(&mut script, base)),
+            6 => handed.compact_skip(stretch(&mut script, base)),
+            7 => handed.remove(stretch(&mut script, base)),
             8 | 9 | 10 => handed.fold_below(at, Some(&runs(&mut script, base))),
             11 => handed.fold_below(at, None),
             12 => handed.reopen(&runs(&mut script, base)),
@@ -97,7 +103,7 @@ pub fn delivered(bytes: &[u8]) -> Vec<u8> {
                 }
             }
         }
-        let asked = run(&mut script, base);
+        let asked = stretch(&mut script, base);
         put(&mut out, handed.floor());
         put(&mut out, handed.runs() as u64);
         put_option(&mut out, handed.end());
@@ -155,10 +161,10 @@ pub fn skips(bytes: &[u8]) -> Vec<u8> {
                 let (widest, runs) = budgets(&mut script, base);
                 put_runs(&mut out, stale.widened(widest, &runs));
             }
-            10 => stale.forget(run(&mut script, base)),
+            10 => stale.forget(stretch(&mut script, base)),
             // Every other group, until it has to give up runs. Few scripts do, since it is slow.
             11 => {
-                if script.byte() == 77 && script.byte() == 77 {
+                if script.byte() == 77 && script.byte() % 4 == 0 {
                     for index in 0..4200 {
                         stale.insert(100 + index * 2, Duration::from_secs(1));
                     }
@@ -178,7 +184,9 @@ pub fn skips(bytes: &[u8]) -> Vec<u8> {
         put_option(&mut out, declared.hole_end(at));
         put(&mut out, declared.skipped_below(at));
         put_runs(&mut out, declared.skipped_in(base..base.saturating_add(48)));
+        let asked = stretch(&mut script, base);
         put_run(&mut out, declared.held(asked.start..asked.end));
+        put_runs(&mut out, declared.skipped_in(asked.start..asked.end));
         if step >= 128 {
             put_runs(&mut out, declared.since(&mut seen, step >= 240, asked));
             put(&mut out, seen);

@@ -71,14 +71,25 @@
                   ];
               }).fhsenv;
           };
+          # Miri checks a translation for undefined behavior and leaks. `just miri` uses this shell.
+          devShells.nightly = pkgs.mkShell {
+            packages = [
+              (pkgs.rust-bin.nightly."2026-11-22".minimal.override {
+                extensions = [
+                  "miri"
+                  "rust-src"
+                ];
+              })
+            ];
+          };
           shell.packages =
             lib.optionals isLinux [
               pkgs.bubblewrap
               pkgs.zstd
             ]
             ++ [
-              pkgs.clang
               pkgs.python3
+              pkgs.wasmtime
               rust2.packages.${system}.ffi
             ];
         };

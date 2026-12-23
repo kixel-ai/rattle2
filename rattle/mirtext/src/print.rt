@@ -4,9 +4,11 @@ use crate::names::{Names, quoted};
 use base::ItemId;
 use codegen::Unit;
 use mir::{
-    Body, Declaration, Entry, Function, FunctionRef, GenericArg, Generics, List, Operand, Place,
-    Projection, Rvalue, Statement, Term, Ty, TypeDefinition,
+    Body, Constant, Declaration, Element, Entry, Format, Function, FunctionRef, GenericArg, Generics,
+    Impl, ImplConstant, Intrinsic, List, Operand, Place, Projection, Rvalue, Statement, Static, Term,
+    ThreadLocal, Ty, TypeDefinition, VectorOp,
 };
+use std::collections::HashSet;
 use std::fmt::Debug;
 
 pub fn list(units: &[Unit]) -> String {
@@ -20,12 +22,13 @@ pub fn list(units: &[Unit]) -> String {
     text
 }
 
-/// These functions, and with `calls` also all that they call. Then each type that they name.
+/// These functions. With `calls`, also every item that they reach: a method can be behind any impl that is named, so
+/// each impl brings all of its methods. Then each type, which only names other types.
 pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, String> {
     let mut printer = Printer {
         names: Names::new(units)?,
-        types: Vec::new(),
-        functions: Vec::new(),
+        types: Queue::new(),
+        items: Queue::new(),
         text: String::new(),
     };
     for name in wanted {
@@ -40,26 +43,41 @@ pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, S
         if found.len() != 1 {
             return Err(format!("the program has {} functions named {name}", found.len()));
         }
-        printer.functions.push(found[0]);
+        printer.items.add(found[0]);
     }
 
     let mut at = 0;
-    while at < printer.functions.len() && (calls || at < wanted.len()) {
-        let id = printer.functions[at];
+    while at < printer.items.ids.len() && (calls || at < wanted.len()) {
+        let id = printer.items.ids[at];
         at += 1;
+        let mut is_known = false;
         for unit in units {
             for it in unit.functions() {
                 if it.id() == id {
+                    is_known = true;
                     let name = printer.names.get(id);
                     printer.function(&name, &it.item().get());
                 }
             }
+            if let Some(it) = unit.declaration(id) {
+                is_known = true;
+                match it.item().get() {
+                    Declaration::Impl(it) => printer.implementation(id, &it),
+                    Declaration::Static(it) => printer.static_item(id, &it),
+                    Declaration::ThreadLocal(it) => printer.thread_local(id, &it),
+                    Declaration::Type(_) => {}
+                }
+            }
+        }
+        if !is_known {
+            let line = format!("missing {}\n", printer.names.get(id));
+            printer.line(0, &line);
         }
     }
 
     let mut next = 0;
-    while next < printer.types.len() {
-        let id = printer.types[next];
+    while next < printer.types.ids.len() {
+        let id = printer.types.ids[next];
         next += 1;
         for unit in units {
             if let Some(it) = unit.declaration(id)
@@ -72,10 +90,34 @@ pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, S
     Ok(printer.text)
 }
 
+/// Ids in the order that they were first seen.
+struct Queue {
+    ids: Vec<ItemId>,
+    seen: HashSet<u64>,
+}
+
+impl Queue {
+    fn new() -> Queue {
+        Queue { ids: Vec::new(), seen: HashSet::new() }
+    }
+
+    fn add(&mut self, id: ItemId) {
+        if self.seen.insert(id.to_bits()) {
+            self.ids.push(id);
+        }
+    }
+}
+
+/// How many terms and locals are in scope. A `with_witness` numbers its own on from those.
+struct Scope {
+    terms: u32,
+    locals: u32,
+}
+
 struct Printer {
     names: Names,
-    types: Vec<ItemId>,
-    functions: Vec<ItemId>,
+    types: Queue,
+    items: Queue,
     text: String,
 }
 
@@ -93,7 +135,7 @@ impl Printer {
         for ty in function.parameters.clone() {
             parameters.push(format!("_{}: {}", parameters.len(), ty_text(ty)));
         }
-        let first = parameters.len();
+        let first = parameters.len() as u32;
         let head = format!(
             "fn {name}{}({}) -> {} {{",
             parameter_text(&function.generics),
@@ -101,53 +143,138 @@ impl Printer {
             ty_text(function.result),
         );
         self.line(0, &head);
-        self.terms(&function.generics);
-        if !matches!(function.entry, Entry::Start) {
-            let entry = format!("entry {}", snake(&function.entry));
+        let terms = self.terms(1, function.generics.parameter_count, &function.generics.terms);
+        if let Entry::Resume(place, local, labels) = &function.entry {
+            let entry = format!("entry resume {} _{local} {labels}", place_text(place));
             self.line(1, &entry);
         }
-        let mut index = first;
-        for ty in function.variables.clone() {
-            self.line(1, &format!("let _{index}: {}", ty_text(ty)));
-            index += 1;
-        }
-        self.body(1, &function.body);
+        let locals = self.variables(1, first, &function.variables);
+        let mut scope = Scope { terms, locals };
+        self.body(1, &mut scope, &function.body);
         self.line(0, "}\n");
     }
 
-    fn terms(&mut self, generics: &Generics<'_>) {
-        let mut index = generics.parameter_count;
-        for term in generics.terms.clone() {
+    /// Returns the number after the last term's.
+    fn terms(&mut self, depth: usize, first: u32, terms: &List<'_, Term<'_>>) -> u32 {
+        let mut index = first;
+        for term in terms.clone() {
             let text = self.term(&term);
-            self.line(1, &format!("term t{index} = {text}"));
+            self.line(depth, &format!("term t{index} = {text}"));
             index += 1;
         }
+        index
+    }
+
+    fn variables(&mut self, depth: usize, first: u32, types: &List<'_, Ty>) -> u32 {
+        let mut index = first;
+        for ty in types.clone() {
+            self.line(depth, &format!("let _{index}: {}", ty_text(ty)));
+            index += 1;
+        }
+        index
     }
 
     fn term(&mut self, term: &Term<'_>) -> String {
         match term {
             Term::Type(ty) => ty_text(*ty),
             Term::FixedArray(ty, length) => format!("[{}; {length}]", ty_text(*ty)),
+            Term::FixedSimd(ty, count) => format!("simd [{}; {count}]", ty_text(*ty)),
+            Term::Simd(lane, count) => format!("simd [t{lane}; t{count}]"),
+            Term::MaybeUninit(ty) => format!("maybe_uninit {}", ty_text(*ty)),
             Term::Named(id, arguments) => {
-                if !self.types.contains(id) {
-                    self.types.push(*id);
-                }
+                self.types.add(*id);
                 format!("{}{}", self.names.get(*id), arguments_text(arguments))
             }
-            Term::Impl(id, arguments) => {
-                format!("impl {}{}", self.names.get(*id), arguments_text(arguments))
-            }
+            Term::Impl(id, arguments) => format!("impl {}{}", self.item(*id), arguments_text(arguments)),
+            Term::Apply(witness, arguments) => format!("apply t{witness}{}", arguments_text(arguments)),
             Term::Const(number) => format!("const {number}"),
             Term::Array(element, length) => format!("[t{element}; t{length}]"),
             Term::Part(witness, index) => format!("part t{witness}.{index}"),
-            other => format!("other {}", snake(other)),
+        }
+    }
+
+    /// The name of an item that the output then has too.
+    fn item(&mut self, id: ItemId) -> String {
+        self.items.add(id);
+        self.names.get(id)
+    }
+
+    fn implementation(&mut self, id: ItemId, it: &Impl<'_>) {
+        let head = format!("impl {}{} {{", self.names.get(id), parameter_text(&it.generics));
+        self.line(0, &head);
+        self.line(1, &format!("trait {}", self.names.get(it.trait_id)));
+        self.terms(1, it.generics.parameter_count, &it.generics.terms);
+        for part in it.parts.clone() {
+            self.line(1, &format!("part t{part}"));
+        }
+        for constant in it.constants.clone() {
+            let text = match constant {
+                ImplConstant::InStatic(id) => format!("constant static {}", self.item(id)),
+                ImplConstant::Forwarded(parameter, trait_id, index) => {
+                    format!("constant forwarded t{parameter}.{}.{index}", self.names.get(trait_id))
+                }
+                ImplConstant::ConstParameter(parameter) => format!("constant parameter t{parameter}"),
+            };
+            self.line(1, &text);
+        }
+        for method in it.methods.clone() {
+            let text = format!("method {}{}", self.item(method.function), arguments_text(&method.arguments));
+            self.line(1, &text);
+        }
+        self.line(0, "}\n");
+    }
+
+    fn static_item(&mut self, id: ItemId, it: &Static<'_>) {
+        self.line(0, &format!("static {}: {} {{", self.names.get(id), ty_text(it.ty)));
+        self.terms(1, 0, &it.terms);
+        if it.writable {
+            self.line(1, "writable");
+        }
+        let text = format!("initial {}", self.constant(&it.initial));
+        self.line(1, &text);
+        self.line(0, "}\n");
+    }
+
+    fn thread_local(&mut self, id: ItemId, it: &ThreadLocal<'_>) {
+        self.line(0, &format!("thread_local {}: {} {{", self.names.get(id), ty_text(it.ty)));
+        self.terms(1, 0, &it.terms);
+        self.line(0, "}\n");
+    }
+
+    fn constant(&mut self, constant: &Constant<'_>) -> String {
+        match constant {
+            Constant::Scalar(ty, bits) => format!("{bits}:{}", ty_text(*ty)),
+            Constant::Aggregate(ty, variant, fields) => {
+                if let Some(bytes) = fields.as_bytes()
+                    && bytes.len() > 0
+                {
+                    let mut hex = String::new();
+                    for byte in bytes {
+                        hex.push_str(&format!("{byte:02x}"));
+                    }
+                    return format!("bytes {}.{variant} \"{hex}\"", ty_text(*ty));
+                }
+                let mut texts = Vec::new();
+                for field in fields.clone() {
+                    texts.push(self.constant(&field));
+                }
+                format!("construct {}.{variant}({})", ty_text(*ty), texts.join(", "))
+            }
+            Constant::Function(id, arguments) => {
+                format!("function {}{}", self.item(*id), arguments_text(arguments))
+            }
+            Constant::Table(witness) => format!("table t{witness}"),
+            Constant::Static(id, offset) => format!("static {} {offset}", self.item(*id)),
+            Constant::Repeat(ty, count, element) => {
+                format!("repeat {} {count} ({})", ty_text(*ty), self.constant(&element.get()))
+            }
         }
     }
 
     fn definition(&mut self, id: ItemId, definition: &TypeDefinition<'_>) {
         let head = format!("type {}{} {{", self.names.get(id), parameter_text(&definition.generics));
         self.line(0, &head);
-        self.terms(&definition.generics);
+        self.terms(1, definition.generics.parameter_count, &definition.generics.terms);
         for fields in definition.variants.clone() {
             let mut texts = Vec::new();
             for ty in fields {
@@ -159,10 +286,10 @@ impl Printer {
         // Only what differs from the default.
         let repr = &definition.repr;
         for order in repr.orders.clone() {
-            self.line(1, &format!("order {order:?}"));
+            self.line(1, &format!("order [{}]", numbers_text(&order)));
         }
         if repr.discriminants.len() > 0 {
-            self.line(1, &format!("discriminants {:?}", repr.discriminants));
+            self.line(1, &format!("discriminants [{}]", numbers_text(&repr.discriminants)));
         }
         if let Some(tag) = repr.tag {
             self.line(1, &format!("tag {}", snake(&tag)));
@@ -171,7 +298,7 @@ impl Printer {
             self.line(1, &format!("align {}", repr.align));
         }
         if let Some((first, last)) = repr.valid {
-            self.line(1, &format!("valid {first}..={last}"));
+            self.line(1, &format!("valid {first} {last}"));
         }
         if definition.hides_niche {
             self.line(1, "hides_niche");
@@ -179,13 +306,13 @@ impl Printer {
         self.line(0, "}\n");
     }
 
-    fn body(&mut self, depth: usize, body: &Body<'_>) {
+    fn body(&mut self, depth: usize, scope: &mut Scope, body: &Body<'_>) {
         for statement in body.clone() {
-            self.statement(depth, &statement);
+            self.statement(depth, scope, &statement);
         }
     }
 
-    fn statement(&mut self, depth: usize, statement: &Statement<'_>) {
+    fn statement(&mut self, depth: usize, scope: &mut Scope, statement: &Statement<'_>) {
         match statement {
             Statement::Assign(local, rvalue) => {
                 let text = format!("_{local} = {}", self.rvalue(rvalue));
@@ -196,11 +323,6 @@ impl Printer {
                 self.line(depth, &text);
             }
             Statement::Call(local, callee, operands) => {
-                if let FunctionRef::Function(id, _) = callee
-                    && !self.functions.contains(id)
-                {
-                    self.functions.push(*id);
-                }
                 let text = format!(
                     "_{local} = call {}({})",
                     self.callee(callee),
@@ -210,15 +332,15 @@ impl Printer {
             }
             Statement::WithStorage(local, ty, body) => {
                 self.line(depth, &format!("with_storage _{local}: {} {{", ty_text(*ty)));
-                self.body(depth + 1, body);
+                self.body(depth + 1, scope, body);
                 self.line(depth, "}");
             }
             Statement::Cond(condition, on_true, on_false) => {
                 self.line(depth, &format!("cond {} {{", operand_text(condition)));
-                self.body(depth + 1, on_true);
+                self.body(depth + 1, scope, on_true);
                 if !on_false.is_empty() {
                     self.line(depth, "} else {");
-                    self.body(depth + 1, on_false);
+                    self.body(depth + 1, scope, on_false);
                 }
                 self.line(depth, "}");
             }
@@ -230,37 +352,80 @@ impl Printer {
                         keys.push(key.to_string());
                     }
                     self.line(depth + 1, &format!("{} => {{", keys.join(", ")));
-                    self.body(depth + 2, &arm.body);
+                    self.body(depth + 2, scope, &arm.body);
                     self.line(depth + 1, "}");
                 }
                 self.line(depth + 1, "otherwise => {");
-                self.body(depth + 2, otherwise);
+                self.body(depth + 2, scope, otherwise);
                 self.line(depth + 1, "}");
                 self.line(depth, "}");
             }
             Statement::Block(body) => {
                 self.line(depth, "block {");
-                self.body(depth + 1, body);
+                self.body(depth + 1, scope, body);
                 self.line(depth, "}");
             }
             Statement::Loop(body) => {
                 self.line(depth, "loop {");
-                self.body(depth + 1, body);
+                self.body(depth + 1, scope, body);
                 self.line(depth, "}");
             }
             Statement::Exit(levels) => self.line(depth, &format!("exit {levels}")),
             Statement::Return(operand) => {
                 self.line(depth, &format!("return {}", operand_text(operand)));
             }
-            // A nested body prints as `..`, and `mir2c` refuses all of these.
-            other => self.line(depth, &format!("other {}", snake(other))),
+            Statement::Bulk(local, op, operands) => {
+                self.line(depth, &format!("_{local} = bulk {}({})", snake(op), operands_text(operands)));
+            }
+            Statement::ReadConstant(local, witness, trait_id, index) => {
+                let text = format!(
+                    "_{local} = read_constant {}.{}.{index}",
+                    generic_arg_text(witness),
+                    self.names.get(*trait_id),
+                );
+                self.line(depth, &text);
+            }
+            Statement::WithWitness(table, trait_id, terms, variables, body) => {
+                let head = format!(
+                    "with_witness {}: {} as t{} {{",
+                    operand_text(table),
+                    self.names.get(*trait_id),
+                    scope.terms,
+                );
+                self.line(depth, &head);
+                let mut inner = Scope {
+                    terms: self.terms(depth + 1, scope.terms + 1, terms),
+                    locals: self.variables(depth + 1, scope.locals, variables),
+                };
+                self.body(depth + 1, &mut inner, body);
+                self.line(depth, "}");
+            }
+            Statement::Label(number) => self.line(depth, &format!("label {number}")),
+            Statement::Abort(kind) => self.line(depth, &format!("abort {}", snake(kind))),
+            Statement::Unreachable => self.line(depth, "unreachable"),
+            Statement::Vector(local, operation) => {
+                let text = format!("_{local} = vector {}", self.vector(operation));
+                self.line(depth, &text);
+            }
         }
     }
 
-    fn callee(&self, callee: &FunctionRef<'_>) -> String {
+    fn vector(&mut self, operation: &VectorOp<'_>) -> String {
+        match operation {
+            VectorOp::EachLane(it) => format!("each_lane {}", self.rvalue(it)),
+            VectorOp::AllOnesIf(it) => format!("all_ones_if {}", self.rvalue(it)),
+            VectorOp::FromArray(it) => format!("from_array {}", operand_text(it)),
+            VectorOp::ToArray(it) => format!("to_array {}", operand_text(it)),
+            VectorOp::ToBitmask(it) => format!("to_bitmask {}", operand_text(it)),
+            // `mir2rs` refuses the rest, by the first word.
+            other => format!("other {}", snake(other)),
+        }
+    }
+
+    fn callee(&mut self, callee: &FunctionRef<'_>) -> String {
         match callee {
             FunctionRef::Function(id, arguments) => {
-                format!("{}{}", self.names.get(*id), generic_text(arguments))
+                format!("{}{}", self.item(*id), generic_text(arguments))
             }
             FunctionRef::Method(witness, trait_id, index, arguments) => format!(
                 "method {}.{}.{index}{}",
@@ -273,7 +438,7 @@ impl Printer {
         }
     }
 
-    fn rvalue(&self, rvalue: &Rvalue<'_>) -> String {
+    fn rvalue(&mut self, rvalue: &Rvalue<'_>) -> String {
         match rvalue {
             Rvalue::Operand(it) => operand_text(it),
             Rvalue::Unary(op, ty, it) => {
@@ -303,11 +468,33 @@ impl Printer {
             Rvalue::SizeOf(ty) => format!("size_of {}", ty_text(*ty)),
             Rvalue::AlignOf(ty) => format!("align_of {}", ty_text(*ty)),
             Rvalue::FunctionPointer(callee) => format!("function_pointer {}", self.callee(callee)),
-            Rvalue::StaticPointer(id) => format!("static_pointer {}", self.names.get(*id)),
-            Rvalue::Intrinsic(intrinsic, operands) => {
-                format!("intrinsic {}({})", snake(intrinsic), operands_text(operands))
+            Rvalue::StaticPointer(id) => format!("static_pointer {}", self.item(*id)),
+            Rvalue::ThreadLocalPointer(id) => format!("thread_local_pointer {}", self.item(*id)),
+            Rvalue::CFunctionPointer(id) => format!("c_function_pointer {}", self.names.get(*id)),
+            Rvalue::TablePointer(witness) => format!("table_pointer t{witness}"),
+            Rvalue::ConstValue(term) => format!("const_value t{term}"),
+            Rvalue::SizeFrom(witness) => format!("size_from {}", generic_arg_text(witness)),
+            Rvalue::AlignFrom(witness) => format!("align_from {}", generic_arg_text(witness)),
+            Rvalue::IsSame(left, right) => {
+                format!("is_same {}, {}", generic_arg_text(left), generic_arg_text(right))
             }
-            other => format!("other {}", snake(other)),
+            Rvalue::MulAdd(mode, ty, a, b, c) => format!(
+                "mul_add.{} {} {}, {}, {}",
+                snake(mode),
+                ty_text(*ty),
+                operand_text(a),
+                operand_text(b),
+                operand_text(c),
+            ),
+            Rvalue::RoundingCast(mode, from, to, it) => {
+                cast_text(&format!("rounding_cast.{}", snake(mode)), *from, *to, it)
+            }
+            Rvalue::ChooseBits(format, it) => {
+                format!("choose_bits {} {}", format_text(*format), operand_text(it))
+            }
+            Rvalue::Intrinsic(intrinsic, operands) => {
+                format!("intrinsic {}({})", intrinsic_text(intrinsic), operands_text(operands))
+            }
         }
     }
 }
@@ -320,8 +507,52 @@ fn ty_text(ty: Ty) -> String {
     match ty {
         Ty::Int(int) => snake(&int),
         Ty::Term(index) => format!("t{index}"),
+        Ty::Float(format) => String::from(format_text(format)),
+        Ty::MaybeNan(format) => format!("maybe_nan_{}", format_text(format)),
         other => snake(&other),
     }
+}
+
+fn format_text(format: Format) -> &'static str {
+    match format {
+        Format::Binary32 => "f32",
+        Format::Binary64 => "f64",
+    }
+}
+
+/// Its name and modes, and then its types in angle brackets.
+fn intrinsic_text(intrinsic: &Intrinsic<'_>) -> String {
+    let (name, types) = match intrinsic {
+        Intrinsic::Wide(op, pair) => (snake(op), vec![*pair]),
+        Intrinsic::Select(ty) => (String::from("select"), vec![*ty]),
+        Intrinsic::Repeat(ty) => (String::from("repeat"), vec![*ty]),
+        Intrinsic::BlackBox(ty) => (String::from("black_box"), vec![*ty]),
+        Intrinsic::Transmute(from, to) => (String::from("transmute"), vec![*from, *to]),
+        Intrinsic::AtomicLoad(order, ty) => (format!("atomic_load.{}", snake(order)), vec![*ty]),
+        Intrinsic::AtomicStore(order, ty) => (format!("atomic_store.{}", snake(order)), vec![*ty]),
+        Intrinsic::Swap(order, ty) => (format!("swap.{}", snake(order)), vec![*ty]),
+        Intrinsic::CompareExchange(order, ty) => {
+            (format!("compare_exchange.{}", snake(order)), vec![*ty])
+        }
+        Intrinsic::Fetch(op, order, ty) => {
+            (format!("fetch.{}.{}", snake(op), snake(order)), vec![*ty])
+        }
+        Intrinsic::SystemCall(call) => (format!("system_call.{call:?}"), Vec::new()),
+        other => (snake(other), Vec::new()),
+    };
+    let mut texts = Vec::new();
+    for ty in types {
+        texts.push(ty_text(ty));
+    }
+    format!("{name}{}", in_angles(&texts))
+}
+
+fn numbers_text<'a, T: Debug + Element<'a>>(numbers: &List<'a, T>) -> String {
+    let mut texts = Vec::new();
+    for number in numbers.clone() {
+        texts.push(format!("{number:?}"));
+    }
+    texts.join(", ")
 }
 
 fn operand_text(operand: &Operand) -> String {

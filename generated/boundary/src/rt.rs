@@ -1,0 +1,657 @@
+//! What the Rust that `mir2rs` writes calls. `mir2rs` copies this file into each crate.
+//!
+//! A `strict` operator of MIR is undefined where it can't give the exact result, and Rattle proves that this never
+//! happens. That proof takes a `usize` to have 64 bits, since `core` and `alloc` have no 32-bit verdict yet. So
+//! [`must`] trusts it only there, and a debug build checks it even then. On a 32-bit target it is always checked.
+
+use core::cell::UnsafeCell;
+use core::mem::MaybeUninit;
+
+// ---- Facts that Rattle proved
+
+/// # Safety
+/// On a 64-bit target the condition has to hold. Elsewhere this aborts if it doesn't.
+#[inline(always)]
+pub const unsafe fn must(condition: bool) {
+    #[cfg(target_pointer_width = "64")]
+    // SAFETY: the caller promises it.
+    unsafe {
+        core::hint::assert_unchecked(condition)
+    }
+    #[cfg(not(target_pointer_width = "64"))]
+    if !condition {
+        overflow()
+    }
+}
+
+#[cfg(not(target_pointer_width = "64"))]
+#[cold]
+#[inline(never)]
+const fn overflow() -> ! {
+    // Its frame is `extern "C"`, so this can't unwind into the translated code.
+    const extern "C" fn stop() -> ! {
+        panic!("arithmetic that Rattle proved only for 64-bit targets has overflowed")
+    }
+    stop()
+}
+
+/// # Safety
+/// Nothing may reach it.
+#[inline(always)]
+pub const unsafe fn unreachable() -> ! {
+    // SAFETY: the caller promises it.
+    unsafe { core::hint::unreachable_unchecked() }
+}
+
+/// A number that Rattle's `usize` has room for. One that the target's doesn't stops the build.
+pub const fn word(number: u64) -> usize {
+    assert!(
+        number as usize as u64 == number,
+        "a number is too large for a 32-bit target"
+    );
+    number as usize
+}
+
+pub const fn signed_word(number: i64) -> isize {
+    assert!(
+        number as isize as i64 == number,
+        "a number is too large for a 32-bit target"
+    );
+    number as isize
+}
+
+/// Picks a layout's number for the size of a pointer.
+pub const fn pick(narrow: u64, wide: u64) -> usize {
+    pick_tag(narrow, wide) as usize
+}
+
+pub const fn pick_tag(narrow: u64, wide: u64) -> u64 {
+    if size_of::<usize>() == 4 {
+        narrow
+    } else {
+        wide
+    }
+}
+
+/// An offset that Rattle computed for its own target.
+pub const fn only_wide(offset: usize) -> usize {
+    assert!(
+        size_of::<usize>() == 8,
+        "a static has another layout on a 32-bit target"
+    );
+    offset
+}
+
+/// Stops the build if rustc lays out a type in another way than Rattle does.
+pub const fn check_layout<T>(size: usize, align: usize) {
+    assert!(size_of::<T>() == size, "a type has another size in Rust");
+    assert!(
+        align_of::<T>() == align,
+        "a type has another alignment in Rust"
+    );
+}
+
+// ---- Arithmetic
+
+pub trait Int: Copy {
+    /// # Safety
+    /// The result has to fit, as in [`must`]. So it is for the others.
+    unsafe fn add(self, other: Self) -> Self;
+    /// # Safety
+    /// See `add`.
+    unsafe fn sub(self, other: Self) -> Self;
+    /// # Safety
+    /// See `add`.
+    unsafe fn mul(self, other: Self) -> Self;
+    /// # Safety
+    /// See `add`. The divisor can't be zero either.
+    unsafe fn div(self, other: Self) -> Self;
+    /// # Safety
+    /// See `div`.
+    unsafe fn rem(self, other: Self) -> Self;
+    /// # Safety
+    /// See `add`.
+    unsafe fn neg(self) -> Self;
+    /// # Safety
+    /// The amount has to be less than the type's width.
+    unsafe fn shl(self, amount: u64) -> Self;
+    /// # Safety
+    /// See `shl`.
+    unsafe fn shr(self, amount: u64) -> Self;
+}
+
+macro_rules! ints {
+    ($($ty:ident)+) => {$(
+        impl Int for $ty {
+            #[inline(always)]
+            unsafe fn add(self, other: Self) -> Self {
+                // SAFETY: the caller promises that it fits.
+                #[cfg(target_pointer_width = "64")]
+                return unsafe { self.unchecked_add(other) };
+                #[cfg(not(target_pointer_width = "64"))]
+                self.checked_add(other).unwrap_or_else(|| overflow())
+            }
+
+            #[inline(always)]
+            unsafe fn sub(self, other: Self) -> Self {
+                // SAFETY: the caller promises that it fits.
+                #[cfg(target_pointer_width = "64")]
+                return unsafe { self.unchecked_sub(other) };
+                #[cfg(not(target_pointer_width = "64"))]
+                self.checked_sub(other).unwrap_or_else(|| overflow())
+            }
+
+            #[inline(always)]
+            unsafe fn mul(self, other: Self) -> Self {
+                // SAFETY: the caller promises that it fits.
+                #[cfg(target_pointer_width = "64")]
+                return unsafe { self.unchecked_mul(other) };
+                #[cfg(not(target_pointer_width = "64"))]
+                self.checked_mul(other).unwrap_or_else(|| overflow())
+            }
+
+            #[inline(always)]
+            #[allow(unused_comparisons, reason = "only some of the types have a sign")]
+            unsafe fn div(self, other: Self) -> Self {
+                // SAFETY: the caller promises both.
+                unsafe {
+                    must(other != 0);
+                    must(!($ty::MIN < 0 && self == $ty::MIN && other == !0));
+                }
+                self / other
+            }
+
+            #[inline(always)]
+            #[allow(unused_comparisons, reason = "only some of the types have a sign")]
+            unsafe fn rem(self, other: Self) -> Self {
+                // SAFETY: the caller promises both.
+                unsafe {
+                    must(other != 0);
+                    must(!($ty::MIN < 0 && self == $ty::MIN && other == !0));
+                }
+                self % other
+            }
+
+            #[inline(always)]
+            unsafe fn neg(self) -> Self {
+                // SAFETY: the caller promises that it fits.
+                unsafe { Int::sub(0, self) }
+            }
+
+            #[inline(always)]
+            unsafe fn shl(self, amount: u64) -> Self {
+                // SAFETY: the caller promises it.
+                unsafe { must(amount < $ty::BITS as u64) };
+                self.wrapping_shl(amount as u32)
+            }
+
+            #[inline(always)]
+            unsafe fn shr(self, amount: u64) -> Self {
+                // SAFETY: the caller promises it.
+                unsafe { must(amount < $ty::BITS as u64) };
+                self.wrapping_shr(amount as u32)
+            }
+        }
+    )+};
+}
+ints! { u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize }
+
+/// Casts an integer that the other type has to hold too, as in [`must`].
+macro_rules! exact {
+    ($value:expr, $from:ident, $to:ident) => {{
+        let value: $from = $value;
+        let cast = value as $to;
+        $crate::rt::must(cast as $from == value && (cast < (0 as $to)) == (value < (0 as $from)));
+        cast
+    }};
+}
+pub(crate) use exact;
+
+/// Casts an integer, and stops at the ends of the other type's range.
+macro_rules! saturate {
+    ($value:expr, $from:ident, $to:ident) => {{
+        let value: $from = $value;
+        match <$to>::try_from(value) {
+            Ok(it) => it,
+            Err(_) if value < (0 as $from) => $to::MIN,
+            Err(_) => $to::MAX,
+        }
+    }};
+}
+pub(crate) use saturate;
+
+/// A bit for each lane, with the first one lowest.
+#[inline(always)]
+pub fn bitmask<T: Copy, const LANES: usize>(lanes: [T; LANES], test: impl Fn(T) -> bool) -> u64 {
+    let mut bits = 0;
+    for (lane, it) in lanes.into_iter().enumerate() {
+        bits |= (test(it) as u64) << lane;
+    }
+    bits
+}
+
+/// -1, 0 or 1.
+#[inline(always)]
+pub fn three_way<T: PartialOrd>(left: T, right: T) -> i8 {
+    (left > right) as i8 - (left < right) as i8
+}
+
+macro_rules! floats {
+    ($($name:ident $ty:ident $canonical:literal)+) => {$(
+        pub mod $name {
+            /// The one with the least number, or the one that isn't a NaN.
+            #[inline(always)]
+            pub fn min(x: $ty, y: $ty) -> $ty {
+                if x.is_nan() || y < x { y } else { x }
+            }
+
+            #[inline(always)]
+            pub fn max(x: $ty, y: $ty) -> $ty {
+                if x.is_nan() || x < y { y } else { x }
+            }
+
+            /// A NaN if either is, and -0 is less than 0.
+            #[inline(always)]
+            pub fn minimum(x: $ty, y: $ty) -> $ty {
+                extreme(x, y, true)
+            }
+
+            #[inline(always)]
+            pub fn maximum(x: $ty, y: $ty) -> $ty {
+                extreme(x, y, false)
+            }
+
+            #[inline(always)]
+            fn extreme(x: $ty, y: $ty, wants_least: bool) -> $ty {
+                if x.is_nan() || y.is_nan() {
+                    return $ty::from_bits($canonical);
+                }
+                let is_less = x < y || x == y && x.is_sign_negative();
+                if is_less == wants_least { x } else { y }
+            }
+
+            /// The same number, with one fixed NaN for every NaN.
+            #[inline(always)]
+            pub fn canonical(x: $ty) -> $ty {
+                if x.is_nan() { $ty::from_bits($canonical) } else { x }
+            }
+        }
+    )+};
+}
+floats! { float32 f32 0x7fc0_0000  float64 f64 0x7ff8_0000_0000_0000 }
+
+// ---- Values
+
+/// # Safety
+/// All zeros has to be a value of the type, as it is of each type that `mir2rs` writes.
+#[inline(always)]
+pub const unsafe fn zeroed<T: Copy>() -> T {
+    // SAFETY: the caller promises it.
+    unsafe { MaybeUninit::zeroed().assume_init() }
+}
+
+/// Bytes that hold nothing yet.
+///
+/// # Safety
+/// The type has to be a [`Blob`], or an enum that is one.
+#[inline(always)]
+#[expect(
+    clippy::uninit_assumed_init,
+    reason = "a `Blob` is of `MaybeUninit`, which any bytes are"
+)]
+pub const unsafe fn uninit<T: Copy>() -> T {
+    // SAFETY: the caller promises that any bytes are a value.
+    unsafe { MaybeUninit::uninit().assume_init() }
+}
+
+/// As if the value were stored, and then loaded at another type of its size.
+///
+/// # Safety
+/// The bytes have to be a value of the other type.
+#[inline(always)]
+pub const unsafe fn transmute<From: Copy, To: Copy>(value: From) -> To {
+    const { assert!(size_of::<From>() == size_of::<To>()) };
+    // SAFETY: the sizes are equal, and the caller promises the rest.
+    unsafe { (&raw const value).cast::<To>().read_unaligned() }
+}
+
+/// An enum's alignment, for the type that has it.
+pub struct Align<const BYTES: usize>;
+
+pub trait Unit {
+    type Unit: Copy;
+}
+
+macro_rules! units {
+    ($($bytes:literal $ty:ty)+) => {$(
+        impl Unit for Align<$bytes> {
+            type Unit = $ty;
+        }
+    )+};
+}
+units! { 1 u8  2 u16  16 u128 }
+// A pointer that is in an enum should still look like one to LLVM.
+#[cfg(target_pointer_width = "64")]
+units! { 4 u32  8 *mut u8 }
+#[cfg(not(target_pointer_width = "64"))]
+units! { 4 *mut u8  8 u64 }
+
+macro_rules! large_units {
+    ($($name:ident $bytes:literal)+) => {$(
+        #[derive(Clone, Copy)]
+        #[repr(align($bytes))]
+        pub struct $name([u8; $bytes]);
+        units! { $bytes $name }
+    )+};
+}
+large_units! { Unit32 32  Unit64 64  Unit128 128  Unit256 256  Unit512 512  Unit1024 1024  Unit2048 2048  Unit4096 4096 }
+
+/// Bytes that may be anything, with this alignment. `COUNT` is their number divided by that.
+pub type Blob<const ALIGN: usize, const COUNT: usize> =
+    [MaybeUninit<<Align<ALIGN> as Unit>::Unit>; COUNT];
+
+pub trait Enum: Copy {
+    /// Which variant is at this address.
+    ///
+    /// # Safety
+    /// One has to be, though its fields may be missing.
+    unsafe fn variant(it: *const u8) -> u32;
+
+    /// # Safety
+    /// The value has to be one that a constructor made.
+    #[inline(always)]
+    unsafe fn variant_of(&self) -> u32 {
+        // SAFETY: the caller promises it.
+        unsafe { Self::variant((&raw const *self).cast()) }
+    }
+}
+
+/// # Safety
+/// The value has to be of this variant, which has such a field at this offset.
+#[inline(always)]
+pub unsafe fn field<E: Enum, T: Copy>(value: &E, variant: u32, offset: usize) -> T {
+    let start = (&raw const *value).cast::<u8>();
+    // SAFETY: the caller promises it.
+    unsafe {
+        if cfg!(debug_assertions) && E::variant(start) != variant {
+            unreachable();
+        }
+        start.add(offset).cast::<T>().read_unaligned()
+    }
+}
+
+/// # Safety
+/// The value has to have this many bytes after the offset.
+#[inline(always)]
+pub const unsafe fn put<T: Copy>(start: *mut u8, offset: usize, value: T) {
+    // SAFETY: the caller promises it.
+    unsafe { start.add(offset).cast::<T>().write_unaligned(value) }
+}
+
+/// # Safety
+/// As for `put`.
+#[inline(always)]
+pub const unsafe fn put_tag(start: *mut u8, offset: usize, size: usize, tag: u64) {
+    // SAFETY: the caller promises it.
+    unsafe {
+        match size {
+            0 => {}
+            1 => put(start, offset, tag as u8),
+            2 => put(start, offset, tag as u16),
+            4 => put(start, offset, tag as u32),
+            8 => put(start, offset, tag),
+            _ => unreachable(),
+        }
+    }
+}
+
+/// # Safety
+/// These bytes have to be initialized.
+#[inline(always)]
+pub unsafe fn tag(start: *const u8, offset: usize, size: usize) -> u64 {
+    // SAFETY: the caller promises it.
+    unsafe {
+        let at = start.add(offset);
+        match size {
+            0 => 0,
+            1 => at.read() as u64,
+            2 => at.cast::<u16>().read_unaligned() as u64,
+            4 => at.cast::<u32>().read_unaligned() as u64,
+            8 => at.cast::<u64>().read_unaligned(),
+            _ => unreachable(),
+        }
+    }
+}
+
+// ---- Memory
+
+/// A static, which any thread may write to if Rattle proved that it can.
+#[repr(transparent)]
+pub struct Static<T>(UnsafeCell<T>);
+
+// SAFETY: only raw pointers lead to it, and Rattle proved what is done with those.
+unsafe impl<T> Sync for Static<T> {}
+
+impl<T> Static<T> {
+    pub const fn new(initial: T) -> Self {
+        Static(UnsafeCell::new(initial))
+    }
+
+    #[inline(always)]
+    pub const fn get(&self) -> *mut u8 {
+        self.0.get().cast()
+    }
+}
+
+/// What a `dyn`'s second pointer leads to. The number stands for the type and its impl, and picks the code to run.
+#[repr(C)]
+pub struct Table {
+    pub id: u32,
+    pub size: usize,
+    pub align: usize,
+}
+
+/// The address of this type's table, if it has the number `ID`.
+#[inline(always)]
+pub const fn table_for<T, const ID: u32>() -> *mut u8 {
+    const {
+        &Table {
+            id: ID,
+            size: size_of::<T>(),
+            align: align_of::<T>(),
+        }
+    }
+    .as_ptr()
+}
+
+impl Table {
+    const fn as_ptr(&'static self) -> *mut u8 {
+        (&raw const *self).cast_mut().cast()
+    }
+}
+
+/// # Safety
+/// The pointer has to lead to a table.
+#[inline(always)]
+pub unsafe fn table(pointer: *const u8) -> &'static Table {
+    // SAFETY: the caller promises it, and every table is a static.
+    unsafe { &*pointer.cast::<Table>() }
+}
+
+/// As in C, gives -1, 0 or 1.
+///
+/// # Safety
+/// Both have to be readable for this many bytes.
+#[inline(always)]
+pub unsafe fn compare_bytes(left: *const u8, right: *const u8, size: usize) -> i8 {
+    if size == 0 {
+        return 0;
+    }
+    // SAFETY: the caller promises it, and neither is null as there is something to read.
+    unsafe {
+        let left = core::slice::from_raw_parts(left, size);
+        left.cmp(core::slice::from_raw_parts(right, size)) as i8
+    }
+}
+
+/// Rattle's allocator takes a size of 0, and Rust's doesn't. Null is a failure.
+#[inline]
+pub fn allocate(size: usize, align: usize, is_zeroed: bool) -> *mut u8 {
+    if size == 0 {
+        return core::ptr::without_provenance_mut(align);
+    }
+    let Ok(layout) = core::alloc::Layout::from_size_align(size, align) else {
+        return core::ptr::null_mut();
+    };
+    // SAFETY: the size isn't 0.
+    unsafe {
+        if is_zeroed {
+            std::alloc::alloc_zeroed(layout)
+        } else {
+            std::alloc::alloc(layout)
+        }
+    }
+}
+
+/// # Safety
+/// The block has to be from [`allocate`] or [`reallocate`], with this size and alignment.
+#[inline]
+pub unsafe fn deallocate(block: *mut u8, size: usize, align: usize) {
+    if size != 0 {
+        // SAFETY: `allocate` took the same layout.
+        unsafe {
+            let layout = core::alloc::Layout::from_size_align_unchecked(size, align);
+            std::alloc::dealloc(block, layout)
+        }
+    }
+}
+
+/// # Safety
+/// As for [`deallocate`], unless this returns null.
+#[inline]
+pub unsafe fn reallocate(block: *mut u8, size: usize, new_size: usize, align: usize) -> *mut u8 {
+    // SAFETY: the caller promises it.
+    unsafe {
+        if size == 0 || new_size == 0 {
+            let new = allocate(new_size, align, false);
+            if !new.is_null() {
+                deallocate(block, size, align);
+            }
+            return new;
+        }
+        if core::alloc::Layout::from_size_align(new_size, align).is_err() {
+            return core::ptr::null_mut();
+        }
+        let layout = core::alloc::Layout::from_size_align_unchecked(size, align);
+        std::alloc::realloc(block, layout, new_size)
+    }
+}
+
+// ---- The rest of the machine
+
+/// The program gives up, as a panic does in Rattle.
+#[cold]
+pub fn abort() -> ! {
+    std::process::abort()
+}
+
+/// Calls Rust that isn't Rattle's. If it panics the program ends here, since MIR has no destructors to unwind through.
+#[inline(always)]
+pub fn no_unwind<R>(call: impl FnOnce() -> R) -> R {
+    struct Abort;
+    impl Drop for Abort {
+        fn drop(&mut self) {
+            abort();
+        }
+    }
+    let guard = Abort;
+    let result = call();
+    core::mem::forget(guard);
+    result
+}
+
+/// The old value, whether or not it changed.
+#[inline(always)]
+pub fn old<T>(outcome: Result<T, T>) -> T {
+    match outcome {
+        Ok(it) | Err(it) => it,
+    }
+}
+
+/// A futex. Rattle's locks are proven on top of it, and their MIR is translated like any other.
+mod futex {
+    use core::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Condvar, Mutex, PoisonError};
+    use std::time::Duration;
+
+    /// A thread that waits for one address may be woken for another, as the machine allows.
+    struct Bucket {
+        sleepers: Mutex<()>,
+        wakes: Condvar,
+    }
+
+    static BUCKETS: [Bucket; 64] = [const {
+        Bucket {
+            sleepers: Mutex::new(()),
+            wakes: Condvar::new(),
+        }
+    }; 64];
+
+    fn bucket(word: *const u8) -> &'static Bucket {
+        &BUCKETS[(word.addr() / 4).wrapping_mul(0x9e37_79b1) >> 7 & 63]
+    }
+
+    /// Sleeps until a wake, if the word still has this value. It can also return for no reason.
+    ///
+    /// # Safety
+    /// The word has to be a `u32` that threads may share.
+    pub unsafe extern "C" fn wait(word: *mut u8, expected: u32, timeout: Option<Duration>) {
+        let bucket = bucket(word);
+        let sleepers = bucket.sleepers.lock();
+        let sleepers = sleepers.unwrap_or_else(PoisonError::into_inner);
+        // A waker changes the word before it takes the lock, so this sees the change or gets the wake.
+        // SAFETY: the caller promises it.
+        if unsafe { AtomicU32::from_ptr(word.cast()) }.load(Ordering::SeqCst) != expected {
+            return;
+        }
+        match timeout {
+            Some(timeout) => drop(bucket.wakes.wait_timeout(sleepers, timeout)),
+            None => drop(bucket.wakes.wait(sleepers)),
+        }
+    }
+
+    pub extern "C" fn wake(word: *mut u8) {
+        let bucket = bucket(word);
+        drop(bucket.sleepers.lock());
+        bucket.wakes.notify_all();
+    }
+}
+pub use futex::{wait, wake};
+
+/// Writes to standard output or standard error, and gives the count or a negative error, as Linux does.
+///
+/// # Safety
+/// The bytes have to be readable.
+pub unsafe extern "C" fn write(file: u32, bytes: *const u8, size: usize) -> isize {
+    use std::io::Write;
+    const BAD_DESCRIPTOR: isize = -9;
+    const IO: isize = -5;
+    if size == 0 {
+        return 0;
+    }
+    // SAFETY: the caller promises it.
+    let bytes = unsafe { core::slice::from_raw_parts(bytes, size) };
+    // Rust buffers its standard output, and an abort would lose that.
+    let outcome = match file {
+        1 => {
+            let mut output = std::io::stdout().lock();
+            output.write_all(bytes).and_then(|()| output.flush())
+        }
+        2 => std::io::stderr().write_all(bytes),
+        _ => return BAD_DESCRIPTOR,
+    };
+    match outcome {
+        Ok(()) => size as isize,
+        Err(_) => IO,
+    }
+}

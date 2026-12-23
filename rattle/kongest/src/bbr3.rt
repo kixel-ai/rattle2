@@ -774,14 +774,12 @@ impl Bbr3 {
         }
     }
 
-    /// The application-limited aged estimate, or infinite with the `_ablation` feature's
-    /// [`Config::aged_estimate`] off, so every minimum it joins falls back to BBR.max_bw.
+    /// The application-limited aged estimate.
     fn aged_bw(&self) -> Bandwidth {
         self.aged_bw_filter.max()
     }
 
-    /// Whether an application-limited flow may skip a due ProbeRTT, which only the
-    /// `_ablation` feature's [`Config::probe_rtt_skip`] turns off.
+    /// Whether an application-limited flow may skip a due ProbeRTT.
     fn skips_probe_rtt(&self) -> bool {
         self.probe_rtt_skip_app_limited
     }
@@ -2591,9 +2589,6 @@ pub struct Config {
     rtt_step_down: bool,
 }
 
-/// What the `_ablation` feature turns off or observes in BBR3, for bench/cc-sim
-
-
 impl Config {
     /// KBR: MoQ's BBR3 ([`Config::default`]) plus an RTT-based step-down for live media.
     ///
@@ -2621,8 +2616,8 @@ impl Config {
     /// Without receive timestamps, which the transport requests separately, it does nothing.
     /// Off by default.
     ///
-    /// Test support, enabled by the `lab` feature, until the realtime bake-off decides whether it
-    /// ships.
+    /// Test support, which moq has behind its `lab` feature until the realtime bake-off decides
+    /// whether it ships.
     pub fn delay_bound(&mut self, value: bool) -> &mut Self {
         self.delay_bound = value;
         self

@@ -16,7 +16,3 @@
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
-
-## Required
-
-- [Translate Rattle MIR to unsafe Rust](/quest/m1/mir2rs.md) - compiles the proven MIR to Rust

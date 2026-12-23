@@ -1,0 +1,11 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/spike/mir"
+
+# What safe Rust can call.
+exports = ["spike::sum_of", "spike::tally"]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["spike::sum", "spike::tally"]
+
+# What the README shows.
+shown = ["spike::impl-Rect::width", "spike::route", "spike::sum"]

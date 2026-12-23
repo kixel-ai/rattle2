@@ -8,3 +8,6 @@ publish.workspace = true
 
 [dependencies]
 ra_ap_syntax = "0.0.373"
+
+[lints]
+workspace = true

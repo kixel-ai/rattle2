@@ -3,6 +3,14 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.spike.crate.needs use impl-TryFrom-a-u8-for-Summable-a-try_from-invariant_of-result-goal
 from native.List use lengths
+mod Total
 
 pub ruleset default_tactic = (auto, drop_next, lengths)
+
+pub impl-TryFrom-a-u8-for-Summable-a-try_from-invariant_of-result {𝓁} :
+    impl-TryFrom-a-u8-for-Summable-a-try_from-invariant_of-result-goal {𝓁}
+impl-TryFrom-a-u8-for-Summable-a-try_from-invariant_of-result known =
+    let most = Total.at_most known.args.bytes.now known.ranges.bytes-items in
+    grind_qf

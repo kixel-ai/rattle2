@@ -1,0 +1,40 @@
+//! What safe Rust calls where `mir2rs` can't pass a type: ranges as two numbers, and a frame's fields.
+
+use crate::send_buffer::{Frame, SendBuffer};
+
+#[total]
+pub fn ack(it: &mut SendBuffer, start: u64, end: u64) {
+    it.ack(start..end);
+}
+
+#[total]
+pub fn retransmit(it: &mut SendBuffer, start: u64, end: u64) {
+    it.retransmit(start..end);
+}
+
+#[total]
+pub fn unacked(it: &SendBuffer, start: u64, end: u64) -> bool {
+    it.unacked(start..end)
+}
+
+#[total]
+pub fn duplicate(it: &SendBuffer, start: u64, end: u64, space: usize) -> Option<Frame> {
+    it.duplicate(start..end, space)
+}
+
+impl Frame {
+    #[total]
+    pub fn start(&self) -> u64 {
+        self.start
+    }
+
+    #[total]
+    pub fn end(&self) -> u64 {
+        self.end
+    }
+
+    #[total]
+    pub fn encode_length(&self) -> bool {
+        self.encode_length
+    }
+}

@@ -5,7 +5,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.moq_ietf.crate.given use
-    cluster-impl-Param-for-HopPath-param_decode-given, namespace-write_fields-given, object-list-given, object-sealed_list-given, parameters-encode_pairs-given,
+    cluster-impl-Param-for-HopPath-param_decode-given, namespace-write_fields-given, object-rewrite-given, object-scan-given, object-scan_sealed-given, parameters-encode_pairs-given,
     parameters-impl-Parameters-decode-given, properties-impl-Properties-decode-given, properties-read_sealed-given,
     properties-sealed_keys-given, request-skip_details-given, token-single-given
 from native.List use length
@@ -14,11 +14,14 @@ from std.Path use ◌≡◌
 
 -- ---- Loops that read until nothing is left: each step takes at least a byte
 
-abbrev pub object-sealed_list {𝓁} : object-sealed_list-given {𝓁, _}
-object-sealed_list = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ now. length now.r.buf.now; }
+abbrev pub object-scan_sealed {𝓁} : object-scan_sealed-given {𝓁, _}
+object-scan_sealed = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ now. length now.r.buf.now; }
 
-abbrev pub object-list {𝓁} : object-list-given {𝓁, _}
-object-list = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ now. length now.r.buf.now; }
+abbrev pub object-scan {𝓁} : object-scan-given {𝓁, _}
+object-scan = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ now. length now.r.buf.now; }
+
+abbrev pub object-rewrite {𝓁} : object-rewrite-given {𝓁, _}
+object-rewrite = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ now. length now.r.buf.now; }
 
 abbrev pub parameters-impl-Parameters-decode {𝓁} : parameters-impl-Parameters-decode-given {𝓁, _}
 parameters-impl-Parameters-decode = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ now. length now.r.buf.now; }

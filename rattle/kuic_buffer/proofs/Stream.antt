@@ -1,0 +1,108 @@
+-- Spans in order: where they end, what is cut off or skipped, and which byte is at an offset. No goal is cited here.
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_buffer.specs.Bytes use
+    Fit, Ordered, Span, Spans, Tiles, byte_at, cut, end_of, last_end, look, or_else, skip, total
+from Rattle.kuic_buffer.crate.proofs.Slabs use inside
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌
+from native.Bool use leb, ltb
+from native.List use get_elem?, length-append, length-drop, length-take_of_le
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+yes : (a b : ℕ) → a ≤ b → leb a b ≡ true
+yes a b le = grind
+
+no : (a b : ℕ) → b < a → leb a b ≡ false
+no a b lt = grind
+
+yes_lt : (a b : ℕ) → a < b → ltb a b ≡ true
+yes_lt a b lt = grind
+
+no_lt : (a b : ℕ) → b ≤ a → ltb a b ≡ false
+no_lt a b le = grind
+
+-- ---- Order
+
+pub last_at : (spans : Spans) (i : ℕ) (span : Span) (from_ : ℕ) → get_elem? spans i ≡ Some span
+    → last_end from_ (take (suc i) spans) ≡ end_of span
+last_at [] _ _ _ at = absurd (grind only at)
+last_at (first ∷ _) zero span _ at = ap end_of (inside first span at)
+last_at (first ∷ rest) (suc i) span _ at = last_at rest i span (end_of first) at
+
+pub last_join : (from_ : ℕ) (a b : Spans) → last_end from_ (a ++ b) ≡ last_end (last_end from_ a) b
+last_join _ [] _ = refl
+last_join _ (first ∷ a) b = last_join (end_of first) a b
+
+pub ordered_split : (from_ : ℕ) (a b : Spans) → Ordered from_ (a ++ b) → Ordered from_ a × Ordered (last_end from_ a) b
+ordered_split _ [] _ ordered = (_, ordered)
+ordered_split _ (first ∷ a) b ordered = let more = ordered_split (end_of first) a b ordered.2 in ((ordered.0, ordered.1, more.0), more.1)
+
+pub ordered_join : (from_ : ℕ) (a b : Spans) → Ordered from_ a → Ordered (last_end from_ a) b → Ordered from_ (a ++ b)
+ordered_join _ [] _ _ ordered = ordered
+ordered_join _ (first ∷ a) b one two = (one.0, one.1, ordered_join (end_of first) a b one.2 two)
+
+pub ordered_last : (from_ : ℕ) (spans : Spans) → Ordered from_ spans → from_ + total spans ≤ last_end from_ spans
+ordered_last _ [] _ = omega
+ordered_last from_ (first ∷ rest) ordered = omega (ordered_last (end_of first) rest ordered.2, ordered.0)
+
+-- They may as well start from anywhere before the first.
+pub ordered_from : (from_ to : ℕ) (spans : Spans) → to ≤ from_ → Ordered from_ spans → Ordered to spans
+ordered_from _ _ [] _ _ = _
+ordered_from from_ to (first ∷ _) before ordered = (omega (before, ordered.0), ordered.1, ordered.2)
+
+pub last_fits : (from_ : ℕ) (spans : Spans) → from_ < 2 ^ 64 → Fit spans → last_end from_ spans < 2 ^ 64
+last_fits _ [] fits _ = fits
+last_fits _ (first ∷ rest) _ fit = last_fits (end_of first) rest fit.0 fit.1
+
+pub total_join : (a b : Spans) → total (a ++ b) ≡ total a + total b
+total_join [] b = omega
+total_join (_ ∷ a) b = omega (total_join a b)
+
+-- ---- Cutting
+
+pub cut_past : (end from_ : ℕ) (a b : Spans) → Ordered from_ a → last_end from_ a ≤ end → cut end (a ++ b) ≡ a ++ cut end b
+cut_past _ _ [] _ _ _ = refl
+cut_past end from_ (first ∷ a) b ordered within =
+    let past : end_of first ≤ end = omega (ordered_last (end_of first) a ordered.2, within) in
+    let starts : leb end first.0 ≡ false = no end first.0 (omega (past, ordered.1)) in
+    let stops : ltb end (end_of first) ≡ false = no_lt end (end_of first) past in
+    let rest = first ∷ cut end (a ++ b) in
+    let part = [ (first.0, take (end - first.0) first.1) ] in
+    ap (λ (it : Bool). cond it [] (cond (ltb end (end_of first)) part rest)) starts
+      ∙ ap (λ (it : Bool). cond it part rest) stops
+      ∙ ap (λ more. first ∷ more) (cut_past end (end_of first) a b ordered.2 within)
+
+pub cut_gone : (end : ℕ) (a : Spans) (span : Span) → end ≤ span.0 → cut end (a ++ [ span ]) ≡ cut end a
+cut_gone end [] span gone =
+    ap (λ (it : Bool). cond it [] (cond (ltb end (end_of span)) [ (span.0, take (end - span.0) span.1) ] [ span ])) (yes end span.0 gone)
+cut_gone end (first ∷ a) span gone =
+    ap (λ more. cond (leb end first.0) [] (cond (ltb end (end_of first)) [ (first.0, take (end - first.0) first.1) ] (first ∷ more)))
+      (cut_gone end a span gone)
+
+pub cut_part : (end : ℕ) (span : Span) → span.0 < end → end < end_of span
+    → cut end [ span ] ≡ [ (span.0, take (end - span.0) span.1) ]
+cut_part end span starts stops =
+    let part = [ (span.0, take (end - span.0) span.1) ] in
+    ap (λ (it : Bool). cond it [] (cond (ltb end (end_of span)) part [ span ])) (no end span.0 starts)
+      ∙ ap (λ (it : Bool). cond it part [ span ]) (yes_lt end (end_of span) stops)
+
+-- ---- Skipping
+
+pub skip_gone : (to : ℕ) (span : Span) (rest : Spans) → end_of span ≤ to → skip to (span ∷ rest) ≡ skip to rest
+skip_gone to span rest gone =
+    ap (λ (it : Bool). cond it (skip to rest) (cond (leb to span.0) (span ∷ rest) ((to, drop (to - span.0) span.1) ∷ rest)))
+      (yes (end_of span) to gone)
+
+pub skip_none : (to : ℕ) (span : Span) (rest : Spans) → to < end_of span → to ≤ span.0 → skip to (span ∷ rest) ≡ span ∷ rest
+skip_none to span rest stops starts =
+    ap (λ (it : Bool). cond it (skip to rest) (cond (leb to span.0) (span ∷ rest) ((to, drop (to - span.0) span.1) ∷ rest)))
+      (no (end_of span) to stops)
+      ∙ ap (λ (it : Bool). cond it (span ∷ rest) ((to, drop (to - span.0) span.1) ∷ rest)) (yes to span.0 starts)
+
+pub skip_part : (to : ℕ) (span : Span) (rest : Spans) → to < end_of span → span.0 < to
+    → skip to (span ∷ rest) ≡ (to, drop (to - span.0) span.1) ∷ rest
+skip_part to span rest stops starts =
+    ap (λ (it : Bool). cond it (skip to rest) (cond (leb to span.0) (span ∷ rest) ((to, drop (to - span.0) span.1) ∷ rest)))
+      (no (end_of span) to stops)
+      ∙ ap (λ (it : Bool). cond it (span ∷ rest) ((to, drop (to - span.0) span.1) ∷ rest)) (no to span.0 starts)

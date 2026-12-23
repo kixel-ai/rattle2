@@ -79,8 +79,8 @@ fn fuzz(scripts: &[Script], count: u64) {
 }
 
 /// With a number, compares that many random inputs of each kind. With `record`, prints what a crate's `moq.txt` has.
-pub(crate) fn run(scripts: &[Script]) {
-    match std::env::args().nth(1).as_deref() {
+pub(crate) fn run(scripts: &[Script], work: Option<&str>) {
+    match work {
         Some("record") => record(scripts),
         it => fuzz(
             scripts,

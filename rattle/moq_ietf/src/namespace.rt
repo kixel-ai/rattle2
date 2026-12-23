@@ -23,6 +23,11 @@ fn unescape(segment: &str) -> Vec<u8> {
     field
 }
 
+/// Whether a segment is its field as it is, which most are.
+fn is_plain(segment: &str) -> bool {
+    !segment.as_bytes().contains(&b'\\')
+}
+
 /// The path whose segments are these fields.
 ///
 /// Every `\` and `/` in a field is escaped, the only spelling a path accepts, so each field is one path segment and
@@ -44,14 +49,13 @@ fn from_tuple(fields: &[&str]) -> Result<Path, Error> {
     Path::new(&path)
 }
 
-/// The fields of a path, and how many bytes they have.
-fn fields(namespace: &Path) -> Result<(Vec<Vec<u8>>, usize), EncodeError> {
+/// The segments of a path, and how many bytes their fields have.
+fn fields(namespace: &Path) -> Result<(Vec<&str>, usize), EncodeError> {
     let mut fields = Vec::new();
     let mut size: usize = 0;
     for segment in namespace.parts() {
-        let field = unescape(segment);
-        size = size.saturating_add(field.len());
-        fields.push(field);
+        size = size.saturating_add(if is_plain(segment) { segment.len() } else { unescape(segment).len() });
+        fields.push(segment);
     }
     // Construction bounds a path's segments, so this re-checks them where they reach the wire.
     if fields.len() > MAX_PARTS {
@@ -60,12 +64,16 @@ fn fields(namespace: &Path) -> Result<(Vec<Vec<u8>>, usize), EncodeError> {
     Ok((fields, size))
 }
 
-fn write_fields(w: &mut Encoder, fields: &[Vec<u8>]) -> Result<(), EncodeError>
+fn write_fields(w: &mut Encoder, fields: &[&str]) -> Result<(), EncodeError>
     ensures grew { coding.Grew w }
 {
     w.varint(fields.len() as u64)?;
     for field in fields {
-        w.bytes(field)?;
+        if is_plain(field) {
+            w.bytes(field.as_bytes())?;
+        } else {
+            w.bytes(&unescape(field))?;
+        }
     }
     Ok(())
 }

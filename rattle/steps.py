@@ -1,13 +1,16 @@
-"""steps.py stdlib | prove [--executable | --tests | --unproved] CRATE... | mirtext | corpus
+"""steps.py stdlib | prove [--executable | --library | --tests | --unproved] CRATE... | trial [--only PREFIX]... CRATE... | mirtext | corpus
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl).
 
   stdlib   checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
   prove    proves the crates at /crates/CRATE with /stdlib, into /proofs. Each can use those before it. If the last one
            has a src/main.rt (it may have a src/lib.rt too), it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
-           --executable, a second verdict writes /proofs/CRATE. With --tests, the last one is a library, which is
+           --executable, a second verdict writes /proofs/CRATE. With --library, its src/main.rt is left out. With --tests, the last one is a library, which is
            proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
            /proofs/CRATE-unproved, and proves nothing
+  trial    looks for open goals in the last crate alone, with AnTT's cache of the last trial, and proves nothing. With
+           --only, just in the functions whose names start so, and not in those that they call. All that it writes stays
+           in /trials, which nothing else reads
   mirtext  compiles /ours/mirtext, which no proof covers, into /proofs/mirtext
   corpus   compiles /ours/corpus/join and Rattle's own tests/random, which no proof covers either, into /proofs/join and
            /proofs/random_program
@@ -22,13 +25,20 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 STDLIB = Path("/stdlib")
 PROOFS = Path("/proofs")
+# What verdicts wrote, by what they were made from. Only one that covers the last run's crates is in /proofs too.
+VERDICTS = PROOFS / "verdicts"
+# The proofs of this checkout, for a job with a folder of its own to start from.
+SEED = Path("/seed")
+TRIALS = Path("/trials")
 RATTLE = STDLIB / "rattle"
 # The environment and the threads that Rattle's Bazel rules give a proof.
 TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
@@ -36,6 +46,10 @@ THREADS = "12"
 # How many steps may run at once. The standard library's largest theorem takes 8 GB.
 STEPS = 5
 CALL_TABLE = Path("/tmp/call-table")
+# What the interface and contracts steps write that a crate above reads, as strace shows, in its steps up to its typing.
+SHARED = ["rti", "rtc", "contracts", "contracts.below", "contracts.layouts"]
+# What a crate's own steps write, which is no verdict.
+OWN = [*SHARED, "contracts.records", "rtb", "rtg", "expansion", "theorem", "typing"]
 
 
 @dataclass(eq=False)
@@ -95,18 +109,54 @@ def standard_library(source):
     return crates
 
 
+class Processes:
+    """The steps that run now, so that a failure can end those that have become useless."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.running = set()
+        self.is_over = False
+
+    def run(self, command):
+        """Its status, and what it prints, or None if it was ended."""
+        with self.lock:
+            if self.is_over:
+                return None
+            process = subprocess.Popen(command, env=os.environ | {"GLIBC_TUNABLES": TUNING}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.running.add(process)
+        printed = process.communicate()[0]
+        with self.lock:
+            self.running.remove(process)
+            return None if self.is_over else (process.returncode, printed)
+
+    def end(self):
+        with self.lock:
+            self.is_over = True
+            for process in self.running:
+                process.kill()
+
+
+PROCESSES = Processes()
+
+
 def rattle(step, output, *words):
     start = time.monotonic()
-    command = [str(it) for it in [RATTLE, step, "--output", output, *words]]
-    done = subprocess.run(command, env=os.environ | {"GLIBC_TUNABLES": TUNING})
-    if done.returncode != 0:
-        sys.exit(f"error: the {step} step of {Path(output).name} failed")
-    print(f"{time.monotonic() - start:7.1f} s  {Path(output).name}", file=sys.stderr, flush=True)
+    done = PROCESSES.run([str(it) for it in [RATTLE, step, "--output", output, *words]])
+    if done is None:
+        sys.exit(1)
+    status, printed = done
+    name = Path(output).name
+    line = f"{time.monotonic() - start:7.1f} s  {name}" if status == 0 else f"error: the {step} step of {name} failed"
+    # In one piece, since others run beside it.
+    sys.stderr.buffer.write(printed + line.encode() + b"\n")
+    sys.stderr.flush()
+    if status != 0:
+        sys.exit(1)
 
 
 def proof(step, output, *words):
     """A step that uses AnTT, which trusts the cache beside its output. AnTT has accepted false statements because of a
-    stale one (docs/THREAT_MODEL.md), so no step ever starts with one."""
+    stale one (docs/THREAT_MODEL.md), so none of these ever starts with one. Only a trial does, which proves nothing."""
     shutil.rmtree(f"{output}.cache", ignore_errors=True)
     if os.path.lexists(f"{output}.cache"):
         sys.exit(f"error: can't delete {output}.cache")
@@ -144,49 +194,69 @@ def names(crate, library):
     return ["--crate-name", crate.name, *(["--library-crates", ",".join(library)] if library else []), *tests]
 
 
-def prove(crate, pool):
-    """Compiles and proves a crate, and returns once others can use it. Its theorem may take longer, in the Future."""
-    own = [crate] if crate.is_library else []
+def sources(crate):
+    """What its steps compile, after the options."""
+    interfaces = each("--interface", [it.file("rti") for it in crate.deps])
+    return [*interfaces, *each("--codegen-interface", [it.file("rtc") for it in crate.deps]), crate.root]
+
+
+def named(crate):
+    return names(crate, [crate] if crate.is_library else [])
+
+
+def logic():
+    return ["--checked-logic", STDLIB / "checked_logic", *logic_words("logic")]
+
+
+def common(crate):
+    """The options of the steps that read its contracts."""
+    depth = [] if crate.depth is None else ["--max-type-depth", crate.depth]
     library_below = [it for it in crate.below() if it.is_library]
     interfaces = each("--interface", [it.file("rti") for it in crate.deps])
-    layouts = each("--codegen-interface", [it.file("rtc") for it in crate.deps])
-    named = names(crate, own)
+    layouts = each("--codegen-interface", [it.file("rtc") for it in crate.deps]) if crate.const_eval else []
+    contracts = each("--contracts", [it.file("contracts") for it in dict.fromkeys(library_below + crate.deps)])
+    # Rattle needn't track what it reads, since any change runs all of the crate's steps again.
+    return [*logic(), *depth, *interfaces, *layouts, *contracts, "--untracked"]
 
-    source = [*interfaces, *layouts, crate.root]
+
+def proofs(crate):
+    files = [f"{it.relative_to(crate.source / 'proofs')}={it}" for it in antt_files(crate, "proofs")]
+    return [*each("--unproved-module", crate.unproved), *each("--antt", files)]
+
+
+def share(crate, pool):
+    """Compiles a crate, and writes what those above it read."""
+    source = sources(crate)
     compiled = [
-        pool.submit(rattle, "interface", crate.file("rti"), *named, "--codegen-output", crate.file("rtc"), *source),
-        pool.submit(rattle, "bodies", crate.file("rtb"), *named, "--export-output", crate.file("rtg"), *source),
+        pool.submit(rattle, "interface", crate.file("rti"), *named(crate), "--codegen-output", crate.file("rtc"), *source),
+        pool.submit(rattle, "bodies", crate.file("rtb"), *named(crate), "--export-output", crate.file("rtg"), *source),
     ]
     if crate.is_program:
         # The items that macros write, which `mirtext interface` reads.
-        compiled.append(pool.submit(rattle, "expand", crate.file("expansion"), *named, *source))
+        compiled.append(pool.submit(rattle, "expand", crate.file("expansion"), *named(crate), *source))
+    else:
+        library = [it for it in [*crate.below(), crate] if it.is_library]
+        proof("contracts", crate.file("contracts"), *names(crate, library), *common(crate), *each("--antt", specs(crate)), crate.root)
+    for it in compiled:
+        it.result()
 
-    logic = ["--checked-logic", STDLIB / "checked_logic", *logic_words("logic")]
-    depth = [] if crate.depth is None else ["--max-type-depth", crate.depth]
-    contracts = each("--contracts", [it.file("contracts") for it in dict.fromkeys(library_below + crate.deps)])
-    # Rattle needn't track what it reads, since any change runs all of the crate's steps again.
-    common = [*logic, *depth, *interfaces, *(layouts if crate.const_eval else []), *contracts, "--untracked"]
-    proofs = [f"{it.relative_to(crate.source / 'proofs')}={it}" for it in antt_files(crate, "proofs")]
-    proofs = [*each("--unproved-module", crate.unproved), *each("--antt", proofs)]
+
+def prove(crate, pool):
+    """Compiles and proves a crate, and returns once others can use it. Its theorem may take longer, in the Future."""
     sliced = ["--sliced"] if crate.is_library else []
 
     def theorem():
         if crate.is_program:
             # Its theorem checks its contracts, and its verdict its types.
-            proof("theorem", crate.file("theorem"), *named, *common, *proofs, *each("--spec", specs(crate)), crate.root)
+            proof("theorem", crate.file("theorem"), *named(crate), *common(crate), *proofs(crate), *each("--spec", specs(crate)), crate.root)
             return
         own_contracts = ["--contracts", crate.file("contracts")]
-        proof("theorem", crate.file("theorem"), *named, *common, *own_contracts, *proofs, *sliced, crate.root)
+        proof("theorem", crate.file("theorem"), *named(crate), *common(crate), *own_contracts, *proofs(crate), *sliced, crate.root)
         below = each("--contracts", [it.file("contracts") for it in crate.below()])
-        proof("typing", crate.file("typing"), *named, *logic, *below, crate.file("theorem"), *sliced)
+        proof("typing", crate.file("typing"), *named(crate), *logic(), *below, crate.file("theorem"), *sliced)
 
-    if not crate.is_program:
-        named_below = names(crate, library_below + own)
-        proof("contracts", crate.file("contracts"), *named_below, *common, *each("--antt", specs(crate)), crate.root)
-    proved = pool.submit(theorem)
-    for it in compiled:
-        it.result()
-    return proved
+    share(crate, pool)
+    return pool.submit(theorem)
 
 
 def verdict(program, output, *options):
@@ -198,40 +268,78 @@ def verdict(program, output, *options):
     proof("verdict", output, *names(program, []), *logic, *options, *bodies, *theorems)
 
 
+def hash_of(file):
+    """The hash of a file, which it computes only once until the file changes."""
+    stat = os.stat(file)
+    return hash_of_version(file, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
 @functools.cache
-def hash_of_compiler():
-    with open(RATTLE, "rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+def hash_of_version(file, *version):
+    with open(file, "rb") as opened:
+        return hashlib.file_digest(opened, "sha256").hexdigest()
 
 
 def key_of(files, *words):
     """Names all that some outputs are made from, with the compiler itself, since another may take its place at /stdlib."""
-    key = hashlib.sha256(repr((hash_of_compiler(), *words)).encode())
+    key = hashlib.sha256(repr((hash_of(RATTLE), *words)).encode())
     for file in [Path(__file__), Path("/ours/pin.sh"), *files]:
-        key.update(f"\0{file}\0{hashlib.sha256(Path(file).read_bytes()).hexdigest()}".encode())
+        key.update(f"\0{file}\0{hash_of(file)}".encode())
     return key.hexdigest()
 
 
-def remove(name):
-    """Deletes the outputs of this name."""
-    for old in [PROOFS / f"{name}.key", PROOFS / name, *PROOFS.glob(f"{name}.*")]:
+def key_of_crate(crate):
+    """Names all that a crate's own steps read, which is nothing of the bodies or proofs of the crates below it."""
+    read = sorted(it for it in crate.source.glob("**/*") if it.is_file())
+    read += [it.file(end) for it in crate.below() if not it.is_library for end in SHARED]
+    return key_of(read, *(["program"] if crate.is_program else []))
+
+
+def remove(folder, name):
+    """Deletes the outputs of this name, their key first."""
+    for old in [folder / f"{name}.key", folder / name, *folder.glob(f"{name}.*")]:
         if old.is_dir() and not old.is_symlink():
             shutil.rmtree(old)
         else:
             old.unlink(missing_ok=True)
 
 
-def once(name, key, make, later=()):
-    """Makes the outputs of this name, unless they are there and made from the same. If that fails, none are left, nor
-    any of the later names, which may use them."""
-    record = PROOFS / f"{name}.key"
-    if record.exists() and record.read_text() == key:
-        print(f" cached    {name}", file=sys.stderr)
+def is_made(folder, name, key):
+    record = folder / f"{name}.key"
+    if not record.exists() or record.read_text() != key:
+        return False
+    print(f" cached    {name}", file=sys.stderr)
+    return True
+
+
+def copy_seed(name, key):
+    """Copies the outputs of this name, made from the same, if this checkout's proofs have them, and returns
+    whether it did. Another job may replace them meanwhile. It deletes the key first, and writes another one last, so then
+    the key isn't the same file."""
+    record = SEED / f"{name}.key"
+    try:
+        before = record.stat()
+        if record.read_text() != key:
+            return False
+        for file in [f"{name}.{end}" for end in OWN]:
+            if (SEED / file).exists():
+                shutil.copyfile(SEED / file, PROOFS / file)
+        after = record.stat()
+    except FileNotFoundError:
+        return False
+    if (before.st_ino, before.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
+        return False
+    (PROOFS / record.name).write_text(key)
+    return is_made(PROOFS, name, key)
+
+
+def once(folder, name, key, make):
+    """Makes the outputs of this name, unless they are there and made from the same. If that fails, they have no key."""
+    if is_made(folder, name, key):
         return
-    for it in [name, *later]:
-        remove(it)
+    remove(folder, name)
     make()
-    record.write_text(key)
+    (folder / f"{name}.key").write_text(key)
 
 
 def build_unproved(crates, known):
@@ -247,81 +355,174 @@ def build_unproved(crates, known):
         rattle("build", program.out, "--unproved", "-O3", "--crate-name", program.name, "--library-crates", ",".join(known), *inputs)
 
     read = sorted(it for crate in crates for it in crate.source.glob("**/*") if it.is_file())
-    once(program.out.name, key_of(read), make)
+    once(PROOFS, program.out.name, key_of(read), make)
 
 
-def prove_harness(crate, pool):
+def prove_harness(crate, harness, pool):
     """Proves Rattle's own program that runs one of the crate's tests, and lists them."""
-    source = Path("/tmp/harness")
-    (source / "src").mkdir(parents=True)
-    shutil.copyfile("bazel/harness/plain.rt", source / "src/main.rt")
-    shutil.copyfile("bazel/harness/protocol.rt", source / "src/protocol.rt")
-    harness = Crate(f"{crate.name}_harness", source, Path(crate.file("harness")), [*crate.deps, crate], const_eval=True)
+    (harness.source / "src").mkdir(parents=True)
+    shutil.copyfile("bazel/harness/plain.rt", harness.source / "src/main.rt")
+    shutil.copyfile("bazel/harness/protocol.rt", harness.source / "src/protocol.rt")
     prove(harness, pool).result()
     verdict(harness, harness.out)
-    interfaces = each("--interface", [it.file("rti") for it in crate.deps])
-    layouts = each("--codegen-interface", [it.file("rtc") for it in crate.deps])
-    rattle("test-list", crate.file("test-list"), *names(crate, []), *interfaces, *layouts, crate.root)
+    rattle("test-list", harness.file("test-list"), *names(crate, []), *sources(crate))
 
 
-def run_tests(crate):
+def run_tests(crate, harness):
     # The second program is for tests with `io` clauses, which we don't support. An empty one fails them.
     Path("/tmp/no-io-harness").touch()
-    command = ["bash", "bazel/run_tests.sh", crate.file("harness"), "/tmp/no-io-harness", crate.file("test-list")]
+    command = ["bash", "bazel/run_tests.sh", harness.out, "/tmp/no-io-harness", harness.file("test-list")]
     if subprocess.run(command).returncode != 0:
         sys.exit(f"error: the tests of {crate.name} failed")
 
 
-def prove_crates(words, pool):
-    options = [it for it in words if it.startswith("--")]
-    if len(options) > 1 or not set(options) <= {"--executable", "--tests", "--unproved"}:
-        sys.exit(__doc__)
-    has_executable, has_tests, is_unproved = (it in options for it in ("--executable", "--tests", "--unproved"))
+def crates_in(folder, names, suffix="", has_tests=False, is_library=False):
+    """The standard library, and the crates at /crates with these names, each of which can use all before it. Their outputs
+    go to the folder. The last one's have this suffix, so nothing without a proof has the name of what has one. With
+    `is_library`, it is what a crate after it would use."""
     known = standard_library(Path("/none"))
-    deps = [known["core"], known["std"]]
-    crates = [it for it in words if it not in options]
-    # Each kind of output has a name of its own, so nothing without a proof has the name of what has one.
-    outputs = crates[:-1] + [crates[-1] + ("-tests" if has_tests else "-unproved" if is_unproved else "")]
-    for index, name in enumerate(crates):
-        is_tested = has_tests and index == len(crates) - 1
-        crate = Crate(name, Path("/crates") / name, PROOFS / outputs[index], list(deps), const_eval=True, keeps_tests=is_tested)
-        crate.is_below = is_tested or index < len(crates) - 1
-        if name in known or not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or name in [it.name for it in deps]:
+    crates = []
+    for name in names:
+        is_last = len(crates) == len(names) - 1
+        out = folder / (name + (suffix if is_last else ""))
+        crate = Crate(name, Path("/crates") / name, out, [known["core"], known["std"], *crates], const_eval=True)
+        crate.keeps_tests = is_last and has_tests
+        crate.is_below = crate.keeps_tests or is_library or not is_last
+        if name in known or not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or name in [it.name for it in crates]:
             sys.exit(f"error: {name} is not a new name for a crate")
         if not crate.root.exists():
             sys.exit(f"error: {name} has neither src/lib.rt nor src/main.rt")
-        if deps[-1].is_program:
-            sys.exit(f"error: {deps[-1].name} is a program, so it has to be the last crate")
-        if is_tested and crate.is_program:
+        if crates and crates[-1].is_program:
+            sys.exit(f"error: {crates[-1].name} is a program, so it has to be the last crate")
+        if crate.keeps_tests and crate.is_program:
             sys.exit(f"error: {name} is a program, and --tests needs a library")
-        if is_unproved:
-            deps.append(crate)
-            continue
+        crates.append(crate)
+    if not crates:
+        sys.exit(__doc__)
+    return known, crates
 
-        # All that the sandbox has of the crate, and what its steps read of those before it.
-        read = sorted(it for it in crate.source.glob("**/*") if it.is_file())
-        ends = ["rti", "rtc", "contracts", *(["rtb", "typing"] if crate.is_program else [])]
-        read += [it.file(end) for it in crate.below() if not it.is_library for end in ends]
-        words = ["program"] if crate.is_program else []
-        words += ["--executable"] if crate.is_program and has_executable else []
 
-        def make():
-            prove(crate, pool).result()
-            if crate.is_program:
-                verdicts = [pool.submit(verdict, crate, crate.file("mir"), "--mir")]
-                if has_executable:
-                    verdicts.append(pool.submit(verdict, crate, crate.out))
-                for it in verdicts:
-                    it.result()
-            if is_tested:
-                prove_harness(crate, pool)
+def prove_all(crates, pool):
+    """Proves the crates that have changed, or whose dependencies' contracts or interfaces have. Each starts once those are
+    there, but gets a key only after all below it are proved."""
+    running = deque()
 
-        once(outputs[index], key_of(read, *words), make, outputs[index + 1 :])
-        if is_tested:
-            run_tests(crate)
-        deps.append(crate)
+    def settle(waits):
+        while running and (waits or running[0][2].done()):
+            crate, key, proved = running.popleft()
+            try:
+                proved.result()
+                if key_of_crate(crate) != key:
+                    sys.exit(f"error: {crate.name} changed while it was proved, so run this again")
+            except BaseException:
+                # Nothing above it can get a key now.
+                running.clear()
+                pool.shutdown(wait=False, cancel_futures=True)
+                PROCESSES.end()
+                raise
+            Path(crate.file("key")).write_text(key)
+
+    try:
+        for crate in crates:
+            settle(waits=False)
+            key = key_of_crate(crate)
+            if is_made(PROOFS, crate.out.name, key):
+                continue
+            remove(PROOFS, crate.out.name)
+            if not copy_seed(crate.out.name, key):
+                running.append((crate, key, prove(crate, pool)))
+    finally:
+        # Also after an error in a crate, since those below it needn't be proved again.
+        settle(waits=True)
+
+
+def judge(crates, has_executable, pool):
+    """Gives a program whose crates are all proved its verdict, for the MIR and for the executable."""
+    program = crates[-1]
+    read = [it.file(end) for it in crates[:-1] for end in ("rtb", "typing")] + [program.file("rtb"), program.file("theorem")]
+    # Each output's place in VERDICTS and in /proofs, and the options.
+    outputs = [(f"{program.name}.mir", program.file("mir"), ["--mir"])]
+    if has_executable:
+        outputs.append((f"{program.name}.run", program.out, []))
+    made = []
+    for name, _, options in outputs:
+        make = functools.partial(verdict, program, VERDICTS / name, *options)
+        made.append(pool.submit(once, VERDICTS, name, key_of(read, name), make))
+    for it in made:
+        it.result()
+    for name, place, _ in outputs:
+        os.link(VERDICTS / name, place)
+
+
+def test(crates, pool):
+    """Proves the harness for the tests of the last crate, once all are proved, and runs them."""
+    crate = crates[-1]
+    harness = Crate(f"{crate.name}_harness", Path("/tmp/harness"), VERDICTS / f"{crate.name}.harness", [*crate.deps, crate], const_eval=True)
+    read = sorted(it for it in crate.source.glob("**/*") if it.is_file())
+    read += [it.file(end) for it in crates for end in [*SHARED, "rtb", "typing"]]
+    once(VERDICTS, harness.out.name, key_of(read), lambda: prove_harness(crate, harness, pool))
+    run_tests(crate, harness)
+
+
+def prove_crates(words, pool):
+    options = [it for it in words if it.startswith("--")]
+    if len(options) > 1 or not set(options) <= {"--executable", "--library", "--tests", "--unproved"}:
+        sys.exit(__doc__)
+    has_executable, has_tests, is_unproved = (it in options for it in ("--executable", "--tests", "--unproved"))
+    suffix = "-tests" if has_tests else "-unproved" if is_unproved else ""
+    known, crates = crates_in(PROOFS, [it for it in words if it not in options], suffix, has_tests, "--library" in options)
     if is_unproved:
-        build_unproved(deps[2:], known)
+        build_unproved(crates, known)
+        return
+    VERDICTS.mkdir(exist_ok=True)
+    program = crates[-1] if crates[-1].is_program else None
+    if program:
+        # They come back once this run has proved all that they rest on, so none is there after an error.
+        for old in (Path(program.file("mir")), program.out):
+            old.unlink(missing_ok=True)
+    prove_all(crates, pool)
+    if program:
+        judge(crates, has_executable, pool)
+    if has_tests:
+        test(crates, pool)
+
+
+def try_crate(words, pool):
+    """Runs the last crate's theorem step as a trial, like Rattle's bazel/dev.bzl."""
+    words, only, names = deque(words), [], []
+    while words:
+        word = words.popleft()
+        if word == "--only" and words:
+            only.append(words.popleft())
+        elif word.startswith("--"):
+            sys.exit(__doc__)
+        else:
+            names.append(word)
+    known, crates = crates_in(TRIALS, names)
+
+    # AnTT's caches are only for one logic.
+    logic_now, record = f"{hash_of(RATTLE)}\n{(STDLIB / 'logic.hashes').read_text()}", TRIALS / "logic"
+    if not record.exists() or record.read_text() != logic_now:
+        for old in TRIALS.iterdir():
+            shutil.rmtree(old) if old.is_dir() and not old.is_symlink() else old.unlink()
+        record.write_text(logic_now)
+
+    *below, crate = crates
+    for it in below:
+        # Nothing proves these. It isn't named like the key of a proof.
+        inputs, key = Path(it.file("inputs")), key_of_crate(it)
+        if inputs.exists() and inputs.read_text() == key:
+            continue
+        inputs.unlink(missing_ok=True)
+        share(it, pool)
+        inputs.write_text(key)
+
+    records = each("--records", [it.file("contracts.records") for it in [*known.values(), *below]])
+    chosen = [*each("--only", only), *(["--no-callees"] if only else [])]
+    # Without `proof`, since it keeps the cache.
+    rattle("theorem", crate.file("trial"), "--threads", THREADS, "--trial", *named(crate), *common(crate), *records, *chosen, *proofs(crate), *each("--spec", specs(crate)), crate.root)
+    where = f"the functions of {crate.name} that start with {' or '.join(only)}, and it left out those that they call" if only else crate.name
+    print(f"trial: no open goals in {where}. A trial proves nothing, here or in the crates below. Only `just prove` does.", file=sys.stderr)
 
 
 def add_library(name, folder):
@@ -422,13 +623,15 @@ def run(pool):
             make_stdlib(pool)
         case ["prove", *words] if words:
             prove_crates(words, pool)
+        case ["trial", *words] if words:
+            try_crate(words, pool)
         case ["mirtext"]:
             read = sorted(Path("/ours/mirtext").glob("**/*.rt"))
-            once("mirtext", key_of(read), lambda: make_on_compiler("mirtext", "/ours/mirtext/src/main.rt"))
+            once(PROOFS, "mirtext", key_of(read), lambda: make_on_compiler("mirtext", "/ours/mirtext/src/main.rt"))
         case ["corpus"]:
             root = Path("/ours/corpus/join/src/main.rt")
-            once("join", key_of([root]), lambda: make_on_compiler("join", root))
-            once("random_program", key_of([]), make_random_program)
+            once(PROOFS, "join", key_of([root]), lambda: make_on_compiler("join", root))
+            once(PROOFS, "random_program", key_of([]), make_random_program)
         case _:
             sys.exit(__doc__)
 

@@ -1,0 +1,737 @@
+-- The goals of `pieces.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Pieces ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+use Rattle.core.specs.Lemmas.Unsafe.Elements as Elements
+from Rattle.core.specs.Sequences.Slice use GetsOr, IsKept, LendsAt
+from Rattle.kuic_buffer.crate.needs use
+    pieces-impl-Pieces-bytes-returns-else-get-goal,
+    pieces-impl-Pieces-bytes-returns-goal,
+    pieces-impl-Pieces-cut-cast-end-goal,
+    pieces-impl-Pieces-cut-cut-preserved-goal,
+    pieces-impl-Pieces-cut-end-requires-goal,
+    pieces-impl-Pieces-cut-invariant_of-self-2-goal,
+    pieces-impl-Pieces-cut-invariant_of-self-goal,
+    pieces-impl-Pieces-cut-invariant_of-self-then-offset-end-goal,
+    pieces-impl-Pieces-cut-overflow_add-count-goal,
+    pieces-impl-Pieces-cut-overflow_add-count-in-Some-goal,
+    pieces-impl-Pieces-cut-returns-then-end-end-clause-count-goal,
+    pieces-impl-Pieces-cut-returns-then-end-end-goal,
+    pieces-impl-Pieces-cut-returns-then-offset-end-clause-count-goal,
+    pieces-impl-Pieces-cut-returns-then-offset-end-goal,
+    pieces-impl-Pieces-extend-invariant_of-self-2-goal,
+    pieces-impl-Pieces-extend-returns-clause-unnamed-2-goal,
+    pieces-impl-Pieces-extend-returns-else-get_mut-clause-unnamed-2-goal,
+    pieces-impl-Pieces-find-end-2-requires-goal,
+    pieces-impl-Pieces-find-end-requires-goal,
+    pieces-impl-Pieces-find-index-chunks-allowed-goal,
+    pieces-impl-Pieces-find-returns-then-end-offset-clause-after-goal,
+    pieces-impl-Pieces-find-returns-then-end-offset-clause-before-goal,
+    pieces-impl-Pieces-find-returns-then-end-offset-clause-within-goal,
+    pieces-impl-Pieces-find-search-init-goal,
+    pieces-impl-Pieces-find-search-preserved-goal,
+    pieces-impl-Pieces-insert-insert-allowed-goal,
+    pieces-impl-Pieces-insert-invariant_of-self-2-goal,
+    pieces-impl-Pieces-insert-invariant_of-self-goal,
+    pieces-impl-Pieces-insert-returns-clause-unnamed-2-goal,
+    pieces-impl-Pieces-insert-returns-else-append-clause-unnamed-2-goal,
+    pieces-impl-Pieces-len-returns-goal,
+    pieces-impl-Pieces-skip-cast-to-goal,
+    pieces-impl-Pieces-skip-invariant_of-self-2-goal,
+    pieces-impl-Pieces-skip-returns-then-end-to-goal,
+    pieces-impl-Pieces-skip-skip-preserved-goal,
+    pieces-impl-Pieces-span-end-requires-goal,
+    pieces-impl-Pieces-span-returns-goal,
+    pieces-impl-Pieces-span-returns-in_err-chunk-goal
+from Rattle.kuic_buffer.crate.proofs.Slabs use
+    around, change_at, ends, got_last, got_none, got_one, held_at, inside, later, lent_none, lent_one, narrowed, none_after, put_at, set_same, shorter,
+    sized_at, span_at, span_of, spans_drop, spans_length, stay, take_at
+from Rattle.kuic_buffer.crate.proofs.Stream use
+    cut_gone, cut_part, cut_past, last_at, last_fits, last_join, ordered_last, ordered_split, skip_gone, skip_none, skip_part, total_join
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, cut, end_of, last_end, skip, total
+from Rattle.kuic_buffer.specs.Chunks use Kept, spans_of
+from Rattle.kuic_buffer.types use pieces-Chunk
+from Rattle.slab.specs use Accounts, Follows, Held, Unmoved, content
+from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
+from RattleOwnership.References use MutValue, RefValue
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌,
+    ◌∷◌, ◌⊎◌, ◌^◌
+from native.Bool use eqb
+from native.List use
+    get_elem?, get_elem?-eq-none, length-append, length-drop, length-take_of_le, set,
+    set-eq-take-append-cons-drop
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Slabs : Type 0
+Slabs = List store-Slab
+
+abbrev Chunks : Type 0
+Chunks = List pieces-Chunk
+
+-- What `append` says of a store.
+abbrev Appended : (old new : Slabs) → List ℕ → Option store-SliceRef → Type 0
+Appended old new bytes got = elim got [
+    | Some piece ↦ Follows old [ piece ] new × (content new piece ≡ take piece.len bytes)
+    | None ↦ Follows old [] new
+  ]
+
+-- ---- Reading
+
+pub pieces-impl-Pieces-len-returns {𝓁} : pieces-impl-Pieces-len-returns-goal {𝓁}
+pieces-impl-Pieces-len-returns known =
+    known.len.ensures.value ∙ sym (spans_length known.fields_of-self.slab.slabs known.fields_of-self.chunks)
+      ∙ ap (λ (it : Spans). length it) (sym known.fields_of-self.is)
+
+pub pieces-impl-Pieces-span-returns-in_err-chunk {𝓁} : pieces-impl-Pieces-span-returns-in_err-chunk-goal {𝓁}
+pieces-impl-Pieces-span-returns-in_err-chunk known =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let above = got_none known.get-chunk.result chunks known.args.index known.get-chunk.ensures.value known.in_err-chunk.is in
+    subst (λ (it : Spans). length it ≤ known.args.index) (sym known.fields_of-self.is) (omega (above, spans_length slabs chunks))
+
+pub pieces-impl-Pieces-span-end-requires {𝓁} : pieces-impl-Pieces-span-end-requires-goal {𝓁}
+pieces-impl-Pieces-span-end-requires known =
+    let chunks = known.fields_of-self.chunks in
+    let at = got_one known.get-chunk.result chunks known.args.index known.in_ok-chunk.field-0 known.get-chunk.ensures.value known.in_ok-chunk.is in
+    (ends known.fields_of-self.slab.slabs chunks known.args.index known.in_ok-chunk.field-0.now at known.invariant_of-self.kept).1
+
+pub pieces-impl-Pieces-span-returns {𝓁} : pieces-impl-Pieces-span-returns-goal {𝓁}
+pieces-impl-Pieces-span-returns known =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let chunk = known.in_ok-chunk.field-0.now in
+    let at = got_one known.get-chunk.result chunks known.args.index known.in_ok-chunk.field-0 known.get-chunk.ensures.value known.in_ok-chunk.is in
+    let end = ends slabs chunks known.args.index chunk at known.invariant_of-self.kept in
+    (span_of slabs chunk,
+      ap (λ (it : Spans). get_elem? it known.args.index) known.fields_of-self.is ∙ span_at slabs chunks known.args.index chunk at,
+      refl, known.end.ensures.value ∙ sym end.0, known.end.range)
+
+pub pieces-impl-Pieces-bytes-returns-else-get {𝓁} : pieces-impl-Pieces-bytes-returns-else-get-goal {𝓁}
+pieces-impl-Pieces-bytes-returns-else-get known span at =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let above = got_none known.get-chunk.result chunks known.args.index known.get-chunk.ensures.value known.in-None.is in
+    let bound = Elements.at_bound (spans_of slabs chunks) known.args.index
+      (ap (λ (it : Spans). get_elem? it known.args.index) (sym known.fields_of-self.is) ∙ at) in
+    absurd (omega (above, bound, spans_length slabs chunks))
+
+read_all : (slabs : Slabs) (piece : store-SliceRef) (got : Option (RefValue (List ℕ)))
+    → elim got [ Some bytes ↦ bytes.now ≡ content slabs piece | None ↦ Held slabs piece → ⊥ ] → Held slabs piece
+    → (default : RefValue (List ℕ)) → (elim got as (λ _. RefValue (List ℕ)) [ Some it ↦ it | None ↦ default ]).now ≡ content slabs piece
+read_all _ _ (Some _) is _ _ = is
+read_all _ _ None gone held _ = absurd (gone held)
+
+pub pieces-impl-Pieces-bytes-returns {𝓁} : pieces-impl-Pieces-bytes-returns-goal {𝓁}
+pieces-impl-Pieces-bytes-returns known span at =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let chunk = known.in-Some.field-0.now in
+    let here = got_one known.get-chunk.result chunks known.args.index known.in-Some.field-0 known.get-chunk.ensures.value known.in-Some.is in
+    let held = held_at slabs chunks known.args.index chunk here known.invariant_of-self.kept.0.2 in
+    let same : span ≡ span_of slabs chunk = inside span (span_of slabs chunk)
+      (sym at ∙ ap (λ (it : Spans). get_elem? it known.args.index) known.fields_of-self.is ∙ span_at slabs chunks known.args.index chunk here) in
+    ap (λ (it : RefValue (List ℕ)). it.now) known.unwrap_or.ensures.chooses
+      ∙ read_all slabs chunk.piece known.get.result known.get.ensures.value held (record { now = [] })
+      ∙ sym (ap (λ (it : Span). it.1) same)
+
+-- ---- Searching
+
+pub pieces-impl-Pieces-find-end-requires {𝓁} : pieces-impl-Pieces-find-end-requires-goal {𝓁}
+pieces-impl-Pieces-find-end-requires known =
+    let chunks = known.fields_of-self.chunks in
+    let at = got_last known.back.result chunks known.in-Some.field-0 known.back.ensures.value known.in-Some.is in
+    (ends known.fields_of-self.slab.slabs chunks (length chunks - 1) known.in-Some.field-0.now at known.invariant_of-self.kept).1
+
+pub pieces-impl-Pieces-find-returns-then-end-offset-clause-within {𝓁} : pieces-impl-Pieces-find-returns-then-end-offset-clause-within-goal {𝓁}
+pieces-impl-Pieces-find-returns-then-end-offset-clause-within known =
+    subst (λ (it : Spans). known.len-high.result ≤ length it) (sym known.fields_of-self.is)
+      (omega (known.len-high.ensures.value, spans_length known.fields_of-self.slab.slabs known.fields_of-self.chunks))
+
+pub pieces-impl-Pieces-find-returns-then-end-offset-clause-before {𝓁} : pieces-impl-Pieces-find-returns-then-end-offset-clause-before-goal {𝓁}
+pieces-impl-Pieces-find-returns-then-end-offset-clause-before known =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let last = length chunks - 1 in
+    let chunk = known.in-Some.field-0.now in
+    let at = got_last known.back.result chunks known.in-Some.field-0 known.back.ensures.value known.in-Some.is in
+    let end = ends slabs chunks last chunk at known.invariant_of-self.kept in
+    let next : known.len-high.result ≡ suc last = omega (known.len-high.ensures.value, Elements.at_bound chunks last at) in
+    subst (λ (it : Spans). last_end 0 (take known.len-high.result it) ≤ known.args.offset) (sym known.fields_of-self.is)
+      (subst (λ n. last_end 0 (take n (spans_of slabs chunks)) ≤ known.args.offset) (sym next)
+        (omega (last_at (spans_of slabs chunks) last (span_of slabs chunk) 0 (span_at slabs chunks last chunk at), end.0,
+          known.end.ensures.value, known.if-end-offset.is)))
+
+pub pieces-impl-Pieces-find-returns-then-end-offset-clause-after {𝓁} : pieces-impl-Pieces-find-returns-then-end-offset-clause-after-goal {𝓁}
+pieces-impl-Pieces-find-returns-then-end-offset-clause-after known span at =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let bound = Elements.at_bound (spans_of slabs chunks) known.len-high.result
+      (ap (λ (it : Spans). get_elem? it known.len-high.result) (sym known.fields_of-self.is) ∙ at) in
+    absurd (omega (known.len-high.ensures.value, bound, spans_length slabs chunks))
+
+pub pieces-impl-Pieces-find-search-init {𝓁} : pieces-impl-Pieces-find-search-init-goal {𝓁}
+pieces-impl-Pieces-find-search-init known =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let len : known.len-high.result ≤ length (spans_of slabs chunks) = omega (known.len-high.ensures.value, spans_length slabs chunks) in
+    record {
+      within = (omega, len);
+      before = omega;
+      after = λ span at. absurd (omega (Elements.at_bound (spans_of slabs chunks) known.len-high.result at, known.len-high.ensures.value, spans_length slabs chunks));
+    }
+
+pub pieces-impl-Pieces-find-index-chunks-allowed {𝓁} : pieces-impl-Pieces-find-index-chunks-allowed-goal {𝓁}
+pieces-impl-Pieces-find-index-chunks-allowed known beyond =
+    absurd (omega (beyond, known.search.invariant.within, known.search-test.is, known.middle.is,
+      spans_length known.fields_of-self.slab.slabs known.fields_of-self.chunks))
+
+pub pieces-impl-Pieces-find-end-2-requires {𝓁} : pieces-impl-Pieces-find-end-2-requires-goal {𝓁}
+pieces-impl-Pieces-find-end-2-requires known =
+    (ends known.fields_of-self.slab.slabs known.fields_of-self.chunks known.middle.result known.index-chunks.result.now
+      known.index-chunks.ensures.value known.invariant_of-self.kept).1
+
+pub pieces-impl-Pieces-find-search-preserved {𝓁} : pieces-impl-Pieces-find-search-preserved-goal {𝓁}
+pieces-impl-Pieces-find-search-preserved known =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let spans = spans_of slabs chunks in
+    let middle = known.middle.result in
+    let chunk = known.index-chunks.result.now in
+    let at = known.index-chunks.ensures.value in
+    let here = span_at slabs chunks middle chunk at in
+    let end = ends slabs chunks middle chunk at known.invariant_of-self.kept in
+    let was = known.search.invariant in
+    elim known.if-end-offset-2.branch [
+      | inl way ↦
+        let next : known.if-end-offset-2.low ≡ suc middle = omega (way.low-is, way.low.is) in
+        record {
+          within = (omega (next, way.high-is, known.middle.is, known.search-test.is), omega (way.high-is, was.within.1));
+          before = subst (λ n. last_end 0 (take n spans) ≤ known.args.offset) (sym next)
+            (omega (last_at spans middle (span_of slabs chunk) 0 here, end.0, known.end-2.ensures.value, way.if-end-offset-2.is));
+          after = λ span it. was.after span (ap (get_elem? spans) (sym way.high-is) ∙ it);
+        }
+      | inr way ↦
+        record {
+          within = (omega (way.low-is, way.high-is, known.middle.is, known.search-test.is),
+            omega (way.high-is, known.middle.is, known.search-test.is, was.within.1));
+          before = subst (λ n. last_end 0 (take n spans) ≤ known.args.offset) (sym way.low-is) was.before;
+          after = λ span it.
+            subst (λ (one : Span). known.args.offset < end_of one)
+              (inside (span_of slabs chunk) span (sym here ∙ ap (get_elem? spans) (sym way.high-is) ∙ it))
+              (omega (end.0, known.end-2.ensures.value, way.if-end-offset-2.is));
+        }
+    ]
+
+-- ---- Writing
+
+pub pieces-impl-Pieces-insert-invariant_of-self {𝓁} : pieces-impl-Pieces-insert-invariant_of-self-goal {𝓁}
+pieces-impl-Pieces-insert-invariant_of-self known =
+    let follows = subst (Appended known.fields_of-self.slab.slabs known.borrow-append.new.slabs known.args.bytes.now) known.in-None.is
+      known.append-piece.ensures.value in
+    record { kept = (stay known.fields_of-self.slab.slabs known.borrow-append.new.slabs known.fields_of-self.chunks follows known.invariant_of-self.kept).0; }
+
+pub pieces-impl-Pieces-insert-returns-else-append-clause-unnamed-2 {𝓁} : pieces-impl-Pieces-insert-returns-else-append-clause-unnamed-2-goal {𝓁}
+pieces-impl-Pieces-insert-returns-else-append-clause-unnamed-2 known =
+    let follows = subst (Appended known.fields_of-self.slab.slabs known.borrow-append.new.slabs known.args.bytes.now) known.in-None.is
+      known.append-piece.ensures.value in
+    known.end-self
+      ∙ (stay known.fields_of-self.slab.slabs known.borrow-append.new.slabs known.fields_of-self.chunks follows known.invariant_of-self.kept).1
+      ∙ sym known.fields_of-self.is
+
+pub pieces-impl-Pieces-insert-insert-allowed {𝓁} : pieces-impl-Pieces-insert-insert-allowed-goal {𝓁}
+pieces-impl-Pieces-insert-insert-allowed known beyond =
+    let within : known.args.index ≤ length (spans_of known.fields_of-self.slab.slabs known.fields_of-self.chunks) =
+      subst (λ (it : Spans). known.args.index ≤ length it) known.fields_of-self.is known.requires.within in
+    absurd (omega (beyond, within, spans_length known.fields_of-self.slab.slabs known.fields_of-self.chunks))
+
+-- What a store is once it has one piece more, which these chunks now have too.
+inserted : (old new : Slabs) (chunks left : Chunks) (bytes : List ℕ) (index offset : ℕ) (piece : store-SliceRef)
+    → Appended old new bytes (Some piece) → piece.len ≤ length bytes → offset + length bytes < 2 ^ 64
+    → left ≡ take index chunks ++ (record { offset = offset; piece = piece } ∷ drop index chunks)
+    → Kept old chunks
+    → Kept new left
+      × (spans_of new left ≡ take index (spans_of old chunks) ++ ((offset, take piece.len bytes) ∷ drop index (spans_of old chunks)))
+inserted old new chunks left bytes index offset piece appended short fits is kept =
+    let chunk : pieces-Chunk = record { offset = offset; piece = piece } in
+    let len : length (content new piece) ≡ piece.len = ap (λ (it : List ℕ). length it) appended.1 ∙ length-take_of_le piece.len bytes short in
+    let done = put_at old new chunks index chunk appended.0 kept len (omega (short, fits)) in
+    (subst (Kept new) (sym is) done.0,
+      ap (spans_of new) is ∙ done.1
+        ∙ ap (λ it. take index (spans_of old chunks) ++ ((offset, it) ∷ drop index (spans_of old chunks))) appended.1)
+
+pub pieces-impl-Pieces-insert-invariant_of-self-2 {𝓁} : pieces-impl-Pieces-insert-invariant_of-self-2-goal {𝓁}
+pieces-impl-Pieces-insert-invariant_of-self-2 known =
+    let old = known.fields_of-self.slab.slabs in
+    let new = known.borrow-append.new.slabs in
+    let bytes = known.args.bytes.now in
+    let piece = known.in-Some.field-0 in
+    record {
+      kept = (inserted old new known.fields_of-self.chunks known.borrow-insert.new bytes known.args.index known.args.offset piece
+        (subst (Appended old new bytes) known.in-Some.is known.append-piece.ensures.value)
+        (known.append-piece.ensures.len piece known.in-Some.is).0 known.requires.fits known.insert.ensures.value known.invariant_of-self.kept).0;
+    }
+
+pub pieces-impl-Pieces-insert-returns-clause-unnamed-2 {𝓁} : pieces-impl-Pieces-insert-returns-clause-unnamed-2-goal {𝓁}
+pieces-impl-Pieces-insert-returns-clause-unnamed-2 known =
+    let old = known.fields_of-self.slab.slabs in
+    let new = known.borrow-append.new.slabs in
+    let bytes = known.args.bytes.now in
+    let piece = known.in-Some.field-0 in
+    let index = known.args.index in
+    let len = known.append-piece.ensures.len piece known.in-Some.is in
+    let some : 0 < length bytes = grind (known.is_empty.ensures.value, known.if-is_empty.is) in
+    let count : known.count.result ≡ piece.len = known.count.is ∙ known.len.ensures.value in
+    let nonzero : eqb known.count.result 0 ≡ false = grind (count, len.1 some) in
+    let result : Spans → Spans = λ it. take index it ++ ((known.args.offset, take known.count.result bytes) ∷ drop index it) in
+    known.end-self
+      ∙ (inserted old new known.fields_of-self.chunks known.borrow-insert.new bytes index known.args.offset piece
+        (subst (Appended old new bytes) known.in-Some.is known.append-piece.ensures.value) len.0 known.requires.fits known.insert.ensures.value
+        known.invariant_of-self.kept).1
+      ∙ ap (λ n. take index (spans_of old known.fields_of-self.chunks) ++ ((known.args.offset, take n bytes) ∷ drop index (spans_of old known.fields_of-self.chunks))) (sym count)
+      ∙ ap result (sym known.fields_of-self.is)
+      ∙ sym (ap (λ (it : Bool). cond it known.args.self.old (result known.args.self.old)) nonzero)
+
+-- What `extend` says, for what the caller found at the index.
+abbrev Extends : (old new : Spans) (index : ℕ) (bytes : List ℕ) (count : ℕ) → Option Span → Type 0
+Extends old new index bytes count found = elim found [
+    | Some span ↦ new ≡ set old index (span.0, span.1 ++ take count bytes)
+    | None ↦ new ≡ old × count ≡ 0
+  ]
+
+pub pieces-impl-Pieces-extend-returns-else-get_mut-clause-unnamed-2 {𝓁} : pieces-impl-Pieces-extend-returns-else-get_mut-clause-unnamed-2-goal {𝓁}
+pieces-impl-Pieces-extend-returns-else-get_mut-clause-unnamed-2 known =
+    let slabs = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let index = known.args.index in
+    let none = lent_none known.get_mut-chunk.result (record { old = chunks; new = known.borrow-get_mut.new }) index
+      known.get_mut-chunk.ensures.value known.in-None.is in
+    let nothing : get_elem? known.args.self.old index ≡ None =
+      get_elem?-eq-none known.args.self.old
+        (subst (λ (it : Spans). length it ≤ index) (sym known.fields_of-self.is) (omega (none.0, spans_length slabs chunks))) in
+    subst (Extends known.args.self.old known.args.self.new index known.args.bytes.now 0) (sym nothing)
+      (known.end-self ∙ ap (spans_of slabs) none.1 ∙ sym known.fields_of-self.is, refl)
+
+extended : (old new : Slabs) (chunks left : Chunks) (bytes : List ℕ) (index count : ℕ) (one two : pieces-Chunk)
+    → get_elem? chunks index ≡ Some one → left ≡ set chunks index two → two.offset ≡ one.offset
+    → ((lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (one.piece ∷ others)
+      → Accounts new lost (two.piece ∷ others) × Unmoved old new others)
+    → (Held old one.piece → content new two.piece ≡ content old one.piece ++ take count bytes)
+    → two.piece.len ≡ one.piece.len + count → count ≤ length bytes
+    → end_of (span_of old one) + length bytes < 2 ^ 64 → Kept old chunks
+    → Kept new left × (spans_of new left ≡ set (spans_of old chunks) index (one.offset, content old one.piece ++ take count bytes))
+extended old new chunks left bytes index count one two at is same step reads grows short fits kept =
+    let sized = sized_at old chunks index one at kept.1 in
+    let read = reads (held_at old chunks index one at kept.0.2) in
+    let len : length (content new two.piece) ≡ two.piece.len =
+      ap (λ (it : List ℕ). length it) read
+        ∙ omega (length-append (content old one.piece) (take count bytes), length-take_of_le count bytes short, sized, grows) in
+    let done = change_at old new chunks index one two at (step (λ _. 0)) kept len (omega (fits, sized, grows, short, same)) in
+    (subst (Kept new) (sym is) done.0,
+      ap (spans_of new) is ∙ done.1 ∙ ap (λ o. set (spans_of old chunks) index (o, content new two.piece)) same
+        ∙ ap (λ it. set (spans_of old chunks) index (one.offset, it)) read)
+
+pub pieces-impl-Pieces-extend-invariant_of-self-2 {𝓁} : pieces-impl-Pieces-extend-invariant_of-self-2-goal {𝓁}
+pieces-impl-Pieces-extend-invariant_of-self-2 known =
+    let old = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let index = known.args.index in
+    let one = known.in-Some.field-0.old in
+    let is = lent_one known.get_mut-chunk.result (record { old = chunks; new = known.borrow-get_mut.new }) index known.in-Some.field-0
+      known.get_mut-chunk.ensures.value known.in-Some.is in
+    let fits = known.requires (span_of old one)
+      (ap (λ (it : Spans). get_elem? it index) known.fields_of-self.is ∙ span_at old chunks index one is.0) in
+    record {
+      kept = (extended old known.borrow-extend-2.new.slabs chunks known.borrow-get_mut.new known.args.bytes.now index known.extend.result one
+        known.in-Some.field-0.new is.0 is.1 (ap (λ (it : pieces-Chunk). it.offset) known.end-chunk)
+        (subst (λ (it : pieces-Chunk). (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (one.piece ∷ others)
+          → Accounts known.borrow-extend-2.new.slabs lost (it.piece ∷ others) × Unmoved old known.borrow-extend-2.new.slabs others)
+          (sym known.end-chunk) known.extend.ensures.keeps)
+        (subst (λ (it : pieces-Chunk). Held old one.piece → content known.borrow-extend-2.new.slabs it.piece
+          ≡ content old one.piece ++ take known.extend.result known.args.bytes.now) (sym known.end-chunk) known.extend.ensures.bytes)
+        (ap (λ (it : pieces-Chunk). it.piece.len) known.end-chunk ∙ known.extend.ensures.len.0) known.extend.ensures.len.1 fits
+        known.invariant_of-self.kept).0;
+    }
+
+pub pieces-impl-Pieces-extend-returns-clause-unnamed-2 {𝓁} : pieces-impl-Pieces-extend-returns-clause-unnamed-2-goal {𝓁}
+pieces-impl-Pieces-extend-returns-clause-unnamed-2 known =
+    let old = known.fields_of-self.slab.slabs in
+    let chunks = known.fields_of-self.chunks in
+    let index = known.args.index in
+    let one = known.in-Some.field-0.old in
+    let is = lent_one known.get_mut-chunk.result (record { old = chunks; new = known.borrow-get_mut.new }) index known.in-Some.field-0
+      known.get_mut-chunk.ensures.value known.in-Some.is in
+    let found : get_elem? known.args.self.old index ≡ Some (span_of old one) =
+      ap (λ (it : Spans). get_elem? it index) known.fields_of-self.is ∙ span_at old chunks index one is.0 in
+    let done = extended old known.borrow-extend-2.new.slabs chunks known.borrow-get_mut.new known.args.bytes.now index known.extend.result one
+        known.in-Some.field-0.new is.0 is.1 (ap (λ (it : pieces-Chunk). it.offset) known.end-chunk)
+        (subst (λ (it : pieces-Chunk). (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (one.piece ∷ others)
+          → Accounts known.borrow-extend-2.new.slabs lost (it.piece ∷ others) × Unmoved old known.borrow-extend-2.new.slabs others)
+          (sym known.end-chunk) known.extend.ensures.keeps)
+        (subst (λ (it : pieces-Chunk). Held old one.piece → content known.borrow-extend-2.new.slabs it.piece
+          ≡ content old one.piece ++ take known.extend.result known.args.bytes.now) (sym known.end-chunk) known.extend.ensures.bytes)
+        (ap (λ (it : pieces-Chunk). it.piece.len) known.end-chunk ∙ known.extend.ensures.len.0) known.extend.ensures.len.1
+        (known.requires (span_of old one) found) known.invariant_of-self.kept in
+    subst (Extends known.args.self.old known.args.self.new index known.args.bytes.now known.extend.result) (sym found)
+      (known.end-self ∙ done.1
+        ∙ ap (λ it. set it index (one.offset, content old one.piece ++ take known.extend.result known.args.bytes.now)) (sym known.fields_of-self.is))
+
+-- ---- Skipping
+
+-- The first chunk, which `front_mut` lent.
+abbrev First : Chunks → Chunks → (one two : pieces-Chunk) → Type 0
+First chunks left one two = (get_elem? chunks 0 ≡ Some one) × (left ≡ set chunks 0 two)
+
+spans_first : (slabs : Slabs) (chunks : Chunks) (one : pieces-Chunk) → get_elem? chunks 0 ≡ Some one
+    → spans_of slabs chunks ≡ span_of slabs one ∷ spans_of slabs (drop 1 chunks)
+spans_first slabs chunks one at = ap (spans_of slabs) (Elements.drop_at chunks 0 at)
+
+pub pieces-impl-Pieces-skip-cast-to {𝓁} : pieces-impl-Pieces-skip-cast-to-goal {𝓁}
+pieces-impl-Pieces-skip-cast-to known =
+    omega (known.if-end-to.is, known.end.ensures.value, known.end.ensures.short, known.if-offset-to.is)
+
+-- A shorter view of the first.
+trimmed : (slabs : Slabs) (chunks left : Chunks) (to : ℕ) (one two : pieces-Chunk) → First chunks left one two
+    → Kept slabs chunks → one.offset < to → to < one.offset + one.piece.len
+    → two ≡ record { offset = to; piece = record one.piece { offset = one.piece.offset + (to - one.offset); len = one.piece.len - (to - one.offset) } }
+    → Kept slabs left × (spans_of slabs left ≡ skip to (spans_of slabs chunks))
+trimmed slabs chunks left to one two first kept starts stops is =
+    let end = ends slabs chunks 0 one first.0 kept in
+    let count = to - one.offset in
+    let same : two.piece.slab ≡ one.piece.slab = ap (λ (it : pieces-Chunk). it.piece.slab) is in
+    let offset : two.piece.offset ≡ one.piece.offset + count = ap (λ (it : pieces-Chunk). it.piece.offset) is in
+    let len : two.piece.len ≡ one.piece.len - count = ap (λ (it : pieces-Chunk). it.piece.len) is in
+    let at : two.offset ≡ to = ap (λ (it : pieces-Chunk). it.offset) is in
+    let reads = later slabs one.piece two.piece count same offset len in
+    let sized : length (content slabs two.piece) ≡ two.piece.len =
+      ap (λ (it : List ℕ). length it) reads ∙ length-drop count (content slabs one.piece) ∙ omega (sized_at slabs chunks 0 one first.0 kept.1, len) in
+    let done = change_at slabs slabs chunks 0 one two first.0
+      (λ others. narrowed slabs one.piece two.piece others same (omega offset) (omega (offset, len, starts, stops))) kept sized
+      (omega (at, len, starts, stops, end.1)) in
+    let before = spans_first slabs chunks one first.0 in
+    (subst (Kept slabs) (sym first.1) done.0,
+      ap (spans_of slabs) first.1 ∙ done.1 ∙ ap (λ it. set it 0 (span_of slabs two)) before
+        ∙ ap (λ o. (o, content slabs two.piece) ∷ spans_of slabs (drop 1 chunks)) at
+        ∙ ap (λ bytes. (to, bytes) ∷ spans_of slabs (drop 1 chunks)) reads
+        ∙ sym (ap (skip to) before ∙ skip_part to (span_of slabs one) (spans_of slabs (drop 1 chunks)) (omega (end.0, stops)) starts))
+
+untouched : (slabs : Slabs) (chunks left : Chunks) (to : ℕ) (one two : pieces-Chunk) → First chunks left one two
+    → Kept slabs chunks → to ≤ one.offset → to < one.offset + one.piece.len → two ≡ one
+    → Kept slabs left × (spans_of slabs left ≡ skip to (spans_of slabs chunks))
+untouched slabs chunks left to one two first kept starts stops is =
+    let end = ends slabs chunks 0 one first.0 kept in
+    let same : left ≡ chunks = first.1 ∙ ap (set chunks 0) is ∙ set_same chunks 0 one first.0 in
+    let before = spans_first slabs chunks one first.0 in
+    (subst (Kept slabs) (sym same) kept,
+      ap (spans_of slabs) same ∙ before
+        ∙ sym (ap (skip to) before ∙ skip_none to (span_of slabs one) (spans_of slabs (drop 1 chunks)) (omega (end.0, stops)) starts))
+
+abbrev Freed : (old new : Slabs) → store-SliceRef → Type 0
+Freed old new piece = (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (piece ∷ others)
+    → Accounts new lost others × Unmoved old new others
+
+pub pieces-impl-Pieces-skip-returns-then-end-to {𝓁} : pieces-impl-Pieces-skip-returns-then-end-to-goal {𝓁}
+pieces-impl-Pieces-skip-returns-then-end-to known =
+    let slabs = known.skip.self-slab.slabs in
+    let chunks = known.skip.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let two = known.in-Some.field-0.new in
+    let to = known.args.to in
+    let first : First chunks known.borrow-front_mut.new one two =
+      lent_one known.front_mut.result (record { old = chunks; new = known.borrow-front_mut.new }) 0 known.in-Some.field-0
+        known.front_mut.ensures.value known.in-Some.is in
+    let was = known.skip.invariant in
+    let stops : to < one.offset + one.piece.len = omega (known.if-end-to.is, known.end.ensures.value) in
+    known.end-self ∙ (elim known.if-offset-to.branch [
+      | inl way ↦
+        (trimmed slabs chunks known.borrow-front_mut.new to one two first was.kept way.if-offset-to.is stops
+          (way.end-first ∙ ap (λ (it : store-SliceRef). record { offset = to; piece = it })
+            (way.advance.ensures.value (held_at slabs chunks 0 one first.0 was.kept.0.2) (omega (stops, way.if-offset-to.is))))).1
+      | inr way ↦ (untouched slabs chunks known.borrow-front_mut.new to one two first was.kept way.if-offset-to.is stops way.end-first).1
+    ]) ∙ was.same
+
+pub pieces-impl-Pieces-skip-skip-preserved {𝓁} : pieces-impl-Pieces-skip-skip-preserved-goal {𝓁}
+pieces-impl-Pieces-skip-skip-preserved known =
+    let slabs = known.skip.self-slab.slabs in
+    let chunks = known.skip.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let to = known.args.to in
+    let first : First chunks known.borrow-front_mut.new one known.in-Some.field-0.new =
+      lent_one known.front_mut.result (record { old = chunks; new = known.borrow-front_mut.new }) 0 known.in-Some.field-0
+        known.front_mut.ensures.value known.in-Some.is in
+    let was = known.skip.invariant in
+    let same : known.borrow-front_mut.new ≡ chunks = first.1 ∙ ap (set chunks 0) known.end-first ∙ set_same chunks 0 one first.0 in
+    let popped : known.pop_front.result ≡ Some one =
+      known.pop_front.ensures.first ∙ ap (λ (it : Chunks). get_elem? it 0) same ∙ first.0 in
+    let rest : known.borrow-pop_front.new ≡ drop 1 chunks = known.pop_front.ensures.rest ∙ ap (λ (it : Chunks). drop 1 it) same in
+    elim known.after-match-pop_front.branch [
+      | inl way ↦
+        let is = inside way.in-Some-pop_front.field-0 one (sym way.in-Some-pop_front.is ∙ popped) in
+        let new = known.after-match-pop_front.self-slab.slabs in
+        let freed : Freed slabs new one.piece =
+          subst (λ (it : store-StreamSlab). Freed slabs it.slabs one.piece) (sym way.self-slab-is)
+            (subst (λ (it : pieces-Chunk). Freed slabs way.borrow-release_and_free.new.slabs it.piece) is way.release_and_free.ensures.keeps) in
+        let done = take_at slabs new chunks 0 one first.0 (freed (λ _. 0)) was.kept in
+        let before = spans_first slabs chunks one first.0 in
+        record {
+          kept = subst (Kept new) (sym rest) done.0;
+          same = ap (λ (it : Chunks). skip to (spans_of new it)) rest ∙ ap (skip to) (done.1 ∙ sym (spans_drop slabs 1 chunks))
+            ∙ sym (ap (skip to) before
+              ∙ skip_gone to (span_of slabs one) (spans_of slabs (drop 1 chunks))
+                (omega (known.if-end-to.is, known.end.ensures.value, (ends slabs chunks 0 one first.0 was.kept).0)))
+            ∙ was.same;
+        }
+      | inr way ↦ absurd (grind only (way.in-None-pop_front.is, popped))
+    ]
+
+pub pieces-impl-Pieces-skip-invariant_of-self-2 {𝓁} : pieces-impl-Pieces-skip-invariant_of-self-2-goal {𝓁}
+pieces-impl-Pieces-skip-invariant_of-self-2 known =
+    let slabs = known.skip.self-slab.slabs in
+    let chunks = known.skip.self-chunks in
+    let none = lent_none known.front_mut.result (record { old = chunks; new = known.borrow-front_mut.new }) 0
+      known.front_mut.ensures.value known.in-None.is in
+    record { kept = subst (Kept slabs) (sym none.1) known.skip.invariant.kept; }
+
+-- ---- Cutting
+
+abbrev Last : Chunks → Chunks → (one two : pieces-Chunk) → Type 0
+Last chunks left one two = (get_elem? chunks (length chunks - 1) ≡ Some one) × (left ≡ set chunks (length chunks - 1) two)
+
+lent_last : (got : Option (MutValue pieces-Chunk)) (chunks left : Chunks) (part : MutValue pieces-Chunk)
+    → GetsOr (0 < length chunks) (LendsAt (record { old = chunks; new = left }) (length chunks - 1)) (IsKept (record { old = chunks; new = left })) got
+    → got ≡ Some part → Last chunks left part.old part.new
+lent_last got chunks left part gets is =
+    (subst (GetsOr (0 < length chunks) (LendsAt (record { old = chunks; new = left }) (length chunks - 1)) (IsKept (record { old = chunks; new = left }))) is gets).1
+
+lent_empty : (got : Option (MutValue pieces-Chunk)) (chunks left : Chunks)
+    → GetsOr (0 < length chunks) (LendsAt (record { old = chunks; new = left }) (length chunks - 1)) (IsKept (record { old = chunks; new = left })) got
+    → got ≡ None → left ≡ chunks
+lent_empty got chunks left gets is =
+    (subst (GetsOr (0 < length chunks) (LendsAt (record { old = chunks; new = left }) (length chunks - 1)) (IsKept (record { old = chunks; new = left }))) is gets).1
+
+-- All before the last chunk.
+abbrev front : Slabs → Chunks → Spans
+front slabs chunks = take (length chunks - 1) (spans_of slabs chunks)
+
+spans_last : (slabs : Slabs) (chunks : Chunks) (one : pieces-Chunk) → get_elem? chunks (length chunks - 1) ≡ Some one
+    → spans_of slabs chunks ≡ front slabs chunks ++ [ span_of slabs one ]
+spans_last slabs chunks one at =
+    let spans = spans_of slabs chunks in
+    around spans (length chunks - 1) (span_of slabs one) (span_at slabs chunks (length chunks - 1) one at)
+      ∙ ap (λ rest. front slabs chunks ++ (span_of slabs one ∷ rest))
+        (none_after spans (suc (length chunks - 1)) (omega (spans_length slabs chunks)))
+
+-- What the order says of the last, and of those before it.
+abbrev Before : Slabs → Chunks → pieces-Chunk → Type 0
+Before slabs chunks one =
+    Ordered 0 (front slabs chunks) × (last_end 0 (front slabs chunks) ≤ one.offset)
+    × (total (spans_of slabs chunks) ≡ total (front slabs chunks) + one.piece.len)
+
+before_last : (slabs : Slabs) (chunks : Chunks) (one : pieces-Chunk) → get_elem? chunks (length chunks - 1) ≡ Some one
+    → Kept slabs chunks → Ordered 0 (spans_of slabs chunks) → Before slabs chunks one
+before_last slabs chunks one at kept ordered =
+    let is = spans_last slabs chunks one at in
+    let parts = ordered_split 0 (front slabs chunks) [ span_of slabs one ] (subst (Ordered 0) is ordered) in
+    (parts.0, parts.1.0, omega (ap total is, total_join (front slabs chunks) [ span_of slabs one ], sized_at slabs chunks (length chunks - 1) one at kept.1))
+
+-- Offsets are below 2^64, so what is in order can't be longer.
+total_fits : (slabs : Slabs) (chunks : Chunks) → Kept slabs chunks → Ordered 0 (spans_of slabs chunks) → total (spans_of slabs chunks) < 2 ^ 64
+total_fits slabs chunks kept ordered =
+    omega (ordered_last 0 (spans_of slabs chunks) ordered, last_fits 0 (spans_of slabs chunks) omega kept.2)
+
+pub pieces-impl-Pieces-cut-end-requires {𝓁} : pieces-impl-Pieces-cut-end-requires-goal {𝓁}
+pieces-impl-Pieces-cut-end-requires known =
+    let chunks = known.cut.self-chunks in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    (ends known.cut.self-slab.slabs chunks (length chunks - 1) known.in-Some.field-0.old last.0 known.cut.invariant.kept).1
+
+pub pieces-impl-Pieces-cut-invariant_of-self {𝓁} : pieces-impl-Pieces-cut-invariant_of-self-goal {𝓁}
+pieces-impl-Pieces-cut-invariant_of-self known =
+    let chunks = known.cut.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    record {
+      kept = subst (Kept known.cut.self-slab.slabs)
+        (sym (last.1 ∙ ap (set chunks (length chunks - 1)) known.end-last ∙ set_same chunks (length chunks - 1) one last.0)) known.cut.invariant.kept;
+    }
+
+pub pieces-impl-Pieces-cut-returns-then-end-end {𝓁} : pieces-impl-Pieces-cut-returns-then-end-end-goal {𝓁}
+pieces-impl-Pieces-cut-returns-then-end-end known =
+    let slabs = known.cut.self-slab.slabs in
+    let chunks = known.cut.self-chunks in
+    let spans = spans_of slabs chunks in
+    let one = known.in-Some.field-0.old in
+    let was = known.cut.invariant in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    let same = last.1 ∙ ap (set chunks (length chunks - 1)) known.end-last ∙ set_same chunks (length chunks - 1) one last.0 in
+    let stops : last_end 0 spans ≤ known.args.end =
+      subst (λ (it : Spans). last_end 0 it ≤ known.args.end) (sym (spans_last slabs chunks one last.0))
+        (omega (last_join 0 (front slabs chunks) [ span_of slabs one ], (ends slabs chunks (length chunks - 1) one last.0 was.kept).0,
+          known.end.ensures.value, known.if-end-end.is)) in
+    known.end-self ∙ ap (spans_of slabs) same
+      ∙ sym (ap (cut known.args.end) (sym (append-nil spans)) ∙ cut_past known.args.end 0 spans [] was.ordered stops ∙ append-nil spans)
+      ∙ was.same
+
+pub pieces-impl-Pieces-cut-returns-then-end-end-clause-count {𝓁} : pieces-impl-Pieces-cut-returns-then-end-end-clause-count-goal {𝓁}
+pieces-impl-Pieces-cut-returns-then-end-end-clause-count known =
+    let chunks = known.cut.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    let same = last.1 ∙ ap (set chunks (length chunks - 1)) known.end-last ∙ set_same chunks (length chunks - 1) one last.0 in
+    ap (λ (it : Spans). total it + known.cut.count) (known.end-self ∙ ap (spans_of known.cut.self-slab.slabs) same) ∙ known.cut.invariant.count
+
+pub pieces-impl-Pieces-cut-overflow_add-count {𝓁} : pieces-impl-Pieces-cut-overflow_add-count-goal {𝓁}
+pieces-impl-Pieces-cut-overflow_add-count known =
+    let slabs = known.cut.self-slab.slabs in
+    let chunks = known.cut.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let was = known.cut.invariant in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    let before = before_last slabs chunks one last.0 was.kept was.ordered in
+    let all : total known.args.self.old < 2 ^ 64 =
+      subst (λ (it : Spans). total it < 2 ^ 64) (sym known.fields_of-self.is)
+        (total_fits known.fields_of-self.slab.slabs known.fields_of-self.chunks known.invariant_of-self.kept
+          (subst (Ordered 0) known.fields_of-self.is known.requires.ordered)) in
+    omega (was.count, before.2, all, known.end-then-offset-end.ensures.value, known.if-offset-end.is)
+
+pub pieces-impl-Pieces-cut-cast-end {𝓁} : pieces-impl-Pieces-cut-cast-end-goal {𝓁}
+pieces-impl-Pieces-cut-cast-end known =
+    omega (known.if-end-end.is, known.end.ensures.value, known.end.ensures.short, known.if-offset-end.is)
+
+-- The front of the last stays.
+clipped : (slabs : Slabs) (chunks left : Chunks) (end : ℕ) (one two : pieces-Chunk) → Last chunks left one two
+    → Kept slabs chunks → Ordered 0 (spans_of slabs chunks) → one.offset < end → end < one.offset + one.piece.len
+    → two ≡ record { offset = one.offset; piece = record one.piece { len = min (end - one.offset) one.piece.len } }
+    → Kept slabs left × (spans_of slabs left ≡ cut end (spans_of slabs chunks))
+      × (total (spans_of slabs left) + (one.offset + one.piece.len - end) ≡ total (spans_of slabs chunks))
+clipped slabs chunks left end one two last kept ordered starts stops is =
+    let i = length chunks - 1 in
+    let spans = spans_of slabs chunks in
+    let before = before_last slabs chunks one last.0 kept ordered in
+    let ending = ends slabs chunks i one last.0 kept in
+    let same : two.piece.slab ≡ one.piece.slab = ap (λ (it : pieces-Chunk). it.piece.slab) is in
+    let offset : two.piece.offset ≡ one.piece.offset = ap (λ (it : pieces-Chunk). it.piece.offset) is in
+    let len : two.piece.len ≡ min (end - one.offset) one.piece.len = ap (λ (it : pieces-Chunk). it.piece.len) is in
+    let at : two.offset ≡ one.offset = ap (λ (it : pieces-Chunk). it.offset) is in
+    let reads = shorter slabs one.piece two.piece (end - one.offset) same offset len in
+    let sized : length (content slabs two.piece) ≡ two.piece.len =
+      ap (λ (it : List ℕ). length it) reads
+        ∙ length-take_of_le (end - one.offset) (content slabs one.piece) (omega (sized_at slabs chunks i one last.0 kept.1, stops))
+        ∙ omega (len, stops) in
+    let done = change_at slabs slabs chunks i one two last.0
+      (λ others. narrowed slabs one.piece two.piece others same (omega offset) (omega (offset, len))) kept sized
+      (omega (at, len, stops, ending.1)) in
+    let part : Span = (one.offset, take (end - one.offset) (content slabs one.piece)) in
+    let bound : i < length spans = Elements.at_bound spans i (span_at slabs chunks i one last.0) in
+    let new : spans_of slabs left ≡ front slabs chunks ++ [ part ] =
+      ap (spans_of slabs) last.1 ∙ done.1
+        ∙ set-eq-take-append-cons-drop spans i (span_of slabs two) bound
+        ∙ ap (λ rest. front slabs chunks ++ (span_of slabs two ∷ rest))
+          (none_after spans (suc i) (omega (spans_length slabs chunks)))
+        ∙ ap (λ o. front slabs chunks ++ [ (o, content slabs two.piece) ]) at
+        ∙ ap (λ bytes. front slabs chunks ++ [ (one.offset, bytes) ]) reads in
+    (subst (Kept slabs) (sym last.1) done.0,
+      new
+        ∙ sym (ap (cut end) (spans_last slabs chunks one last.0)
+          ∙ cut_past end 0 (front slabs chunks) [ span_of slabs one ] before.0 (omega (before.1, starts))
+          ∙ ap (λ rest. front slabs chunks ++ rest) (cut_part end (span_of slabs one) starts (omega (ending.0, stops)))),
+      omega (ap total new, total_join (front slabs chunks) [ part ], before.2, stops, starts,
+        length-take_of_le (end - one.offset) (content slabs one.piece) (omega (sized_at slabs chunks i one last.0 kept.1, stops))))
+
+pub pieces-impl-Pieces-cut-invariant_of-self-then-offset-end {𝓁} : pieces-impl-Pieces-cut-invariant_of-self-then-offset-end-goal {𝓁}
+pieces-impl-Pieces-cut-invariant_of-self-then-offset-end known =
+    let chunks = known.cut.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    record {
+      kept = (clipped known.cut.self-slab.slabs chunks known.borrow-back_mut.new known.args.end one known.in-Some.field-0.new last
+        known.cut.invariant.kept known.cut.invariant.ordered known.if-offset-end.is (omega (known.if-end-end.is, known.end.ensures.value))
+        (known.end-last ∙ ap (λ (it : store-SliceRef). record { offset = one.offset; piece = it }) known.truncate.ensures.value)).0;
+    }
+
+pub pieces-impl-Pieces-cut-returns-then-offset-end {𝓁} : pieces-impl-Pieces-cut-returns-then-offset-end-goal {𝓁}
+pieces-impl-Pieces-cut-returns-then-offset-end known =
+    let chunks = known.cut.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    known.end-self
+      ∙ (clipped known.cut.self-slab.slabs chunks known.borrow-back_mut.new known.args.end one known.in-Some.field-0.new last
+        known.cut.invariant.kept known.cut.invariant.ordered known.if-offset-end.is (omega (known.if-end-end.is, known.end.ensures.value))
+        (known.end-last ∙ ap (λ (it : store-SliceRef). record { offset = one.offset; piece = it }) known.truncate.ensures.value)).1
+      ∙ known.cut.invariant.same
+
+pub pieces-impl-Pieces-cut-returns-then-offset-end-clause-count {𝓁} : pieces-impl-Pieces-cut-returns-then-offset-end-clause-count-goal {𝓁}
+pieces-impl-Pieces-cut-returns-then-offset-end-clause-count known =
+    let chunks = known.cut.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    let done = clipped known.cut.self-slab.slabs chunks known.borrow-back_mut.new known.args.end one known.in-Some.field-0.new last
+        known.cut.invariant.kept known.cut.invariant.ordered known.if-offset-end.is (omega (known.if-end-end.is, known.end.ensures.value))
+        (known.end-last ∙ ap (λ (it : store-SliceRef). record { offset = one.offset; piece = it }) known.truncate.ensures.value) in
+    omega (ap total known.end-self, done.2, known.cut.invariant.count, known.count.is, known.end-then-offset-end.ensures.value)
+
+pub pieces-impl-Pieces-cut-overflow_add-count-in-Some {𝓁} : pieces-impl-Pieces-cut-overflow_add-count-in-Some-goal {𝓁}
+pieces-impl-Pieces-cut-overflow_add-count-in-Some known =
+    let slabs = known.cut.self-slab.slabs in
+    let chunks = known.cut.self-chunks in
+    let one = known.in-Some.field-0.old in
+    let was = known.cut.invariant in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    let same = last.1 ∙ ap (set chunks (length chunks - 1)) known.end-last ∙ set_same chunks (length chunks - 1) one last.0 in
+    let is = inside known.in-Some-pop_back.field-0 one
+      (sym known.in-Some-pop_back.is ∙ known.pop_back.ensures.last ∙ ap (λ (it : Chunks). get_elem? it (length it - 1)) same ∙ last.0) in
+    let before = before_last slabs chunks one last.0 was.kept was.ordered in
+    let all : total known.args.self.old < 2 ^ 64 =
+      subst (λ (it : Spans). total it < 2 ^ 64) (sym known.fields_of-self.is)
+        (total_fits known.fields_of-self.slab.slabs known.fields_of-self.chunks known.invariant_of-self.kept
+          (subst (Ordered 0) known.fields_of-self.is known.requires.ordered)) in
+    omega (was.count, before.2, all, known.len.ensures.value, ap (λ (it : pieces-Chunk). it.piece.len) is)
+
+pub pieces-impl-Pieces-cut-cut-preserved {𝓁} : pieces-impl-Pieces-cut-cut-preserved-goal {𝓁}
+pieces-impl-Pieces-cut-cut-preserved known =
+    let slabs = known.cut.self-slab.slabs in
+    let chunks = known.cut.self-chunks in
+    let i = length chunks - 1 in
+    let one = known.in-Some.field-0.old in
+    let was = known.cut.invariant in
+    let last = lent_last known.back_mut.result chunks known.borrow-back_mut.new known.in-Some.field-0 known.back_mut.ensures.value known.in-Some.is in
+    let same = last.1 ∙ ap (set chunks i) known.end-last ∙ set_same chunks i one last.0 in
+    let popped : known.pop_back.result ≡ Some one =
+      known.pop_back.ensures.last ∙ ap (λ (it : Chunks). get_elem? it (length it - 1)) same ∙ last.0 in
+    let before = before_last slabs chunks one last.0 was.kept was.ordered in
+    elim known.after-match-pop_back.branch [
+      | inl way ↦
+        let is = inside way.in-Some-pop_back.field-0 one (sym way.in-Some-pop_back.is ∙ popped) in
+        let new = known.after-match-pop_back.self-slab.slabs in
+        let freed : Freed slabs new one.piece =
+          subst (λ (it : store-StreamSlab). Freed slabs it.slabs one.piece) (sym way.self-slab-is)
+            (subst (λ (it : pieces-Chunk). Freed slabs way.borrow-release_and_free.new.slabs it.piece) is way.release_and_free.ensures.keeps) in
+        let done = take_at slabs new chunks i one last.0 (freed (λ _. 0)) was.kept in
+        let rest : known.borrow-pop_back.new ≡ take i chunks ++ drop (suc i) chunks =
+          known.pop_back.ensures.rest ∙ ap (λ (it : Chunks). take (length it - 1) it) same
+            ∙ sym (append-nil (take i chunks)) ∙ ap (λ more. take i chunks ++ more) (sym (none_after chunks (suc i) omega)) in
+        let spans : spans_of new known.borrow-pop_back.new ≡ front slabs chunks =
+          ap (spans_of new) rest ∙ done.1
+            ∙ ap (λ more. front slabs chunks ++ more) (none_after (spans_of slabs chunks) (suc i) (omega (spans_length slabs chunks)))
+            ∙ append-nil (front slabs chunks) in
+        record {
+          kept = subst (Kept new) (sym rest) done.0;
+          ordered = subst (Ordered 0) (sym spans) before.0;
+          same = ap (cut known.args.end) spans
+            ∙ sym (ap (cut known.args.end) (spans_last slabs chunks one last.0)
+              ∙ cut_gone known.args.end (front slabs chunks) (span_of slabs one) known.if-offset-end.is)
+            ∙ was.same;
+          count = omega (ap total spans, before.2, was.count, way.count-is, way.count.is, way.len.ensures.value,
+            ap (λ (it : pieces-Chunk). it.piece.len) is);
+        }
+      | inr way ↦ absurd (grind only (way.in-None-pop_back.is, popped))
+    ]
+
+pub pieces-impl-Pieces-cut-invariant_of-self-2 {𝓁} : pieces-impl-Pieces-cut-invariant_of-self-2-goal {𝓁}
+pieces-impl-Pieces-cut-invariant_of-self-2 known =
+    let slabs = known.cut.self-slab.slabs in
+    let chunks = known.cut.self-chunks in
+    let none = lent_empty known.back_mut.result chunks known.borrow-back_mut.new known.back_mut.ensures.value known.in-None.is in
+    record { kept = subst (Kept slabs) (sym none) known.cut.invariant.kept; }

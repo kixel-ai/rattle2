@@ -1,8 +1,9 @@
-"""answers.py JOBS CASES
+"""answers.py JOBS CASES PACKAGE...
 
-Runs in the sandbox. Compiles each program of Rattle's own tests, and CASES random ones of each kind, with no proof. Runs
+Runs in the sandbox. Compiles each program below these packages, and CASES random ones of each kind, with no proof. Runs
 each in Rattle's interpreter, and prints a line of JSON for each, with its MIR as `mirtext` prints it, how it ended and
-what it wrote. It does with Rattle's command line what `program_test` in tests/defs.bzl does.
+what it wrote. It does with Rattle's command line what `program_test` in tests/defs.bzl does. A package is as in a label,
+such as `//tests/library`, or `@rattle_pki//` for one of the repositories in third_party.tsv, which are at /third_party.
 """
 
 import base64
@@ -19,11 +20,10 @@ from threading import Lock
 from time import monotonic
 
 RATTLE = "/stdlib/rattle"
-# The slowest come first, so that no other waits for them at the end.
-FOLDERS = ["tests/library", "tests/language", "tests/programs"]
 # The crates of the bundle, which has their interfaces.
 BUNDLED = ["core", "os", "access", "heap", "global", "alloc", "std"]
 OUT = Path("/tmp/out")
+THIRD_PARTY = Path("/third_party")
 # The interpreter's choices, such as addresses and the threads' schedule. A program whose answer depends on them has
 # more than one right answer.
 SEEDS = [0, 1, 2]
@@ -41,6 +41,7 @@ TOPIC_SEED = 1
 @dataclass(eq=False)
 class Target:
     kind: str
+    # As in a label, such as `//library/std` or `@rattle_pki//csr`.
     package: str
     name: str
     given: dict
@@ -48,7 +49,7 @@ class Target:
 
     @property
     def label(self):
-        return f"//{self.package}:{self.name}"
+        return f"{self.package}:{self.name}"
 
     @property
     def crate(self):
@@ -56,24 +57,42 @@ class Target:
 
     @property
     def is_library(self):
-        return self.package == f"library/{self.crate}"
+        return self.package == f"//library/{self.crate}"
+
+    @property
+    def folder(self):
+        return folder(self.package)
 
     @property
     def root(self):
         if "root" in self.given:
-            return Path(self.package) / self.given["root"]
+            return self.folder / self.given["root"]
         stem = "src/lib" if self.kind == "rattle_library" else "src/main"
-        found = [it for end in ("rs", "rt") if (it := Path(self.package) / f"{stem}.{end}").exists()]
+        found = [it for end in ("rs", "rt") if (it := self.folder / f"{stem}.{end}").exists()]
         if len(found) != 1:
             raise ValueError(f"{self.label} has {len(found)} roots")
         return found[0]
 
 
 def absolute(label, package):
-    if not label.startswith("//"):
-        label = f"//{package}:{label.removeprefix(':')}"
-    folder, _, name = label.removeprefix("//").partition(":")
-    return f"//{folder}:{name or folder.rpartition('/')[2]}"
+    if label.startswith("//"):
+        label = package.partition("//")[0] + label
+    elif not label.startswith("@"):
+        label = f"{package}:{label.removeprefix(':')}"
+    package, _, name = label.replace("@rattle//", "//").partition(":")
+    return f"{package}:{name or package.rpartition('/')[2]}"
+
+
+@cache
+def repositories():
+    """The folder of each repository, by its name in a label."""
+    lines = Path("/ours/corpus/third_party.tsv").read_text().splitlines()
+    return {f"@{name}": THIRD_PARTY / name / folder for name, _, _, folder in (line.split("\t") for line in lines)}
+
+
+def folder(package):
+    repository, _, path = package.partition("//")
+    return (repositories()[repository] if repository else Path()) / path
 
 
 @cache
@@ -88,21 +107,21 @@ def targets(package):
         return declare
 
     def glob(patterns, exclude=(), **_):
-        folder = Path(package)
-        return sorted({str(it.relative_to(folder)) for pattern in patterns for it in folder.glob(pattern) if it.is_file()})
+        own = folder(package)
+        return sorted({str(it.relative_to(own)) for pattern in patterns for it in own.glob(pattern) if it.is_file()})
 
     other = ["alias", "cc_library", "errors_test", "exports_files", "filegroup", "genrule", "imports_test", "load", "logic_test",
              "package", "rattle_test", "sh_test", "theorem_test", "test_suite", "joined_test", "verdict_test", "rattle_exports"]
     names = {it: lambda *_, **__: None for it in other}
     names |= {it: rule(it) for it in ("program_test", "rattle_binary", "rattle_library")}
     names |= {"PANICKED": 132, "OVERFLOWED": 133, "glob": glob, "Label": str, "select": lambda it: it["//conditions:default"]}
-    path = Path(package) / "BUILD.bazel"
+    path = folder(package) / "BUILD.bazel"
     exec(compile(path.read_text(), path, "exec"), names)
     return found
 
 
 def target(label):
-    package, _, name = label.removeprefix("//").partition(":")
+    package, _, name = label.partition(":")
     return targets(package)[name]
 
 
@@ -227,7 +246,7 @@ def upstream(it):
         return {}
     if any(it.given.get(key) for key in ("input", "arguments", "variables", "signal", "loopback", "processor")):
         return {}
-    output = Path(it.package) / it.given["output"] if "output" in it.given else Path("/dev/null")
+    output = it.folder / it.given["output"] if "output" in it.given else Path("/dev/null")
     # Another program of Rattle's writes some of these.
     if not output.exists():
         return {}
@@ -236,14 +255,14 @@ def upstream(it):
 
 def sources(it):
     given = it.given.get("srcs")
-    files = [Path(it.package) / name for name in given] if given else (Path(it.package) / "src").glob("**/*")
+    files = [it.folder / name for name in given] if given else (it.folder / "src").glob("**/*")
     return [str(name) for name in files if name.suffix in (".rt", ".rs")]
 
 
 def corpus(it, seeds):
-    record = {"name": it.label, "kind": it.package.split("/")[1], "crate": it.crate}
+    record = {"name": it.label, "kind": it.package.split("/")[0][1:] or it.package.split("/")[3], "crate": it.crate}
     above = [it, *(target(label) for label in below(it))]
-    record["sources"] = sorted({name for one in above for name in sources(one) if name.startswith("tests/")} | {str(it.root)})
+    record["sources"] = sorted({name for one in above for name in sources(one) if name.startswith(("tests/", f"{THIRD_PARTY}/"))} | {str(it.root)})
     if any(key in one.given for one in above for key in ("cc_deps", "rust_deps")):
         return record | {"skipped": "links foreign code"}
     try:
@@ -254,17 +273,19 @@ def corpus(it, seeds):
         return record | {"failed": f"Rattle: {str(error).strip()[:500]}"}
 
 
-def programs():
+def programs(packages):
     found = []
-    for folder in FOLDERS:
-        for path in sorted(Path(folder).glob("**/BUILD.bazel")):
-            found += [it for it in targets(str(path.parent)).values() if it.kind != "rattle_library"]
+    for package in packages:
+        repository = package.partition("//")[0] + "//"
+        for path in sorted(folder(package).glob("**/BUILD.bazel")):
+            package = repository + "/".join(path.parent.relative_to(folder(repository)).parts)
+            found += [it for it in targets(package).values() if it.kind != "rattle_library"]
     return found
 
 
 # ---- Random programs
 
-STANDARD = Target("rattle_library", "tests", "standard", {"deps": ["//library/std"]})
+STANDARD = Target("rattle_library", "//tests", "standard", {"deps": ["//library/std"]})
 
 
 def without(lines, wrong):
@@ -302,6 +323,8 @@ def pruned(root, crate):
 
 def topic_cases(topic, count):
     """Each case is two modules, and the `run` of the second logs what it does. Each becomes a program of its own."""
+    if count == 0:
+        return []
     text = run("/proofs/random_program", TOPIC_SEED, topic).decode()
     parts = re.split(r"^(?=(?:pub )?mod part\d+ )", text, flags=re.M)[1:]
     return [(topic, re.search(r"mod case(\d+) ", part)[1], part) for part in parts[:count]]
@@ -310,10 +333,10 @@ def topic_cases(topic, count):
 def random(case, seeds):
     topic, number, part = case
     crate = f"{topic}{number}"
-    folder = OUT / "random" / crate
-    folder.mkdir(parents=True)
-    (folder / "support.rt").write_bytes(Path("tests/random/support.rt").read_bytes())
-    root = folder / "main.rt"
+    own = OUT / "random" / crate
+    own.mkdir(parents=True)
+    (own / "support.rt").write_bytes(Path("tests/random/support.rt").read_bytes())
+    root = own / "main.rt"
     root.write_text(f"#![dialect(Rust)]\nmod support;\n{part.replace('use support::', 'use crate::support::')}\nfn main() {{ case{number}::run(); support::finish(); }}\n")
     record = {"name": f"random:{topic}:{number}", "kind": "random", "crate": crate}
     try:
@@ -330,7 +353,7 @@ def timed(make, *words):
 
 
 def main():
-    jobs, count = map(int, sys.argv[1:])
+    jobs, count = map(int, sys.argv[1:3])
     OUT.mkdir()
     # A program waits for its own seeds, so those have threads of their own.
     with ThreadPoolExecutor(jobs) as pool, ThreadPoolExecutor(jobs) as seeds:
@@ -338,7 +361,7 @@ def main():
             build(target(f"//library/{library}:{library}"))
         cases = [case for found in pool.map(lambda it: topic_cases(it, count), TOPICS) for case in found]
         # Every program is a job of its own, so the ones that take long don't hold up the others.
-        done = [pool.submit(timed, corpus, it, seeds) for it in programs()] + [pool.submit(timed, random, it, seeds) for it in cases]
+        done = [pool.submit(timed, corpus, it, seeds) for it in programs(sys.argv[3:])] + [pool.submit(timed, random, it, seeds) for it in cases]
         for it in done:
             print(json.dumps(it.result()), flush=True)
 

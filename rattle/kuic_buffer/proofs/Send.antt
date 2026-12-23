@@ -1,0 +1,230 @@
+-- The goals of `SendBuffer`, but for those on ranges.
+from RattleGenerated.Prelude use ThisTarget
+mod Send ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take
+from Rattle.kuic_buffer.crate.needs use
+    send_buffer-fit-returns-clause-fits-goal,
+    send_buffer-impl-SendBuffer-buffered-returns-goal,
+    send_buffer-impl-SendBuffer-get-cast-result-goal,
+    send_buffer-impl-SendBuffer-get-overflow_sub-bytes-goal,
+    send_buffer-impl-SendBuffer-get-returns-clause-bytes-goal,
+    send_buffer-impl-SendBuffer-get-returns-clause-some-goal,
+    send_buffer-impl-SendBuffer-get-returns-else-span-clause-some-goal,
+    send_buffer-impl-SendBuffer-get-split_at-requires-goal,
+    send_buffer-impl-SendBuffer-write-put-count-requires-clause-before-goal,
+    send_buffer-impl-SendBuffer-write-write-preserved-goal
+from Rattle.kuic_buffer.crate.proofs.Look use
+    at_dropped, byte_from, byte_join, cases, cut_before, if_ge, if_lt, last_since, look_after, look_before, look_cut, look_join, look_skip,
+    or_none, or_or, or_same, byte_some, put_looks, put_orders, put_total, tiles_cut, tiles_exact, tiles_last, tiles_ordered, tiles_skip,
+    tiles_split, tiles_total
+from Rattle.kuic_buffer.crate.proofs.Place use done_more, put_some
+from Rattle.kuic_buffer.crate.proofs.Ranges use size_grows, size_small, size_zero
+from Rattle.kuic_buffer.crate.proofs.Slabs use around, inside, none_after
+from Rattle.kuic_buffer.crate.proofs.Stream use last_join, ordered_from, ordered_last, ordered_split
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Put, Span, Spans, Tiles, byte_at, cut, end_of, last_end, look, or_else, skip, total
+from Rattle.kuic_buffer.specs.State use varint_size
+from Rattle.kuic_buffer.types use send_buffer-SendBuffer
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, max, min, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌
+from native.Bool use eqb, ltb
+from native.List use drop-drop, get_elem?, length-append, length-drop, length-take, length-take_of_le, take-append-drop, take_of_length-le
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Sizes
+
+pub send_buffer-fit-returns-clause-fits {𝓁} : send_buffer-fit-returns-clause-fits-goal {𝓁}
+send_buffer-fit-returns-clause-fits known enough =
+    let start = known.args.start in
+    let space = known.args.space in
+    let len = known.len.result in
+    let count = known.min.result in
+    let front = cond (eqb start 0) 0 (varint_size start) in
+    let offset : (front ≤ 8) × (known.room.result ≡ space - front) = elim known.if-start-eq0.branch [
+      | inl way ↦
+        let zero : eqb start 0 ≡ true = grind only way.if-start-eq0.is in
+        let none = ap (λ (it : Bool). cond it 0 (varint_size start)) zero in
+        (omega none, omega (none, known.room.is, way.value-is))
+      | inr way ↦
+        let some : eqb start 0 ≡ false = grind only way.if-start-eq0.is in
+        let size = ap (λ (it : Bool). cond it 0 (varint_size start)) some in
+        (omega (size, size_small start),
+          omega (size, known.room.is, way.value-is, way.saturating_sub.ensures.value, way.size.ensures.value))
+    ] in
+    let taken : start + count - start ≡ count = omega in
+    let carried : cond known.encode_length.result (varint_size count) 0 + count ≤ known.room.result = elim known.if-encode_length.branch [
+      | inl way ↦
+        let less : len < known.room.result = grind only (known.encode_length.is, way.if-encode_length.is) in
+        let size = ap (λ (it : Bool). cond it (varint_size count) 0) way.if-encode_length.is in
+        elim (cases known.room.result (varint_size len)) [
+          | inl short ↦
+            let none : count ≡ 0 = omega (known.min.ensures.value, way.room-is, way.saturating_sub-room.ensures.value,
+              way.size-then-encode_length.ensures.value, short) in
+            omega (size, ap varint_size none, size_zero, none, offset, enough)
+          | inr long ↦ omega (size, size_grows count len (omega known.min.ensures.value), known.min.ensures.value, way.room-is,
+              way.saturating_sub-room.ensures.value, way.size-then-encode_length.ensures.value, long)
+        ]
+      | inr way ↦ omega (ap (λ (it : Bool). cond it (varint_size count) 0) way.if-encode_length.is, known.min.ensures.value, way.room-is)
+    ] in
+    omega (ap (λ n. cond known.encode_length.result (varint_size n) 0 + n) taken, carried, offset, enough)
+
+-- ---- Bytes
+
+pub send_buffer-impl-SendBuffer-buffered-returns {𝓁} : send_buffer-impl-SendBuffer-buffered-returns-goal {𝓁}
+send_buffer-impl-SendBuffer-buffered-returns known =
+    let it = known.args.self.now in
+    (refl, omega (tiles_total it.acked it.offset it.pieces known.ranges.self-invariant.whole))
+
+-- Whatever goes behind the last piece.
+abbrev Behind : (from_ end : ℕ) → Spans → Spans → List ℕ → Type 0
+Behind from_ end old new bytes =
+    Tiles from_ (end + length bytes) new × ((at : ℕ) → look new at ≡ or_else (look old at) (byte_at end bytes at))
+
+behind : (from_ end : ℕ) (old new : Spans) (bytes : List ℕ) → Tiles from_ end old → Put old new (length old) end bytes → Behind from_ end old new bytes
+behind from_ end old new bytes tiles put =
+    let ordered = tiles_ordered from_ end old tiles in
+    let zero_ = ordered_from from_ 0 old omega ordered in
+    let whole : take (length old) old ≡ old = take_of_length-le old omega in
+    let ends = tiles_last from_ end old tiles in
+    let sum = tiles_total from_ end old tiles in
+    let (grown, is, grew) = put in
+    let same : new ≡ grown = is ∙ ap (λ (it : Spans). grown ++ it) (none_after old (length old) omega) ∙ append-nil grown in
+    let last : last_end from_ new ≡ end + length bytes = ap (last_end from_) same ∙ grew.1 from_ in
+    let clear : (span : Span) → get_elem? old (length old) ≡ Some span → end + length bytes ≤ span.0 = λ span at. absurd (omega (at_bound old (length old) at)) in
+    let low : last_end from_ (take (length old) old) ≤ end = omega (ap (last_end from_) whole, ends) in
+    let low0 : last_end 0 (take (length old) old) ≤ end = omega (last_since 0 from_ (take (length old) old), low) in
+    let after = put_orders old new (length old) end bytes put zero_ low0 clear from_ ordered (omega sum) in
+    let count = put_total old new (length old) end bytes put in
+    (subst (λ n. Tiles from_ n new) last (tiles_exact from_ new after.0 (omega (count, sum, last))),
+      put_looks old new (length old) end bytes put zero_ clear)
+
+pub send_buffer-impl-SendBuffer-write-put-count-requires-clause-before {𝓁} : send_buffer-impl-SendBuffer-write-put-count-requires-clause-before-goal {𝓁}
+send_buffer-impl-SendBuffer-write-put-count-requires-clause-before known =
+    let pieces = known.write.self-pieces in
+    let from_ = known.args.self.old.acked in
+    let whole = take_of_length-le pieces {i = known.len-2.result} (omega known.len-2.ensures.value) in
+    omega (ap (last_end 0) whole, last_since 0 from_ pieces, tiles_last from_ known.write.self-offset pieces known.write.invariant.whole)
+
+pub send_buffer-impl-SendBuffer-write-write-preserved {𝓁} : send_buffer-impl-SendBuffer-write-write-preserved-goal {𝓁}
+send_buffer-impl-SendBuffer-write-write-preserved known =
+    let old = known.args.self.old in
+    let was = known.write.invariant in
+    let pieces = known.write.self-pieces in
+    let new = known.borrow-put.new in
+    let offset = known.write.self-offset in
+    let count = known.put-count.result in
+    let rest = known.write.rest.now in
+    let bytes = known.args.bytes.now in
+    let done = known.write.done in
+    let within = known.put-count.ensures.count in
+    let put = subst (λ n. Put pieces new n offset (take count rest)) known.len-2.ensures.value
+      (put_some pieces new known.len-2.result offset count rest known.if-count-eq0.is known.put-count.ensures.unnamed-2) in
+    let more = behind old.acked offset pieces new (take count rest) was.whole put in
+    let len = length-take_of_le count rest within in
+    let left = known.split_at-rest.ensures.rest in
+    record {
+      ends = omega (known.done.is, was.ends, ap (λ (it : List ℕ). length it) left, length-drop count rest, within);
+      rest = left ∙ ap (drop count) was.rest ∙ drop-drop count done bytes ∙ ap (λ n. drop n bytes) (sym known.done.is);
+      offset = (omega (was.offset, known.done.is), omega (was.offset, within, known.len.ensures.value, known.if-len-offset.is));
+      whole = subst (λ n. Tiles old.acked (offset + n) new) len more.0;
+      holds = λ o.
+        more.1 o ∙ ap (λ it. or_else it (byte_at offset (take count rest) o)) (was.holds o)
+          ∙ or_or (look old.pieces o) (byte_at old.offset (take done bytes) o) (byte_at offset (take count rest) o)
+          ∙ ap (λ (it : List ℕ). or_else (look old.pieces o) (or_else (byte_at old.offset (take done bytes) o) (byte_at offset (take count it) o))) was.rest
+          ∙ ap (λ n. or_else (look old.pieces o) (or_else (byte_at old.offset (take done bytes) o) (byte_at n (take count (drop done bytes)) o))) was.offset.0
+          ∙ ap (or_else (look old.pieces o)) (sym (done_more old.offset done count bytes o (omega was.ends)))
+          ∙ ap (λ n. or_else (look old.pieces o) (byte_at old.offset (take n bytes) o)) (sym known.done.is);
+    }
+
+-- ---- One span of them
+
+-- What one span says of an offset in it.
+look_at : (from_ end : ℕ) (pieces : Spans) (i : ℕ) (span : Span) (at : ℕ) → Tiles from_ end pieces → get_elem? pieces i ≡ Some span
+    → span.0 ≤ at → at < end_of span → look pieces at ≡ byte_at span.0 span.1 at
+look_at from_ end pieces i span at tiles found after before =
+    let is = around pieces i span found in
+    let front = take i pieces in
+    let back = drop (suc i) pieces in
+    let parts = ordered_split from_ front (span ∷ back) (subst (Ordered from_) is (tiles_ordered from_ end pieces tiles)) in
+    ap (λ (it : Spans). look it at) is ∙ look_join front (span ∷ back) at
+      ∙ ap (λ it. or_else it (look (span ∷ back) at)) (look_after from_ front at parts.0 (omega (parts.1.0, after)))
+      ∙ or_same (byte_at span.0 span.1 at) (look back at) (byte_some span.0 span.1 at after before)
+
+-- The span that `find` gives starts no later than what it looks for.
+starts_by : (from_ end : ℕ) (pieces : Spans) (i : ℕ) (span : Span) (at : ℕ) → Tiles from_ end pieces → get_elem? pieces i ≡ Some span
+    → last_end 0 (take i pieces) ≤ at → from_ ≤ at → span.0 ≤ at
+starts_by from_ end pieces i span at tiles found before after =
+    let parts = tiles_split from_ end (take i pieces) (span ∷ drop (suc i) pieces) (subst (Tiles from_ end) (around pieces i span found) tiles) in
+    omega (parts.1.0, last_since from_ 0 (take i pieces), before, after)
+
+pub send_buffer-impl-SendBuffer-get-returns-else-span-clause-some {𝓁} : send_buffer-impl-SendBuffer-get-returns-else-span-clause-some-goal {𝓁}
+send_buffer-impl-SendBuffer-get-returns-else-span-clause-some known acked below =
+    let it = known.args.self.now in
+    let beyond = rw known.in-None.is at known.span-first.ensures.value in
+    let whole = take_of_length-le it.pieces {i = known.find-index.result} beyond in
+    absurd (omega (known.find-index.ensures.before, ap (last_end 0) whole, last_since it.acked 0 it.pieces,
+      tiles_last it.acked it.offset it.pieces known.ranges.self-invariant.whole, acked, below))
+
+pub send_buffer-impl-SendBuffer-get-overflow_sub-bytes {𝓁} : send_buffer-impl-SendBuffer-get-overflow_sub-bytes-goal {𝓁}
+send_buffer-impl-SendBuffer-get-overflow_sub-bytes known =
+    let it = known.args.self.now in
+    let (span, at, start, _, _) = rw known.in-Some.is at known.span-first.ensures.value in
+    omega (start, starts_by it.acked it.offset it.pieces known.find-index.result span known.args.start known.ranges.self-invariant.whole at
+      known.find-index.ensures.before known.if-start-acked.is)
+
+pub send_buffer-impl-SendBuffer-get-cast-result {𝓁} : send_buffer-impl-SendBuffer-get-cast-result-goal {𝓁}
+send_buffer-impl-SendBuffer-get-cast-result known =
+    let it = known.args.self.now in
+    let (span, at, _, stop, _) = rw known.in-Some.is at known.span-first.ensures.value in
+    let begins = starts_by it.acked it.offset it.pieces known.find-index.result span known.args.start known.ranges.self-invariant.whole at
+      known.find-index.ensures.before known.if-start-acked.is in
+    omega (stop, begins, known.min-2.ensures.value, ap (λ (list : List ℕ). length list) (known.bytes.ensures.value span at), known.bytes.range-length)
+
+pub send_buffer-impl-SendBuffer-get-split_at-requires {𝓁} : send_buffer-impl-SendBuffer-get-split_at-requires-goal {𝓁}
+send_buffer-impl-SendBuffer-get-split_at-requires known =
+    let (span, at, start, stop, _) = rw known.in-Some.is at known.span-first.ensures.value in
+    let bytes = known.bytes.ensures.value span at in
+    let skip_ = known.args.start - known.in-Some.field-0.0 in
+    let it = known.args.self.now in
+    let begins = starts_by it.acked it.offset it.pieces known.find-index.result span known.args.start known.ranges.self-invariant.whole at
+      known.find-index.ensures.before known.if-start-acked.is in
+    omega (begins, start, stop, known.min-2.ensures.value, ap (λ (list : List ℕ). length list) bytes,
+      ap (λ (list : List ℕ). length list) known.split_at-bytes.ensures.rest, length-drop skip_ known.bytes.result.now)
+
+pub send_buffer-impl-SendBuffer-get-returns-clause-bytes {𝓁} : send_buffer-impl-SendBuffer-get-returns-clause-bytes-goal {𝓁}
+send_buffer-impl-SendBuffer-get-returns-clause-bytes known i below =
+    let it = known.args.self.now in
+    let from_ = known.args.start in
+    let (span, at, start, stop, _) = rw known.in-Some.is at known.span-first.ensures.value in
+    let bytes = known.bytes.ensures.value span at in
+    let begins = starts_by it.acked it.offset it.pieces known.find-index.result span from_ known.ranges.self-invariant.whole at
+      known.find-index.ensures.before known.if-start-acked.is in
+    let gone = from_ - known.in-Some.field-0.0 in
+    let count = known.min-2.result - from_ in
+    let rest = known.split_at-bytes.ensures.rest in
+    let front = known.split_at.ensures.front in
+    let size = ap (λ (list : List ℕ). length list) front ∙ length-take count known.split_at-bytes.result.1.now in
+    let within : i < count = omega (size, below) in
+    let same : gone + i ≡ from_ + i - span.0 = omega (start, begins) in
+    ap (λ (list : List ℕ). get_elem? list i) front ∙ at_take known.split_at-bytes.result.1.now count i within
+      ∙ ap (λ (list : List ℕ). get_elem? list i) rest ∙ at_dropped known.bytes.result.now gone i
+      ∙ ap (λ (list : List ℕ). get_elem? list (gone + i)) bytes ∙ ap (get_elem? span.1) same
+      ∙ sym (byte_from span.0 span.1 (from_ + i) (omega begins))
+      ∙ sym (look_at it.acked it.offset it.pieces known.find-index.result span (from_ + i) known.ranges.self-invariant.whole at (omega begins)
+        (omega (within, known.min-2.ensures.value, stop)))
+
+pub send_buffer-impl-SendBuffer-get-returns-clause-some {𝓁} : send_buffer-impl-SendBuffer-get-returns-clause-some-goal {𝓁}
+send_buffer-impl-SendBuffer-get-returns-clause-some known acked below =
+    let (span, at, start, stop, _) = rw known.in-Some.is at known.span-first.ensures.value in
+    let bytes = known.bytes.ensures.value span at in
+    let gone = known.args.start - known.in-Some.field-0.0 in
+    let count = known.min-2.result - known.args.start in
+    let it = known.args.self.now in
+    let begins = starts_by it.acked it.offset it.pieces known.find-index.result span known.args.start known.ranges.self-invariant.whole at
+      known.find-index.ensures.before known.if-start-acked.is in
+    omega (begins, known.find-index.ensures.after span at, start, stop, known.min-2.ensures.value, below, ap (λ (list : List ℕ). length list) bytes,
+      ap (λ (list : List ℕ). length list) known.split_at-bytes.ensures.rest, length-drop gone known.bytes.result.now,
+      ap (λ (list : List ℕ). length list) known.split_at.ensures.front, length-take count known.split_at-bytes.result.1.now)

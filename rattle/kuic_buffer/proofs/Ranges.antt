@@ -1,0 +1,123 @@
+-- What the send buffer needs of sets of ranges, and of sizes. No goal is cited here.
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_base.specs.Sets use All, Apart, Intervals, covers, within
+from Rattle.kuic_base.specs.Trees use first_start, meeting
+from Rattle.kuic_buffer.specs.State use varint_size
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, max, min, not, refl, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌,
+    ◌⊎◌, ◌^◌, ◌||◌
+from native.Bool use leb, ltb
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub inside_range : (range : ℕ × ℕ) (x : ℕ) → range.0 ≤ x → x < range.1 → within range x ≡ true
+inside_range range x low high = grind
+
+pub in_range : (range : ℕ × ℕ) (x : ℕ) → within range x ≡ true → (range.0 ≤ x) × (x < range.1)
+in_range range x is = (grind, grind)
+
+pub first_in : (range : ℕ × ℕ) (rest : Intervals) (x : ℕ) → within range x ≡ true → covers (range ∷ rest) x ≡ true
+first_in range rest x is = ap (λ it. it || covers rest x) is
+
+-- Every number of the later ranges is after those of the first.
+pub later_than : (end : ℕ) (rest : Intervals) (x : ℕ) → All (λ (later : ℕ × ℕ). end < later.0) rest → covers rest x ≡ true → end < x
+later_than _ [] _ _ is = absurd (grind only is)
+later_than end (range ∷ rest) x after is = elim (split (within range x)) [
+    | inl has ↦ omega (after.0, (in_range range x has).0)
+    | inr lacks ↦ later_than end rest x after.1 (sym (ap (λ it. it || covers rest x) lacks) ∙ is)
+  ]
+  where
+    split : (it : Bool) → (it ≡ true) ⊎ (it ≡ false)
+    split true = inl refl
+    split false = inr refl
+
+pub either_way : (it : Bool) → (it ≡ true) ⊎ (it ≡ false)
+either_way true = inl refl
+either_way false = inr refl
+
+-- The least number of a set is where its first range starts.
+pub first_least : (ranges : Intervals) (x : ℕ) → Apart ranges → covers ranges x ≡ true → ((y : ℕ) → covers ranges y ≡ true → x ≤ y)
+    → first_start ranges ≡ Some x
+first_least [] _ _ is _ = absurd (grind only is)
+first_least (range ∷ rest) x apart is least =
+    let low = least range.0 (first_in range rest range.0 (inside_range range range.0 omega apart.0)) in
+    elim (either_way (within range x)) [
+      | inl has ↦ let same : range.0 ≡ x = omega (low, (in_range range x has).0) in ap (λ n. Some n) same
+      | inr lacks ↦ absurd (omega (low, apart.0, later_than range.1 rest x apart.1 (sym (ap (λ it. it || covers rest x) lacks) ∙ is)))
+    ]
+
+-- Ranges that are all below `top` are fewer than that.
+pub fewer : (from_ top : ℕ) (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). from_ ≤ it.0) ranges
+    → ((x : ℕ) → covers ranges x ≡ true → x < top) → from_ + length ranges ≤ max from_ top
+fewer _ _ [] _ _ _ = omega
+fewer from_ top (range ∷ rest) apart after below =
+    let last = below (range.1 - 1) (first_in range rest (range.1 - 1) (inside_range range (range.1 - 1) (omega apart.0) (omega apart.0))) in
+    let more = fewer range.1 top rest apart.2 (weaker rest apart.1) (λ x is. below x (behind (within range x) (covers rest x) is)) in
+    omega (last, more, after.0, apart.0)
+  where
+    weaker : {n : ℕ} (rest : Intervals) → All (λ (it : ℕ × ℕ). n < it.0) rest → All (λ (it : ℕ × ℕ). n ≤ it.0) rest
+    weaker [] _ = _
+    weaker (_ ∷ rest) all = (omega all.0, weaker rest all.1)
+    behind : (a b : Bool) → b ≡ true → (a || b) ≡ true
+    behind true _ _ = refl
+    behind false _ is = is
+
+pub all_from_zero : (ranges : Intervals) → All (λ (it : ℕ × ℕ). 0 ≤ it.0) ranges
+all_from_zero [] = _
+all_from_zero (_ ∷ rest) = (omega, all_from_zero rest)
+
+pub length_meeting : (range : ℕ × ℕ) (ranges : Intervals) → length (meeting range ranges) ≤ length ranges
+length_meeting _ [] = omega
+length_meeting range (one ∷ rest) =
+    go (ltb one.0 range.1 && ltb range.0 one.1) (length_meeting range rest)
+  where
+    go : (it : Bool) → length (meeting range rest) ≤ length rest
+      → length (cond it (one ∷ meeting range rest) (meeting range rest)) ≤ suc (length rest)
+    go true le = omega le
+    go false le = omega le
+
+-- The ranges that meet one have the same numbers in it, and none that the set lacks.
+pub covers_meeting : (range : ℕ × ℕ) (ranges : Intervals) (x : ℕ)
+    → (covers (meeting range ranges) x && within range x ≡ covers ranges x && within range x)
+      × (covers ranges x ≡ false → covers (meeting range ranges) x ≡ false)
+covers_meeting _ [] _ = (refl, λ is. is)
+covers_meeting range (one ∷ rest) x =
+    go (ltb one.0 range.1 && ltb range.0 one.1) refl (covers_meeting range rest x)
+  where
+    apart : ltb one.0 range.1 && ltb range.0 one.1 ≡ false → within one x && within range x ≡ false
+    apart is = grind
+    keep : (a b c d : Bool) → b && d ≡ c && d → (a || b) && d ≡ (a || c) && d
+    keep true _ _ _ _ = refl
+    keep false _ _ _ is = is
+    drop_it : (a b c d : Bool) → a && d ≡ false → b && d ≡ c && d → b && d ≡ (a || c) && d
+    drop_it true _ _ true gone _ = absurd (grind only gone)
+    drop_it true true _ false _ _ = refl
+    drop_it true false _ false _ _ = refl
+    drop_it false _ _ _ _ is = is
+    neither : (a b c : Bool) → (b ≡ false → c ≡ false) → a || b ≡ false → a || c ≡ false
+    neither true _ _ _ gone = gone
+    neither false _ _ follows gone = follows gone
+    second : (a b c : Bool) → (b ≡ false → c ≡ false) → a || b ≡ false → c ≡ false
+    second true _ _ _ gone = absurd (grind only gone)
+    second false _ _ follows gone = follows gone
+    go : (it : Bool) → ltb one.0 range.1 && ltb range.0 one.1 ≡ it
+      → (covers (meeting range rest) x && within range x ≡ covers rest x && within range x)
+        × (covers rest x ≡ false → covers (meeting range rest) x ≡ false)
+      → (covers (cond it (one ∷ meeting range rest) (meeting range rest)) x && within range x ≡ covers (one ∷ rest) x && within range x)
+        × (covers (one ∷ rest) x ≡ false → covers (cond it (one ∷ meeting range rest) (meeting range rest)) x ≡ false)
+    go true _ more =
+      (keep (within one x) (covers (meeting range rest) x) (covers rest x) (within range x) more.0,
+        neither (within one x) (covers rest x) (covers (meeting range rest) x) more.1)
+    go false gone more =
+      (drop_it (within one x) (covers (meeting range rest) x) (covers rest x) (within range x) (apart gone) more.0,
+        second (within one x) (covers rest x) (covers (meeting range rest) x) more.1)
+
+-- ---- How long a varint is
+
+pub size_small : (x : ℕ) → (1 ≤ varint_size x) × (varint_size x ≤ 8)
+size_small x = (grind_qf, grind_qf)
+
+pub size_grows : (x y : ℕ) → x ≤ y → varint_size x ≤ varint_size y
+size_grows x y le = grind_qf only le
+
+pub size_zero : varint_size 0 ≡ 1
+size_zero = refl

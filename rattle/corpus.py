@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""corpus.py [NAME...]
+"""corpus.py [--third-party] [NAME...]
 
-Translates Rattle's own `language`, `library` and `programs` tests, and random programs from its generator. Compares how
-each ends and all that it writes with Rattle's interpreter. NAME picks the programs whose name has it.
+Translates Rattle's own `language`, `library` and `programs` tests, and random programs from its generator, or with
+--third-party the programs that corpus/fetch.sh got. Compares how each ends and all that it writes with Rattle's
+interpreter. NAME picks the programs whose name has it. We trust none of them, so they are compiled, translated and run
+only in the sandbox.
 
-The interpreter's answers stay in .tmp/corpus, as no change to `mir2rs` affects them. What each program came to goes to
-.tmp/corpus/report.json. Fails if a program gives another answer, if nobody knows its answer, or if `mir2rs` refuses one
-for a reason that isn't below.
+The interpreter's answers stay in .tmp/corpus or .tmp/third-party, as no change to `mir2rs` affects them. What each
+program came to goes to report.json beside them. Fails if a program gives another answer, if nobody knows its answer, or
+if `mir2rs` refuses one for a reason that isn't below.
 """
 
 import base64
@@ -18,19 +20,27 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
-import tempfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-WORK = REPO / ".tmp/corpus"
+WORDS = sys.argv[1:]
+IS_THIRD_PARTY = WORDS[:1] == ["--third-party"]
+NAMES = WORDS[IS_THIRD_PARTY:]
+WORK = REPO / (".tmp/third-party" if IS_THIRD_PARTY else ".tmp/corpus")
 SANDBOX = [REPO / "rattle/sandbox.sh", "--offline"]
 # Other agents share the host.
 JOBS = max(1, os.cpu_count() // 2)
-# How many random programs there are of each of the generator's 21 topics.
-RANDOM = 15
+THIRD_PARTY = REPO / "rattle/corpus/third_party.tsv"
+if IS_THIRD_PARTY:
+    RANDOM = 0
+    PACKAGES = [f"@{line.split()[0]}//" for line in THIRD_PARTY.read_text().splitlines()]
+else:
+    # How many random programs there are of each of the generator's 21 topics.
+    RANDOM = 15
+    # The slowest come first, so that no other waits for them at the end.
+    PACKAGES = ["//tests/library", "//tests/language", "//tests/programs"]
 # All that `mir2rs` may refuse of these, by the name that it has to give.
 UNSUPPORTED = [
     r"no translation for the system call `\w+`",
@@ -46,10 +56,6 @@ UNSUPPORTED = [
 ]
 
 
-# How long a program may take to translate, and then to compile.
-SECONDS = 30, 120
-
-
 def data(text):
     return zlib.decompress(base64.b64decode(text))
 
@@ -57,8 +63,9 @@ def data(text):
 def answers():
     """The interpreter's answers, which depend on nothing but these files."""
     files = [REPO / "rattle" / it for it in ("pin.sh", "steps.py", "corpus/answers.py", "corpus/join/src/main.rt")]
+    files += [THIRD_PARTY] if IS_THIRD_PARTY else []
     files += sorted((REPO / "rattle/mirtext").glob("**/*.rt"))
-    key = hashlib.sha256(f"{RANDOM}".encode())
+    key = hashlib.sha256(f"{RANDOM} {PACKAGES}".encode())
     for file in files:
         key.update(file.read_bytes())
     path = WORK / f"answers-{key.hexdigest()[:16]}.jsonl"
@@ -66,10 +73,14 @@ def answers():
         for old in WORK.glob("answers-*"):
             old.unlink()
         print("running Rattle's interpreter", file=sys.stderr)
-        script = 'python3 -I /ours/steps.py mirtext && python3 -I /ours/steps.py corpus && exec python3 -I /ours/corpus/answers.py "$@"'
+        for step in ("mirtext", "corpus"):
+            subprocess.run([*SANDBOX, "--proofs", "python3", "-I", "/ours/steps.py", step], check=True)
         new = path.with_suffix(".new")
         with new.open("wb") as output:
-            subprocess.run([*SANDBOX, "--proofs", "bash", "-euc", script, "bash", str(JOBS), str(RANDOM)], stdout=output, check=True)
+            folders = ["--ro-bind", WORK / "src", "/third_party"] if IS_THIRD_PARTY else []
+            # A BUILD.bazel is a program too, and must not write to our proofs.
+            command = [*SANDBOX, "--read-proofs", *folders, "python3", "-I", "/ours/corpus/answers.py", str(JOBS), str(RANDOM), *PACKAGES]
+            subprocess.run(command, stdout=output, check=True)
         new.rename(path)
     return [json.loads(line) for line in path.open()]
 
@@ -95,44 +106,22 @@ def expected(record):
     return None, "the interpreter: " + "; ".join(it["ended"].split("\n")[0] for it in record["answers"])
 
 
-def build(record, folder, mir2rs):
-    """Leaves the program in `folder`/bin, or gives what went wrong."""
-    try:
-        return translate(record, folder, mir2rs)
-    except subprocess.TimeoutExpired as error:
-        return {"result": "WRONG", "why": f"{Path(error.cmd[0]).name} takes more than {error.timeout} s"}
-
-
-def translate(record, folder, mir2rs):
-    name = record["file"]
-    own = folder / name
-    own.mkdir()
-    done = subprocess.run([mir2rs, "--entries", f"{record['crate']}::main"], input=data(record["mir"]), capture_output=True, timeout=SECONDS[0])
-    if done.returncode != 0:
-        error = done.stderr.decode(errors="replace").strip().removeprefix("error: ")
-        is_known = done.returncode == 1 and any(re.search(it, error) for it in UNSUPPORTED)
-        return {"result": "refused" if is_known else "WRONG", "why": error[-2000:] if is_known else f"mir2rs: {error[-2000:]}"}
-    (own / "mir.rs").write_bytes(done.stdout)
-    for file in ("rt.rs", "simd.rs"):
-        shutil.copy(REPO / "mir2rs/src" / file, own / file)
-    (own / "main.rs").write_text("mod mir; mod rt; mod simd; fn main() -> std::process::ExitCode { unsafe { mir::main() }.into() }")
-    command = ["rustc", "--edition", "2024", "-Awarnings", "-Cdebug-assertions=on", "-Cstrip=symbols"]
-    done = subprocess.run([*command, "-o", folder / "bin" / name, own / "main.rs"], capture_output=True, env=os.environ | {"RUSTC_BOOTSTRAP": "1"}, timeout=SECONDS[1])
-    if done.returncode != 0:
-        return {"result": "WRONG", "why": f"rustc: {done.stderr.decode(errors='replace')[:3000]}"}
-    shutil.rmtree(own)
-    return {}
-
-
-def run(folder):
-    """How each program ended. They come from Rattle's repository, so they run in the sandbox."""
-    process = subprocess.Popen([*SANDBOX, "python3", "-I", "/ours/corpus/run.py", str(JOBS)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+def run(records, mir2rs):
+    """How each program ended, by name."""
+    # The sandbox has the Nix store, and so the dev shell's compiler, but nothing else of ours.
+    tools = [Path(shutil.which(it)).resolve() for it in ("rustc", "cc")]
+    if any(not it.is_relative_to("/nix/store") for it in tools):
+        sys.exit("error: rustc and cc have to be the dev shell's: nix develop --command just ...")
+    path = ":".join([*(str(it.parent) for it in tools), "/usr/bin"])
+    folders = ["--read-proofs", "--ro-bind", mir2rs, "/mir2rs/mir2rs", "--ro-bind", REPO / "mir2rs/src", "/mir2rs/src"]
+    command = [*SANDBOX, *folders, "/usr/bin/env", f"PATH={path}", "/usr/bin/python3", "-I", "/ours/corpus/run.py", str(JOBS)]
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     with ThreadPoolExecutor(1) as pool:
 
         def send():
-            with process.stdin, tarfile.open(fileobj=process.stdin, mode="w|") as archive:
-                for path in sorted(folder.iterdir()):
-                    archive.add(path, path.name)
+            with process.stdin:
+                for it in records:
+                    process.stdin.write(json.dumps({key: it[key] for key in ("name", "crate", "mir")}).encode() + b"\n")
 
         sent = pool.submit(send)
         found = {it["name"]: it for it in map(json.loads, process.stdout)}
@@ -146,11 +135,13 @@ OVERFLOWED = re.compile(rb"\nthread 'main' \(\d+\) has overflowed its stack\nfat
 
 
 def compare(record, found):
+    if "step" in found:
+        error = found["error"].strip().removeprefix("error: ")
+        is_known = found["step"] == "mir2rs" and found["status"] == 1 and any(re.search(it, error) for it in UNSUPPORTED)
+        return {"result": "refused" if is_known else "WRONG", "why": error[-2000:] if is_known else f"{found['step']}: {error[-2000:]}"}
     right, judge = expected(record)
     if right is None:
         return {"result": "unknown", "why": judge}
-    if not isinstance(found["ended"], int):
-        return {"result": "WRONG", "why": found["ended"], "judge": judge}
     # Only Rust says that a stack overflowed, so take that out, but the interpreter's has to as well.
     stderr, overflows = OVERFLOWED.subn(b"", data(found["stderr"]))
     own = (found["ended"], data(found["stdout"]), stderr)
@@ -167,30 +158,22 @@ def compare(record, found):
 
 def main():
     WORK.mkdir(parents=True, exist_ok=True)
-    records = [it for it in answers() if not sys.argv[1:] or any(name in it["name"] for name in sys.argv[1:])]
+    records = [it for it in answers() if not NAMES or any(name in it["name"] for name in NAMES)]
     if not records:
         sys.exit("error: no program has that name")
     subprocess.run(["cargo", "build", "-q", "--release", "-p", "mir2rs"], cwd=REPO, check=True)
     mir2rs = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "release/mir2rs"
-    with tempfile.TemporaryDirectory(dir=WORK) as folder, ThreadPoolExecutor(JOBS) as pool:
-        folder = Path(folder)
-        (folder / "bin").mkdir()
-        for index, it in enumerate(records):
-            it["file"] = f"p{index}"
-        translated = [it for it in records if "mir" in it]
-        for it, outcome in zip(translated, pool.map(lambda it: build(it, folder, mir2rs), translated)):
-            it |= outcome
-        ended = run(folder / "bin")
+    ended = run([it for it in records if "mir" in it], mir2rs)
     report = []
     for it in records:
         if "skipped" in it:
             it |= {"result": "skipped", "why": it["skipped"]}
         elif "failed" in it:
             it |= {"result": "WRONG", "why": it["failed"]}
-        elif "result" not in it:
-            it |= compare(it, ended[it["file"]])
+        else:
+            it |= compare(it, ended[it["name"]])
         report.append({key: it[key] for key in ("name", "kind", "result", "why", "judge", "source", "sources") if key in it})
-    (WORK / ("report.json" if not sys.argv[1:] else "part.json")).write_text(json.dumps(report, indent=1))
+    (WORK / ("report.json" if not NAMES else "part.json")).write_text(json.dumps(report, indent=1))
 
     for it in report:
         if it["result"] in ("WRONG", "unknown"):

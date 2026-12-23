@@ -4,6 +4,8 @@
 
 Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox) and single `MIR -> unsafe Rust` backend (`mir2rs`) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
 
+**We want to be Rattle-native eventually. Any Rust tools, `mir2rs` and `snek` included, are for bootstrapping.** If Rattle is too slow to use in CI, we fix it, rather than hiding behind committed MIR indefinitely.
+
 Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding language features to Rattle, or a big-bang rewrite.
 
 ## Plan
@@ -15,6 +17,7 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 - **m4** removes the overnight parallel-work and multi-language bottlenecks in `mir2rs` and `just migrate`: generating Rust at build time instead of committing multi-megabyte `mir.rs` files, deduplicating generic MIR functions to shrink WASM bundles, exporting plain `pub`-field value structs and slice-capable `[stand-ins]` for `rust2-ffi` (Rust, Web/Node/RN TypeScript, and C/C++/Swift/Kotlin/Python/Go/Dart), replacing the 64-bucket `rt::futex` table with native OS futex, fuzz-checking `mir2rs` on Rattle's ~820 upstream test programs and on two third-party ones, and running [one proven Rattle core](/README.md#other-languages) from Rust, TypeScript, Python and C.
 - **m5** attacks `moq`'s concurrency and lock-ordering hazards empirically (single-owner Track Engine with linear `Owed<T>` replacing lock-heavy Stage 5, per-worker engines vs a proven lock-free fanout ring, which [cost a relay the same](/README.md#in-a-relay), and leveled locks on `moq-hls` fanout) while fanning out parallel native-Rattle ports of `kuic` (`varint`/`range_set`, `frame`/`packet`, `assembler`/`send_buffer`, `kuic::connection::mux`/`qmux`), `moq-auth`'s [seven authorization theorems](/README.md#authorization) (done), `moq-archive`'s security core, `kixel_relay` session leave and Agda route-convergence checks, and untrusted media/transport parsers ([`kodecs-h265`, `kodecs-rtmp`](/README.md#kodecs-parsers) and [`moq-mux`](/README.md#media-parsers), done).
 - **m6** runs high-upside Rattle moonshot spikes: proving Rattle's own `core` and `alloc` for 32-bit (`wasm32`/`armv7`), which [failed](/rattle/stdlib32), real SIMD lowering in `mir2rs` (AVX2/NEON/`simd128`) benchmarked on H.264 SATD and SIMD wire kernels, a zero-copy Track Engine performance battle against hand-written `moq-net` at 1/64/512 readers, a [proven `MIR -> WASM` compiler](/README.md#straight-to-webassembly) written in native Rattle, which works on small programs and ships nothing, and a Lean proof of a varint reader's compiled `.wasm`.
+- **m7** builds `snek` and `snek.toml`, an LLM-first Rust CLI for bootstrapping that says what is `trial`, `proven` (Rattle's MIR only), `tested` or `stale`, and why something reran. It speeds up Rattle's proofs so that CI runs Rattle itself, takes `program.mir` out of git, replaces about 6,000 lines of scripts and shared crate lists, and benchmarks both `mir2rs` → `rustc` and Rattle's own x86-64 binary.
 
 Rules for every port:
 

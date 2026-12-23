@@ -2,13 +2,14 @@
 """Plants one bug at a time in a copy of `rangemap`, and checks that Rattle refuses each for its own reason."""
 
 import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
 OURS = RATTLE / "rangemap"
+sys.path.insert(0, str(RATTLE))
+
+from mutants import check_all, prove  # noqa: E402
 
 # name: file, what to replace, by what, and what Rattle has to say when it refuses it.
 BUGS = {
@@ -114,40 +115,32 @@ BUGS = {
 }
 
 
-def refused(root, name):
-    """What Rattle prints about the crate with this bug, or with none, or nothing if it proves it."""
+def check(folder, say, name):
+    """What is wrong with this bug, or with none, if anything."""
+    failures = []
     # The folder gives the crate its name.
-    crate = Path(root) / name / "rangemap"
+    crate = folder / "rangemap"
     for part in ["src", "specs", "proofs"]:
         shutil.copytree(OURS / part, crate / part)
     # A library is enough: the program only adds what the tests run.
     (crate / "src/main.rt").unlink()
-    if name in BUGS:
-        file, old, new, _ = BUGS[name]
-        source = crate / "src" / file
-        text = source.read_text()
-        if text.count(old) != 1:
-            sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
-        source.write_text(text.replace(old, new))
-    proved = subprocess.run([RATTLE / "prove.sh", crate], capture_output=True, text=True)
-    return None if proved.returncode == 0 else proved.stdout + proved.stderr
+    if name == "none":
+        is_proved, printed = prove(folder, crate)
+        return [] if is_proved else [f"the crate without a bug was refused:\n{printed}"]
+    file, old, new, reasons = BUGS[name]
+    source = crate / "src" / file
+    text = source.read_text()
+    if text.count(old) != 1:
+        sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
+    source.write_text(text.replace(old, new))
+    is_proved, printed = prove(folder, crate)
+    if is_proved:
+        failures.append(f"{name} was proved")
+    elif not all(it in printed for it in reasons):
+        failures.append(f"{name} was refused for another reason:\n{printed}")
+    else:
+        say(f"{name}: refused, with", *reasons, sep="\n    ")
+    return failures
 
 
-def main():
-    failures = []
-    with tempfile.TemporaryDirectory() as root:
-        if printed := refused(root, "none"):
-            failures.append(f"the crate without a bug was refused:\n{printed}")
-        for name, bug in BUGS.items():
-            printed = refused(root, name)
-            if printed is None:
-                failures.append(f"{name} was proved")
-            elif not all(it in printed for it in bug[3]):
-                failures.append(f"{name} was refused for another reason:\n{printed}")
-            else:
-                print(f"{name}: refused, with", *bug[3], sep="\n    ")
-    if failures:
-        sys.exit("\n".join(failures))
-
-
-main()
+check_all(check, [(name,) for name in ["none", *BUGS]])

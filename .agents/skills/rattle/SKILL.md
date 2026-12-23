@@ -12,7 +12,8 @@ license: Apache-2.0
 >
 > | Upstream | Here |
 > |---|---|
-> | `bazel build`, `bazel run ..dev` | `just prove path/to/dep path/to/crate`, dependencies first. It prints open goals and is also the verdict. There is no `--only`, so keep crates small. |
+> | `bazel build` | `just prove path/to/dep path/to/crate`, dependencies first. It prints open goals and is also the verdict. |
+> | `bazel run ..dev -- --only PREFIX` | `just check path/to/dep path/to/crate --only PREFIX`, which takes seconds. It is a `trial` and proves nothing: AnTT's cache may be stale, and neither the crates below nor what those functions call are checked. PREFIX is of a name as errors have it, such as `shelf-impl-Shelf-share`. Without `--only` it tries the whole last crate. End with `just prove`. |
 > | `bazel test`, `.tests.dev` | `just prove --tests path/to/lib` |
 > | `proved = False`, `o3 = True` | `just prove --unproved path/to/bin`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved` |
 > | `deps`, `const_eval`, a crate's name | The folders' order, always on, and the folder's name |

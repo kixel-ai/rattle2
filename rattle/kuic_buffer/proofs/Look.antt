@@ -1,0 +1,465 @@
+-- Which byte is at an offset, after each thing that is done to spans. No goal is cited here.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, at_take, has_some
+from Rattle.kuic_buffer.crate.proofs.Slabs use around, inside, none_after
+from Rattle.kuic_buffer.crate.proofs.Stream use
+    cut_part, cut_past, last_at, last_join, ordered_from, ordered_join, ordered_last, ordered_split, skip_gone, skip_none, skip_part,
+    total_join
+from Rattle.kuic_buffer.specs.Bytes use
+    Grown, Ordered, Put, Span, Spans, Tiles, byte_at, cut, end_of, last_end, look, or_else, skip, total
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, max, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌,
+    ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.Bool use leb, ltb
+from native.List use get_elem?, length-append, length-drop, length-take_of_le, take-append-drop
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Cases
+
+pub if_lt : {A : Type 0} (a b : ℕ) (x y : A) → a < b → cond (ltb a b) x y ≡ x
+if_lt a b x y lt = let is : ltb a b ≡ true = grind in ap (λ (it : Bool). cond it x y) is
+
+pub if_ge : {A : Type 0} (a b : ℕ) (x y : A) → b ≤ a → cond (ltb a b) x y ≡ y
+if_ge a b x y ge = let is : ltb a b ≡ false = grind in ap (λ (it : Bool). cond it x y) is
+
+pub or_none : (it : Option ℕ) → or_else it None ≡ it
+or_none None = refl
+or_none (Some _) = refl
+
+pub or_or : (a b c : Option ℕ) → or_else (or_else a b) c ≡ or_else a (or_else b c)
+or_or None _ _ = refl
+or_or (Some _) _ _ = refl
+
+pub or_same : (a b : Option ℕ) → a ≢ None → or_else a b ≡ a
+or_same None _ some = absurd (some refl)
+or_same (Some _) _ _ = refl
+
+pub either : (a b c d : Option ℕ) → a ≡ c → b ≡ d → or_else a b ≡ or_else c d
+either a b c d one two = ap (λ it. or_else it b) one ∙ ap (or_else c) two
+
+pub not_none : {A : Type 0} {x : A} (got : Option A) → got ≡ Some x → got ≢ None
+not_none _ is none = grind only (is, none)
+
+-- ---- Bytes from an offset on
+
+pub beyond : {A : Type 0} (all : List A) (i : ℕ) → length all ≤ i → get_elem? all i ≡ None
+beyond [] _ _ = refl
+beyond (_ ∷ _) zero le = absurd (omega le)
+beyond (_ ∷ rest) (suc i) le = beyond rest i (omega le)
+
+pub at_dropped : {A : Type 0} (all : List A) (n i : ℕ) → get_elem? (drop n all) i ≡ get_elem? all (n + i)
+at_dropped all zero i = ap (get_elem? all) omega
+at_dropped [] (suc _) _ = refl
+at_dropped (first ∷ rest) (suc n) i =
+    let is : suc (n + i) ≡ suc n + i = omega in at_dropped rest n i ∙ ap (get_elem? (first ∷ rest)) is
+
+pub byte_before : (start : ℕ) (bytes : List ℕ) (at : ℕ) → at < start → byte_at start bytes at ≡ None
+byte_before start bytes at = if_lt at start None (get_elem? bytes (at - start))
+
+pub byte_from : (start : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ at → byte_at start bytes at ≡ get_elem? bytes (at - start)
+byte_from start bytes at = if_ge at start None (get_elem? bytes (at - start))
+
+pub byte_after : (start : ℕ) (bytes : List ℕ) (at : ℕ) → start + length bytes ≤ at → byte_at start bytes at ≡ None
+byte_after start bytes at after = byte_from start bytes at (omega after) ∙ beyond bytes (at - start) (omega after)
+
+pub byte_none : (start at : ℕ) → byte_at start [] at ≡ None
+byte_none start at = elim (cases at start) [
+    | inl lt ↦ byte_before start [] at lt
+    | inr ge ↦ byte_after start [] at (omega ge)
+  ]
+  where
+    cases : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+    cases a b = omega
+
+pub byte_some : (start : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ at → at < start + length bytes → byte_at start bytes at ≢ None
+byte_some start bytes at after before none =
+    let some = has_some bytes (at - start) (omega (after, before)) in
+    not_none (byte_at start bytes at) (byte_from start bytes at after ∙ some.1) none
+
+pub cases : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+cases a b = omega
+
+pub byte_join : (start : ℕ) (a b : List ℕ) (at : ℕ)
+    → byte_at start (a ++ b) at ≡ or_else (byte_at start a at) (byte_at (start + length a) b at)
+byte_join start a b at = elim (cases at start) [
+    | inl lt ↦ byte_before start (a ++ b) at lt
+        ∙ sym (either (byte_at start a at) (byte_at (start + length a) b at) None None (byte_before start a at lt)
+          (byte_before (start + length a) b at (omega lt)))
+    | inr ge ↦ byte_from start (a ++ b) at ge ∙ (elim (cases at (start + length a)) [
+        | inl lt ↦ at_front a b (at - start) (omega (lt, ge)) ∙ sym (byte_from start a at ge)
+            ∙ sym (or_same (byte_at start a at) (byte_at (start + length a) b at) (byte_some start a at ge lt))
+        | inr after ↦ at_back a b (at - start) (at - (start + length a)) (omega after)
+            ∙ sym (byte_from (start + length a) b at after)
+            ∙ sym (ap (λ it. or_else it (byte_at (start + length a) b at)) (byte_after start a at after))
+      ])
+  ]
+
+pub byte_drop : (start to : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ to
+    → byte_at to (drop (to - start) bytes) at ≡ cond (ltb at to) None (byte_at start bytes at)
+byte_drop start to bytes at after = elim (cases at to) [
+    | inl lt ↦ byte_before to (drop (to - start) bytes) at lt ∙ sym (if_lt at to None (byte_at start bytes at) lt)
+    | inr ge ↦
+      let is : to - start + (at - to) ≡ at - start = omega (after, ge) in
+      byte_from to (drop (to - start) bytes) at ge ∙ at_dropped bytes (to - start) (at - to)
+        ∙ ap (get_elem? bytes) is
+        ∙ sym (byte_from start bytes at (omega (after, ge))) ∙ sym (if_ge at to None (byte_at start bytes at) ge)
+  ]
+
+pub byte_take : (start end : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ end → end ≤ start + length bytes
+    → byte_at start (take (end - start) bytes) at ≡ cond (ltb at end) (byte_at start bytes at) None
+byte_take start end bytes at after within = elim (cases at end) [
+    | inl lt ↦ (elim (cases at start) [
+        | inl before ↦ byte_before start (take (end - start) bytes) at before ∙ sym (byte_before start bytes at before)
+        | inr from_ ↦ byte_from start (take (end - start) bytes) at from_ ∙ at_take bytes (end - start) (at - start) (omega (lt, from_))
+            ∙ sym (byte_from start bytes at from_)
+      ]) ∙ sym (if_lt at end (byte_at start bytes at) None lt)
+    | inr ge ↦ byte_after start (take (end - start) bytes) at
+        (omega (length-take_of_le (end - start) bytes (omega (after, within)), ge, after)) ∙ sym (if_ge at end (byte_at start bytes at) None ge)
+  ]
+
+-- ---- Spans
+
+pub look_join : (a b : Spans) (at : ℕ) → look (a ++ b) at ≡ or_else (look a at) (look b at)
+look_join [] _ _ = refl
+look_join (span ∷ a) b at =
+    ap (or_else (byte_at span.0 span.1 at)) (look_join a b at) ∙ sym (or_or (byte_at span.0 span.1 at) (look a at) (look b at))
+
+pub look_before : (from_ : ℕ) (spans : Spans) (at : ℕ) → Ordered from_ spans → at < from_ → look spans at ≡ None
+look_before _ [] _ _ _ = refl
+look_before from_ (span ∷ rest) at ordered before =
+    either (byte_at span.0 span.1 at) (look rest at) None None (byte_before span.0 span.1 at (omega (ordered.0, before)))
+      (look_before (end_of span) rest at ordered.2 (omega (ordered.0, before)))
+
+pub look_after : (from_ : ℕ) (spans : Spans) (at : ℕ) → Ordered from_ spans → last_end from_ spans ≤ at → look spans at ≡ None
+look_after _ [] _ _ _ = refl
+look_after _ (span ∷ rest) at ordered after =
+    either (byte_at span.0 span.1 at) (look rest at) None None
+      (byte_after span.0 span.1 at (omega (ordered_last (end_of span) rest ordered.2, after)))
+      (look_after (end_of span) rest at ordered.2 after)
+
+pub cond_same : {A : Type 0} (it : Bool) (x : A) → cond it x x ≡ x
+cond_same true _ = refl
+cond_same false _ = refl
+
+pub cut_all : (end : ℕ) (span : Span) (rest : Spans) → end ≤ span.0 → cut end (span ∷ rest) ≡ []
+cut_all end span rest le =
+    let is : leb end span.0 ≡ true = grind in
+    ap (λ (it : Bool). cond it [] (cond (ltb end (end_of span)) [ (span.0, take (end - span.0) span.1) ] (span ∷ cut end rest))) is
+
+pub cut_in : (end : ℕ) (span : Span) (rest : Spans) → span.0 < end → end < end_of span
+    → cut end (span ∷ rest) ≡ [ (span.0, take (end - span.0) span.1) ]
+cut_in end span rest starts stops =
+    let is : leb end span.0 ≡ false = grind in
+    ap (λ (it : Bool). cond it [] (cond (ltb end (end_of span)) [ (span.0, take (end - span.0) span.1) ] (span ∷ cut end rest))) is
+      ∙ if_lt end (end_of span) [ (span.0, take (end - span.0) span.1) ] (span ∷ cut end rest) stops
+
+pub cut_keeps : (end : ℕ) (span : Span) (rest : Spans) → span.0 < end → end_of span ≤ end → cut end (span ∷ rest) ≡ span ∷ cut end rest
+cut_keeps end span rest starts stops =
+    let is : leb end span.0 ≡ false = grind in
+    ap (λ (it : Bool). cond it [] (cond (ltb end (end_of span)) [ (span.0, take (end - span.0) span.1) ] (span ∷ cut end rest))) is
+      ∙ if_ge end (end_of span) [ (span.0, take (end - span.0) span.1) ] (span ∷ cut end rest) stops
+
+-- Where a cut is, against one span.
+three : (s e at : ℕ) → (at ≤ s) ⊎ (((s < at) × (at < e)) ⊎ ((s < at) × (e ≤ at)))
+three s e at = omega
+
+pub look_cut : (end from_ : ℕ) (spans : Spans) (at : ℕ) → Ordered from_ spans
+    → look (cut end spans) at ≡ cond (ltb at end) (look spans at) None
+look_cut end _ [] at _ = sym (cond_same (ltb at end) None)
+look_cut end from_ (span ∷ rest) at ordered =
+    let byte = byte_at span.0 span.1 at in
+    let more = look rest at in
+    let goal : Spans → Type 0 = λ it. look it at ≡ cond (ltb at end) (or_else byte more) None in
+    elim (three span.0 (end_of span) end) [
+      | inl gone ↦ subst goal (sym (cut_all end span rest gone)) (elim (cases at end) [
+          | inl lt ↦ sym (look_before span.0 (span ∷ rest) at (omega, ordered.1, ordered.2) (omega (lt, gone)))
+              ∙ sym (if_lt at end (or_else byte more) None lt)
+          | inr ge ↦ sym (if_ge at end (or_else byte more) None ge)
+        ])
+      | inr (inl part) ↦ subst goal (sym (cut_in end span rest part.0 part.1))
+          (or_none (byte_at span.0 (take (end - span.0) span.1) at) ∙ byte_take span.0 end span.1 at (omega part.0) (omega part.1)
+            ∙ (elim (cases at end) [
+              | inl lt ↦ if_lt at end byte None lt ∙ sym (or_none byte)
+                  ∙ ap (or_else byte) (sym (look_before (end_of span) rest at ordered.2 (omega (lt, part.1))))
+                  ∙ sym (if_lt at end (or_else byte more) None lt)
+              | inr ge ↦ if_ge at end byte None ge ∙ sym (if_ge at end (or_else byte more) None ge)
+            ]))
+      | inr (inr past) ↦ subst goal (sym (cut_keeps end span rest past.0 past.1))
+          (ap (or_else byte) (look_cut end (end_of span) rest at ordered.2) ∙ (elim (cases at end) [
+            | inl lt ↦ ap (or_else byte) (if_lt at end more None lt) ∙ sym (if_lt at end (or_else byte more) None lt)
+            | inr ge ↦ either byte (cond (ltb at end) more None) None None (byte_after span.0 span.1 at (omega (past.1, ge)))
+                (if_ge at end more None ge) ∙ sym (if_ge at end (or_else byte more) None ge)
+          ]))
+    ]
+
+-- The same for a skip.
+sides : (s e to : ℕ) → (e ≤ to) ⊎ (((to < e) × (to ≤ s)) ⊎ ((to < e) × (s < to)))
+sides s e to = omega
+
+pub look_skip : (to from_ : ℕ) (spans : Spans) (at : ℕ) → Ordered from_ spans
+    → look (skip to spans) at ≡ cond (ltb at to) None (look spans at)
+look_skip to _ [] at _ = sym (cond_same (ltb at to) None)
+look_skip to from_ (span ∷ rest) at ordered =
+    let byte = byte_at span.0 span.1 at in
+    let more = look rest at in
+    let goal : Spans → Type 0 = λ it. look it at ≡ cond (ltb at to) None (or_else byte more) in
+    elim (sides span.0 (end_of span) to) [
+      | inl gone ↦ subst goal (sym (skip_gone to span rest gone))
+          (look_skip to (end_of span) rest at ordered.2 ∙ (elim (cases at to) [
+            | inl lt ↦ if_lt at to None more lt ∙ sym (if_lt at to None (or_else byte more) lt)
+            | inr ge ↦ if_ge at to None more ge ∙ ap (λ it. or_else it more) (sym (byte_after span.0 span.1 at (omega (gone, ge))))
+                ∙ sym (if_ge at to None (or_else byte more) ge)
+          ]))
+      | inr (inl none) ↦ subst goal (sym (skip_none to span rest none.0 none.1)) (elim (cases at to) [
+          | inl lt ↦ look_before span.0 (span ∷ rest) at (omega, ordered.1, ordered.2) (omega (lt, none.1))
+              ∙ sym (if_lt at to None (or_else byte more) lt)
+          | inr ge ↦ sym (if_ge at to None (or_else byte more) ge)
+        ])
+      | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1))
+          (ap (λ it. or_else it more) (byte_drop span.0 to span.1 at (omega part.1)) ∙ (elim (cases at to) [
+            | inl lt ↦ either (cond (ltb at to) None byte) more None None (if_lt at to None byte lt)
+                (look_before (end_of span) rest at ordered.2 (omega (lt, part.0))) ∙ sym (if_lt at to None (or_else byte more) lt)
+            | inr ge ↦ ap (λ it. or_else it more) (if_ge at to None byte ge) ∙ sym (if_ge at to None (or_else byte more) ge)
+          ]))
+    ]
+
+-- ---- What else is so after a cut or a skip
+
+pub ordered_cut : (end from_ : ℕ) (spans : Spans) → Ordered from_ spans → Ordered from_ (cut end spans)
+ordered_cut _ _ [] _ = _
+ordered_cut end from_ (span ∷ rest) ordered = elim (three span.0 (end_of span) end) [
+    | inl gone ↦ subst (Ordered from_) (sym (cut_all end span rest gone)) _
+    | inr (inl part) ↦ subst (Ordered from_) (sym (cut_in end span rest part.0 part.1))
+        (ordered.0, omega (length-take_of_le (end - span.0) span.1 (omega part.1), part.0), _)
+    | inr (inr past) ↦ subst (Ordered from_) (sym (cut_keeps end span rest past.0 past.1))
+        (ordered.0, ordered.1, ordered_cut end (end_of span) rest ordered.2)
+  ]
+
+pub last_cut : (end from_ : ℕ) (spans : Spans) → Ordered from_ spans
+    → (last_end from_ (cut end spans) ≤ last_end from_ spans) × (last_end from_ (cut end spans) ≤ max from_ end)
+last_cut end from_ [] _ = (omega, omega)
+last_cut end from_ (span ∷ rest) ordered =
+    let goal : Spans → Type 0 = λ it. (last_end from_ it ≤ last_end (end_of span) rest) × (last_end from_ it ≤ max from_ end) in
+    let last = ordered_last (end_of span) rest ordered.2 in
+    elim (three span.0 (end_of span) end) [
+      | inl gone ↦ subst goal (sym (cut_all end span rest gone)) (omega (last, ordered.0), omega)
+      | inr (inl part) ↦ subst goal (sym (cut_in end span rest part.0 part.1))
+          (omega (length-take_of_le (end - span.0) span.1 (omega part.1), part, last),
+            omega (length-take_of_le (end - span.0) span.1 (omega part.1), part))
+      | inr (inr past) ↦ subst goal (sym (cut_keeps end span rest past.0 past.1))
+          (let more = last_cut end (end_of span) rest ordered.2 in (more.0, omega (more.1, past)))
+    ]
+
+pub length_cut : (end : ℕ) (spans : Spans) → length (cut end spans) ≤ length spans
+length_cut _ [] = omega
+length_cut end (span ∷ rest) = elim (three span.0 (end_of span) end) [
+    | inl gone ↦ subst (λ (it : Spans). length it ≤ suc (length rest)) (sym (cut_all end span rest gone)) omega
+    | inr (inl part) ↦ subst (λ (it : Spans). length it ≤ suc (length rest)) (sym (cut_in end span rest part.0 part.1)) omega
+    | inr (inr past) ↦ subst (λ (it : Spans). length it ≤ suc (length rest)) (sym (cut_keeps end span rest past.0 past.1)) (omega (length_cut end rest))
+  ]
+
+pub ordered_skip : (to from_ : ℕ) (spans : Spans) → Ordered from_ spans → Ordered to (skip to spans)
+ordered_skip _ _ [] _ = _
+ordered_skip to from_ (span ∷ rest) ordered = elim (sides span.0 (end_of span) to) [
+    | inl gone ↦ subst (Ordered to) (sym (skip_gone to span rest gone)) (ordered_skip to (end_of span) rest ordered.2)
+    | inr (inl none) ↦ subst (Ordered to) (sym (skip_none to span rest none.0 none.1)) (none.1, ordered.1, ordered.2)
+    | inr (inr part) ↦ subst (Ordered to) (sym (skip_part to span rest part.0 part.1))
+        (omega, omega (length-drop (to - span.0) span.1, part),
+          subst (λ it. Ordered it rest) (omega (length-drop (to - span.0) span.1, part)) ordered.2)
+  ]
+
+pub last_skip : (to from_ : ℕ) (spans : Spans) → last_end to (skip to spans) ≤ max to (last_end from_ spans)
+last_skip _ _ [] = omega
+last_skip to from_ (span ∷ rest) =
+    let goal : Spans → Type 0 = λ it. last_end to it ≤ max to (last_end (end_of span) rest) in
+    elim (sides span.0 (end_of span) to) [
+      | inl gone ↦ subst goal (sym (skip_gone to span rest gone)) (last_skip to (end_of span) rest)
+      | inr (inl none) ↦ subst goal (sym (skip_none to span rest none.0 none.1)) omega
+      | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1))
+          (let same : end_of span ≡ to + length (drop (to - span.0) span.1) = omega (length-drop (to - span.0) span.1, part) in
+            subst (λ it. last_end it rest ≤ max to (last_end (end_of span) rest)) same omega)
+    ]
+
+pub length_skip : (to : ℕ) (spans : Spans) → length (skip to spans) ≤ length spans
+length_skip _ [] = omega
+length_skip to (span ∷ rest) =
+    let goal : Spans → Type 0 = λ it. length it ≤ suc (length rest) in
+    elim (sides span.0 (end_of span) to) [
+      | inl gone ↦ subst goal (sym (skip_gone to span rest gone)) (omega (length_skip to rest))
+      | inr (inl none) ↦ subst goal (sym (skip_none to span rest none.0 none.1)) omega
+      | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1)) omega
+    ]
+
+pub skip_same : (to from_ : ℕ) (spans : Spans) → Ordered from_ spans → to ≤ from_ → skip to spans ≡ spans
+skip_same _ _ [] _ _ = refl
+skip_same to from_ (span ∷ rest) ordered before = skip_none to span rest (omega (ordered.0, ordered.1, before)) (omega (ordered.0, before))
+
+-- The first one's front is read.
+pub total_skip : (span : Span) (rest : Spans) (count : ℕ) → Ordered (end_of span) rest → count ≤ length span.1
+    → total (skip (span.0 + count) (span ∷ rest)) + count ≡ length span.1 + total rest
+total_skip span rest count ordered within =
+    let to = span.0 + count in
+    let goal : Spans → Type 0 = λ it. total it + count ≡ length span.1 + total rest in
+    elim (sides span.0 (end_of span) to) [
+      | inl gone ↦ subst goal (sym (skip_gone to span rest gone ∙ skip_same to (end_of span) rest ordered (omega within))) (omega (gone, within))
+      | inr (inl none) ↦ subst goal (sym (skip_none to span rest none.0 none.1)) (omega none)
+      | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1)) (omega (length-drop (to - span.0) span.1, within))
+    ]
+
+-- ---- With no gap
+
+pub tiles_ordered : (from_ end : ℕ) (spans : Spans) → Tiles from_ end spans → Ordered from_ spans
+tiles_ordered _ _ [] _ = _
+tiles_ordered _ end (span ∷ rest) tiles = (omega tiles.0, tiles.1, tiles_ordered (end_of span) end rest tiles.2)
+
+pub tiles_total : (from_ end : ℕ) (spans : Spans) → Tiles from_ end spans → from_ + total spans ≡ end
+tiles_total _ _ [] tiles = omega tiles
+tiles_total from_ end (span ∷ rest) tiles = omega (tiles_total (end_of span) end rest tiles.2, tiles.0)
+
+pub tiles_last : (from_ end : ℕ) (spans : Spans) → Tiles from_ end spans → last_end from_ spans ≡ end
+tiles_last _ _ [] tiles = tiles
+tiles_last _ end (span ∷ rest) tiles = tiles_last (end_of span) end rest tiles.2
+
+pub tiles_skip : (to from_ end : ℕ) (spans : Spans) → Tiles from_ end spans → from_ ≤ to → to ≤ end → Tiles to end (skip to spans)
+tiles_skip _ _ _ [] tiles after before = omega (tiles, after, before)
+tiles_skip to from_ end (span ∷ rest) tiles after before = elim (sides span.0 (end_of span) to) [
+    | inl gone ↦ subst (Tiles to end) (sym (skip_gone to span rest gone)) (tiles_skip to (end_of span) end rest tiles.2 gone before)
+    | inr (inl none) ↦ subst (Tiles to end) (sym (skip_none to span rest none.0 none.1)) (omega (tiles.0, after, none.1), tiles.1, tiles.2)
+    | inr (inr part) ↦ subst (Tiles to end) (sym (skip_part to span rest part.0 part.1))
+        (refl, omega (length-drop (to - span.0) span.1, part),
+          subst (λ it. Tiles it end rest) (omega (length-drop (to - span.0) span.1, part)) tiles.2)
+  ]
+
+pub tiles_cut : (to from_ end : ℕ) (spans : Spans) → Tiles from_ end spans → from_ ≤ to → to ≤ end → Tiles from_ to (cut to spans)
+tiles_cut _ _ _ [] tiles after before = omega (tiles, after, before)
+tiles_cut to from_ end (span ∷ rest) tiles after before = elim (three span.0 (end_of span) to) [
+    | inl gone ↦ subst (Tiles from_ to) (sym (cut_all to span rest gone)) (omega (gone, after, tiles.0))
+    | inr (inl part) ↦ subst (Tiles from_ to) (sym (cut_in to span rest part.0 part.1))
+        (tiles.0, omega (length-take_of_le (to - span.0) span.1 (omega part.1), part.0),
+          omega (length-take_of_le (to - span.0) span.1 (omega part.1), part))
+    | inr (inr past) ↦ subst (Tiles from_ to) (sym (cut_keeps to span rest past.0 past.1))
+        (tiles.0, tiles.1, tiles_cut to (end_of span) end rest tiles.2 past.1 before)
+  ]
+
+pub cut_before : (to from_ end : ℕ) (spans : Spans) → Tiles from_ end spans → to ≤ from_ → cut to spans ≡ []
+cut_before _ _ _ [] _ _ = refl
+cut_before to _ _ (span ∷ rest) tiles before = cut_all to span rest (omega (tiles.0, before))
+
+pub tiles_join : (from_ middle end : ℕ) (a b : Spans) → Tiles from_ middle a → Tiles middle end b → Tiles from_ end (a ++ b)
+tiles_join _ _ end [] b one two = subst (λ it. Tiles it end b) (sym one) two
+tiles_join _ middle end (span ∷ a) b one two = (one.0, one.1, tiles_join (end_of span) middle end a b one.2 two)
+
+pub tiles_split : (from_ end : ℕ) (a b : Spans) → Tiles from_ end (a ++ b) → Tiles from_ (last_end from_ a) a × Tiles (last_end from_ a) end b
+tiles_split _ _ [] _ tiles = (refl, tiles)
+tiles_split _ end (span ∷ a) b tiles = let more = tiles_split (end_of span) end a b tiles.2 in ((tiles.0, tiles.1, more.0), more.1)
+
+pub tiles_exact : (from_ : ℕ) (spans : Spans) → Ordered from_ spans → from_ + total spans ≡ last_end from_ spans
+    → Tiles from_ (last_end from_ spans) spans
+tiles_exact _ [] _ _ = refl
+tiles_exact from_ (span ∷ rest) ordered exact =
+    let more = ordered_last (end_of span) rest ordered.2 in
+    (omega (more, exact, ordered.0), ordered.1, tiles_exact (end_of span) rest ordered.2 (omega (more, exact, ordered.0)))
+
+-- ---- What one span has
+
+pub neither : (a b : Option ℕ) → or_else a b ≡ None → (a ≡ None) × (b ≡ None)
+neither None _ is = (refl, is)
+neither (Some _) _ is = absurd (grind only is)
+
+pub look_span : (spans : Spans) (i : ℕ) (span : Span) (at : ℕ) → get_elem? spans i ≡ Some span → span.0 ≤ at → at < end_of span
+    → look spans at ≢ None
+look_span [] _ _ _ found _ _ _ = absurd (grind only found)
+look_span (first ∷ rest) zero span at found after before none =
+    let is = inside first span found in
+    byte_some span.0 span.1 at after before
+      (subst (λ (it : Span). byte_at it.0 it.1 at ≡ None) is (neither (byte_at first.0 first.1 at) (look rest at) none).0)
+look_span (first ∷ rest) (suc i) span at found after before none =
+    look_span rest i span at found after before (neither (byte_at first.0 first.1 at) (look rest at) none).1
+
+-- ---- Growth
+
+pub last_since : (a b : ℕ) (spans : Spans) → last_end a spans ≤ max a (last_end b spans)
+last_since _ _ [] = omega
+last_since _ _ (_ ∷ _) = omega
+
+pub grow_new : (front : Spans) (offset : ℕ) (bytes : List ℕ) → 0 < length bytes → Grown front (front ++ [ (offset, bytes) ]) offset bytes
+grow_new front offset bytes some =
+    ((λ from_ before ordered. ordered_join from_ front [ (offset, bytes) ] ordered (before, some, _)),
+      (λ from_. last_join from_ front [ (offset, bytes) ]),
+      (λ at. look_join front [ (offset, bytes) ] at ∙ ap (or_else (look front at)) (or_none (byte_at offset bytes at))),
+      omega (total_join front [ (offset, bytes) ]))
+
+pub grow_last : (front : Spans) (span : Span) (bytes : List ℕ)
+    → Grown (front ++ [ span ]) (front ++ [ (span.0, span.1 ++ bytes) ]) (end_of span) bytes
+grow_last front span bytes =
+    let longer : Span = (span.0, span.1 ++ bytes) in
+    let len = length-append span.1 bytes in
+    ((λ from_ _ ordered.
+        let parts = ordered_split from_ front [ span ] ordered in
+        ordered_join from_ front [ longer ] parts.0 (parts.1.0, omega (len, parts.1.1), _)),
+      (λ from_. last_join from_ front [ longer ] ∙ omega len),
+      (λ at.
+        let had = byte_at span.0 span.1 at in
+        let more = byte_at (end_of span) bytes at in
+        look_join front [ longer ] at
+          ∙ ap (or_else (look front at)) (or_none (byte_at span.0 (span.1 ++ bytes) at) ∙ byte_join span.0 span.1 bytes at)
+          ∙ sym (or_or (look front at) had more)
+          ∙ ap (λ it. or_else (or_else (look front at) it) more) (sym (or_none had))
+          ∙ ap (λ it. or_else it more) (sym (look_join front [ span ] at))),
+      omega (total_join front [ longer ], total_join front [ span ], len))
+
+-- The one at an index starts at `to` or later.
+abbrev pub Room : Spans → (index to : ℕ) → Type 0
+Room old index to = (span : Span) → get_elem? old index ≡ Some span → to ≤ span.0
+
+pub back_from : (old : Spans) (index to : ℕ) → Ordered 0 old → Room old index to → Ordered to (drop index old)
+back_from old index to ordered room =
+    let parts = ordered_split 0 (take index old) (drop index old) (subst (Ordered 0) (sym (take-append-drop index old)) ordered) in
+    let here : index + 0 ≡ index = omega in
+    go (drop index old) (λ span at. room span (sym (ap (get_elem? old) here) ∙ sym (at_dropped old index 0) ∙ at)) parts.1
+  where
+    go : {from_ to : ℕ} (back : Spans) → Room back 0 to → Ordered from_ back → Ordered to back
+    go [] _ _ = _
+    go (first ∷ _) room ordered = (room first refl, ordered.1, ordered.2)
+
+pub put_looks : (old new : Spans) (index offset : ℕ) (bytes : List ℕ) → Put old new index offset bytes → Ordered 0 old
+    → Room old index (offset + length bytes) → (at : ℕ) → look new at ≡ or_else (look old at) (byte_at offset bytes at)
+put_looks old new index offset bytes (grown, is, grew) ordered room at =
+    let front = look (take index old) at in
+    let back = look (drop index old) at in
+    let byte = byte_at offset bytes at in
+    let after = back_from old index (offset + length bytes) ordered room in
+    ap (λ (it : Spans). look it at) is ∙ look_join grown (drop index old) at ∙ ap (λ it. or_else it back) (grew.2 at)
+      ∙ (elim (cases at (offset + length bytes)) [
+        | inl lt ↦
+          let none = look_before (offset + length bytes) (drop index old) at after lt in
+          ap (or_else (or_else front byte)) none ∙ or_none (or_else front byte)
+            ∙ ap (λ it. or_else it byte) (sym (ap (or_else front) none ∙ or_none front))
+        | inr ge ↦
+          let none = byte_after offset bytes at ge in
+          ap (λ it. or_else (or_else front it) back) none ∙ ap (λ it. or_else it back) (or_none front)
+            ∙ sym (ap (or_else (or_else front back)) none ∙ or_none (or_else front back))
+      ])
+      ∙ ap (λ it. or_else it byte) (sym (look_join (take index old) (drop index old) at))
+      ∙ ap (λ (it : Spans). or_else (look it at) byte) (take-append-drop index old)
+
+pub put_orders : (old new : Spans) (index offset : ℕ) (bytes : List ℕ) → Put old new index offset bytes → Ordered 0 old
+    → last_end 0 (take index old) ≤ offset → Room old index (offset + length bytes)
+    → (from_ : ℕ) → Ordered from_ old → from_ ≤ offset
+    → Ordered from_ new × (last_end from_ new ≤ max (last_end from_ old) (offset + length bytes))
+put_orders old new index offset bytes (grown, is, grew) ordered before room from_ since starts =
+    let whole = sym (take-append-drop index old) in
+    let parts = ordered_split from_ (take index old) (drop index old) (subst (Ordered from_) whole since) in
+    let end = grew.1 from_ in
+    let after = back_from old index (offset + length bytes) ordered room in
+    let front = grew.0 from_ (omega (last_since from_ 0 (take index old), before, starts)) parts.0 in
+    (subst (Ordered from_) (sym is) (ordered_join from_ grown (drop index old) front (subst (λ it. Ordered it (drop index old)) (sym end) after)),
+      omega (ap (last_end from_) is, last_join from_ grown (drop index old), ap (λ it. last_end it (drop index old)) end,
+        ap (last_end from_) whole, last_join from_ (take index old) (drop index old),
+        last_since (offset + length bytes) (last_end from_ (take index old)) (drop index old)))
+
+pub put_total : (old new : Spans) (index offset : ℕ) (bytes : List ℕ) → Put old new index offset bytes → total new ≡ total old + length bytes
+put_total old new index offset bytes (grown, is, grew) =
+    omega (ap total is, total_join grown (drop index old), grew.3, total_join (take index old) (drop index old),
+      ap total (take-append-drop index old))

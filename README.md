@@ -213,7 +213,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
-- **Platforms**: any that `rustc` has. The compiler works out each layout for 32 or 64 bits, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones.
+- **Platforms**: little-endian ones with 64 bits, and wasm32. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones.
 
 It refuses anything else and names it, such as spawning a thread, files, the network and other system calls. All of [`rattle/wait`](#waiting) translates and compiles for x86-64 and wasm32, but we have only run it with Rattle.
 
@@ -348,7 +348,7 @@ A few things differ from moq's code. The struct that holds each bandwidth, gain 
 
 ### Inside moq
 
-`mir2rs` can't export a trait object or a `Duration`, so a second proven crate, [`facade`](rattle/kongest/facade/src/main.rt), has a plain type for each controller, which takes times as integers. [`generated/kongest`](generated/kongest) is its Rust. [One file](generated/kongest/moq/translated.rs), which is only tested, puts that behind moq's own types and traits, so nothing that uses `kongest` changes.
+`mir2rs` can't export a trait object or a `Duration`, so a second proven crate, [`facade`](rattle/kongest/facade/src/main.rt), has a plain type for each controller, which takes times as integers. [`generated/kongest`](generated/kongest) is its Rust. [One file](generated/kongest/moq/translated.rs), which is only tested, puts that behind moq's own types and traits, so no code that uses `kongest` changes.
 
 We ran that in a copy of moq at [`7274b5e`](https://github.com/moq-dev/moq/tree/7274b5ec45122df3e38b0712f8ce0416d17b1f78), in two ways:
 
@@ -378,6 +378,7 @@ The pacer takes 7% fewer, as nothing in it checks for overflow. BBR3's `on_ack` 
 
 moq's next breaking release would have to say:
 
+- `kongest`, and all that uses it, no longer compiles for 32-bit targets but wasm32. moq ships its CLI and its Android library for armv7, so that has to come first: `mir2rs` refuses it until we test it there.
 - `kio::clock::Instant` gets `to_nanos` and `from_nanos`, which only `kio` has now.
 - What moq's debug builds panic at, such as a counter that overflows, saturates.
 - What isn't proven, such as running out of memory, aborts rather than panics.

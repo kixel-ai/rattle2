@@ -11,7 +11,7 @@ One slice of a `moq-lite` session, subscribing and publishing a track, runs as p
 - **Prove** that no bytes from a peer cause a panic, that each step ends, that what a session buffers has a bound, that a message is only sent in a state that allows it, and that a stream which was opened is finished or reset once.
 - **Check two endpoints** in a `klaw` model on a bounded transport: a subscriber gets the track or a reason, and both come to rest. See it catch a planted lost answer and a planted early reset. This is tested, and not proven.
 - **Compare** with `moq-net`: each of our endpoints talks with one of `moq-net`'s in memory, in both directions.
-- **Report** instructions for each group against `moq-net`, lines of proof for each line of code, and a split of the rest of `lite` and all of `ietf` into crates of under 1,000 lines, with what they share. Put the split in `rattle/PORTING.md`, and file an issue for each part that is ready to plan.
+- **Report** instructions for each group against `moq-net`, lines of proof for each line of code, and a split of the rest of `lite` and all of `ietf` into crates of under 1,000 lines, with what they share. [PORTING.md](/rattle/PORTING.md) keeps the drivers in Rust today. Change that, and add the split, only if these numbers support it. If so, file an issue for each part that is ready to plan.
 
 ## Related
 

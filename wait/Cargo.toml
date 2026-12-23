@@ -1,0 +1,20 @@
+[package]
+name = "rattle-wait"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+wait = { path = "../generated/wait" }
+
+[dev-dependencies]
+kio = { workspace = true }
+klaw = "0.6"
+swole = "0.2"
+
+[[bench]]
+name = "wait"
+harness = false
+
+[lints]
+workspace = true

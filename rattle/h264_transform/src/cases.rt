@@ -1,0 +1,61 @@
+//! What Rattle's interpreter runs on each line of `rattle/cases.py`.
+
+#![dialect(Rust)]
+
+use crate::{Coefficients, Levels, Qp};
+
+struct Hash(u64);
+
+impl Hash {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0 ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
+    }
+
+    fn all(&mut self, values: &[i16]) {
+        for it in values.iter() {
+            self.add(*it as i64 as u64);
+        }
+    }
+
+    fn levels(&mut self, levels: &Levels) {
+        self.all(levels.scan());
+        self.add(levels.nonzero() as u64);
+    }
+}
+
+/// Two blocks from each place in these bytes, at a few strides.
+#[partial]
+pub fn transform_cases(bytes: &[u8]) -> u64 {
+    let mut hash = Hash(bytes.len() as u64);
+    let mut start = 0;
+    while start < bytes.len() && start < 40 {
+        let src = &bytes[start..];
+        let pred = &bytes[bytes.len() / 3..];
+        let strides = (bytes[start] as usize % 9, start % 5);
+        match (
+            crate::satd4x4(src, strides.0, pred, strides.1),
+            crate::scalar_satd4x4(src, strides.0, pred, strides.1),
+        ) {
+            (Some(a), Some(b)) => {
+                hash.add(a as u64);
+                hash.add(b as u64);
+            }
+            (None, None) => hash.add(77),
+            _ => hash.add(78),
+        }
+        let qp = Qp::try_from(bytes[start] % 52);
+        let skip_dc = start % 2 == 1;
+        if let (Some(a), Some(b), Ok(qp)) = (
+            crate::forward4x4(src, strides.0, pred, strides.1),
+            crate::scalar_forward4x4(src, strides.0, pred, strides.1),
+            qp,
+        ) {
+            hash.all(a.raster());
+            hash.all(b.raster());
+            hash.levels(&crate::quant4x4(&a, qp, skip_dc));
+            hash.levels(&crate::scalar_quant4x4(&a, qp, skip_dc));
+        }
+        start += 1;
+    }
+    hash.0
+}

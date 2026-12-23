@@ -1,0 +1,320 @@
+//! The keys below an archive's prefix. [`parse`] gives a key's one meaning, so no two meanings share a key.
+
+/// The largest group, frame index or timestamp, so that a JavaScript number holds it.
+pub const ID_MAX: u64 = 0x1f_ffff_ffff_ffff;
+
+/// Why a key or an object is refused.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Refused {
+    /// The layout has no such key.
+    Path,
+    /// A number is over [`ID_MAX`].
+    Id,
+    /// Not the name of a track as we write it.
+    Track,
+}
+
+/// Where an object starts: its first group, and the first frame of that.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Start {
+    group: u64,
+    frame: u64,
+    ghost small: { (group ≤ 0x1fffffffffffff) × (frame ≤ 0x1fffffffffffff) },
+}
+
+impl Start {
+    pub fn new(group: u64, frame: u64) -> Result<Start, Refused>
+        ensures made {
+            (it : _) → result ≡ Ok it → (it.group ≡ group) × (it.frame ≡ frame)
+        }
+        ensures all { group ≤ specs.id_max → frame ≤ specs.id_max → (it : _) × (result ≡ Ok it) }
+    {
+        if group > ID_MAX || frame > ID_MAX {
+            return Err(Refused::Id);
+        }
+        Ok(Start { group, frame })
+    }
+
+    pub fn group(&self) -> u64
+        ensures { result ≡ self.now.group }
+    {
+        self.group
+    }
+
+    pub fn frame(&self) -> u64
+        ensures { result ≡ self.now.frame }
+    {
+        self.frame
+    }
+
+    /// Whether this starts before the other, as their names sort too.
+    pub fn is_before(&self, other: &Start) -> bool
+        ensures { result ≡ ltb (specs.place self.now) (specs.place other.now) }
+    {
+        self.group < other.group || (self.group == other.group && self.frame < other.frame)
+    }
+
+    pub fn is(&self, other: &Start) -> bool
+        ensures { result ≡ eqb (specs.place self.now) (specs.place other.now) }
+    {
+        self.group() == other.group() && self.frame() == other.frame()
+    }
+}
+
+/// An entry of a track's folder.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Name {
+    Info,
+    End,
+    Object(Start),
+}
+
+/// What a key below the prefix is for. Tracks are their decoded names.
+#[derive(Debug, Drop)]
+pub enum Key {
+    /// `.end`
+    BroadcastEnd,
+    /// `<track>/<name>`
+    Track { track: Vec<u8>, name: Name },
+    /// `.skips/<track>/<sequence>`
+    Skip { track: Vec<u8>, sequence: u64 },
+}
+
+/// Whether a byte stands for itself. `folded` also escapes capitals, for a store that takes `A` and `a` for one.
+fn is_plain(byte: u8, folded: bool) -> bool
+    ensures { result ≡ specs.plain folded byte }
+{
+    (b'0' <= byte && byte <= b'9')
+        || (b'a' <= byte && byte <= b'z')
+        || byte == b'_'
+        || byte == b'-'
+        || (!folded && b'A' <= byte && byte <= b'Z')
+}
+
+fn hex(digit: u8) -> u8
+    requires { digit < 16 }
+    ensures { result ≡ specs.hex digit }
+{
+    if digit < 10 { b'0' + digit } else { b'A' + (digit - 10) }
+}
+
+/// Percent-encodes a name as one segment.
+pub fn encode_segment(name: &[u8], folded: bool) -> Vec<u8>
+    ensures { result ≡ specs.encoded folded name.now }
+{
+    let mut out = Vec::new();
+    'bytes: for &byte in name {
+        if is_plain(byte, folded) {
+            out.push(byte);
+        } else {
+            out.push(b'%');
+            out.push(hex(byte / 16));
+            out.push(hex(byte % 16));
+        }
+    }
+    out
+}
+
+/// What a hexadecimal digit stands for, in either case, and something for any other byte.
+fn unhex(byte: u8) -> u8
+    ensures { result ≡ specs.unhex byte }
+    ensures { result < 16 }
+{
+    if byte >= b'a' {
+        (byte - b'a' + 10) % 16
+    } else if byte >= b'A' {
+        (byte - b'A' + 10) % 16
+    } else if byte >= b'0' {
+        (byte - b'0') % 16
+    } else {
+        0
+    }
+}
+
+/// Undoes escapes, and guesses at wrong ones. [`decode_segment`] checks the guess.
+fn read(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.read text.now }
+{
+    let mut out = Vec::new();
+    let mut rest = text;
+    'bytes: while let &[first, ref after @ ..] = rest {
+        rest = after;
+        if first == b'%' {
+            if let &[high, low, ref after @ ..] = rest {
+                out.push(unhex(high) * 16 + unhex(low));
+                rest = after;
+                continue;
+            }
+        }
+        out.push(first);
+    }
+    out
+}
+
+/// The name that [`encode_segment`] writes as this segment, if it writes any name so.
+pub fn decode_segment(text: &[u8], folded: bool) -> Option<Vec<u8>>
+    ensures sound { (name : _) → result ≡ Some name → specs.encoded folded name ≡ text.now }
+    ensures complete {
+        (name : List ℕ) → specs.AllBytes name → specs.encoded folded name ≡ text.now → result ≡ Some name
+    }
+{
+    let name = read(text);
+    let again = encode_segment(&name, folded);
+    if again.as_slice() == text { Some(name) } else { None }
+}
+
+/// The name of a track: not empty, and text.
+fn decode_track(text: &[u8]) -> Result<Vec<u8>, Refused>
+    ensures sound {
+        (name : _) → result ≡ Ok name → (specs.encoded false name ≡ text.now) × specs.IsTrack name
+    }
+    ensures complete {
+        (name : List ℕ) → specs.AllBytes name → specs.IsTrack name → specs.encoded false name ≡ text.now
+        → result ≡ Ok name
+    }
+{
+    let Some(name) = decode_segment(text, false) else { return Err(Refused::Track) };
+    if name.is_empty() || std::str::from_utf8(&name).is_err() {
+        return Err(Refused::Track);
+    }
+    Ok(name)
+}
+
+/// Writes that many decimal digits.
+fn put_digits(width: usize, value: u64, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.digits width value }
+{
+    if width == 0 {
+        return;
+    }
+    put_digits(width - 1, value / 10, out);
+    out.push(b'0' + (value % 10) as u8);
+}
+
+/// Reads a field of exactly 19 digits.
+fn parse_id(field: &[u8]) -> Result<u64, Refused>
+    ensures sound {
+        (id : ℕ) → result ≡ Ok id → (specs.digits 19 id ≡ field.now) × (id ≤ specs.id_max)
+    }
+    ensures complete {
+        (id : ℕ) → id ≤ specs.id_max → specs.digits 19 id ≡ field.now → result ≡ Ok id
+    }
+{
+    if field.len() != 19 {
+        return Err(Refused::Path);
+    }
+    let mut value: u64 = 0;
+    let mut at = 0;
+    'digits: while at < 19 {
+        let byte = field[at];
+        if byte < b'0' || byte > b'9' {
+            return Err(Refused::Path);
+        }
+        value = value * 10 + (byte - b'0') as u64;
+        at += 1;
+    }
+    if value > ID_MAX { Err(Refused::Id) } else { Ok(value) }
+}
+
+/// The name of an object, by which a sorted listing is in the order of its content.
+fn put_start(start: Start, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.start_name start }
+{
+    put_digits(19, start.group, out);
+    out.push(b'-');
+    put_digits(19, start.frame, out);
+}
+
+fn put_name(name: Name, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.name name }
+{
+    match name {
+        Name::Info => out.extend_from_slice(b".info"),
+        Name::End => out.extend_from_slice(b"end"),
+        Name::Object(start) => put_start(start, out),
+    }
+}
+
+/// Reads the last segment of a key in a track's folder.
+pub fn parse_name(text: &[u8]) -> Result<Name, Refused>
+    ensures sound { (it : _) → result ≡ Ok it → (specs.name it ≡ text.now) × specs.IsName it }
+    ensures complete { (it : _) → specs.IsName it → specs.name it ≡ text.now → result ≡ Ok it }
+{
+    if text == b".info" {
+        return Ok(Name::Info);
+    }
+    if text == b"end" {
+        return Ok(Name::End);
+    }
+    let Some((group, rest)) = text.split_at_checked(19) else { return Err(Refused::Path) };
+    let Some((dash, frame)) = rest.split_first() else { return Err(Refused::Path) };
+    if *dash != b'-' {
+        return Err(Refused::Path);
+    }
+    let group = parse_id(group)?;
+    let frame = parse_id(frame)?;
+    Ok(Name::Object(Start::new(group, frame)?))
+}
+
+/// What is before the first slash, and after it.
+fn split(text: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures {
+        elim result [
+            Some it ↦ (text.now ≡ it.0.now ++ 47 ∷ it.1.now) × (specs.has_slash it.0.now ≡ false)
+            | None ↦ specs.has_slash text.now ≡ false
+        ]
+    }
+{
+    let mut at = 0;
+    'scan: while at < text.len() {
+        if text[at] == b'/' {
+            let (front, rest) = text.split_at(at);
+            let (_, rest) = rest.split_at(1);
+            return Some((front, rest));
+        }
+        at += 1;
+    }
+    None
+}
+
+impl Key {
+    /// The key's bytes, below the prefix.
+    pub fn write(&self) -> Vec<u8>
+        ensures { result ≡ specs.key self.now }
+    {
+        let mut out = Vec::new();
+        match self {
+            Key::BroadcastEnd => out.extend_from_slice(b".end"),
+            Key::Track { track, name } => {
+                out.extend_from_slice(&encode_segment(track, false));
+                out.push(b'/');
+                put_name(*name, &mut out);
+            }
+            Key::Skip { track, sequence } => {
+                out.extend_from_slice(b".skips/");
+                out.extend_from_slice(&encode_segment(track, false));
+                out.push(b'/');
+                put_digits(19, *sequence, &mut out);
+            }
+        }
+        out
+    }
+}
+
+/// Reads a key below the prefix.
+pub fn parse(text: &[u8]) -> Result<Key, Refused>
+    ensures sound { (it : _) → result ≡ Ok it → (specs.key it ≡ text.now) × specs.IsKey it }
+    ensures complete { (it : _) → specs.OfBytes it → specs.IsKey it → specs.key it ≡ text.now → result ≡ Ok it }
+{
+    if text == b".end" {
+        return Ok(Key::BroadcastEnd);
+    }
+    let Some((folder, rest)) = split(text) else { return Err(Refused::Path) };
+    if folder == b".skips" {
+        let Some((track, sequence)) = split(rest) else { return Err(Refused::Path) };
+        let track = decode_track(track)?;
+        return Ok(Key::Skip { track, sequence: parse_id(sequence)? });
+    }
+    let track = decode_track(folder)?;
+    Ok(Key::Track { track, name: parse_name(rest)? })
+}

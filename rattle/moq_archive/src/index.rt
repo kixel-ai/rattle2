@@ -1,0 +1,372 @@
+//! The objects of one track, by the order of their keys, and which of its missing groups were skipped.
+//!
+//! An object that a listing showed once never comes back after it's gone, only an exhausted listing says that it is gone,
+//! and a group is called skipped only if some record says so.
+
+use crate::key::Start;
+use crate::table::Run;
+use rangemap::set::RangeSet;
+
+/// Why a listing isn't taken in. Nothing changed.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Rejected {
+    /// It has more objects than there may be.
+    Full,
+    /// Its keys don't rise.
+    Unsorted,
+}
+
+#[derive(Drop)]
+pub struct Index {
+    /// Oldest first.
+    objects: Vec<Start>,
+    /// The newest that there ever was.
+    known: Option<Start>,
+    /// How many objects there may be.
+    limit: usize,
+    /// How many the last whole listing had, and how many came since.
+    listed: usize,
+    added: usize,
+    ghost rising: { specs.Rising 0 objects × (specs.ends 0 objects ≤ specs.newer known) },
+    ghost few: { length objects ≤ limit },
+}
+
+/// How many of the objects are at or before this one.
+fn search(objects: &[Start], at: &Start) -> usize
+    requires { specs.Rising 0 objects.now }
+    ensures {
+        (result ≤ length objects.now) × specs.Under result objects.now (specs.place at.now)
+          × specs.Over result objects.now (specs.place at.now)
+    }
+{
+    let mut low = 0;
+    let mut high = objects.len();
+    'half: while low < high {
+        let middle = low + (high - low) / 2;
+        if at.is_before(&objects[middle]) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
+}
+
+fn holds(objects: &[Start], at: &Start) -> bool
+    requires { specs.Rising 0 objects.now }
+    ensures { result ≡ specs.has objects.now (specs.place at.now) }
+{
+    let count = search(objects, at);
+    count > 0 && objects[count - 1].is(at)
+}
+
+/// The same, of a listing in any order.
+fn lists(listing: &[Start], at: &Start) -> bool
+    ensures { result ≡ specs.has listing.now (specs.place at.now) }
+{
+    'each: for start in listing {
+        if start.is(at) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_rising(listing: &[Start]) -> bool
+    ensures { result ≡ true → specs.Rising 0 listing.now }
+{
+    let mut last: Option<Start> = None;
+    'each: for start in listing {
+        if let Some(last) = &last {
+            if !last.is_before(start) {
+                return false;
+            }
+        }
+        last = Some(*start);
+    }
+    true
+}
+
+impl Index {
+    pub fn new(limit: usize) -> Index
+        ensures { (result.objects ≡ []) × (result.known ≡ None) × (result.limit ≡ limit) }
+    {
+        Index { objects: Vec::new(), known: None, limit, listed: 0, added: 0 }
+    }
+
+    pub fn len(&self) -> usize
+        ensures { (result ≡ length self.now.objects) × (result ≤ self.now.limit) }
+    {
+        self.objects.len()
+    }
+
+    /// The newest object that there ever was.
+    pub fn known(&self) -> Option<Start>
+        ensures { result ≡ self.now.known }
+    {
+        self.known
+    }
+
+    pub fn newest(&self) -> Option<Start>
+        ensures { result ≡ None → self.now.objects ≡ [] }
+    {
+        self.objects.last().copied()
+    }
+
+    pub fn contains(&self, start: &Start) -> bool
+        ensures { result ≡ specs.has self.now.objects (specs.place start.now) }
+    {
+        holds(&self.objects, start)
+    }
+
+    /// Whether the whole folder should be listed next, since this may hold as many objects that are gone.
+    pub fn is_due(&self) -> bool
+        ensures { result ≡ ltb self.now.listed self.now.added }
+    {
+        self.added > self.listed
+    }
+
+    /// The object that may hold this frame: the last one that starts at or before it.
+    pub fn at(&self, position: &Start) -> Option<Start>
+        ensures {
+            elim result [
+                Some it ↦ (specs.has self.now.objects (specs.place it) ≡ true) × (specs.place it ≤ specs.place position.now)
+                  × specs.NoneBetween self.now.objects (specs.place it) (specs.place position.now)
+                | None ↦ specs.Over 0 self.now.objects (specs.place position.now)
+            ]
+        }
+    {
+        let count = search(&self.objects, position);
+        if count == 0 { None } else { Some(self.objects[count - 1]) }
+    }
+
+    /// Takes in one object of a listing, and says whether it is a new one.
+    pub fn add(&mut self, start: Start) -> Result<bool, Rejected>
+        ensures new { (added : _) → result ≡ Ok added → added ≡ leb (specs.newer self.old.known) (specs.place start) }
+        ensures {
+            (added : _) → result ≡ Ok added
+            → (key : ℕ) → specs.has self.new.objects key
+              ≡ (specs.has self.old.objects key || (added && eqb (specs.place start) key))
+        }
+        ensures refused { (why : _) → result ≡ Err why → self.new ≡ self.old }
+    {
+        if let Some(known) = &self.known {
+            if !known.is_before(&start) {
+                return Ok(false);
+            }
+        }
+        if self.objects.len() >= self.limit {
+            return Err(Rejected::Full);
+        }
+        self.objects.push(start);
+        self.known = Some(start);
+        self.added = self.added.saturating_add(1);
+        Ok(true)
+    }
+
+    /// Takes in a listing of the whole folder, which began when `through` was the newest known. Objects up to that one that it
+    /// lacks are gone. Says whether there are any.
+    pub fn reconcile(&mut self, through: Option<Start>, found: &[Start]) -> Result<bool, Rejected>
+        ensures {
+            (some : _) → result ≡ Ok some
+            → (key : ℕ) → specs.has self.new.objects key
+              ≡ ((specs.has self.old.objects key && (leb (specs.newer through) key || specs.has found.now key))
+                || (specs.has found.now key && leb (specs.newer self.old.known) key))
+        }
+        ensures refused { (why : _) → result ≡ Err why → self.new ≡ self.old }
+    {
+        if !is_rising(found) {
+            return Err(Rejected::Unsorted);
+        }
+        let mut kept = Vec::new();
+        'each: for object in self.objects.as_slice() {
+            let after = match &through {
+                Some(through) => through.is_before(object),
+                None => true,
+            };
+            if after || holds(found, object) {
+                kept.push(*object);
+            }
+        }
+        let gone = kept.len() < self.objects.len();
+        let old = match &self.known {
+            Some(known) => search(found, known),
+            None => 0,
+        };
+        let (_, new) = found.split_at(old);
+        if kept.len() > self.limit || new.len() > self.limit - kept.len() {
+            return Err(Rejected::Full);
+        }
+        kept.extend_from_copies(new);
+        if let Some(last) = new.last() {
+            self.known = Some(*last);
+        }
+        self.objects = kept;
+        self.listed = found.len();
+        self.added = 0;
+        Ok(gone)
+    }
+
+    /// Drops an object whose read failed, if a listing shows that it is gone. Only one that is `exhausted` and lacks it does.
+    pub fn prune(&mut self, failed: &Start, listing: &[Start], exhausted: bool) -> bool
+        ensures proof { result ≡ true → (exhausted ≡ true) × (specs.has listing.now (specs.place failed.now) ≡ false) }
+        ensures {
+            (key : ℕ) → specs.has self.new.objects key
+              ≡ (specs.has self.old.objects key && not (result && eqb (specs.place failed.now) key))
+        }
+        ensures known { self.new.known ≡ self.old.known }
+    {
+        if !exhausted || lists(listing, failed) {
+            return false;
+        }
+        let count = search(&self.objects, failed);
+        if count > 0 && self.objects[count - 1].is(failed) {
+            self.objects.remove(count - 1);
+        }
+        true
+    }
+}
+
+/// What an object beside a hole says of skips.
+#[derive(Clone, Copy, Drop)]
+pub enum Bound<'a> {
+    /// There is no such object.
+    None,
+    /// It is of version 2, which says nothing.
+    Silent,
+    Says(&'a [Run]),
+}
+
+/// Groups that no object has.
+#[derive(Drop)]
+pub enum Hole {
+    /// Nothing says whether the source skipped them.
+    Unrecorded,
+    /// The source skipped some, and never sent the rest.
+    Recorded { skipped: RangeSet, lost: RangeSet },
+}
+
+/// The runs that a track's skip records name.
+#[derive(Drop)]
+pub struct Skips {
+    runs: RangeSet,
+    limit: usize,
+    /// There were more than may be kept, so none are, and nothing is said of any hole.
+    over: bool,
+    ghost few: { length runs ≤ limit },
+}
+
+/// The groups of the range that the set lacks.
+fn without(set: &RangeSet, start: u64, end: u64) -> RangeSet
+    ensures {
+        (key : ℕ) → specs.covers result key ≡ ((leb start key && ltb key end) && not (specs.covers set.now key))
+    }
+{
+    let range = start..end;
+    let mut rest = RangeSet::new();
+    let mut gaps = set.gaps(&range);
+    'each: while let Some(gap) = gaps.next() {
+        rest.insert(&gap);
+    }
+    rest
+}
+
+fn take_runs(set: &mut RangeSet, runs: &[Run])
+    ensures { (key : ℕ) → specs.covers set.new key ≡ (specs.covers set.old key && not (specs.runs_cover runs.now key)) }
+{
+    'each: for run in runs {
+        set.remove(&(run.start..run.end));
+    }
+}
+
+fn runs_of(bound: Bound<'_>) -> &[Run]
+    ensures { result.now ≡ specs.said bound }
+{
+    match bound {
+        Bound::Says(runs) => runs,
+        _ => &[],
+    }
+}
+
+fn is_silent(bound: Bound<'_>) -> bool
+    ensures { result ≡ specs.silent bound }
+{
+    match bound {
+        Bound::Silent => true,
+        _ => false,
+    }
+}
+
+fn is_none(bound: Bound<'_>) -> bool {
+    match bound {
+        Bound::None => true,
+        _ => false,
+    }
+}
+
+impl Skips {
+    pub fn new(limit: usize) -> Skips
+        ensures { (result.runs ≡ []) × (result.limit ≡ limit) × (result.over ≡ false) }
+    {
+        Skips { runs: RangeSet::new(), limit, over: false }
+    }
+
+    /// How many runs it keeps.
+    pub fn len(&self) -> usize
+        ensures { (result ≡ length self.now.runs) × (result ≤ self.now.limit) }
+    {
+        self.runs.len()
+    }
+
+    /// Takes in a skip record, and says whether there was room.
+    pub fn record(&mut self, runs: &[Run]) -> bool
+        ensures {
+            self.new.over ≡ false
+            → (key : ℕ) → specs.covers self.new.runs key ≡ (specs.runs_cover runs.now key || specs.covers self.old.runs key)
+        }
+        ensures over { (self.new.over ≡ not result) × (self.old.over ≡ true → result ≡ false) }
+    {
+        if self.over {
+            return false;
+        }
+        let mut set = RangeSet::new();
+        core::mem::swap(&mut set, &mut self.runs);
+        'each: for run in runs {
+            set.insert(&(run.start..run.end));
+            if set.len() > self.limit {
+                self.over = true;
+                return false;
+            }
+        }
+        self.runs = set;
+        true
+    }
+
+    /// What became of groups `start..end`, which are between the objects below and above. A group is skipped only if an object
+    /// beside the hole or a record says so.
+    pub fn hole(&self, start: u64, end: u64, lower: Bound<'_>, upper: Bound<'_>) -> Hole
+        ensures honest {
+            (skipped lost : _) → result ≡ types.Recorded skipped lost
+            → (key : ℕ) → specs.covers skipped key
+              ≡ ((leb start key && ltb key end)
+                && (specs.covers self.now.runs key || specs.runs_cover (specs.said lower) key
+                  || specs.runs_cover (specs.said upper) key))
+        }
+        ensures whole {
+            (skipped lost : _) → result ≡ types.Recorded skipped lost
+            → (key : ℕ) → specs.covers lost key ≡ ((leb start key && ltb key end) && not (specs.covers skipped key))
+        }
+        ensures silent {
+            (specs.silent lower ≡ true) ⊎ (specs.silent upper ≡ true) ⊎ (self.now.over ≡ true) → result ≡ types.Unrecorded
+        }
+    {
+        if self.over || is_silent(lower) || is_silent(upper) || (is_none(lower) && is_none(upper)) {
+            return Hole::Unrecorded;
+        }
+        let mut lost = without(&self.runs, start, end);
+        take_runs(&mut lost, runs_of(lower));
+        take_runs(&mut lost, runs_of(upper));
+        let skipped = without(&lost, start, end);
+        Hole::Recorded { skipped, lost }
+    }
+}

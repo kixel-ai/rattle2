@@ -1,0 +1,252 @@
+-- `key.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Keys ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.moq_archive.crate.needs use
+    key-decode_segment-returns-clause-complete-goal,
+    key-parse-returns-clause-complete-goal,
+    key-parse-returns-else-split-2-clause-complete-goal,
+    key-parse-returns-else-split-clause-complete-goal,
+    key-parse-returns-in_err-parse_id-clause-complete-goal,
+    key-parse-returns-in_err-parse_name-clause-complete-goal,
+    key-parse-returns-in_err-track-2-clause-complete-goal,
+    key-parse-returns-in_err-track-clause-complete-goal,
+    key-parse-returns-then-eq-2-clause-complete-goal,
+    key-parse-returns-then-eq-2-clause-sound-goal,
+    key-parse_id-digits-preserved-goal,
+    key-parse_id-overflow_add-value-goal,
+    key-parse_id-overflow_mul-value-goal,
+    key-parse_name-returns-clause-complete-goal,
+    key-parse_name-returns-clause-sound-goal,
+    key-parse_name-returns-in_err-group-clause-complete-goal,
+    key-parse_name-returns-in_err-new-clause-complete-goal,
+    key-split-returns-goal,
+    key-split-returns-then-text-eq47-goal,
+    key-split-scan-preserved-goal
+from Rattle.core.specs.slice use Gets
+from Rattle.moq_archive.specs.Keys use IsKey, IsName, digits, encoded, has_slash, key, name, read
+from Rattle.moq_archive.specs.Lemmas.Keys use
+    more_digits, object_found, object_written, read_encoded, same_start, skip_found, skip_split, skip_unsplit, slash-snoc, ten,
+    track_found, unsplit
+from Rattle.moq_archive.types.key-Key use BroadcastEnd, Skip, Track
+from Rattle.moq_archive.types.key-Name use End, Info, Object
+from RattleGenerated.Prelude use
+    Err, List, None, Ok, Option, Some, [], drop, false, length, refl, take, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌,
+    ◌≤◌
+from native.List use take-append-drop, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub key-decode_segment-returns-clause-complete {𝓁} : key-decode_segment-returns-clause-complete-goal {𝓁}
+key-decode_segment-returns-clause-complete known name bytes is =
+    let same : read known.args.text.now ≡ name = sym (ap read is) ∙ read_encoded known.args.folded name bytes in
+    grind (with_lists, same, is)
+
+pub key-parse_id-overflow_mul-value {𝓁} : key-parse_id-overflow_mul-value-goal {𝓁}
+key-parse_id-overflow_mul-value known =
+    omega (ten known.digits.at known.digits.value 0 known.digits-test.is known.digits.invariant.small omega)
+
+pub key-parse_id-overflow_add-value {𝓁} : key-parse_id-overflow_add-value-goal {𝓁}
+key-parse_id-overflow_add-value known =
+    let digit : known.element-field.value - 48 < 10 = omega (known.if-byte-lt48.is, known.if-byte-gt57.is) in
+    omega (ten known.digits.at known.digits.value (known.element-field.value - 48) known.digits-test.is known.digits.invariant.small digit)
+
+pub key-parse_id-digits-preserved {𝓁} : key-parse_id-digits-preserved-goal {𝓁}
+key-parse_id-digits-preserved known =
+    let digit : known.element-field.value - 48 < 10 = omega (known.if-byte-lt48.is, known.if-byte-gt57.is) in
+    let more = more_digits known.digits.at known.digits.value (known.element-field.value - 48) digit known.digits.invariant.small in
+    let byte : 48 + (known.element-field.value - 48) ≡ known.element-field.value = omega known.if-byte-lt48.is in
+    let next = take_next known.args.field.now known.digits.at known.element-field.is in
+    record {
+      inside = omega (known.digits-test.is, known.at.is);
+      long = known.digits.invariant.long;
+      small = grind_qf only (more.0, known.at.is, known.value.is);
+      read = grind_qf only (more.1, byte, next, known.at.is, known.value.is, known.digits.invariant.read);
+    }
+
+pub key-split-returns-then-text-eq47 {𝓁} : key-split-returns-then-text-eq47-goal {𝓁}
+key-split-returns-then-text-eq47 known =
+    let next = drop_next known.args.text.now known.scan.at known.element-text.is in
+    let whole = take-append-drop known.scan.at known.args.text.now in
+    grind_qf (next, whole)
+
+pub key-split-scan-preserved {𝓁} : key-split-scan-preserved-goal {𝓁}
+key-split-scan-preserved known =
+    let next = take_next known.args.text.now known.scan.at known.element-text.is in
+    let clean = slash-snoc (take known.scan.at known.args.text.now) known.element-text.value known.scan.invariant.1 known.if-text-eq47.is in
+    (omega (known.at.is, known.scan-test.is), grind_qf only (next, clean, known.at.is))
+
+pub key-split-returns {𝓁} : key-split-returns-goal {𝓁}
+key-split-returns known =
+    let past : length known.args.text.now ≤ known.scan.at = grind known.scan-test.is in
+    grind_qf only (take_of_length-le known.args.text.now past, known.scan.invariant.1)
+
+-- What a call gave, if it gave something.
+gets_some : {A Fits : Type 0} {Picks : A → Type 0} {result : Option A} {it : A} → Gets Fits Picks result → result ≡ Some it → Fits × Picks it
+gets_some {Fits} {Picks} gets is = subst (λ r. Gets Fits Picks r) is gets
+
+pub key-parse_name-returns-in_err-group-clause-complete {𝓁} : key-parse_name-returns-in_err-group-clause-complete-goal {𝓁}
+key-parse_name-returns-in_err-group-clause-complete known it small is =
+    let info : known.args.text.now ≢ name Info = λ same. grind (with_lists, known.eq.ensures.value, known.if-eq.is, same) in
+    let end : known.args.text.now ≢ name End = λ same. grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is, same) in
+    let gets : (19 ≤ length known.args.text.now) × ((known.in-Some.field-0.0.now ≡ take 19 known.args.text.now)
+      × (known.in-Some.field-0.1.now ≡ drop 19 known.args.text.now)) =
+      gets_some known.split_at_checked-group.ensures.value known.in-Some.is in
+    let first : (0 < length known.in-Some.field-0.1.now)
+      × (known.in-Some.field-0.1.now ≡ known.in-Some-split_first.field-0.0.now ∷ known.in-Some-split_first.field-0.1.now) =
+      gets_some known.split_first-dash.ensures.value known.in-Some-split_first.is in
+    let found = object_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now
+      known.in-Some-split_first.field-0.1.now known.in-Some-split_first.field-0.0.now small is info end gets.0 gets.1.0 gets.1.1 first.1 in
+    absurd (grind_qf only (known.parse_id-group.ensures.complete found.0.group found.2.0 found.4, known.in_err-group.is))
+
+pub key-parse_name-returns-in_err-new-clause-complete {𝓁} : key-parse_name-returns-in_err-new-clause-complete-goal {𝓁}
+key-parse_name-returns-in_err-new-clause-complete known _ _ _ =
+    let one = known.parse_id-group.ensures.sound known.in_ok-group.field-0 known.in_ok-group.is in
+    let two = known.parse_id-frame.ensures.sound known.in_ok-frame.field-0 known.in_ok-frame.is in
+    let made = known.new.ensures.all one.1 two.1 in
+    absurd (grind_qf only (made.1, known.in_err-new.is))
+
+pub key-parse_name-returns-clause-sound {𝓁} : key-parse_name-returns-clause-sound-goal {𝓁}
+key-parse_name-returns-clause-sound known it is =
+    let gets : (19 ≤ length known.args.text.now) × ((known.in-Some.field-0.0.now ≡ take 19 known.args.text.now)
+      × (known.in-Some.field-0.1.now ≡ drop 19 known.args.text.now)) =
+      gets_some known.split_at_checked-group.ensures.value known.in-Some.is in
+    let first : (0 < length known.in-Some.field-0.1.now)
+      × (known.in-Some.field-0.1.now ≡ known.in-Some-split_first.field-0.0.now ∷ known.in-Some-split_first.field-0.1.now) =
+      gets_some known.split_first-dash.ensures.value known.in-Some-split_first.is in
+    let one = known.parse_id-group.ensures.sound known.in_ok-group.field-0 known.in_ok-group.is in
+    let two = known.parse_id-frame.ensures.sound known.in_ok-frame.field-0 known.in_ok-frame.is in
+    let made = known.new.ensures.made known.in_ok-new.field-0 known.in_ok-new.is in
+    let object : it ≡ Object known.in_ok-new.field-0 = grind_qf only is in
+    let whole = object_written known.in_ok-new.field-0 known.args.text.now known.in-Some-split_first.field-0.1.now
+      (ap (digits 19) made.0 ∙ one.0 ∙ gets.1.0) (ap (digits 19) made.1 ∙ two.0)
+      (sym gets.1.1 ∙ first.1 ∙ ap (λ b. b ∷ known.in-Some-split_first.field-0.1.now) known.if-dash-ne45.is) in
+    (ap name object ∙ whole, subst IsName (sym object) (omega (made.0, one.1), omega (made.1, two.1)))
+
+pub key-parse_name-returns-clause-complete {𝓁} : key-parse_name-returns-clause-complete-goal {𝓁}
+key-parse_name-returns-clause-complete known it small is =
+    let info : known.args.text.now ≢ name Info = λ same. grind (with_lists, known.eq.ensures.value, known.if-eq.is, same) in
+    let end : known.args.text.now ≢ name End = λ same. grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is, same) in
+    let gets : (19 ≤ length known.args.text.now) × ((known.in-Some.field-0.0.now ≡ take 19 known.args.text.now)
+      × (known.in-Some.field-0.1.now ≡ drop 19 known.args.text.now)) =
+      gets_some known.split_at_checked-group.ensures.value known.in-Some.is in
+    let first : (0 < length known.in-Some.field-0.1.now)
+      × (known.in-Some.field-0.1.now ≡ known.in-Some-split_first.field-0.0.now ∷ known.in-Some-split_first.field-0.1.now) =
+      gets_some known.split_first-dash.ensures.value known.in-Some-split_first.is in
+    let found = object_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now
+      known.in-Some-split_first.field-0.1.now known.in-Some-split_first.field-0.0.now small is info end gets.0 gets.1.0 gets.1.1 first.1 in
+    let one = known.parse_id-group.ensures.complete found.0.group found.2.0 found.4 in
+    let two = known.parse_id-frame.ensures.complete found.0.frame found.2.1 found.5 in
+    let made = known.new.ensures.made known.in_ok-new.field-0 known.in_ok-new.is in
+    let group : known.in_ok-new.field-0.group ≡ found.0.group = grind_qf only (made.0, one, known.in_ok-group.is) in
+    let frame : known.in_ok-new.field-0.frame ≡ found.0.frame = grind_qf only (made.1, two, known.in_ok-frame.is) in
+    let same : known.in_ok-new.field-0 ≡ found.0 = same_start known.in_ok-new.field-0 found.0 group frame in
+    ap (λ s. Ok (Object s)) same ∙ ap Ok (sym found.1)
+
+pub key-parse-returns-else-split-clause-complete {𝓁} : key-parse-returns-else-split-clause-complete-goal {𝓁}
+key-parse-returns-else-split-clause-complete known it bytes small is =
+    let none : has_slash known.args.text.now ≡ false = grind_qf only (known.split-folder.ensures.value, known.in-None.is) in
+    let end : key it ≡ [ 46, 101, 110, 100 ] = ap key (unsplit it known.args.text.now is none) in
+    absurd (grind (with_lists, known.eq.ensures.value, known.if-eq.is, end, is))
+
+pub key-parse-returns-else-split-2-clause-complete {𝓁} : key-parse-returns-else-split-2-clause-complete-goal {𝓁}
+key-parse-returns-else-split-2-clause-complete known it bytes small is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let skips : known.in-Some.field-0.0.now ≡ [ 46, 115, 107, 105, 112, 115 ] =
+      grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is) in
+    let found = skip_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now bytes small is cut.0 cut.1 skips in
+    let none : has_slash known.in-Some.field-0.1.now ≡ false = grind_qf only (known.split-track.ensures.value, known.in-None-split.is) in
+    absurd (skip_unsplit found.0 found.1 known.in-Some.field-0.1.now found.6 none)
+
+pub key-parse-returns-in_err-track-clause-complete {𝓁} : key-parse-returns-in_err-track-clause-complete-goal {𝓁}
+key-parse-returns-in_err-track-clause-complete known it bytes small is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let skips : known.in-Some.field-0.0.now ≡ [ 46, 115, 107, 105, 112, 115 ] =
+      grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is) in
+    let found = skip_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now bytes small is cut.0 cut.1 skips in
+    let again : (known.in-Some.field-0.1.now ≡ known.in-Some-split.field-0.0.now ++ 47 ∷ known.in-Some-split.field-0.1.now)
+      × (has_slash known.in-Some-split.field-0.0.now ≡ false) = grind_qf only (known.split-track.ensures.value, known.in-Some-split.is) in
+    let parts = skip_split found.0 found.1 known.in-Some.field-0.1.now known.in-Some-split.field-0.0.now known.in-Some-split.field-0.1.now
+      found.6 again.0 again.1 in
+    let track = known.decode_track-track.ensures.complete found.0 found.3 found.4 parts.0 in
+    absurd (grind_qf only (track, known.in_err-track.is))
+
+pub key-parse-returns-in_err-parse_id-clause-complete {𝓁} : key-parse-returns-in_err-parse_id-clause-complete-goal {𝓁}
+key-parse-returns-in_err-parse_id-clause-complete known it bytes small is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let skips : known.in-Some.field-0.0.now ≡ [ 46, 115, 107, 105, 112, 115 ] =
+      grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is) in
+    let found = skip_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now bytes small is cut.0 cut.1 skips in
+    let again : (known.in-Some.field-0.1.now ≡ known.in-Some-split.field-0.0.now ++ 47 ∷ known.in-Some-split.field-0.1.now)
+      × (has_slash known.in-Some-split.field-0.0.now ≡ false) = grind_qf only (known.split-track.ensures.value, known.in-Some-split.is) in
+    let parts = skip_split found.0 found.1 known.in-Some.field-0.1.now known.in-Some-split.field-0.0.now known.in-Some-split.field-0.1.now
+      found.6 again.0 again.1 in
+    let track = known.decode_track-track.ensures.complete found.0 found.3 found.4 parts.0 in
+    let sequence = known.parse_id.ensures.complete found.1 found.5 parts.1 in
+    absurd (grind_qf only (sequence, known.in_err-parse_id.is))
+
+pub key-parse-returns-then-eq-2-clause-sound {𝓁} : key-parse-returns-then-eq-2-clause-sound-goal {𝓁}
+key-parse-returns-then-eq-2-clause-sound known it is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let skips : known.in-Some.field-0.0.now ≡ [ 46, 115, 107, 105, 112, 115 ] =
+      grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is) in
+    let again : (known.in-Some.field-0.1.now ≡ known.in-Some-split.field-0.0.now ++ 47 ∷ known.in-Some-split.field-0.1.now)
+      × (has_slash known.in-Some-split.field-0.0.now ≡ false) = grind_qf only (known.split-track.ensures.value, known.in-Some-split.is) in
+    let track = known.decode_track-track.ensures.sound known.in_ok-track.field-0 known.in_ok-track.is in
+    let sequence = known.parse_id.ensures.sound known.in_ok-parse_id.field-0 known.in_ok-parse_id.is in
+    let one : it ≡ Skip known.in_ok-track.field-0 known.in_ok-parse_id.field-0 = grind_qf only is in
+    let whole : key (Skip known.in_ok-track.field-0 known.in_ok-parse_id.field-0) ≡ known.args.text.now =
+      grind_qf only (cut.0, skips, again.0, track.0, sequence.0) in
+    (ap key one ∙ whole, subst IsKey (sym one) (track.1, sequence.1))
+
+pub key-parse-returns-then-eq-2-clause-complete {𝓁} : key-parse-returns-then-eq-2-clause-complete-goal {𝓁}
+key-parse-returns-then-eq-2-clause-complete known it bytes small is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let skips : known.in-Some.field-0.0.now ≡ [ 46, 115, 107, 105, 112, 115 ] =
+      grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is) in
+    let found = skip_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now bytes small is cut.0 cut.1 skips in
+    let again : (known.in-Some.field-0.1.now ≡ known.in-Some-split.field-0.0.now ++ 47 ∷ known.in-Some-split.field-0.1.now)
+      × (has_slash known.in-Some-split.field-0.0.now ≡ false) = grind_qf only (known.split-track.ensures.value, known.in-Some-split.is) in
+    let parts = skip_split found.0 found.1 known.in-Some.field-0.1.now known.in-Some-split.field-0.0.now known.in-Some-split.field-0.1.now
+      found.6 again.0 again.1 in
+    let track = known.decode_track-track.ensures.complete found.0 found.3 found.4 parts.0 in
+    let sequence = known.parse_id.ensures.complete found.1 found.5 parts.1 in
+    grind_qf only (track, sequence, known.in_ok-track.is, known.in_ok-parse_id.is, found.2)
+
+pub key-parse-returns-in_err-track-2-clause-complete {𝓁} : key-parse-returns-in_err-track-2-clause-complete-goal {𝓁}
+key-parse-returns-in_err-track-2-clause-complete known it bytes small is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let other : known.in-Some.field-0.0.now ≢ [ 46, 115, 107, 105, 112, 115 ] =
+      λ same. grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is, same) in
+    let found = track_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now bytes small is cut.0 cut.1 other in
+    let track = known.decode_track-track-2.ensures.complete found.0 found.3 found.4 found.6 in
+    absurd (grind_qf only (track, known.in_err-track-2.is))
+
+pub key-parse-returns-in_err-parse_name-clause-complete {𝓁} : key-parse-returns-in_err-parse_name-clause-complete-goal {𝓁}
+key-parse-returns-in_err-parse_name-clause-complete known it bytes small is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let other : known.in-Some.field-0.0.now ≢ [ 46, 115, 107, 105, 112, 115 ] =
+      λ same. grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is, same) in
+    let found = track_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now bytes small is cut.0 cut.1 other in
+    let track = known.decode_track-track-2.ensures.complete found.0 found.3 found.4 found.6 in
+    let named = known.parse_name.ensures.complete found.1 found.5 found.7 in
+    absurd (grind_qf only (named, known.in_err-parse_name.is))
+
+pub key-parse-returns-clause-complete {𝓁} : key-parse-returns-clause-complete-goal {𝓁}
+key-parse-returns-clause-complete known it bytes small is =
+    let cut : (known.args.text.now ≡ known.in-Some.field-0.0.now ++ 47 ∷ known.in-Some.field-0.1.now)
+      × (has_slash known.in-Some.field-0.0.now ≡ false) = grind_qf only (known.split-folder.ensures.value, known.in-Some.is) in
+    let other : known.in-Some.field-0.0.now ≢ [ 46, 115, 107, 105, 112, 115 ] =
+      λ same. grind (with_lists, known.eq-2.ensures.value, known.if-eq-2.is, same) in
+    let found = track_found it known.args.text.now known.in-Some.field-0.0.now known.in-Some.field-0.1.now bytes small is cut.0 cut.1 other in
+    let track = known.decode_track-track-2.ensures.complete found.0 found.3 found.4 found.6 in
+    let named = known.parse_name.ensures.complete found.1 found.5 found.7 in
+    grind_qf only (track, named, known.in_ok-track-2.is, known.in_ok-parse_name.is, found.2)

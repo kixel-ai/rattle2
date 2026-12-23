@@ -1,0 +1,70 @@
+-- `table.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Tables ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_archive.crate.needs use table-decode-each-preserved-goal, table-frames-each-preserved-goal, table-runs-each-preserved-goal
+from Rattle.moq_archive.specs.Lemmas.Tables use apart_snoc, entries_end_snoc, laid_snoc, ordered_snoc, runs_end_snoc
+from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, after, entries_end, runs_end
+from RattleGenerated.Prelude use [], inl, inr, length, refl, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use length-append
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub table-frames-each-preserved {𝓁} : table-frames-each-preserved-goal {𝓁}
+table-frames-each-preserved known =
+    let was = known.each.invariant in
+    let read : length known.if-timed.rest.now ≤ length known.each.rest.now =
+      elim known.if-timed.branch [
+        inl way ↦ grind_qf only (way.id-timestamp.ensures.value way.in_ok-timestamp.field-0 way.in_ok-timestamp.is, way.rest-is)
+        | inr way ↦ grind_qf only way.rest-is
+      ] in
+    let less = known.number-len.ensures.value known.in_ok-len.field-0 known.in_ok-len.is in
+    let sum : known.in-Some-checked_add.field-0 ≡ known.each.total + known.in_ok-len.field-0.0 =
+      grind_qf only (known.checked_add-sum.ensures.value, known.in-Some-checked_add.is) in
+    let more : length known.borrow-push.new ≡ length known.each.frames + 1 =
+      ap length known.push.ensures.value ∙ length-append known.each.frames _ in
+    record {
+      size = omega only (was.size, read, less, more);
+      all = omega only (was.all, more, known.left.is, known.each-test.is);
+      laid = λ before. subst (λ end. Laid 0 known.borrow-push.new end) (sym sum)
+        (subst (λ frames. Laid 0 frames (known.each.total + known.in_ok-len.field-0.0)) (sym known.push.ensures.value)
+          (laid_snoc 0 known.each.frames known.each.total _ (was.laid before) refl));
+    }
+
+pub table-runs-each-preserved {𝓁} : table-runs-each-preserved-goal {𝓁}
+table-runs-each-preserved known =
+    let was = known.each.invariant in
+    let start = known.next_id-start.ensures.value known.in_ok-start.field-0 known.in_ok-start.is in
+    let len = known.id-more.ensures.value known.in_ok-more.field-0 known.in_ok-more.is in
+    let more : length known.borrow-push.new ≡ length known.each.runs + 1 =
+      ap length known.push.ensures.value ∙ length-append known.each.runs _ in
+    let past : runs_end 0 known.each.runs ≤ known.in_ok-start.field-0.0 = grind_qf only (was.last, start.2) in
+    let some : known.in_ok-start.field-0.0 < known.end.result = omega only known.end.is in
+    let small : known.end.result ≤ 9007199254740992 = omega only (known.end.is, known.if-start-gt9007199254740991.is) in
+    record {
+      size = omega only (was.size, start.0, len.0, more);
+      apart = subst (Apart 0) (sym known.push.ensures.value) (apart_snoc 0 known.each.runs _ was.apart past some small);
+      last = ap (runs_end 0) known.push.ensures.value ∙ runs_end_snoc 0 known.each.runs _;
+    }
+
+pub table-decode-each-preserved {𝓁} : table-decode-each-preserved-goal {𝓁}
+table-decode-each-preserved known =
+    let was = known.each.invariant in
+    let next = known.next_id-sequence.ensures.value known.in_ok-sequence.field-0 known.in_ok-sequence.is in
+    let flag = known.number-ended.ensures.value known.in_ok-ended.field-0 known.in_ok-ended.is in
+    let read : length known.if-ended-eq0.rest.now ≤ length known.in_ok-ended.field-0.1.now =
+      elim known.if-ended-eq0.branch [
+        inl way ↦ grind_qf only way.rest-is
+        | inr way ↦ grind_qf only (way.big_endian-end.ensures.value way.in_ok-end.field-0 way.in_ok-end.is, way.rest-is)
+      ] in
+    let held = known.count-held.ensures.value known.in_ok-held.field-0 known.in_ok-held.is in
+    let size = known.frames-sum.ensures.size known.in_ok-sum.field-0 known.in_ok-sum.is in
+    let laid = known.frames-sum.ensures.laid known.in_ok-sum.field-0 known.in_ok-sum.is was.laid in
+    let more : length known.borrow-push.new ≡ length known.each.entries + 1 =
+      ap length known.push.ensures.value ∙ length-append known.each.entries _ in
+    let past : entries_end 0 known.each.entries ≤ known.in_ok-sequence.field-0.0 = grind_qf only (was.last, next.2) in
+    record {
+      size = omega only (was.size, next.0, flag, read, held, size, more);
+      ordered = subst (Ordered 0) (sym known.push.ensures.value) (ordered_snoc 0 known.each.entries _ was.ordered past next.1);
+      last = ap (entries_end 0) known.push.ensures.value ∙ entries_end_snoc 0 known.each.entries _;
+      laid = laid;
+    }

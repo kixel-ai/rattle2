@@ -1,0 +1,1005 @@
+public_fn moq_archive::cases::keys_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::folded_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::tables_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::indexes_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::writes_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::loads_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::cuts_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type moq_archive::cut::Policy {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "duration" "u64" public
+    field "flush" "u64" public
+    field "least" "u64" public
+    field "ceiling" "u64" public
+    send
+    sync
+    drop "moq_archive::cut::Policy::impl-Drop::drop"
+}
+public_fn "moq_archive::cut::impl-Policy::new" {
+    on "Policy" "moq_archive::cut::Policy"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    result "Policy" "moq_archive::cut::Policy"
+    clause "ensures"
+}
+public_type moq_archive::cut::Arrival {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "group" "u64" public
+    field "index" "u64" public
+    field "time" "u64" public
+    field "now" "u64" public
+    field "size" "u64" public
+    send
+    sync
+    drop "moq_archive::cut::Arrival::impl-Drop::drop"
+}
+public_fn "moq_archive::cut::impl-Arrival::new" {
+    on "Arrival" "moq_archive::cut::Arrival"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    result "Arrival" "moq_archive::cut::Arrival"
+    clause "ensures"
+}
+public_type moq_archive::cut::Open {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "group" "u64" public
+    field "first" "u64" public
+    field "run" "u64" public
+    field "since" "u64" public
+    field "size" "u64" public
+    send
+    sync
+    drop "moq_archive::cut::Open::impl-Drop::drop"
+}
+public_type moq_archive::cut::Held {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    variant "TooLarge" unit
+    send
+    sync
+    drop "moq_archive::cut::Held::impl-Drop::drop"
+}
+public_type moq_archive::cut::Cutter {
+    derive "Debug"
+    derive "Drop"
+    field "policy" "Policy" private
+    field "filling" "Option<Open>" private invariant
+    field "owed" "Option<u64>" private invariant
+    ghost "bounded"
+    send
+    sync
+    drop "moq_archive::cut::Cutter::impl-Drop::drop"
+}
+public_fn "moq_archive::cut::impl-Cutter::new" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    parameter "Policy" "moq_archive::cut::Policy"
+    result "Cutter" "moq_archive::cut::Cutter"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::held" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    receiver "&self" "moq_archive::cut::Cutter"
+    result "u128"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::push" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    receiver "&mut self" "moq_archive::cut::Cutter"
+    parameter "Arrival" "moq_archive::cut::Arrival"
+    result "Result<bool, Held>" "moq_archive::cut::Held"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::close" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    receiver "&mut self" "moq_archive::cut::Cutter"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::is_due" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    receiver "&self" "moq_archive::cut::Cutter"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::written" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    receiver "&mut self" "moq_archive::cut::Cutter"
+    clause "ensures"
+}
+public_type moq_archive::index::Rejected {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Full" unit
+    variant "Unsorted" unit
+    send
+    sync
+    drop "moq_archive::index::Rejected::impl-Drop::drop"
+}
+public_type moq_archive::index::Index {
+    derive "Drop"
+    field "objects" "Vec<Start>" private invariant
+    field "known" "Option<Start>" private invariant
+    field "limit" "usize" private invariant
+    field "listed" "usize" private
+    field "added" "usize" private
+    ghost "rising"
+    ghost "few"
+    send
+    sync
+    drop "moq_archive::index::Index::impl-Drop::drop"
+}
+public_fn "moq_archive::index::impl-Index::new" {
+    on "Index" "moq_archive::index::Index"
+    parameter "usize"
+    result "Index" "moq_archive::index::Index"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::len" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&self" "moq_archive::index::Index"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::known" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&self" "moq_archive::index::Index"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::newest" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&self" "moq_archive::index::Index"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::contains" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&self" "moq_archive::index::Index"
+    parameter "&Start" "moq_archive::key::Start"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::is_due" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&self" "moq_archive::index::Index"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::at" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&self" "moq_archive::index::Index"
+    parameter "&Start" "moq_archive::key::Start"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::add" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&mut self" "moq_archive::index::Index"
+    parameter "Start" "moq_archive::key::Start"
+    result "Result<bool, Rejected>" "moq_archive::index::Rejected"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::reconcile" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&mut self" "moq_archive::index::Index"
+    parameter "Option<Start>" "moq_archive::key::Start"
+    parameter "&[Start]" "moq_archive::key::Start"
+    result "Result<bool, Rejected>" "moq_archive::index::Rejected"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::prune" {
+    on "Index" "moq_archive::index::Index"
+    receiver "&mut self" "moq_archive::index::Index"
+    parameter "&Start" "moq_archive::key::Start"
+    parameter "&[Start]" "moq_archive::key::Start"
+    parameter "bool"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_archive::index::Bound {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "None" unit
+    variant "Silent" unit
+    variant "Says" tuple
+    field "0" "&'a [Run]" private
+    send
+    sync
+    drop "moq_archive::index::Bound::impl-Drop::drop"
+}
+public_type moq_archive::index::Hole {
+    derive "Drop"
+    enum
+    variant "Unrecorded" unit
+    variant "Recorded" named
+    field "skipped" "RangeSet" private
+    field "lost" "RangeSet" private
+    send
+    sync
+    drop "moq_archive::index::Hole::impl-Drop::drop"
+}
+public_type moq_archive::index::Skips {
+    derive "Drop"
+    field "runs" "RangeSet" private invariant
+    field "limit" "usize" private invariant
+    field "over" "bool" private
+    ghost "few"
+    send
+    sync
+    drop "moq_archive::index::Skips::impl-Drop::drop"
+}
+public_fn "moq_archive::index::impl-Skips::new" {
+    on "Skips" "moq_archive::index::Skips"
+    parameter "usize"
+    result "Skips" "moq_archive::index::Skips"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Skips::len" {
+    on "Skips" "moq_archive::index::Skips"
+    receiver "&self" "moq_archive::index::Skips"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Skips::record" {
+    on "Skips" "moq_archive::index::Skips"
+    receiver "&mut self" "moq_archive::index::Skips"
+    parameter "&[Run]" "moq_archive::table::Run"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Skips::hole" {
+    on "Skips" "moq_archive::index::Skips"
+    receiver "&self" "moq_archive::index::Skips"
+    parameter "u64"
+    parameter "u64"
+    parameter "Bound<'_>" "moq_archive::index::Bound"
+    parameter "Bound<'_>" "moq_archive::index::Bound"
+    result "Hole" "moq_archive::index::Hole"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_archive::key::Refused {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Path" unit
+    variant "Id" unit
+    variant "Track" unit
+    send
+    sync
+    drop "moq_archive::key::Refused::impl-Drop::drop"
+}
+public_type moq_archive::key::Start {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "group" "u64" private invariant
+    field "frame" "u64" private invariant
+    ghost "small"
+    send
+    sync
+    drop "moq_archive::key::Start::impl-Drop::drop"
+}
+public_fn "moq_archive::key::impl-Start::new" {
+    on "Start" "moq_archive::key::Start"
+    parameter "u64"
+    parameter "u64"
+    result "Result<Start, Refused>" "moq_archive::key::Start" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::group" {
+    on "Start" "moq_archive::key::Start"
+    receiver "&self" "moq_archive::key::Start"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::frame" {
+    on "Start" "moq_archive::key::Start"
+    receiver "&self" "moq_archive::key::Start"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::is_before" {
+    on "Start" "moq_archive::key::Start"
+    receiver "&self" "moq_archive::key::Start"
+    parameter "&Start" "moq_archive::key::Start"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::is" {
+    on "Start" "moq_archive::key::Start"
+    receiver "&self" "moq_archive::key::Start"
+    parameter "&Start" "moq_archive::key::Start"
+    result "bool"
+    clause "ensures"
+}
+public_type moq_archive::key::Name {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Info" unit
+    variant "End" unit
+    variant "Object" tuple
+    field "0" "Start" private
+    send
+    sync
+    drop "moq_archive::key::Name::impl-Drop::drop"
+}
+public_type moq_archive::key::Key {
+    derive "Debug"
+    derive "Drop"
+    enum
+    variant "BroadcastEnd" unit
+    variant "Track" named
+    field "track" "Vec<u8>" private
+    field "name" "Name" private
+    variant "Skip" named
+    field "track" "Vec<u8>" private
+    field "sequence" "u64" private
+    send
+    sync
+    drop "moq_archive::key::Key::impl-Drop::drop"
+}
+public_fn moq_archive::key::encode_segment {
+    parameter "&[u8]"
+    parameter "bool"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn moq_archive::key::decode_segment {
+    parameter "&[u8]"
+    parameter "bool"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_archive::key::parse_name {
+    parameter "&[u8]"
+    result "Result<Name, Refused>" "moq_archive::key::Name" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Key::write" {
+    on "Key" "moq_archive::key::Key"
+    receiver "&self" "moq_archive::key::Key"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn moq_archive::key::parse {
+    parameter "&[u8]"
+    result "Result<Key, Refused>" "moq_archive::key::Key" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_archive::loader::State {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Queued" unit
+    variant "Loading" unit
+    variant "Held" unit
+    send
+    sync
+    drop "moq_archive::loader::State::impl-Drop::drop"
+}
+public_type moq_archive::loader::Ask {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Ready" unit
+    variant "Wait" unit
+    variant "TooLarge" unit
+    variant "Full" unit
+    send
+    sync
+    drop "moq_archive::loader::Ask::impl-Drop::drop"
+}
+public_type moq_archive::loader::Next {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Idle" unit
+    variant "Evict" tuple
+    field "0" "Start" private
+    variant "Read" tuple
+    field "0" "Start" private
+    send
+    sync
+    drop "moq_archive::loader::Next::impl-Drop::drop"
+}
+public_type moq_archive::loader::Loader {
+    derive "Debug"
+    derive "Drop"
+    field "slots" "Vec<Slot>" private invariant
+    field "turns" "u32" private invariant
+    field "budget" "u64" private invariant
+    field "entries" "usize" private invariant
+    field "loading" "u64" private invariant
+    field "used" "u64" private invariant
+    ghost "few"
+    ghost "reads"
+    ghost "sizes"
+    ghost "fit"
+    ghost "once"
+    send
+    sync
+    drop "moq_archive::loader::Loader::impl-Drop::drop"
+}
+public_fn "moq_archive::loader::impl-Loader::new" {
+    on "Loader" "moq_archive::loader::Loader"
+    parameter "u32"
+    parameter "u64"
+    parameter "usize"
+    result "Loader" "moq_archive::loader::Loader"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::len" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&self" "moq_archive::loader::Loader"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::loading" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&self" "moq_archive::loader::Loader"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::used" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&self" "moq_archive::loader::Loader"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::ask" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&mut self" "moq_archive::loader::Loader"
+    parameter "Start" "moq_archive::key::Start"
+    parameter "u64"
+    parameter "bool"
+    result "Ask" "moq_archive::loader::Ask"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::evict" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&mut self" "moq_archive::loader::Loader"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::next" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&mut self" "moq_archive::loader::Loader"
+    result "Next" "moq_archive::loader::Next"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::loaded" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&mut self" "moq_archive::loader::Loader"
+    parameter "Start" "moq_archive::key::Start"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::forget" {
+    on "Loader" "moq_archive::loader::Loader"
+    receiver "&mut self" "moq_archive::loader::Loader"
+    parameter "Start" "moq_archive::key::Start"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_archive::table::Broken {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Version" unit
+    variant "Table" unit
+    variant "Id" unit
+    variant "Sequence" unit
+    variant "Empty" unit
+    send
+    sync
+    drop "moq_archive::table::Broken::impl-Drop::drop"
+}
+public_type moq_archive::table::Frame {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "timestamp" "Option<u64>" public
+    field "start" "u64" public
+    field "len" "u64" public
+    send
+    sync
+    drop "moq_archive::table::Frame::impl-Drop::drop"
+}
+public_fn "moq_archive::table::impl-Frame::timestamp" {
+    on "Frame" "moq_archive::table::Frame"
+    receiver "&self" "moq_archive::table::Frame"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::start" {
+    on "Frame" "moq_archive::table::Frame"
+    receiver "&self" "moq_archive::table::Frame"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::len" {
+    on "Frame" "moq_archive::table::Frame"
+    receiver "&self" "moq_archive::table::Frame"
+    result "u64"
+    clause "ensures"
+}
+public_type moq_archive::table::Entry {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "sequence" "u64" public
+    field "end" "Option<u64>" public
+    field "frames" "usize" public
+    send
+    sync
+    drop "moq_archive::table::Entry::impl-Drop::drop"
+}
+public_fn "moq_archive::table::impl-Entry::sequence" {
+    on "Entry" "moq_archive::table::Entry"
+    receiver "&self" "moq_archive::table::Entry"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::end" {
+    on "Entry" "moq_archive::table::Entry"
+    receiver "&self" "moq_archive::table::Entry"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::frames" {
+    on "Entry" "moq_archive::table::Entry"
+    receiver "&self" "moq_archive::table::Entry"
+    result "usize"
+    clause "ensures"
+}
+public_type moq_archive::table::Run {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "u64" public
+    field "end" "u64" public
+    send
+    sync
+    drop "moq_archive::table::Run::impl-Drop::drop"
+}
+public_fn "moq_archive::table::impl-Run::new" {
+    on "Run" "moq_archive::table::Run"
+    parameter "u64"
+    parameter "u64"
+    result "Run" "moq_archive::table::Run"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::start" {
+    on "Run" "moq_archive::table::Run"
+    receiver "&self" "moq_archive::table::Run"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::end" {
+    on "Run" "moq_archive::table::Run"
+    receiver "&self" "moq_archive::table::Run"
+    result "u64"
+    clause "ensures"
+}
+public_type moq_archive::table::Table {
+    derive "Debug"
+    derive "Drop"
+    field "frame_start" "u64" public
+    field "entries" "Vec<Entry>" public
+    field "frames" "Vec<Frame>" public
+    field "skips" "Option<Vec<Run>>" public
+    field "payload" "usize" public
+    send
+    sync
+    drop "moq_archive::table::Table::impl-Drop::drop"
+}
+public_fn "moq_archive::table::impl-Table::frame_start" {
+    on "Table" "moq_archive::table::Table"
+    receiver "&self" "moq_archive::table::Table"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::payload" {
+    on "Table" "moq_archive::table::Table"
+    receiver "&self" "moq_archive::table::Table"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::entry" {
+    on "Table" "moq_archive::table::Table"
+    receiver "&self" "moq_archive::table::Table"
+    parameter "usize"
+    result "Option<Entry>" "moq_archive::table::Entry"
+}
+public_fn "moq_archive::table::impl-Table::frame" {
+    on "Table" "moq_archive::table::Table"
+    receiver "&self" "moq_archive::table::Table"
+    parameter "usize"
+    result "Option<Frame>" "moq_archive::table::Frame"
+}
+public_fn "moq_archive::table::impl-Table::is_recorded" {
+    on "Table" "moq_archive::table::Table"
+    receiver "&self" "moq_archive::table::Table"
+    result "bool"
+}
+public_fn "moq_archive::table::impl-Table::skip" {
+    on "Table" "moq_archive::table::Table"
+    receiver "&self" "moq_archive::table::Table"
+    parameter "usize"
+    result "Option<Run>" "moq_archive::table::Run"
+}
+public_fn moq_archive::table::decode {
+    parameter "&[u8]"
+    parameter "bool"
+    result "Result<Table, Broken>" "moq_archive::table::Table" "moq_archive::table::Broken"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_archive::table::decode_skips {
+    parameter "&[u8]"
+    result "Result<Vec<Run>, Broken>" "alloc::vec::Vec" "moq_archive::table::Run" "moq_archive::table::Broken"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_archive::writes::Stage {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Empty" unit
+    variant "Info" unit
+    variant "Media" unit
+    variant "TrackEnd" unit
+    variant "BroadcastEnd" unit
+    send
+    sync
+    drop "moq_archive::writes::Stage::impl-Drop::drop"
+}
+public_type moq_archive::writes::Reader {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Closed" unit
+    variant "Following" unit
+    variant "Ended" tuple
+    field "0" "u64" private
+    send
+    sync
+    drop "moq_archive::writes::Reader::impl-Drop::drop"
+}
+public_type moq_archive::writes::Forbidden {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Order" unit
+    variant "Hidden" unit
+    variant "Conflict" unit
+    variant "Listing" unit
+    send
+    sync
+    drop "moq_archive::writes::Forbidden::impl-Drop::drop"
+}
+public_type moq_archive::writes::Prefix {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "stage" "Stage" public
+    field "reached" "u64" public
+    send
+    sync
+    drop "moq_archive::writes::Prefix::impl-Drop::drop"
+}
+public_fn "moq_archive::writes::impl-Prefix::new" {
+    on "Prefix" "moq_archive::writes::Prefix"
+    parameter "Stage" "moq_archive::writes::Stage"
+    parameter "u64"
+    result "Prefix" "moq_archive::writes::Prefix"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Prefix::stage" {
+    on "Prefix" "moq_archive::writes::Prefix"
+    receiver "&self" "moq_archive::writes::Prefix"
+    result "Stage" "moq_archive::writes::Stage"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Prefix::reached" {
+    on "Prefix" "moq_archive::writes::Prefix"
+    receiver "&self" "moq_archive::writes::Prefix"
+    result "u64"
+    clause "ensures"
+}
+public_type moq_archive::writes::Archive {
+    derive "Debug"
+    derive "Drop"
+    field "durable" "Prefix" private invariant
+    field "listed" "Prefix" private invariant
+    field "running" "bool" private
+    field "end" "Option<u64>" private invariant
+    field "reader" "Reader" private invariant
+    ghost "kept"
+    send
+    sync
+    drop "moq_archive::writes::Archive::impl-Drop::drop"
+}
+public_fn "moq_archive::writes::impl-Archive::new" {
+    on "Archive" "moq_archive::writes::Archive"
+    result "Archive" "moq_archive::writes::Archive"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::durable" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Prefix" "moq_archive::writes::Prefix"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::listed" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Prefix" "moq_archive::writes::Prefix"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::end" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Option<u64>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::reader" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Reader" "moq_archive::writes::Reader"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::is_running" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&self" "moq_archive::writes::Archive"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_info" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_media" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter "u64"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_end" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter "u64"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_broadcast_end" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::list" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter "Prefix" "moq_archive::writes::Prefix"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::crash" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::restart" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter "bool"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::open" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::refresh" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Reader" "moq_archive::writes::Reader"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::close" {
+    on "Archive" "moq_archive::writes::Archive"
+    receiver "&mut self" "moq_archive::writes::Archive"
+    clause "ensures"
+}
+public_impl moq_archive "crate::fmt::Debug" for "Policy < >"
+public_impl moq_archive "crate::fmt::Debug" for "Arrival < >"
+public_impl moq_archive "crate::fmt::Debug" for "Open < >"
+public_impl moq_archive "crate::fmt::Debug" for "Held < >"
+public_impl moq_archive "crate::fmt::Debug" for "Cutter < >"
+public_impl moq_archive "crate::fmt::Debug" for "Rejected < >"
+public_impl moq_archive "crate::fmt::Debug" for "Refused < >"
+public_impl moq_archive "crate::fmt::Debug" for "Start < >"
+public_impl moq_archive "crate::fmt::Debug" for "Name < >"
+public_impl moq_archive "crate::fmt::Debug" for "Key < >"
+public_impl moq_archive "crate::fmt::Debug" for "State < >"
+public_impl moq_archive "crate::fmt::Debug" for "Slot < >"
+public_impl moq_archive "crate::fmt::Debug" for "Ask < >"
+public_impl moq_archive "crate::fmt::Debug" for "Next < >"
+public_impl moq_archive "crate::fmt::Debug" for "Loader < >"
+public_impl moq_archive "crate::fmt::Debug" for "Broken < >"
+public_impl moq_archive "crate::fmt::Debug" for "Frame < >"
+public_impl moq_archive "crate::fmt::Debug" for "Entry < >"
+public_impl moq_archive "crate::fmt::Debug" for "Run < >"
+public_impl moq_archive "crate::fmt::Debug" for "Table < >"
+public_impl moq_archive "crate::fmt::Debug" for "Stage < >"
+public_impl moq_archive "crate::fmt::Debug" for "Reader < >"
+public_impl moq_archive "crate::fmt::Debug" for "Forbidden < >"
+public_impl moq_archive "crate::fmt::Debug" for "Prefix < >"
+public_impl moq_archive "crate::fmt::Debug" for "Archive < >"
+crate kio
+crate paths
+crate kixel_net
+crate moq_coding
+crate rangemap

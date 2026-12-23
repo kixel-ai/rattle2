@@ -1,0 +1,379 @@
+//! An object's table and a skip record, read from bytes that anyone may have written. What they take is at most in
+//! proportion to those bytes.
+
+use crate::key::ID_MAX;
+use moq_coding::coding::varint::{self, Form};
+
+/// Why a table is refused.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Broken {
+    Version,
+    /// Cut short, or it contradicts itself.
+    Table,
+    /// A number is over [`ID_MAX`].
+    Id,
+    /// Out of order.
+    Sequence,
+    /// There is nothing in it.
+    Empty,
+}
+
+/// One frame's place in what follows the table.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Frame {
+    pub timestamp: Option<u64>,
+    pub start: u64,
+    pub len: u64,
+}
+
+impl Frame {
+    pub fn timestamp(&self) -> Option<u64>
+        ensures { result ≡ self.now.timestamp }
+    {
+        self.timestamp
+    }
+
+    pub fn start(&self) -> u64
+        ensures { result ≡ self.now.start }
+    {
+        self.start
+    }
+
+    pub fn len(&self) -> u64
+        ensures { result ≡ self.now.len }
+    {
+        self.len
+    }
+}
+
+/// A group, and how many of the frames are its own.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Entry {
+    pub sequence: u64,
+    pub end: Option<u64>,
+    pub frames: usize,
+}
+
+impl Entry {
+    pub fn sequence(&self) -> u64
+        ensures { result ≡ self.now.sequence }
+    {
+        self.sequence
+    }
+
+    pub fn end(&self) -> Option<u64>
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+
+    pub fn frames(&self) -> usize
+        ensures { result ≡ self.now.frames }
+    {
+        self.frames
+    }
+}
+
+/// Groups that the source skipped, from `start` to before `end`.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Run {
+    pub start: u64,
+    pub end: u64,
+}
+
+impl Run {
+    pub fn new(start: u64, end: u64) -> Run
+        ensures { (result.start ≡ start) × (result.end ≡ end) }
+    {
+        Run { start, end }
+    }
+
+    pub fn start(&self) -> u64
+        ensures { result ≡ self.now.start }
+    {
+        self.start
+    }
+
+    pub fn end(&self) -> u64
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+}
+
+/// What an object holds.
+#[derive(Debug, Drop)]
+pub struct Table {
+    /// The first entry's first frame, or the next one if there is none.
+    pub frame_start: u64,
+    /// In the order of their groups.
+    pub entries: Vec<Entry>,
+    /// Those of the first entry, then those of the second, and so on.
+    pub frames: Vec<Frame>,
+    /// Version 2 says nothing of skips.
+    pub skips: Option<Vec<Run>>,
+    /// Where the payloads start.
+    pub payload: usize,
+}
+
+impl Table {
+    pub fn frame_start(&self) -> u64
+        ensures { result ≡ self.now.frame_start }
+    {
+        self.frame_start
+    }
+
+    /// Where the payloads start.
+    pub fn payload(&self) -> usize
+        ensures { result ≡ self.now.payload }
+    {
+        self.payload
+    }
+
+    pub fn entry(&self, at: usize) -> Option<Entry> {
+        self.entries.get(at).copied()
+    }
+
+    pub fn frame(&self, at: usize) -> Option<Frame> {
+        self.frames.get(at).copied()
+    }
+
+    /// Whether it is of version 3, so that it says which groups were skipped.
+    pub fn is_recorded(&self) -> bool {
+        self.skips.is_some()
+    }
+
+    pub fn skip(&self, at: usize) -> Option<Run> {
+        match &self.skips {
+            Some(runs) => runs.get(at).copied(),
+            None => None,
+        }
+    }
+}
+
+fn number(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
+{
+    match varint::read(bytes, Form::Quic) {
+        Some(it) => Ok(it),
+        None => Err(Broken::Table),
+    }
+}
+
+/// A number that is an id, or a time.
+fn id(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures { (it : _) → result ≡ Ok it → (length it.1.now < length bytes.now) × (it.0 ≤ specs.id_max) }
+{
+    let (id, rest) = number(bytes)?;
+    if id > ID_MAX { Err(Broken::Id) } else { Ok((id, rest)) }
+}
+
+/// The next id after `last`, by how many are left out between them.
+fn next_id(last: Option<u64>, bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures {
+        (it : _) → result ≡ Ok it
+        → (length it.1.now < length bytes.now) × (it.0 ≤ specs.id_max) × (specs.after last ≤ it.0)
+    }
+{
+    let (delta, rest) = number(bytes)?;
+    let id = match last {
+        Some(last) => {
+            if last > ID_MAX || delta > ID_MAX {
+                return Err(Broken::Id);
+            }
+            last + 1 + delta
+        }
+        None => delta,
+    };
+    if id > ID_MAX { Err(Broken::Id) } else { Ok((id, rest)) }
+}
+
+/// A count of things that take at least `least` bytes each, refused if there is no room for them.
+fn count(bytes: &[u8], least: usize) -> Result<(usize, &[u8]), Broken>
+    requires { 0 < least }
+    ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
+{
+    let (count, rest) = number(bytes)?;
+    if count > (rest.len() / least) as u64 { Err(Broken::Table) } else { Ok((count as usize, rest)) }
+}
+
+fn big_endian(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
+{
+    match bytes.split_first_chunk::<8>() {
+        Some((word, rest)) => Ok((u64::from_be_bytes(*word), rest)),
+        None => Err(Broken::Table),
+    }
+}
+
+/// Reads `left` frames, and adds them. `total` is how much the payloads before them take.
+fn frames<'a>(
+    bytes: &'a [u8],
+    count: usize,
+    timed: bool,
+    end: Option<u64>,
+    before: u64,
+    frames: &mut Vec<Frame>,
+) -> Result<(u64, &'a [u8]), Broken>
+    ensures size {
+        (it : _) → result ≡ Ok it → length frames.new + length it.1.now ≤ length frames.old + length bytes.now
+    }
+    ensures laid {
+        (it : _) → result ≡ Ok it → specs.Laid 0 frames.old before → specs.Laid 0 frames.new it.0
+    }
+    ensures all { (it : _) → result ≡ Ok it → length frames.new ≡ length frames.old + count }
+{
+    let mut rest = bytes;
+    let mut total = before;
+    let mut left = count;
+    'each: while left > 0 {
+        let timestamp = if timed {
+            let (timestamp, after) = id(rest)?;
+            rest = after;
+            if let Some(end) = end {
+                if timestamp > end {
+                    return Err(Broken::Table);
+                }
+            }
+            Some(timestamp)
+        } else {
+            None
+        };
+        let (len, after) = number(rest)?;
+        rest = after;
+        let Some(sum) = total.checked_add(len) else { return Err(Broken::Table) };
+        frames.push(Frame { timestamp, start: total, len });
+        total = sum;
+        left -= 1;
+    }
+    Ok((total, rest))
+}
+
+/// Reads skipped runs. No two of them touch.
+fn runs(bytes: &[u8]) -> Result<(Vec<Run>, &[u8]), Broken>
+    ensures size { (it : _) → result ≡ Ok it → length it.0 + length it.1.now < length bytes.now }
+    ensures apart { (it : _) → result ≡ Ok it → specs.Apart 0 it.0 }
+{
+    let (count, after) = count(bytes, 2)?;
+    let mut rest = after;
+    let mut runs = Vec::new();
+    let mut last = None;
+    let mut left = count;
+    'each: while left > 0 {
+        let (start, after) = next_id(last, rest)?;
+        let (more, after) = id(after)?;
+        rest = after;
+        if start + more > ID_MAX {
+            return Err(Broken::Id);
+        }
+        let end = start + more + 1;
+        runs.push(Run { start, end });
+        last = Some(end);
+        left -= 1;
+    }
+    Ok((runs, rest))
+}
+
+/// Whether the runs are within the object's groups and are none of them.
+fn fit(runs: &[Run], entries: &[Entry], frame_start: u64) -> bool {
+    let (Some(first), Some(last)) = (entries.first(), entries.last()) else { return false };
+    let mut at = 0;
+    'each: for run in runs {
+        if run.end > last.sequence || (frame_start > 0 && run.start <= first.sequence) {
+            return false;
+        }
+        'pass: while at < entries.len() && entries[at].sequence < run.start {
+            at += 1;
+        }
+        if at < entries.len() && entries[at].sequence < run.end {
+            return false;
+        }
+    }
+    true
+}
+
+/// Reads a whole object's table, before any payload. `timed` says whether its frames have timestamps.
+pub fn decode(bytes: &[u8], timed: bool) -> Result<Table, Broken>
+    ensures size {
+        (it : _) → result ≡ Ok it
+        → length it.entries + length it.frames + specs.count it.skips < length bytes.now
+    }
+    ensures rising { (it : _) → result ≡ Ok it → specs.Ordered 0 it.entries }
+    ensures laid {
+        (it : _) → result ≡ Ok it
+        → (total : ℕ) × specs.Laid 0 it.frames total × (it.payload + total ≡ length bytes.now)
+    }
+    ensures apart { (it : _) → result ≡ Ok it → specs.SkipsApart it.skips }
+{
+    let (version, rest) = number(bytes)?;
+    if version < 2 || version > 3 {
+        return Err(Broken::Version);
+    }
+    let (frame_start, rest) = id(rest)?;
+    let (count, after) = count(rest, 3)?;
+    if count == 0 {
+        return Err(Broken::Empty);
+    }
+    let mut rest = after;
+    let mut entries = Vec::new();
+    let mut table = Vec::new();
+    let mut total = 0;
+    let mut last = None;
+    let mut left = count;
+    'each: while left > 0 {
+        let (sequence, after) = next_id(last, rest)?;
+        let (ended, after) = number(after)?;
+        rest = after;
+        let end = if ended == 0 {
+            None
+        } else if ended == 1 {
+            let (end, after) = big_endian(rest)?;
+            rest = after;
+            if end < sequence {
+                return Err(Broken::Table);
+            }
+            Some(end)
+        } else {
+            return Err(Broken::Table);
+        };
+        let (held, after) = self::count(rest, if timed { 2 } else { 1 })?;
+        if held == 0 && (end.is_none() || count != 1 || frame_start == 0) {
+            return Err(Broken::Table);
+        }
+        let (sum, after) = frames(after, held, timed, end, total, &mut table)?;
+        rest = after;
+        total = sum;
+        entries.push(Entry { sequence, end, frames: held });
+        last = Some(sequence);
+        left -= 1;
+    }
+    let mut skips = None;
+    if version == 3 {
+        let (runs, after) = runs(rest)?;
+        rest = after;
+        if !fit(&runs, &entries, frame_start) {
+            return Err(Broken::Sequence);
+        }
+        skips = Some(runs);
+    }
+    if total != rest.len() as u64 {
+        return Err(Broken::Table);
+    }
+    Ok(Table { frame_start, entries, frames: table, skips, payload: bytes.len() - rest.len() })
+}
+
+/// Reads a record of only skips.
+pub fn decode_skips(bytes: &[u8]) -> Result<Vec<Run>, Broken>
+    ensures size { (it : _) → result ≡ Ok it → length it < length bytes.now }
+    ensures apart { (it : _) → result ≡ Ok it → specs.Apart 0 it }
+{
+    let (version, rest) = number(bytes)?;
+    if version != 3 {
+        return Err(Broken::Version);
+    }
+    let (runs, rest) = runs(rest)?;
+    if rest.len() != 0 {
+        return Err(Broken::Table);
+    }
+    if runs.is_empty() { Err(Broken::Empty) } else { Ok(runs) }
+}

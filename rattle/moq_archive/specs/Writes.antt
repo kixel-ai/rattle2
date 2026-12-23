@@ -1,0 +1,36 @@
+-- The order of writes, and what a listing shows of them.
+from Rattle.moq_archive.types use writes-Archive, writes-Prefix, writes-Reader, writes-Stage
+from Rattle.moq_archive.types.writes-Reader use Closed, Ended, Following
+from Rattle.moq_archive.types.writes-Stage use BroadcastEnd, Empty, Info, Media, TrackEnd
+from RattleGenerated.Prelude use None, Option, Some, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌≤◌
+
+abbrev pub rank : writes-Stage → ℕ
+rank Empty = 0
+rank Info = 1
+rank Media = 2
+rank TrackEnd = 3
+rank BroadcastEnd = 4
+
+-- No later than.
+abbrev pub UpTo : writes-Prefix → writes-Prefix → Type 0
+UpTo a b = (rank a.stage ≤ rank b.stage) × (a.reached ≤ b.reached)
+
+-- An end is stored from the track's on, and covers all the media.
+abbrev pub EndIs : writes-Prefix → Option ℕ → Type 0
+EndIs durable None = rank durable.stage ≤ 2
+EndIs durable (Some end) = (3 ≤ rank durable.stage) × (durable.reached ≤ end)
+
+-- A reader is told only of the end that is stored, once the broadcast's is listed.
+abbrev pub ReaderIs : writes-Prefix → Option ℕ → writes-Reader → Type 0
+ReaderIs _ _ Closed = ⊤
+ReaderIs listed _ Following = 1 ≤ rank listed.stage
+ReaderIs listed end (Ended at) = (end ≡ Some at) × (rank listed.stage ≡ 4)
+
+abbrev pub Kept : (durable listed : writes-Prefix) → Option ℕ → writes-Reader → Type 0
+Kept durable listed end reader = UpTo listed durable × EndIs durable end × ReaderIs listed end reader
+
+-- Neither goes back, a stored end stays, and so does what a reader was told.
+abbrev pub Goes : (old new : writes-Archive) → Type 0
+Goes old new =
+    UpTo old.durable new.durable × UpTo old.listed new.listed × ((end : ℕ) → old.end ≡ Some end → new.end ≡ Some end)
+      × ((end : ℕ) → old.reader ≡ Ended end → new.reader ≡ Ended end)

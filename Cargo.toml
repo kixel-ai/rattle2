@@ -1,5 +1,5 @@
 [workspace]
-members = ["mir2c", "parity", "python"]
+members = ["migrate", "mir2c", "parity", "python"]
 resolver = "3"
 
 [workspace.package]

@@ -1,0 +1,222 @@
+error: `one` has goals that its tactic doesn't prove
+ --> /crates/cst/src/lib.rt:1:1
+  |
+1 | pub fn one(x: u64) -> u32 {
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      ranges : { x : args.x < (2 ^ 64); }
+    goal cast-result, line 2 : args.x < (2 ^ 32)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ known.args.x (Prim.Native.Nat.◌^◌ 2 32)`, at `known.args.x` = `4294967296`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use one-cast-result-goal
+      pub one-cast-result {𝓁} : one-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      one-cast-result known = grind_qf
+
+error: `both` has goals that its tactic doesn't prove
+ --> /crates/cst/src/lib.rt:4:1
+  |
+4 | pub fn both(x: u64, y: u64) -> u8 {
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; y : ℕ; }
+      ranges : { x : args.x < (2 ^ 64); y : args.y < (2 ^ 64); }
+    goal cast-result, line 5 : args.x < (2 ^ 8)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ known.args.x (Prim.Native.Nat.◌^◌ 2 8)`, at `known.args.x` = `256`, `known.args.y` = `0`
+    goal cast-result-2, line 5 : (args.y / (2 ^ 8)) < (2 ^ 8)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌/◌ known.args.y (Prim.Native.Nat.◌^◌ 2 8)) (Prim.Native.Nat.◌^◌ 2 8)`
+      -- at `Prim.Native.Nat.◌/◌ known.args.y 256` = `256`, `known.args.y` = `65536`, `Prim.Native.Nat.◌%◌ known.args.y 256` = `0`, `known.args.x` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use both-cast-result-goal
+      pub both-cast-result {𝓁} : both-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      both-cast-result known = grind_qf
+
+error: `unclear` has goals that its tactic doesn't prove
+ --> /crates/cst/src/lib.rt:7:1
+  |
+7 | pub fn unclear(x: u64, y: u8) -> u16 {
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; y : ℕ; }
+      ranges : { x : args.x < (2 ^ 64); y : args.y < (2 ^ 8); }
+    goal cast-result, line 8 : args.x < (2 ^ 16)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ known.args.x (Prim.Native.Nat.◌^◌ 2 16)`, at `known.args.x` = `65536`, `known.args.y` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use unclear-cast-result-goal
+      pub unclear-cast-result {𝓁} : unclear-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      unclear-cast-result known = grind_qf
+
+error: `signed` has goals that its tactic doesn't prove
+  --> /crates/cst/src/lib.rt:10:1
+   |
+10 | pub fn signed(x: i32) -> u8 {
+   | ^
+      this-call : ThisCall
+      args : { x : ℤ; }
+      ranges : { x : InRange (int_sort i32) args.x; }
+    goal overflow_neg-result, line 11 : (on_one op_neg (int_sort i32) args.x).Defined
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌≤◌ (Prim.Native.Nat.◌+◌ (RattleIntegers.Integer.positive_part (RattleIntegers.Integer.neg_ℤ known.args.x)) 0) (Prim.Native.Nat.◌+◌ 2147483647 (RattleIntegers.Integer.negative_part (RattleIntegers.Integer.neg_ℤ known.args.x)))`
+      -- at `RattleIntegers.Integer.positive_part (RattleIntegers.Integer.neg_ℤ known.args.x)` = `2147483648`, `RattleIntegers.Integer.negative_part (RattleIntegers.Integer.neg_ℤ known.args.x)` = `0`
+      -- `known.args.x` = `RattleIntegers.Integer.negsuc 2147483647`, `RattleIntegers.Integer.neg_ℤ known.args.x` = `RattleIntegers.Integer.pos 2147483648`, `RattleIntegers.Integer.negative_part known.args.x` = `2147483648`, `RattleIntegers.Integer.positive_part known.args.x` = `0`
+      -- long terms are shown computed here, as a hole's goal is
+    goal cast-result, line 11 : FitsUnsigned (int_sort u8) (neg_ℤ args.x)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌≤◌ (Prim.Native.Nat.◌+◌ 0 (RattleIntegers.Integer.negative_part (RattleIntegers.Integer.neg_ℤ known.args.x))) (Prim.Native.Nat.◌+◌ (RattleIntegers.Integer.positive_part (RattleIntegers.Integer.neg_ℤ known.args.x)) 0)`
+      -- at `RattleIntegers.Integer.negative_part (RattleIntegers.Integer.neg_ℤ known.args.x)` = `1`, `RattleIntegers.Integer.positive_part (RattleIntegers.Integer.neg_ℤ known.args.x)` = `0`
+      -- `known.args.x` = `RattleIntegers.Integer.pos 1`, `RattleIntegers.Integer.neg_ℤ known.args.x` = `RattleIntegers.Integer.negsuc 0`, `RattleIntegers.Integer.positive_part known.args.x` = `1`, `RattleIntegers.Integer.negative_part known.args.x` = `0`
+      -- long terms are shown computed here, as a hole's goal is
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use signed-overflow_neg-result-goal
+      pub signed-overflow_neg-result {𝓁} : signed-overflow_neg-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      signed-overflow_neg-result known = grind_qf
+
+error: `sign` has goals that its tactic doesn't prove
+  --> /crates/cst/src/lib.rt:13:1
+   |
+13 | pub fn sign(x: usize) -> isize {
+   | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { x : args.x < (address_space target); }
+    goal cast-result, line 14 : InRange (sort_of target ty_isize) (pos args.x)
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use sign-cast-result-goal
+      pub sign-cast-result {𝓁} : sign-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      sign-cast-result known = grind_qf
+
+error: `nested` has goals that its tactic doesn't prove
+  --> /crates/cst/src/lib.rt:16:1
+   |
+16 | pub fn nested(x: i64) -> u8 {
+   | ^
+      this-call : ThisCall
+      args : { x : ℤ; }
+      ranges : { x : InRange (int_sort i64) args.x; }
+    goal cast-result, line 17 : FitsUnsigned (int_sort u32) args.x
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌≤◌ (Prim.Native.Nat.◌+◌ 0 (RattleIntegers.Integer.negative_part known.args.x)) (Prim.Native.Nat.◌+◌ (RattleIntegers.Integer.positive_part known.args.x) 0)`
+      -- at `RattleIntegers.Integer.negative_part known.args.x` = `1`, `RattleIntegers.Integer.positive_part known.args.x` = `0`, `known.args.x` = `RattleIntegers.Integer.negsuc 0`
+      -- long terms are shown computed here, as a hole's goal is
+    goal cast-result-2, line 17 : (positive_part args.x) < (2 ^ 8)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (RattleIntegers.Integer.positive_part known.args.x) (Prim.Native.Nat.◌^◌ 2 8)`
+      -- at `RattleIntegers.Integer.positive_part known.args.x` = `256`, `known.args.x` = `RattleIntegers.Integer.pos 256`, `RattleIntegers.Integer.negative_part known.args.x` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use nested-cast-result-goal
+      pub nested-cast-result {𝓁} : nested-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      nested-cast-result known = grind_qf
+
+error: `float` has goals that its tactic doesn't prove
+  --> /crates/cst/src/lib.rt:20:1
+   |
+20 | pub fn float(x: f64) -> u8 {
+   | ^
+      this-call : ThisCall
+      args : { x : Float; }
+      ranges : { x : InRange (floats (plain_float binary64)) args.x; }
+    goal cast-result, line 21 : (converted exactly (floats (plain_float binary64)) (int_sort u8) args.x).Defined
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use float-cast-result-goal
+      pub float-cast-result {𝓁} : float-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      float-cast-result known = grind_qf
+
+error: `rounded` has goals that its tactic doesn't prove
+  --> /crates/cst/src/lib.rt:23:1
+   |
+23 | pub fn rounded(x: i64) -> f64 {
+   | ^
+      this-call : ThisCall
+      args : { x : ℤ; }
+      ranges : { x : InRange (int_sort i64) args.x; }
+    goal cast-result, line 24 : (converted exactly (int_sort i64) (floats (plain_float binary64)) args.x).Defined
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `⊥`, at `known.args.x` = `RattleIntegers.Integer.pos 9007199254740993`, `RattleIeee.Convert.in_float (RattleOwnership.Values.plain RattleIeee.Float.binary64).format known.args.x`
+      -- = `std.Bool.false`, `RattleIntegers.Integer.positive_part known.args.x` = `9007199254740993`, `RattleIntegers.Integer.negative_part known.args.x` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use rounded-cast-result-goal
+      pub rounded-cast-result {𝓁} : rounded-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      rounded-cast-result known = grind_qf
+
+error: `unrounded` has goals that its tactic doesn't prove
+  --> /crates/cst/src/lib.rt:26:1
+   |
+26 | pub fn unrounded(x: u64) -> f64 {
+   | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      ranges : { x : args.x < (2 ^ 64); }
+    goal cast-result, line 27 : (converted exactly (int_sort u64) (floats (plain_float binary64)) args.x).Defined
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `⊥`, at `known.args.x` = `9007199254740993`, `Prim.Native.Nat.compare known.args.x 9007199254740992` = `Prim.Native.Nat.gt`, `RattleIeee.Convert.in_float (RattleOwnership.Values.plain RattleIeee.Float.binary64).format (RattleIntegers.Integer.pos known.args.x)`
+      -- = `std.Bool.false`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use unrounded-cast-result-goal
+      pub unrounded-cast-result {𝓁} : unrounded-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      unrounded-cast-result known = grind_qf
+
+error: `size` has goals that its tactic doesn't prove
+  --> /crates/cst/src/lib.rt:29:1
+   |
+29 | pub fn size(x: u64) -> usize {
+   | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { x : args.x < (2 ^ 64); }
+    goal cast-result, line 30 : args.x < (address_space target)
+      -- a `usize` may have 32 bits here, unless the crate has #![targets("x86_64-linux")]
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.cst.crate.needs use size-cast-result-goal
+      pub size-cast-result {𝓁} : size-cast-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      size-cast-result known = grind_qf
+
+found 10 errors
+error: the theorem step of cst.theorem failed

@@ -1,0 +1,27 @@
+pub fn taken<T: Drop>(t: T) {}
+pub fn passed<T: Drop>(t: T) {
+    taken(t)
+}
+#[derive(Drop)]
+pub struct Pair<T, U> {
+    t: T,
+    u: U,
+}
+impl<T: Drop, U: Clone + Drop> Pair<T, U> {
+    pub fn set(&mut self, t: T) {
+        self.t = t;
+    }
+    pub fn end(self) {}
+}
+pub fn local<T: Clone + Drop + 'static>(t: &T) {
+    let u = t.clone();
+}
+pub fn called(f: impl Fn(u8) + Drop) {
+    f(1)
+}
+pub fn options<A, B: Drop>(a: Option<A>, b: Vec<B>) -> Option<A> {
+    a
+}
+pub fn unclear<A: Clone, B>(a: &A, b: &B) {
+    let c = a.clone();
+}

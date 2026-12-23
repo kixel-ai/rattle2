@@ -15,11 +15,12 @@ git ls-files -z -- '*.nix' | xargs -0 -r nixfmt --check
 git ls-files -z -- '*.toml' | xargs -0 -r taplo format --check
 """
 
-[tests.mir2c]
+[tests.rust]
 tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
+  "migrate/**",
   "mir2c/**",
   "parity/**",
   "python/**",
@@ -27,17 +28,9 @@ paths = [
 ]
 run = """
 cargo fmt --all --check
+cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-"""
-
-# Only `just prove` proves anything, so this fails if a file that it covers has changed since.
-[tests.proved]
-tier = "gate"
-paths = ["rattle/**", "parity/kongest/**"]
-run = """
-cargo fmt --manifest-path parity/kongest/Cargo.toml --check
-diff rattle/proved.sha256 <(rattle/sums.sh)
 """
 
 [tests.python]

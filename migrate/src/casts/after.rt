@@ -1,0 +1,33 @@
+pub fn one(x: u64) -> u32 {
+    (x & 0xffff_ffff) as u32
+}
+pub fn both(x: u64, y: u64) -> u8 {
+    ((x & 0xff) as u8) ^ (((y >> 8) & 0xff) as u8)
+}
+pub fn unclear(x: u64, y: u8) -> u16 {
+    (x as u16) ^ (y as u16)
+}
+pub fn signed(x: i32) -> u8 {
+    ((-x as i64).cast_unsigned() & 0xff) as u8
+}
+pub fn sign(x: usize) -> isize {
+    (x as usize).cast_signed()
+}
+pub fn nested(x: i64) -> u8 {
+    (((x as i64).cast_unsigned() & 0xffff_ffff) as u32 & 0xff) as u8
+}
+pub fn float(x: f64) -> u8 {
+    std::num::casts::FloatCast::<u8>::cast(x)
+}
+pub fn rounded(x: i64) -> f64 {
+    f64::rounded_from(x)
+}
+pub fn unrounded(x: u64) -> f64 {
+    x as f64
+}
+pub fn size(x: u64) -> usize {
+    x as usize
+}
+pub fn exact(x: u8) -> u32 {
+    x as u32
+}

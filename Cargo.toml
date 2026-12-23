@@ -1,7 +1,20 @@
 [workspace]
-members = ["migrate", "mir2c", "python"]
+members = ["generated/*", "migrate", "mir2rs", "python", "stand-ins"]
 resolver = "3"
 
 [workspace.package]
 edition = "2024"
 publish = false
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[workspace.dependencies]
+getrandom = "0.4"
+kio = "0.7.3"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+spike = { path = "generated/spike" }
+stand-ins = { path = "stand-ins" }
+tempfile = "3"
+toml = "1"

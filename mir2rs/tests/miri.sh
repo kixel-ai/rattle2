@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# miri.sh [TEST...]: runs the generated crates' tests in Miri, or only those with these names. `just miri` calls this.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+# mbx only knows the stable toolchain.
+PATH=$(tr ':' '\n' <<<"$PATH" | grep -v mbx | paste -sd:)
+export PATH MIRIFLAGS=-Zmiri-strict-provenance CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}/miri
+unset RUSTC_WRAPPER
+cargo miri test -p spike -p boundary --no-run
+tests=("$@")
+if [ $# = 0 ]; then
+	tests=(sum tallies zoo levels operators count_cases deposit_cases digit_cases mask_cases remaining_cases reverse_cases)
+	tests+=(an_invariant borrows_cross a_callback_keeps time_stops threads_share)
+fi
+# Each is a program of its own, and Miri runs on one core.
+# shellcheck disable=SC2016 # The inner Bash expands it.
+printf '%s\n' "${tests[@]}" | xargs -P 6 -I{} bash -c '
+	output=$(cargo miri test -p spike -p boundary --tests {} 2>&1) || { echo "$output"; exit 1; }
+	grep "^test .*ok$" <<<"$output"'

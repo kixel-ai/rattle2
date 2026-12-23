@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Total ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.spike.specs use total
+from RattleGenerated.Prelude use length, ◌*◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl
+
+pub at_most : (bytes : List ℕ)
+    → ((index byte : ℕ) → get_elem? bytes index ≡ some byte → byte < 2 ^ 8)
+    → total bytes ≤ 255 * length bytes
+at_most [] _ = grind_qf
+at_most (first ∷ rest) each =
+    let head : first < 2 ^ 8 = each 0 first refl in
+    let tail : total rest ≤ 255 * length rest = at_most rest (λ index. each (suc index)) in
+    grind_qf

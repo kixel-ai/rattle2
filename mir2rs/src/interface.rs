@@ -1,0 +1,157 @@
+//! What a crate's public items ask of a caller, as `mirtext interface` writes it. MIR has none of this.
+
+use std::collections::BTreeMap;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// Each type is the text in the source.
+#[derive(Debug, Default)]
+pub struct Signature {
+    pub is_unsafe: bool,
+    pub lifetimes: Vec<String>,
+    /// Parameters for types, numbers and levels.
+    pub generics: Vec<String>,
+    pub parameters: Vec<String>,
+    pub result: Option<String>,
+    /// The keywords of its contract, and `where`.
+    pub clauses: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct Shape {
+    pub lifetimes: Vec<String>,
+    pub generics: Vec<String>,
+    pub derives: Vec<String>,
+    /// The public fields that its invariant mentions.
+    pub exposed: Vec<String>,
+}
+
+/// An `impl` of a trait for a type.
+#[derive(Debug)]
+pub struct Impl {
+    pub module: String,
+    pub trait_text: String,
+    pub type_text: String,
+    /// It has a `where`, or a parameter that isn't a plain lifetime.
+    pub is_bounded: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Interface {
+    pub name: String,
+    /// What the crate's `targets` attribute names.
+    pub targets: BTreeMap<String, Vec<String>>,
+    pub functions: BTreeMap<String, Signature>,
+    pub types: BTreeMap<String, Shape>,
+    pub impls: Vec<Impl>,
+}
+
+enum Open {
+    Nothing,
+    Function(String, Signature),
+    Type(String, Shape),
+}
+
+pub fn parse(name: &str, text: &str) -> Result<Interface> {
+    let mut interface = Interface {
+        name: name.to_string(),
+        ..Interface::default()
+    };
+    let mut open = Open::Nothing;
+    for (index, line) in text.lines().enumerate() {
+        read(&mut interface, &mut open, line)
+            .map_err(|error| format!("line {} of the interface: {error}", index + 1))?;
+    }
+    match open {
+        Open::Nothing => Ok(interface),
+        _ => Err("the interface ends inside an item".into()),
+    }
+}
+
+fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
+    let words = split(line)?;
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let mut is_new = true;
+    match (&mut *open, &words[..]) {
+        (Open::Nothing, ["crate", name, targets @ ..]) => {
+            let targets = targets.iter().map(|it| it.to_string()).collect();
+            is_new = interface
+                .targets
+                .insert(name.to_string(), targets)
+                .is_none();
+        }
+        (Open::Nothing, ["public_fn", path, "{"]) => {
+            *open = Open::Function(path.to_string(), Signature::default());
+        }
+        (Open::Nothing, ["public_type", path, "{"]) => {
+            *open = Open::Type(path.to_string(), Shape::default());
+        }
+        (
+            Open::Nothing,
+            [
+                "public_impl",
+                module,
+                trait_text,
+                "for",
+                type_text,
+                end @ ..,
+            ],
+        ) if matches!(end, [] | ["where"]) => {
+            interface.impls.push(Impl {
+                module: module.to_string(),
+                trait_text: trait_text.to_string(),
+                type_text: type_text.to_string(),
+                is_bounded: !end.is_empty(),
+            });
+        }
+        (_, ["}"]) => {
+            is_new = match std::mem::replace(open, Open::Nothing) {
+                Open::Nothing => return Err("this `}` ends nothing".into()),
+                Open::Function(path, it) => interface.functions.insert(path, it).is_none(),
+                Open::Type(path, it) => interface.types.insert(path, it).is_none(),
+            };
+        }
+        (Open::Function(_, it), words) => match words {
+            ["unsafe"] => it.is_unsafe = true,
+            ["lifetime", name] => it.lifetimes.push(name.to_string()),
+            ["generic", name] => it.generics.push(name.to_string()),
+            ["parameter", ty] => it.parameters.push(ty.to_string()),
+            ["result", ty] => it.result = Some(ty.to_string()),
+            ["clause", keyword] => it.clauses.push(keyword.to_string()),
+            _ => return Err(format!("no rule for `{line}` in a function")),
+        },
+        (Open::Type(_, it), words) => match words {
+            ["lifetime", name] => it.lifetimes.push(name.to_string()),
+            ["generic", name] => it.generics.push(name.to_string()),
+            ["derive", name] => it.derives.push(name.to_string()),
+            ["field", name, _, "public", "invariant"] => it.exposed.push(name.to_string()),
+            ["field", _, _, "public" | "private"]
+            | ["field", _, _, "private", "invariant"]
+            | ["ghost", _]
+            | ["enum"] => {}
+            _ => return Err(format!("no rule for `{line}` in a type")),
+        },
+        _ => return Err(format!("no rule for `{line}`")),
+    }
+    if is_new {
+        Ok(())
+    } else {
+        Err("this item is there twice".into())
+    }
+}
+
+/// The words of a line, where one in quotes may have spaces.
+fn split(line: &str) -> Result<Vec<String>> {
+    let mut words = Vec::new();
+    for (index, part) in line.split('"').enumerate() {
+        if index % 2 == 1 {
+            words.push(part.to_string());
+        } else {
+            words.extend(part.split_whitespace().map(str::to_string));
+        }
+    }
+    if line.matches('"').count() % 2 == 1 {
+        return Err("a quote has no end".into());
+    }
+    Ok(words)
+}

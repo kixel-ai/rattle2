@@ -1,10 +1,10 @@
 # rattle2
 
-Experiments that compile [Rattle](https://github.com/anthropics/rattle)'s MIR to other languages, starting with C.
+Experiments that take [Rattle](https://github.com/anthropics/rattle)'s proven MIR to other platforms and languages, through Rust.
 
-Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so translating it to C could take a proven function to any platform, and through [rust2](https://github.com/kixel-ai/rust2) to any language.
+Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](mir2rs) translates it to `unsafe` Rust, which `rustc` takes to any platform and [rust2](https://github.com/kixel-ai/rust2) to any language. Around that it writes a safe API, or refuses.
 
-**It works for one small function.** `sum` is proven in Rattle, translated to C, and called from Python:
+`sum` is proven in Rattle, [translated to Rust](generated/spike/src/mir.rs), and called from Python:
 
 ```python
 import rattle2_spike
@@ -18,18 +18,20 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR, and [`mir2c`](mir2c) translates it to C | **Tested.** `sum` and `tally` give the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), with the C under ASan and UBSan. [Eight planted mistakes](mir2c/tests/interpreter.rs) all fail that test |
-| The [Rust function](python/src/lib.rs) keeps `sum`'s precondition, and rust2 exports it to Python | **Tested** on the same inputs. The C compiler, rustc, rust2 and Python are trusted |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests |
+| The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling them](generated/boundary/tests/safe.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
+| A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
+| rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 
-`tally` only exists to test the translator. Rattle proves that it is safe, but not what it returns.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no proof at all, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
 
-The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
+`tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
-## From Rattle to C
+## From Rattle to Rust
 
 <table>
-<tr><th>Rattle</th><th>MIR</th><th>C</th></tr>
+<tr><th>Rattle</th><th>MIR</th><th>Rust</th></tr>
 <tr valign="top"><td>
 
 ```rust
@@ -96,44 +98,43 @@ fn spike::sum(_0: t1) -> u64 {
 
 </td><td>
 
-```c
-uint64_t spike_sum(struct core_slice_RefSlice__u8 _0) {
-    uint64_t _1 = 0;
-    uint64_t _2 = 0;
-    uint64_t _3 = 0;
-    uint8_t _4 = 0;
-    uint64_t _5 = 0;
-    uint64_t _6 = 0;
-    uint64_t _7 = 0;
-    uint64_t _8 = 0;
-    uint8_t _9 = 0;
-    unsigned char *_10 = 0;
-    uint64_t _12 = 0;
-    unsigned char *_16 = 0;
-    _2 = UINT64_C(0);
-    _3 = UINT64_C(0);
-    {
-        for (;;) {
+```rust
+pub unsafe fn f3_sum(mut _0: T1_RefSlice) -> u64 {
+    let mut _1: u64 = rt::zeroed();
+    let mut _2: u64 = rt::zeroed();
+    let mut _3: usize = rt::zeroed();
+    let mut _4: bool = rt::zeroed();
+    let mut _5: usize = rt::zeroed();
+    let mut _6: usize = rt::zeroed();
+    let mut _7: u64 = rt::zeroed();
+    let mut _8: usize = rt::zeroed();
+    let mut _9: u8 = rt::zeroed();
+    let mut _10: *mut u8 = rt::zeroed();
+    let mut _12: usize = rt::zeroed();
+    let mut _16: *mut u8 = rt::zeroed();
+    _2 = 0u64;
+    _3 = 0usize;
+    'b0: {
+        'l1: loop {
             _5 = _3;
-            _6 = core_slice_impl_RefSlice_a_T_3_len__u8(_0);
+            _6 = f4_len(_0);
             _4 = _5 < _6;
-            if (_4) {
+            if _4 {
                 _8 = _3;
                 _12 = _0.f1;
                 _10 = _0.f0;
-                _12 = _12 - _8;
-                _12 = _12 - UINT64_C(1);
-                _16 = (unsigned char *)((uintptr_t)_10 + _8);
-                memcpy(&_9, _16, 1);
-                _7 = (uint64_t)_9;
-                _2 = _2 + _7;
-                _3 = _3 + UINT64_C(1);
+                _12 = rt::Int::sub(_12, _8);
+                _12 = rt::Int::sub(_12, 1usize);
+                _16 = _10.wrapping_add(_8);
+                _9 = _16.read();
+                _7 = _9 as u64;
+                _2 = rt::Int::add(_2, _7);
+                _3 = rt::Int::add(_3, 1usize);
             } else {
-                goto end1;
+                break 'b0;
             }
         }
     }
-    end1:;
     _1 = _2;
     return _1;
 }
@@ -142,7 +143,7 @@ uint64_t spike_sum(struct core_slice_RefSlice__u8 _0) {
 </td></tr>
 </table>
 
-The proof is [one invariant and one measure](rattle/spike/proofs/Invariants.antt) for the loop, and [a set of lemmas](rattle/spike/proofs/Lib.antt) for Rattle's tactic. The MIR on this page leaves out variables that are listed and never used.
+The proof is [one invariant and one measure](rattle/spike/proofs/Invariants.antt) for the loop, and [a set of lemmas](rattle/spike/proofs/Lib.antt) for Rattle's tactic. The MIR on this page leaves out variables that are listed and never used. `rt::Int::sub` is `unchecked_sub` on a 64-bit machine, where a debug build checks it, and aborts on overflow on a 32-bit one.
 
 ## A drop flag
 
@@ -203,21 +204,56 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 
 ## What the translator covers
 
-- **Types**: unsigned integers up to 64 bits, `bool`, `()`, pointers, structs and arrays.
-- **Values**: arithmetic, comparisons, casts, `load`, `store` and addresses of fields and elements.
-- **Control flow**: `cond`, `switch`, `block`, `loop`, `exit`, `return`, stack storage and direct calls.
+- **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
+- **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
+- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
+- **Platforms**: any that `rustc` has. The compiler works out each layout for 32 or 64 bits, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones.
 
-It refuses anything else and names it: enums, signed integers, floats, traits, allocation, threads and system calls. So it refuses `route`, whose `Vec` is generic over an allocator. The C is for 64-bit little-endian machines, since Rattle lays out types before it writes MIR, and it refuses to compile elsewhere. We have only run it on x86-64 Linux.
+It refuses anything else and names it, such as spawning a thread, files, the network and other system calls. All of [`rattle/wait`](#waiting) translates and compiles for x86-64 and wasm32, but we have only run it with Rattle.
 
-Three of its rules guard against C's own undefined behavior:
+All 26 of [Rattle's first programs](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs) translate, so `mir2rs` refuses none, and each prints what Rattle expects. Six of them are meant to panic, and those abort.
 
-- Arithmetic is on `uint64_t` and then cut to its type, since C turns a `uint8_t` into a signed `int`.
-- Every access is a `memcpy`, since MIR has no aliasing rules.
-- An address is worked out as a number, since a C pointer may not leave its object.
+Some of its rules guard against Rust's own undefined behavior:
+
+- MIR has no aliasing rules, so there are only raw pointers and no references.
+- A Rattle `Relaxed` atomic promises more than Rust's, so it becomes `Acquire`, `Release` or `AcqRel`.
+- Rattle proved most arithmetic can't overflow, so on 64-bit machines it is `unchecked_add` and the like.
+
+## What safe Rust can call
+
+`mir2rs` writes a safe function only if a caller can't break what Rattle's proof takes for granted. Otherwise it refuses, and says why:
+
+| In Rattle | In Rust |
+|---|---|
+| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `Option`, `Result` | The same |
+| `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](rattle/spike/src/main.rt) |
+| A public `Copy` type | A type with private fields, which only proven code can make, such as its `TryFrom` |
+| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused |
+| A type that has to be dropped, such as `Vec`, or that can't be (`!Drop`) | Refused, for now |
+| A generic function or a trait whose laws a proof uses | Refused |
+
+```rust
+let column = boundary::Column::try_from(5)?; // fails for 8 and above
+boundary::mask(column); // 32, with nothing left to check
+```
+
+A crate can use another that only its proof needs in Rattle. [`boundary`](generated/boundary/mir2rs.toml) is proven with [`rattle/clock`](rattle/clock), and runs with [`stand-ins`](stand-ins/src/clock.rs), which is `kio`'s clock.
+
+## What is tested
+
+| | `sum`, `tally` | `boundary` | Rattle's first programs |
+|---|---|---|---|
+| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 26 |
+| In release | 203 inputs | 203 inputs | 26 |
+| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 26 |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes | |
+| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 26, only compiled |
+
+`just ci` runs the first two columns, except for Miri, which needs a nightly Rust. Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match. We have only run the 64-bit Rust on x86-64 Linux.
 
 ## Waiting
 
-[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. It isn't translated to Rust yet. A poll that can't finish returns what it waits for, and registering that is a separate step:
+[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. It isn't shipped as Rust yet. A poll that can't finish returns what it waits for, and registering that is a separate step:
 
 ```rust
 match queue.poll_pop(&mut tasks) {
@@ -245,12 +281,12 @@ They don't say that a woken task runs soon, or that a caller who gets `AlreadyMe
 
 ## Was it painful?
 
-Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to C almost line by line. What it cost:
+Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
 
 - **The toolchain.** Anthropic publishes no compiler, and building it took 2 hours and 10 minutes on 24 cores. [Others got the same file](https://github.com/anthropics/rattle/issues/13), byte for byte. Each user then has to prove the standard library too. We did both once, and `just toolchain` downloads the result.
 - **The sandbox.** This took the most fixing. Rattle's build expects an ordinary Linux, and Ubuntu's AppArmor lets only its own `bwrap` make a sandbox.
-- **Generics.** Even `bytes.len()` is a call to a generic function, so the translator has to make an instance for each type.
-- **Allocation.** `route` reaches 14 functions, and those need traits, enums and aborts. That is the next real piece of work.
+- **Generics.** Even `bytes.len()` is a call to a generic function, so the translator has to make an instance for each type, and work out which `impl` it uses.
+- **The boundary.** Most of what a proof takes for granted isn't in the MIR, so `mirtext` reads it from the source.
 
 ## Proving a crate
 
@@ -282,7 +318,10 @@ just migrate path/to/rust path/to/new --off feature=lab
 nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
-just mir                        # prove rattle/spike again, and rewrite its MIR, answers and C
+just mir                        # prove rattle/spike and rattle/boundary again, and rewrite their MIR, answers and Rust
+just mir2rs                     # rewrite only the Rust, from the MIR we have
+just first-programs             # translate Rattle's first programs, and compare what they print
+just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes
 just bootstrap                  # build the compiler from source instead, which takes hours

@@ -150,6 +150,9 @@ def prove(crate, pool):
         pool.submit(rattle, "interface", crate.file("rti"), *named, "--codegen-output", crate.file("rtc"), *source),
         pool.submit(rattle, "bodies", crate.file("rtb"), *named, "--export-output", crate.file("rtg"), *source),
     ]
+    if crate.is_program:
+        # The items that macros write, which `mirtext interface` reads.
+        compiled.append(pool.submit(rattle, "expand", crate.file("expansion"), *named, *source))
 
     logic = ["--checked-logic", STDLIB / "checked_logic", *logic_words("logic")]
     depth = [] if crate.depth is None else ["--max-type-depth", crate.depth]
@@ -361,7 +364,7 @@ def make_stdlib(pool):
 
 def make_mirtext():
     labels = ["codegen", "object"]
-    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir")]
+    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "syntax")]
     script = """
         source bootstrap/steps.sh
         for label; do crates "$label"; done | awk '!seen[$0]++' | while read -r crate; do

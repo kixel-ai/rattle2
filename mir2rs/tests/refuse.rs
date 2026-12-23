@@ -95,7 +95,7 @@ fn export_all(
     );
     write("program.mir", mir);
     write("interface.txt", interface);
-    mir2rs::generate(&folder.path().join("mir2rs.toml"))
+    mir2rs::generate(&folder.path().join("mir2rs.toml"), mir2rs::Goal::Speed)
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";

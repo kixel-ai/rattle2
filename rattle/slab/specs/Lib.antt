@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, length, take, ℕ, ⊤, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from Rattle.slab.types use store-Slab, store-SliceRef
+from native.List use get_elem?
+
+-- ---- Pieces
+
+-- A piece lies in the published front of its slab.
+abbrev pub Held : List store-Slab → store-SliceRef → Type 0
+Held slabs piece = (slab : store-Slab) × (get_elem? slabs piece.slab ≡ Some slab) × (piece.offset + piece.len ≤ slab.published)
+
+abbrev pub AllHeld : List store-Slab → List store-SliceRef → Type 0
+AllHeld _ [] = ⊤
+AllHeld slabs (piece ∷ rest) = Held slabs piece × AllHeld slabs rest
+
+-- What a piece reads.
+abbrev pub cut : store-SliceRef → Option store-Slab → List ℕ
+cut _ None = []
+cut piece (Some slab) = take piece.len (drop piece.offset slab.bytes)
+
+abbrev pub content : List store-Slab → store-SliceRef → List ℕ
+content slabs piece = cut piece (get_elem? slabs piece.slab)
+
+-- How many of the pieces are of one slab.
+abbrev pub readers_of : ℕ → List store-SliceRef → ℕ
+readers_of _ [] = 0
+readers_of slab (piece ∷ rest) = cond (eqb piece.slab slab) 1 0 + readers_of slab rest
+
+-- ---- Who reads
+
+-- These pieces are out. Each slab counts at least those of it, and more if a caller has lost some.
+abbrev pub Accounts : List store-Slab → List store-SliceRef → Type 0
+Accounts slabs pieces =
+    ((i : ℕ) (slab : store-Slab) → get_elem? slabs i ≡ Some slab → readers_of i pieces ≤ slab.readers)
+    × AllHeld slabs pieces
+
+-- Each of the pieces reads the same bytes as before.
+abbrev pub Unmoved : List store-Slab → List store-Slab → List store-SliceRef → Type 0
+Unmoved _ _ [] = ⊤
+Unmoved old new (piece ∷ rest) = (content new piece ≡ content old piece) × Unmoved old new rest
+
+-- If all pieces that are out were accounted for, then so they are after a step that adds those in `added`, and the
+-- others didn't move. This is for any list of pieces, so for the ones that the callers have.
+abbrev pub Follows : List store-Slab → List store-SliceRef → List store-Slab → Type 0
+Follows old added new =
+    (pieces : List store-SliceRef) → Accounts old pieces → Accounts new (added ++ pieces) × Unmoved old new pieces
+
+-- ---- Room
+
+-- This slab takes `need` more bytes and one more reader.
+abbrev pub Ready : List store-Slab → ℕ → ℕ → Type 0
+Ready slabs index need =
+    (slab : store-Slab) × (get_elem? slabs index ≡ Some slab) × (slab.published + need ≤ length slab.bytes)
+        × (slab.readers + 1 < 2 ^ 32)
+
+abbrev pub Even : ℕ → List store-Slab → Type 0
+Even size slabs = (i : ℕ) (slab : store-Slab) → get_elem? slabs i ≡ Some slab → length slab.bytes ≡ size

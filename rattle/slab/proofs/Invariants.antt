@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.slab.crate.given use
+    store-impl-StreamSlab-trim-given, store-impl-StreamSlab-vacant-given
+from Rattle.slab.specs use Even, Follows
+from RattleGenerated.Prelude use [], length, ◌≡◌
+
+abbrev pub store-impl-StreamSlab-trim {𝓁} : store-impl-StreamSlab-trim-given {𝓁, _}
+store-impl-StreamSlab-trim = record {
+  idle = λ now. record {
+    even : Even now.args.self.old.size now.self.old.slabs;
+    keeps : Follows now.args.self.old.slabs [] now.self.old.slabs;
+  };
+  idle-measure = λ now. length now.self.slabs;
+}
+
+abbrev pub store-impl-StreamSlab-vacant {𝓁} : store-impl-StreamSlab-vacant-given {𝓁, _}
+store-impl-StreamSlab-vacant = record {
+  reuse = λ now. now.self.old.slabs ≡ now.args.self.old.slabs;
+  reuse-measure = λ now. length now.self.free;
+}

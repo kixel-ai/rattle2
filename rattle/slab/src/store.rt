@@ -1,0 +1,335 @@
+//! Bytes in slabs of one size. Each slab has a published front, which nobody changes while anyone holds a part of it, and
+//! a writable rest. One owner has the store by `&mut`, so there is no lock and no atomic.
+
+/// How many bytes of which slab. It is linear: whoever has one gives it back with `release`, so a slab's count of readers
+/// is right by construction.
+pub struct SliceRef {
+    slab: u32,
+    offset: u32,
+    len: u32,
+}
+
+impl SliceRef {
+    #[total]
+    pub fn len(&self) -> u32 {
+        self.len
+    }
+}
+
+/// All of the bytes are there from the start, as zeros, so a reader or a socket can get the rest as a plain slice.
+#[derive(Drop)]
+struct Slab {
+    bytes: Vec<u8>,
+    published: usize,
+    readers: u32,
+    ghost split: { published ≤ length bytes },
+    ghost narrow: { length bytes < 2 ^ 32 },
+}
+
+impl Slab {
+    #[total]
+    fn new(size: u32) -> Slab
+        ensures { (length result.bytes ≡ size) × (result.published ≡ 0) × (result.readers ≡ 0) }
+    {
+        Slab { bytes: Vec::zeroed(size as usize), published: 0, readers: 0 }
+    }
+
+    #[total]
+    fn room(&self) -> usize
+        ensures { result ≡ length self.now.bytes - self.now.published }
+    {
+        self.bytes.len() - self.published
+    }
+
+    /// Publishes as much of the front of `bytes` as fits.
+    #[total]
+    fn write(&mut self, bytes: &[u8]) -> u32
+        ensures count { result ≡ min (length self.old.bytes - self.old.published) (length bytes.now) }
+        ensures bytes {
+            self.new.bytes
+            ≡ take self.old.published self.old.bytes
+                ++ (take result bytes.now ++ drop (self.old.published + result) self.old.bytes)
+        }
+        ensures published { self.new.published ≡ self.old.published + result }
+        ensures readers { self.new.readers ≡ self.old.readers }
+    {
+        let count = self.room().min(bytes.len());
+        let (_, rest) = self.bytes.as_mut_slice().split_at_mut(self.published);
+        rest.split_at_mut(count).0.copy_from_slice(bytes.split_at(count).0);
+        self.published += count;
+        count as u32
+    }
+}
+
+/// Which slab is being filled. Small frames that come whole share slabs of their own, so that none keeps a slab of a
+/// large frame, and each is in one piece.
+#[derive(Clone, Copy)]
+enum Lane {
+    Stream,
+    Small,
+}
+
+/// The slabs. What is only for speed, such as `free`, is a guess: `writable` looks at the slab itself before it uses it.
+#[derive(Drop)]
+pub struct StreamSlab {
+    slabs: Vec<Slab>,
+    free: Vec<u32>,
+    stream: Option<u32>,
+    small: Option<u32>,
+    size: u32,
+    limit: u32,
+    ghost even: { specs.Even size slabs },
+}
+
+impl StreamSlab {
+    /// Slabs of `size` bytes, at most `limit` of them. It allocates none until it is written to.
+    #[total]
+    pub fn new(size: u32, limit: u32) -> StreamSlab {
+        StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, size, limit }
+    }
+
+    /// Bytes on the heap for payload: exactly the slabs.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        (self.slabs.len() as u64).saturating_mul(self.size as u64)
+    }
+
+    /// Publishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.
+    #[total]
+    pub fn append(&mut self, bytes: &[u8]) -> Option<SliceRef>
+        ensures {
+            elim result [
+                | Some piece ↦ specs.Follows self.old.slabs [ piece ] self.new.slabs
+                    × (specs.content self.new.slabs piece ≡ take piece.len bytes.now)
+                | None ↦ specs.Follows self.old.slabs [] self.new.slabs
+            ]
+        }
+    {
+        let slab = self.writable(Lane::Stream, 1)?;
+        Some(self.write(slab, bytes))
+    }
+
+    /// Publishes all of `bytes` in one piece. `None` if they are more than a slab, or if there is no room.
+    #[total]
+    pub fn append_whole(&mut self, bytes: &[u8]) -> Option<SliceRef>
+        ensures {
+            elim result [
+                | Some piece ↦ specs.Follows self.old.slabs [ piece ] self.new.slabs
+                    × (specs.content self.new.slabs piece ≡ bytes.now)
+                | None ↦ specs.Follows self.old.slabs [] self.new.slabs
+            ]
+        }
+    {
+        let slab = self.writable(Lane::Small, bytes.len())?;
+        Some(self.write(slab, bytes))
+    }
+
+    /// Publishes more bytes right behind a piece, which grows by them. Returns how many: 0 if something else is there by
+    /// now, or the slab is full.
+    #[total]
+    pub fn extend(&mut self, piece: &mut SliceRef, bytes: &[u8]) -> u32
+        ensures keeps {
+            (others : _) → specs.Accounts self.old.slabs (piece.old ∷ others)
+            → specs.Accounts self.new.slabs (piece.new ∷ others) × specs.Unmoved self.old.slabs self.new.slabs others
+        }
+        ensures bytes {
+            specs.Held self.old.slabs piece.old
+            → specs.content self.new.slabs piece.new
+                ≡ specs.content self.old.slabs piece.old ++ take result bytes.now
+        }
+    {
+        let Some(slab) = self.slabs.get_mut(piece.slab as usize) else { return 0 };
+        if slab.published < piece.offset as usize || slab.published - piece.offset as usize != piece.len as usize {
+            return 0;
+        }
+        let count = slab.write(bytes);
+        piece.len += count;
+        count
+    }
+
+    /// The bytes. `None` only for a piece of another store.
+    #[total]
+    pub fn get(&self, piece: &SliceRef) -> Option<&[u8]>
+        ensures {
+            elim result [
+                | Some bytes ↦ bytes.now ≡ specs.content self.now.slabs piece.now
+                | None ↦ specs.Held self.now.slabs piece.now → ⊥
+            ]
+        }
+    {
+        let slab = self.slabs.get(piece.slab as usize)?;
+        let start = piece.offset as usize;
+        let len = piece.len as usize;
+        if slab.published < start || slab.published - start < len {
+            return None;
+        }
+        Some(slab.bytes.as_slice().split_at(start).1.split_at(len).0)
+    }
+
+    /// One more reader of a part of a piece. `None` if the piece has no such part, or if there are 2^32 readers.
+    #[total]
+    pub fn slice(&mut self, piece: &SliceRef, start: u32, len: u32) -> Option<SliceRef>
+        ensures keeps {
+            specs.Held self.old.slabs piece.now
+            → elim result [
+                | Some part ↦ specs.Follows self.old.slabs [ part ] self.new.slabs
+                    × (specs.content self.new.slabs part
+                        ≡ take len (drop start (specs.content self.old.slabs piece.now)))
+                | None ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        if piece.len < start || piece.len - start < len {
+            return None;
+        }
+        let slab = self.slabs.get_mut(piece.slab as usize)?;
+        let offset = piece.offset.checked_add(start)?;
+        slab.readers = slab.readers.checked_add(1)?;
+        Some(SliceRef { slab: piece.slab, offset, len })
+    }
+
+    /// Gives a piece back. The slab's last one makes all of it writable again.
+    #[total]
+    pub fn release(&mut self, piece: SliceRef)
+        ensures keeps {
+            (others : _) → specs.Accounts self.old.slabs (piece ∷ others)
+            → specs.Accounts self.new.slabs others × specs.Unmoved self.old.slabs self.new.slabs others
+        }
+    {
+        let SliceRef { slab: index, offset: _, len: _ } = piece;
+        let Some(slab) = self.slabs.get_mut(index as usize) else { return };
+        if slab.readers != 1 {
+            slab.readers = slab.readers.saturating_sub(1);
+            return;
+        }
+        slab.readers = 0;
+        slab.published = 0;
+        if self.stream != Some(index) && self.small != Some(index) {
+            self.free.push(index);
+        }
+    }
+
+    /// The writable rest of a slab, of at least `least` bytes, to receive into with no copy. `publish` then makes its
+    /// front readable, if nothing else was written in between.
+    #[total]
+    pub fn tail(&mut self, least: u32) -> Option<&mut [u8]>
+        ensures { specs.Follows self.old.slabs [] self.new.slabs }
+    {
+        let index = self.writable(Lane::Stream, least as usize)?;
+        let slab = &mut self.slabs[index as usize];
+        let published = slab.published;
+        Some(slab.bytes.as_mut_slice().split_at_mut(published).1)
+    }
+
+    /// Publishes the first `count` bytes of what `tail` lent.
+    #[total]
+    pub fn publish(&mut self, count: u32) -> Option<SliceRef>
+        ensures {
+            elim result [
+                | Some piece ↦ specs.Follows self.old.slabs [ piece ] self.new.slabs × (piece.len ≡ count)
+                | None ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        let index = self.stream?;
+        let slab = self.slabs.get_mut(index as usize)?;
+        if slab.room() < count as usize {
+            return None;
+        }
+        slab.readers = slab.readers.checked_add(1)?;
+        let offset = slab.published as u32;
+        slab.published += count as usize;
+        Some(SliceRef { slab: index, offset, len: count })
+    }
+
+    /// Frees the slabs at the end that nobody reads.
+    #[total]
+    pub fn trim(&mut self)
+        ensures { specs.Follows self.old.slabs [] self.new.slabs }
+    {
+        'idle: while let Some(last) = self.slabs.last() {
+            if last.readers > 0 {
+                return;
+            }
+            self.slabs.pop();
+        }
+    }
+
+    #[total]
+    fn write(&mut self, index: u32, bytes: &[u8]) -> SliceRef
+        requires { specs.Ready self.old.slabs index 0 }
+        ensures keeps { specs.Follows self.old.slabs [ result ] self.new.slabs }
+        ensures bytes { specs.content self.new.slabs result ≡ take result.len bytes.now }
+        ensures enough {
+            (need : ℕ) → specs.Ready self.old.slabs index need → need ≤ length bytes.now → need ≤ result.len
+        }
+    {
+        let slab = &mut self.slabs[index as usize];
+        let offset = slab.published as u32;
+        slab.readers += 1;
+        let len = slab.write(bytes);
+        SliceRef { slab: index, offset, len }
+    }
+
+    /// A slab with room for `need` bytes and one more reader.
+    #[total]
+    fn writable(&mut self, lane: Lane, need: usize) -> Option<u32>
+        ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
+        ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index need }
+    {
+        let current = match lane {
+            Lane::Stream => self.stream,
+            Lane::Small => self.small,
+        };
+        if let Some(index) = current {
+            if let Some(slab) = self.slabs.get(index as usize) {
+                if slab.room() >= need && slab.readers < u32::MAX {
+                    return Some(index);
+                }
+            }
+        }
+        self.open(lane, need)
+    }
+
+    /// Moves a lane on to an empty slab.
+    #[cold]
+    #[inline(never)]
+    #[total]
+    fn open(&mut self, lane: Lane, need: usize) -> Option<u32>
+        ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
+        ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index need }
+    {
+        if need > self.size as usize {
+            return None;
+        }
+        let index = self.vacant()?;
+        match lane {
+            Lane::Stream => self.stream = Some(index),
+            Lane::Small => self.small = Some(index),
+        }
+        Some(index)
+    }
+
+    /// An empty slab: one that was used, or a new one.
+    #[total]
+    fn vacant(&mut self) -> Option<u32>
+        ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
+        ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index self.old.size }
+        ensures size { self.new.size ≡ self.old.size }
+    {
+        'reuse: while let Some(index) = self.free.pop() {
+            if let Some(slab) = self.slabs.get_mut(index as usize) {
+                if slab.readers == 0 {
+                    slab.published = 0;
+                    return Some(index);
+                }
+            }
+        }
+        let index = self.slabs.len();
+        if index >= self.limit as usize {
+            return None;
+        }
+        self.slabs.push(Slab::new(self.size));
+        Some(index as u32)
+    }
+}

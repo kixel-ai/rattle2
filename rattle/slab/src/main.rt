@@ -1,0 +1,17 @@
+//! moq's frame storage and the policy of its cache, for one owner. There is no `#![targets(..)]`, so each goal also holds
+//! for a 32-bit `usize`.
+#![never_panics]
+
+pub mod store;
+
+fn main() -> u8 {
+    let mut store = store::StreamSlab::new(64, 4);
+    let Some(mut piece) = store.append(&[1, 2, 3]) else { return 1 };
+    let grown = store.extend(&mut piece, &[4, 5]);
+    let sum = match store.get(&piece) {
+        Some(bytes) => bytes.len() as u32,
+        None => 0,
+    };
+    store.release(piece);
+    if grown == 2 && sum == 5 { 0 } else { 1 }
+}

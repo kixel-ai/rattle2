@@ -37,7 +37,9 @@ pub fn below<'a, V>(map: &'a BTreeMap<Path, V>, prefix: &Path) -> Vec<(&'a Path,
 }
 
 /// Whether `map` has an entry strictly below `prefix`.
-pub fn has_below<V>(map: &BTreeMap<Path, V>, prefix: &Path) -> bool {
+pub fn has_below<V>(map: &BTreeMap<Path, V>, prefix: &Path) -> bool
+    ensures { result ≡ specs.is_some_in (specs.scan_below prefix.now.text map.now) }
+{
     let floor = prefix.floor();
     match map.range((start(&floor), Bound::Unbounded)).next() {
         Some((path, _)) => path.as_str().starts_with(floor.as_str()),
@@ -46,7 +48,9 @@ pub fn has_below<V>(map: &BTreeMap<Path, V>, prefix: &Path) -> bool {
 }
 
 /// The paths of `set` strictly below `prefix`, as one range.
-pub fn below_set<'a>(set: &'a BTreeSet<Path>, prefix: &Path) -> Vec<&'a Path> {
+pub fn below_set<'a>(set: &'a BTreeSet<Path>, prefix: &Path) -> Vec<&'a Path>
+    ensures { specs.names result ≡ specs.scan_below prefix.now.text set.now }
+{
     let floor = prefix.floor();
     let mut found = Vec::new();
     'paths: for path in set.range((start(&floor), Bound::Unbounded)) {

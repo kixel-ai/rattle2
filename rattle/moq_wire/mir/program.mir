@@ -118912,9 +118912,10 @@ impl "kixel_net::path::impl-Path::is_hidden::closure-1::FnMut" {
 fn "kixel_net::path::impl-Path::strip"(_0: non_null, _1: non_null) -> t1 {
     term t0 = core::str::RefStr
     term t1 = core::option::Option<t0>
-    term t2 = impl "core::str::pattern::impl-Pattern-for-str"
-    term t3 = u32
-    term t4 = impl "core::str::pattern::impl-Pattern-for-char"
+    term t2 = u8
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = impl "core::str::pattern::impl-Pattern-for-str"
+    term t5 = const 1
     let _2: t1
     let _3: t0
     let _4: bool
@@ -118926,14 +118927,18 @@ fn "kixel_net::path::impl-Path::strip"(_0: non_null, _1: non_null) -> t1 {
     let _10: t0
     let _11: t1
     let _12: bool
-    let _13: non_null
-    let _14: non_null
-    let _15: usize
-    let _16: u32
-    let _17: unit
-    let _18: raw_pointer
-    let _19: non_null
-    let _20: non_null
+    let _13: t0
+    let _14: t0
+    let _15: non_null
+    let _16: t3
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
     _4 = call "kixel_net::path::impl-Path::is_empty"(_1)
     cond _4 {
         _6 = call "kixel_net::path::impl-Path::as_str"(_0)
@@ -118942,9 +118947,9 @@ fn "kixel_net::path::impl-Path::strip"(_0: non_null, _1: non_null) -> t1 {
     }
     _8 = call "kixel_net::path::impl-Path::as_str"(_0)
     _9 = call "kixel_net::path::impl-Path::as_str"(_1)
-    _7 = call "core::str::search::impl-RefStr-a::strip_prefix"<t0, t2>(_8, _9)
-    _16 = variant_of _7
-    switch _16 {
+    _7 = call "core::str::search::impl-RefStr-a::strip_prefix"<t0, t4>(_8, _9)
+    _20 = variant_of _7
+    switch _20 {
         1 => {
             _10 = extract _7.1.0
             _3 = _10
@@ -118961,7 +118966,12 @@ fn "kixel_net::path::impl-Path::strip"(_0: non_null, _1: non_null) -> t1 {
     cond _12 {
         _2 = construct t1.1(_3)
     } else {
-        _2 = call "core::str::search::impl-RefStr-a::strip_prefix"<t3, t4>(_3, 47:u32)
+        _13 = _3
+        _15 = static_pointer "kixel_net::path::impl-Path::strip::string-0"
+        _19 = const_value t5
+        _16 = construct t3.0(_15, _19)
+        _14 = construct t0.0(_16)
+        _2 = call "core::str::search::impl-RefStr-a::strip_prefix"<t0, t4>(_13, _14)
     }
     return _2
 }
@@ -141736,6 +141746,11 @@ fn "core::str::search::impl-RefStr-a::strip_prefix"<t0, t1>(_0: t2, _1: t0) -> t
         _16 = call method t7.#bb6fbcc5043d0a1c.0(_12)
         return _3
     }
+}
+
+static "kixel_net::path::impl-Path::strip::string-0": t0 {
+    term t0 = [u8; 1]
+    initial bytes t0.0 "2f"
 }
 
 impl "std::sync::arc::impl-Deref-for-Arc-T"<t0> {

@@ -1,14 +1,19 @@
 -- What each loop keeps true.
 
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use None, ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.kixel_route.crate.given use prefix-below-given
-from Rattle.kixel_route.specs.Prefix use Beyond, Climbs, nows, scan_below
+from Rattle.kixel_route.crate.given use 
+    claim-has-given, claim-takes-given, offer-impl-Here-is_closed-given,
+    offer-impl-Here-is_draining-given, offer-impl-Offer-onward-given,
+    offer-impl-Offer-visits-given, offer-names-given, prefix-below-given,
+    prefix-below_set-given
+from Rattle.kixel_route.specs.Prefix use Beyond, Climbs, bare, names, nows, scan_below
+from Rattle.kixel_route.specs.Rule use crosses, drained, drains_on, fresh, on_chain, shut_after, visits
 from Rattle.std.contracts use
     collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
     shared-ArcStr-read-Hidden
-from std.List use ◌++◌
+from std.List use [], ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub prefix-below {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
@@ -19,4 +24,47 @@ prefix-below generics = record {
       (nows now.found ++ scan_below now.prefix.now.text now.entries-iterator
         ≡ scan_below now.prefix.now.text now.map.now)
       × Climbs now.entries-iterator × Beyond now.prefix.now.text now.entries-iterator;
+}
+
+abbrev pub offer-impl-Offer-onward {𝓁} : offer-impl-Offer-onward-given {𝓁, _}
+offer-impl-Offer-onward = record { hops = λ now. now.path ++ now.hops-iterator ≡ now.self.now.path; }
+
+abbrev pub claim-takes {𝓁} : claim-takes-given {𝓁, _}
+claim-takes = record {
+  relays = λ now. fresh now.seen now.me.id now.relays-iterator ≡ fresh [] now.me.id now.chain.now;
+}
+
+abbrev pub claim-has {𝓁} : claim-has-given {𝓁, _}
+claim-has = record {
+  relays = λ now. on_chain now.relay.id now.relays-iterator ≡ on_chain now.relay.id now.chain.now;
+}
+
+abbrev pub offer-names {𝓁} : offer-names-given {𝓁, _}
+offer-names = record { hops = λ now. crosses now.relay.id now.hops-iterator ≡ crosses now.relay.id now.path.now; }
+
+abbrev pub offer-impl-Offer-visits {𝓁} : offer-impl-Offer-visits-given {𝓁, _}
+offer-impl-Offer-visits = record {
+  hops = λ now. visits now.node now.hops-iterator ≡ visits now.node now.self.now.path;
+}
+
+abbrev pub offer-impl-Here-is_draining {𝓁} : offer-impl-Here-is_draining-given {𝓁, _}
+offer-impl-Here-is_draining = record {
+  hops = λ now.
+      drains_on (drained now.self.now.draining.now) now.hops-iterator
+      ≡ drains_on (drained now.self.now.draining.now) now.path.now;
+}
+
+abbrev pub offer-impl-Here-is_closed {𝓁} : offer-impl-Here-is_closed-given {𝓁, _}
+offer-impl-Here-is_closed = record {
+  hops = λ now.
+      shut_after now.self.now.dead.now now.self.now.closed.now now.far now.hops-iterator
+      ≡ shut_after now.self.now.dead.now now.self.now.closed.now None now.path.now;
+}
+
+abbrev pub prefix-below_set {𝓁} : prefix-below_set-given {𝓁, _}
+prefix-below_set = record {
+  paths = λ now.
+      (names now.found ++ scan_below now.prefix.now.text (bare now.paths-iterator)
+        ≡ scan_below now.prefix.now.text now.set.now)
+      × Climbs (bare now.paths-iterator) × Beyond now.prefix.now.text (bare now.paths-iterator);
 }

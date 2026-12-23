@@ -7,7 +7,7 @@ from Rattle.kixel_net.specs.Path use floor, text_cmp, under
 from Rattle.kixel_net.types use path-Path as Path
 from Rattle.std.specs.Collections.BTree use Each
 from RattleOwnership.References use RefValue
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Path use ◌≡◌
@@ -23,6 +23,13 @@ start_of floor = start_by floor.now.text floor
 abbrev pub At : (above text : List ℕ) → Type 0
 At above text = (text_cmp (floor above) text ≢ Greater) × (above ≡ [] → text ≢ [])
 
+-- A set is a map to nothing.
+abbrev pub bare : List Path → List (Path × Unit {0})
+bare paths = map (λ (it : Path). (it, tt)) paths
+
+abbrev pub names : List (RefValue Path) → List (Path × Unit {0})
+names found = map (λ (it : RefValue Path). (it.now, tt)) found
+
 mod _ {V : Type 0} where
   -- What a list of borrowed entries reads.
   abbrev pub nows : List (RefValue Path × RefValue V) → List (Path × V)
@@ -33,6 +40,10 @@ mod _ {V : Type 0} where
   scan_below _ [] = []
   scan_below above (first ∷ rest) =
       cond (under above first.0.text) (first ∷ scan_below above rest) (scan_below above rest)
+
+  abbrev pub is_some_in : List (Path × V) → Bool
+  is_some_in [] = false
+  is_some_in (_ ∷ _) = true
 
   -- ---- For the loop
 

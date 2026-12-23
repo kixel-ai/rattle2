@@ -104,7 +104,7 @@ kongest: toolchain
 # Compare rattle/moq_wire with moq's own crates, on this many random inputs of each kind. It gets moq from GitHub.
 wire count="4000000":
     parity/wire/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }}
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }} wire
 
 # Record what moq's own crates answer, which `just ci` compares with rattle/moq_wire. Then run `just mir moq_wire`.
 wire-record:
@@ -119,4 +119,19 @@ wire-sim:
 
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
-    quest gate python3 -I rattle/moq_wire/bugs.py
+    quest gate python3 -I rattle/bugs.py moq_wire
+
+# Compare rattle/moq_route with kixel-net and moq-net, on this many random scripts of each kind. It gets moq from GitHub.
+route count="100000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- $(({{ count }} * 8)) route
+
+# Record what kixel-net and moq-net answer, which `just ci` compares with rattle/moq_route. Then run `just mir moq_route`.
+route-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record route >.tmp/wire/route.txt
+    mv .tmp/wire/route.txt rattle/moq_route/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_route.
+route-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_route

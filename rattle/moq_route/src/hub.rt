@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 
-use crate::api::{Broadcast, Edit, Filing, Forward, Gone, Hub, Msg, NodeName, Output, Path, Report, Role, Served, Via};
+use crate::api::{Broadcast, Change, Edit, Filing, Forward, Gone, Hub, Msg, NodeName, Output, Path, Report, Role, Served, Via};
 use crate::script::{Script, put, put_bool, put_option, put_path, put_text};
 use crate::show::{
     any_broadcast, any_change, any_edit, any_msg, any_node, any_port, node, put_attr, put_msg, put_node, put_priority,
@@ -433,6 +433,23 @@ impl Hubs {
                 } else if script.one_in(3) {
                     self.hub(at)?.release_orphans();
                 } else {
+                    self.hub(at)?.flush();
+                }
+            }
+            // So many changes that a session which reads none of them has them coalesced.
+            34 | 35 => {
+                let at = script.byte() as usize % self.nodes.len().max(1);
+                let broadcast = any_broadcast(script)?;
+                let filing = Filing { marked: script.one_in(4), remote: false };
+                let change = any_change(script)?;
+                for _ in 0..34 {
+                    for change in [change.clone(), Change::Ended] {
+                        self.hub(at)?.own_batch(vec![(filing, broadcast.clone(), change)]);
+                        self.hub(at)?.flush();
+                    }
+                }
+                if script.one_in(2) {
+                    self.hub(at)?.own_batch(vec![(filing, broadcast, change)]);
                     self.hub(at)?.flush();
                 }
             }

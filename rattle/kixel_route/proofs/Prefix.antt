@@ -11,16 +11,16 @@ from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, 
 use Rattle.kixel_route.crate.needs as needs
 from Rattle.kixel_net.specs.Path use floor, starts, text_cmp, under
 from Rattle.kixel_net.types use path-Path as Path
-from Rattle.kixel_route.specs.Prefix use At, Beyond, Climbs, nows, scan_below, start_by
+from Rattle.kixel_route.specs.Prefix use At, Beyond, Climbs, bare, is_some_in, names, nows, scan_below, start_by
 from Rattle.std.contracts use
     collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
     shared-ArcStr-read-Hidden
-from Rattle.std.specs.Collections.BTree use Ascends, Each, pick
+from Rattle.std.specs.Collections.BTree use Ascends, Each, keys, pick
 from Rattle.std.specs.Collections.KeyRanges use at_key, below, in_range, tie_as
 from RattleGenerated.Prelude use inl, inr
 from RattleOwnership.References use RefValue
 from native.List use drop, length, take
-from std.Bool use false, true
+from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
@@ -189,25 +189,30 @@ mod _ {V : Type 0} where
       keeps text kept =
           (λ late. kept (rw (is ∙ refl, late) refl), λ none. grind)
 
-  took : (above : List ℕ) (found : List (RefValue Path × RefValue V)) (it : RefValue Path × RefValue V)
-      (rest all : List (Path × V))
-      → under above it.0.now.text ≡ true → nows found ++ scan_below above ((it.0.now, it.1.now) ∷ rest) ≡ all
-      → nows (found ++ [ it ]) ++ scan_below above rest ≡ all
-  took above found it rest all is before =
-      ap (λ front. front ++ scan_below above rest) (nows-push found it)
-      ∙ append_assoc (nows found) [ (it.0.now, it.1.now) ] (scan_below above rest)
-      ∙ ap (λ more. nows found ++ more) (grind (is))
+  took : (above : List ℕ) (front : List (Path × V)) (first : Path × V) (rest all : List (Path × V))
+      → under above first.0.text ≡ true → front ++ scan_below above (first ∷ rest) ≡ all
+      → (front ++ [ first ]) ++ scan_below above rest ≡ all
+  took above front first rest all is before =
+      append_assoc front [ first ] (scan_below above rest)
+      ∙ ap (λ more. front ++ more) (grind (is))
       ∙ before
 
-  ended : (above : List ℕ) (found : List (RefValue Path × RefValue V)) (first : Path × V)
-      (rest all : List (Path × V))
+  ended : (above : List ℕ) (front : List (Path × V)) (first : Path × V) (rest all : List (Path × V))
       → starts (floor above) first.0.text ≡ false
-      → (nows found ++ scan_below above (first ∷ rest) ≡ all) × Climbs (first ∷ rest) × Beyond above (first ∷ rest)
-      → nows found ≡ all
-  ended above found first rest all misses before =
+      → (front ++ scan_below above (first ∷ rest) ≡ all) × Climbs (first ∷ rest) × Beyond above (first ∷ rest)
+      → front ≡ all
+  ended above front first rest all misses before =
       let none : scan_below above (first ∷ rest) ≡ [] =
         grind (under-starts above first.0.text, none-left above first rest before.2.0 misses before.1.0) in
-      sym (append-nil (nows found)) ∙ ap (λ more. nows found ++ more) (sym none) ∙ before.0
+      sym (append-nil front) ∙ ap (λ more. front ++ more) (sym none) ∙ before.0
+
+names-push : (found : List (RefValue Path)) (it : RefValue Path) → names (found ++ [ it ]) ≡ names found ++ [ (it.now, tt) ]
+names-push [] it = refl
+names-push (first ∷ found) it = ap (λ rest. (first.now, tt) ∷ rest) (names-push found it)
+
+bare-keys : (list : List (Path × Unit {0})) → bare (keys list) ≡ list
+bare-keys [] = refl
+bare-keys (first ∷ rest) = ap (λ rest. first ∷ rest) (bare-keys rest)
 
 taken-starts : (start text : List ℕ) → take (length start) text ≡ start → starts start text ≡ true
 taken-starts [] text is = refl
@@ -252,7 +257,8 @@ prefix-below-entries-preserved generics known =
         known.as_str-2.ensures.value, known.floor-floor.ensures.value) in
     let is = starts-under above it.0.now.text now.2.0 (taken-starts (floor above) it.0.now.text starting) in
     (ap (λ found. nows found ++ scan_below above known.borrow-next.new) known.push.ensures.value
-       ∙ took above known.entries.found it known.borrow-next.new all is now.0,
+       ∙ ap (λ front. front ++ scan_below above known.borrow-next.new) (nows-push known.entries.found it)
+       ∙ took above (nows known.entries.found) (it.0.now, it.1.now) known.borrow-next.new all is now.0,
      now.1.1, now.2.1)
 
 pub prefix-below-returns {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
@@ -270,9 +276,110 @@ prefix-below-returns generics known =
           let missing : take (length (floor above)) it.0.now.text ≢ floor above =
             grind_qf only (way.starts_with.ensures.value, way.if-not-starts_with.is, way.as_str.ensures.value,
               way.as_str-2.ensures.value, known.floor-floor.ensures.value) in
-          ended above known.entries.found (it.0.now, it.1.now) known.borrow-next.new all
+          ended above (nows known.entries.found) (it.0.now, it.1.now) known.borrow-next.new all
             (missed-starts (floor above) it.0.now.text missing) (subst Now split known.entries.invariant)
       | inr way ↦
           let none : known.entries.entries-iterator ≡ [] = grind_qf only (known.next.ensures.value, way.in-None.is) in
           sym (append-nil (nows known.entries.found)) ∙ (subst Now none known.entries.invariant).0
+    ]
+
+-- The first entry of the range lies below the path if any does.
+first-below : (above : List ℕ) {V : Type 0} (first : Path × V) (rest list : List (Path × V))
+    → Rest above list (first ∷ rest) → is_some_in (scan_below above list) ≡ starts (floor above) first.0.text
+first-below above first rest list is = by (starts (floor above) first.0.text) refl
+  where
+    by : (it : Bool) → starts (floor above) first.0.text ≡ it
+        → is_some_in (scan_below above list) ≡ starts (floor above) first.0.text
+    by true it =
+        ap is_some_in (sym is.0) ∙ grind (starts-under above first.0.text is.2.0 it, it)
+    by false it =
+        ap is_some_in (sym is.0)
+        ∙ grind (under-starts above first.0.text, none-left above first rest is.2.0 it is.1.0, it)
+
+pub prefix-has_below-returns {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    → ⦃b : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃c : shared-ArcStr-read-Hidden {𝓁}⦄
+    → needs.prefix-has_below-returns-goal {𝓁}
+prefix-has_below-returns generics known =
+    let list = known.args.map.now in
+    let above = known.args.prefix.now.text in
+    let start : RefValue Path = record { now = known.floor-floor.result } in
+    let is = in-asked above start list known.floor-floor.ensures.value (climbs list known.range.ensures.valid.ascends) in
+    let same : known.range.result ≡ asked (floor above) start list =
+      known.range.ensures.all
+      ∙ ap (λ from. in_range Order list (at_key (λ (it : RefValue Path). it.now) from) Unbounded) known.start.ensures.value
+      ∙ ap (λ text. asked text start list) known.floor-floor.ensures.value in
+    let rest = subst⁻¹ (Rest above list) same is in
+    elim known.match-next.branch [
+      | inl way ↦
+          let it = way.in-Some.field-0 in
+          let split : known.range.result ≡ (it.0.now, it.1.now) ∷ known.borrow-next.new =
+            grind_qf only (known.next.ensures.value, way.in-Some.is) in
+          let first = first-below above (it.0.now, it.1.now) known.borrow-next.new list (subst (Rest above list) split rest) in
+          let texts : (way.as_str.result.now ≡ it.0.now.text) × (way.as_str-in-Some.result.now ≡ floor above) =
+            grind_qf only (way.as_str.ensures.value, way.as_str-in-Some.ensures.value, known.floor-floor.ensures.value) in
+          let by : (has : Bool) → way.starts_with.result ≡ has → has ≡ starts (floor above) way.in-Some.field-0.0.now.text = λ has.
+            elim has as (λ has. way.starts_with.result ≡ has → has ≡ starts (floor above) way.in-Some.field-0.0.now.text) [
+            | true ↦ λ is. sym (taken-starts (floor above) way.in-Some.field-0.0.now.text
+                (grind_qf only (way.starts_with.ensures.value, is, texts.0, texts.1)))
+            | false ↦ λ is. sym (missed-starts (floor above) way.in-Some.field-0.0.now.text
+                (grind_qf only (way.starts_with.ensures.value, is, texts.0, texts.1)))
+          ] in
+          way.value-is ∙ by way.starts_with.result refl ∙ sym first
+      | inr way ↦
+          let none : known.range.result ≡ [] = grind_qf only (known.next.ensures.value, way.in-None.is) in
+          way.value-is ∙ ap is_some_in (subst (Rest above list) none rest).0
+    ]
+
+pub prefix-below_set-paths-init {𝓁} : needs.prefix-below_set-paths-init-goal {𝓁}
+prefix-below_set-paths-init known =
+    let list = known.args.set.now in
+    let above = known.args.prefix.now.text in
+    let start : RefValue Path = record { now = known.floor-floor.result } in
+    let is = in-asked above start list known.floor-floor.ensures.value (climbs list known.range.ensures.valid.ascends) in
+    let same : bare known.range.result ≡ asked (floor above) start list =
+      ap bare known.range.ensures.all
+      ∙ bare-keys _
+      ∙ ap (λ from. in_range Order list (at_key (λ (it : RefValue Path). it.now) from) Unbounded) known.start.ensures.value
+      ∙ ap (λ text. asked text start list) known.floor-floor.ensures.value in
+    let rest = subst⁻¹ (Rest above list) same is in
+    (ap (λ found. names found ++ scan_below above (bare known.range.result)) known.new-found.ensures.value ∙ rest.0,
+     rest.1, rest.2)
+
+pub prefix-below_set-paths-preserved {𝓁} : needs.prefix-below_set-paths-preserved-goal {𝓁}
+prefix-below_set-paths-preserved known =
+    let above = known.args.prefix.now.text in
+    let all = scan_below above known.args.set.now in
+    let it = known.in-Some.field-0 in
+    let split : known.paths.paths-iterator ≡ it.now ∷ known.borrow-next.new =
+      grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let now = subst (λ rest. (names known.paths.found ++ scan_below above (bare rest) ≡ all) × Climbs (bare rest)
+        × Beyond above (bare rest)) split known.paths.invariant in
+    let starting : take (length (floor above)) it.now.text ≡ floor above =
+      grind_qf only (known.starts_with.ensures.value, known.if-not-starts_with.is, known.as_str.ensures.value,
+        known.as_str-2.ensures.value, known.floor-floor.ensures.value) in
+    let is = starts-under above it.now.text now.2.0 (taken-starts (floor above) it.now.text starting) in
+    (ap (λ found. names found ++ scan_below above (bare known.borrow-next.new)) known.push.ensures.value
+       ∙ ap (λ front. front ++ scan_below above (bare known.borrow-next.new)) (names-push known.paths.found it)
+       ∙ took above (names known.paths.found) (it.now, tt) (bare known.borrow-next.new) all is now.0,
+     now.1.1, now.2.1)
+
+pub prefix-below_set-returns {𝓁} : needs.prefix-below_set-returns-goal {𝓁}
+prefix-below_set-returns known =
+    let above = known.args.prefix.now.text in
+    let all = scan_below above known.args.set.now in
+    let Now : List Path → Type 0 = λ rest. (names known.paths.found ++ scan_below above (bare rest) ≡ all)
+        × Climbs (bare rest) × Beyond above (bare rest) in
+    elim known.after-paths.branch [
+      | inl way ↦
+          let it = way.in-Some.field-0 in
+          let split : known.paths.paths-iterator ≡ it.now ∷ known.borrow-next.new =
+            grind_qf only (known.next.ensures.value, way.in-Some.is) in
+          let missing : take (length (floor above)) it.now.text ≢ floor above =
+            grind_qf only (way.starts_with.ensures.value, way.if-not-starts_with.is, way.as_str.ensures.value,
+              way.as_str-2.ensures.value, known.floor-floor.ensures.value) in
+          ended above (names known.paths.found) (it.now, tt) (bare known.borrow-next.new) all
+            (missed-starts (floor above) it.now.text missing) (subst Now split known.paths.invariant)
+      | inr way ↦
+          let none : known.paths.paths-iterator ≡ [] = grind_qf only (known.next.ensures.value, way.in-None.is) in
+          sym (append-nil (names known.paths.found)) ∙ (subst Now none known.paths.invariant).0
     ]

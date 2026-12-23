@@ -35,10 +35,10 @@ cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 # Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
-for it in parity/wire/{src,benches,moq-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
+for it in parity/wire/{src,benches,moq-net,kixel-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest -p moq_wire
+cargo test --release -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest -p moq_wire -p moq_route
 """
 
 # AddressSanitizer, also for leaks.
@@ -56,7 +56,7 @@ paths = [
   "stand-ins/**",
   "wait/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest -p moq_wire --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest -p moq_wire -p moq_route --tests"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.
 [tests.wasm32]

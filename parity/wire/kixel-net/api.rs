@@ -19,7 +19,9 @@ use crate::route::{self, Stats, relay};
 use crate::transport::Liveness;
 
 pub use crate::goaway::{Error as GoawayError, Goaway};
-pub use crate::route::node::{Attr, Broadcast, Change, Claim, Filing, Gone, Msg, Output, Served, Via};
+pub use crate::route::node::{
+    Attr, Broadcast, Change, Claim, Filing, Gone, Msg, Output, Served, Via,
+};
 pub(crate) use crate::route::relay::{Clear, Held};
 pub use crate::route::relay::{Edit, Hop, NodeName, Offer, Port, Role};
 pub use crate::route::{Error, Kind, within, within_any};
@@ -34,7 +36,7 @@ pub type Event = route::Event<Attr, Identity>;
 pub type Shown = route::Shown<Attr>;
 
 pub fn instant(nanos: u64) -> Instant {
-    Instant::ZERO + Duration::from_nanos(nanos)
+    Instant::ZERO.saturating_add(Duration::from_nanos(nanos))
 }
 
 pub fn nanos(at: Instant) -> u64 {
@@ -339,13 +341,7 @@ impl Hub {
         }
     }
 
-    pub fn serving(
-        &mut self,
-        key: u64,
-        origin: NodeName,
-        broadcast: &Broadcast,
-        ok: bool,
-    ) -> bool {
+    pub fn serving(&mut self, key: u64, origin: NodeName, broadcast: &Broadcast, ok: bool) -> bool {
         self.streams
             .get(&key)
             .is_some_and(|it| it.serving(origin, broadcast, ok))

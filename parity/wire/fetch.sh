@@ -44,7 +44,7 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 	route=$moq/rs/kixel-net/src
 	sed -Ei 's/^(\t*)pub\(super\) (fn|enum|struct) /\1pub(crate) \2 /' "$route"/route/relay.rs
 	# What each stream flushes, a mount's own key, and what wakes a request that waits.
-	sed -Ei 's/^\tfn (lock|flush)\(/\tpub(crate) fn \1(/; s/^\t(key: Key|moved: kio::Shared<u64>),$/\tpub(crate) \1,/' "$route"/route/node.rs
+	sed -Ei 's/^\tfn (lock|flush)\(/\tpub(crate) fn \1(/; s/^struct (State|Locked)/pub(crate) struct \1/; s/^\t(key: Key|moved: kio::Shared<u64>),$/\tpub(crate) \1,/' "$route"/route/node.rs
 	cat >>"$route/lib.rs" <<-'RUST'
 
 		#[path = "../../../../../../parity/wire/kixel-net/api.rs"]

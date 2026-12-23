@@ -67,14 +67,18 @@ pub struct Offer {
 
 impl Offer {
     /// Preference rank of this route offer (lower compares better).
-    pub fn rank(&self) -> Rank {
+    pub fn rank(&self) -> Rank
+        ensures { result ≡ (self.now.draining, record { field-0 = self.now.priority }, self.now.cost) }
+    {
         (self.draining, Reverse(self.priority), self.cost)
     }
 
     /// The route node `me` offers to its own identity `origin`, itself or its marked one, over a link it marked when
     /// `upstream`. The marked identity's route leads through `me`, as if learned on a marked link, so it is never sent
     /// over another.
-    pub fn own(me: NodeName, origin: NodeName, upstream: bool) -> Option<Offer> {
+    pub fn own(me: NodeName, origin: NodeName, upstream: bool) -> Option<Offer>
+        ensures { result ≡ specs.own me origin upstream }
+    {
         if origin.marked && upstream {
             return None;
         }
@@ -88,12 +92,14 @@ impl Offer {
 
     /// This route, as node `me` holds it over its session `session`, sent on to routing neighbour `to` over a link
     /// `me` marked when `upstream`: never to a relay already on its path, or from one marked link to another.
-    pub fn onward(&self, me: NodeName, session: u64, to: NodeName, upstream: bool) -> Option<Offer> {
+    pub fn onward(&self, me: NodeName, session: u64, to: NodeName, upstream: bool) -> Option<Offer>
+        ensures { result ≡ specs.onward self.now me session to.relay.id upstream }
+    {
         if names(&self.path, to.relay) || (self.marked && upstream) {
             return None;
         }
         let mut path = Vec::with_capacity(self.path.len().saturating_add(1));
-        for hop in self.path.iter() {
+        'hops: for hop in self.path.iter() {
             path.push(*hop);
         }
         path.push(Hop { node: me, session });
@@ -103,7 +109,9 @@ impl Offer {
     /// Whether the rule could have built this route to `origin`, as `sender` offers it to relay `me`: the sender
     /// extended a route that led to `origin` and did not name this relay, by its own hop, and never past the longest
     /// path.
-    pub fn is_built(&self, me: Id, origin: NodeName, sender: NodeName) -> bool {
+    pub fn is_built(&self, me: Id, origin: NodeName, sender: NodeName) -> bool
+        ensures { result ≡ true → specs.crosses me.id self.now.path ≡ false }
+    {
         let (Some(first), Some(last)) = (self.path.first(), self.path.last()) else {
             return false;
         };
@@ -126,8 +134,10 @@ impl Offer {
     }
 
     /// Whether its path has this node.
-    pub fn visits(&self, node: NodeName) -> bool {
-        for hop in self.path.iter() {
+    pub fn visits(&self, node: NodeName) -> bool
+        ensures { result ≡ specs.visits node self.now.path }
+    {
+        'hops: for hop in self.path.iter() {
             if hop.node == node {
                 return true;
             }
@@ -198,9 +208,11 @@ pub struct Here<'a> {
 
 impl Here<'_> {
     /// Whether a path crosses a session known closed.
-    fn is_closed(&self, path: &[Hop]) -> bool {
+    fn is_closed(&self, path: &[Hop]) -> bool
+        ensures { result ≡ specs.shut_after self.now.dead.now self.now.closed.now None path.now }
+    {
         let mut far: Option<NodeName> = None;
-        for hop in path {
+        'hops: for hop in path {
             if self.dead.contains_key(hop) {
                 return true;
             }
@@ -218,8 +230,10 @@ impl Here<'_> {
     }
 
     /// Whether a path crosses a node named as draining.
-    fn is_draining(&self, path: &[Hop]) -> bool {
-        for hop in path {
+    fn is_draining(&self, path: &[Hop]) -> bool
+        ensures { result ≡ specs.drains_on (specs.drained self.now.draining.now) path.now }
+    {
+        'hops: for hop in path {
             if self.draining.contains(&hop.node) {
                 return true;
             }
@@ -230,7 +244,13 @@ impl Here<'_> {
     /// `offer`, heard on `port` from a neighbour that sent GOAWAY or is stale when `draining`, as it stands here:
     /// priced and ranked over the link. `None` for one this node never uses: at the longest path, through a session
     /// known closed, or past the metric.
-    pub fn arrive(&self, port: &Port, draining: bool, offer: &Offer) -> Option<Offer> {
+    pub fn arrive(&self, port: &Port, draining: bool, offer: &Offer) -> Option<Offer>
+        ensures {
+            result ≡
+                specs.arrive (specs.knows self.now.draining.now self.now.dead.now self.now.closed.now) port.now.cost
+                    port.now.priority port.now.upstream draining offer.now
+        }
+    {
         if offer.path.len() >= MAX_HOPS || self.is_closed(&offer.path) {
             return None;
         }
@@ -260,7 +280,14 @@ pub type Order = (Rank, bool, bool, usize, Option<NodeName>, Key);
 
 /// How a candidate route orders, lower first: rank, then one with no marked link on its path, which more neighbours
 /// may be sent, the next hop in use (`current`), the shorter path, the neighbour's Node ID, and its session.
-pub fn order(best: &Best, current: Option<Key>) -> Order {
+pub fn order(best: &Best, current: Option<Key>) -> Order
+    ensures {
+        result ≡
+            ((best.now.offer.draining, record { field-0 = best.now.offer.priority }, best.now.offer.cost),
+             best.now.offer.marked, not (specs.is_via best.now.via current), length best.now.offer.path,
+             specs.last best.now.offer.path, best.now.via)
+    }
+{
     let last = match best.offer.path.last() {
         Some(hop) => Some(hop.node),
         None => None,
@@ -269,8 +296,10 @@ pub fn order(best: &Best, current: Option<Key>) -> Order {
 }
 
 /// Whether `path` crosses `relay`, either of its identities.
-pub fn names(path: &[Hop], relay: Id) -> bool {
-    for hop in path {
+pub fn names(path: &[Hop], relay: Id) -> bool
+    ensures { result ≡ specs.crosses relay.id path.now }
+{
+    'hops: for hop in path {
         if hop.node.relay == relay {
             return true;
         }
@@ -302,7 +331,9 @@ pub fn marked_well(path: &[Hop]) -> bool {
 
 /// The pair of relays `hop`'s session joins, as the floor files it, and the session's number: the node that learned
 /// the route over the session, and the node at its far end.
-pub fn floor_of(hop: Hop, far: NodeName) -> ((Id, Id), u64) {
+pub fn floor_of(hop: Hop, far: NodeName) -> ((Id, Id), u64)
+    ensures { result ≡ ((hop.node.relay, far.relay), hop.session) }
+{
     ((hop.node.relay, far.relay), hop.session)
 }
 

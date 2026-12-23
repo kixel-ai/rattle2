@@ -30,6 +30,8 @@ pub fn close(error: u8) -> u8 {
         RouteClose::Role => 2,
         RouteClose::Unasked => 3,
         RouteClose::Other => 4,
+        // No error of the rule closes a session so, and the port has neither.
+        RouteClose::Stalled | RouteClose::Overrun => 0,
     }
 }
 

@@ -3,3 +3,5 @@
 pub mod Prefix
 pub from Prefix use *
 pub from Rattle.kixel_net.specs.Path use within
+pub mod Rule
+pub from Rule use *

@@ -1,0 +1,145 @@
+//! Reading parameters, writing them in another order, and reading them again.
+
+use crate::api::note_error;
+use crate::log::{note_bytes, note_flag, note_some};
+use kuic_base::varint::VarInt;
+use kuic_fields::{ConnectionId, Side};
+use kuic_params::{AddressDiscovery, Order, PreferredAddress, Reserved, TransportParameters};
+
+fn note_address(log: &mut Vec<u64>, it: &PreferredAddress) {
+    match it.v4() {
+        Some((ip, port)) => {
+            note_bytes(log, &ip.octets());
+            log.push(port as u64);
+        }
+        None => log.push(0),
+    }
+    match it.v6() {
+        Some((ip, port)) => {
+            note_bytes(log, &ip.octets());
+            log.push(port as u64);
+        }
+        None => log.push(0),
+    }
+    note_bytes(log, it.connection_id().as_slice());
+    note_bytes(log, &it.stateless_reset_token().0);
+}
+
+fn note_number(log: &mut Vec<u64>, number: Option<VarInt>) {
+    note_some(log, match number {
+        Some(number) => Some(number.into_inner()),
+        None => None,
+    });
+}
+
+fn note_cid(log: &mut Vec<u64>, cid: Option<ConnectionId>) {
+    note_flag(log, cid.is_some());
+    if let Some(cid) = cid {
+        note_bytes(log, cid.as_slice());
+    }
+}
+
+/// Notes a parameter that says something by being there.
+fn note_there(log: &mut Vec<u64>, there: bool) {
+    note_some(log, if there { Some(1) } else { None });
+}
+
+/// Notes every parameter in `kuic`'s order, a default like one that was sent.
+fn note_all(log: &mut Vec<u64>, it: &TransportParameters) {
+    log.push(it.max_idle_timeout().into_inner());
+    log.push(it.max_udp_payload_size().into_inner());
+    log.push(it.initial_max_data().into_inner());
+    log.push(it.initial_max_stream_data_bidi_local().into_inner());
+    log.push(it.initial_max_stream_data_bidi_remote().into_inner());
+    log.push(it.initial_max_stream_data_uni().into_inner());
+    log.push(it.initial_max_streams_bidi().into_inner());
+    log.push(it.initial_max_streams_uni().into_inner());
+    log.push(it.ack_delay_exponent().into_inner());
+    log.push(it.max_ack_delay().into_inner());
+    log.push(it.active_connection_id_limit().into_inner());
+    // Where a reserved one would be.
+    log.push(0);
+    note_flag(log, it.stateless_reset_token().is_some());
+    if let Some(token) = it.stateless_reset_token() {
+        note_bytes(log, &token.0);
+    }
+    note_there(log, it.disable_active_migration());
+    note_number(log, it.max_datagram_frame_size());
+    note_flag(log, it.preferred_address().is_some());
+    if let Some(address) = it.preferred_address() {
+        note_address(log, &address);
+    }
+    note_cid(log, it.original_destination_connection_id());
+    note_cid(log, it.initial_source_connection_id());
+    note_cid(log, it.retry_source_connection_id());
+    note_there(log, it.grease_quic_bit());
+    note_number(log, it.min_ack_delay());
+    note_there(log, it.reset_stream_at());
+    log.push(it.max_receive_timestamps_per_ack().into_inner());
+    log.push(it.receive_timestamps_exponent().into_inner());
+    let path = match it.initial_max_path_id() {
+        Some(path) => Some(path.0 as u64),
+        None => None,
+    };
+    note_some(log, path);
+    note_some(log, match it.address_discovery() {
+        Some(AddressDiscovery::Send) => Some(0),
+        Some(AddressDiscovery::Receive) => Some(1),
+        Some(AddressDiscovery::Both) => Some(2),
+        None => None,
+    });
+    note_some(log, path);
+}
+
+/// The same parameters, each one read and set by itself.
+fn rebuilt(from: &TransportParameters) -> TransportParameters {
+    let mut to = TransportParameters::new();
+    to.set_max_idle_timeout(from.max_idle_timeout());
+    to.set_max_udp_payload_size(from.max_udp_payload_size());
+    to.set_initial_max_data(from.initial_max_data());
+    to.set_initial_max_stream_data_bidi_local(from.initial_max_stream_data_bidi_local());
+    to.set_initial_max_stream_data_bidi_remote(from.initial_max_stream_data_bidi_remote());
+    to.set_initial_max_stream_data_uni(from.initial_max_stream_data_uni());
+    to.set_initial_max_streams_bidi(from.initial_max_streams_bidi());
+    to.set_initial_max_streams_uni(from.initial_max_streams_uni());
+    to.set_ack_delay_exponent(from.ack_delay_exponent());
+    to.set_max_ack_delay(from.max_ack_delay());
+    to.set_active_connection_id_limit(from.active_connection_id_limit());
+    to.set_stateless_reset_token(from.stateless_reset_token());
+    to.set_disable_active_migration(from.disable_active_migration());
+    to.set_max_datagram_frame_size(from.max_datagram_frame_size());
+    to.set_preferred_address(from.preferred_address());
+    to.set_original_destination_connection_id(from.original_destination_connection_id());
+    to.set_initial_source_connection_id(from.initial_source_connection_id());
+    to.set_retry_source_connection_id(from.retry_source_connection_id());
+    to.set_grease_quic_bit(from.grease_quic_bit());
+    to.set_min_ack_delay(from.min_ack_delay());
+    to.set_reset_stream_at(from.reset_stream_at());
+    to.set_max_receive_timestamps_per_ack(from.max_receive_timestamps_per_ack());
+    to.set_receive_timestamps_exponent(from.receive_timestamps_exponent());
+    to.set_initial_max_path_id(from.initial_max_path_id());
+    to.set_address_discovery(from.address_discovery());
+    to
+}
+
+pub fn parameters(bytes: &[u8], client: bool, order: [u8; 26], mark: u64, log: &mut Vec<u64>) {
+    let side = if client { Side::Client } else { Side::Server };
+    let params = match TransportParameters::read(side, bytes) {
+        Ok(params) => params,
+        Err(error) => return note_error(log, &error.error()),
+    };
+    note_all(log, &params);
+    let Some(order) = Order::new(order) else { return };
+    let reserved = if mark % 3 == 0 {
+        None
+    } else {
+        Some(Reserved::new(mark, (mark % 16) as usize, [(mark % 0x100) as u8; 16]))
+    };
+    let mut out = Vec::new();
+    rebuilt(&params).write(&mut out, &order, reserved.as_ref());
+    note_bytes(log, &out);
+    match TransportParameters::read(side, &out) {
+        Ok(params) => note_all(log, &params),
+        Err(error) => note_error(log, &error.error()),
+    }
+}

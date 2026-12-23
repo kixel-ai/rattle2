@@ -1,0 +1,46 @@
+//! In which order parameters are written, so that an endpoint can shuffle its own.
+
+use crate::slot::COUNT;
+
+/// Every slot, once.
+#[derive(Copy, Clone)]
+pub struct Order {
+    slots: [u8; COUNT],
+    ghost all: { specs.Permutes slots },
+}
+
+impl Order {
+    /// The order that has each slot at its own place.
+    pub fn ascending() -> Order {
+        Order { slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25] }
+    }
+
+    /// None, if a slot is missing.
+    pub fn new(slots: [u8; COUNT]) -> Option<Order> {
+        let mut seen = [false; COUNT];
+        let mut left = &slots[..];
+        'slots: while let [rest @ .., slot] = left {
+            left = rest;
+            let slot = *slot as usize;
+            if slot >= COUNT || seen[slot] {
+                return None;
+            }
+            seen[slot] = true;
+        }
+        let mut slot = 0;
+        'seen: while slot < COUNT {
+            if !seen[slot] {
+                return None;
+            }
+            slot += 1;
+        }
+        Some(Order { slots })
+    }
+
+    pub fn slots(&self) -> &[u8]
+        ensures { result.now ≡ self.now.slots }
+        ensures all { specs.Permutes self.now.slots }
+    {
+        &self.slots
+    }
+}

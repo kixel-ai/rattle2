@@ -1,0 +1,23 @@
+-- The counts are read as nested pairs.
+from RattleGenerated.Prelude use ThisTarget
+mod Ecn ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_ack.crate.needs as needs
+from Rattle.kuic_base.specs.Varints use varint
+from std.List use append_assoc, ◌++◌
+from std.Path use ◌≡◌
+
+pub ecn-impl-Field-a-for-EcnCounts-read-returns-in_err-ect0 {𝓁} : needs.ecn-impl-Field-a-for-EcnCounts-read-returns-in_err-ect0-goal {𝓁}
+ecn-impl-Field-a-for-EcnCounts-read-returns-in_err-ect0 known = record {
+  inverse = λ value rest fits is.
+    let one = known.read-ect0.ensures.inverse (value.ect0, (value.ect1, value.ce)) rest fits is in grind_qf only (one.0, known.in_err-ect0.is);
+  within = grind_qf;
+}
+
+pub ecn-impl-Field-a-for-EcnCounts-read-returns {𝓁} : needs.ecn-impl-Field-a-for-EcnCounts-read-returns-goal {𝓁}
+ecn-impl-Field-a-for-EcnCounts-read-returns known = record {
+  inverse = λ value rest fits is.
+    let one = known.read-ect0.ensures.inverse (value.ect0, (value.ect1, value.ce)) rest fits is in
+    grind_qf only (one, known.in_ok-ect0.is);
+  within = λ value is. known.read-ect0.ensures.within _ known.in_ok-ect0.is;
+}

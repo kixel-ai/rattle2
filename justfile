@@ -225,6 +225,21 @@ kuic-base-record:
 kuic-base-bugs: toolchain
     quest gate python3 -I rattle/kuic_base/bugs.py
 
+# Compare rattle/kuic_wire with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
+kuic-wire count="2000000":
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_wire/Cargo.toml -- {{ count }}
+
+# Record what kuic itself answers, which `just ci` compares with rattle/kuic_wire. Then run `just mir kuic_wire`.
+kuic-wire-record:
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_wire/Cargo.toml -- record >.tmp/kuic/wire.txt
+    mv .tmp/kuic/wire.txt rattle/kuic_wire/moq.txt
+
+# Check that Rattle refuses planted bugs in the crates below rattle/kuic_wire. `just mir kuic_wire` proves them.
+kuic-wire-bugs: toolchain
+    quest gate python3 -I rattle/kuic_wire/bugs.py
+
 # Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
 h264-bugs: toolchain
     quest gate python3 -I rattle/bugs.py h264_transform

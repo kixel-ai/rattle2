@@ -1,0 +1,213 @@
+//! Writing frames, and reading them again.
+
+use crate::api::{frames, note_error, put_var, var};
+use crate::log::{note_bytes, note_flag, note_shown, note_some};
+use kuic_ack::{EcnCounts, timestamps};
+use kuic_base::array_range_set::ArrayRangeSet;
+use kuic_fields::{ConnectionId, Dir, PathId, PathStatus, ResetToken, Side, StreamId};
+use kuic_frame::control::{self, Address};
+use kuic_frame::{
+    AckFrequency, ApplicationClose, Code, ConnectionClose, Crypto, Datagram, FrameType, NewConnectionId, NewToken,
+    ObservedAddress, PathAbandon, ResetStream, RetireConnectionId, StopSending, StreamMeta, TransportError, ack as acks,
+};
+use std::fmt::Write;
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+fn path(number: u64) -> PathId {
+    PathId((number % 0x100000000) as u32)
+}
+
+/// Text that these bytes say, some of it not ASCII.
+fn text(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    for byte in bytes {
+        if *byte < 192 {
+            text.push((*byte % 95 + 32) as char);
+        } else {
+            text.push('€');
+        }
+    }
+    text
+}
+
+/// 16 bytes, of these and then zeros.
+fn sixteen(bytes: &[u8]) -> [u8; 16] {
+    let mut all = [0; 16];
+    let len = bytes.len().min(16);
+    all[..len].copy_from_slice(&bytes[..len]);
+    all
+}
+
+pub fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>) {
+    let [a, b, c, d] = [var(numbers[0]), var(numbers[1]), var(numbers[2]), var(numbers[3])];
+    let text = text(body);
+    if body.len() > 32 || text.len() > 96 {
+        return;
+    }
+    let mut out = Vec::new();
+    match kind {
+        0 => ResetStream { id: StreamId(a), error_code: b, final_offset: c, reliable_size: None }.write(&mut out),
+        1 => ResetStream { id: StreamId(a), error_code: b, final_offset: c, reliable_size: Some(d) }.write(&mut out),
+        2 => StopSending { id: StreamId(a), error_code: b }.write(&mut out),
+        3 | 4 => {
+            let id = ConnectionId::new(&body[..body.len().min(20)]);
+            let path = if kind == 3 { None } else { Some(c) };
+            let (first, last) = if a.into_inner() < b.into_inner() { (a, b) } else { (b, a) };
+            let Some(it) = NewConnectionId::new(path, last, first, id, ResetToken(sixteen(body))) else { return };
+            it.write(&mut out);
+        }
+        5 => RetireConnectionId { path: None, sequence: a }.write(&mut out),
+        6 => RetireConnectionId { path: Some(b), sequence: a }.write(&mut out),
+        7 => {
+            AckFrequency { sequence: a, ack_eliciting_threshold: b, request_max_ack_delay: c, reordering_threshold: d }
+                .write(&mut out);
+        }
+        8 | 9 => {
+            let all = sixteen(body);
+            let ip = if kind == 8 {
+                Address::V4(Ipv4Addr::new(all[0], all[1], all[2], all[3]))
+            } else {
+                Address::V6(Ipv6Addr::from(all))
+            };
+            ObservedAddress { sequence: a, ip, port: (numbers[1] % 0x10000) as u16 }.write(&mut out);
+        }
+        10 => PathAbandon { path: a, error_code: b }.write(&mut out),
+        11 => control::write_path_status(&mut out, a, b, PathStatus::Available),
+        12 => control::write_path_status(&mut out, a, b, PathStatus::Backup),
+        13 => {
+            control::write_max_path_id(&mut out, path(numbers[0]));
+            control::write_paths_blocked(&mut out, path(numbers[1]));
+            control::write_path_cids_blocked(&mut out, path(numbers[2]), d);
+            control::write_max_data(&mut out, a);
+            control::write_max_stream_data(&mut out, StreamId(b), c);
+        }
+        14 => {
+            let frame = if numbers[1] == 0 { None } else { Some(FrameType(b)) };
+            ConnectionClose { code: Code::from(a), frame, reason: text.as_bytes() }.write(&mut out, (numbers[2] % 128) as usize);
+        }
+        15 => ApplicationClose { code: a, reason: text.as_bytes() }.write(&mut out, (numbers[1] % 128) as usize),
+        16 | 17 => {
+            let len = var(body.len() as u64);
+            StreamMeta { id: StreamId(a), offset: b, len, fin: numbers[2] % 2 == 0 }.write(&mut out, kind == 16);
+            out.extend_from_copies(body);
+        }
+        18 => Crypto { offset: a, bytes: body }.write(&mut out),
+        19 => {
+            let token = NewToken { token: body };
+            token.write(&mut out);
+            log.push(token.size() as u64);
+        }
+        _ => {
+            Datagram { bytes: body }.write(&mut out);
+            note_some(log, Datagram::max_payload(numbers[0] % 0x10000));
+        }
+    }
+    note_bytes(log, &out);
+    frames(&out, true, log);
+}
+
+/// What names an error, a frame and a stream.
+pub fn name(number: u64, kind: u8, log: &mut Vec<u64>) {
+    let small = number % 0x200;
+    let code = Code::from(var(if kind < 128 { small } else { number }));
+    let ty = FrameType(var(if kind % 2 == 0 { small } else { number }));
+    note_shown(log, &code);
+    note_shown(log, &ty);
+    let mut text = String::new();
+    note_flag(log, write!(text, "{:?} {:?}", code, ty).is_ok());
+    note_bytes(log, text.as_bytes());
+    let mut error = TransportError::new(Code::crypto(kind), if kind % 3 == 0 { "" } else { "why" });
+    if kind % 5 == 0 {
+        error.frame = Some(ty);
+    }
+    note_error(log, &error);
+    let id = StreamId(var(number));
+    log.push(id.index());
+    let same = StreamId::new(id.initiator(), id.dir(), id.index());
+    log.push(if same == Some(id) { 1 } else { 0 });
+    log.push(if id.initiator() == Side::Client { 1 } else { 0 });
+    log.push(if id.dir() == Dir::Bi { 1 } else { 0 });
+}
+
+fn counts(marks: Option<[u64; 3]>) -> Option<EcnCounts> {
+    match marks {
+        Some([ect0, ect1, ce]) => Some(EcnCounts { ect0: var(ect0), ect1: var(ect1), ce: var(ce) }),
+        None => None,
+    }
+}
+
+/// The packets of these ranges, unless there are none, or one that has no varint.
+fn packets(ranges: &[(u64, u64)]) -> Option<ArrayRangeSet>
+    ensures { (set : _) → result ≡ Some set → (set ≢ []) × specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) set }
+{
+    let mut set = ArrayRangeSet::new();
+    for (start, end) in ranges {
+        set.insert(*start..*end);
+    }
+    let largest = set.max()?;
+    if set.len() > 0 && largest < 1 << 62 { Some(set) } else { None }
+}
+
+pub fn ack(on: Option<u32>, delay: u64, ranges: &[(u64, u64)], marks: Option<[u64; 3]>, log: &mut Vec<u64>) {
+    let Some(set) = packets(ranges) else { return };
+    let ecn = counts(marks);
+    let on = match on {
+        Some(path) => Some(PathId(path)),
+        None => None,
+    };
+    let mut out = Vec::new();
+    match on {
+        Some(path) => acks::write_path(&mut out, path, var(delay), &set, ecn.as_ref()),
+        None => acks::write(&mut out, var(delay), &set, ecn.as_ref(), false),
+    }
+    note_bytes(log, &out);
+    if let Some(newest) = set.iter().next_back() {
+        if newest.start < newest.end {
+            log.push(acks::newest_size(on, delay, newest, ecn.as_ref()) as u64);
+        }
+    }
+    frames(&out, true, log);
+}
+
+/// Whether these arrivals are the newest first, and none is of a packet after the largest.
+fn in_order(received: &[(u64, u64)], largest: u64) -> bool
+    ensures { result ≡ true → specs.Arrivals received.now × specs.All (λ (it : ℕ × ℕ). it.0 ≤ largest) received.now }
+{
+    let mut last = (1 << 62) - 1;
+    let mut left = received;
+    'times: while let [(packet, time), more @ ..] = left {
+        if *packet > largest || *time > last {
+            return false;
+        }
+        last = *time;
+        left = more;
+    }
+    true
+}
+
+pub fn ack_times(
+    delay: u64,
+    ranges: &[(u64, u64)],
+    marks: Option<[u64; 3]>,
+    received: &[(u64, u64)],
+    space: usize,
+    log: &mut Vec<u64>,
+) {
+    let Some(set) = packets(ranges) else { return };
+    let Some(largest) = set.max() else { return };
+    if largest >= 1 << 62 || received.len() >= 1 << 20 || !in_order(received, largest) {
+        return;
+    }
+    let mut out = Vec::new();
+    acks::write(&mut out, var(delay), &set, counts(marks).as_ref(), true);
+    log.push(timestamps::write(&mut out, largest, received, space) as u64);
+    note_bytes(log, &out);
+    frames(&out, true, log);
+    // Of a path, the frame has another type and then the path. Nothing writes one yet.
+    let Some((_, fields)) = out.split_first_chunk::<4>() else { return };
+    let mut on = Vec::new();
+    put_var(&mut on, if marks.is_some() { 0x0317830a } else { 0x03178309 });
+    put_var(&mut on, delay);
+    on.extend_from_copies(fields);
+    frames(&on, true, log);
+}

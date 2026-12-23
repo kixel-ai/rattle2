@@ -166,6 +166,7 @@ says "rattle/test_double: tested (Rattle's own binary)"
 sed -i 's/double(3) == 6/double(3) == 7/' "$double"
 if tests; then fail "a failing test passed"; fi
 says '0 passed, 1 failed'
+silent "can't read"
 
 for words in 'prove no_such' 'prove test_program ./rattle' 'status --target wasm32' 'prove --unproven test_program' 'prove --tests rattle/test_program/..'; do
 	# shellcheck disable=SC2086 # They are words.

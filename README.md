@@ -1442,9 +1442,9 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 
 ```bash
 just check moq_ietf --only object  # try the functions whose names start with `object`, in seconds, which proves nothing
-just prove moq_wire                # prove a program and all below it, and rewrite the MIR and answers that we ship
-just prove rattle/moq_coding       # only prove it: one folder brings its own dependencies
-just prove path/to/lib path/to/bin # others are named first to last. src/, specs/ and proofs/, with no Bazel and no sudo
+just prove moq_wire                # prove a crate and all below it, by its name or its folder in rattle/
+just prove --write moq_wire        # and rewrite the MIR and answers that we ship, as `just mir` does
+just prove path/to/lib path/to/bin # other folders, first to last. src/, specs/ and proofs/, with no Bazel and no sudo
 just prove --tests path/to/lib     # prove its #[test] functions with it, and run them
 just prove --unproved path/to/bin  # only compile it, to .tmp/proofs/NAME-unproved
 just status                        # what is proven, tested, only tried or stale, without running anything

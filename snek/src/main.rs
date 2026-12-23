@@ -29,7 +29,7 @@ use snek::manifest::{Manifest, name_of};
 use snek::plan::{Aim, Claim, Crate, Kind, Logic, Mode, Plan, Printing, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -67,14 +67,16 @@ enum Task {
     },
     /// Prove crates, and all below them
     ///
-    /// Without a CRATE, proves every program that we translate. A program's MIR goes to .tmp/proofs/NAME.mir. Proving one by its
-    /// name also writes its MIR and the interpreter's answers to its folder, which `just ci` compares.
+    /// Without a CRATE, proves every program that we translate. A program's MIR goes to .tmp/proofs/NAME.mir.
     Prove {
         #[command(flatten)]
         chosen: Chosen,
         /// Run every step again, and replace what the cache has
         #[arg(long)]
         no_cache: bool,
+        /// Also write each program's MIR and the interpreter's answers to its folder, which `just ci` compares
+        #[arg(long, group = "mode")]
+        write: bool,
         /// Also compile the last crate, a program, to .tmp/proofs/NAME
         #[arg(long, group = "mode")]
         executable: bool,
@@ -117,7 +119,7 @@ struct Chosen {
 
 /// Crates that are proved together, the last one with those before it.
 struct Chain {
-    /// The program that we translate, if its name was given.
+    /// The program whose MIR and answers to write.
     program: Option<String>,
     folders: Vec<PathBuf>,
 }
@@ -306,12 +308,8 @@ impl Host {
         let (mut known, mut plan, mut folders) = (BTreeMap::new(), Plan::new(), BTreeMap::new());
         let mut sources = Vec::new();
         for chain in chains {
-            let program = chain
-                .program
-                .as_ref()
-                .filter(|_| *mode == Mode::Prove { executable: false });
             // Before the crates are read, so that an edit after this shows below.
-            let printing = match (program, chain.folders.last()) {
+            let printing = match (&chain.program, chain.folders.last()) {
                 (Some(program), Some(folder)) => {
                     let folder = folder
                         .strip_prefix(&self.repo.root)?
@@ -397,7 +395,10 @@ impl Host {
                 _ => continue,
             };
             outcome.ran.push(step.name());
-            let mut report = goals::parse(&text);
+            let mut report = match step.kind {
+                Kind::Test => goals::of_tests(&text),
+                _ => goals::parse(&text),
+            };
             if broken.is_none() && report.problems.is_empty() && report.unparsed.is_empty() {
                 report
                     .unparsed
@@ -413,6 +414,8 @@ impl Host {
                 text,
             });
         }
+        // Of the aims that are about one crate, the record is of the one that `status` would ask about.
+        let mut recorded = BTreeMap::new();
         for aim in plan.aims() {
             let target = ledger::target_of(&aim.claim);
             let standing = ledger::settle(&session, aim);
@@ -422,7 +425,19 @@ impl Host {
                 .iter()
                 .any(|it| matches!(session.state(*it), State::Broken(_)));
             if let (Some(target), Some(was), true) = (target, standing.was(), is_clear) {
-                self.remember(&session, aim, target, was, policy == Policy::Afresh)?;
+                let is_program = known
+                    .get(&self.repo.root.join(&aim.folder))
+                    .is_some_and(|it| it.files.contains_key("src/main.rt"));
+                // A program that others use as a library is another crate there.
+                if !(is_program && aim.claim == Claim::Proven { mir: None }) {
+                    let rank = self.is_usual(&plan, aim);
+                    let best = recorded
+                        .entry((aim.folder.as_str(), target))
+                        .or_insert((rank, aim, was));
+                    if rank > best.0 {
+                        *best = (rank, aim, was);
+                    }
+                }
             }
             outcome.ok &= standing.is_good();
             outcome.crates.push(Line {
@@ -430,6 +445,9 @@ impl Host {
                 target,
                 standing,
             });
+        }
+        for ((_, target), (_, aim, was)) in recorded {
+            self.remember(&session, aim, target, was, policy == Policy::Afresh)?;
         }
         for export in plan.exports() {
             if let Some(digest) = session
@@ -444,6 +462,18 @@ impl Host {
             self.write_answers(&session, &program, &folder, &sources, &cases, &mut outcome)?;
         }
         Ok((outcome, folders))
+    }
+
+    /// Whether an aim's crate is proved with just those that its name brings.
+    fn is_usual(&self, plan: &Plan, aim: &Aim) -> bool {
+        let folder = aim.folder.strip_prefix("rattle/").unwrap_or(&aim.folder);
+        let Some(chain) = self.manifest.chain_of_folder(folder) else {
+            return false;
+        };
+        let steps = aim.needs.iter().filter_map(|it| plan.step(*it));
+        let bodies = steps.filter(|it| it.kind == Kind::Bodies);
+        let used: BTreeSet<_> = bodies.map(|it| it.crate_name.as_str()).collect();
+        chain.iter().map(|it| name_of(it)).collect::<BTreeSet<_>>() == used
     }
 
     /// Records what the run did for a crate, with why, from what the last run here had.
@@ -511,11 +541,9 @@ impl Host {
             self.repo.sources(program)? == sources,
             "a source of {program} changed while it was proved, so prove it again"
         );
-        let own = [
-            ("cases.txt".to_owned(), cases),
-            ("sources.sha256".to_owned(), sources),
-        ];
-        for (name, text) in own.into_iter().chain(files) {
+        // The hashes come last, so that none stand beside older files if this stops before.
+        let written = [("cases.txt".to_owned(), cases)].into_iter().chain(files);
+        for (name, text) in written.chain([("sources.sha256".to_owned(), sources)]) {
             let path = self.repo.root.join(folder).join("mir").join(&name);
             if fs::read(&path).ok().as_deref() != Some(text.as_bytes()) {
                 repo::write(&path, text.as_bytes())?;
@@ -608,7 +636,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 };
                 host.all().into_iter().filter(|it| !proven(it)).collect()
             } else {
-                host.chains(&chosen.crates)?
+                let mut chains = host.chains(&chosen.crates)?;
+                chains.iter_mut().for_each(|it| it.program = None);
+                chains
             };
             finish(
                 host.run(&chains, &Mode::Trial { only }, Policy::Reuse)?,
@@ -619,6 +649,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Prove {
             chosen,
             no_cache,
+            write,
             executable,
             tests,
             unproved,
@@ -635,16 +666,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 true => host.manifest.programs().map(str::to_owned).collect(),
                 false => chosen.crates,
             };
+            let mut chains = host.chains(&words)?;
+            for chain in &mut chains {
+                ensure!(
+                    !write || chain.program.is_some(),
+                    "--write needs the names of programs in rattle/crates.sh, and one of these isn't"
+                );
+                chain.program.take_if(|_| !write);
+            }
             let policy = if no_cache {
                 Policy::Afresh
             } else {
                 Policy::Reuse
             };
-            finish(
-                host.run(&host.chains(&words)?, &mode, policy)?,
-                chosen.json,
-                raw,
-            )
+            finish(host.run(&chains, &mode, policy)?, chosen.json, raw)
         }
         Task::Status { chosen, target } => {
             let host = Host::open()?;

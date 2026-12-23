@@ -291,6 +291,27 @@ fn no_garbled_line_is_lost() {
 }
 
 #[test]
+fn nothing_below_an_odd_place_is_lost() {
+    let broken = recorded("unanswered").replacen("lib.rt:1:1", "lib.rt", 1);
+    assert!(
+        parse(&broken)
+            .unparsed
+            .iter()
+            .any(|it| it.contains("goal overflow_add-result"))
+    );
+}
+
+#[test]
+fn a_failed_test_is_read_whole() {
+    let report = of_tests("f: failed\n0 passed, 1 failed\n");
+    assert!(report.unparsed.is_empty());
+    assert_eq!(
+        report.problems[0].details,
+        ["f: failed", "0 passed, 1 failed"]
+    );
+}
+
+#[test]
 fn it_says_how_many_errors_rattle_left_out() {
     let mut text = String::new();
     for _ in 0..100 {

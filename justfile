@@ -55,7 +55,7 @@ bootstrap:
 
 # Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR and the interpreter's answers.
 mir *programs: toolchain
-    quest gate rattle/snek.sh prove {{ programs }}
+    quest gate rattle/snek.sh prove --write {{ programs }}
     for program in {{ if programs == "" { "$(rattle/crates.sh)" } else { programs } }}; do just mir2rs "$program"; done
 
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.

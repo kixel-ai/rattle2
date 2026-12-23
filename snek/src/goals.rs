@@ -121,6 +121,22 @@ pub fn parse(printed: &str) -> Report {
     report
 }
 
+/// What the runner of a crate's tests printed when one failed, which has no goals.
+pub fn of_tests(printed: &str) -> Report {
+    let problem = Problem {
+        message: "the tests failed".to_owned(),
+        place: None,
+        function: None,
+        goals: Vec::new(),
+        details: printed.lines().map(ToOwned::to_owned).collect(),
+        text: printed.to_owned(),
+    };
+    Report {
+        problems: [problem].into(),
+        ..Report::default()
+    }
+}
+
 /// The line that ends a report.
 fn count_of(line: &str) -> Option<usize> {
     let count = line.strip_prefix("found ")?;
@@ -170,7 +186,7 @@ fn problem(first: &str, message: &str, block: &[&str]) -> (Problem, Vec<String>)
     {
         problem.place = place(found);
         if problem.place.is_none() {
-            return (problem, [(*arrow).to_owned()].into());
+            return (problem, block.iter().map(|it| (*it).to_owned()).collect());
         }
         let shown = below.iter().take(3).take_while(|it| is_excerpt(it)).count();
         rest = below.get(shown..).unwrap_or_default();

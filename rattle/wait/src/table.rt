@@ -133,6 +133,52 @@ impl WaitTable {
         Registered::Waiting
     }
 
+    /// Polls and registers under one lock, for a caller who kept only the key of a wait.
+    #[total]
+    pub fn wait_for(&mut self, waker: u64, key: WaitKey) -> Registered
+        ensures same { self.new.state ≡ self.old.state }
+        ensures met {
+            result ≡ types.AlreadyMet → (specs.eval key self.old.state ≡ true) × (self.new.waiters ≡ self.old.waiters)
+        }
+        ensures waits {
+            result ≡ types.Waiting
+            → (specs.eval key self.old.state ≡ false)
+              × (self.new.waiters ≡ self.old.waiters ++ [ specs.waiter waker key ])
+        }
+    {
+        match self.poll(key) {
+            Poll::Ready(()) => Registered::AlreadyMet,
+            Poll::Pending(wait) => self.register(waker, wait),
+        }
+    }
+
+    /// Another source in the same state with the same waiters, and a history of its own.
+    #[total]
+    pub fn copy(&self) -> WaitTable
+        ensures { (result.state ≡ self.now.state) × (result.waiters ≡ self.now.waiters) }
+    {
+        let mut copy = WaitTable::new(self.state);
+        copy.waiters = self.waiters.clone();
+        copy
+    }
+
+    /// Writes the state and the waiters in order. No later behavior depends on anything else.
+    #[total]
+    pub fn write(&self, words: &mut Vec<u64>) {
+        let State { version, items, room, closed } = self.state;
+        words.push(version);
+        words.push(items);
+        words.push(room);
+        words.push(closed as u64);
+        words.push(self.waiters.len() as u64);
+        for waiter in self.waiters.iter() {
+            let (kind, number) = waiter.key.words();
+            words.push(waiter.waker);
+            words.push(kind);
+            words.push(number);
+        }
+    }
+
     /// Forgets a waiter, as when something else woke its task.
     #[total]
     pub fn cancel(&mut self, waker: u64)

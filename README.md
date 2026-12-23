@@ -20,13 +20,14 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, and five more fail those of [owned types](#owned-types) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, three `wait`'s, and five more fail those of [owned types](#owned-types) |
 | The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
+| [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
 
@@ -213,7 +214,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
 - **Platforms**: any that `rustc` has. The compiler works out each layout for 32 or 64 bits, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones.
 
-It refuses anything else and names it, such as spawning a thread, files, the network and other system calls. All of [`rattle/wait`](#waiting) translates and compiles for x86-64 and wasm32, but we have only run it with Rattle.
+It refuses anything else and names it, such as spawning a thread, files, the network and other system calls.
 
 All 26 of [Rattle's first programs](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs) translate, so `mir2rs` refuses none, and each prints what Rattle expects. Six of them are meant to panic, and those abort.
 
@@ -303,7 +304,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 
 ## Waiting
 
-[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. It isn't shipped as Rust yet. A poll that can't finish returns what it waits for, and registering that is a separate step:
+[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. A poll that can't finish returns what it waits for, and registering that is a separate step:
 
 ```rust
 match queue.poll_pop(&mut tasks) {
@@ -323,11 +324,55 @@ match queue.poll_pop(&mut tasks) {
 | **Each ready task is queued once,** a task woken while it runs is run again, and a late wake can't reach a slot's next task | **Proven** of [what the scheduler's lock guards](rattle/wait/src/tasks.rt) |
 | **No deadlock** between these locks, and no panic | **Proven** if callers take locks in order of level, as [`race`](rattle/wait/race/src/main.rt) does. Its two threads are proven to end |
 | Two threads that sleep and wake through all of it finish | **Tested** by running `race`. It fails with two of the planted bugs below |
-| [The part for Rust](rattle/wait/src/export.rt) calls its callback | **Tested.** It is proven safe, but nothing is known of the callback, so what calls it isn't proven to end |
+| [The part for Rust](rattle/wait/src/export.rt) calls the caller's callback for each ticket before it returns | **Proven** that no ticket is dropped, and **tested** that the callback runs. Nothing is known of it, so what calls it isn't proven to end |
 
 The proofs use no axioms, and hold for a 32-bit and a 64-bit `usize`. Rattle refuses [five planted bugs](rattle/wait/bugs.py), each for its own reason: registering without looking again, looking for whom to wake too early, waking everyone, dropping a ticket, and dropping all of them.
 
 They don't say that a woken task runs soon, or that a caller who gets `AlreadyMet` polls again.
+
+### Waiting in Rust
+
+[`rattle-wait`](wait/src/lib.rs) wraps [what `mir2rs` made of it](generated/wait/src/api.rs), without the generic `Channel` and `select!`. Whoever waits is a number, and so is an item:
+
+```rust
+match numbers.poll_pop(|task| { scheduler.wake(task); }) {
+    Poll::Ready(number) => use_it(number),
+    Poll::Pending(wait) => match numbers.register(task, wait) {
+        Registered::Waiting => sleep(),
+        Registered::AlreadyMet => poll_again(),
+    },
+}
+```
+
+A `Wait` is a plain value, and `Notifier`, `Numbers` and `Scheduler` have `Clone`, `Eq` and `Hash`, so a model checker's states can hold them. [`Channel<T>`](wait/src/channel.rs) is a `Mutex<T>` beside a `Notifier`, with a `Waker` for each reader. [An example](wait/examples/track.rs) tells the readers of a MoQ track of its groups and frames.
+
+Nothing here is proven beyond the MIR. All of this is **tested**:
+
+| Claim | How |
+|---|---|
+| The translation does what Rattle's interpreter does | 203 inputs that run each exported function, in debug, release, AddressSanitizer and wasm32, and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/wait/tests/interpreter.rs) gets the same |
+| No schedule of [up to four tasks on two threads](wait/tests/tasks.rs) loses a wake or a number, and each comes to rest | [`klaw`](https://github.com/kixel-ai/klaw) visits every state, up to 6,686 of them, with the generated engine inside. Each call is one step. It finds all six planted bugs: four that lose a wake or a number, and two that never rest |
+| No reader misses a value that [has a lock of its own](wait/tests/payload.rs) | `klaw`, for two readers. It finds both planted bugs. The model has `Channel`'s steps, and not its code |
+| `Channel` and the engine work on real threads | [Tests](wait/tests/channel.rs) on x86-64 and ARM64, also in AddressSanitizer and Miri |
+
+`just wait-bench` compares it with `kio` 0.7.3. `engine` is a `Notifier` or `Numbers` alone, where a task is a number. `channel` also has the value and the wakers, as `kio` does.
+
+| | `kio` | `engine` | `channel` |
+|---|---|---|---|
+| **x86-64**, Core Ultra 7 270K Plus: wake 1 reader, which waits again | 73 ns | 57 ns | 117 ns |
+| 128 readers | 6.0 µs | 6.0 µs | 10.1 µs |
+| Only 1 of 128 waits for this change | 4.5 µs | 0.11 µs | |
+| Push, pop, and wait again | 53 ns | 56 ns | |
+| Poll again while waiting | 10 ns | | 36 ns |
+| **ARM64**, Azure: wake 1 reader, which waits again | 122 ns | 106 ns | 187 ns |
+| 128 readers | 9.6 µs | 9.7 µs | 15.6 µs |
+| Only 1 of 128 waits for this change | 7.3 µs | 0.16 µs | |
+| Push, pop, and wait again | 74 ns | 102 ns | |
+| Poll again while waiting | 17 ns | | 57 ns |
+
+It runs 2% to 7% more instructions than `kio` to wake all, 46% to 50% more for the queue, and a tenth when one of 128 waits. `channel` runs 65% to 71% more to wake all. `kio` wakes every waiter, and skips its locks for one that still waits.
+
+**What Rattle's memory model costs.** MIR has no weaker order than acquire and release together. On ARM64 a copy whose lock has only what it needs is 0.5% to 4.2% faster. A lock by itself takes the same time with either, and with `Relaxed`, on both machines.
 
 ## kongest
 
@@ -382,9 +427,10 @@ just migrate path/to/rust path/to/new --off feature=lab
 nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
+just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just drift                      # list what changed in moq since we ported it
-just mir                        # prove rattle/spike, rattle/boundary and rattle/comb again, and rewrite their MIR, answers and Rust
+just mir                        # prove what we ship as Rust again, and rewrite their MIR, answers and Rust
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs                     # rewrite only the Rust, from the MIR we have

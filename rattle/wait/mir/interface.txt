@@ -1,0 +1,772 @@
+public_type wait::history::Appends {
+    send
+    sync
+}
+public_impl wait::history "Algebra" for "Appends"
+public_type wait::history::Ledger {
+    derive "Drop"
+    field "whole" "Element<Appends>" private
+    ghost "owns"
+    send
+    sync
+    drop "wait::history::Ledger::impl-Drop::drop"
+}
+public_type wait::history::Seen {
+    derive "Drop"
+    field "prefix" "Element<Appends>" private
+    ghost "keeps"
+    send
+    sync
+    drop "wait::history::Seen::impl-Drop::drop"
+}
+public_impl wait::history "std::marker::Model" for "Ledger"
+public_impl wait::history "std::marker::Model" for "Seen"
+public_fn "wait::history::impl-Ledger::new" {
+    on "Ledger" "wait::history::Ledger"
+    result "Ledger" "wait::history::Ledger"
+    clause "ghost"
+    clause "ensures"
+}
+public_fn "wait::history::impl-Ledger::append" {
+    on "Ledger" "wait::history::Ledger"
+    receiver "&mut self" "wait::history::Ledger"
+    clause "ghost"
+    clause "ensures"
+}
+public_fn "wait::history::impl-Ledger::witness" {
+    on "Ledger" "wait::history::Ledger"
+    receiver "&mut self" "wait::history::Ledger"
+    result "Seen" "wait::history::Seen"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "wait::history::impl-Ledger::compare" {
+    on "Ledger" "wait::history::Ledger"
+    receiver "&mut self" "wait::history::Ledger"
+    parameter "&mut Seen" "wait::history::Seen"
+    clause "ensures"
+    clause "ensures"
+}
+public_type wait::state::State {
+    derive "Clone"
+    derive "Copy"
+    field "version" "u64" public
+    field "items" "u64" public
+    field "room" "u64" public
+    field "closed" "bool" public
+    send
+    sync
+}
+public_type wait::state::WaitKey {
+    derive "Clone"
+    derive "Copy"
+    enum
+    send
+    sync
+}
+public_fn "wait::state::impl-State::version" {
+    on "State" "wait::state::State"
+    receiver "&self" "wait::state::State"
+    result "u64"
+    clause "ensures"
+}
+public_fn "wait::state::impl-State::is_closed" {
+    on "State" "wait::state::State"
+    receiver "&self" "wait::state::State"
+    result "bool"
+    clause "ensures"
+}
+public_fn "wait::state::impl-WaitKey::closed" {
+    on "WaitKey" "wait::state::WaitKey"
+    result "WaitKey" "wait::state::WaitKey"
+    clause "ensures"
+}
+public_fn "wait::state::impl-WaitKey::version_gt" {
+    on "WaitKey" "wait::state::WaitKey"
+    parameter "u64"
+    result "WaitKey" "wait::state::WaitKey"
+    clause "ensures"
+}
+public_fn "wait::state::impl-WaitKey::at_least" {
+    on "WaitKey" "wait::state::WaitKey"
+    parameter "u64"
+    result "WaitKey" "wait::state::WaitKey"
+    clause "ensures"
+}
+public_fn "wait::state::impl-WaitKey::room_for" {
+    on "WaitKey" "wait::state::WaitKey"
+    parameter "u64"
+    result "WaitKey" "wait::state::WaitKey"
+    clause "ensures"
+}
+public_fn "wait::state::impl-WaitKey::eval" {
+    on "WaitKey" "wait::state::WaitKey"
+    receiver "self" "wait::state::WaitKey"
+    parameter "&State" "wait::state::State"
+    result "bool"
+    clause "ensures"
+}
+public_type wait::ticket::WokenTicket {
+    field "waker" "u64" private
+    send
+    sync
+}
+public_impl wait::ticket "std::marker::Model" for "WokenTicket"
+public_fn "wait::ticket::impl-WokenTicket::deliver" {
+    on "WokenTicket" "wait::ticket::WokenTicket"
+    generic "D"
+    receiver "self" "wait::ticket::WokenTicket"
+    parameter "&mut D"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn wait::ticket::deliver_all {
+    generic "D"
+    parameter "Vec<WokenTicket>" "wait::ticket::WokenTicket"
+    parameter "&mut D"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_type wait::table::Poll {
+    generic "T"
+    generic "W"
+    derive "Drop"
+    enum
+}
+public_type wait::table::Wait {
+    derive "Drop"
+    field "seen_gen" "u64" private invariant
+    field "key" "WaitKey" private invariant
+    field "seen" "Seen" private
+    ghost "counts"
+    ghost "unmet"
+    send
+    sync
+    drop "wait::table::Wait::impl-Drop::drop"
+}
+public_type wait::table::Registered {
+    derive "Clone"
+    derive "Copy"
+    enum
+    send
+    sync
+}
+public_type wait::table::Waiter {
+    derive "Clone"
+    derive "Copy"
+    field "waker" "u64" private
+    field "key" "WaitKey" private
+    send
+    sync
+}
+public_type wait::table::WaitTable {
+    derive "Drop"
+    field "generation" "u64" private invariant
+    field "state" "State" private invariant
+    field "waiters" "Vec<Waiter>" private invariant
+    field "ledger" "Ledger" private
+    ghost "counts"
+    ghost "current"
+    ghost "all_unsatisfied"
+    send
+    sync
+    drop "wait::table::WaitTable::impl-Drop::drop"
+}
+public_fn "wait::table::impl-WaitTable::new" {
+    on "WaitTable" "wait::table::WaitTable"
+    parameter "State" "wait::state::State"
+    result "WaitTable" "wait::table::WaitTable"
+    clause "ensures"
+}
+public_fn "wait::table::impl-WaitTable::state" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&self" "wait::table::WaitTable"
+    result "State" "wait::state::State"
+    clause "ensures"
+}
+public_fn "wait::table::impl-WaitTable::poll" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&mut self" "wait::table::WaitTable"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "Poll<(), Wait>" "wait::table::Poll" "wait::table::Wait"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "wait::table::impl-WaitTable::change" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&mut self" "wait::table::WaitTable"
+    parameter "State" "wait::state::State"
+    result "Vec<WokenTicket>" "wait::ticket::WokenTicket"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "wait::table::impl-WaitTable::register" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&mut self" "wait::table::WaitTable"
+    parameter "u64"
+    parameter "Wait" "wait::table::Wait"
+    result "Registered" "wait::table::Registered"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "wait::table::impl-WaitTable::wait_for" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&mut self" "wait::table::WaitTable"
+    parameter "u64"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "Registered" "wait::table::Registered"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "wait::table::impl-WaitTable::copy" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&self" "wait::table::WaitTable"
+    result "WaitTable" "wait::table::WaitTable"
+    clause "ensures"
+}
+public_fn "wait::table::impl-WaitTable::write" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&self" "wait::table::WaitTable"
+    parameter "&mut Vec<u64>"
+}
+public_fn "wait::table::impl-WaitTable::cancel" {
+    on "WaitTable" "wait::table::WaitTable"
+    receiver "&mut self" "wait::table::WaitTable"
+    parameter "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_type wait::signal::Signal {
+    derive "Drop"
+    field "table" "Mutex<WaitTable, Leveled>" private
+    send
+    sync
+    drop "wait::signal::Signal::impl-Drop::drop"
+}
+public_type wait::signal::Refused {
+    derive "Clone"
+    derive "Copy"
+    enum
+    send
+    sync
+}
+public_fn "wait::signal::impl-Signal::new" {
+    on "Signal" "wait::signal::Signal"
+    result "Signal" "wait::signal::Signal"
+    clause "ghost"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::signal::impl-Signal::poll" {
+    on "Signal" "wait::signal::Signal"
+    receiver "&self" "wait::signal::Signal"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "Poll<State, Wait>" "wait::table::Poll" "wait::state::State" "wait::table::Wait"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::signal::impl-Signal::wait_for" {
+    on "Signal" "wait::signal::Signal"
+    receiver "&self" "wait::signal::Signal"
+    parameter "u64"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "Registered" "wait::table::Registered"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::signal::impl-Signal::copy" {
+    on "Signal" "wait::signal::Signal"
+    receiver "&self" "wait::signal::Signal"
+    result "Signal" "wait::signal::Signal"
+    clause "ghost"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::signal::impl-Signal::write" {
+    on "Signal" "wait::signal::Signal"
+    receiver "&self" "wait::signal::Signal"
+    parameter "&mut Vec<u64>"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::signal::impl-Signal::publish" {
+    on "Signal" "wait::signal::Signal"
+    generic "D"
+    receiver "&self" "wait::signal::Signal"
+    parameter "&mut D"
+    result "Result<u64, Refused>" "wait::signal::Refused"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::signal::impl-Signal::close" {
+    on "Signal" "wait::signal::Signal"
+    generic "D"
+    receiver "&self" "wait::signal::Signal"
+    parameter "&mut D"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_impl wait::signal "Source" for "Signal"
+public_type wait::queue::Queue {
+    generic "T"
+    derive "Drop"
+    field "inner" "Mutex<Queued<T>, Leveled>" private
+}
+public_fn "wait::queue::impl-Queue-T::new" {
+    on "Queue<T>" "wait::queue::Queue"
+    generic "T"
+    parameter "NonZero<usize>"
+    result "Self" "wait::queue::Queue"
+    clause "ghost"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::queue::impl-Queue-T::poll_push" {
+    on "Queue<T>" "wait::queue::Queue"
+    generic "T"
+    generic "D"
+    receiver "&self" "wait::queue::Queue"
+    parameter "&mut Option<T>"
+    parameter "&mut D"
+    result "Poll<Result<(), Closed>, Wait>" "wait::table::Poll" "wait::queue::Closed" "wait::table::Wait"
+    clause "ensures"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::queue::impl-Queue-T::poll_pop" {
+    on "Queue<T>" "wait::queue::Queue"
+    generic "T"
+    generic "D"
+    receiver "&self" "wait::queue::Queue"
+    parameter "&mut D"
+    result "Poll<Option<T>, Wait>" "wait::table::Poll" "wait::table::Wait"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::queue::impl-Queue-T::close" {
+    on "Queue<T>" "wait::queue::Queue"
+    generic "T"
+    generic "D"
+    receiver "&self" "wait::queue::Queue"
+    parameter "&mut D"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::queue::impl-Queue-u64::copy" {
+    on "Queue<u64>" "wait::queue::Queue"
+    receiver "&self" "wait::queue::Queue"
+    result "Self" "wait::queue::Queue"
+    clause "ghost"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::queue::impl-Queue-u64::write" {
+    on "Queue<u64>" "wait::queue::Queue"
+    receiver "&self" "wait::queue::Queue"
+    parameter "&mut Vec<u64>"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::queue::impl-Queue-T-2::wait_for" {
+    on "Queue<T>" "wait::queue::Queue"
+    generic "T"
+    receiver "&self" "wait::queue::Queue"
+    parameter "u64"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "Registered" "wait::table::Registered"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_impl wait::queue "Source" for "Queue<T>" where
+public_type wait::queue::Closed {
+    derive "Clone"
+    derive "Copy"
+    send
+    sync
+}
+public_type wait::channel::Channel {
+    generic "T"
+    derive "Drop"
+    field "inner" "Mutex<Latest<T>, Leveled>" private
+}
+public_type wait::channel::Versioned {
+    generic "T"
+    derive "Drop"
+    field "version" "u64" public
+    field "value" "Arc<T>" public
+}
+public_fn "wait::channel::impl-Channel-T::new" {
+    on "Channel<T>" "wait::channel::Channel"
+    generic "T"
+    parameter "T"
+    result "Self" "wait::channel::Channel"
+    clause "ghost"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::channel::impl-Channel-T::latest" {
+    on "Channel<T>" "wait::channel::Channel"
+    generic "T"
+    receiver "&self" "wait::channel::Channel"
+    result "Versioned<T>" "wait::channel::Versioned"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::channel::impl-Channel-T::poll_after" {
+    on "Channel<T>" "wait::channel::Channel"
+    generic "T"
+    receiver "&self" "wait::channel::Channel"
+    parameter "u64"
+    result "Poll<Option<Versioned<T>>, Wait>" "wait::table::Poll" "wait::channel::Versioned" "wait::table::Wait"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::channel::impl-Channel-T::send" {
+    on "Channel<T>" "wait::channel::Channel"
+    generic "T"
+    generic "D"
+    receiver "&self" "wait::channel::Channel"
+    parameter "T"
+    parameter "&mut D"
+    result "Result<u64, Refused>" "wait::signal::Refused"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::channel::impl-Channel-T::close" {
+    on "Channel<T>" "wait::channel::Channel"
+    generic "T"
+    generic "D"
+    receiver "&self" "wait::channel::Channel"
+    parameter "&mut D"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_impl wait::channel "Source" for "Channel<T>" where
+public_type wait::set::WaitSet {
+    generic "A"
+    generic "B"
+    derive "Drop"
+    field "first" "A" public
+    field "second" "B" public
+}
+public_impl wait::set "Source" for "(A, B)" where
+public_impl wait::set "Source" for "&S" where
+public_type wait::tasks::Tasks {
+    derive "Drop"
+    field "board" "Mutex<Board, Leveled>" private
+    send
+    sync
+    drop "wait::tasks::Tasks::impl-Drop::drop"
+}
+public_type wait::tasks::Stage {
+    derive "Clone"
+    derive "Copy"
+    enum
+    send
+    sync
+}
+public_type wait::tasks::Slot {
+    derive "Clone"
+    derive "Copy"
+    field "id" "u64" private
+    field "stage" "Stage" private
+    send
+    sync
+}
+public_fn "wait::tasks::impl-Tasks::copy" {
+    on "Tasks" "wait::tasks::Tasks"
+    receiver "&self" "wait::tasks::Tasks"
+    result "Tasks" "wait::tasks::Tasks"
+    clause "ghost"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::tasks::impl-Tasks::write" {
+    on "Tasks" "wait::tasks::Tasks"
+    receiver "&self" "wait::tasks::Tasks"
+    parameter "&mut Vec<u64>"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::tasks::impl-Tasks::new" {
+    on "Tasks" "wait::tasks::Tasks"
+    result "Tasks" "wait::tasks::Tasks"
+    clause "ghost"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::tasks::impl-Tasks::spawn" {
+    on "Tasks" "wait::tasks::Tasks"
+    receiver "&self" "wait::tasks::Tasks"
+    result "Option<u64>"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::tasks::impl-Tasks::wake" {
+    on "Tasks" "wait::tasks::Tasks"
+    receiver "&self" "wait::tasks::Tasks"
+    parameter "u64"
+    result "bool"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::tasks::impl-Tasks::next" {
+    on "Tasks" "wait::tasks::Tasks"
+    receiver "&self" "wait::tasks::Tasks"
+    result "Option<u64>"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::tasks::impl-Tasks::park" {
+    on "Tasks" "wait::tasks::Tasks"
+    receiver "&self" "wait::tasks::Tasks"
+    parameter "u64"
+    result "bool"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::tasks::impl-Tasks::finish" {
+    on "Tasks" "wait::tasks::Tasks"
+    receiver "&self" "wait::tasks::Tasks"
+    parameter "u64"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_impl wait::tasks "Dispatch" for "&Tasks"
+public_impl wait::export "Dispatch" for "Waking<'_>"
+public_type wait::export::Snapshot {
+    derive "Drop"
+    field "words" "Vec<u64>" private
+    send
+    sync
+    drop "wait::export::Snapshot::impl-Drop::drop"
+}
+public_fn "wait::export::impl-Snapshot::words" {
+    on "Snapshot" "wait::export::Snapshot"
+    receiver "&self" "wait::export::Snapshot"
+    result "&[u64]"
+}
+public_type wait::export::Notifier {
+    derive "Drop"
+    field "signal" "Signal" private
+    send
+    sync
+    drop "wait::export::Notifier::impl-Drop::drop"
+}
+public_fn "wait::export::impl-Notifier::new" {
+    on "Notifier" "wait::export::Notifier"
+    result "Notifier" "wait::export::Notifier"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Notifier::poll" {
+    on "Notifier" "wait::export::Notifier"
+    receiver "&self" "wait::export::Notifier"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "Option<State>" "wait::state::State"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Notifier::register" {
+    on "Notifier" "wait::export::Notifier"
+    receiver "&self" "wait::export::Notifier"
+    parameter "u64"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "bool"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Notifier::cancel" {
+    on "Notifier" "wait::export::Notifier"
+    receiver "&self" "wait::export::Notifier"
+    parameter "u64"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Notifier::publish" {
+    on "Notifier" "wait::export::Notifier"
+    receiver "&self" "wait::export::Notifier"
+    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    result "Option<u64>"
+}
+public_fn "wait::export::impl-Notifier::close" {
+    on "Notifier" "wait::export::Notifier"
+    receiver "&self" "wait::export::Notifier"
+    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+}
+public_fn "wait::export::impl-Notifier::copy" {
+    on "Notifier" "wait::export::Notifier"
+    receiver "&self" "wait::export::Notifier"
+    result "Notifier" "wait::export::Notifier"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Notifier::snapshot" {
+    on "Notifier" "wait::export::Notifier"
+    receiver "&self" "wait::export::Notifier"
+    result "Snapshot" "wait::export::Snapshot"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_type wait::export::Numbers {
+    derive "Drop"
+    field "queue" "Queue<u64>" private
+    send
+    sync
+    drop "wait::export::Numbers::impl-Drop::drop"
+}
+public_fn "wait::export::impl-Numbers::new" {
+    on "Numbers" "wait::export::Numbers"
+    parameter "usize"
+    result "Option<Numbers>" "wait::export::Numbers"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Numbers::poll_push" {
+    on "Numbers" "wait::export::Numbers"
+    receiver "&self" "wait::export::Numbers"
+    parameter "u64"
+    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    result "Option<Result<(), ()>>"
+}
+public_fn "wait::export::impl-Numbers::poll_pop" {
+    on "Numbers" "wait::export::Numbers"
+    receiver "&self" "wait::export::Numbers"
+    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    result "Option<Option<u64>>"
+}
+public_fn "wait::export::impl-Numbers::register" {
+    on "Numbers" "wait::export::Numbers"
+    receiver "&self" "wait::export::Numbers"
+    parameter "u64"
+    parameter "WaitKey" "wait::state::WaitKey"
+    result "bool"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Numbers::cancel" {
+    on "Numbers" "wait::export::Numbers"
+    receiver "&self" "wait::export::Numbers"
+    parameter "u64"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Numbers::close" {
+    on "Numbers" "wait::export::Numbers"
+    receiver "&self" "wait::export::Numbers"
+    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+}
+public_fn "wait::export::impl-Numbers::copy" {
+    on "Numbers" "wait::export::Numbers"
+    receiver "&self" "wait::export::Numbers"
+    result "Numbers" "wait::export::Numbers"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Numbers::snapshot" {
+    on "Numbers" "wait::export::Numbers"
+    receiver "&self" "wait::export::Numbers"
+    result "Snapshot" "wait::export::Snapshot"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_type wait::export::Scheduler {
+    derive "Drop"
+    field "tasks" "Tasks" private
+    send
+    sync
+    drop "wait::export::Scheduler::impl-Drop::drop"
+}
+public_fn "wait::export::impl-Scheduler::new" {
+    on "Scheduler" "wait::export::Scheduler"
+    result "Scheduler" "wait::export::Scheduler"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Scheduler::spawn" {
+    on "Scheduler" "wait::export::Scheduler"
+    receiver "&self" "wait::export::Scheduler"
+    result "Option<u64>"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Scheduler::wake" {
+    on "Scheduler" "wait::export::Scheduler"
+    receiver "&self" "wait::export::Scheduler"
+    parameter "u64"
+    result "bool"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Scheduler::next" {
+    on "Scheduler" "wait::export::Scheduler"
+    receiver "&self" "wait::export::Scheduler"
+    result "Option<u64>"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Scheduler::park" {
+    on "Scheduler" "wait::export::Scheduler"
+    receiver "&self" "wait::export::Scheduler"
+    parameter "u64"
+    result "bool"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Scheduler::finish" {
+    on "Scheduler" "wait::export::Scheduler"
+    receiver "&self" "wait::export::Scheduler"
+    parameter "u64"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Scheduler::copy" {
+    on "Scheduler" "wait::export::Scheduler"
+    receiver "&self" "wait::export::Scheduler"
+    result "Scheduler" "wait::export::Scheduler"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "wait::export::impl-Scheduler::snapshot" {
+    on "Scheduler" "wait::export::Scheduler"
+    receiver "&self" "wait::export::Scheduler"
+    result "Snapshot" "wait::export::Snapshot"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn wait::cases::wait_cases {
+    parameter "&[u8]"
+    result "u64"
+}

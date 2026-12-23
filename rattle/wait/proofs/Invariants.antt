@@ -2,7 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wait.crate.given use
-    export-impl-Notifier-new-given, export-impl-Numbers-new-given, history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
+    export-impl-Notifier-copy-given, export-impl-Notifier-new-given, export-impl-Numbers-copy-given, export-impl-Numbers-new-given,
+    export-impl-Scheduler-copy-given, export-impl-Scheduler-new-given, signal-impl-Signal-copy-given, queue-impl-Queue-u64-copy-given,
+    tasks-impl-Tasks-copy-given, history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
     history-impl-Ledger-new-given, history-impl-Ledger-witness-given,
     channel-impl-Channel-T-new-given, queue-impl-Queue-T-new-given, signal-impl-Signal-new-given, tasks-impl-Tasks-new-given,
     table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
@@ -105,9 +107,30 @@ channel-impl-Channel-T-new _ ghosts = record { with_level-ghosts = record { leve
 abbrev pub tasks-impl-Tasks-new {𝓁} : (ghosts : _) → tasks-impl-Tasks-new-given {𝓁} ghosts
 tasks-impl-Tasks-new ghosts = record { with_level-ghosts = record { level = ghosts.level } }
 
+abbrev pub signal-impl-Signal-copy {𝓁} : (ghosts : _) → signal-impl-Signal-copy-given {𝓁} ghosts
+signal-impl-Signal-copy ghosts = record { with_level-ghosts = record { level = ghosts.level } }
+
+abbrev pub queue-impl-Queue-u64-copy {𝓁} : (ghosts : _) → queue-impl-Queue-u64-copy-given {𝓁} ghosts
+queue-impl-Queue-u64-copy ghosts = record { with_level-ghosts = record { level = ghosts.level } }
+
+abbrev pub tasks-impl-Tasks-copy {𝓁} : (ghosts : _) → tasks-impl-Tasks-copy-given {𝓁} ghosts
+tasks-impl-Tasks-copy ghosts = record { with_level-ghosts = record { level = ghosts.level } }
+
 -- No lock is taken under these.
 abbrev pub export-impl-Notifier-new {𝓁} : export-impl-Notifier-new-given {𝓁}
-export-impl-Notifier-new = record { new-ghosts = λ _. record { level = some 0 } }
+export-impl-Notifier-new = record { new-ghosts = record { level = some 0 } }
 
 abbrev pub export-impl-Numbers-new {𝓁} : export-impl-Numbers-new-given {𝓁}
-export-impl-Numbers-new = record { new-ghosts = λ _. record { level = some 0 } }
+export-impl-Numbers-new = record { new-in-Some-ghosts = λ _. record { level = some 0 } }
+
+abbrev pub export-impl-Scheduler-new {𝓁} : export-impl-Scheduler-new-given {𝓁}
+export-impl-Scheduler-new = record { new-ghosts = record { level = some 0 } }
+
+abbrev pub export-impl-Notifier-copy {𝓁} : export-impl-Notifier-copy-given {𝓁}
+export-impl-Notifier-copy = record { copy-ghosts = record { level = some 0 } }
+
+abbrev pub export-impl-Numbers-copy {𝓁} : export-impl-Numbers-copy-given {𝓁}
+export-impl-Numbers-copy = record { copy-ghosts = record { level = some 0 } }
+
+abbrev pub export-impl-Scheduler-copy {𝓁} : export-impl-Scheduler-copy-given {𝓁}
+export-impl-Scheduler-copy = record { copy-ghosts = record { level = some 0 } }

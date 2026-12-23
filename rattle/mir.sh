@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves the spike, the boundary crate and the comb filter with the pinned Rattle, and rewrites what `just ci` compares: their MIR and
+# Proves the spike, the boundary crate, the comb filter and the wait core with the pinned Rattle, and rewrites what `just ci` compares: their MIR and
 # interfaces, the inputs, the interpreter's answers and our Rust.
 set -euo pipefail
 
@@ -8,8 +8,9 @@ sources=$(rattle/sources.sh)
 rattle/prove.sh --executable rattle/spike
 rattle/prove.sh --executable rattle/clock rattle/boundary
 rattle/prove.sh --executable rattle/comb
+rattle/prove.sh --executable rattle/wait
 rattle/sandbox.sh --offline --proofs python3 -I /ours/steps.py mirtext
-for crate in spike boundary comb; do
+for crate in spike boundary comb wait; do
 	out=rattle/$crate/mir
 	mkdir -p "$out"
 	cases=rattle/$crate/cases.py

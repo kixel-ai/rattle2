@@ -1,62 +1,67 @@
-use super::{Callback, Notifier, Numbers};
+use super::{Notifier, Numbers, Scheduler};
 use crate::state::WaitKey;
-use crate::table::{Poll, Registered};
-use std::num::NonZero;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// Each test has a process of its own, so no other one adds to this.
-static WOKEN: AtomicU64 = AtomicU64::new(0);
-
-fn add(context: usize, waker: u64) {
-    WOKEN.fetch_add((context as u64).wrapping_mul(waker), Ordering::SeqCst);
-}
-
-fn woken() -> u64 {
-    WOKEN.load(Ordering::SeqCst)
-}
 
 #[test]
 fn notifier_calls_back_before_it_returns() {
-    let notifier = Notifier::new(Callback { context: 100, wake: add });
+    let notifier = Notifier::new();
     for waker in 1..4_u64 {
-        let Poll::Pending(wait) = notifier.poll(WaitKey::VersionGt(waker - 1)) else { panic!() };
-        assert!(matches!(notifier.register(waker, wait), Registered::Waiting));
+        let key = WaitKey::version_gt(waker - 1);
+        assert!(notifier.poll(key).is_none());
+        assert!(notifier.register(waker, key));
     }
     notifier.cancel(1);
-    assert!(matches!(notifier.publish(), Ok(1)));
-    assert!(woken() == 0);
-    assert!(matches!(notifier.publish(), Ok(2)));
-    assert!(woken() == 200);
-    notifier.close();
-    assert!(woken() == 500);
-    assert!(notifier.publish().is_err());
+    let mut woken = 0_u64;
+    let mut wake = |waker: u64| woken = woken.wrapping_mul(10).wrapping_add(waker);
+    assert!(notifier.publish(&mut wake) == Some(1));
+    assert!(notifier.publish(&mut wake) == Some(2));
+    notifier.close(&mut wake);
+    assert!(notifier.publish(&mut wake).is_none());
+    assert!(woken == 23);
 }
 
 #[test]
 fn notifier_turns_away_a_stale_wait() {
-    let notifier = Notifier::new(Callback { context: 1, wake: add });
-    let Poll::Pending(wait) = notifier.poll(WaitKey::VersionGt(0)) else { panic!() };
-    let _ = notifier.publish();
-    assert!(matches!(notifier.register(1, wait), Registered::AlreadyMet));
-    notifier.close();
-    assert!(woken() == 0);
+    let notifier = Notifier::new();
+    let key = WaitKey::version_gt(0);
+    assert!(notifier.poll(key).is_none());
+    let mut count = 0_u64;
+    let _ = notifier.publish(&mut |_: u64| count = 1);
+    assert!(!notifier.register(1, key));
+    notifier.close(&mut |_: u64| count = 1);
+    assert!(count == 0);
 }
 
 #[test]
 fn numbers_wait_for_room_and_for_items() {
-    let Some(capacity) = NonZero::new(1) else { panic!() };
-    let numbers = Numbers::new(capacity, Callback { context: 1, wake: add });
-    let Poll::Pending(wait) = numbers.poll_pop() else { panic!() };
-    assert!(matches!(numbers.register(1, wait), Registered::Waiting));
+    let Some(numbers) = Numbers::new(1) else { panic!() };
+    let mut woken = 0_u64;
+    let mut wake = |waker: u64| woken = woken.wrapping_add(waker);
+    assert!(numbers.poll_pop(&mut wake).is_none());
+    assert!(numbers.register(1, WaitKey::at_least(1)));
+    assert!(matches!(numbers.poll_push(7, &mut wake), Some(Ok(()))));
+    assert!(numbers.poll_push(8, &mut wake).is_none());
+    assert!(numbers.register(10, WaitKey::room_for(1)));
+    let copy = numbers.copy();
+    assert!(matches!(numbers.poll_pop(&mut wake), Some(Some(7))));
+    numbers.close(&mut wake);
+    assert!(matches!(numbers.poll_push(8, &mut wake), Some(Err(()))));
+    assert!(matches!(numbers.poll_pop(&mut wake), Some(None)));
+    // The copy still has the item and the waiter.
+    assert!(matches!(copy.poll_pop(&mut wake), Some(Some(7))));
+    assert!(woken == 21);
+    assert!(Numbers::new(0).is_none());
+}
 
-    assert!(matches!(numbers.poll_push(7), Poll::Ready(Ok(()))));
-    assert!(woken() == 1);
-    let Poll::Pending(wait) = numbers.poll_push(8) else { panic!() };
-    assert!(matches!(numbers.register(10, wait), Registered::Waiting));
-
-    assert!(matches!(numbers.poll_pop(), Poll::Ready(Some(7))));
-    assert!(woken() == 11);
-    numbers.close();
-    assert!(matches!(numbers.poll_push(8), Poll::Ready(Err(_))));
-    assert!(matches!(numbers.poll_pop(), Poll::Ready(None)));
+#[test]
+fn a_task_woken_while_it_runs_runs_again() {
+    let scheduler = Scheduler::new();
+    let id = scheduler.spawn();
+    assert!(scheduler.next() == id && id == Some(0));
+    assert!(!scheduler.wake(0));
+    assert!(scheduler.park(0));
+    assert!(scheduler.next() == id);
+    scheduler.finish(0);
+    // The slot's next task has another id, which a late wake of the first doesn't reach.
+    assert!(scheduler.spawn() == Some(4294967296));
+    assert!(!scheduler.wake(0));
 }

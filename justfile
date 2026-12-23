@@ -163,6 +163,21 @@ route-record:
 route-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_route
 
+# Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
+auth count="4000000":
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
+auth-record:
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- record >.tmp/auth/moq.txt
+    mv .tmp/auth/moq.txt rattle/moq_auth/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_auth and the crates below it. `just mir moq_auth` proves them.
+auth-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_auth
+
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000":
     parity/kuic/fetch.sh

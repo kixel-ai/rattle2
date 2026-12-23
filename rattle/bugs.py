@@ -52,20 +52,23 @@ def refusals(crate):
     printed = prove(crate, [it[:3] for it in BUGS[crate]])
     if printed is None:
         return [f"{crate} was proved with its bugs"]
-    refused, failures, files = {}, [], set()
+    refused, failures, broken = {}, [], {}
     for part in re.split(r"^error: ", printed, flags=re.M):
         if name := re.match(r"`(\S+)` has goals", part):
             refused[name[1]] = re.findall(r"^ +goal (\S+?),", part, re.M)
-        elif at := re.search(r"^ +--> /crates/\w+/(proofs/\w+\.antt)", part, re.M):
-            files.add(at[1])
+        elif at := re.search(r"^ +--> /crates/\w+/(proofs/\w+\.antt):(\d+)", part, re.M):
+            # The bugs don't change the lines of `proofs`, so this is the answer that no longer holds, or whose goal is gone.
+            lines = (RATTLE / crate / at[1]).read_text().splitlines()[: int(at[2])]
+            broken[next((it.split()[1] for it in reversed(lines) if it.startswith("pub ")), at[1])] = at[1]
     for _, _, _, function, goal, _ in BUGS[crate]:
         # A goal that has a proof by hand isn't open. That proof doesn't check.
-        if goal in refused.pop(function, []) or goal in files:
+        if goal in refused.pop(function, []) or goal in broken.values() or f"{function}-{goal}" in broken:
             print(f"{crate}: {function} is refused, for {goal}")
         else:
             failures.append(f"{function} wasn't refused for {goal}:\n{printed}")
     # `just prove` checks these without the bugs, so they fail for what they say of a function with one.
-    for it in sorted(files - {bug[4] for bug in BUGS[crate]}):
+    expected = {it for bug in BUGS[crate] for it in (bug[4], f"{bug[3]}-{bug[4]}")}
+    for it in sorted(it for it, file in broken.items() if expected.isdisjoint((it, file))):
         print(f"{crate}: {it} doesn't check either, with these bugs")
     return failures + [f"{function} of {crate} has no bug, but was refused for {goals}" for function, goals in refused.items()]
 
@@ -114,7 +117,7 @@ def proofs():
 def answers(crate, bugs, target):
     """What is wrong with what the interpreter gives."""
     ended = interpret(crate, bugs, target)
-    what = f"{crate}/{bugs[0][0]}: {bugs[0][2].strip().splitlines()[0]}" if bugs else "no bug"
+    what = f"{crate}/{bugs[0][0]}: {(bugs[0][2] or "without " + bugs[0][1].strip()).strip().splitlines()[0]}" if bugs else "no bug"
     if re.match(r"returned 0$" if not bugs else r"returned 1$|faulted: |ran out of steps", ended):
         print(f"{target}, with {what}: {ended.splitlines()[0]}")
         return []

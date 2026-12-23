@@ -1,0 +1,784 @@
+public_type moq_auth::access::Access {
+    derive "Debug"
+    derive "Clone"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "path" "Prefixes" public
+    field "rate" "Option<Rate>" public
+    send
+    sync
+    drop "moq_auth::access::Access::impl-Drop::drop"
+}
+public_fn "moq_auth::access::impl-Access::new" {
+    on "Access" "moq_auth::access::Access"
+    parameter "Prefixes"
+    result "Access" "moq_auth::access::Access"
+    clause "ensures"
+}
+public_fn "moq_auth::access::impl-Access::is_unset" {
+    on "Access" "moq_auth::access::Access"
+    receiver "&self" "moq_auth::access::Access"
+    result "bool"
+}
+public_type moq_auth::claims::Scope {
+    derive "Debug"
+    derive "Default"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "root" "String" public
+    field "publish" "Prefixes" public
+    field "subscribe" "Prefixes" public
+    send
+    sync
+    drop "moq_auth::claims::Scope::impl-Drop::drop"
+}
+public_fn "moq_auth::claims::impl-Scope::validate" {
+    on "Scope" "moq_auth::claims::Scope"
+    receiver "&self" "moq_auth::claims::Scope"
+    result "Result<(), Error>" "moq_auth::error::Error"
+}
+public_fn "moq_auth::claims::impl-Scope::allows" {
+    on "Scope" "moq_auth::claims::Scope"
+    receiver "&self" "moq_auth::claims::Scope"
+    parameter "&Claims" "moq_auth::claims::Claims"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::claims::impl-Scope::authorize" {
+    on "Scope" "moq_auth::claims::Scope"
+    receiver "&self" "moq_auth::claims::Scope"
+    parameter "&Claims" "moq_auth::claims::Claims"
+    parameter "&str"
+    result "Result<Permissions, Error>" "moq_auth::claims::Permissions" "moq_auth::error::Error"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_auth::claims::Permissions {
+    derive "Debug"
+    derive "Clone"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "subscribe" "Prefixes" public
+    field "publish" "Prefixes" public
+    send
+    sync
+    drop "moq_auth::claims::Permissions::impl-Drop::drop"
+}
+public_fn "moq_auth::claims::impl-Permissions::is_empty" {
+    on "Permissions" "moq_auth::claims::Permissions"
+    receiver "&self" "moq_auth::claims::Permissions"
+    result "bool"
+}
+public_type moq_auth::claims::Claims {
+    derive "Debug"
+    derive "Default"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "root" "String" public
+    field "publish" "Access" public
+    field "subscribe" "Access" public
+    field "expires" "Option<Wall>" public
+    field "issued" "Option<Wall>" public
+    field "not_before" "Option<Wall>" public
+    field "id" "Option<TokenId>" public
+    send
+    sync
+    drop "moq_auth::claims::Claims::impl-Drop::drop"
+}
+public_fn "moq_auth::claims::impl-Claims::validate" {
+    on "Claims" "moq_auth::claims::Claims"
+    receiver "&self" "moq_auth::claims::Claims"
+    result "Result<(), Error>" "moq_auth::error::Error"
+}
+public_fn "moq_auth::claims::impl-Claims::authorize" {
+    on "Claims" "moq_auth::claims::Claims"
+    receiver "&self" "moq_auth::claims::Claims"
+    parameter "&str"
+    result "Result<Permissions, Error>" "moq_auth::claims::Permissions" "moq_auth::error::Error"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_auth::error::Error {
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "UselessToken" unit
+    variant "InvalidRoot" tuple
+    field "0" "String" private
+    variant "RootMismatch" tuple
+    field "0" "String" private
+    variant "NoAccess" tuple
+    field "0" "String" private
+    variant "UselessScope" unit
+    variant "ScopeExceeded" unit
+    variant "Prefix" tuple
+    field "0" "InvalidPrefix" private
+    variant "UselessGrant" unit
+    variant "UnboundedRevalidate" unit
+    variant "ShortRevalidate" unit
+    variant "GrantExpired" unit
+    variant "InvalidLabel" tuple
+    field "0" "InvalidPrefix" private
+    variant "InvalidTier" tuple
+    field "0" "String" private
+    variant "InvalidMetadata" tuple
+    field "0" "&'static str" private
+    variant "InvalidDetail" tuple
+    field "0" "String" private
+    variant "InvalidGrant" tuple
+    field "0" "String" private
+    send
+    sync
+    drop "moq_auth::error::Error::impl-Drop::drop"
+}
+public_fn "moq_auth::error::impl-Error::grant_path" {
+    on "Error" "moq_auth::error::Error"
+    parameter "&str"
+    parameter "&str"
+    parameter "InvalidPath"
+    result "Error" "moq_auth::error::Error"
+}
+public_fn "moq_auth::error::impl-Error::is_final_grant" {
+    on "Error" "moq_auth::error::Error"
+    receiver "&self" "moq_auth::error::Error"
+    result "bool"
+}
+public_impl moq_auth::error "fmt::Display" for "Error"
+public_fn moq_auth::error::shown {
+    generic "T"
+    parameter "&T"
+    result "String" "std::string::String"
+}
+public_type moq_auth::grant::Grant {
+    derive "Clone"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "publish" "Publish" public
+    field "subscribe" "Access" public
+    field "dial" "Prefixes" public
+    field "accept" "Prefixes" public
+    field "root" "Option<String>" public
+    field "mounts" "BTreeMap<String, String>" public
+    field "expires" "Option<Wall>" public
+    field "revalidate" "Option<Duration>" public
+    field "tier" "Option<String>" public
+    field "label" "Option<String>" public
+    field "metadata" "BTreeMap<String, String>" public
+    field "link" "Option<Link>" public
+    send
+    sync
+    drop "moq_auth::grant::Grant::impl-Drop::drop"
+}
+public_type moq_auth::grant::Publish {
+    derive "Debug"
+    derive "Clone"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "path" "Prefixes" public
+    field "rate" "Option<Rate>" public
+    field "exclude_hidden" "Prefixes" public
+    send
+    sync
+    drop "moq_auth::grant::Publish::impl-Drop::drop"
+}
+public_fn "moq_auth::grant::impl-Publish::new" {
+    on "Publish" "moq_auth::grant::Publish"
+    parameter "Prefixes"
+    result "Publish" "moq_auth::grant::Publish"
+    clause "ensures"
+}
+public_fn "moq_auth::grant::impl-Publish::access" {
+    on "Publish" "moq_auth::grant::Publish"
+    receiver "&self" "moq_auth::grant::Publish"
+    result "Access" "moq_auth::access::Access"
+    clause "ensures"
+}
+public_type moq_auth::grant::Link {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Peer" unit
+    variant "Upstream" unit
+    send
+    sync
+}
+public_fn "moq_auth::grant::impl-Link::as_str" {
+    on "Link" "moq_auth::grant::Link"
+    receiver "self" "moq_auth::grant::Link"
+    result "&'static str"
+}
+public_impl moq_auth::grant "FromStr" for "Link"
+public_impl moq_auth::grant "fmt::Display" for "Link"
+public_type moq_auth::grant::Deadline {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Never" unit
+    variant "At" tuple
+    field "0" "Instant" private
+    variant "OutOfRange" unit
+    send
+    sync
+}
+public_fn "moq_auth::grant::impl-Grant::deadline" {
+    on "Grant" "moq_auth::grant::Grant"
+    receiver "&self" "moq_auth::grant::Grant"
+    parameter "Instant"
+    parameter "Wall"
+    result "Deadline" "moq_auth::grant::Deadline"
+    clause "ensures"
+}
+public_fn "moq_auth::grant::impl-Grant::validate" {
+    on "Grant" "moq_auth::grant::Grant"
+    receiver "&self" "moq_auth::grant::Grant"
+    parameter "Wall"
+    result "Result<(), Error>" "moq_auth::error::Error"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_auth::lease::Reason {
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Dropped" unit
+    variant "Expired" unit
+    variant "Refused" unit
+    variant "Forbidden" unit
+    variant "Invalid" unit
+    variant "Narrowed" unit
+    variant "Shutdown" unit
+    variant "Reconnect" unit
+    variant "Session" tuple
+    field "0" "String" private
+    send
+    sync
+    drop "moq_auth::lease::Reason::impl-Drop::drop"
+}
+public_fn "moq_auth::lease::impl-Reason::as_str" {
+    on "Reason" "moq_auth::lease::Reason"
+    receiver "&self" "moq_auth::lease::Reason"
+    result "&str"
+}
+public_fn "moq_auth::lease::impl-Reason::read" {
+    on "Reason" "moq_auth::lease::Reason"
+    parameter "&str"
+    result "Reason" "moq_auth::lease::Reason"
+}
+public_impl moq_auth::lease "fmt::Display" for "Reason"
+public_type moq_auth::lease::Bytes {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Default"
+    derive "PartialEq"
+    derive "Eq"
+    field "sent" "u64" public
+    field "received" "u64" public
+    send
+    sync
+}
+public_type moq_auth::lease::Closed {
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "reason" "Reason" public
+    field "bytes" "Bytes" public
+    field "detail" "Option<Detail>" public
+    send
+    sync
+    drop "moq_auth::lease::Closed::impl-Drop::drop"
+}
+public_fn "moq_auth::lease::impl-Closed::new" {
+    on "Closed" "moq_auth::lease::Closed"
+    parameter "Reason" "moq_auth::lease::Reason"
+    parameter "Bytes" "moq_auth::lease::Bytes"
+    result "Closed" "moq_auth::lease::Closed"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Closed::refused" {
+    on "Closed" "moq_auth::lease::Closed"
+    parameter "Refusal" "moq_auth::refusal::Refusal"
+    result "Closed" "moq_auth::lease::Closed"
+}
+public_type moq_auth::lease::Due {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Revalidate" unit
+    variant "Expired" unit
+    send
+    sync
+}
+public_type moq_auth::lease::Clock {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    field "next" "Option<Instant>" private
+    field "expires" "Deadline" private
+    field "cadence" "Option<Duration>" private
+    field "failures" "u32" private
+    send
+    sync
+}
+public_fn "moq_auth::lease::impl-Clock::new" {
+    on "Clock" "moq_auth::lease::Clock"
+    parameter "&Grant" "moq_auth::grant::Grant"
+    parameter "Instant"
+    parameter "Wall"
+    result "Clock" "moq_auth::lease::Clock"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Clock::expires" {
+    on "Clock" "moq_auth::lease::Clock"
+    receiver "&self" "moq_auth::lease::Clock"
+    result "Deadline" "moq_auth::grant::Deadline"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Clock::next" {
+    on "Clock" "moq_auth::lease::Clock"
+    receiver "&self" "moq_auth::lease::Clock"
+    result "Option<Instant>"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Clock::due" {
+    on "Clock" "moq_auth::lease::Clock"
+    receiver "&mut self" "moq_auth::lease::Clock"
+    parameter "Instant"
+    parameter "bool"
+    result "Option<Due>" "moq_auth::lease::Due"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Clock::failed" {
+    on "Clock" "moq_auth::lease::Clock"
+    receiver "&mut self" "moq_auth::lease::Clock"
+    parameter "Instant"
+    parameter "u32"
+    result "Duration"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Clock::immediate" {
+    on "Clock" "moq_auth::lease::Clock"
+    receiver "&mut self" "moq_auth::lease::Clock"
+    clause "ensures"
+}
+public_type moq_auth::lease::Lease {
+    derive "Drop"
+    field "grant" "Grant" private
+    field "epoch" "u64" private
+    field "closed" "Option<Closed>" private
+    field "requested" "bool" private
+    field "clock" "Clock" private
+    send
+    sync
+    drop "moq_auth::lease::Lease::impl-Drop::drop"
+}
+public_fn "moq_auth::lease::impl-Lease::new" {
+    on "Lease" "moq_auth::lease::Lease"
+    parameter "Grant" "moq_auth::grant::Grant"
+    parameter "Instant"
+    parameter "Wall"
+    result "Lease" "moq_auth::lease::Lease"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::grant" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&self" "moq_auth::lease::Lease"
+    result "&Grant" "moq_auth::grant::Grant"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::closed" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&self" "moq_auth::lease::Lease"
+    result "Option<&Closed>" "moq_auth::lease::Closed"
+}
+public_fn "moq_auth::lease::impl-Lease::clock" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&self" "moq_auth::lease::Lease"
+    result "Clock" "moq_auth::lease::Clock"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::epoch" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&self" "moq_auth::lease::Lease"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::renew" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&mut self" "moq_auth::lease::Lease"
+    parameter "Grant" "moq_auth::grant::Grant"
+    parameter "Instant"
+    parameter "Wall"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::due" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&mut self" "moq_auth::lease::Lease"
+    parameter "Instant"
+    result "Option<Due>" "moq_auth::lease::Due"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::failed" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&mut self" "moq_auth::lease::Lease"
+    parameter "Instant"
+    parameter "u32"
+    result "Duration"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::revalidate" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&mut self" "moq_auth::lease::Lease"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::immediate" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&mut self" "moq_auth::lease::Lease"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::close" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&mut self" "moq_auth::lease::Lease"
+    parameter "Reason" "moq_auth::lease::Reason"
+    parameter "Bytes" "moq_auth::lease::Bytes"
+    result "&Closed" "moq_auth::lease::Closed"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::lease::impl-Lease::end" {
+    on "Lease" "moq_auth::lease::Lease"
+    receiver "&mut self" "moq_auth::lease::Lease"
+    parameter "Closed" "moq_auth::lease::Closed"
+    result "&Closed" "moq_auth::lease::Closed"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_auth::path::validate {
+    parameter "&str"
+    result "Result<(), Error>" "moq_auth::error::Error"
+}
+public_fn moq_auth::path::signable {
+    parameter "&str"
+    result "Result<(), Error>" "moq_auth::error::Error"
+}
+public_type moq_auth::rate::Rate {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "bps" "u64" private invariant
+    ghost "positive"
+    ghost "exact"
+    send
+    sync
+}
+public_type moq_auth::rate::InvalidRate {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    send
+    sync
+}
+public_fn "moq_auth::rate::impl-Rate::from_bps" {
+    on "Rate" "moq_auth::rate::Rate"
+    parameter "u64"
+    result "Result<Rate, InvalidRate>" "moq_auth::rate::Rate" "moq_auth::rate::InvalidRate"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_auth::rate::impl-Rate::as_bps" {
+    on "Rate" "moq_auth::rate::Rate"
+    receiver "self" "moq_auth::rate::Rate"
+    result "u64"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_impl moq_auth::rate "fmt::Display" for "Rate"
+public_impl moq_auth::rate "fmt::Display" for "InvalidRate"
+public_type moq_auth::refusal::Reason {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Default"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Forbidden" unit
+    variant "Expired" unit
+    variant "Malformed" unit
+    variant "Refused" unit
+    send
+    sync
+}
+public_impl moq_auth::refusal "fmt::Display" for "Reason"
+public_fn "moq_auth::refusal::impl-Reason::lease" {
+    on "Reason" "moq_auth::refusal::Reason"
+    receiver "self" "moq_auth::refusal::Reason"
+    result "lease::Reason" "moq_auth::lease::Reason"
+}
+public_type moq_auth::refusal::Detail {
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "text" "String" private
+    send
+    sync
+    drop "moq_auth::refusal::Detail::impl-Drop::drop"
+}
+public_fn "moq_auth::refusal::impl-Detail::new" {
+    on "Detail" "moq_auth::refusal::Detail"
+    parameter "&str"
+    result "Result<Detail, Error>" "moq_auth::refusal::Detail" "moq_auth::error::Error"
+    clause "ensures"
+}
+public_fn "moq_auth::refusal::impl-Detail::as_str" {
+    on "Detail" "moq_auth::refusal::Detail"
+    receiver "&self" "moq_auth::refusal::Detail"
+    result "&str"
+    clause "ensures"
+}
+public_type moq_auth::refusal::Refusal {
+    derive "Debug"
+    derive "Clone"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "reason" "Reason" public
+    field "root" "Option<String>" public
+    field "tier" "Option<String>" public
+    field "detail" "Option<Detail>" public
+    send
+    sync
+    drop "moq_auth::refusal::Refusal::impl-Drop::drop"
+}
+public_fn "moq_auth::refusal::impl-Refusal::read" {
+    on "Refusal" "moq_auth::refusal::Refusal"
+    parameter "Reason" "moq_auth::refusal::Reason"
+    parameter "Option<&str>"
+    parameter "Option<&str>"
+    parameter "Option<&str>"
+    result "Result<Refusal, Error>" "moq_auth::refusal::Refusal" "moq_auth::error::Error"
+    clause "ensures"
+}
+public_impl moq_auth::refusal "fmt::Display" for "Refusal"
+public_fn moq_auth::tier::validate {
+    parameter "&str"
+    result "Result<(), Error>" "moq_auth::error::Error"
+}
+public_type moq_auth::token_id::TokenId {
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "text" "String" private
+    send
+    sync
+    drop "moq_auth::token_id::TokenId::impl-Drop::drop"
+}
+public_type moq_auth::token_id::TokenIdError {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Empty" unit
+    variant "TooLong" unit
+    variant "Invalid" unit
+    send
+    sync
+}
+public_fn "moq_auth::token_id::impl-TokenId::decode" {
+    on "TokenId" "moq_auth::token_id::TokenId"
+    parameter "&str"
+    result "Result<TokenId, TokenIdError>" "moq_auth::token_id::TokenId" "moq_auth::token_id::TokenIdError"
+    clause "ensures"
+}
+public_fn "moq_auth::token_id::impl-TokenId::as_str" {
+    on "TokenId" "moq_auth::token_id::TokenId"
+    receiver "&self" "moq_auth::token_id::TokenId"
+    result "&str"
+    clause "ensures"
+}
+public_impl moq_auth::token_id "fmt::Display" for "TokenIdError"
+public_type moq_auth::wire::Grants {
+    derive "Default"
+    derive "Drop"
+    field "put" "Option<Vec<String>>" public
+    field "get" "Option<Vec<String>>" public
+    field "publish" "Option<Access>" public
+    field "subscribe" "Option<Access>" public
+    send
+    sync
+    drop "moq_auth::wire::Grants::impl-Drop::drop"
+}
+public_fn "moq_auth::wire::impl-Grants::decode" {
+    on "Grants" "moq_auth::wire::Grants"
+    receiver "self" "moq_auth::wire::Grants"
+    result "Result<(Access, Access), String>" "moq_auth::access::Access" "moq_auth::access::Access" "std::string::String"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_auth::wire::read {
+    parameter "&str"
+    result "Result<Prefix, InvalidPrefix>"
+    clause "ensures"
+}
+public_fn moq_auth::wire::written {
+    parameter "&Prefix"
+    result "String" "std::string::String"
+    clause "ensures"
+}
+public_fn moq_auth::wire::link {
+    parameter "Option<Link>" "moq_auth::grant::Link"
+    parameter "Option<bool>"
+    result "Result<Option<Link>, String>" "moq_auth::grant::Link" "std::string::String"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_auth::wire::from_seconds {
+    parameter "u64"
+    result "Option<Wall>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_auth::wire::seconds {
+    parameter "Wall"
+    result "u64"
+    clause "ensures"
+}
+public_fn moq_auth::wire::seconds_after {
+    parameter "Wall"
+    result "u64"
+    clause "ensures"
+}
+public_fn moq_auth::wire::cadence_seconds {
+    parameter "Duration"
+    result "u64"
+    clause "ensures"
+}
+public_fn moq_auth::claims {
+    parameter "&[u8]"
+    result "Answer" "moq_auth::Answer"
+}
+public_fn moq_auth::text {
+    parameter "&[u8]"
+    result "Answer" "moq_auth::Answer"
+}
+public_fn moq_auth::grant {
+    parameter "&[u8]"
+    result "Answer" "moq_auth::Answer"
+}
+public_fn moq_auth::wire {
+    parameter "&[u8]"
+    result "Answer" "moq_auth::Answer"
+}
+public_fn moq_auth::lease {
+    parameter "&[u8]"
+    result "Answer" "moq_auth::Answer"
+}
+public_type moq_auth::Answer {
+    derive "Drop"
+    field "text" "String" private
+    send
+    sync
+    drop "moq_auth::Answer::impl-Drop::drop"
+}
+public_fn "moq_auth::impl-Answer::bytes" {
+    on "Answer" "moq_auth::Answer"
+    receiver "&self" "moq_auth::Answer"
+    result "&[u8]"
+}
+public_fn moq_auth::claims_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_auth::text_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_auth::grant_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_auth::wire_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_auth::lease_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_impl moq_auth "crate::fmt::Debug" for "Access < >"
+public_impl moq_auth "crate::fmt::Debug" for "Scope < >"
+public_impl moq_auth "crate::fmt::Debug" for "Permissions < >"
+public_impl moq_auth "crate::fmt::Debug" for "Claims < >"
+public_impl moq_auth "crate::fmt::Debug" for "Error < >"
+public_impl moq_auth "crate::fmt::Debug" for "Publish < >"
+public_impl moq_auth "crate::fmt::Debug" for "Link < >"
+public_impl moq_auth "crate::fmt::Debug" for "Deadline < >"
+public_impl moq_auth "crate::fmt::Debug" for "Reason < >"
+public_impl moq_auth "crate::fmt::Debug" for "Bytes < >"
+public_impl moq_auth "crate::fmt::Debug" for "Closed < >"
+public_impl moq_auth "crate::fmt::Debug" for "Due < >"
+public_impl moq_auth "crate::fmt::Debug" for "Clock < >"
+public_impl moq_auth "crate::fmt::Debug" for "Rate < >"
+public_impl moq_auth "crate::fmt::Debug" for "InvalidRate < >"
+public_impl moq_auth "crate::fmt::Debug" for "Reason < >"
+public_impl moq_auth "crate::fmt::Debug" for "Detail < >"
+public_impl moq_auth "crate::fmt::Debug" for "Refusal < >"
+public_impl moq_auth "crate::fmt::Debug" for "TokenId < >"
+public_impl moq_auth "crate::fmt::Debug" for "TokenIdError < >"
+crate kio
+crate paths
+crate kixel_net

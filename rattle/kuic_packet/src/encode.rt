@@ -1,0 +1,181 @@
+//! Writing a header, and then protecting the packet.
+
+use crate::crypto::{HeaderKey, PacketKey};
+use crate::number::PacketNumber;
+use crate::{FIXED_BIT, KEY_PHASE_BIT, LONG_HEADER_FORM, SPIN_BIT, SpaceId};
+use kuic_base::coding::write_var;
+use kuic_fields::{ConnectionId, Field, PathId};
+
+/// All that a header says.
+#[derive(Copy, Clone)]
+pub enum Header {
+    /// The token is at `token_at` in the bytes that go with the header.
+    Initial { dst_cid: ConnectionId, src_cid: ConnectionId, token_at: usize, token_len: usize, number: PacketNumber, version: u32 },
+    Handshake { dst_cid: ConnectionId, src_cid: ConnectionId, number: PacketNumber, version: u32 },
+    Retry { dst_cid: ConnectionId, src_cid: ConnectionId, version: u32 },
+    Short { spin: bool, key_phase: bool, dst_cid: ConnectionId, number: PacketNumber },
+    VersionNegotiate { random: u8, dst_cid: ConnectionId, src_cid: ConnectionId },
+}
+
+/// Where a header is that was written, whose Length is still missing.
+#[derive(Copy, Clone)]
+pub struct PartialEncode {
+    /// Where it starts in the buffer.
+    pub start: usize,
+    pub header_len: usize,
+    /// How many bytes the number has, and the Length, or none if the packet isn't protected.
+    number: Option<(usize, usize)>,
+    ghost fits: { specs.NumberFits header_len number },
+}
+
+impl Header {
+    /// Appends the header. The Length that it leaves room for can count a packet of up to `max_len` bytes.
+    pub fn write(&self, out: &mut Vec<u8>, token: &[u8], max_len: usize) -> PartialEncode
+        requires token { length token.now < 2 ^ 62 }
+        ensures {
+            (result.start ≡ length out.old) × (result.start + result.header_len ≡ length out.new)
+            × (out.new ≡ out.old ++ specs.header self.now token.now max_len)
+        }
+        ensures number {
+            result.number ≡ elim (specs.number_of self.now) [
+                Some number ↦ Some (number.len, specs.length_size self.now max_len)
+                | None ↦ None
+            ]
+        }
+    {
+        let start = out.len();
+        let number = match self.write_front(out, token) {
+            Some(number) => {
+                // The Length is known only when the packet is done.
+                let room = if self.is_short() {
+                    0
+                } else if max_len < 1 << 14 {
+                    out.extend_from_copies(&[0; 2]);
+                    2
+                } else {
+                    out.extend_from_copies(&[0; 4]);
+                    4
+                };
+                number.write(out);
+                Some((number.len(), room))
+            }
+            None => None,
+        };
+        PartialEncode { start, header_len: out.len() - start, number }
+    }
+
+    /// Appends all before a Length and a number, and gives the number.
+    fn write_front(&self, out: &mut Vec<u8>, token: &[u8]) -> Option<PacketNumber>
+        requires { length token.now < 2 ^ 62 }
+        ensures { (result ≡ specs.number_of self.now) × (out.new ≡ out.old ++ specs.front self.now token.now) }
+    {
+        match self {
+            Header::Initial { dst_cid, src_cid, number, version, .. } => {
+                long_header(out, number.tag(), *version, dst_cid, src_cid);
+                write_var(out, token.len() as u64);
+                out.extend_from_copies(token);
+                Some(*number)
+            }
+            Header::Handshake { dst_cid, src_cid, number, version } => {
+                long_header(out, 0x20 + number.tag(), *version, dst_cid, src_cid);
+                Some(*number)
+            }
+            Header::Retry { dst_cid, src_cid, version } => {
+                long_header(out, 0x30, *version, dst_cid, src_cid);
+                None
+            }
+            Header::Short { spin, key_phase, dst_cid, number } => {
+                let phase = if *key_phase { KEY_PHASE_BIT } else { 0 };
+                let spin = if *spin { SPIN_BIT } else { 0 };
+                out.push(FIXED_BIT + phase + spin + number.tag());
+                out.extend_from_copies(dst_cid.as_slice());
+                Some(*number)
+            }
+            Header::VersionNegotiate { random, dst_cid, src_cid } => {
+                out.push(LONG_HEADER_FORM + *random % LONG_HEADER_FORM);
+                0u32.write(out);
+                dst_cid.write(out);
+                src_cid.write(out);
+                None
+            }
+        }
+    }
+
+    /// Whether the packet is encrypted, and has frames.
+    pub fn is_protected(&self) -> bool {
+        !matches!(self, Header::Retry { .. } | Header::VersionNegotiate { .. })
+    }
+
+    pub fn number(&self) -> Option<PacketNumber> {
+        match self {
+            Header::Initial { number, .. } | Header::Handshake { number, .. } | Header::Short { number, .. } => Some(*number),
+            Header::Retry { .. } | Header::VersionNegotiate { .. } => None,
+        }
+    }
+
+    pub fn space(&self) -> SpaceId {
+        match self {
+            Header::Short { .. } => SpaceId::Data,
+            Header::Handshake { .. } => SpaceId::Handshake,
+            _ => SpaceId::Initial,
+        }
+    }
+
+    pub fn key_phase(&self) -> bool {
+        match self {
+            Header::Short { key_phase, .. } => *key_phase,
+            _ => false,
+        }
+    }
+
+    pub fn is_short(&self) -> bool
+        ensures { result ≡ specs.is_short self.now }
+    {
+        matches!(self, Header::Short { .. })
+    }
+
+    pub fn dst_cid(&self) -> ConnectionId {
+        match self {
+            Header::Initial { dst_cid, .. }
+            | Header::Handshake { dst_cid, .. }
+            | Header::Retry { dst_cid, .. }
+            | Header::Short { dst_cid, .. }
+            | Header::VersionNegotiate { dst_cid, .. } => *dst_cid,
+        }
+    }
+}
+
+/// Writes what all long headers start with.
+fn long_header(out: &mut Vec<u8>, low: u8, version: u32, dst_cid: &ConnectionId, src_cid: &ConnectionId)
+    requires { low < 64 }
+    ensures { out.new ≡ out.old ++ specs.long low version dst_cid.now src_cid.now }
+{
+    out.push(LONG_HEADER_FORM + FIXED_BIT + low);
+    version.write(out);
+    dst_cid.write(out);
+    src_cid.write(out);
+}
+
+impl PartialEncode {
+    /// Writes the Length, encrypts the payload if there is a key for it, and protects the header. `packet` is all of the packet
+    /// from the header's start, with room for the tag.
+    pub fn finish<H: HeaderKey, K: PacketKey>(self, packet: &mut [u8], header_key: &H, crypto: Option<(PathId, u64, &K)>)
+        requires len { specs.PacketFits self.header_len self.number (H-HeaderKey.sample header_key.now) (length packet.old) }
+        requires tag { elim crypto [ Some it ↦ self.header_len + K-PacketKey.tag it.2.now ≤ length packet.old | None ↦ ⊤ ] }
+        ensures { length packet.new ≡ length packet.old }
+    {
+        let Some((number_len, room)) = self.number else { return };
+        let number_at = self.header_len - number_len;
+        // It counts the number and all after it.
+        let len = packet.len() - number_at;
+        match room {
+            0 => {}
+            2 => packet[number_at - 2..number_at].copy_from_slice(&(0x4000 + len as u16).to_be_bytes()),
+            _ => packet[number_at - 4..number_at].copy_from_slice(&(0x8000_0000 + len as u32).to_be_bytes()),
+        }
+        if let Some((path, number, key)) = crypto {
+            key.encrypt(path, number, packet, self.header_len);
+        }
+        header_key.encrypt(number_at, packet);
+    }
+}

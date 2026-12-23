@@ -1,0 +1,41 @@
+-- What the wire's spelling of a prefix means.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Wire ⦃this_target : ThisTarget⦄ where
+
+use Rattle.moq_auth.crate.needs as needs
+from Prim.Native.Nat use ◌-◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_cmp
+from Rattle.core.specs.Text.Str.Pattern use drop_last
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp
+from native.List use drop, length, take, take-append-drop
+from std.Bool use false, true
+from Rattle.core.crate.declarations use str-RefStr-Value
+from Rattle.moq_auth.specs use everything, subtree
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+is_equal : (it : Ordering) → is_eq it ≡ true → it ≡ Equal
+is_equal Equal _ = refl
+is_equal Less is = absurd (grind only is)
+is_equal Greater is = absurd (grind only is)
+
+pub wire-read-returns {𝓁} : needs.wire-read-returns-goal {𝓁}
+wire-read-returns k prefix is =
+    let same : prefix.text ≡ k.after-match-strip_suffix.head.now = k.parse.ensures.value prefix is in
+    elim k.after-match-strip_suffix.branch [
+      | inl way ↦
+          let (count, (three, ends), rest) = rw way.in-Some.is at k.strip_suffix.ensures.value in
+          let head : prefix.text ≡ drop_last count k.args.text.now = same ∙ ap (λ it. it.now) way.head-is ∙ rest in
+          let whole : k.args.text.now ≡ prefix.text ++ subtree =
+              sym (take-append-drop (length k.args.text.now - count) k.args.text.now) ∙ (λ at. sym head at ++ ends at) in
+          inr (inl whole)
+      | inr way ↦ elim way.if-eq.branch [
+          | inl eq ↦
+              let all : k.args.text.now ≡ everything = same_if_list_cmp nat_cmp k.args.text.now everything
+                  (is_equal (list_cmp nat_cmp k.args.text.now everything) (sym way.eq.ensures.value ∙ eq.if-eq.is)) (λ x y e. grind only e) in
+              inr (inr (all, same ∙ ap (λ it. it.now) (way.head-is ∙ eq.head-is)))
+          | inr eq ↦ inl (sym (same ∙ ap (λ it. it.now) (way.head-is ∙ eq.head-is)))
+        ]
+    ]

@@ -1,0 +1,145 @@
+//! The frames that end a connection.
+
+use crate::error::Code;
+use crate::kind::{self, FrameType, put};
+use kuic_ack::timestamps::size;
+use kuic_base::coding::Reader;
+use kuic_base::varint::VarInt;
+use kuic_fields::{Error, Field};
+
+/// The transport closed the connection.
+#[derive(Copy, Clone)]
+pub struct ConnectionClose<'a> {
+    pub code: Code,
+    /// The type of the frame that made it, if one did. That can't be PADDING, whose number stands for none.
+    pub frame: Option<FrameType>,
+    /// What went wrong, for people. A peer may send what isn't UTF-8.
+    pub reason: &'a [u8],
+}
+
+/// The application closed the connection.
+#[derive(Copy, Clone)]
+pub struct ApplicationClose<'a> {
+    pub code: VarInt,
+    pub reason: &'a [u8],
+}
+
+#[derive(Copy, Clone)]
+pub enum Close<'a> {
+    Connection(ConnectionClose<'a>),
+    Application(ApplicationClose<'a>),
+}
+
+/// The most that is at the front of `text` in `room` bytes and doesn't end within a character.
+fn cut(text: &[u8], room: usize) -> usize
+    ensures { result ≤ length text.now }
+    ensures all { length text.now ≤ room → result ≡ length text.now }
+    ensures short { result ≤ room }
+{
+    if text.len() <= room {
+        return text.len();
+    }
+    let mut at = room;
+    'back: while at > 0 && text[at] & 0xc0 == 0x80 {
+        at -= 1;
+    }
+    at
+}
+
+impl<'a> ConnectionClose<'a> {
+    pub fn read(buf: &mut Reader<'a>) -> Result<ConnectionClose<'a>, Error>
+        ensures inverse {
+            (value : _) (rest : List ℕ) → specs.CloseFits value → buf.old.rest.now ≡ specs.close value ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        }
+        ensures within { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        let (code, (ty, reason)): (VarInt, (VarInt, &[u8])) = Field::read(buf)?;
+        Ok(ConnectionClose { code: Code::from(code), frame: named(ty), reason })
+    }
+
+    /// Writes the frame, with as much of the reason as fits in `max_len` bytes.
+    pub fn write(&self, out: &mut Vec<u8>, max_len: usize)
+        requires { length self.now.reason.now < 2 ^ 62 }
+        ensures {
+            (kept : ℕ) × (kept ≤ length self.now.reason.now)
+            × (length self.now.reason.now + 25 ≤ max_len → kept ≡ length self.now.reason.now)
+            × (out.new ≡ out.old ++ (specs.varint 0x1c ++ specs.close (record {
+                code = self.now.code; frame = self.now.frame; reason = record { now = take kept self.now.reason.now }
+              })))
+        }
+        ensures within { 25 ≤ max_len → length out.new ≤ length out.old + max_len }
+    {
+        let code = VarInt::from(self.code);
+        let ty = match self.frame {
+            Some(ty) => ty.0,
+            None => VarInt::from_u32(0),
+        };
+        let header = 1 + size(code.into_inner()) + size(ty.into_inner()) + size(self.reason.len() as u64);
+        let reason = &self.reason[..cut(self.reason, max_len.saturating_sub(header))];
+        put(out, kind::CONNECTION_CLOSE, &(code, (ty, reason)));
+    }
+}
+
+/// The type of the frame that a CONNECTION_CLOSE names.
+fn named(ty: VarInt) -> Option<FrameType>
+    ensures { result ≡ specs.named ty }
+{
+    if ty.into_inner() == 0 { None } else { Some(FrameType(ty)) }
+}
+
+impl<'a> ApplicationClose<'a> {
+    pub fn read(buf: &mut Reader<'a>) -> Result<ApplicationClose<'a>, Error>
+        ensures inverse {
+            (value : _) (rest : List ℕ) → specs.ApplicationFits value
+            → buf.old.rest.now ≡ specs.application value ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        }
+        ensures within { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        let (code, reason) = Field::read(buf)?;
+        Ok(ApplicationClose { code, reason })
+    }
+
+    /// Writes the frame, with as much of the reason as fits in `max_len` bytes.
+    pub fn write(&self, out: &mut Vec<u8>, max_len: usize)
+        requires { length self.now.reason.now < 2 ^ 62 }
+        ensures {
+            (kept : ℕ) × (kept ≤ length self.now.reason.now)
+            × (length self.now.reason.now + 17 ≤ max_len → kept ≡ length self.now.reason.now)
+            × (out.new ≡ out.old ++ (specs.varint 0x1d ++ specs.application (record {
+                code = self.now.code; reason = record { now = take kept self.now.reason.now }
+              })))
+        }
+        ensures within { 17 ≤ max_len → length out.new ≤ length out.old + max_len }
+    {
+        let header = 1 + size(self.code.into_inner()) + size(self.reason.len() as u64);
+        let reason = &self.reason[..cut(self.reason, max_len.saturating_sub(header))];
+        put(out, kind::APPLICATION_CLOSE, &(self.code, reason));
+    }
+}
+
+impl<'a> Close<'a> {
+    pub fn write(&self, out: &mut Vec<u8>, max_len: usize)
+        requires { length (specs.reason self.now) < 2 ^ 62 }
+    {
+        match self {
+            Close::Connection(it) => it.write(out, max_len),
+            Close::Application(it) => it.write(out, max_len),
+        }
+    }
+
+    pub fn is_transport_layer(&self) -> bool {
+        match self {
+            Close::Connection(_) => true,
+            Close::Application(_) => false,
+        }
+    }
+
+    pub fn reason(&self) -> &'a [u8] {
+        match self {
+            Close::Connection(it) => it.reason,
+            Close::Application(it) => it.reason,
+        }
+    }
+}

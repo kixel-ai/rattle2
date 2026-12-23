@@ -1,0 +1,41 @@
+-- What an object's table keeps to.
+from Rattle.moq_archive.specs.Keys use id_max
+from Rattle.moq_archive.types use table-Entry, table-Frame, table-Run
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, ⊤, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+
+-- The least id after the last one.
+abbrev pub after : Option ℕ → ℕ
+after None = 0
+after (Some last) = last + 1
+
+-- Payloads follow each other from `at`, with nothing between them, to `end`.
+abbrev pub Laid : (at : ℕ) → List table-Frame → (end : ℕ) → Type 0
+Laid at [] end = at ≡ end
+Laid at (frame ∷ rest) end = (frame.start ≡ at) × Laid (at + frame.len) rest end
+
+-- Groups rise, and the first is no less than `from`.
+abbrev pub Ordered : (from : ℕ) → List table-Entry → Type 0
+Ordered _ [] = ⊤
+Ordered from (entry ∷ rest) = (from ≤ entry.sequence) × (entry.sequence ≤ id_max) × Ordered (entry.sequence + 1) rest
+
+-- No run is empty, and there is a group between each two.
+abbrev pub Apart : (from : ℕ) → List table-Run → Type 0
+Apart _ [] = ⊤
+Apart from (run ∷ rest) = (from ≤ run.start) × (run.start < run.end) × (run.end ≤ id_max + 1) × Apart (run.end + 1) rest
+
+abbrev pub count : Option (List table-Run) → ℕ
+count None = 0
+count (Some runs) = length runs
+
+abbrev pub SkipsApart : Option (List table-Run) → Type 0
+SkipsApart None = ⊤
+SkipsApart (Some runs) = Apart 0 runs
+
+-- Where the list stops, as `after` has it.
+abbrev pub entries_end : (from : ℕ) → List table-Entry → ℕ
+entries_end from [] = from
+entries_end _ (entry ∷ rest) = entries_end (entry.sequence + 1) rest
+
+abbrev pub runs_end : (from : ℕ) → List table-Run → ℕ
+runs_end from [] = from
+runs_end _ (run ∷ rest) = runs_end (run.end + 1) rest

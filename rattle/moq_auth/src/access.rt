@@ -1,0 +1,29 @@
+//! What one role may reach, and how fast.
+
+use kixel_net::Prefixes;
+
+use crate::rate::Rate;
+
+/// The paths one direction of a session covers, and the bitrate cap on it.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Access {
+    /// The path prefixes granted.
+    pub path: Prefixes,
+
+    /// The most the session may use in this direction, or `None` for no cap.
+    pub rate: Option<Rate>,
+}
+
+impl Access {
+    /// Access to these prefixes, with no cap.
+    pub fn new(path: Prefixes) -> Access
+        ensures { (result.path ≡ path) × (result.rate ≡ None) }
+    {
+        Access { path, rate: None }
+    }
+
+    /// Whether nothing is granted or capped, so the wire leaves the field out.
+    pub fn is_unset(&self) -> bool {
+        self.path.is_empty() && self.rate.is_none()
+    }
+}

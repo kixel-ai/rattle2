@@ -1,5 +1,5 @@
-"""The bugs that `rattle/planted.py` plants below `moq_wire`. What `moq.txt` recorded doesn't show a length that only pointers of 32
-bits cut off, nor a message over the limit, since none is recorded."""
+"""Bugs for `rattle/bugs.py` to plant below `moq_wire`. The interpreter doesn't see a length that only pointers of 32 bits cut
+off, nor a message over the limit, since none is recorded."""
 
 # crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal), and
 # whose recorded inputs show it, if any do.

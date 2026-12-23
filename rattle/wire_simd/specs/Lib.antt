@@ -1,0 +1,41 @@
+-- What the loops do to lists of bytes.
+
+from Prim.Native.Nat use bit_xor, suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.kuic_base.specs use ReadsVarint
+from native.List use drop, get_or, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Varints
+
+-- These bytes are varints of these values, one after another.
+abbrev pub ReadsVarints : (bytes values : List ℕ) → Type 0
+ReadsVarints bytes [] = bytes ≡ []
+ReadsVarints bytes (value ∷ values) =
+    (first : List ℕ) × (rest : List ℕ) × ReadsVarint first value × (bytes ≡ first ++ rest) × ReadsVarints rest values
+
+-- No varint is at the front of these bytes, which end before it does.
+abbrev pub Ends : List ℕ → Type 0
+Ends bytes = (first rest : List ℕ) (value : ℕ) → ReadsVarint first value → bytes ≡ first ++ rest → ⊥
+
+-- The value of the varint that starts at `used`, and where it ends.
+abbrev pub ReadsNext : (bytes : List ℕ) (used : ℕ) → Option (ℕ × ℕ) → Type 0
+ReadsNext bytes used none = Ends (drop used bytes)
+ReadsNext bytes used (some next) =
+    (first : List ℕ) × ReadsVarint first next.0 × (drop used bytes ≡ first ++ drop next.1 bytes)
+    × (next.1 ≡ used + length first) × next.1 ≤ length bytes
+
+-- The first `used` bytes are the first `count` values, and there are more only if there is no room or no whole varint.
+abbrev pub ReadsAll : (bytes old new : List ℕ) (count used : ℕ) → Type 0
+ReadsAll bytes old new count used =
+    (length new ≡ length old) × (count ≤ length new) × (used ≤ length bytes)
+    × ReadsVarints (take used bytes) (take count new) × (count < length new → Ends (drop used bytes))
+
+-- ---- Masks
+
+-- The bytes that start at place `at`, each with the byte of the key whose turn it is.
+abbrev pub masked : (key : List ℕ) (at : ℕ) → List ℕ → List ℕ
+masked key at [] = []
+masked key at (byte ∷ rest) = bit_xor byte (get_or key (at % 4) 0) ∷ masked key (suc at) rest

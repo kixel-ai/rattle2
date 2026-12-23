@@ -1,6 +1,6 @@
 //! Writes a whole crate's Rust from its `mir2rs.toml`.
 
-use crate::emit::{self, Request};
+use crate::emit::{self, Goal, Request};
 use crate::{LINTS, RUNTIME, interface, parse, types::Types};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -30,15 +30,20 @@ struct Config {
 
 /// Has `build.rs` write the crate of the `mir2rs.toml` beside it to `OUT_DIR`, whose `lib.rs` the crate includes.
 pub fn build() -> ExitCode {
-    let folder = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
+    let variable = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
     let run = || {
-        let config = Path::new(&folder("CARGO_MANIFEST_DIR")?).join("mir2rs.toml");
+        let config = Path::new(&variable("CARGO_MANIFEST_DIR")?).join("mir2rs.toml");
         // Cargo itself runs a build script again when the translator changes.
         println!("cargo::rerun-if-changed={}", config.display());
         for input in inputs(&config, &parse_config(&config)?)? {
             println!("cargo::rerun-if-changed={}", input.display());
         }
-        write(&config, Path::new(&folder("OUT_DIR")?))
+        // The crate's own level, not that of its build script.
+        let goal = match variable("OPT_LEVEL")?.to_str() {
+            Some("s" | "z") => Goal::Size,
+            _ => Goal::Speed,
+        };
+        write(&config, Path::new(&variable("OUT_DIR")?), goal)
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -50,8 +55,8 @@ pub fn build() -> ExitCode {
 }
 
 /// Writes the files of [`generate`] to this folder.
-pub fn write(config: &Path, folder: &Path) -> Result<()> {
-    let files = generate(config).map_err(|error| format!("{}: {error}", config.display()))?;
+pub fn write(config: &Path, folder: &Path, goal: Goal) -> Result<()> {
+    let files = generate(config, goal).map_err(|error| format!("{}: {error}", config.display()))?;
     for (name, text) in files {
         let path = folder.join(name);
         std::fs::write(&path, text)
@@ -71,7 +76,7 @@ fn inputs(config: &Path, own: &Config) -> Result<[PathBuf; 2]> {
 }
 
 /// The names and the text of the files that the crate of this `mir2rs.toml` has.
-pub fn generate(config: &Path) -> Result<[(&'static str, String); 4]> {
+pub fn generate(config: &Path, goal: Goal) -> Result<[(&'static str, String); 5]> {
     let own = parse_config(config)?;
     let [mir, interface_text] = inputs(config, &own)?.map(|it| read(&it));
     let (mir, interface_text) = (mir?, interface_text?);
@@ -89,22 +94,27 @@ pub fn generate(config: &Path) -> Result<[(&'static str, String); 4]> {
             stand_ins: &own.stand_ins,
             exports: &own.exports,
             entries: &[],
+            goal,
         },
     )?;
 
     let library = "// Written by mir2rs. Don't edit it.\n\
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
-         mod rt;\n\npub use api::*;\n";
+         mod rt;\n\
+         #[allow(dead_code, unexpected_cfgs, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
+         mod simd;\n\npub use api::*;\n";
     let api = format!(
         "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
     ) + "\n";
+    let [(rt, rt_text), (simd, simd_text)] = RUNTIME;
     Ok([
         ("api.rs", api),
         ("lib.rs", library.to_string()),
         ("mir.rs", crate::module(&output.mir)),
-        ("rt.rs", RUNTIME.to_string()),
+        (rt, rt_text.to_string()),
+        (simd, simd_text.to_string()),
     ])
 }
 

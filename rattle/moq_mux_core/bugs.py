@@ -1,4 +1,4 @@
-"""The bugs that `rattle/planted.py` plants in `moq_mux_core`."""
+"""Bugs for `rattle/bugs.py` to plant in `moq_mux_core`."""
 
 # crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal), and
 # whose recorded inputs show it, if any do.

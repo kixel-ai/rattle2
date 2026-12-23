@@ -1,6 +1,6 @@
 -- What each loop keeps true.
 
-from RattleGenerated.Prelude use ThisTarget, ⊤, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use ThisTarget, ⊤, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kongest.crate.given use
@@ -14,12 +14,16 @@ bbr3-impl-Controller-for-Bbr3-on_loss = record {
   loop-lost-2 = λ now. (1200 ≤ now.self.old.smss)
       × (now.self.old.smss ≤ 65527)
       × (now.self.old.bw_probe_up_rounds ≤ 30)
-      × Upto (power 97) now.self.old.pacing_rate;
+      × (now.self.old.min_pipe_cwnd ≡ 4 * now.self.old.smss)
+      × (now.self.old.min_pipe_cwnd ≤ now.self.old.cwnd)
+      × (1200 ≤ now.self.old.send_quantum)
+      × (now.self.old.send_quantum ≤ 65536);
 }
 
 abbrev pub cubic-impl-Controller-for-Cubic-on_ack {𝓁} : cubic-impl-Controller-for-Cubic-on_ack-given {𝓁, _}
 cubic-impl-Controller-for-Cubic-on_ack = record {
-  loop-acked = λ now. (0 < now.self.old.current_mtu) × (now.self.old.current_mtu < 65536);
+  loop-acked = λ now. (0 < now.self.old.current_mtu) × (now.self.old.current_mtu < 65536)
+      × (2 * now.self.old.current_mtu ≤ now.self.old.state.window);
 }
 
 abbrev pub bbr3-delay-impl-Detector-on_ack {𝓁} : bbr3-delay-impl-Detector-on_ack-given {𝓁, _}

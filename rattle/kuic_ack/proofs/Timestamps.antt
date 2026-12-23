@@ -1,0 +1,179 @@
+-- When packets arrived: what is read is some, so to iterate over it can't fail.
+from RattleGenerated.Prelude use ThisTarget
+mod Timestamps ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_ack.crate.needs as needs
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_ack.specs.Lemmas.Timestamps use
+    earlier_at, earlier_next, stamps_first, stamps_more, times_first, times_more, times_none
+from Rattle.kuic_ack.specs.Timestamps use IsBack, Stamps, Times, back
+from Rattle.kuic_base.specs.Lemmas.Ranges use at_all
+from Rattle.kuic_base.specs.Varints use ReadsVarint
+from Rattle.kuic_fields.specs.Lemmas.Lists use split_is
+from native.List use get_elem?, length
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Reading
+
+pub timestamps-impl-Timestamps-a-read-times-init {𝓁} : needs.timestamps-impl-Timestamps-a-read-times-init-goal {𝓁}
+timestamps-impl-Timestamps-a-read-times-init known = record {
+  count = omega;
+  walks =
+    let (consumed, all, before) = known.ranges-2.invariant.walks in
+    let (gap, gap_reads, one) = known.get_var-gap.ensures.reads _ known.in_ok-gap.is in
+    let (many, many_reads, two) = known.get_var-count.ensures.reads _ known.in_ok-count.is in
+    let after = known.borrow-get_var-3.new.rest.now in
+    let low : known.in_ok-gap.field-0 ≤ known.args.largest = grind_qf only (known.checked_sub-packet.ensures, known.in-Some.is) in
+    let packet : known.in-Some.field-0 ≡ known.args.largest - known.in_ok-gap.field-0 =
+      grind_qf only (known.checked_sub-packet.ensures, known.in-Some.is) in
+    let few : known.in_ok-count.field-0 ≤ known.args.largest - known.in_ok-gap.field-0 + 1 =
+      omega (known.if-count-saturating_add.is, known.saturating_add.ensures.bounds.2, packet) in
+    let whole : known.in_ok-count.field-0 - 0 ≡ known.in_ok-count.field-0 = omega in
+    ( consumed ++ (gap ++ many),
+      all ∙ ap (λ it. consumed ++ it) (one ∙ ap (λ it. gap ++ it) two ∙ sym (append_assoc gap many after))
+        ∙ sym (append_assoc consumed (gap ++ many) after),
+      λ tail times.
+        subst (λ it. Stamps known.in_ok-ranges.field-0 known.args.largest none it)
+          (sym (append_assoc consumed (gap ++ many) tail ∙ ap (λ it. consumed ++ it) (append_assoc gap many tail)))
+          (before (gap ++ (many ++ tail))
+            (stamps_more _ (known.in_ok-ranges.field-0 - known.ranges-2.done - 1) _ _ gap many tail _ _ (omega (known.ranges-test.is)) gap_reads many_reads low few
+              (subst (λ it. Times it known.ranges-2.time tail (Stamps (known.in_ok-ranges.field-0 - known.ranges-2.done - 1) known.args.largest)) whole times))) );
+}
+
+pub timestamps-impl-Timestamps-a-read-times-preserved {𝓁} : needs.timestamps-impl-Timestamps-a-read-times-preserved-goal {𝓁}
+timestamps-impl-Timestamps-a-read-times-preserved known = record {
+  count = omega (known.times-test.is, known.read.is);
+  walks =
+    let (consumed, all, before) = known.times.invariant.walks in
+    let (delta, reads, one) = known.get_var-delta.ensures.reads _ known.in_ok-delta.is in
+    let after = known.borrow-get_var-4.new.rest.now in
+    let time : (known.match-time.now ≡ back known.times.time known.in_ok-delta.field-0)
+        × IsBack known.times.time known.in_ok-delta.field-0 =
+      elim known.match-time.branch [
+        inl way ↦ subst (λ it. (known.match-time.now ≡ back it known.in_ok-delta.field-0) × IsBack it known.in_ok-delta.field-0)
+          (sym way.in-None-time.is) (way.now-is, record {})
+        | inr way ↦ subst (λ it. (known.match-time.now ≡ back it known.in_ok-delta.field-0) × IsBack it known.in_ok-delta.field-0)
+          (sym way.in-Some-time.is)
+          (grind_qf only (way.now-is, way.checked_sub-now.ensures, way.in-Some-checked_sub.is),
+            grind_qf only (way.checked_sub-now.ensures, way.in-Some-checked_sub.is))
+      ] in
+    let left : known.in_ok-count.field-0 - known.read.result ≡ known.in_ok-count.field-0 - known.times.read - 1 =
+      omega (known.read.is) in
+    ( consumed ++ delta,
+      all ∙ ap (λ it. consumed ++ it) one ∙ sym (append_assoc consumed delta after),
+      λ tail times.
+        subst (λ it. Stamps known.in_ok-ranges.field-0 known.args.largest none it) (sym (append_assoc consumed delta tail))
+          (before (delta ++ tail)
+            (times_more _ (known.in_ok-count.field-0 - known.times.read - 1) _ delta tail _ (Stamps (known.in_ok-ranges.field-0 - known.ranges-2.done - 1) known.args.largest) (omega (known.times-test.is)) reads time.1
+              (subst (λ it. Times it (some (back known.times.time known.in_ok-delta.field-0)) tail (Stamps (known.in_ok-ranges.field-0 - known.ranges-2.done - 1) known.args.largest)) left
+                (subst (λ it. Times (known.in_ok-count.field-0 - known.read.result) (some it) tail (Stamps (known.in_ok-ranges.field-0 - known.ranges-2.done - 1) known.args.largest)) time.0 times)))) );
+}
+
+pub timestamps-impl-Timestamps-a-read-invariant_of-result {𝓁} : needs.timestamps-impl-Timestamps-a-read-invariant_of-result-goal {𝓁}
+timestamps-impl-Timestamps-a-read-invariant_of-result known =
+    let (consumed, all, before) = known.ranges-2.invariant.walks in
+    let parts = split_is _ consumed _ _ _ _ all (grind_qf only (known.len.ensures, known.remaining.ensures))
+          known.split_at-bytes.ensures.front known.split_at-bytes.ensures.rest in
+    let none_left : 0 ≡ known.in_ok-ranges.field-0 - known.ranges-2.done = omega (known.ranges-test.is) in
+    record {
+      walked = subst (λ it. Stamps known.in_ok-ranges.field-0 known.args.largest none it) (append-nil consumed ∙ sym parts.0)
+        (before [] (subst (λ it. Stamps it known.args.largest known.ranges-2.time []) none_left refl));
+    }
+
+-- ---- Iterating
+
+pub timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-allowed {𝓁} : needs.timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-allowed-goal {𝓁}
+timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-allowed known =
+    let stamps = times_none _ _ _ _ known.ranges-test.is known.ranges-2.invariant.walked in
+    let (first, many, after, gap, count, all, one, two, _, _, _) = stamps_first _ (known.ranges-2.ranges - 1) _ _ _ (omega (known.if-ranges-eq0.is)) stamps in
+    absurd (grind_qf only (known.get_var-gap.ensures.finds first _ _ one all, known.in-Err.is))
+
+pub timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-else-get_var-allowed {𝓁} : needs.timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-else-get_var-allowed-goal {𝓁}
+timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-else-get_var-allowed known =
+    let stamps = times_none _ _ _ _ known.ranges-test.is known.ranges-2.invariant.walked in
+    let (first, many, after, gap, count, all, one, two, _, _, _) = stamps_first _ (known.ranges-2.ranges - 1) _ _ _ (omega (known.if-ranges-eq0.is)) stamps in
+    let got = known.get_var-gap.ensures.finds first _ _ one all in
+    absurd (grind_qf only (known.get_var-count.ensures.finds many _ _ two got.1, known.in-Err-get_var.is))
+
+pub timestamps-impl-ReceiveTimestamps-a-next-overflow_sub-packet {𝓁} : needs.timestamps-impl-ReceiveTimestamps-a-next-overflow_sub-packet-goal {𝓁}
+timestamps-impl-ReceiveTimestamps-a-next-overflow_sub-packet known =
+    let stamps = times_none _ _ _ _ known.ranges-test.is known.ranges-2.invariant.walked in
+    let (first, many, after, gap, count, all, one, two, low, _, _) = stamps_first _ (known.ranges-2.ranges - 1) _ _ _ (omega (known.if-ranges-eq0.is)) stamps in
+    let got = known.get_var-gap.ensures.finds first _ _ one all in
+    grind_qf only (got.0, known.in-Ok.is, low)
+
+pub timestamps-impl-ReceiveTimestamps-a-next-ranges-preserved {𝓁} : needs.timestamps-impl-ReceiveTimestamps-a-next-ranges-preserved-goal {𝓁}
+timestamps-impl-ReceiveTimestamps-a-next-ranges-preserved known =
+    let stamps = times_none _ _ _ _ known.ranges-test.is known.ranges-2.invariant.walked in
+    let (first, many, after, gap, count, all, one, two, low, few, times) =
+      stamps_first _ (known.ranges-2.ranges - 1) _ _ _ (omega (known.if-ranges-eq0.is)) stamps in
+    let got = known.get_var-gap.ensures.finds first _ _ one all in
+    let got2 = known.get_var-count.ensures.finds many _ _ two got.1 in
+    let gap_is : gap ≡ known.in-Ok.field-0 = grind_qf only (got.0, known.in-Ok.is) in
+    let count_is : count ≡ known.in-Ok-get_var.field-0 = grind_qf only (got2.0, known.in-Ok-get_var.is) in
+    let less : known.ranges-2.ranges - 1 ≡ known.ranges-3.result = sym known.ranges-3.is in
+    let after_is : after ≡ known.borrow-get_var-2.new.rest.now = sym got2.1 in
+    record {
+      walked =
+        subst (λ it. Times it known.args.self.old.time known.borrow-get_var-2.new.rest.now (Stamps known.ranges-3.result known.args.self.old.largest)) count_is
+          (subst (λ it. Times count known.args.self.old.time it (Stamps known.ranges-3.result known.args.self.old.largest)) after_is
+            (subst (λ it. Times count known.args.self.old.time after (Stamps it known.args.self.old.largest)) less times));
+      enough = omega (few, gap_is, count_is, known.packet.is);
+    }
+
+pub timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-else-get_var-2-allowed {𝓁} : needs.timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-else-get_var-2-allowed-goal {𝓁}
+timestamps-impl-ReceiveTimestamps-a-next-unreachable!abort-else-get_var-2-allowed known =
+    let (delta, after, value, all, reads, _, _) =
+      times_first _ (known.ranges-2.left - 1) _ _ (Stamps known.ranges-2.ranges known.args.self.old.largest) (omega (known.ranges-test.is)) known.ranges-2.invariant.walked in
+    absurd (grind_qf only (known.get_var-delta.ensures.finds delta _ _ reads all, known.in-Err-get_var-2.is))
+
+pub timestamps-impl-ReceiveTimestamps-a-next-overflow_sub-time {𝓁} : needs.timestamps-impl-ReceiveTimestamps-a-next-overflow_sub-time-goal {𝓁}
+timestamps-impl-ReceiveTimestamps-a-next-overflow_sub-time known =
+    let (delta, after, value, all, reads, fits, _) =
+      times_first _ (known.ranges-2.left - 1) _ _ (Stamps known.ranges-2.ranges known.args.self.old.largest) (omega (known.ranges-test.is)) known.ranges-2.invariant.walked in
+    let got = known.get_var-delta.ensures.finds delta _ _ reads all in
+    let within : value ≤ known.in-Some.field-0 = subst (λ it. IsBack it value) known.in-Some.is fits in
+    grind_qf only (got.0, known.in-Ok-get_var-2.is, within)
+
+pub timestamps-impl-ReceiveTimestamps-a-next-invariant_of-self {𝓁} : needs.timestamps-impl-ReceiveTimestamps-a-next-invariant_of-self-goal {𝓁}
+timestamps-impl-ReceiveTimestamps-a-next-invariant_of-self known =
+    let (delta, after, value, all, reads, fits, times) =
+      times_first _ (known.ranges-2.left - 1) _ _ (Stamps known.ranges-2.ranges known.args.self.old.largest) (omega (known.ranges-test.is)) known.ranges-2.invariant.walked in
+    let got = known.get_var-delta.ensures.finds delta _ _ reads all in
+    let value_is : value ≡ known.in-Ok-get_var-2.field-0 = grind_qf only (got.0, known.in-Ok-get_var-2.is) in
+    let after_is : after ≡ known.rest-bytes.result.now = grind_qf only (got.1, known.rest-bytes.ensures) in
+    let time : back known.args.self.old.time value ≡ known.match-time.time =
+      elim known.match-time.branch [
+        inl way ↦ ap (λ it. back it value) way.in-None.is ∙ value_is ∙ sym way.time-is
+        | inr way ↦ ap (λ it. back it value) way.in-Some.is ∙ grind_qf only (value_is, way.time-is, way.time.is)
+      ] in
+    record {
+      walked =
+        subst (λ it. Times (known.ranges-2.left - 1) (some known.match-time.time) it (Stamps known.ranges-2.ranges known.args.self.old.largest)) after_is
+          (subst (λ it. Times (known.ranges-2.left - 1) (some it) after (Stamps known.ranges-2.ranges known.args.self.old.largest)) time times);
+      enough = grind only (known.ranges-2.invariant.enough, known.wrapping_sub-packet.ensures.exact, known.ranges-test.is);
+    }
+
+-- ---- Writing
+
+pub timestamps-delta-overflow_sub-result {𝓁} : needs.timestamps-delta-overflow_sub-result-goal {𝓁}
+timestamps-delta-overflow_sub-result known =
+    let next : suc (known.args.at - 1) ≡ known.args.at = omega (known.if-at-eq0.is) in
+    earlier_next _ _ (known.args.at - 1) _ _ known.requires.arrivals known.element-received.is
+      (ap (λ it. get_elem? known.args.received.now it) next ∙ known.element-received-2.is)
+
+pub timestamps-delta-returns {𝓁} : needs.timestamps-delta-returns-goal {𝓁}
+timestamps-delta-returns known =
+    elim known.if-at-eq0.branch [
+      inl way ↦ omega (earlier_at _ _ _ _ known.requires.arrivals way.element-received.is, way.value-is)
+      | inr way ↦ omega (earlier_at _ _ _ _ known.requires.arrivals way.element-received.is, way.value-is)
+    ]
+
+pub timestamps-write-overflow_sub-cost-else-follows {𝓁} : needs.timestamps-write-overflow_sub-cost-else-follows-goal {𝓁}
+timestamps-write-overflow_sub-cost-else-follows known = at_all _ known.requires.packets _ _ known.element-received.is
+
+pub timestamps-write-overflow_sub-largest {𝓁} : needs.timestamps-write-overflow_sub-largest-goal {𝓁}
+timestamps-write-overflow_sub-largest known = at_all _ known.requires.packets _ _ known.element-received.is

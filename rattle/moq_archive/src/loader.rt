@@ -1,0 +1,302 @@
+//! Which object to read next, and which to forget. Whatever is asked of it, no more than `turns` reads run at once with
+//! one more for the live feed, they and the objects that are kept take no more than `budget`, and it remembers no more than
+//! `entries` objects.
+
+use crate::key::Start;
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum State {
+    Queued,
+    Loading,
+    Held,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+struct Slot {
+    key: Start,
+    /// What the listing says, and once the object is held, what it is.
+    size: u64,
+    state: State,
+    /// The live feed waits for it.
+    urgent: bool,
+}
+
+/// What an object that was asked for is.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Ask {
+    /// It is held.
+    Ready,
+    /// It is being read or will be, for everyone who asks for it.
+    Wait,
+    /// It would never fit.
+    TooLarge,
+    /// Forget one first.
+    Full,
+}
+
+/// What to do now.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Next {
+    Idle,
+    /// Forget this object, and ask again.
+    Evict(Start),
+    Read(Start),
+}
+
+#[derive(Debug, Drop)]
+pub struct Loader {
+    slots: Vec<Slot>,
+    turns: u32,
+    budget: u64,
+    entries: usize,
+    /// How many reads run.
+    loading: u64,
+    /// What the objects that are held or being read take.
+    used: u64,
+    ghost few: { length slots ≤ entries },
+    ghost reads: { (loading ≡ specs.total specs.busy slots) × (loading ≤ turns + 1) },
+    ghost sizes: { (used ≡ specs.total specs.load slots) × (used ≤ budget) },
+    /// So each can be read once nothing else is.
+    ghost fit: { specs.total (specs.over budget) slots ≡ 0 },
+    ghost once: { (key : ℕ) → specs.total (specs.is key) slots ≤ 1 },
+}
+
+/// Where the object is, and what is known of it.
+fn find(slots: &[Slot], key: &Start) -> Option<(usize, Slot)>
+    ensures {
+        elim result [
+            Some it ↦ specs.At slots.now it.0 it.1 × (specs.place it.1.key ≡ specs.place key.now)
+            | None ↦ specs.total (specs.is (specs.place key.now)) slots.now ≡ 0
+        ]
+    }
+{
+    let mut at = 0;
+    'scan: while at < slots.len() {
+        let slot = slots[at];
+        if slot.key.is(key) {
+            return Some((at, slot));
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The first object that is held. Those that were asked for, or read, last are at the end.
+fn oldest(slots: &[Slot]) -> Option<(usize, Slot)>
+    ensures {
+        elim result [
+            Some it ↦ specs.At slots.now it.0 it.1 × (it.1.state ≡ types.Held)
+            | None ↦ specs.total specs.held slots.now ≡ 0
+        ]
+    }
+{
+    let mut at = 0;
+    'scan: while at < slots.len() {
+        let slot = slots[at];
+        if let State::Held = slot.state {
+            return Some((at, slot));
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The first object that waits for a read, of those that the live feed waits for if `urgent`.
+fn first_queued(slots: &[Slot], urgent: bool) -> Option<(usize, Slot)>
+    ensures {
+        elim result [
+            Some it ↦ specs.At slots.now it.0 it.1 × (it.1.state ≡ types.Queued)
+            | None ↦ urgent ≡ false → specs.total specs.queued slots.now ≡ 0
+        ]
+    }
+{
+    let mut at = 0;
+    'scan: while at < slots.len() {
+        let slot = slots[at];
+        if let State::Queued = slot.state {
+            if !urgent || slot.urgent {
+                return Some((at, slot));
+            }
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Takes a slot out, and with it its part of each total.
+fn take_out(slots: &mut Vec<Slot>, at: usize)
+    requires { at < length slots.old }
+    ensures {
+        (slot : _) → specs.At slots.old at slot
+        → (of : _) → specs.total of slots.new + of slot ≡ specs.total of slots.old
+    }
+    ensures one { length slots.old ≡ length slots.new + 1 }
+{
+    slots.remove(at);
+}
+
+/// Changes a slot, and with it its part of each total.
+fn put(slots: &mut Vec<Slot>, at: usize, slot: Slot)
+    requires { at < length slots.old }
+    ensures {
+        (was : _) → specs.At slots.old at was
+        → (of : _) → specs.total of slots.new + of was ≡ specs.total of slots.old + of slot
+    }
+    ensures same { length slots.new ≡ length slots.old }
+{
+    slots[at] = slot;
+}
+
+/// Changes a slot as `put` does, and makes it the last one.
+fn move_back(slots: &mut Vec<Slot>, at: usize, slot: Slot)
+    requires { at < length slots.old }
+    ensures {
+        (was : _) → specs.At slots.old at was
+        → (of : _) → specs.total of slots.new + of was ≡ specs.total of slots.old + of slot
+    }
+    ensures same { length slots.new ≡ length slots.old }
+{
+    take_out(slots, at);
+    slots.push(slot);
+}
+
+impl Loader {
+    pub fn new(turns: u32, budget: u64, entries: usize) -> Loader
+        ensures { (result.turns ≡ turns) × (result.budget ≡ budget) × (result.entries ≡ entries) }
+    {
+        Loader { slots: Vec::new(), turns, budget, entries, loading: 0, used: 0 }
+    }
+
+    /// How many objects it knows of.
+    pub fn len(&self) -> usize
+        ensures { (result ≡ length self.now.slots) × (result ≤ self.now.entries) }
+    {
+        self.slots.len()
+    }
+
+    /// How many reads run.
+    pub fn loading(&self) -> u64
+        ensures { (result ≡ specs.total specs.busy self.now.slots) × (result ≤ self.now.turns + 1) }
+    {
+        self.loading
+    }
+
+    /// How much is held or being read.
+    pub fn used(&self) -> u64
+        ensures { (result ≡ specs.total specs.load self.now.slots) × (result ≤ self.now.budget) }
+    {
+        self.used
+    }
+
+    /// Asks for an object that the listing says is this large.
+    pub fn ask(&mut self, key: Start, size: u64, urgent: bool) -> Ask
+        ensures { specs.SameCaps self.old self.new }
+        ensures held { result ≡ types.Ready → specs.total (specs.holds (specs.place key)) self.old.slots ≡ 1 }
+        ensures waits { result ≡ types.Wait → specs.total (specs.is (specs.place key)) self.new.slots ≡ 1 }
+        ensures refused { (result ≡ types.TooLarge) ⊎ (result ≡ types.Full) → self.new.slots ≡ self.old.slots }
+    {
+        if let Some((at, slot)) = find(&self.slots, &key) {
+            if let State::Held = slot.state {
+                move_back(&mut self.slots, at, slot);
+                return Ask::Ready;
+            }
+            put(&mut self.slots, at, Slot { key: slot.key, size: slot.size, state: slot.state, urgent: urgent || slot.urgent });
+            return Ask::Wait;
+        }
+        if size > self.budget {
+            return Ask::TooLarge;
+        }
+        if self.slots.len() >= self.entries {
+            return Ask::Full;
+        }
+        self.slots.push(Slot { key, size, state: State::Queued, urgent });
+        Ask::Wait
+    }
+
+    /// Forgets the object that has gone unasked for longest, of those that are held.
+    pub fn evict(&mut self) -> Option<Start>
+        ensures { specs.SameCaps self.old self.new }
+        ensures none { result ≡ None → (self.new ≡ self.old) × (specs.total specs.held self.old.slots ≡ 0) }
+        ensures one {
+            (key : _) → result ≡ Some key
+            → (specs.total (specs.holds (specs.place key)) self.old.slots ≡ 1)
+              × (specs.total (specs.is (specs.place key)) self.new.slots ≡ 0)
+        }
+    {
+        let (at, slot) = oldest(&self.slots)?;
+        self.used -= slot.size;
+        take_out(&mut self.slots, at);
+        Some(slot.key)
+    }
+
+    /// Starts the read that is next. The live feed's come first, and need no turn if only one other runs beside them.
+    pub fn next(&mut self) -> Next
+        ensures { specs.SameCaps self.old self.new }
+        ensures reads {
+            (key : _) → result ≡ types.Read key
+            → (specs.total (specs.loads (specs.place key)) self.new.slots ≡ 1) × (self.new.loading ≡ self.old.loading + 1)
+        }
+        ensures idle {
+            result ≡ types.Idle
+            → (self.new.slots ≡ self.old.slots)
+              × ((specs.total specs.queued self.old.slots ≡ 0) ⊎ (self.old.turns ≤ self.old.loading)
+                ⊎ (0 < self.old.loading))
+        }
+    {
+        let (at, slot) = match first_queued(&self.slots, true) {
+            Some(it) if self.loading <= self.turns as u64 => it,
+            _ => {
+                if self.loading >= self.turns as u64 {
+                    return Next::Idle;
+                }
+                let Some(it) = first_queued(&self.slots, false) else { return Next::Idle };
+                it
+            }
+        };
+        if slot.size > self.budget - self.used {
+            return match self.evict() {
+                Some(key) => Next::Evict(key),
+                None => Next::Idle,
+            };
+        }
+        self.used += slot.size;
+        self.loading += 1;
+        put(&mut self.slots, at, Slot { key: slot.key, size: slot.size, state: State::Loading, urgent: slot.urgent });
+        Next::Read(slot.key)
+    }
+
+    /// A read is over, and gave this much. If it gave more than the listing said, or wasn't asked for, it isn't kept.
+    pub fn loaded(&mut self, key: Start, size: u64) -> bool
+        ensures { specs.SameCaps self.old self.new }
+        ensures kept { result ≡ true → specs.total (specs.holds (specs.place key)) self.new.slots ≡ 1 }
+        ensures over { specs.total (specs.loads (specs.place key)) self.new.slots ≡ 0 }
+    {
+        let Some((at, slot)) = find(&self.slots, &key) else { return false };
+        let State::Loading = slot.state else { return false };
+        self.loading -= 1;
+        self.used -= slot.size;
+        if size > slot.size {
+            take_out(&mut self.slots, at);
+            return false;
+        }
+        self.used += size;
+        move_back(&mut self.slots, at, Slot { key: slot.key, size, state: State::Held, urgent: slot.urgent });
+        true
+    }
+
+    /// Nobody waits for the object now, or its read failed or was given up.
+    pub fn forget(&mut self, key: Start)
+        ensures { specs.SameCaps self.old self.new }
+        ensures gone { specs.total (specs.is (specs.place key)) self.new.slots ≡ 0 }
+    {
+        let Some((at, slot)) = find(&self.slots, &key) else { return };
+        if let State::Loading = slot.state {
+            self.loading -= 1;
+        }
+        match slot.state {
+            State::Queued => {}
+            _ => self.used -= slot.size,
+        }
+        take_out(&mut self.slots, at);
+    }
+}

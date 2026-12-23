@@ -1,0 +1,191 @@
+-- Lists of objects that rise, and the searches in them.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.moq_archive.specs.Indexes use NoneBetween, Over, Rising, Under, ends, has, newer
+from Rattle.moq_archive.specs.Keys use place
+from Rattle.moq_archive.types use key-Start
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, eqb, false, inl, inr, leb, length, not, refl, take, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌||◌, ◌∷◌,
+    ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, take-append-drop
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub has-append : (a b : List key-Start) (key : ℕ) → has (a ++ b) key ≡ (has a key || has b key)
+has-append [] b key = refl
+has-append (x ∷ a) b key = grind_qf (has-append a b key)
+
+pub has_split : (count : ℕ) (xs : List key-Start) (key : ℕ) → has xs key ≡ (has (take count xs) key || has (drop count xs) key)
+has_split count xs key = ap (λ xs. has xs key) (sym (take-append-drop count xs)) ∙ has-append (take count xs) (drop count xs) key
+
+pub has_at : (xs : List key-Start) (at : ℕ) (x : key-Start) → get_elem? xs at ≡ Some x → has xs (place x) ≡ true
+has_at [] at x is = grind_qf only is
+has_at (y ∷ rest) zero x is = grind_qf is
+has_at (y ∷ rest) (suc at) x is = grind_qf only (has_at rest at x is)
+
+not_true : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+not_true true never = absurd (never refl)
+not_true false _ = refl
+
+past : (from : ℕ) (xs : List key-Start) (key : ℕ) → Rising from xs → has xs key ≡ true → from ≤ key
+past from [] key _ is = grind_qf only is
+past from (x ∷ rest) key rising is =
+    let cases : (place x ≡ key) ⊎ (has rest key ≡ true) = grind_qf only is in
+    elim cases [
+      inl same ↦ omega only (same, rising.0)
+      | inr later ↦ omega only (rising.0, past (place x + 1) rest key rising.1 later)
+    ]
+
+-- What a comparison with one of them says of the others.
+pub under_at : (from : ℕ) (xs : List key-Start) (at : ℕ) (x : key-Start) (high : ℕ) → Rising from xs → get_elem? xs at ≡ Some x
+    → place x ≤ high → Under (suc at) xs high
+under_at from [] at x high _ is _ key has = grind_qf only is
+under_at from (y ∷ rest) zero x high _ is low key held =
+    let same : place y ≡ place x = grind_qf only is in
+    let here : place y ≡ key = grind_qf only held in
+    omega only (same, here, low)
+under_at from (y ∷ rest) (suc at) x high rising is low key held =
+    let cases : (place y ≡ key) ⊎ (has (take (suc at) rest) key ≡ true) = grind_qf only held in
+    let later = past (place y + 1) rest (place x) rising.1 (has_at rest at x is) in
+    elim cases [
+      inl same ↦ omega only (same, later, low)
+      | inr more ↦ under_at (place y + 1) rest at x high rising.1 is low key more
+    ]
+
+pub over_at : (from : ℕ) (xs : List key-Start) (at : ℕ) (x : key-Start) (low : ℕ) → Rising from xs → get_elem? xs at ≡ Some x
+    → low < place x → Over at xs low
+over_at from [] at x low _ is _ key has = grind_qf only is
+over_at from (y ∷ rest) zero x low rising is high key held =
+    let same : place y ≡ place x = grind_qf only is in
+    let cases : (place y ≡ key) ⊎ (has rest key ≡ true) = grind_qf only held in
+    elim cases [
+      inl here ↦ omega only (same, here, high)
+      | inr later ↦ omega only (same, high, past (place y + 1) rest key rising.1 later)
+    ]
+over_at from (y ∷ rest) (suc at) x low rising is high key held = over_at (place y + 1) rest at x low rising.1 is high key held
+
+-- What a finished search says.
+pub found_none : (xs : List key-Start) (at : ℕ) → Over 0 xs at → has xs at ≡ false
+found_none xs at over = not_true (has xs at) (λ is. absurd (omega only (over at is)))
+
+pub found_last : (xs : List key-Start) (at : ℕ) (x : key-Start) (key : ℕ) → Rising 0 xs → get_elem? xs at ≡ Some x
+    → Under (suc at) xs key → Over (suc at) xs key
+    → (has xs key ≡ eqb (place x) key) × (place x ≤ key) × NoneBetween xs (place x) key
+found_last xs at x key rising is under over =
+    let whole = has_split (suc at) xs in
+    let there : has (take (suc at) xs) (place x) ≡ true =
+      ap (λ xs. has xs (place x)) (take_there xs at x is) ∙ has-append (take at xs) [ x ] (place x) ∙ grind_qf in
+    let low = under (place x) there in
+    let between : NoneBetween xs (place x) key = λ other held small.
+      (let cases : (has (take (suc at) xs) other ≡ true) ⊎ (has (drop (suc at) xs) other ≡ true) = grind_qf only (whole other, held) in
+        elim cases [
+          inl before ↦ under_at 0 xs at x (place x) rising is omega other before
+          | inr after ↦ absurd (omega only (over other after, small))
+        ]) in
+    let cases : (place x ≡ key) ⊎ (place x ≢ key) = grind_qf in
+    ( elim cases [
+        inl same ↦ grind_qf only (ap (has xs) same, has_at xs at x is, same)
+        | inr other ↦ (let none = not_true (has xs key) (λ held. other (omega only (between key held omega, low))) in
+          grind_qf only (none, other))
+      ], low, between )
+  where
+    take_there : (xs : List key-Start) (at : ℕ) (x : key-Start) → get_elem? xs at ≡ Some x → take (suc at) xs ≡ take at xs ++ [ x ]
+    take_there [] at x is = grind_qf only is
+    take_there (y ∷ rest) zero x is = grind_qf is
+    take_there (y ∷ rest) (suc at) x is = ap (λ r. y ∷ r) (take_there rest at x is)
+
+-- ---- Rising lists
+
+pub rising_weaker : (low from : ℕ) (xs : List key-Start) → low ≤ from → Rising from xs → Rising low xs
+rising_weaker low from [] _ _ = tt
+rising_weaker low from (x ∷ rest) less rising = (omega only (less, rising.0), rising.1)
+
+pub ends_weaker : (low from : ℕ) (xs : List key-Start) → low ≤ from → ends low xs ≤ ends from xs
+ends_weaker low from [] less = less
+ends_weaker low from (x ∷ rest) _ = omega
+
+pub ends_past : (from : ℕ) (xs : List key-Start) → Rising from xs → from ≤ ends from xs
+ends_past from [] _ = omega
+ends_past from (x ∷ rest) rising = omega only (rising.0, ends_past (place x + 1) rest rising.1)
+
+pub rising_append : (from : ℕ) (a b : List key-Start) → Rising from a → Rising (ends from a) b → Rising from (a ++ b)
+rising_append from [] b _ rising = rising
+rising_append from (x ∷ a) b first second = (first.0, rising_append (place x + 1) a b first.1 second)
+
+pub ends-append : (from : ℕ) (a b : List key-Start) → ends from (a ++ b) ≡ ends (ends from a) b
+ends-append from [] b = refl
+ends-append from (x ∷ a) b = ends-append (place x + 1) a b
+
+pub rising_drop : (from : ℕ) (xs : List key-Start) (count low : ℕ) → Rising from xs → Over count xs low → Rising (low + 1) (drop count xs)
+rising_drop from [] count low _ _ = none count
+  where
+    none : (count : ℕ) → Rising (low + 1) (drop count [])
+    none zero = tt
+    none (suc _) = tt
+rising_drop from (x ∷ rest) zero low rising over = (omega only (over (place x) grind_qf), rising.1)
+rising_drop from (x ∷ rest) (suc count) low rising over = rising_drop (place x + 1) rest count low rising.1 over
+
+-- Without the one that a search found.
+pub without_last : (from : ℕ) (xs : List key-Start) (at : ℕ) (x : key-Start) → Rising from xs → get_elem? xs at ≡ Some x
+    → Rising from (take at xs ++ drop (suc at) xs) × (ends from (take at xs ++ drop (suc at) xs) ≤ ends from xs)
+      × ((key : ℕ) → has (take at xs ++ drop (suc at) xs) key ≡ (has xs key && not (eqb (place x) key)))
+without_last from [] at x _ is = grind_qf only is
+without_last from (y ∷ rest) zero x rising is =
+    let same : place y ≡ place x = grind_qf only is in
+    let less : from ≤ place y + 1 = omega only rising.0 in
+    ( rising_weaker from (place y + 1) rest less rising.1,
+      ends_weaker from (place y + 1) rest less,
+      λ key. (let cases : (place x ≡ key) ⊎ (place x ≢ key) = grind_qf in
+        elim cases [
+          inl here ↦ (let none = not_true (has rest key) (λ is. absurd (omega only (past (place y + 1) rest key rising.1 is, same, here))) in
+            grind_qf only (none, here))
+          | inr other ↦ grind_qf only (other, same)
+        ]) )
+without_last from (y ∷ rest) (suc at) x rising is =
+    let more = without_last (place y + 1) rest at x rising.1 is in
+    let later = past (place y + 1) rest (place x) rising.1 (has_at rest at x is) in
+    let apart : place x ≢ place y = λ same. absurd (omega only (same, later)) in
+    ((rising.0, more.0), more.1, λ key. grind_qf only (more.2 key, apart))
+
+pub ends_last : (from : ℕ) (xs : List key-Start) (last : key-Start) → get_elem? xs (length xs - 1) ≡ Some last → ends from xs ≡ place last + 1
+ends_last from [] last is = grind_qf only is
+ends_last from (x ∷ []) last is = grind_qf is
+ends_last from (x ∷ (y ∷ rest)) last is =
+    let next : length (x ∷ (y ∷ rest)) - 1 ≡ suc (length (y ∷ rest) - 1) = omega in
+    ends_last (place x + 1) (y ∷ rest) last (ap (get_elem? (x ∷ (y ∷ rest))) (sym next) ∙ is)
+
+-- What a search leaves is what is newer.
+pub newer_part : (count : ℕ) (xs : List key-Start) (known key : ℕ) → Under count xs known → Over count xs known
+    → has (drop count xs) key ≡ (has xs key && leb (known + 1) key)
+newer_part count xs known key under over =
+    let whole = has_split count xs key in
+    let cases : (key ≤ known) ⊎ (known < key) = omega in
+    elim cases [
+      inl low ↦ (let none = not_true (has (drop count xs) key) (λ held. absurd (omega only (over key held, low))) in
+        grind (none, low))
+      | inr high ↦ (let none = not_true (has (take count xs) key) (λ held. absurd (omega only (under key held, high))) in
+        grind (none, high, whole))
+    ]
+
+-- One more object, kept or not.
+pub keeps_more : (kept rest found : List key-Start) (x : key-Start) (from key : ℕ) → (leb from (place x) || has found (place x)) ≡ true
+    → (has (kept ++ [ x ]) key || (has rest key && (leb from key || has found key)))
+      ≡ (has kept key || (has (x ∷ rest) key && (leb from key || has found key)))
+keeps_more kept rest found x from key keep =
+    let more = has-append kept [ x ] key in
+    let cases : (place x ≡ key) ⊎ (place x ≢ key) = grind_qf in
+    elim cases [
+      inl same ↦ (let keep' : (leb from key || has found key) ≡ true = subst (λ k. (leb from k || has found k) ≡ true) same keep in
+        grind_qf only (more, keep', same))
+      | inr other ↦ grind_qf only (more, other)
+    ]
+
+pub keeps_less : (kept rest found : List key-Start) (x : key-Start) (from key : ℕ) → (leb from (place x) || has found (place x)) ≡ false
+    → (has kept key || (has rest key && (leb from key || has found key)))
+      ≡ (has kept key || (has (x ∷ rest) key && (leb from key || has found key)))
+keeps_less kept rest found x from key gone =
+    let cases : (place x ≡ key) ⊎ (place x ≢ key) = grind_qf in
+    elim cases [
+      inl same ↦ (let gone' : (leb from key || has found key) ≡ false = subst (λ k. (leb from k || has found k) ≡ false) same gone in
+        grind_qf only (gone', same))
+      | inr other ↦ grind_qf only other
+    ]

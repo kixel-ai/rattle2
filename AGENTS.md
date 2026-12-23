@@ -17,7 +17,7 @@ You have no training data on Rattle, and it isn't Rust. Before you write any, re
 - **Buffers**: `std::slot::{Slot, Slots}`, not raw pointers or `Vec<Option<T>>`.
 - **Linear by default**: a value must be used up. Opt out with `#[derive(Drop)]`, or `#[derive_where(Drop)]` to ask nothing of `T`.
 - **Locks**: `Mutex<T, Leveled>`. `lock()` gives the guard, with no `.unwrap()`. Never `drop(guard)`: call `guard.unlock()` or end the scope.
-- **Maps**: look up by `HashKey`/`HashQuery` or `OrdKey`/`OrdQuery`. Seed maps of peers' keys with a `SeededState`, since `HashMap::new()` has a fixed seed.
+- **Maps**: look up by `HashKey`/`HashQuery` or `OrdKey`/`OrdQuery`. Key maps of peers' keys by `SeededState::tag`, since `HashMap::new()` has a fixed seed.
 - **Numbers**: every operator, index and `as` is a goal, and `as` never truncates. Use `try_from` or `cast_unsigned`, and `MaybeNan` or `Simd<T, N>` for floats that may be NaN.
 - **Hot loops**: check the slack once, run a fixed-width loop, then a simple tail. Copy fields to locals. `#[inline]` and `#[cold]` reach the generated Rust, so time that.
 - **Scale**: keep crates near 1,000 lines, far below 3,000 functions, and label loops.

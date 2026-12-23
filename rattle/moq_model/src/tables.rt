@@ -1,0 +1,129 @@
+//! moq-net's small collections: its ordered map, weak cache, slots, map of few ids, and runs in a ring.
+
+use crate::facade::{Few, Handles, Shelf, Table, Window};
+use crate::script::{Script, put, put_option};
+
+fn put_pairs(out: &mut Vec<u8>, all: Vec<(u64, u64)>) {
+    put(out, all.len() as u64);
+    for (key, value) in all {
+        put(out, key);
+        put(out, value);
+    }
+}
+
+/// The map and the cache.
+pub fn hashed(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let (key0, key1) = (script.number(), script.number());
+    let mut table = Table::new(key0, key1);
+    let mut handles = Handles::new(key1, key0);
+    let mut next: u64 = 0;
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        let key = script.byte() % 24;
+        next = next.saturating_add(1);
+        match step % 16 {
+            0 | 1 | 2 | 3 => put_option(&mut out, table.insert(key, next, false)),
+            4 => put_option(&mut out, table.insert(key, next, true)),
+            5 => put_option(&mut out, table.remove(key)),
+            6 => out.push(table.set(key, next) as u8),
+            7 => match table.pop() {
+                Some((key, value)) => {
+                    put(&mut out, key);
+                    put(&mut out, value);
+                }
+                None => out.push(0),
+            },
+            8 | 9 | 10 => {
+                let state = step / 16;
+                handles.state(next, state % 4 == 1, state % 4 == 0);
+                put_option(&mut out, handles.insert(key, next));
+            }
+            11 => put_option(&mut out, handles.remove(key)),
+            12 => {
+                let handle = handles.get(key).unwrap_or(next);
+                put_option(
+                    &mut out,
+                    handles.remove_if(key, if step < 64 { handle.saturating_add(1) } else { handle }),
+                );
+            }
+            // An older handle changes. One that is closed is never live.
+            _ => {
+                let state = step / 16;
+                let handle = next.saturating_sub(script.byte() as u64 % 16);
+                handles.state(handle, state % 3 == 1, state % 3 == 0);
+            }
+        }
+        put_option(&mut out, table.get(key));
+        put_pairs(&mut out, table.all());
+        put(&mut out, table.len() as u64);
+        put(&mut out, handles.len() as u64);
+        for key in 0..24 {
+            put_option(&mut out, handles.get(key));
+            out.push(handles.contains(key) as u8);
+        }
+    }
+    out
+}
+
+/// The slots, the few ids, and the ring.
+pub fn sorted(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut shelf = Shelf::new();
+    let mut few = Few::new();
+    let mut window = Window::new();
+    let base = if script.byte() % 8 == 0 {
+        u64::MAX - 70
+    } else {
+        0
+    };
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        let start = base + (script.byte() % 48) as u64;
+        // An empty run is refused there, and changes nothing here.
+        let end = start + 1 + (script.byte() % 16) as u64;
+        let id = (step / 16) as u64 % 5;
+        match step % 16 {
+            0 | 1 => put(&mut out, shelf.insert(start)),
+            2 => put_option(&mut out, shelf.remove(start - base)),
+            3 => {
+                if step / 16 == 15 {
+                    shelf.clear();
+                }
+                put_option(&mut out, shelf.get(start - base));
+            }
+            4 | 5 => put_option(&mut out, few.insert(id, start)),
+            6 => put_option(&mut out, few.remove(id)),
+            7 => put_option(&mut out, few.get(id)),
+            8 | 9 | 10 | 11 | 12 | 13 => window.insert(start..end, step / 16 % 3),
+            _ => window.remove(start..end),
+        }
+        for value in shelf.all() {
+            put(&mut out, value);
+        }
+        put(&mut out, shelf.len() as u64);
+        put_pairs(&mut out, few.all());
+        put(&mut out, window.len() as u64);
+        if let Some(run) = window.last() {
+            put(&mut out, run.start);
+            put(&mut out, run.end);
+        }
+        if let Some((run, value)) = window.get(start) {
+            put(&mut out, run.start);
+            put(&mut out, run.end);
+            out.push(value);
+        }
+        for (run, value) in window.overlapping(start..end) {
+            put(&mut out, run.start);
+            put(&mut out, run.end);
+            out.push(value);
+        }
+        for gap in window.gaps(start..end) {
+            put(&mut out, gap.start);
+            put(&mut out, gap.end);
+        }
+    }
+    out
+}

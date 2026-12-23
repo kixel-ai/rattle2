@@ -138,6 +138,10 @@ pub fn get_var(buf: &mut Reader<'_>) -> Result<u64>
         (bytes rest : List ℕ) (value : ℕ) → specs.ReadsVarint bytes value → buf.old.rest.now ≡ bytes ++ rest
         → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
     }
+    ensures reads {
+        (value : ℕ) → result ≡ Ok value
+        → (bytes : List ℕ) × specs.ReadsVarint bytes value × (buf.old.rest.now ≡ bytes ++ buf.new.rest.now)
+    }
     ensures fits { (value : ℕ) → result ≡ Ok value → value < 2 ^ 62 }
 {
     Ok(VarInt::decode(buf)?.into_inner())

@@ -658,6 +658,41 @@ impl Parser {
             "from_array" => Vector::FromArray(self.operand()?),
             "to_array" => Vector::ToArray(self.operand()?),
             "to_bitmask" => Vector::ToBitmask(self.operand()?),
+            "select" => {
+                let word = self.next()?;
+                let mask = match word.as_str() {
+                    "top_bits" => Mask::TopBits,
+                    "set_bits" => Mask::SetBits,
+                    _ => return self.refuse(&format!("vector select {word}")),
+                };
+                let chosen = self.operand()?;
+                self.expect(",")?;
+                let first = self.operand()?;
+                self.expect(",")?;
+                Vector::Select(mask, chosen, first, self.operand()?)
+            }
+            "fold" => {
+                let word = self.operator()?;
+                let Some(op) = binary(&word) else {
+                    return self.refuse(&format!("vector fold {word}"));
+                };
+                let start = self.operand()?;
+                self.expect(",")?;
+                Vector::Fold(op, start, self.operand()?)
+            }
+            "shuffle" => {
+                let first = self.operand()?;
+                self.expect(",")?;
+                let second = self.operand()?;
+                self.expect(",")?;
+                self.expect("[")?;
+                Vector::Shuffle(first, second, self.list("]", Self::number)?)
+            }
+            "swizzle" => {
+                let table = self.operand()?;
+                self.expect(",")?;
+                Vector::Swizzle(table, self.operand()?)
+            }
             _ => {
                 let construct = self.next()?;
                 return self.refuse(&format!("vector {construct}"));
@@ -838,6 +873,15 @@ impl Parser {
         Ok(Rvalue::Intrinsic(intrinsic, types, operands))
     }
 
+    /// A word such as `add.wrapping`.
+    fn operator(&mut self) -> Result<String> {
+        let mut word = self.next()?;
+        while self.takes(".") {
+            word = format!("{word}.{}", self.next()?);
+        }
+        Ok(word)
+    }
+
     fn rvalue(&mut self) -> Result<Rvalue> {
         if self
             .peek()
@@ -845,10 +889,7 @@ impl Parser {
         {
             return Ok(Rvalue::Operand(self.operand()?));
         }
-        let mut word = self.next()?;
-        while self.takes(".") {
-            word = format!("{word}.{}", self.next()?);
-        }
+        let word = self.operator()?;
         let cast = match word.as_str() {
             "cast" => Some(Cast::Exact),
             "truncating_cast" => Some(Cast::Truncating),

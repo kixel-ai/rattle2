@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+pub mod Blocks
+pub mod Lemmas
+pub mod Timestamps
+pub from Blocks use *
+pub from Timestamps use *
+pub from Rattle.kuic_base.specs.Sets use All, Apart, Intervals
+pub from Rattle.kuic_base.specs.Varints use varint

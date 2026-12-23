@@ -1,0 +1,25 @@
+public_impl kuic_wire::headers "HeaderKey" for "Mask"
+public_impl kuic_wire::headers "PacketKey" for "Seal"
+public_fn kuic_wire::script::frames_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_wire::script::writes_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_wire::script::packets_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_wire::script::parameters_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+crate rangemap
+crate kuic_base
+crate kuic_fields
+crate kuic_ack
+crate kuic_frame
+crate kuic_packet
+crate kuic_params

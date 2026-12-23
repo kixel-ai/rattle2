@@ -1,0 +1,43 @@
+-- When a lease expires.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lease ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_auth.crate.needs as needs
+from Rattle.moq_auth.specs use Expires, Over, expired
+from Rattle.moq_auth.types use At, OutOfRange, grant-Deadline as Deadline
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub grant-impl-Grant-deadline-returns-else-expires {𝓁} : needs.grant-impl-Grant-deadline-returns-else-expires-goal {𝓁}
+unfolding Expires
+grant-impl-Grant-deadline-returns-else-expires k = k.in-None.is
+
+pub grant-impl-Grant-deadline-returns {𝓁} : needs.grant-impl-Grant-deadline-returns-goal {𝓁}
+unfolding Expires
+grant-impl-Grant-deadline-returns k = elim k.match-checked_add.branch [
+  | inl way ↦
+      let added = rw way.in-Some-checked_add.is at k.checked_add.ensures.value in
+      let waits = k.saturating_duration_since.ensures.value in
+      subst (λ it. Expires k.args.self.now.expires k.args.now k.args.wall it) (sym way.value-is)
+        (k.in-Some.field-0, k.in-Some.is, added ∙ ap (λ it. k.args.now.nanos + it) waits)
+  | inr way ↦
+      let added = rw way.in-None-checked_add.is at k.checked_add.ensures.value in
+      let waits = k.saturating_duration_since.ensures.value in
+      subst (λ it. Expires k.args.self.now.expires k.args.now k.args.wall it) (sym way.value-is)
+        (k.in-Some.field-0, k.in-Some.is, omega (added, waits))
+]
+
+pub lease-impl-Clock-due-returns-then-clause-early {𝓁} : needs.lease-impl-Clock-due-returns-then-clause-early-goal {𝓁}
+unfolding Over
+lease-impl-Clock-due-returns-then-clause-early k _ = (k.in-At.field-0, k.in-At.is, grind)
+
+pub lease-impl-Clock-due-returns-then-requested-clause-expired {𝓁} : needs.lease-impl-Clock-due-returns-then-requested-clause-expired-goal {𝓁}
+unfolding Over
+lease-impl-Clock-due-returns-then-requested-clause-expired k (at, is, past) = grind
+
+pub lease-impl-Clock-due-returns-clause-expired {𝓁} : needs.lease-impl-Clock-due-returns-clause-expired-goal {𝓁}
+unfolding Over
+lease-impl-Clock-due-returns-clause-expired k (at, is, past) = grind

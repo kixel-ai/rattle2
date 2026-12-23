@@ -1,4 +1,4 @@
-"""steps.py stdlib | prove [--executable | --tests | --unproved] CRATE... | mirtext
+"""steps.py stdlib | prove [--executable | --tests | --unproved] CRATE... | mirtext | corpus
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl).
 
@@ -9,6 +9,8 @@ Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel
            proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
            /proofs/CRATE-unproved, and proves nothing
   mirtext  compiles /ours/mirtext, which no proof covers, into /proofs/mirtext
+  corpus   compiles /ours/corpus/join and Rattle's own tests/random, which no proof covers either, into /proofs/join and
+           /proofs/random_program
 
 Modeled on scripts/prove of https://github.com/omnet-systems/rattle-http (MIT).
 """
@@ -356,17 +358,22 @@ def copy_licenses():
     shutil.copyfile(CALL_TABLE / "HEADERS", STDLIB / "licenses/call-table")
 
 
-def make_stdlib(pool):
-    (STDLIB / "crates").mkdir()
+def check_logic():
+    """Checks the logic that crates are proved with, and returns the hashes of its libraries."""
     subprocess.run(["bash", "-euo", "pipefail", "-c", f"source bootstrap/steps.sh; write_call_table {CALL_TABLE}/src"], check=True)
-    copy_licenses()
-
     hashes = "".join(add_library(*it) for rule in ("compiler_logic", "stated_logic", "logic") for it in libraries(rule))
     (STDLIB / "logic.hashes").write_text(hashes)
-    (STDLIB / "linux_logic.hashes").write_text(hashes + "".join(add_library(*it) for it in libraries("linux_logic")))
+    rattle("logic", STDLIB / "checked_logic", "--crate-name", "checked_logic", "--threads", THREADS, *logic_words("logic"))
+    return hashes
 
+
+def make_stdlib(pool):
+    (STDLIB / "crates").mkdir()
+    hashes = check_logic()
+    copy_licenses()
+
+    (STDLIB / "linux_logic.hashes").write_text(hashes + "".join(add_library(*it) for it in libraries("linux_logic")))
     checked, linux = STDLIB / "checked_logic", STDLIB / "checked_linux_logic"
-    rattle("logic", checked, "--crate-name", "checked_logic", "--threads", THREADS, *logic_words("logic"))
     # The output is AnTT's cache, so with a copy of the first this checks only the library that is new.
     shutil.copytree(checked, linux)
     rattle("logic", linux, "--crate-name", "checked_linux_logic", "--threads", "1", *logic_words("linux_logic"))
@@ -375,7 +382,8 @@ def make_stdlib(pool):
         proved.result()
 
 
-def make_mirtext():
+def make_on_compiler(name, root):
+    """Compiles a program that uses the compiler's own crates."""
     labels = ["codegen", "object"]
     labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header"]
     script = """
@@ -386,14 +394,21 @@ def make_mirtext():
     listed = subprocess.run(["bash", "-euo", "pipefail", "-c", script, "bash", *labels, "library/std"], check=True, capture_output=True, text=True)
     crates = []
     for line in listed.stdout.splitlines():
-        name, *rest = line.split(" ")
-        if name == "table_listings":
+        crate, *rest = line.split(" ")
+        if crate == "table_listings":
             rest[0] = str(STDLIB / "listings.rt")
-        crates.append(f"{name}={','.join(it for it in rest if it)}")
+        crates.append(f"{crate}={','.join(it for it in rest if it)}")
     uses = [re.split("[/:]", it)[-1] for it in labels]
-    crates.append(f"mirtext=/ours/mirtext/src/main.rt,core,std,{','.join(uses)}")
+    crates.append(f"{name}={root},core,std,{','.join(uses)}")
     library = ",".join(standard_library(Path("library")))
-    rattle("build", PROOFS / "mirtext", "--unproved", "--crate-name", "mirtext", "--library-crates", library, *crates)
+    rattle("build", PROOFS / name, "--unproved", "--crate-name", name, "--library-crates", library, *crates)
+
+
+def make_random_program():
+    library = standard_library(Path("library"))
+    crates = [",".join([f"{it.name}={it.root}", *(dep.name for dep in it.deps)]) for it in library.values()]
+    crates.append("random_program=tests/random/src/main.rt,core,access,std")
+    rattle("build", PROOFS / "random_program", "--unproved", "--crate-name", "random_program", "--library-crates", ",".join(library), *crates)
 
 
 def main():
@@ -408,9 +423,15 @@ def run(pool):
         case ["prove", *words] if words:
             prove_crates(words, pool)
         case ["mirtext"]:
-            once("mirtext", key_of(sorted(Path("/ours/mirtext").glob("**/*.rt"))), make_mirtext)
+            read = sorted(Path("/ours/mirtext").glob("**/*.rt"))
+            once("mirtext", key_of(read), lambda: make_on_compiler("mirtext", "/ours/mirtext/src/main.rt"))
+        case ["corpus"]:
+            root = Path("/ours/corpus/join/src/main.rt")
+            once("join", key_of([root]), lambda: make_on_compiler("join", root))
+            once("random_program", key_of([]), make_random_program)
         case _:
             sys.exit(__doc__)
 
 
-main()
+if __name__ == "__main__":
+    main()

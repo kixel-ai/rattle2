@@ -1,0 +1,13 @@
+//! What moq-archive decides without doing it: which key means what, what an object's table says, what an index holds, what to
+//! read, when to cut and what to write next. Reading and writing the store is left to Rust.
+
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod cut;
+pub mod index;
+pub mod key;
+pub mod loader;
+pub mod table;
+pub mod writes;

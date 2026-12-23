@@ -1,0 +1,129 @@
+//! Why an auth server refused a session.
+
+use std::fmt;
+
+use crate::error::Error;
+use crate::lease;
+use crate::path;
+use crate::tier;
+
+/// Why the server refused.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Reason {
+    /// The credential is good, but does not grant this.
+    Forbidden,
+    /// The credential has expired.
+    Expired,
+    /// The request could not be read.
+    Malformed,
+    /// Anything else, a reason this reader does not know included.
+    #[default]
+    Refused,
+}
+
+impl fmt::Display for Reason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Reason::Refused => "refused",
+            Reason::Forbidden => "forbidden",
+            Reason::Expired => "expired",
+            Reason::Malformed => "malformed",
+        })
+    }
+}
+
+impl Reason {
+    /// The lease that ends for this.
+    pub fn lease(self) -> lease::Reason {
+        match self {
+            Reason::Forbidden => lease::Reason::Forbidden,
+            Reason::Expired => lease::Reason::Expired,
+            Reason::Malformed | Reason::Refused => lease::Reason::Refused,
+        }
+    }
+}
+
+/// Machine-readable detail of a refusal: 1 to 32 of `a-z`, `0-9`, `_`, and `-`.
+#[derive(Debug, Clone, Drop, PartialEq, Eq, Hash)]
+pub struct Detail {
+    text: String,
+}
+
+fn is_detail(byte: u8) -> bool {
+    matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-')
+}
+
+impl Detail {
+    /// The most bytes a detail may have.
+    pub const MAX: usize = 32;
+
+    /// Validate and create a detail.
+    pub fn new(detail: &str) -> Result<Detail, Error>
+        ensures {
+            (it : _) → result ≡ Ok it
+            → (it.text ≡ detail.now) × (0 < length detail.now) × (length detail.now ≤ 32)
+        }
+    {
+        if detail.is_empty() || detail.len() > Detail::MAX || !detail.bytes().all(|byte| is_detail(byte)) {
+            return Err(Error::InvalidDetail(detail.to_string()));
+        }
+        Ok(Detail { text: detail.to_string() })
+    }
+
+    /// The detail as a string slice.
+    pub fn as_str(&self) -> &str
+        ensures { result.now ≡ self.now.text }
+    {
+        &self.text
+    }
+}
+
+/// An auth server's refusal.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Refusal {
+    /// Why it refused.
+    pub reason: Reason,
+
+    /// The root the session is counted at.
+    pub root: Option<String>,
+
+    /// The stats tier the session is counted in.
+    pub tier: Option<String>,
+
+    /// Which policy refused it.
+    pub detail: Option<Detail>,
+}
+
+impl Refusal {
+    /// What a refusal's fields say. A root or detail that this reader refuses costs that attribution, never the reason
+    /// the relay acts on.
+    pub fn read(reason: Reason, root: Option<&str>, tier: Option<&str>, detail: Option<&str>) -> Result<Refusal, Error>
+        ensures { (it : _) → result ≡ Ok it → it.reason ≡ reason }
+    {
+        let root = match root {
+            Some(root) => {
+                let root = path::normalize(root);
+                if path::validate(&root).is_ok() { Some(root) } else { None }
+            }
+            None => None,
+        };
+        let tier = match tier {
+            Some(tier) => {
+                tier::validate(tier)?;
+                Some(tier.to_string())
+            }
+            None => None,
+        };
+        let detail = match detail {
+            Some(detail) => Detail::new(detail).ok(),
+            None => None,
+        };
+        Ok(Refusal { reason, root, tier, detail })
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the admission decider refused the session: {}", self.reason)
+    }
+}

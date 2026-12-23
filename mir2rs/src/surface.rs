@@ -612,7 +612,19 @@ pub struct Wrapped {
 impl Emitter<'_, '_> {
     /// Checks that MIR's type is this one, or names both.
     pub fn check(&mut self, surface: &Surface, id: Id) -> Result<()> {
-        let is_same = match (surface, self.types.get(id).clone()) {
+        if self.is_same(surface, id)? {
+            return Ok(());
+        }
+        Err(format!(
+            "`{}` in the source is {} in its MIR",
+            surface.rust(),
+            self.types.name(id)
+        ))
+    }
+
+    /// Whether MIR's type is this one. If it is, but Rust can't have it, this fails.
+    pub fn is_same(&mut self, surface: &Surface, id: Id) -> Result<bool> {
+        Ok(match (surface, self.types.get(id).clone()) {
             (Surface::Unit, Type::Unit) => true,
             (Surface::Scalar(name), own) => match Scalar::of(&own) {
                 Some(Scalar::Bool | Scalar::Number(Number { .. })) => *name == self.types.name(id),
@@ -631,8 +643,7 @@ impl Emitter<'_, '_> {
                     false => "core::slice::RefSlice",
                 };
                 match arguments[..] {
-                    [own] if path == expected => {
-                        self.check(element, own)?;
+                    [own] if path == expected && self.is_same(element, own)? => {
                         self.check_element(element, own)?;
                         true
                     }
@@ -641,8 +652,9 @@ impl Emitter<'_, '_> {
             }
             (Surface::Str { .. }, Type::Named(path, _)) => path == "core::str::RefStr",
             (Surface::Vec(element), Type::Named(path, arguments)) => match arguments[..] {
-                [own, ..] if path == VEC && id == self.vec(own) => {
-                    self.check(element, own)?;
+                [own, ..]
+                    if path == VEC && id == self.vec(own) && self.is_same(element, own)? =>
+                {
                     self.check_room(element, own)?;
                     true
                 }
@@ -650,30 +662,25 @@ impl Emitter<'_, '_> {
             },
             (Surface::String, Type::Named(path, _)) => path == STRING,
             (Surface::Array { element, len }, Type::Array(own, own_len)) => {
-                self.check(element, own)?;
-                *len == own_len
+                *len == own_len && self.is_same(element, own)?
             }
             (Surface::Tuple(surfaces), Type::Named(..)) => match self.tuple(id)? {
                 Some(own) if own.len() == surfaces.len() => {
+                    let mut is_same = true;
                     for (surface, own) in surfaces.iter().zip(own) {
-                        self.check(surface, own)?;
+                        is_same = is_same && self.is_same(surface, own)?;
                     }
-                    true
+                    is_same
                 }
                 _ => false,
             },
             (Surface::Option(inner), Type::Named(path, arguments)) => match arguments[..] {
-                [own] if path == "core::option::Option" => {
-                    self.check(inner, own)?;
-                    true
-                }
+                [own] if path == "core::option::Option" => self.is_same(inner, own)?,
                 _ => false,
             },
             (Surface::Result(ok, err), Type::Named(path, arguments)) => match arguments[..] {
                 [own_ok, own_err] if path == "core::result::Result" => {
-                    self.check(ok, own_ok)?;
-                    self.check(err, own_err)?;
-                    true
+                    self.is_same(ok, own_ok)? && self.is_same(err, own_err)?
                 }
                 _ => false,
             },
@@ -700,15 +707,7 @@ impl Emitter<'_, '_> {
                 }
             }
             _ => false,
-        };
-        if is_same {
-            return Ok(());
-        }
-        Err(format!(
-            "`{}` in the source is {} in its MIR",
-            surface.rust(),
-            self.types.name(id)
-        ))
+        })
     }
 
     /// Rust's slice and MIR's have the same elements only if the wrapper is MIR's own type.
@@ -1273,6 +1272,15 @@ impl Emitter<'_, '_> {
             own,
             &format!("rt::field::<_, {ty}>(&it, {variant}, {offset})"),
         )
+    }
+
+    /// Whether dropping it does anything, for a type that Rust has just as MIR does.
+    pub fn has_drop(&self, surface: &Surface, id: Id) -> Result<bool> {
+        match (surface, self.types.get(id)) {
+            (Surface::Array { element, .. }, &Type::Array(own, _)) => self.has_drop(element, own),
+            (Surface::Named { .. }, _) => Ok(!self.is_copy(id)?),
+            _ => Ok(false),
+        }
     }
 
     fn argument(&self, id: Id, index: usize) -> Result<Id> {

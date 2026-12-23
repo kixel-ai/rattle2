@@ -450,6 +450,81 @@ fn callbacks_with_types_of_the_crate() {
     cannot_export(&with("\"c::T\" \"c::T\"", "send"), mir, more);
 }
 
+/// Only a call in MIR shows what a callback takes, and none may be left to abort.
+#[test]
+fn callbacks_with_types_that_rust_cannot_have() {
+    let with = |ty: &str, path: &str, own: &str| {
+        let interface = function(&format!(
+            "parameter \"&mut (dyn FnMut({ty}) + Unconditional)\" \"{path}\""
+        )) + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
+        let mir = format!(
+            "fn c::f(_0: t5) -> unit {{ {BYTES} term t4 = unit term t5 = core::object::MutDyn<t4>
+                 term t6 = c::E term t7 = u128 term t8 = {own} term t9 = generated_1<t8>
+                 let _1: t8 let _2: t9 let _3: non_null let _4: non_null let _5: unit
+                 _2 = construct t9.0(_1) _3 = extract _0.0.0 _4 = extract _0.0.1
+                 _5 = call method table(_4).2.{FN_MUT}.0(_3, _2) return 0:unit }}
+             type core::object::MutDyn<t0> {{ variant(non_null, non_null) }} type c::E {{ variant() variant() }}
+             type generated_1<t0> {{ variant(t0) }} type core::slice::RefSlice<t0> {{ variant(non_null, usize) }} {VEC}"
+        );
+        export(&interface, &mir, "")
+    };
+    let api = with("E", "c::E", "c::E").expect("an enum by value");
+    assert!(api.contains("unsafe fn call0("), "{api}");
+    // This is another closure's.
+    let api = with("&[E]", "c::E", "core::slice::RefSlice<t0>").expect("nothing calls it");
+    assert!(!api.contains("unsafe fn call0("), "{api}");
+    for (ty, path, own, message) in [
+        (
+            "&[E]",
+            "c::E",
+            "core::slice::RefSlice<t6>",
+            "a callback's `&[E]`: a slice of `E` would need a copy",
+        ),
+        (
+            "Vec<u128>",
+            "alloc::vec::Vec",
+            "alloc::vec::Vec<t7, t1, t2>",
+            "a callback's `Vec<u128>`: no translation for a `Vec` of `u128`",
+        ),
+        (
+            "Vec<()>",
+            "alloc::vec::Vec",
+            "alloc::vec::Vec<t4, t1, t2>",
+            "a callback's `Vec<()>`: no translation for a `Vec` of `()`",
+        ),
+    ] {
+        let error = with(ty, path, own).expect_err(message);
+        assert!(error.contains(message), "{ty}: {error}");
+    }
+}
+
+/// `FnMut`, as MIR names it.
+const FN_MUT: &str = "#3021f60df3e50959";
+
+/// Rattle drops fields in the order of the source, and Rust in the order that it declares them.
+#[test]
+fn a_struct_drops_its_fields_in_order() {
+    let lines =
+        |b: &str| format!("{DERIVED}field \"a\" \"Cell\" public\nfield \"b\" \"{b}\" public");
+    let api = takes_struct("&T", &lines("u64"), "variant(t4, u64) order [1, 0]");
+    let api = api.expect("only one that has a destructor");
+    assert!(
+        api.contains("pub struct T {\n    pub b: u64,\n    pub a: Cell,\n}"),
+        "{api}"
+    );
+    let two = lines("[Cell; 4]");
+    let api = takes_struct("T", &two, "term t9 = [t4; 4] variant(t4, t9) order [1, 0]");
+    let api = api.expect("Rust lays it out itself");
+    assert!(
+        api.contains("pub struct T {\n    pub a: Cell,\n    pub b: [Cell; 4],\n}")
+            && !api.contains("repr(C)"),
+        "{api}"
+    );
+    let api = takes_struct("&T", &two, "term t9 = [t4; 4] variant(t4, t9)");
+    let api = api.expect("both have the same order");
+    assert!(api.contains("#[repr(C)]\npub struct T"), "{api}");
+}
+
 /// A type `c::T` with these lines and this MIR, which `c::f` takes by a `parameter` of this kind.
 fn takes_struct(ty: &str, lines: &str, variant: &str) -> Result<String, String> {
     let (paths, parameter) = match ty {
@@ -936,7 +1011,11 @@ fn slices_of_types_of_the_crate() {
         mir,
         "its invariant mentions its public field `n`",
     );
-    cannot_export(&takes, mir, "`T` in the source is c::T in its MIR");
+    cannot_export(
+        &takes,
+        mir,
+        "`&mut [T]` in the source is core::slice::MutSlice<c::T> in its MIR",
+    );
     let nested = function("parameter \"&[&[u8]]\"\nresult \"u32\"");
     cannot_export(
         &nested,
@@ -960,7 +1039,8 @@ fn other_crates() {
         let terms = format!(
             "{BYTES} term t4 = core::slice::RefSlice<t0> term t5 = core::slice::MutSlice<t0> term t6 = u32
              term t7 = core::slice::RefSlice<t6> term t8 = d::Error term t9 = core::result::Result<t6, t8>
-             term t10 = core::option::Option<t4> term t11 = core::result::Result<t6, t0> term t12 = c::T"
+             term t10 = core::option::Option<t4> term t11 = core::result::Result<t6, t0> term t12 = c::T
+             term t13 = unit term t14 = alloc::vec::Vec<t13, t1, t2> term t15 = u128 term t16 = alloc::vec::Vec<t15, t1, t2>"
         );
         let mir = format!(
             "fn c::f(_0: u32) -> u32 {{ {terms} let _1: {parameter} let _2: {result} _2 = call d::g(_1) return _0 }}
@@ -998,6 +1078,16 @@ fn other_crates() {
             "no safe Rust type for core::slice::RefSlice<u8>",
         ),
         ("t12", "u32", "no safe Rust type for c::T"),
+        (
+            "t14",
+            "u32",
+            "can't take its parameter 0: no translation for a `Vec` of `()`",
+        ),
+        (
+            "u32",
+            "t16",
+            "can't give its result: no translation for a `Vec` of `u128`",
+        ),
         (
             "u32",
             "non_null",

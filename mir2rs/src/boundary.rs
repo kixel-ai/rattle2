@@ -403,7 +403,7 @@ impl Emitter<'_, '_> {
         let mut markers = [true, true];
         let mut traits = Traits::ALL;
         let mut is_exact = shape.variants.is_none() && self.is_struct(id)?;
-        let mut found = Vec::new();
+        let (mut found, mut owners) = (Vec::new(), 0);
         for (variant, own) in variants.iter().zip(&own) {
             if own.len() != variant.fields.len() {
                 return Err(format!(
@@ -430,6 +430,7 @@ impl Emitter<'_, '_> {
                 // This also finds what a type in it can't be.
                 traits = traits.and(self.traits_of(&surface, own).map_err(refused)?);
                 is_exact &= self.is_exact(&surface, own).map_err(refused)?;
+                owners += usize::from(self.has_drop(&surface, own)?);
                 parts.push(Part {
                     name: field.clone(),
                     surface,
@@ -468,8 +469,8 @@ impl Emitter<'_, '_> {
             Some(it) if !it.is_empty() => it.clone(),
             _ => (0..count).collect(),
         };
-        // Fields that have only numbers keep theirs.
-        let is_ordered = variants[0].form == Form::Named || order.is_sorted();
+        // Fields that have only numbers keep their order, and so do two that Rust drops, in the order that it declares them.
+        let is_ordered = order.is_sorted() || (variants[0].form == Form::Named && owners < 2);
         Ok(Value {
             variants: found,
             order: (is_exact && is_ordered).then_some(order),
@@ -816,10 +817,14 @@ impl Emitter<'_, '_> {
                 }
                 _ => continue,
             };
-            let mut is_same = fields.len() == callback.parameters.len()
-                && self.check(&callback.result, method.result).is_ok();
-            for (surface, &field) in callback.parameters.iter().zip(&fields) {
-                is_same &= self.check(surface, field).is_ok();
+            // Another closure's types are no error, but its own that Rust can't have are.
+            let mut is_same = fields.len() == callback.parameters.len();
+            let own = callback.parameters.iter().zip(fields.iter().copied());
+            for (surface, id) in own.chain([(&*callback.result, method.result)]) {
+                let found = self.is_same(surface, id);
+                is_same = is_same
+                    && found
+                        .map_err(|error| format!("a callback's `{}`: {error}", surface.rust()))?;
             }
             if !is_same {
                 continue;
@@ -853,11 +858,12 @@ impl Emitter<'_, '_> {
         let (own, own_result) = self.signature(path, &[])?;
         let (mut parameters, mut arguments) = (Vec::new(), Vec::new());
         for (index, &id) in own.iter().enumerate() {
-            let surface = self
+            let argument = self
                 .stand_in_surface(id)
+                .and_then(|it| self.outgoing(&it, id, &format!("a{index}")))
                 .map_err(|error| format!("a stand-in can't take its parameter {index}: {error}"))?;
             parameters.push(format!("a{index}: {}", self.ty(id)?));
-            arguments.push(self.outgoing(&surface, id, &format!("a{index}"))?);
+            arguments.push(argument);
         }
         let result = self
             .stand_in_surface(own_result)

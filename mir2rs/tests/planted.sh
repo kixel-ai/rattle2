@@ -70,6 +70,8 @@ select|kongest|interpreter|debug|body.rs|({condition}, {a}, {b})|({condition}, {
 wide|boundary kongest|interpreter|armv7|emit.rs|int.bits() == 128|int.bits() == 256|another alignment
 wide-slice|mir2rs|refuse|debug|surface.rs|if name.ends_with("128")|if name.ends_with("256")|it has another alignment
 value-order|boundary|values|debug|boundary.rs|Some(it) => it.clone(),|Some(it) => (0..it.len()).collect::<Vec<usize>>(),|a type has another size in Rust
+value-drops|mir2rs|refuse|debug|boundary.rs|owners < 2|owners < 3|a_struct_drops_its_fields_in_order
+callback-refused|mir2rs|refuse|debug|boundary.rs|let found = self.is_same(surface, id);|let found: Result<bool> = Ok(self.is_same(surface, id).unwrap_or(false));|callbacks_with_types_that_rust_cannot_have
 value-layout|mir2rs|refuse|debug|boundary.rs|order.is_sorted()|true|structs_with_nothing_to_hide
 value-hidden|mir2rs|refuse|debug|boundary.rs|!it.is_public|it.name.is_empty()|structs_with_nothing_to_hide
 value-ghost|mir2rs|refuse|debug|boundary.rs|ghosts: shape.ghosts.clone()|ghosts: Vec::new()|structs_with_nothing_to_hide

@@ -1341,11 +1341,18 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 just prove path/to/crate          # src/, specs/ and proofs/, with no Bazel and no sudo
 just prove path/to/lib path/to/bin # each can use those before it
 just prove --tests path/to/lib    # prove its #[test] functions with it, and run them
+just check path/to/lib path/to/bin --only parse- # a trial of some functions of the last one, which proves nothing
 just prove --unproved path/to/bin # only compile it, to .tmp/proofs/NAME-unproved
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 ```
 
 `just prove` writes a program's proven MIR to `.tmp/proofs/NAME.mir`. It runs [Rattle's own steps](rattle/steps.py), on a standard library that we proved in advance.
+
+An edit proves again only what it can affect. A crate's proof rests on the contracts and interfaces below it, and not on the bodies there, so a changed body proves its own crate and the program's verdict again. A crate starts once those contracts are there, but nothing gets a verdict before all below it is proved.
+
+`just check` is a **trial**, never a proof. It looks for open goals in the last crate alone, with what AnTT remembers of the last trial, and with `--only` not even in what the chosen functions call. No proof reads what it leaves in `.tmp/trials`.
+
+Two runs of `just prove` in one checkout take turns, unless one has `--proofs-in FOLDER`. It then starts from a copy of what `.tmp/proofs` has, and whoever names the folder deletes it. The scripts that plant bugs check four at once so.
 
 | `rattle/spike` | Ubuntu, 24 cores | NixOS, 64 cores, busy with other work |
 |---|---|---|
@@ -1355,9 +1362,19 @@ just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each
 
 The times on Ubuntu are from before each run hashed the compiler, which adds 0.1 to 0.2 s.
 
+For a stack of crates, single runs on a shared Ubuntu host with 24 cores, before and after these rules:
+
+| | Before | After |
+|---|---|---|
+| The 7 crates of `moq_wire`, the first time | 51.0 s | 24.1 s |
+| After a comment in its fourth, `moq_coding` | 31.6 s | 5.2 s |
+| Nothing changed | 3.2 s | 0.8 s |
+| 4 changed copies of `slab` at once | 30.7 s | 6.8 s |
+| `moq_ietf` after a comment | 10.5 s | 8.9 s, or 2.7 s for a trial |
+
 `just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict, of its crate or of those named after it.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict, of its crate or of one above it, that an edit reaches every verdict that rests on it, and that a trial leaves nothing that a proof takes.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 

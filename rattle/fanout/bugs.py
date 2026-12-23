@@ -5,11 +5,14 @@ contracts can't see. The bugs that a run can show also have to break `race`, whi
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
 OURS = RATTLE / "fanout"
+sys.path.insert(0, str(RATTLE))
+
+from mutants import build, check_all, prove, sandbox  # noqa: E402
+
 HISTORY = RATTLE / "history"
 
 # name: file, what to replace, by what, what Rattle has to say when it refuses it (nothing if it can't see it), and
@@ -193,41 +196,39 @@ def plant(folder, bug):
         source.write_text(text.replace(old, new))
 
 
-def main():
-    """Plants all bugs, or only those with these names."""
-    names = sys.argv[1:] or ["none", *BUGS]
+def check(folder, say, name):
+    """What is wrong with this bug, if anything."""
     failures = []
-    with tempfile.TemporaryDirectory() as root:
-        for name, bug in [(it, BUGS.get(it)) for it in names]:
-            # The folder gives the crate its name.
-            crate = Path(root) / name / "fanout"
-            plant(crate, bug)
-            if bug:
-                proved = subprocess.run([RATTLE / "prove.sh", HISTORY, crate], capture_output=True, text=True)
-                printed = proved.stdout + proved.stderr
-                if not bug[3]:
-                    print(f"{name}: Rattle can't see it, and exits with {proved.returncode}")
-                    if proved.returncode != 0:
-                        failures.append(f"{name} was refused after all, so say so:\n{printed}")
-                elif proved.returncode == 0:
-                    failures.append(f"{name} was proved")
-                elif not all(it in printed for it in bug[3]):
-                    failures.append(f"{name} was refused for another reason:\n{printed}")
-                else:
-                    print(f"{name}: refused, with", *bug[3], sep="\n    ")
-            if name in RUNS:
-                # Without proofs, so that it can run.
-                subprocess.run([RATTLE / "prove.sh", "--unproved", HISTORY, crate, OURS / "race"], check=True)
-                command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "/proofs/race-unproved"]
-                try:
-                    status = subprocess.run(command, timeout=SECONDS).returncode
-                except subprocess.TimeoutExpired:
-                    status = "nothing, as it never ends"
-                print(f"{name}: race exits with {status}")
-                if (status == 0) != (name == "none"):
-                    failures.append(f"race should have {'passed' if name == 'none' else 'failed'} with {name}")
-    if failures:
-        sys.exit("\n".join(failures))
+    bug = BUGS.get(name)
+    # The folder gives the crate its name.
+    crate = folder / "fanout"
+    plant(crate, bug)
+    if bug:
+        is_proved, printed = prove(folder, HISTORY, crate)
+        if not bug[3]:
+            say(f"{name}: Rattle can't see it, and {'proves' if is_proved else 'refuses'} it")
+            if not is_proved:
+                failures.append(f"{name} was refused after all, so say so:\n{printed}")
+        elif is_proved:
+            failures.append(f"{name} was proved")
+        elif not all(it in printed for it in bug[3]):
+            failures.append(f"{name} was refused for another reason:\n{printed}")
+        else:
+            say(f"{name}: refused, with", *bug[3], sep="\n    ")
+    if name in RUNS:
+        # Without proofs, so that it can run.
+        build(folder, HISTORY, crate, OURS / "race")
+        # Which thread is first differs from run to run, so not every run shows a bug. Without one, all have to pass.
+        runs = sandbox(folder, "bash", "-euc", "for _ in {1..20}; do /proofs/race-unproved; done")
+        try:
+            status = subprocess.run(runs, timeout=SECONDS, capture_output=True).returncode
+        except subprocess.TimeoutExpired:
+            status = "nothing, as it never ends"
+        say(f"{name}: race exits with {status}")
+        if (status == 0) != (name == "none"):
+            failures.append(f"race should have {'passed' if name == 'none' else 'failed'} with {name}")
+    return failures
 
 
-main()
+# All bugs, or only those with these names.
+check_all(check, [(name,) for name in sys.argv[1:] or ["none", *BUGS]], [HISTORY])

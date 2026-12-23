@@ -174,18 +174,6 @@ impl Version {
     }
 }
 
-impl From<lite::Version> for Version {
-    fn from(version: lite::Version) -> Version {
-        Version::Lite(version)
-    }
-}
-
-impl From<ietf::Version> for Version {
-    fn from(version: ietf::Version) -> Version {
-        Version::Ietf(version)
-    }
-}
-
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())

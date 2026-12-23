@@ -11,7 +11,7 @@ use crate::codec::{hex, mutate};
 type Run = fn(&[u8]) -> Vec<u8>;
 
 /// What the real crates answer, and what the translation of the port does.
-pub const SCRIPTS: [(&str, Run, Run); 9] = [
+pub const SCRIPTS: [(&str, Run, Run); 11] = [
     ("clock", open::clock::run, |it| {
         moq_wire::clock(it).bytes().to_vec()
     }),
@@ -38,6 +38,12 @@ pub const SCRIPTS: [(&str, Run, Run); 9] = [
     }),
     ("requests", open::requests::run, |it| {
         moq_wire::requests(it).bytes().to_vec()
+    }),
+    ("adverts", open::adverts::run, |it| {
+        moq_wire::adverts(it).bytes().to_vec()
+    }),
+    ("sessions", open::sessions::run, |it| {
+        moq_wire::sessions(it).bytes().to_vec()
     }),
 ];
 

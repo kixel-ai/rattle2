@@ -47,6 +47,8 @@ fn real_crates_agree() {
             "options" => moq_wire::options_cases,
             "ranges" => moq_wire::ranges_cases,
             "requests" => moq_wire::requests_cases,
+            "adverts" => moq_wire::adverts_cases,
+            "sessions" => moq_wire::sessions_cases,
             other => panic!("{other} is new"),
         };
         assert_eq!(

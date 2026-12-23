@@ -65,20 +65,6 @@ pub struct Parameters {
     pairs: Vec<Property>,
 }
 
-impl fmt::Debug for Parameters {
-    /// Values can carry credentials, so only their lengths.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut list = f.debug_list();
-        for pair in self.pairs.iter() {
-            match &pair.value {
-                Value::Int(value) => list.entry(&(pair.id, *value)),
-                Value::Bytes(value) => list.entry(&(pair.id, value.len())),
-            };
-        }
-        list.finish()
-    }
-}
-
 impl Parameters {
     /// Reads pairs up to the end of the buffer.
     pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<Parameters, DecodeError> {

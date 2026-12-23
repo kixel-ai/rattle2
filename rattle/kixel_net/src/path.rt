@@ -455,7 +455,7 @@ impl Relative {
 
 impl fmt::Debug for Relative {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Relative").field(&self.as_str()).finish()
+        write!(f, "Relative(Path({:?}))", self.as_str())
     }
 }
 

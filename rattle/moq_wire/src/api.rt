@@ -2,18 +2,23 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::time::Duration;
 
 use kio::clock::{Deadline, Deadlines};
-use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, varint};
+use moq_coding::coding::{Decoder, Encoder, varint};
 use moq_coding::object::{Properties, TrackProperties};
 use moq_ietf::cluster::{self, Peer};
-use moq_ietf::{object, option, properties};
-use moq_lite::{Compression, Framing, TrackInfo};
+use moq_ietf::publish_namespace::Negotiated;
+use moq_ietf::{GoAway, Message, PublishDone, RequestError, object, option, properties};
+use moq_lite::handshake::{self, Client, Server};
+use moq_lite::{AnnounceInit, Auth, AuthError, Compression, ControlType, DataType, Framing, Goaway, PathRef, TrackInfo};
 
 pub use kio::clock::{Instant, Wall};
+pub use kixel_net::auth::Token as Credential;
 pub use kixel_net::path::Relative;
 pub use kixel_net::{Grant, Identity, NodeId, Path, Prefix, Prefixes, Rate};
+pub use moq_coding::coding::{DecodeError, EncodeError};
 pub use moq_coding::ietf::Version as Draft;
 pub use moq_coding::ietf::{
     from_session_code as ietf_session_error, from_stream_code as ietf_stream_error, to_session_code as ietf_session_code,
@@ -26,19 +31,27 @@ pub use moq_coding::{
 };
 pub use moq_ietf::Parameters;
 pub use moq_ietf::active_count::{from_setup as active_count, into_setup as set_active_count};
-pub use moq_ietf::cluster::{link_cost, peer_from_setup as peer, peer_into_setup as set_peer};
-pub use moq_ietf::error::{Kind, from_code as refusal, retry_interval, to_code as refusal_code};
-pub use moq_ietf::flate::{from_setup as flate, into_setup as set_flate};
+pub use moq_ietf::cluster::{Advert, link_cost, peer_from_setup as peer, peer_into_setup as set_peer};
+pub use moq_ietf::error::{Kind, from_code as refusal, retry_interval, to_code as refusal_code, token_expired, token_refusal};
+pub use moq_ietf::flate::{egress_object, from_setup as flate, into_setup as set_flate};
 pub use moq_ietf::hidden::{from_setup as hidden, into_setup as set_hidden};
+pub use moq_ietf::namespace::is_reserved;
 pub use moq_ietf::object::{
     check_inflated, check_status, compression, own_properties, read, status_defined, timestamp_object_id, unframed, write,
     write_with_tie,
 };
+pub use moq_ietf::priority::from_wire as model_priority;
+pub use moq_ietf::publish_namespace::AdvertParams;
 pub use moq_ietf::solicit::{from_setup as solicit, into_setup as set_solicit};
-pub use moq_ietf::token::{Token, from_setup as token, into_setup as set_token};
+pub use moq_ietf::token::{RequestToken, Token, from_setup as token, into_setup as set_token, reason, refuses_request};
+pub use moq_ietf::{
+    GroupOrder, Location, Namespace, PublishDoneStatus, PublishNamespace, PublishNamespaceUpdate, RequestId, TrackStatusOk,
+};
 pub use moq_lite::announce::{RequestSize, request_parts};
-pub use moq_lite::compress::AnnounceEncoder;
+pub use moq_lite::compress::{AnnounceDecoder, AnnounceEncoder};
 pub use moq_lite::ietf::{Wire, decode_object, decode_state, encode_object, encode_state};
+pub use moq_lite::route::Cost;
+pub use moq_lite::setup::{Role, Setup};
 pub use moq_lite::{AnnounceBroadcast, Anchor, Applied, Clock, LiveRanges, Policy, Position, Range, RangeEdit, Retune};
 
 pub use crate::ietf::version as ietf_version;
@@ -320,4 +333,202 @@ pub fn parameters(all: &Parameters, draft: Draft) -> Result<Vec<u8>, EncodeError
     let mut w = Encoder::new(Vec::new(), draft.form());
     all.encode(&mut w)?;
     Ok(w.finish())
+}
+
+/// A message without its type and size.
+pub fn body<'a, M: Message<'a>>(message: &M, draft: Draft) -> Result<Vec<u8>, EncodeError> {
+    let mut w = Encoder::new(Vec::new(), draft.form());
+    message.encode_msg(&mut w, draft)?;
+    Ok(w.finish())
+}
+
+/// What a message is written as again, and how many bytes were left.
+pub type Again = Result<(Result<Vec<u8>, EncodeError>, usize), DecodeError>;
+
+pub fn read_publish_namespace(bytes: &[u8], draft: Draft, cluster: bool) -> Again {
+    let mut r = Decoder::new(bytes, draft.form());
+    let message = PublishNamespace::decode_body(&mut r, draft, Negotiated { cluster })?;
+    Ok((body(&message, draft), r.remaining()))
+}
+
+pub fn read_namespace(bytes: &[u8], draft: Draft, cluster: bool) -> Again {
+    let mut r = Decoder::new(bytes, draft.form());
+    let message = Namespace::decode_body(&mut r, draft, Negotiated { cluster })?;
+    Ok((body(&message, draft), r.remaining()))
+}
+
+pub fn read_update(bytes: &[u8], draft: Draft) -> Again {
+    let mut r = Decoder::new(bytes, draft.form());
+    let message = PublishNamespaceUpdate::decode_msg(&mut r, draft)?;
+    Ok((body(&message, draft), r.remaining()))
+}
+
+pub fn read_status(bytes: &[u8], draft: Draft) -> Again {
+    let mut r = Decoder::new(bytes, draft.form());
+    let message = TrackStatusOk::decode_msg(&mut r, draft)?;
+    Ok((body(&message, draft), r.remaining()))
+}
+
+pub fn track_properties(bytes: &[u8], draft: Draft) -> Result<properties::Properties, DecodeError> {
+    let mut r = Decoder::new(bytes, draft.form());
+    properties::Properties::decode(&mut r, draft)
+}
+
+pub fn read_order(bytes: &[u8], draft: Draft) -> Result<GroupOrder, DecodeError> {
+    GroupOrder::decode(&mut Decoder::new(bytes, draft.form()))
+}
+
+pub fn increment(id: &mut RequestId) -> Option<RequestId> {
+    id.increment()
+}
+
+pub fn object_delta_bias(draft: Draft) -> u64 {
+    moq_ietf::FetchObject::object_delta_bias(draft)
+}
+
+/// The code that refuses a track for a property that a relay has to know, or for one that it can't restate.
+pub fn track_refusal_code(extension: bool, kind: Kind) -> u64 {
+    let refused = if extension { properties::Refused::Extension } else { properties::Refused::Unsupported };
+    moq_ietf::error::to_refused_code(refused, kind)
+}
+
+pub fn refuse(error: &Error, kind: Kind, reason: &str, _draft: Draft) -> (u64, String, u64) {
+    let refusal = RequestError::refuse(error, kind, reason);
+    (refusal.error_code, String::from(refusal.reason_phrase), refusal.retry_interval)
+}
+
+/// How a subscription ended with this status.
+pub fn done(status_code: u64, draft: Draft) -> Result<(), Error> {
+    PublishDone { status_code, stream_count: 0, reason_phrase: "" }.end(draft)
+}
+
+pub fn session_error(version: Version, code: u32) -> SessionError {
+    version.decode_session_code(code)
+}
+
+pub fn stream_code(version: Version, error: &StreamError) -> u32 {
+    version.stream_code(error)
+}
+
+pub fn stream_error(version: Version, code: u32) -> StreamError {
+    version.decode_stream_code(code)
+}
+
+pub fn version_bytes(version: Version) -> Vec<u8> {
+    let mut w = Encoder::new(Vec::new(), version.form());
+    let _ = version.encode(&mut w);
+    w.finish()
+}
+
+/// Reads a version's code in the form of another version.
+pub fn read_version(bytes: &[u8], form: Version) -> Result<Version, DecodeError> {
+    Version::decode(&mut Decoder::new(bytes, form.form()))
+}
+
+pub fn slice(versions: &Versions) -> &[Version] {
+    versions.as_slice()
+}
+
+pub fn has(versions: &Versions, version: Version) -> bool {
+    versions.contains(version)
+}
+
+pub fn codes(versions: &Versions) -> Vec<u64> {
+    versions.codes().codes().to_vec()
+}
+
+/// What a server picks of the codes that a client offers.
+pub fn select(offered: &[u64], supported: &Versions) -> Result<moq_lite::Version, Error> {
+    let versions = moq_coding::coding::Versions::new(offered.to_vec());
+    Client { versions, parameters: &[] }.select(supported)
+}
+
+pub fn credential(text: &str) -> Result<Credential, kixel_net::auth::EmptyToken> {
+    Credential::new(String::from(text))
+}
+
+pub fn random_identity(bits: u128) -> Identity {
+    Identity::random(bits)
+}
+
+pub fn minted(bits: u128) -> Identity {
+    kixel_net::identity::wire::minted(bits)
+}
+
+pub fn random_node(bits: u64) -> NodeId {
+    NodeId::random(bits)
+}
+
+pub fn encode_target(target: String) -> String {
+    moq_lite::setup::encode_target(&target)
+}
+
+/// What `Debug` shows of the messages that carry a credential or an address.
+pub fn closing_messages(token: &[u8], uri: &str, number: u64) -> String {
+    let versions = moq_coding::coding::Versions::new(vec![number, 1]);
+    let mut text = String::new();
+    let _ = write!(
+        text,
+        "{:?} {:?} {:?} {:?} {:?} {:?}",
+        Auth { token },
+        Goaway { uri },
+        GoAway { new_session_uri: uri, timeout: number, request_id: None },
+        handshake::Setup { parameters: token },
+        Client { versions, parameters: token },
+        Server { version: number, parameters: token },
+    );
+    text
+}
+
+pub fn control(bytes: &[u8], version: Version) -> Result<Vec<u8>, DecodeError> {
+    let kind = ControlType::decode(&mut Decoder::new(bytes, version.form()))?;
+    let mut w = Encoder::new(Vec::new(), version.form());
+    let _ = kind.encode(&mut w);
+    Ok(w.finish())
+}
+
+pub fn data(bytes: &[u8], version: Version) -> Result<Vec<u8>, DecodeError> {
+    let kind = DataType::decode(&mut Decoder::new(bytes, version.form()))?;
+    let mut w = Encoder::new(Vec::new(), version.form());
+    let _ = kind.encode(&mut w);
+    Ok(w.finish())
+}
+
+/// How much a decoder wanted for a number and a text, and what it left.
+pub fn need(bytes: &[u8], version: Version) -> (usize, usize) {
+    let mut r = Decoder::new(bytes, version.form());
+    let _ = r.varint();
+    let _ = r.bytes();
+    (r.need(), r.remaining())
+}
+
+pub fn undecided(code: u64) -> bool {
+    AuthError { code, reason: "" }.undecided()
+}
+
+/// How a track's frames are framed: their scale, whether they are compressed or start with their length, and whether each has
+/// a time.
+pub fn framed(
+    timescale: Option<Timescale>,
+    compressed: bool,
+    version: moq_lite::Version,
+) -> (Option<Timescale>, bool, bool, bool) {
+    let info = TrackInfo {
+        refresh: moq_lite::Refresh::default(),
+        priority: 0,
+        max_age: None,
+        timescale,
+        compression: if compressed { Compression::Deflate } else { Compression::None },
+    };
+    let framing = Framing::new(&info, None, version);
+    (framing.timescale, framing.compressed, framing.length_first, framing.stamped())
+}
+
+pub fn init(bytes: &[u8], version: moq_lite::Version, budget: usize) -> Result<Vec<Path>, DecodeError> {
+    let mut r = Decoder::new(bytes, version.form());
+    Ok(AnnounceInit::decode_within(&mut r, version, budget)?.suffixes)
+}
+
+pub fn path_ref(base: u64, keep: u64, rest: Path) -> PathRef {
+    PathRef { base, keep, rest }
 }

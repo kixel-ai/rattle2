@@ -6,7 +6,7 @@ use crate::api::{
 };
 use crate::script::{Script, put, put_bool, put_option, put_text, shown};
 
-fn kind(index: u8) -> Kind {
+pub fn kind(index: u8) -> Kind {
     match index % 6 {
         0 => Kind::Subscribe,
         1 => Kind::Fetch,
@@ -17,7 +17,7 @@ fn kind(index: u8) -> Kind {
     }
 }
 
-fn local(index: u8) -> Error {
+pub fn local(index: u8) -> Error {
     match index % 22 {
         0 => Error::UnexpectedStream,
         1 => Error::Duplicate,
@@ -52,6 +52,10 @@ fn put_error(out: &mut Vec<u8>, error: &Error) {
     put_bool(out, error.transient());
     put_option(out, error.session().map(|it| it.to_code() as u64));
     put_option(out, error.stream().map(|it| it.to_code() as u64));
+    let sent = [Error::Session(SessionError::from(error)), Error::Stream(StreamError::from(error))];
+    for it in &sent {
+        put_text(out, &shown(it));
+    }
     for index in 0..6 {
         let code = refusal_code(error, kind(index));
         put(out, code);

@@ -27,22 +27,6 @@ pub fn decode_implementation(bytes: Option<&[u8]>) -> Result<Option<&str>, Decod
     }
 }
 
-/// The SETUP extensions this side offers. By default it only offers Solicit.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
-pub struct Extensions {
-    /// The MoQ Solicit extension: the peer answers our SUBSCRIBE_NAMESPACE rather than announcing unasked (moq-transport only).
-    pub solicit: bool,
-    /// The MoQ IETF extension: a moq-lite 07 hop between relays carries the moq-transport object state a relay preserves, such
-    /// as Object IDs and properties.
-    pub ietf: bool,
-}
-
-impl Default for Extensions {
-    fn default() -> Extensions {
-        Extensions { solicit: true, ietf: false }
-    }
-}
-
 /// moq-transport's SETUP, with the same encoding for both client and server.
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]
 pub struct Setup<'a> {

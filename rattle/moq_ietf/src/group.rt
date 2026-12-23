@@ -193,19 +193,6 @@ impl GroupFlags {
     }
 }
 
-impl Default for GroupFlags {
-    fn default() -> GroupFlags {
-        GroupFlags {
-            has_extensions: false,
-            has_subgroup: false,
-            has_subgroup_object: false,
-            has_end: true,
-            has_priority: true,
-            first_object: true,
-        }
-    }
-}
-
 /// What starts a subgroup's stream.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
 pub struct GroupHeader {

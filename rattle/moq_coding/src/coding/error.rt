@@ -99,12 +99,6 @@ impl fmt::Display for DecodeError {
     }
 }
 
-impl From<BoundsExceeded> for DecodeError {
-    fn from(_: BoundsExceeded) -> DecodeError {
-        DecodeError::BoundsExceeded
-    }
-}
-
 /// An error that occurs during encoding.
 #[derive(Debug, Clone, PartialEq, Eq, Drop)]
 pub enum EncodeError {
@@ -135,11 +129,5 @@ impl fmt::Display for EncodeError {
             EncodeError::Version => "unsupported version",
             EncodeError::Unsupported => "unsupported",
         })
-    }
-}
-
-impl From<BoundsExceeded> for EncodeError {
-    fn from(_: BoundsExceeded) -> EncodeError {
-        EncodeError::BoundsExceeded
     }
 }

@@ -4,7 +4,7 @@
 //! `parity/wire` compiles those same files as Rust, with the real crates behind `api`. So the two run the same steps, and
 //! their answers have to be the same bytes.
 
-use std::fmt::{Display, Write};
+use std::fmt::{Debug, Display, Write};
 use std::time::Duration;
 
 /// Bytes that say what to do.
@@ -109,6 +109,15 @@ pub fn put_duration(out: &mut Vec<u8>, it: Duration) {
 pub fn shown<T: Display>(it: &T) -> String {
     let mut text = String::new();
     if write!(text, "{it}").is_err() {
+        text.push('?');
+    }
+    text
+}
+
+/// As `{:?}` gives it.
+pub fn debugged<T: Debug>(it: &T) -> String {
+    let mut text = String::new();
+    if write!(text, "{it:?}").is_err() {
         text.push('?');
     }
     text

@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::time::Duration;
 
-use kio::clock::Instant;
 
 use crate::coding::varint::MAX_QUIC;
 
@@ -267,11 +266,6 @@ impl Timestamp {
     pub fn to_duration(self) -> Result<Duration, TimeOverflow> {
         let nanos = self.as_nanos()?;
         Ok(Duration::new(self.as_secs()?, (nanos % 1_000_000_000) as u32))
-    }
-
-    /// The time of an instant, in milliseconds.
-    pub fn from_instant(instant: Instant) -> Timestamp {
-        Timestamp { value: instant.to_nanos() / 1_000_000, scale: Some(Timescale::MILLI) }
     }
 }
 

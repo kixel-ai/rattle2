@@ -445,7 +445,7 @@ moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce
 | A message reads back as it was written, and leaves the bytes behind it | **Proven** for those below, if the caller keeps what encoding doesn't check, which each message's `Keeps` says |
 | The same for all other messages | **Tested** |
 | What [the ledger, live ranges, path prefixes, rates](rattle/moq_wire/src) and the rest answer | **Tested**. Their proofs only say that they end and don't panic |
-| Both do the same as moq's own crates | **Tested** by [`just wire`](parity/wire/src): 4.2 million messages, 3 million of them valid and at least 38,000 of each kind, 500,000 streams of announcements, and 500,000 random scripts for each of nine other parts. Private parts of `moq-net` too, in a copy that has our tests in it |
+| Both do the same as moq's own crates | **Tested** by [`just wire`](parity/wire/src): 4.2 million messages, 3 million of them valid and at least 38,000 of each kind, 500,000 streams of announcements, and 500,000 random scripts for each of eleven other parts. Private parts of `moq-net` too, in a copy that has our tests in it |
 
 | Proven to read back | |
 |---|---|
@@ -455,27 +455,25 @@ moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce
 
 Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_OK`, `PUBLISH` and `FETCH`, whose parameters are a sorted list, and moq-lite's `SETUP`, `SUBSCRIBE_UPDATE`, `TRACK_INFO` and announcements. `SUBSCRIBE` is only proven for lite-07, and where a live join's limits are whole milliseconds, which is all that the wire has.
 
-**The Rust is tested** on [2,246 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer and wasm32. Miri takes every 24th.
+**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer and wasm32. Miri takes every 24th.
 
-**It sees mistakes.** `just wire-bugs` plants 14 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other two, a wrong default and a ledger that forgets a group too many, are proven all the same, as no contract speaks of them. The recorded inputs find those two and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
+**It sees mistakes.** `just wire-bugs` plants 17 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other five, such as a wrong default or a credential in a log, are proven all the same, as no contract speaks of them. The recorded inputs find those five and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
 
 **It isn't faster.** By `just wire-sim`:
 
 | Against moq's own | Instructions |
 |---|---|
 | Reading and writing five moq-lite messages | 6,634 to 6,843 (+3%) |
-| Three moq-transport messages | 6,676 to 7,078 (+6%) |
+| Three moq-transport messages | 6,672 to 7,078 (+6%) |
 | Scripts of paths and prefixes | -6% |
-| Live ranges | +0.2% |
-| The ledger | +17% |
+| Live ranges | +0.5% |
+| The ledger | +18% |
 | Object properties | +25% |
 | Namespace requests | +48% |
 
 The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
 
-A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState`, `PeerImplementation` and `route` aren't ported.
-
-Rust can't call all of the port yet, and what it can't isn't translated or tested, so only its proof speaks of it: among others `encode_target`, a client's choice of version, the updates of `PUBLISH_NAMESPACE`, which immutable properties to refuse, and a few of `Timestamp`'s functions.
+A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState`, `PeerImplementation` and `route` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
 
 ## Was it painful?
 

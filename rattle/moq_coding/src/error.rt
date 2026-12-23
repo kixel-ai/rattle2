@@ -243,12 +243,6 @@ impl fmt::Display for StreamError {
     }
 }
 
-impl From<SessionError> for StreamError {
-    fn from(it: SessionError) -> StreamError {
-        StreamError::Session(it)
-    }
-}
-
 impl StreamError {
     /// The integer sent on the wire.
     pub fn to_code(&self) -> u32 {
@@ -483,12 +477,6 @@ impl From<coding::DecodeError> for Error {
     }
 }
 
-impl From<coding::BoundsExceeded> for Error {
-    fn from(it: coding::BoundsExceeded) -> Error {
-        Error::BoundsExceeded(it)
-    }
-}
-
 impl From<coding::EncodeError> for Error {
     fn from(it: coding::EncodeError) -> Error {
         Error::Encode(it)
@@ -594,13 +582,6 @@ impl From<SessionError> for Error {
 impl From<StreamError> for Error {
     fn from(err: StreamError) -> Self {
         Self::Stream(err)
-    }
-}
-
-/// Lets an entry point taking `impl TryInto<Path, Error: Into<Error>>` accept a `Path` too.
-impl From<std::convert::Infallible> for Error {
-    fn from(never: std::convert::Infallible) -> Self {
-        match never {}
     }
 }
 

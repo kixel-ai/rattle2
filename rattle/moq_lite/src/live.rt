@@ -163,11 +163,6 @@ impl LiveRanges {
         self.next
     }
 
-    /// The bytes the live ranges take on the wire.
-    pub fn size(&self) -> usize {
-        self.size
-    }
-
     /// Every live range with its Range ID, in Range ID order.
     pub fn numbered(&self) -> Vec<(u64, Range)> {
         let mut numbered = Vec::new();

@@ -4,6 +4,7 @@
 
 #![total]
 
+mod adverts;
 mod announce;
 mod api;
 mod clock;
@@ -17,6 +18,7 @@ mod paths;
 mod ranges;
 mod requests;
 mod script;
+mod sessions;
 mod times;
 
 use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
@@ -118,6 +120,16 @@ pub fn requests(bytes: &[u8]) -> Trace {
     Trace { bytes: requests::run(bytes) }
 }
 
+/// Runs the script on `adverts.rt`.
+pub fn adverts(bytes: &[u8]) -> Trace {
+    Trace { bytes: adverts::run(bytes) }
+}
+
+/// Runs the script on `sessions.rt`.
+pub fn sessions(bytes: &[u8]) -> Trace {
+    Trace { bytes: sessions::run(bytes) }
+}
+
 /// Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events.
 pub fn announces(version: u8, bytes: &[u8]) -> Option<Trace> {
     Some(Trace { bytes: announce::resolve(lite::version(version)?, bytes) })
@@ -196,6 +208,14 @@ pub fn requests_cases(bytes: &[u8]) -> u64 {
     mix(1, requests(bytes).bytes())
 }
 
+pub fn adverts_cases(bytes: &[u8]) -> u64 {
+    mix(1, adverts(bytes).bytes())
+}
+
+pub fn sessions_cases(bytes: &[u8]) -> u64 {
+    mix(1, sessions(bytes).bytes())
+}
+
 pub fn announces_cases(bytes: &[u8]) -> u64 {
     let (version, rest) = match bytes.split_first() {
         Some((version, rest)) => (*version, rest),
@@ -212,5 +232,6 @@ fn main() -> u8 {
     let codecs = lite_cases(&bytes) ^ ietf_cases(&bytes) ^ announces_cases(&bytes);
     let scripts = clock_cases(&bytes) ^ ledger_cases(&bytes) ^ paths_cases(&bytes) ^ times_cases(&bytes);
     let more = codes_cases(&bytes) ^ objects_cases(&bytes) ^ options_cases(&bytes) ^ ranges_cases(&bytes) ^ requests_cases(&bytes);
-    if codecs ^ scripts ^ more == 0 { 1 } else { 0 }
+    let last = adverts_cases(&bytes) ^ sessions_cases(&bytes);
+    if codecs ^ scripts ^ more ^ last == 0 { 1 } else { 0 }
 }

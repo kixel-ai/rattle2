@@ -76,6 +76,14 @@ public_fn moq_wire::requests {
     parameter "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
+public_fn moq_wire::adverts {
+    parameter "&[u8]"
+    result "Trace" "moq_wire::Trace"
+}
+public_fn moq_wire::sessions {
+    parameter "&[u8]"
+    result "Trace" "moq_wire::Trace"
+}
 public_fn moq_wire::announces {
     parameter "u8"
     parameter "&[u8]"
@@ -122,6 +130,14 @@ public_fn moq_wire::ranges_cases {
     result "u64"
 }
 public_fn moq_wire::requests_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::adverts_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::sessions_cases {
     parameter "&[u8]"
     result "u64"
 }

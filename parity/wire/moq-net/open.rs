@@ -1,5 +1,7 @@
 //! The scripts that `rattle/moq_wire` runs on its port, here on moq-net's own code. `../fetch.sh` makes this a module of it.
 
+#[path = "../../../rattle/moq_wire/src/adverts.rt"]
+pub mod adverts;
 #[path = "again.rs"]
 pub mod again;
 #[path = "../../../rattle/moq_wire/src/clock.rt"]
@@ -18,5 +20,7 @@ pub mod paths;
 pub mod ranges;
 #[path = "../../../rattle/moq_wire/src/requests.rt"]
 pub mod requests;
+#[path = "../../../rattle/moq_wire/src/sessions.rt"]
+pub mod sessions;
 #[path = "../../../rattle/moq_wire/src/times.rt"]
 pub mod times;

@@ -1,11 +1,19 @@
 //! The version numbers in a SETUP, known or not.
 
+use std::fmt;
+
 use super::{DecodeError, Decoder, EncodeError, Encoder};
 
 /// A list of version numbers in preferred order.
-#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+#[derive(Clone, Default, Drop, PartialEq, Eq)]
 pub struct Versions {
     codes: Vec<u64>,
+}
+
+impl fmt::Debug for Versions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.codes, f)
+    }
 }
 
 impl Versions {

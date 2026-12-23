@@ -24,17 +24,6 @@ struct Pair {
     value: Vec<u8>,
 }
 
-impl fmt::Debug for Parameters {
-    /// Values can carry credentials, so only their lengths.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut list = f.debug_list();
-        for pair in self.pairs.iter() {
-            list.entry(&(pair.id, pair.value.len()));
-        }
-        list.finish()
-    }
-}
-
 impl Parameters {
     /// Sets a parameter to bytes, replacing any existing entry.
     pub fn set_bytes(&mut self, id: u64, value: Vec<u8>) {

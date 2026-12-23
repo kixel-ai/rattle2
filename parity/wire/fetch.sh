@@ -15,7 +15,8 @@ fi
 net=$moq/rs/moq-net/src
 if ! grep -q "mod open;" "$net/lib.rs"; then
 	# Private to a folder.
-	sed -i 's/^pub(super) fn /pub(crate) fn /' "$net/ietf/object.rs"
+	sed -Ei 's/^(\t*)pub\((super|in crate::ietf)\) (const )?fn /\1pub(crate) \3fn /' "$net"/ietf/{error,fetch,namespace,object,priority,token}.rs
+	sed -i 's/^mod priority;/pub(crate) mod priority;/' "$net/ietf/mod.rs"
 	cat >>"$net/lib.rs" <<-'RUST'
 
 		#[path = "../../../../../../parity/wire/moq-net/api.rs"]

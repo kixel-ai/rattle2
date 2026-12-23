@@ -91,6 +91,13 @@ UNSEEN = [
     # Forgets one group too many.
     ("moq_coding", "ledger.rt", "self.forgotten.is_some_and(|below| group < below)",
      "self.forgotten.is_some_and(|below| group <= below)", "ledger"),
+    # Keeps what a route cost before, in an update of a relay's announcement.
+    ("moq_ietf", "publish_namespace.rt", "cost: self.cost.unwrap_or(held.cost),", "cost: held.cost,", "adverts"),
+    # Accepts a relay's announcement without the path that it took.
+    ("moq_ietf", "publish_namespace.rt", "(false, None) if cost.is_none() => Ok(None),",
+     "(_, None) if cost.is_none() => Ok(None),", "adverts"),
+    # Shows the credential in the query of a path.
+    ("moq_lite", "setup.rt", "if bytes[at] == b'?' {", "if bytes[at] == b'#' {", "sessions"),
 ]
 
 

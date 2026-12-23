@@ -7,7 +7,7 @@ use crate::edit::Edit;
 use crate::log::{self, Problem};
 use crate::view::{Source, View};
 use crate::{Outcome, files};
-use origin::Returning;
+use origin::Functions;
 use ra_ap_syntax::ast::{self, AstNode, HasGenericParams, HasName, HasTypeBounds};
 use ra_ap_syntax::{SyntaxKind, SyntaxNode};
 use std::collections::BTreeMap;
@@ -133,7 +133,7 @@ fn fix_named(
     file: &Path,
     nodes: &[SyntaxNode],
     name: &str,
-    all: &[Returning],
+    functions: &Functions,
 ) -> Result<Vec<(PathBuf, Edit)>, String> {
     let here = |it: Edit| vec![(file.to_owned(), it)];
     if let Some(function) = name
@@ -141,7 +141,8 @@ fn fix_named(
         .and_then(|it| it.strip_suffix('}'))
     {
         let function = function.rsplit("::").next().unwrap_or(function);
-        return origin::of_function(function, all)?
+        return functions
+            .bound(function, true)?
             .map(|it| vec![it])
             .ok_or_else(|| format!("`{function}` isn't in this crate"));
     }
@@ -219,7 +220,7 @@ fn fix(
     source: &Source,
     file: &Path,
     problem: &Problem,
-    all: &[Returning],
+    functions: &Functions,
 ) -> Result<Vec<(PathBuf, Edit)>, String> {
     let missing = "it isn't in the file";
     let place = value_place(problem);
@@ -236,13 +237,13 @@ fn fix(
     // `W<T>` doesn't implement `Drop`, since `T` doesn't implement `Drop`
     if let Some((before, _)) = problem.message.rsplit_once(MISSING) {
         let name = before.trim_end_matches('`').rsplit('`').next();
-        return fix_named(view, file, &nodes, name.unwrap_or_default(), all);
+        return fix_named(view, file, &nodes, name.unwrap_or_default(), functions);
     }
     let is_parameter =
         |it: &SyntaxNode| matches!(it.kind(), SyntaxKind::PARAM | SyntaxKind::SELF_PARAM);
     if !nodes.iter().any(is_parameter) {
         let end = log::position(source.text, &problem.place).unwrap_or(position);
-        let bounds = origin::bounds(view, file, position, end, all)?;
+        let bounds = origin::bounds(view, file, position, end, functions)?;
         if !bounds.is_empty() {
             return Ok(bounds);
         }
@@ -258,17 +259,24 @@ fn value_place(problem: &Problem) -> &log::Place {
         .unwrap_or(&problem.place)
 }
 
-pub fn run(folder: &Path, log: &str) -> Result<Outcome, String> {
-    let mut problems = log::problems(log, &log::crate_of(folder)?);
-    problems.retain(is_about_drop);
-
-    // What a function returns is lost where it is called, maybe in another file.
+/// The .rt files below a folder, each after its text.
+fn texts_below(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let mut texts = Vec::new();
     for path in files::below(folder)? {
         if path.extension().is_some_and(|it| it == "rt") {
             texts.push((files::read(&path)?, path));
         }
     }
+    Ok(texts)
+}
+
+/// `others` are the folders of the crates that this one uses.
+pub fn run(folder: &Path, others: &[&str], log: &str) -> Result<Outcome, String> {
+    let mut problems = log::problems(log, &log::crate_of(folder)?);
+    problems.retain(is_about_drop);
+
+    // What a function returns is lost where it is called, maybe in another file.
+    let texts = texts_below(folder)?;
     let mut sources = Vec::new();
     for (text, path) in &texts {
         sources.push((
@@ -276,10 +284,15 @@ pub fn run(folder: &Path, log: &str) -> Result<Outcome, String> {
             Source::parse(text).map_err(|it| files::at(path, text, &it))?,
         ));
     }
-    let all: Vec<_> = sources
-        .iter()
-        .flat_map(|(path, source)| origin::returning(source, path))
-        .collect();
+    let mut functions = Functions::default();
+    for (path, source) in &sources {
+        functions.add(source, path);
+    }
+    for path in others {
+        for (text, _) in texts_below(Path::new(path))? {
+            functions.add_other(&text);
+        }
+    }
 
     let mut edits: BTreeMap<PathBuf, Vec<Edit>> = BTreeMap::new();
     let mut left = Vec::new();
@@ -288,7 +301,7 @@ pub fn run(folder: &Path, log: &str) -> Result<Outcome, String> {
             .iter()
             .filter(|it| log::is_file(&it.place, folder, path))
         {
-            match fix(source, path, problem, &all) {
+            match fix(source, path, problem, &functions) {
                 Ok(fixes) => fixes
                     .into_iter()
                     .for_each(|(file, it)| edits.entry(file).or_default().push(it)),

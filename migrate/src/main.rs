@@ -25,13 +25,13 @@ migrate strip FROM TO [--on CONDITION | --off CONDITION]...
     target, and without tests, debug assertions and lints. A CONDITION is a name, like `kani`, or `feature=NAME`
 migrate drops FOLDER
     gives each type `#[derive(Drop)]` that needs it
-migrate bounds FOLDER < LOG
+migrate bounds FOLDER [OTHER]... < LOG
     adds the `Drop` bounds that Rattle asks for in LOG, the output of `rattle/prove.sh`, to parameters, their
-    associated types and each `impl Trait`
+    associated types and each `impl Trait`. OTHER is the folder of a crate that this one uses
 migrate casts FOLDER < LOG
     makes each cast that Rattle can't prove exact in LOG say that it truncates, saturates or rounds
 
-FOLDER is a crate's, or its src/. The last two print what they leave, and exit with 3 if they change nothing.";
+FOLDER is a crate's, or its src/. The last two steps print what they leave, and exit with 3 if they change nothing.";
 
 /// The exit status if a step had nothing to change.
 const UNCHANGED: u8 = 3;
@@ -48,7 +48,7 @@ fn run(words: &[&str]) -> Result<Outcome, String> {
     match words {
         ["strip", from, to, options @ ..] => strip::run(from.as_ref(), to.as_ref(), options),
         ["drops", folder] => drops::run(folder.as_ref()),
-        ["bounds", folder] => bounds::run(folder.as_ref(), &log()?),
+        ["bounds", folder, others @ ..] => bounds::run(folder.as_ref(), others, &log()?),
         ["casts", folder] => casts::run(folder.as_ref(), &log()?),
         _ => Err(USAGE.to_owned()),
     }

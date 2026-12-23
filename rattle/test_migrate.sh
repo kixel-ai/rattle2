@@ -27,6 +27,7 @@ mkdir "$work/rust/test_ones/src/fixtures"
 echo '#[kio::test] async fn a() {}' >"$work/rust/test_ones/src/fixtures/tests.rs"
 cat >"$work/rust/test_uses/src/lib.rs" <<'RUST'
 pub fn borrowed(_f: &(impl Fn(u8) -> u8 + ?Sized)) {}
+/// Has a comment, which Rattle's place of the function comes after.
 pub fn starts<I: IntoIterator<Item = u8>>(all: I) -> bool {
     for it in all {
         return it == 1;

@@ -41,8 +41,9 @@ fi
 while ! rattle/prove.sh "${deps[@]}" "$to" >"$work/log" 2>&1; do
 	changed=
 	for step in bounds casts; do
-		status=0
-		migrate "$step" "$to" <"$work/log" 2>"$work/$step" || status=$?
+		status=0 uses=()
+		if [ $step = bounds ]; then uses=("${deps[@]}"); fi
+		migrate "$step" "$to" "${uses[@]}" <"$work/log" 2>"$work/$step" || status=$?
 		case $status in
 		0) changed=yes ;;
 		3) ;;

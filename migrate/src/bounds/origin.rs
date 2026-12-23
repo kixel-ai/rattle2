@@ -3,72 +3,97 @@
 
 use super::{add_to, around, has_drop, linear, parameters};
 use crate::edit::Edit;
+use crate::layout;
 use crate::view::{Source, View};
 use ra_ap_syntax::ast::{
     self, AstNode, HasArgList, HasGenericArgs, HasGenericParams, HasName, HasTypeBounds,
 };
 use ra_ap_syntax::{SyntaxKind, SyntaxNode};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// A function that returns an `impl Trait`.
-pub struct Returning {
-    pub name: String,
-    pub file: PathBuf,
-    /// What gives it the bound, or why there is nothing to add.
-    edit: Result<Edit, &'static str>,
+/// A function of the crate.
+struct Function {
+    name: String,
+    file: PathBuf,
+    /// If it returns an `impl Trait`, what gives that the bound, or why there is nothing to add.
+    edit: Option<Result<Edit, &'static str>>,
 }
 
-/// The functions of a file that return an `impl Trait`.
-pub fn returning(source: &Source, file: &Path) -> Vec<Returning> {
-    let mut all = Vec::new();
-    for view in &source.views {
-        for function in view.nodes().filter_map(ast::Fn::cast) {
-            let Some(ty) = function.ret_type().and_then(|it| it.ty()) else {
-                continue;
-            };
-            // One in another's arguments isn't the value itself.
-            let is_outer = |it: &ast::ImplTraitType| {
-                let mut above = it.syntax().ancestors().skip(1);
-                !above.any(|it| it.kind() == SyntaxKind::IMPL_TRAIT_TYPE)
-            };
-            let traits = ty
-                .syntax()
-                .descendants()
-                .filter_map(ast::ImplTraitType::cast);
-            let traits: Vec<_> = traits.filter(is_outer).collect();
-            let edit = match traits.as_slice() {
-                [] => continue,
-                [one] if has_drop(one.type_bound_list()) => Err("it has the bound"),
-                [one] => one
-                    .type_bound_list()
-                    .and_then(|it| add_to(view, &it))
-                    .ok_or("it has no bounds"),
-                _ => Err("it returns more than one `impl Trait`"),
-            };
-            all.extend(function.name().map(|it| Returning {
-                name: it.text().to_string(),
-                file: file.to_owned(),
-                edit,
-            }));
+/// The functions that a call may be about.
+#[derive(Default)]
+pub struct Functions {
+    own: Vec<Function>,
+    /// The names of those in the crates that it uses.
+    others: BTreeSet<String>,
+}
+
+impl Functions {
+    pub fn add(&mut self, source: &Source, file: &Path) {
+        for view in &source.views {
+            for function in view.nodes().filter_map(ast::Fn::cast) {
+                self.own.extend(function.name().map(|it| Function {
+                    name: it.text().to_string(),
+                    file: file.to_owned(),
+                    edit: returned(view, &function),
+                }));
+            }
         }
     }
-    all
+
+    /// Adds what a file of another crate has. That may have contracts, which don't parse as Rust.
+    pub fn add_other(&mut self, text: &str) {
+        let words: Vec<_> = text
+            .split(|it: char| !it.is_alphanumeric() && it != '_')
+            .filter(|it| !it.is_empty())
+            .collect();
+        let names = words.windows(2).filter(|it| it[0] == "fn");
+        self.others.extend(names.map(|it| it[1].to_owned()));
+    }
+
+    /// The bound for what the function of this name returns, or `None` if the crate has none that returns an
+    /// `impl Trait`. Neither Rattle nor we say where the function is, so the name has to be the only one. If Rattle says
+    /// that it returns an `impl Trait`, others don't count.
+    pub fn bound(&self, name: &str, returns_impl: bool) -> Result<Option<(PathBuf, Edit)>, String> {
+        let named = self.own.iter().filter(|it| it.name == name);
+        let (returning, plain): (Vec<_>, Vec<_>) = named.partition(|it| it.edit.is_some());
+        let Some((Some(edit), file)) = returning.first().map(|it| (&it.edit, &it.file)) else {
+            return Ok(None);
+        };
+        if self.others.contains(name) {
+            return Err(format!("a crate that it uses has a function `{name}` too"));
+        }
+        if returning.len() > 1 || !returns_impl && !plain.is_empty() {
+            return Err(format!("it has more than one function `{name}`"));
+        }
+        match edit {
+            Ok(edit) => Ok(Some((file.clone(), edit.clone()))),
+            Err(why) => Err(format!("it may be what `{name}` returns, but {why}")),
+        }
+    }
 }
 
-/// The bound for what the function of this name returns, or `None` if the crate has no such function. We don't know a
-/// method's type, so the name has to be the only one.
-pub fn of_function(name: &str, all: &[Returning]) -> Result<Option<(PathBuf, Edit)>, String> {
-    let named: Vec<_> = all.iter().filter(|it| it.name == name).collect();
-    match named.as_slice() {
-        [] => Ok(None),
-        [one] => match &one.edit {
-            Ok(edit) => Ok(Some((one.file.clone(), edit.clone()))),
-            Err(why) => Err(format!("it may be what `{name}` returns, but {why}")),
-        },
-        many => Err(format!(
-            "{} functions with the name `{name}` return an `impl Trait`",
-            many.len()
-        )),
+fn returned(view: &View, function: &ast::Fn) -> Option<Result<Edit, &'static str>> {
+    // One in another's arguments isn't the value itself.
+    let is_outer = |it: &ast::ImplTraitType| {
+        let mut above = it.syntax().ancestors().skip(1);
+        !above.any(|it| it.kind() == SyntaxKind::IMPL_TRAIT_TYPE)
+    };
+    let ty = function.ret_type()?.ty()?;
+    let traits = ty
+        .syntax()
+        .descendants()
+        .filter_map(ast::ImplTraitType::cast);
+    let traits: Vec<_> = traits.filter(is_outer).collect();
+    match traits.as_slice() {
+        [] => None,
+        [one] if has_drop(one.type_bound_list()) => Some(Err("it has the bound")),
+        [one] => Some(
+            one.type_bound_list()
+                .and_then(|it| add_to(view, &it))
+                .ok_or("it has no bounds"),
+        ),
+        _ => Some(Err("it returns more than one `impl Trait`")),
     }
 }
 
@@ -87,7 +112,7 @@ fn bound_for(list: Option<ast::TypeBoundList>, name: &str) -> Option<ast::PathSe
         .find(|it| it.name_ref().is_some_and(|it| it.text() == name))
 }
 
-/// `Trait<NAME: Drop>`, unless that says something of `NAME` already.
+/// `Trait<NAME: Drop>`, unless it has that bound, or says which type `NAME` is.
 fn in_arguments(view: &View, segment: &ast::PathSegment, name: &str) -> Option<Edit> {
     let last = segment
         .generic_arg_list()
@@ -97,6 +122,7 @@ fn in_arguments(view: &View, segment: &ast::PathSegment, name: &str) -> Option<E
         return Some(Edit::insert(end, format!("<{name}: Drop>")));
     };
     match given(segment, name) {
+        Some(it) if has_drop(it.type_bound_list()) => None,
         Some(it) => add_to(view, &it.type_bound_list()?),
         None => Some(Edit::insert(
             view.range_of(last.syntax())?.end,
@@ -250,7 +276,12 @@ fn origin(expr: &ast::Expr) -> Option<Origin> {
             let ast::Expr::PathExpr(function) = it.expr()? else {
                 return None;
             };
-            let name = function.path()?.segment()?.name_ref()?;
+            let path = function.path()?;
+            let first = path.first_segment()?.name_ref()?;
+            if matches!(first.text(), "std" | "core" | "alloc") {
+                return None;
+            }
+            let name = path.segment()?.name_ref()?;
             Some(Origin::Returned(name.text().to_string()))
         }
         _ => None,
@@ -325,7 +356,7 @@ pub fn bounds(
     file: &Path,
     position: usize,
     end: usize,
-    all: &[Returning],
+    functions: &Functions,
 ) -> Result<Vec<(PathBuf, Edit)>, String> {
     let nodes = around(view, position);
     let starts = |it: &&SyntaxNode| view.range_of(it).is_some_and(|it| it.start == position);
@@ -333,13 +364,20 @@ pub fn bounds(
         Origin::Parameter(name) => {
             of_parameter(view, nodes, &name).map(|it| it.map(|it| (file.to_owned(), it)))
         }
-        Origin::Returned(name) => of_function(&name, all),
+        Origin::Returned(name) => functions.bound(&name, false),
     };
 
     let mut bounds = Vec::new();
+    // Rattle gives it the place after its comments, at its first attribute.
+    let is_place = |it: &SyntaxNode| {
+        let mut parts = it.children_with_tokens();
+        let first = parts.find(|it| !layout::is_comment(it) && !layout::is_space(it));
+        let place = first.and_then(|it| view.range(it.text_range()));
+        place.is_some_and(|it| it.start == position)
+    };
     if nodes
         .iter()
-        .any(|it| it.kind() == SyntaxKind::FN && starts(&it))
+        .any(|it| it.kind() == SyntaxKind::FN && is_place(it))
     {
         // Rattle gives a loop's iterator the function's place. Each loop around the end loses its own.
         let nodes = around(view, end);

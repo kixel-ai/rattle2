@@ -9,7 +9,9 @@ publish.workspace = true
 # rind for all of its cryptography, so without rustls's default provider.
 rcgen = { version = "0.14", default-features = false }
 rind-rcgen = { version = "0.14.5", default-features = false }
-rind-rustls = { version = "0.23.5", default-features = false, features = ["std"] }
+rind-rustls = { version = "0.23.5", default-features = false, features = [
+  "std",
+] }
 rustls = { version = "0.23.49", default-features = false, features = ["std"] }
 
 [build-dependencies]

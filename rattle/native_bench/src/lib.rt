@@ -1,0 +1,197 @@
+//! What `native/bench` times: native Rattle's side of each call. Nothing proves this crate. A verdict refuses exports, since
+//! foreign code calls them, so it is only built with `--unproved`.
+#![targets("x86_64-linux")]
+
+use kuic_fields::PathId;
+use kuic_packet::{HeaderKey, PacketKey};
+use native_crypto::{Keys, handshake, new_identity, packet};
+use native_udp::{Entry, Socket};
+use std::alloc::Heap;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::PinBox;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+/// How many packets one call seals or opens, and how long each is with its tag.
+const PACKETS: usize = 64;
+const PACKET: usize = 1200;
+/// The first byte, a connection ID of 8 bytes, and the packet number in 1.
+const NUMBER_AT: usize = 9;
+const HEADER: usize = 10;
+const TAG: usize = 16;
+const PAYLOAD: [u8; PACKET - HEADER - TAG] = [7; PACKET - HEADER - TAG];
+
+unsafe extern "C" {
+    safe fn rattle2_nothing_in_c(value: u64) -> u64;
+}
+
+#[rust_path = "rattle_native::tls"]
+unsafe extern "Rust" {
+    #[rust_name = "nothing"]
+    safe fn nothing_in_rust(value: u64) -> u64;
+}
+
+#[inline(never)]
+fn nothing_here(value: u64) -> u64 {
+    value
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_nothing(value: u64) -> u64 {
+    value
+}
+
+/// Calls C so many times.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_call_c(times: u64) -> u64 {
+    let mut value = 0;
+    'calls: for at in 0..times {
+        value = rattle2_nothing_in_c(value ^ at);
+    }
+    value
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_call_rust(times: u64) -> u64 {
+    let mut value = 0;
+    'calls: for at in 0..times {
+        value = nothing_in_rust(value ^ at);
+    }
+    value
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_call_rattle(times: u64) -> u64 {
+    let mut value = 0;
+    'calls: for at in 0..times {
+        value = nothing_here(value ^ at);
+    }
+    value
+}
+
+/// What the calls below work on.
+pub struct Bench {
+    client: Keys,
+    server: Keys,
+    packets: Vec<u8>,
+    socket: Socket,
+    entries: Vec<Entry>,
+    bytes: Vec<u8>,
+}
+
+/// It is never freed. Its socket is at 127.0.0.1.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_new(coalesces: bool) -> *mut Bench {
+    let (client, server) = handshake(&new_identity(), b"client", b"server").unwrap();
+    let socket = Socket::bind(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 0), coalesces).unwrap();
+    let mut packets = Vec::new();
+    packets.resize_with_copies(PACKETS * PACKET, 7);
+    let made = Box::pin(Bench { client, server, packets, socket, entries: Vec::new(), bytes: Vec::new() });
+    unsafe { PinBox::into_raw(made) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_port(bench: &Bench) -> u16 {
+    bench.socket.local_addr().unwrap().port()
+}
+
+/// Seals each packet in place, after a header of fixed bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_seal(bench: &mut Bench) {
+    'packets: for number in 0..PACKETS {
+        let packet = &mut bench.packets[number * PACKET..(number + 1) * PACKET];
+        packet[0] = 0x41;
+        packet[NUMBER_AT] = number as u8;
+        bench.client.seal.encrypt(PathId(0), number as u64, packet, HEADER);
+        bench.client.hide.encrypt(NUMBER_AT, packet);
+    }
+}
+
+/// Opens each packet in place, and returns how many are genuine.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_open(bench: &mut Bench) -> usize {
+    let mut genuine = 0;
+    'packets: for number in 0..PACKETS {
+        let packet = &mut bench.packets[number * PACKET..(number + 1) * PACKET];
+        bench.server.show.decrypt(NUMBER_AT, packet);
+        let (header, payload) = packet.split_at_mut(HEADER);
+        if bench.server.open.decrypt(PathId(0), number as u64, header, payload).is_some() {
+            genuine += 1;
+        }
+    }
+    genuine
+}
+
+/// Writes each packet with the header that `kuic_packet` makes, and returns whether it could.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_write(bench: &mut Bench) -> bool {
+    bench.packets.clear();
+    let mut is_whole = true;
+    'packets: for number in 0..PACKETS as u64 {
+        is_whole &= packet::seal(&mut bench.packets, &bench.client, number, &PAYLOAD);
+    }
+    is_whole
+}
+
+/// Reads each packet of `rattle2_bench_write`, and returns how many are genuine.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_read(bench: &mut Bench) -> usize {
+    let mut genuine = 0;
+    'packets: for number in 0..PACKETS {
+        let packet = &mut bench.packets[number * PACKET..(number + 1) * PACKET];
+        if packet::open(packet, &bench.server, number as u64).is_some() {
+            genuine += 1;
+        }
+    }
+    genuine
+}
+
+/// Has the next sends go to this port, as so many runs of so many datagrams each.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_aim(bench: &mut Bench, port: u16, runs: u32, run: u32) {
+    bench.entries.clear();
+    'runs: for at in 0..runs {
+        bench.entries.push(Entry {
+            address: Ipv4Addr::LOCALHOST.to_ipv6_mapped().octets(),
+            start: at * run * PACKET as u32,
+            len: run * PACKET as u32,
+            segment: if run == 1 { 0 } else { PACKET as u16 },
+            port,
+            ecn: 2,
+        });
+    }
+    bench.bytes.clear();
+    bench.bytes.resize_with_copies((runs * run) as usize * PACKET, 7);
+}
+
+/// Returns how many entries it sent.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_send(bench: &Bench) -> usize {
+    bench.socket.send(&bench.entries, &bench.bytes).unwrap_or(0)
+}
+
+/// Makes room to receive so many entries at once.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_make_room(bench: &mut Bench, entries: u32, each: u32) {
+    bench.entries.clear();
+    'entries: for at in 0..entries {
+        bench.entries.push(Entry { address: [0; 16], start: at * each, len: each, segment: 0, port: 0, ecn: 0 });
+    }
+    bench.bytes.clear();
+    bench.bytes.resize_with_copies((entries * each) as usize, 0);
+}
+
+/// Receives once, and returns how many bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn rattle2_bench_receive(bench: &mut Bench, each: u32) -> usize {
+    'entries: for entry in &mut bench.entries {
+        entry.len = each;
+    }
+    let count = bench.socket.receive(&mut bench.entries, &mut bench.bytes).unwrap_or(0);
+    let mut total = 0;
+    'received: for entry in &bench.entries[..count] {
+        total += entry.len as usize;
+    }
+    total
+}

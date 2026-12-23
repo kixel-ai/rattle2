@@ -145,6 +145,15 @@ index.insert(seeds.tag(key), node);
 
 `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees. **Neither is in our standard library bundle,** so list it as a crate of its own: `just prove $R/library/bump path/to/crate`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
 
+### Foreign calls
+
+What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. [`native_ffi.sh`](native_ffi.sh) has the steps, and the [README](../README.md#foreign-calls) what they cost.
+
+- **Ask for as few clauses as you can.** A `&mut [T]` keeps its length by its type, and a `u8` needs no bound. Leave out what the caller can check, and say nothing of the foreign side's own state.
+- **Test each axiom,** as [`native/tests/contracts`](../native/tests/contracts) does, and see a false one caught there. Rattle proves whatever it implies.
+- Mark each `#[total]`, or its callers can't be. That is an axiom too, so nothing may block.
+- A verdict refuses a callback, an export, a `dyn` and a clause about IO, and `extern "Rust"` takes no struct by value. Hide a `Box<dyn ..>` in an opaque type.
+
 ## Fast and provable: four patterns from Rattle's examples
 
 **`chunks`: split, prove the halves, and join.** `split_at_mut` gives two disjoint `&mut` with no copy. State the claim over a chunk (`AllDone`), and prove once that a list's chunks are those of its halves. The same shape fits a buffer with a published front and a writable rest. Its threads don't translate, but the proof is the same with none.

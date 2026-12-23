@@ -67,6 +67,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
+| [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
+| Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
@@ -610,6 +612,69 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 - Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
 
 Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
+
+## Foreign calls
+
+A native relay needs a TLS stack, an AEAD, and many datagrams in one system call, and Rattle's library has none of them. [`rattle/native_ffi`](rattle/native_ffi/src/main.rt) is a spike that borrows all three. It does a TLS handshake with `rustls` and `rind`, seals QUIC packets with the keys, sends them over loopback in runs that the kernel cuts up (GSO) and joins again (GRO), and opens them. It ships nothing, and `just native-ffi` runs it.
+
+[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [176 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
+
+| | |
+|---|---|
+| The program's MIR, headers and entries included, never panics, overflows or goes out of bounds | **Proven, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) hold.** One that is false voids all of it |
+| Those axioms: 25 foreign functions and drops stay within what they are given, give valid values, and return. Four clauses say more: a count of entries (twice), a length of plain bytes, and where a datagram lies | **Tested.** [These tests](native/tests/contracts) call them, with bad lengths where they take a slice, at the edge of a page that nobody may touch, on several threads, and for UDP with full buffers. The list says why each holds |
+| The handshake, that packets open and that tampered ones don't, GSO, GRO, and ECN on IPv4 and IPv6 | **Tested** over loopback |
+| The executable: Rattle's compiler, the link, libc, and the foreign code | Trusted. With an axiom, a verdict is only about the MIR |
+| No packet number is used twice with one key, which would give the key away | **Neither.** No contract asks for it |
+
+**It sees mistakes.** Rattle refuses 7 [planted](rattle/native_ffi/bugs.py) ones, among them a callback, an exported function, a crate that `--axiom` doesn't name, and code that relies on what no contract says. It proves the eighth, a false contract, as it has to: `send` says that it always sends everything. Only the tests refute that. `just ci` fails if a declaration and the list differ, and `just native-ffi` compares the list with the verdict's own.
+
+**What it adds to the trust.** Rattle's part of the executable has 0.2 MB, and the foreign image 5.3 MB. That is 20 crates that others wrote, with 930,000 lines, of which `rind` has 670,000 and 3.8 MB. The C has 2 KB.
+
+**What a call costs.** Rattle's compiler at `-O3`, on a Ryzen 9 9950X, with instructions from Valgrind. This is an unproved build, since a benchmark has to call into it, and no verdict allows that.
+
+| Native Rattle | Time | Instructions |
+|---|---:|---:|
+| Calls C, or Rust | 1.9 ns | 33 |
+| Calls Rattle | 0.8 ns | 8 |
+| Is called by Rust, and changes stacks | 6.0 ns | 150 |
+| Protects a packet of 1200 bytes, in 2 calls | 103 ns | 3,553 |
+| Opens it, in 2 calls | 91 ns | 3,627 |
+| Protects it with `kuic_packet`'s header and a copy | 111 ns | 3,897 |
+| Opens that | 102 ns | 3,921 |
+
+| Rust alone (`rustc`) | Time | Instructions |
+|---|---:|---:|
+| Calls C | 0.9 ns | 9 |
+| Protects the packet with the same `rind` | 100 ns | 3,475 |
+| Opens it | 87 ns | 3,540 |
+
+These are ns for each datagram of 1200 bytes over loopback, whose receiver's side of the kernel is in the time to send. A run is one entry with GSO, and 64 datagrams take two:
+
+| Native Rattle | 1 | 8 | 64 | Run of 8 | Runs for 64 |
+|---|---:|---:|---:|---:|---:|
+| Send | 647 | 570 | 561 | 91 | 35 |
+| Receive | 220 | 116 | 93 | 34 | 17 |
+
+| Rust alone (`rustc`) | 1 | 8 | 64 | Run of 8 | Runs for 64 |
+|---|---:|---:|---:|---:|---:|
+| Send with the same C | 606 | 543 | 532 | 87 | 34 |
+| Send with `quinn-udp` | 600 | 613 | 615 | 89 | 37 |
+| Send with `std` | 554 | 569 | 569 | | |
+| Send with our C over `io_uring` | 674 | 674 | 663 | 100 | 39 |
+| Receive with the same C | 219 | 118 | 98 | 34 | 17 |
+| Receive with `quinn-udp` | 300 | 141 | 114 | 44 | 19 |
+| Receive with `std` | 178 | 120 | 110 | | |
+| Receive with our C over `io_uring` | 304 | 242 | 223 | 47 | 21 |
+
+Two runs differed by up to 5%, and by 2% for most. Sending 64 from Rattle takes 5% longer than from Rust, which isn't the call: that is only 334 instructions more for all 64. We don't know what it is.
+
+- **The boundary is cheap enough for each packet.** It adds 3 to 4 ns to one, or 3% to 5% of its cryptography. For UDP it is shared by the whole batch. A handler that Rust calls for each packet would pay 6 ns more, so let Rattle own the loop.
+- **GSO is what counts,** and not the number of calls: a run of datagrams is 15 times as cheap to send as each by itself, while `sendmmsg` alone saves 6%.
+- **These calls stay foreign:** the TLS handshake, sealing and opening, the masks of packet numbers, and sending and receiving in batches with their control data. Headers, packet numbers, buffers and the event loop don't have to be. [An audit](quest/m8/pure-rattle-crypto-audit-spike.md) looks at cryptography in Rattle.
+- **No `io_uring` behind these functions.** A `&mut [u8]` ends when the call returns, so [the ring](native/bench/ring.c) has to wait for the kernel, and then it is slower each time. It could only gain by keeping buffers between calls. That takes ones that the foreign side owns, with contracts about its state that are harder to believe.
+
+**Limits.** It has no Initial keys, no Retry, no key update and no session tickets, and an IPv6 address has no scope. Its server's certificate is made as it starts. We measured no real network card.
 
 ## Waiting
 
@@ -1553,6 +1618,8 @@ just ffi-measure                # measure what TypeScript and Python cost: the .
 just ffi-bench                  # time the same calls from Rust
 just fanout                     # prove rattle/fanout, run it, and check that planted bugs are refused
 just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
+just native-ffi                 # prove rattle/native_ffi, compare its axioms, run it, and check that planted bugs are refused
+just native-ffi-bench bench     # time calls between Rattle and foreign code beside Rust alone, or count instructions (sim)
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just worker-bugs                # check that planted bugs in rattle/worker are noticed

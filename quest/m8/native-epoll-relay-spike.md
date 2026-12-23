@@ -21,7 +21,7 @@ It ships nothing. Not in scope: TLS, QUIC, authorization, and interop with other
 
 ## Related
 
-- [Foreign calls for UDP and cryptography](/quest/m8/native-ffi-crypto-udp-spike.md) - covers what this one leaves out
+- [Foreign calls for UDP and cryptography](/README.md#foreign-calls) - covers what this one leaves out
 - [snek bench](/quest/m7/snek-bench-parity.md) - will measure native binaries for every crate
 
 ## Hosts

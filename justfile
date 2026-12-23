@@ -135,6 +135,15 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, run it, and check that planted bugs are refused.
+native-ffi: toolchain
+    nix develop --command quest gate rattle/native_ffi.sh
+    quest gate python3 -I rattle/native_ffi/bugs.py
+
+# Compare calls between native Rattle and foreign code with the same work in Rust alone (sim or bench).
+native-ffi-bench mode *args: toolchain
+    nix develop .#bench --command quest gate rattle/native_bench.sh {{ mode }} {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py

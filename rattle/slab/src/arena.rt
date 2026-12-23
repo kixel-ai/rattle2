@@ -109,10 +109,10 @@ impl Arena {
         self.pool.resize(capacity);
     }
 
-    /// Bookkeeping of a group, in bytes.
+    /// Bookkeeping of a group: its size with pointers of 64 bits. It is the same for 32, so that both evict alike.
     #[total]
     pub fn overhead() -> u64 {
-        std::mem::size_of::<Group>() as u64
+        96
     }
 
     #[total]

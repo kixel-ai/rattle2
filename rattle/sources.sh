@@ -3,5 +3,5 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-git ls-files -co --exclude-standard -- rattle/{spike,boundary,clock,comb,kio,rand_pcg,kongest,mirtext,wait} rattle/{pin.sh,print.sh,cases.py} |
-	grep -Ev '^rattle/([a-z/]*/mir/|comb/(bugs.py|LICENSE)$|wait/(bugs.py$|race/))' | LC_ALL=C sort -u | xargs -d '\n' sha256sum
+git ls-files -co --exclude-standard -- rattle/{spike,boundary,clock,comb,kio,rand_pcg,kongest,mirtext,slab,wait} rattle/{pin.sh,print.sh,cases.py} |
+	grep -Ev '^rattle/([a-z/]*/mir/|comb/(bugs.py|LICENSE)$|slab/bugs.py$|wait/(bugs.py$|race/))' | LC_ALL=C sort -u | xargs -d '\n' sha256sum

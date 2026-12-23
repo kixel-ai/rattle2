@@ -1,0 +1,291 @@
+//! What Rattle's interpreter and the translation both run, to compare them. Each also keeps a copy of what it wrote, and
+//! answers 0 as soon as a byte differs from it.
+
+use crate::arena::GroupId;
+use crate::cache::Cache;
+use crate::store::{SliceRef, StreamSlab};
+
+#[total]
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+#[total]
+fn fold_all(hash: u64, bytes: &[u8]) -> u64 {
+    let mut hash = fold(hash, bytes.len() as u64);
+    for it in bytes.iter() {
+        hash = fold(hash, *it as u64);
+    }
+    hash
+}
+
+/// A piece, and the bytes it has to have.
+#[derive(Drop)]
+struct Held {
+    piece: SliceRef,
+    wanted: Vec<u8>,
+}
+
+/// The front of the case, as bytes to write.
+#[total]
+fn payload(bytes: &[u8], len: usize) -> &[u8] {
+    bytes.split_at(len.min(bytes.len())).0
+}
+
+#[total]
+fn copy(bytes: &[u8]) -> Vec<u8> {
+    let mut all = Vec::new();
+    all.extend_from_slice(bytes);
+    all
+}
+
+/// All lengths here are short.
+#[total]
+fn short(len: usize) -> u32 {
+    u32::try_from(len).unwrap_or(u32::MAX)
+}
+
+/// Does what the bytes say to a store of 4 slabs of 64 bytes. `generated/slab/tests/interpreter.rs` does the same from
+/// safe Rust, and has to get the same.
+#[total]
+pub fn store_cases(bytes: &[u8]) -> u64 {
+    let mut store = StreamSlab::new(64, 4);
+    let mut held: Vec<Held> = Vec::new();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut rest = bytes;
+    for it in bytes.iter() {
+        let number = (*it / 8) as usize;
+        // Each step writes other bytes.
+        rest = rest.split_at(rest.len().min(1)).1;
+        let source = payload(rest, number * 3);
+        let answer = match *it % 8 {
+            0 | 1 => match store.append(source) {
+                Some(piece) => {
+                    let len = piece.len();
+                    held.push(Held { piece, wanted: copy(payload(source, len as usize)) });
+                    len as u64
+                }
+                None => 1000,
+            },
+            2 => match store.append_whole(source) {
+                Some(piece) => {
+                    held.push(Held { piece, wanted: copy(source) });
+                    1
+                }
+                None => 1000,
+            },
+            3 => match held.last_mut() {
+                Some(last) => {
+                    let count = store.extend(&mut last.piece, source);
+                    last.wanted.extend_from_slice(payload(source, count as usize));
+                    count as u64
+                }
+                None => 1001,
+            },
+            4 => match held.get(number) {
+                Some(one) => {
+                    let start = number.min(one.wanted.len());
+                    let wanted = copy(one.wanted.as_slice().split_at(start).1);
+                    match store.slice(&one.piece, short(start), short(wanted.len())) {
+                        Some(piece) => {
+                            held.push(Held { piece, wanted });
+                            2
+                        }
+                        None => 1000,
+                    }
+                }
+                None => match held.first() {
+                    // More than it has.
+                    Some(one) => store.slice(&one.piece, 1, one.piece.len()).is_some() as u64,
+                    None => 1001,
+                },
+            },
+            5 => match store.tail(number as u32) {
+                Some(tail) => {
+                    let count = tail.len().min(source.len());
+                    tail.split_at_mut(count).0.copy_from_slice(source.split_at(count).0);
+                    match store.publish(short(count)) {
+                        Some(piece) => {
+                            held.push(Held { piece, wanted: copy(payload(source, count)) });
+                            count as u64
+                        }
+                        None => 1000,
+                    }
+                }
+                None => 1001,
+            },
+            6 if number == 31 => {
+                store.trim();
+                0
+            }
+            _ => {
+                if number < held.len() {
+                    store.release(held.swap_remove(number).piece);
+                    1
+                } else {
+                    0
+                }
+            }
+        };
+        if held.len() > 12 {
+            store.release(held.swap_remove(0).piece);
+        }
+        hash = fold(fold(hash, answer), store.allocated());
+        for one in held.iter() {
+            match store.get(&one.piece) {
+                Some(found) => {
+                    if found != one.wanted.as_slice() {
+                        return 0;
+                    }
+                    hash = fold_all(hash, found);
+                }
+                None => return 0,
+            }
+        }
+    }
+    hash | 1
+}
+
+/// A group, and the bytes it has to have for as long as the cache has it.
+#[derive(Drop)]
+struct Written {
+    id: GroupId,
+    wanted: Vec<u8>,
+    pins: u32,
+}
+
+/// What `cache` has of a group: `None` if it is evicted, or if a byte is wrong.
+#[total]
+fn matches(cache: &Cache, group: &Written) -> Option<bool> {
+    let _ = cache.frame(group.id, 0)?;
+    let mut wanted = group.wanted.as_slice();
+    for chunk in 0..=u32::MAX {
+        let Some(found) = cache.chunk(group.id, chunk) else { return Some(wanted.is_empty()) };
+        if found.len() > wanted.len() {
+            return Some(false);
+        }
+        let (front, rest) = wanted.split_at(found.len());
+        if front != found {
+            return Some(false);
+        }
+        wanted = rest;
+    }
+    Some(false)
+}
+
+/// Does what the bytes say to a cache of 8 slabs of 64 bytes, and 3 tracks.
+#[total]
+pub fn cache_cases(bytes: &[u8]) -> u64 {
+    let mut cache = Cache::new(64, 8, 600);
+    let mut groups: Vec<Written> = Vec::new();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut tick: u64 = 0;
+    let mut rest = bytes;
+    for _ in 0..3 {
+        cache.open();
+    }
+    for it in bytes.iter() {
+        let number = (*it / 16) as usize;
+        rest = rest.split_at(rest.len().min(1)).1;
+        let source = payload(rest, number * 5);
+        let answer = match *it % 16 {
+            0 | 1 | 2 => match cache.begin(number as u32 % 4) {
+                Some(id) => {
+                    groups.push(Written { id, wanted: Vec::new(), pins: 0 });
+                    1
+                }
+                None => 0,
+            },
+            3 | 4 | 5 => match groups.last_mut() {
+                Some(group) => {
+                    let count = cache.append(group.id, source);
+                    group.wanted.extend_from_slice(payload(source, count as usize));
+                    count as u64
+                }
+                None => 1000,
+            },
+            6 | 7 => match groups.get_mut(number) {
+                Some(group) => {
+                    let is_written = cache.push(group.id, source);
+                    if is_written {
+                        group.wanted.extend_from_slice(source);
+                    }
+                    is_written as u64
+                }
+                None => 1000,
+            },
+            8 => match groups.last() {
+                Some(group) => cache.finish(group.id) as u64,
+                None => 1000,
+            },
+            9 => match groups.get(number) {
+                Some(group) => {
+                    cache.touch(group.id);
+                    0
+                }
+                None => 1000,
+            },
+            10 => match groups.get_mut(number) {
+                Some(group) => {
+                    let is_pinned = cache.pin(group.id);
+                    if is_pinned {
+                        group.pins = group.pins.saturating_add(1);
+                    }
+                    is_pinned as u64
+                }
+                None => 1000,
+            },
+            11 => match groups.get_mut(number) {
+                Some(group) => {
+                    if group.pins > 0 {
+                        group.pins -= 1;
+                        cache.unpin(group.id);
+                    }
+                    0
+                }
+                None => 1000,
+            },
+            12 => {
+                tick = tick.saturating_add(number as u64);
+                cache.advance(tick);
+                0
+            }
+            13 => cache.expire(tick, number as u32) as u64,
+            14 if number > 13 => {
+                cache.close(number as u32 % 2);
+                0
+            }
+            14 => {
+                cache.resize(number as u64 * 100);
+                0
+            }
+            _ => match groups.get(number) {
+                Some(group) => match cache.frame(group.id, 1) {
+                    Some(frame) => (frame.first() as u64).wrapping_mul(1000).wrapping_add(frame.end() as u64),
+                    None => 1000,
+                },
+                None => 1001,
+            },
+        };
+        hash = fold(fold(hash, answer), cache.used());
+        hash = fold(fold(hash, cache.kept()), cache.allocated());
+        if groups.len() > 15 {
+            // Its pins stay.
+            groups.swap_remove(0);
+        }
+        for group in groups.iter() {
+            let found = match matches(&cache, group) {
+                Some(true) => 1,
+                Some(false) => return 0,
+                None => {
+                    if group.pins > 0 {
+                        return 0;
+                    }
+                    2
+                }
+            };
+            hash = fold(hash, found);
+        }
+    }
+    hash | 1
+}

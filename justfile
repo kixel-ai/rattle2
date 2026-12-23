@@ -33,7 +33,7 @@ test-prove: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove rattle/spike, rattle/boundary, rattle/comb, rattle/wait and rattle/kongest with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
+# Prove rattle/spike, rattle/boundary, rattle/comb, rattle/wait, rattle/slab and rattle/kongest with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
 mir: toolchain
     quest gate rattle/mir.sh
 
@@ -65,6 +65,14 @@ wait: toolchain
 # Compare the translated wait core with kio (sim, bench or counts), or its lock with a weaker one (order).
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
+
+# Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
+slab-bugs: toolchain
+    quest gate python3 -I rattle/slab/bugs.py
+
+# Compare the translated slabs with moq's frame storage (sim or bench).
+slab-bench mode *args:
+    nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
 
 # Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
 comb-bugs: toolchain

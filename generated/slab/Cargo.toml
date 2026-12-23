@@ -1,0 +1,10 @@
+[package]
+name = "slab"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -5,6 +5,7 @@ members = [
   "mir2rs",
   "parity",
   "python",
+  "slab",
   "stand-ins",
   "wait",
 ]

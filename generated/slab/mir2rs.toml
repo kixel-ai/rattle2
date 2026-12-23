@@ -1,0 +1,43 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/slab/mir"
+
+# What safe Rust can call.
+exports = [
+  "slab::cache::impl-Cache::advance",
+  "slab::cache::impl-Cache::allocated",
+  "slab::cache::impl-Cache::append",
+  "slab::cache::impl-Cache::begin",
+  "slab::cache::impl-Cache::chunk",
+  "slab::cache::impl-Cache::close",
+  "slab::cache::impl-Cache::expire",
+  "slab::cache::impl-Cache::finish",
+  "slab::cache::impl-Cache::frame",
+  "slab::cache::impl-Cache::kept",
+  "slab::cache::impl-Cache::new",
+  "slab::cache::impl-Cache::open",
+  "slab::cache::impl-Cache::pin",
+  "slab::cache::impl-Cache::push",
+  "slab::cache::impl-Cache::resize",
+  "slab::cache::impl-Cache::touch",
+  "slab::cache::impl-Cache::unpin",
+  "slab::cache::impl-Cache::used",
+  "slab::cache::impl-Frame::end",
+  "slab::cache::impl-Frame::first",
+  "slab::store::impl-SliceRef::len",
+  "slab::store::impl-StreamSlab::allocated",
+  "slab::store::impl-StreamSlab::append",
+  "slab::store::impl-StreamSlab::append_whole",
+  "slab::store::impl-StreamSlab::extend",
+  "slab::store::impl-StreamSlab::get",
+  "slab::store::impl-StreamSlab::new",
+  "slab::store::impl-StreamSlab::publish",
+  "slab::store::impl-StreamSlab::release",
+  "slab::store::impl-StreamSlab::slice",
+  "slab::store::impl-StreamSlab::tail",
+  "slab::store::impl-StreamSlab::trim",
+  "slab::cases::cache_cases",
+  "slab::cases::store_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["slab::cases::cache_cases", "slab::cases::store_cases"]

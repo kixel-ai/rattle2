@@ -1,0 +1,31 @@
+//! What `snek` decides: which steps prove a crate, in which order, what each may reuse, and what that makes `proven`.
+//!
+//! It is `no_std`, so nothing here can reach a file, a process, a clock or a thread. The binary does all of that, and
+//! this can move to native Rattle.
+#![no_std]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects
+    )
+)]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+pub mod answers;
+mod digest;
+pub mod explain;
+pub mod frame;
+pub mod goals;
+pub mod ledger;
+pub mod manifest;
+pub mod plan;
+pub mod session;
+
+pub use digest::Digest;

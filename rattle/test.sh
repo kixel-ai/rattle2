@@ -1,20 +1,33 @@
 #!/usr/bin/env bash
-# Tests prove.sh on small crates: what holds is proven, and what doesn't leaves no verdict. It needs the toolchain.
+# Tests `snek` with the pinned Rattle, on small crates in a checkout and a cache of their own: what holds is proven, once for
+# all checkouts, and what doesn't leaves nothing proven. It needs the toolchain.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-proofs=.tmp/proofs
+cargo build -q -p snek
+snek=$(realpath "${CARGO_TARGET_DIR:-target}")/debug/snek
 
 fail() { echo "FAIL: $*" >&2 && cat "$work/log" >&2 && exit 1; }
-prove() { rattle/prove.sh "$@" >"$work/log" 2>&1; }
 
-mkdir -p "$work"/{test_double,test_program}/{src,proofs}
+# Rattle's own cache stays the same, and `snek` gets a new one.
+mkdir -p "$work/cache" "$work/one/rattle"
+ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
+export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
+cp flake.nix flake.lock rust-toolchain.toml "$work/one"
+cp -r rattle/{pin.sh,sandbox.sh,print.sh,steps.py,mirtext} "$work/one/rattle"
+cat >"$work/one/rattle/crates.sh" <<'EOF'
+#!/usr/bin/env bash
+if [ $# = 0 ]; then echo test_program; else printf '%s\n' test_double test_program; fi
+EOF
+chmod +x "$work/one/rattle/crates.sh"
+cd "$work/one"
 for crate in test_double test_program; do
-	echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"$work/$crate/proofs/Lib.antt"
+	mkdir -p "rattle/$crate"/{src,proofs}
+	echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"rattle/$crate/proofs/Lib.antt"
 done
-cat >"$work/test_double/src/lib.rt" <<'RATTLE'
+cat >rattle/test_double/src/lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
     ensures { result ≡ 2 * x }
@@ -22,7 +35,7 @@ pub fn double(x: u32) -> u64
     x as u64 * 2
 }
 RATTLE
-cat >"$work/test_program/src/main.rt" <<'RATTLE'
+cat >rattle/test_program/src/main.rt <<'RATTLE'
 use test_double::double;
 
 fn main() -> u8
@@ -31,46 +44,129 @@ fn main() -> u8
     double(3) as u8
 }
 RATTLE
-crates=("$work/test_double" "$work/test_program")
+double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
+mir=.tmp/proofs/test_program.mir
 
-prove --executable "${crates[@]}" || fail "a true contract across two crates"
-[ -s "$proofs/test_program.mir" ] || fail "no MIR"
-status=0
-rattle/sandbox.sh --offline --proofs /proofs/test_program 2>/dev/null || status=$?
-[ "$status" = 6 ] || fail "the program exits with $status"
+# Nix takes a flake only from files that Git knows.
+git init -q .
+git add .
 
-prove --executable "${crates[@]}" || fail "the same again"
-[ "$(grep -c cached "$work/log")" = 2 ] || fail "what hasn't changed was proven again"
+prove() { "$snek" prove "$@" rattle/test_program >"$work/log" 2>&1; }
+says() { grep -qF -- "$1" "$work/log" || fail "it doesn't say: $1"; }
+silent() { if grep -qF -- "$1" "$work/log"; then fail "it says: $1"; fi; }
+status() { "$snek" "${@:-status}" >"$work/log" 2>&1 || fail "$* failed"; }
+none_proven() {
+	[ ! -e "$mir" ] || fail "the MIR of an older verdict is still there"
+	status status
+	grep -E '^rattle/test_program mir: ' "$work/log" | grep -qv ': proven' || fail "it is proven"
+}
+runs() {
+	local status=0
+	rattle/sandbox.sh --offline --proofs "/proofs/$1" 2>/dev/null || status=$?
+	[ "$status" = 6 ] || fail "$1 exits with $status"
+}
 
-# A cache that a step finds could make it accept anything.
-touch "$proofs/test_double.theorem.cache/planted"
-sed -i 's/x as u64 \* 2/2 * (x as u64)/' "$work/test_double/src/lib.rt"
-prove "${crates[@]}" || fail "another body for the same contract"
-[ ! -e "$proofs/test_double.theorem.cache/planted" ] || fail "a step started with an old cache"
-grep -q test_program.mir "$work/log" || fail "a verdict was kept, though a body below it changed"
+prove --executable || fail "a true contract across two crates"
+says 'rattle/test_program: proven'
+[ -s "$mir" ] || fail "no MIR"
+runs test_program
+cp "$mir" "$work/mir"
 
-prove --unproved "${crates[@]}" || fail "a build without proofs"
-status=0
-rattle/sandbox.sh --offline --proofs /proofs/test_program-unproved 2>/dev/null || status=$?
-[ "$status" = 6 ] || fail "the unproved program exits with $status"
+prove --executable || fail "the same again"
+says '0 steps ran'
 
-printf '#[test]\nfn doubles() {\n    assert!(double(3) == 6);\n}\n' >>"$work/test_double/src/lib.rt"
-prove --tests "$work/test_double" || fail "a passing test"
-grep -q "1 passed, 0 failed" "$work/log" || fail "the test didn't run"
-sed -i 's/double(3) == 6/double(3) == 7/' "$work/test_double/src/lib.rt"
-if prove --tests "$work/test_double"; then fail "a failing test passed"; fi
-grep -q "0 passed, 1 failed" "$work/log" || fail "the tests failed elsewhere"
+# Another checkout has the same cache.
+cp -r . "$work/two"
+rm -rf "$work/two/.tmp"
+CARGO_MANIFEST_DIR=$work/two "$snek" prove "$work/two/rattle/test_program" >"$work/log" 2>&1 || fail "another checkout"
+says '0 steps ran'
+cmp "$work/mir" "$work/two/$mir" || fail "another checkout has other bytes"
 
-sed -i 's/result ≡ 6/result ≡ 7/' "$work/test_program/src/main.rt"
-if prove "${crates[@]}"; then fail "a false contract was proven"; fi
-[ ! -e "$proofs/test_program.mir" ] || fail "a false contract left an older verdict"
+# What a step makes decides what runs above it, and not what was edited.
+sed -i '1i // A comment.' "$double"
+prove || fail "a comment"
+says 'test_double.theorem'
+silent 'test_program.theorem'
+silent 'test_program.mir'
+status explain
+says 'ran test_double.theorem: changed: rattle/test_double/src/lib.rt'
 
-sed -i 's/result ≡ 7/result ≡ 6/' "$work/test_program/src/main.rt"
-prove "${crates[@]}" || fail "the true contract again"
-[ -s "$proofs/test_program.mir" ] || fail "no MIR again"
-sed -i 's/2 \* (x as u64)/3 * (x as u64)/' "$work/test_double/src/lib.rt"
-if prove "${crates[@]}"; then fail "a false contract of a library was proven"; fi
-grep -q "test_double.theorem failed" "$work/log" || fail "it failed elsewhere"
-[ ! -e "$proofs/test_program.mir" ] || fail "a false contract of a library left its program's older verdict"
+sed -i 's/x as u64 \* 2/2 * (x as u64)/' "$double"
+prove || fail "another body for the same contract"
+silent 'test_program.theorem'
+says 'test_program.mir'
 
-echo "prove.sh passes"
+sed -i 's/result ≡ 2 \* x/result ≡ x * 2/' "$double"
+status status
+says 'rattle/test_program mir: stale (was proven; '
+prove || fail "another contract"
+says 'test_program.theorem'
+
+# A trial shows nothing for sure, also if it starts from what an earlier one left.
+rm "$mir"
+sed -i 's/result ≡ x \* 2/result ≡ 2 * x/' "$double"
+sed -i 's/double(3) as u8/double(3) as u8 + 0/' "$program"
+"$snek" check rattle/test_program >"$work/log" 2>&1 || fail "a trial"
+says 'trial passed, which proves nothing'
+silent 'proven'
+none_proven
+sed -i 's/result ≡ 6/result ≡ 7/' "$program"
+if "$snek" check rattle/test_program >"$work/log" 2>&1; then fail "a trial passed a false contract after a true one"; fi
+says 'goal returns'
+if "$snek" check rattle/test_program --only no_such >"$work/log" 2>&1; then fail "a trial of nothing passed"; fi
+
+if prove; then fail "a false contract was proven"; fi
+says 'rattle/test_program/src/main.rt:3:1: `main` has goals'
+says 'rattle/test_program: FAILED at test_program.theorem'
+none_proven
+sed -i 's/result ≡ 7/result ≡ 6/' "$program"
+prove || fail "the true contract again"
+[ -s "$mir" ] || fail "no MIR again"
+
+# The crate above is proven against the contract, whose own theorem fails.
+sed -i 's/2 \* (x as u64)/3 * (x as u64)/' "$double"
+sed -i 's/ + 0/ + 0 + 0/' "$program"
+if prove; then fail "a false contract of a library was proven"; fi
+grep -qE '^passed .* test_program.theorem' "$work/log" || fail "the crate above waited for the theorem below"
+says 'rattle/test_double: FAILED at test_double.theorem'
+says 'rattle/test_program: FAILED at test_double.theorem'
+none_proven
+sed -i 's/3 \* (x as u64)/2 * (x as u64)/' "$double"
+prove || fail "the true body again"
+
+# Each file in the cache is checked, whether a step still needs it or not.
+objects=("$work/cache/snek/objects"/*)
+for object in "${objects[@]}"; do
+	printf X | dd of="$object" bs=1 seek="$(($(stat -c %s "$object") / 2))" conv=notrunc status=none
+done
+rm "$mir"
+none_proven
+prove || fail "after its cache was damaged"
+says ', 0 reused'
+cmp <("$snek" status rattle/test_program --target mir) <(echo "rattle/test_program mir: proven (Rattle's MIR, $(sha256sum "$mir" | head -c 12))") ||
+	fail "it isn't proven again"
+truncate -s 20 "$work/cache/snek/steps"/*
+rm "$mir"
+none_proven
+
+prove --unproved || fail "a build without proofs"
+says 'compiled, and unproved'
+silent ': proven'
+runs test_program-unproved
+none_proven
+
+tests() { "$snek" prove --tests rattle/test_double >"$work/log" 2>&1; }
+if tests; then fail "a crate without tests passed them"; fi
+printf '#[test]\nfn doubles() {\n    assert!(double(3) == 6);\n}\n' >>"$double"
+tests || fail "a passing test"
+says "rattle/test_double: tested (Rattle's own binary)"
+sed -i 's/double(3) == 6/double(3) == 7/' "$double"
+if tests; then fail "a failing test passed"; fi
+says '0 passed, 1 failed'
+
+for words in 'prove no_such' 'prove test_program ./rattle' 'status --target wasm32' 'prove --unproven test_program' 'prove --tests rattle/test_program/..'; do
+	# shellcheck disable=SC2086 # They are words.
+	if "$snek" $words >"$work/log" 2>&1; then fail "snek $words passed"; fi
+done
+
+echo "snek passes"

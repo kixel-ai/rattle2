@@ -1,0 +1,346 @@
+-- What a step of the store does to the spans that its pieces are. No goal is cited here.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at, has_some
+from Rattle.core.specs.Sequences.Slice use Gets, GetsOr, HasAt, IsKept, LendsAt
+from RattleOwnership.References use MutValue, RefValue
+from Rattle.kuic_buffer.specs.Bytes use Fit, Span, Spans, end_of, last_end
+from Rattle.kuic_buffer.specs.Chunks use Kept, Sized, pieces_of, spans_of
+from Rattle.kuic_buffer.types use pieces-Chunk
+from Rattle.slab.specs use Accounts, All, AllHeld, Follows, Held, Unmoved, content, cut, readers_of
+from Rattle.slab.types use store-Slab, store-SliceRef
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, min, refl, take, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌^◌, ◌⊎◌
+from native.List use
+    drop-drop, drop-nil, drop-take, get_elem?, length-take, set, set-eq-take-append-cons-drop, take-append-drop, take-nil, take-take
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Slabs : Type 0
+Slabs = List store-Slab
+
+abbrev Chunks : Type 0
+Chunks = List pieces-Chunk
+
+abbrev Refs : Type 0
+Refs = List store-SliceRef
+
+abbrev pub span_of : Slabs → pieces-Chunk → Span
+span_of slabs chunk = (chunk.offset, content slabs chunk.piece)
+
+-- ---- Lists of pieces
+
+pub inside : {A : Type 0} (x y : A) → Some x ≡ Some y → x ≡ y
+inside x y is = grind only is
+
+pub pieces_join : (a b : Chunks) → pieces_of (a ++ b) ≡ pieces_of a ++ pieces_of b
+pieces_join [] _ = refl
+pieces_join (chunk ∷ a) b = ap (λ more. chunk.piece ∷ more) (pieces_join a b)
+
+pub spans_join : (slabs : Slabs) (a b : Chunks) → spans_of slabs (a ++ b) ≡ spans_of slabs a ++ spans_of slabs b
+spans_join _ [] _ = refl
+spans_join slabs (chunk ∷ a) b = ap (λ more. span_of slabs chunk ∷ more) (spans_join slabs a b)
+
+pub spans_length : (slabs : Slabs) (chunks : Chunks) → length (spans_of slabs chunks) ≡ length chunks
+spans_length _ [] = refl
+spans_length slabs (_ ∷ rest) = ap suc (spans_length slabs rest)
+
+pub spans_take : (slabs : Slabs) (n : ℕ) (chunks : Chunks) → spans_of slabs (take n chunks) ≡ take n (spans_of slabs chunks)
+spans_take _ zero _ = refl
+spans_take _ (suc _) [] = refl
+spans_take slabs (suc n) (chunk ∷ rest) = ap (λ more. span_of slabs chunk ∷ more) (spans_take slabs n rest)
+
+pub spans_drop : (slabs : Slabs) (n : ℕ) (chunks : Chunks) → spans_of slabs (drop n chunks) ≡ drop n (spans_of slabs chunks)
+spans_drop _ zero _ = refl
+spans_drop _ (suc _) [] = refl
+spans_drop slabs (suc n) (_ ∷ rest) = spans_drop slabs n rest
+
+pub span_at : (slabs : Slabs) (chunks : Chunks) (i : ℕ) (chunk : pieces-Chunk) → get_elem? chunks i ≡ Some chunk
+    → get_elem? (spans_of slabs chunks) i ≡ Some (span_of slabs chunk)
+span_at _ [] _ _ at = absurd (grind only at)
+span_at slabs (first ∷ _) zero chunk at = ap (λ (it : pieces-Chunk). Some (span_of slabs it)) (inside first chunk at)
+span_at slabs (_ ∷ rest) (suc i) chunk at = span_at slabs rest i chunk at
+
+pub sized_at : (slabs : Slabs) (chunks : Chunks) (i : ℕ) (chunk : pieces-Chunk) → get_elem? chunks i ≡ Some chunk
+    → Sized slabs chunks → length (content slabs chunk.piece) ≡ chunk.piece.len
+sized_at _ [] _ _ at _ = absurd (grind only at)
+sized_at slabs (first ∷ _) zero chunk at sized =
+    subst (λ (it : pieces-Chunk). length (content slabs it.piece) ≡ it.piece.len) (inside first chunk at) sized.0
+sized_at slabs (_ ∷ rest) (suc i) chunk at sized = sized_at slabs rest i chunk at sized.1
+
+pub held_at : (slabs : Slabs) (chunks : Chunks) (i : ℕ) (chunk : pieces-Chunk) → get_elem? chunks i ≡ Some chunk
+    → AllHeld slabs (pieces_of chunks) → Held slabs chunk.piece
+held_at _ [] _ _ at _ = absurd (grind only at)
+held_at slabs (first ∷ _) zero chunk at held = subst (λ (it : pieces-Chunk). Held slabs it.piece) (inside first chunk at) held.0
+held_at slabs (_ ∷ rest) (suc i) chunk at held = held_at slabs rest i chunk at held.1
+
+pub fit_at : (spans : Spans) (i : ℕ) (span : Span) → get_elem? spans i ≡ Some span → Fit spans → end_of span < 2 ^ 64
+fit_at [] _ _ at _ = absurd (grind only at)
+fit_at (first ∷ _) zero span at fit = subst (λ (it : Span). end_of it < 2 ^ 64) (inside first span at) fit.0
+fit_at (_ ∷ rest) (suc i) span at fit = fit_at rest i span at fit.1
+
+pub fit_join : (a b : Spans) → Fit a → Fit b → Fit (a ++ b)
+fit_join [] _ _ fit = fit
+fit_join (_ ∷ a) b fits fit = (fits.0, fit_join a b fits.1 fit)
+
+pub fit_split : (a b : Spans) → Fit (a ++ b) → Fit a × Fit b
+fit_split [] _ fit = (_, fit)
+fit_split (_ ∷ a) b fit = let more = fit_split a b fit.1 in ((fit.0, more.0), more.1)
+
+sized_join : (slabs : Slabs) (a b : Chunks) → Sized slabs a → Sized slabs b → Sized slabs (a ++ b)
+sized_join _ [] _ _ sized = sized
+sized_join slabs (_ ∷ a) b one two = (one.0, sized_join slabs a b one.1 two)
+
+sized_split : (slabs : Slabs) (a b : Chunks) → Sized slabs (a ++ b) → Sized slabs a × Sized slabs b
+sized_split _ [] _ sized = (_, sized)
+sized_split slabs (_ ∷ a) b sized = let more = sized_split slabs a b sized.1 in ((sized.0, more.0), more.1)
+
+-- What a chunk says of its end is so.
+pub ends : (slabs : Slabs) (chunks : Chunks) (i : ℕ) (chunk : pieces-Chunk) → get_elem? chunks i ≡ Some chunk → Kept slabs chunks
+    → (end_of (span_of slabs chunk) ≡ chunk.offset + chunk.piece.len) × (chunk.offset + chunk.piece.len < 2 ^ 64)
+ends slabs chunks i chunk at kept =
+    let len = sized_at slabs chunks i chunk at kept.1 in
+    let fits = fit_at (spans_of slabs chunks) i (span_of slabs chunk) (span_at slabs chunks i chunk at) kept.2 in
+    (omega only len, omega only (len, fits))
+
+-- ---- What stays
+
+pub spans_stay : (old new : Slabs) (chunks : Chunks) → Unmoved old new (pieces_of chunks) → spans_of new chunks ≡ spans_of old chunks
+spans_stay _ _ [] _ = refl
+spans_stay old new (chunk ∷ rest) same =
+    ap (λ bytes. (chunk.offset, bytes) ∷ spans_of new rest) same.0 ∙ ap (λ more. span_of old chunk ∷ more) (spans_stay old new rest same.1)
+
+sized_stay : (old new : Slabs) (chunks : Chunks) → Unmoved old new (pieces_of chunks) → Sized old chunks → Sized new chunks
+sized_stay _ _ [] _ _ = _
+sized_stay old new (chunk ∷ rest) same sized = (ap (λ (it : List ℕ). length it) same.0 ∙ sized.0, sized_stay old new rest same.1 sized.1)
+
+-- ---- One piece among others
+
+readers_join : (i : ℕ) (a b : Refs) → readers_of i (a ++ b) ≡ readers_of i a + readers_of i b
+readers_join i [] b = omega
+readers_join i (_ ∷ a) b = omega (readers_join i a b)
+
+all_join : (P : store-SliceRef → Type 0) (a b : Refs) → All P a → All P b → All P (a ++ b)
+all_join _ [] _ _ all = all
+all_join P (_ ∷ a) b one two = (one.0, all_join P a b one.1 two)
+
+all_split : (P : store-SliceRef → Type 0) (a b : Refs) → All P (a ++ b) → All P a × All P b
+all_split _ [] _ all = (_, all)
+all_split P (_ ∷ a) b all = let more = all_split P a b all.1 in ((all.0, more.0), more.1)
+
+abbrev Out : Slabs → Refs → Type 0
+Out slabs = Accounts slabs (λ _. 0)
+
+to_front : (slabs : Slabs) (a b : Refs) (piece : store-SliceRef) → Out slabs (a ++ (piece ∷ b)) → Out slabs (piece ∷ (a ++ b))
+to_front slabs a b piece out =
+    let all = all_split (Held slabs) a (piece ∷ b) out.2 in
+    ((λ i slab at. omega (readers_join i a (piece ∷ b), readers_join i a b, out.0 i slab at)), out.1,
+      (all.1.0, all_join (Held slabs) a b all.0 all.1.1))
+
+from_front : (slabs : Slabs) (a b : Refs) (piece : store-SliceRef) → Out slabs (piece ∷ (a ++ b)) → Out slabs (a ++ (piece ∷ b))
+from_front slabs a b piece out =
+    let all = all_split (Held slabs) a b out.2.1 in
+    ((λ i slab at. omega (readers_join i a (piece ∷ b), readers_join i a b, out.0 i slab at)), out.1,
+      all_join (Held slabs) a (piece ∷ b) all.0 (out.2.0, all.1))
+
+-- ---- Steps
+
+-- A new one between others.
+pub put_in : (old new : Slabs) (a b : Chunks) (chunk : pieces-Chunk)
+    → Follows old [ chunk.piece ] new → Kept old (a ++ b)
+    → length (content new chunk.piece) ≡ chunk.piece.len → chunk.offset + chunk.piece.len < 2 ^ 64
+    → Kept new (a ++ (chunk ∷ b)) × (spans_of new (a ++ (chunk ∷ b)) ≡ spans_of old a ++ (span_of new chunk ∷ spans_of old b))
+put_in old new a b chunk follows kept len fits =
+    let step = follows (λ _. 0) (pieces_of (a ++ b)) kept.0 in
+    let out = from_front new (pieces_of a) (pieces_of b) chunk.piece
+      (subst (λ refs. Out new (chunk.piece ∷ refs)) (pieces_join a b) step.0) in
+    let moved = all_split (λ piece. content new piece ≡ content old piece) (pieces_of a) (pieces_of b)
+      (subst (Unmoved old new) (pieces_join a b) step.1) in
+    let sized = sized_split old a b kept.1 in
+    let spans : spans_of new (a ++ (chunk ∷ b)) ≡ spans_of old a ++ (span_of new chunk ∷ spans_of old b) =
+      spans_join new a (chunk ∷ b)
+        ∙ ap (λ front. front ++ (span_of new chunk ∷ spans_of new b)) (spans_stay old new a moved.0)
+        ∙ ap (λ rest. spans_of old a ++ (span_of new chunk ∷ rest)) (spans_stay old new b moved.1) in
+    let fit = fit_split (spans_of old a) (spans_of old b) (subst Fit (spans_join old a b) kept.2) in
+    ((subst (Out new) (sym (pieces_join a (chunk ∷ b))) out,
+      sized_join new a (chunk ∷ b) (sized_stay old new a moved.0 sized.0) (len, sized_stay old new b moved.1 sized.1),
+      subst Fit (sym spans) (fit_join (spans_of old a) (span_of new chunk ∷ spans_of old b) fit.0 (omega only (len, fits), fit.1))),
+      spans)
+
+-- One is another now, and the others stay.
+pub change : (old new : Slabs) (a b : Chunks) (one two : pieces-Chunk)
+    → ((others : Refs) → Out old (one.piece ∷ others) → Out new (two.piece ∷ others) × Unmoved old new others)
+    → Kept old (a ++ (one ∷ b))
+    → length (content new two.piece) ≡ two.piece.len → two.offset + two.piece.len < 2 ^ 64
+    → Kept new (a ++ (two ∷ b)) × (spans_of new (a ++ (two ∷ b)) ≡ spans_of old a ++ (span_of new two ∷ spans_of old b))
+change old new a b one two step_of kept len fits =
+    let step = step_of (pieces_of a ++ pieces_of b)
+      (to_front old (pieces_of a) (pieces_of b) one.piece (subst (Out old) (pieces_join a (one ∷ b)) kept.0)) in
+    let out = from_front new (pieces_of a) (pieces_of b) two.piece step.0 in
+    let moved = all_split (λ piece. content new piece ≡ content old piece) (pieces_of a) (pieces_of b) step.1 in
+    let sized = sized_split old a (one ∷ b) kept.1 in
+    let spans : spans_of new (a ++ (two ∷ b)) ≡ spans_of old a ++ (span_of new two ∷ spans_of old b) =
+      spans_join new a (two ∷ b)
+        ∙ ap (λ front. front ++ (span_of new two ∷ spans_of new b)) (spans_stay old new a moved.0)
+        ∙ ap (λ rest. spans_of old a ++ (span_of new two ∷ rest)) (spans_stay old new b moved.1) in
+    let fit = fit_split (spans_of old a) (span_of old one ∷ spans_of old b) (subst Fit (spans_join old a (one ∷ b)) kept.2) in
+    ((subst (Out new) (sym (pieces_join a (two ∷ b))) out,
+      sized_join new a (two ∷ b) (sized_stay old new a moved.0 sized.0) (len, sized_stay old new b moved.1 sized.1.1),
+      subst Fit (sym spans) (fit_join (spans_of old a) (span_of new two ∷ spans_of old b) fit.0 (omega only (len, fits), fit.1.1))),
+      spans)
+
+-- One is gone.
+pub take_out : (old new : Slabs) (a b : Chunks) (one : pieces-Chunk)
+    → ((others : Refs) → Out old (one.piece ∷ others) → Out new others × Unmoved old new others)
+    → Kept old (a ++ (one ∷ b))
+    → Kept new (a ++ b) × (spans_of new (a ++ b) ≡ spans_of old a ++ spans_of old b)
+take_out old new a b one step_of kept =
+    let step = step_of (pieces_of a ++ pieces_of b)
+      (to_front old (pieces_of a) (pieces_of b) one.piece (subst (Out old) (pieces_join a (one ∷ b)) kept.0)) in
+    let moved = all_split (λ piece. content new piece ≡ content old piece) (pieces_of a) (pieces_of b) step.1 in
+    let sized = sized_split old a (one ∷ b) kept.1 in
+    let spans : spans_of new (a ++ b) ≡ spans_of old a ++ spans_of old b =
+      spans_join new a b
+        ∙ ap (λ front. front ++ spans_of new b) (spans_stay old new a moved.0)
+        ∙ ap (λ rest. spans_of old a ++ rest) (spans_stay old new b moved.1) in
+    let fit = fit_split (spans_of old a) (span_of old one ∷ spans_of old b) (subst Fit (spans_join old a (one ∷ b)) kept.2) in
+    ((subst (Out new) (sym (pieces_join a b)) step.0,
+      sized_join new a b (sized_stay old new a moved.0 sized.0) (sized_stay old new b moved.1 sized.1.1),
+      subst Fit (sym spans) (fit_join (spans_of old a) (spans_of old b) fit.0 fit.1.1)),
+      spans)
+
+-- ---- A shorter view of one
+
+-- Only the view changes, so nobody else sees it.
+pub narrowed : (slabs : Slabs) (one two : store-SliceRef) (others : Refs)
+    → two.slab ≡ one.slab → one.offset ≤ two.offset → two.offset + two.len ≤ one.offset + one.len
+    → Out slabs (one ∷ others) → Out slabs (two ∷ others) × Unmoved slabs slabs others
+narrowed slabs one two others same after within out =
+    (((λ i slab at. ap (λ s. readers_of i (record two { slab = s } ∷ others) + 0) same ∙ out.0 i slab at), out.1,
+      ((out.2.0.0, ap (get_elem? slabs) same ∙ out.2.0.1, omega only (after, within, out.2.0.2)), out.2.1)),
+      unmoved others)
+  where
+    unmoved : (pieces : Refs) → Unmoved slabs slabs pieces
+    unmoved [] = _
+    unmoved (_ ∷ rest) = (refl, unmoved rest)
+
+-- ---- One that `get_mut` lent, by its index
+
+pub lent_one : {A : Type 0} (got : Option (MutValue A)) (whole : MutValue (List A)) (i : ℕ) (part : MutValue A)
+    → GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole) got → got ≡ Some part
+    → (get_elem? whole.old i ≡ Some part.old) × (whole.new ≡ set whole.old i part.new)
+lent_one got whole i part gets is = (subst (GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole)) is gets).1
+
+pub lent_none : {A : Type 0} (got : Option (MutValue A)) (whole : MutValue (List A)) (i : ℕ)
+    → GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole) got → got ≡ None
+    → (length whole.old ≤ i) × (whole.new ≡ whole.old)
+lent_none got whole i gets is =
+    let none = subst (GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole)) is gets in
+    (elim (split i (length whole.old)) [ inl below ↦ absurd (none.0 below) | inr above ↦ above ], none.1)
+  where
+    split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+    split a b = omega
+
+pub got_one : {A : Type 0} (got : Option (RefValue A)) (all : List A) (i : ℕ) (it : RefValue A)
+    → Gets (i < length all) (λ (it : RefValue A). HasAt all i it.now) got → got ≡ Some it → get_elem? all i ≡ Some it.now
+got_one got all i it gets is = (subst (Gets (i < length all) (λ (it : RefValue _). HasAt all i it.now)) is gets).1
+
+pub got_last : {A : Type 0} (got : Option (RefValue A)) (all : List A) (it : RefValue A)
+    → Gets (0 < length all) (λ (it : RefValue A). HasAt all (length all - 1) it.now) got → got ≡ Some it
+    → get_elem? all (length all - 1) ≡ Some it.now
+got_last got all it gets is = (subst (Gets (0 < length all) (λ (it : RefValue _). HasAt all (length all - 1) it.now)) is gets).1
+
+pub got_none : {A : Type 0} (got : Option (RefValue A)) (all : List A) (i : ℕ)
+    → Gets (i < length all) (λ (it : RefValue A). HasAt all i it.now) got → got ≡ None → length all ≤ i
+got_none got all i gets is =
+    let none = subst (Gets (i < length all) (λ (it : RefValue _). HasAt all i it.now)) is gets in
+    elim (split i (length all)) [ inl below ↦ absurd (none below) | inr above ↦ above ]
+  where
+    split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+    split a b = omega
+
+pub set_same : {A : Type 0} (all : List A) (i : ℕ) (it : A) → get_elem? all i ≡ Some it → set all i it ≡ all
+set_same [] _ _ _ = refl
+set_same (first ∷ rest) zero it at = ap (λ x. x ∷ rest) (sym (inside first it at))
+set_same (first ∷ rest) (suc i) it at = ap (λ more. first ∷ more) (set_same rest i it at)
+
+-- The list around one of its items.
+pub around : {A : Type 0} (all : List A) (i : ℕ) (it : A) → get_elem? all i ≡ Some it → all ≡ take i all ++ (it ∷ drop (suc i) all)
+around all i it at = sym (take-append-drop i all) ∙ ap (λ rest. take i all ++ rest) (drop_at all i at)
+
+pub change_at : (old new : Slabs) (chunks : Chunks) (i : ℕ) (one two : pieces-Chunk) → get_elem? chunks i ≡ Some one
+    → ((others : Refs) → Out old (one.piece ∷ others) → Out new (two.piece ∷ others) × Unmoved old new others)
+    → Kept old chunks
+    → length (content new two.piece) ≡ two.piece.len → two.offset + two.piece.len < 2 ^ 64
+    → Kept new (set chunks i two) × (spans_of new (set chunks i two) ≡ set (spans_of old chunks) i (span_of new two))
+change_at old new chunks i one two at step kept len fits =
+    let is : set chunks i two ≡ take i chunks ++ (two ∷ drop (suc i) chunks) = set-eq-take-append-cons-drop chunks i two (at_bound chunks i at) in
+    let done = change old new (take i chunks) (drop (suc i) chunks) one two step (subst (Kept old) (around chunks i one at) kept) len fits in
+    let spans = spans_of old chunks in
+    let bound : i < length spans = omega (at_bound chunks i at, spans_length old chunks) in
+    (subst (Kept new) (sym is) done.0,
+      ap (spans_of new) is ∙ done.1
+        ∙ ap (λ front. front ++ (span_of new two ∷ spans_of old (drop (suc i) chunks))) (spans_take old i chunks)
+        ∙ ap (λ rest. take i spans ++ (span_of new two ∷ rest)) (spans_drop old (suc i) chunks)
+        ∙ sym (set-eq-take-append-cons-drop spans i (span_of new two) bound))
+
+pub take_at : (old new : Slabs) (chunks : Chunks) (i : ℕ) (one : pieces-Chunk) → get_elem? chunks i ≡ Some one
+    → ((others : Refs) → Out old (one.piece ∷ others) → Out new others × Unmoved old new others)
+    → Kept old chunks
+    → Kept new (take i chunks ++ drop (suc i) chunks)
+      × (spans_of new (take i chunks ++ drop (suc i) chunks) ≡ take i (spans_of old chunks) ++ drop (suc i) (spans_of old chunks))
+take_at old new chunks i one at step kept =
+    let done = take_out old new (take i chunks) (drop (suc i) chunks) one step (subst (Kept old) (around chunks i one at) kept) in
+    (done.0,
+      done.1 ∙ ap (λ front. front ++ spans_of old (drop (suc i) chunks)) (spans_take old i chunks)
+        ∙ ap (λ rest. take i (spans_of old chunks) ++ rest) (spans_drop old (suc i) chunks))
+
+pub put_at : (old new : Slabs) (chunks : Chunks) (i : ℕ) (chunk : pieces-Chunk)
+    → Follows old [ chunk.piece ] new → Kept old chunks
+    → length (content new chunk.piece) ≡ chunk.piece.len → chunk.offset + chunk.piece.len < 2 ^ 64
+    → Kept new (take i chunks ++ (chunk ∷ drop i chunks))
+      × (spans_of new (take i chunks ++ (chunk ∷ drop i chunks))
+        ≡ take i (spans_of old chunks) ++ (span_of new chunk ∷ drop i (spans_of old chunks)))
+put_at old new chunks i chunk follows kept len fits =
+    let done = put_in old new (take i chunks) (drop i chunks) chunk follows (subst (Kept old) (sym (take-append-drop i chunks)) kept) len fits in
+    (done.0,
+      done.1 ∙ ap (λ front. front ++ (span_of new chunk ∷ spans_of old (drop i chunks))) (spans_take old i chunks)
+        ∙ ap (λ rest. take i (spans_of old chunks) ++ (span_of new chunk ∷ rest)) (spans_drop old i chunks))
+
+-- Nothing comes or goes.
+pub stay : (old new : Slabs) (chunks : Chunks) → Follows old [] new → Kept old chunks
+    → Kept new chunks × (spans_of new chunks ≡ spans_of old chunks)
+stay old new chunks follows kept =
+    let step = follows (λ _. 0) (pieces_of chunks) kept.0 in
+    let spans = spans_stay old new chunks step.1 in
+    ((step.0, sized_stay old new chunks step.1 kept.1, subst Fit (sym spans) kept.2), spans)
+
+-- ---- What a shorter view reads
+
+pub later : (slabs : Slabs) (one two : store-SliceRef) (count : ℕ) → two.slab ≡ one.slab → two.offset ≡ one.offset + count
+    → two.len ≡ one.len - count → content slabs two ≡ drop count (content slabs one)
+later slabs one two count same offset len = go (get_elem? slabs one.slab) (ap (get_elem? slabs) same)
+  where
+    go : (slab : Option store-Slab) → get_elem? slabs two.slab ≡ slab → cut two (get_elem? slabs two.slab) ≡ drop count (cut one slab)
+    go None at = ap (cut two) at ∙ sym (drop-nil count)
+    go (Some slab) at =
+      ap (cut two) at ∙ ap (λ n. take n (drop two.offset slab.bytes)) len
+        ∙ ap (λ n. take (one.len - count) (drop n slab.bytes)) offset
+        ∙ ap (take (one.len - count)) (sym (drop-drop count one.offset slab.bytes))
+        ∙ sym (drop-take count one.len (drop one.offset slab.bytes))
+
+pub shorter : (slabs : Slabs) (one two : store-SliceRef) (len : ℕ) → two.slab ≡ one.slab → two.offset ≡ one.offset
+    → two.len ≡ min len one.len → content slabs two ≡ take len (content slabs one)
+shorter slabs one two len same offset less = go (get_elem? slabs one.slab) (ap (get_elem? slabs) same)
+  where
+    go : (slab : Option store-Slab) → get_elem? slabs two.slab ≡ slab → cut two (get_elem? slabs two.slab) ≡ take len (cut one slab)
+    go None at = ap (cut two) at ∙ sym (take-nil len)
+    go (Some slab) at =
+      ap (cut two) at ∙ ap (λ n. take n (drop two.offset slab.bytes)) less
+        ∙ ap (λ n. take (min len one.len) (drop n slab.bytes)) offset
+        ∙ sym (take-take len one.len (drop one.offset slab.bytes))
+
+pub none_after : {A : Type 0} (all : List A) (i : ℕ) → length all ≤ i → drop i all ≡ []
+none_after [] zero _ = refl
+none_after [] (suc _) _ = refl
+none_after (_ ∷ _) zero le = absurd (omega le)
+none_after (_ ∷ rest) (suc i) le = none_after rest i (omega le)

@@ -18,6 +18,7 @@ impl Chunk {
     fn end(&self) -> u64
         requires { self.now.offset + self.now.piece.len < 2 ^ 64 }
         ensures { result ≡ self.now.offset + self.now.piece.len }
+        ensures short { self.now.piece.len < 2 ^ 32 }
     {
         self.offset + self.piece.len() as u64
     }
@@ -28,9 +29,7 @@ pub(crate) struct Pieces {
     slab: StreamSlab,
     chunks: VecDeque<Chunk>,
     /// Every piece that is out is here, so a slab that has none is used again.
-    ghost out: { specs.Accounts slab.slabs (λ _. 0) (specs.pieces_of chunks) },
-    ghost sized: { specs.Sized slab.slabs chunks },
-    ghost fit: { specs.Fit (specs.spans_of slab.slabs chunks) },
+    ghost kept: { specs.Kept slab.slabs chunks },
 }
 
 impl Model for Pieces {
@@ -86,7 +85,6 @@ impl Pieces {
     /// The first that ends after `offset`, by a binary search.
     #[total]
     pub fn find(&self, offset: u64) -> usize
-        requires { specs.Ordered 0 self.now }
         ensures within { result ≤ length self.now }
         ensures before { specs.last_end 0 (take result self.now) ≤ offset }
         ensures after { (span : specs.Span) → get_elem? self.now result ≡ Some span → offset < specs.end_of span }

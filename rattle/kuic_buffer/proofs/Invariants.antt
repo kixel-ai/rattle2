@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_buffer.crate.given use
+    pieces-impl-Pieces-cut-given, pieces-impl-Pieces-find-given, pieces-impl-Pieces-skip-given
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, cut, end_of, last_end, skip, total
+from Rattle.kuic_buffer.specs.Chunks use Kept, spans_of
+from RattleGenerated.Prelude use Some, length, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub pieces-impl-Pieces-find {𝓁} : pieces-impl-Pieces-find-given {𝓁, _}
+pieces-impl-Pieces-find = record {
+  search = λ now.
+      let spans = spans_of now.fields_of-self.slab.slabs now.fields_of-self.chunks in
+      record {
+        within : (now.low ≤ now.high) × (now.high ≤ length spans);
+        before : last_end 0 (take now.low spans) ≤ now.offset;
+        after : (span : Span) → get_elem? spans now.high ≡ Some span → now.offset < end_of span;
+      };
+  search-measure = λ now. now.high - now.low;
+}
+
+abbrev pub pieces-impl-Pieces-skip {𝓁} : pieces-impl-Pieces-skip-given {𝓁, _}
+pieces-impl-Pieces-skip = record {
+  skip = λ now. record {
+    kept : Kept now.fields_of-self.slab.slabs now.fields_of-self.chunks;
+    same : skip now.to (spans_of now.fields_of-self.slab.slabs now.fields_of-self.chunks) ≡ skip now.to now.args.self.old;
+  };
+  skip-measure = λ now. length now.fields_of-self.chunks;
+}
+
+abbrev pub pieces-impl-Pieces-cut {𝓁} : pieces-impl-Pieces-cut-given {𝓁, _}
+pieces-impl-Pieces-cut = record {
+  cut = λ now.
+      let spans = spans_of now.fields_of-self.slab.slabs now.fields_of-self.chunks in
+      record {
+        kept : Kept now.fields_of-self.slab.slabs now.fields_of-self.chunks;
+        ordered : Ordered 0 spans;
+        same : cut now.end spans ≡ cut now.end now.args.self.old;
+        count : total spans + now.count ≡ total now.args.self.old;
+      };
+  cut-measure = λ now. length now.fields_of-self.chunks;
+}

@@ -1,7 +1,7 @@
 -- What the pieces of slabs read, as spans.
-from Rattle.kuic_buffer.specs.Bytes use Spans
+from Rattle.kuic_buffer.specs.Bytes use Fit, Spans
 from Rattle.kuic_buffer.types use pieces-Chunk
-from Rattle.slab.specs use content
+from Rattle.slab.specs use Accounts, content
 from Rattle.slab.types use store-Slab, store-SliceRef
 from RattleGenerated.Prelude use List, [], length, ⊤, ◌≡◌, ◌∷◌
 
@@ -17,3 +17,7 @@ spans_of slabs (chunk ∷ rest) = (chunk.offset, content slabs chunk.piece) ∷ 
 abbrev pub Sized : List store-Slab → List pieces-Chunk → Type 0
 Sized _ [] = ⊤
 Sized slabs (chunk ∷ rest) = (length (content slabs chunk.piece) ≡ chunk.piece.len) × Sized slabs rest
+
+-- Every piece that is out is here, so a slab that has none is used again. And each ends before 2^64.
+abbrev pub Kept : List store-Slab → List pieces-Chunk → Type 0
+Kept slabs chunks = Accounts slabs (λ _. 0) (pieces_of chunks) × Sized slabs chunks × Fit (spans_of slabs chunks)

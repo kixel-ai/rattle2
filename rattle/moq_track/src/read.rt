@@ -2,16 +2,17 @@
 
 use crate::engine::{Engine, Event};
 use crate::parts::{Parked, Place, Reader};
-use rangemap::one_sided::at_or_after;
 use track_parts::group::Found;
-use track_parts::ledger::{Entry, FREE, RECORDED};
+use track_parts::ledger::{Entry, RECORDED};
+use track_parts::owed::Ticket;
 use track_parts::table::Id;
+use track_parts::timeline::{Landed, Spot};
 
 /// What a reader finds next.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
-    Wait,
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call. Only parking makes a ticket.
+    Wait(Ticket),
     /// Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
     Chunk { len: u32, last: bool },
     /// A group starts.
@@ -37,8 +38,8 @@ impl Engine {
         let next = match start {
             Some(start) => start,
             None => match it.latest {
-                Some(_) => it.tail.next().saturating_sub(1),
-                None => it.tail.next(),
+                Some(_) => it.line.next().saturating_sub(1),
+                None => it.line.next(),
             },
         };
         let record = self.ledger.open(Entry::new(0, RECORDED, 0))?;
@@ -77,7 +78,7 @@ impl Engine {
         let Some(it) = self.readers.get_mut(reader) else { return Step::End };
         if let Some(parked) = it.parked {
             if self.is_parked(parked, waker) {
-                return Step::Wait;
+                return Step::Wait(parked.ticket);
             }
             self.unpark(reader);
         }
@@ -97,7 +98,7 @@ impl Engine {
         }
         match parked.place {
             Place::Group(id) => match self.groups.get(id) {
-                Some(cached) => cached.group.epoch() == parked.epoch,
+                Some(cached) => cached.group.epoch() == parked.ticket.epoch(),
                 None => false,
             },
             Place::Tail | Place::Gap(_) => false,
@@ -114,29 +115,19 @@ impl Engine {
         match parked.place {
             Place::Group(id) => {
                 if let Some(cached) = self.groups.get_mut(id) {
-                    if cached.group.epoch() == parked.epoch {
+                    if cached.group.epoch() == parked.ticket.epoch() {
                         cached.group.cancel(slot, &mut self.woken);
                     }
                 }
             }
             Place::Tail => {
                 if let Some(it) = self.tracks.get_mut(track) {
-                    if it.tail.epoch() == parked.epoch {
-                        it.tail.cancel(slot, &mut self.woken);
-                    }
+                    it.line.cancel(parked.ticket, slot, &mut self.woken);
                 }
             }
             Place::Gap(key) => {
                 if let Some(it) = self.tracks.get_mut(track) {
-                    let mut left = it.gaps.len();
-                    'gaps: while left > 0 {
-                        left -= 1;
-                        if let Some(gap) = it.gaps.get_mut(left) {
-                            if gap.contains(key) {
-                                gap.cancel(slot, &mut self.woken);
-                            }
-                        }
-                    }
+                    it.line.cancel_late(key, slot, &mut self.woken);
                 }
             }
         }
@@ -174,14 +165,13 @@ impl Engine {
                     self.leave(reader);
                     return Step::Dropped(key);
                 }
-                if cached.group.park(reader.slot(), waker, until) {
-                    it.parked = Some(Parked { place: Place::Group(group), epoch: cached.group.epoch(), waker });
-                    if until != u64::MAX {
-                        let track = it.track;
-                        self.wait_until(track, until);
-                    }
+                let Some(ticket) = cached.group.park(reader.slot(), waker, until) else { return Step::End };
+                it.parked = Some(Parked { place: Place::Group(group), ticket, waker });
+                if until != u64::MAX {
+                    let track = it.track;
+                    self.wait_until(track, until);
                 }
-                Step::Wait
+                Step::Wait(ticket)
             }
             Found::Shed(position) => {
                 it.position = position;
@@ -269,47 +259,29 @@ impl Engine {
         }
         let id = it.track;
         let Some(track) = self.tracks.get_mut(id) else { return Step::End };
-        if key >= track.tail.next() {
-            if !track.tail.is_open() {
-                return Step::End;
-            }
-            if track.tail.park(key, reader.slot(), waker) {
-                it.parked = Some(Parked { place: Place::Tail, epoch: track.tail.epoch(), waker });
-            }
-            return Step::Wait;
-        }
-        // The first that is here, that may still come, or that can be asked for.
-        let mut found = track.tail.next();
-        if let Some((first, group)) = at_or_after(&track.groups, &key) {
-            if *first == key {
-                let group = *group;
+        let mut found = match track.line.find(key) {
+            Spot::Here(group) => {
                 self.enter(reader, group);
                 return Step::Group(key);
             }
-            found = found.min(*first);
-        }
-        let mut at = 0;
-        'gaps: while at < track.gaps.len() {
-            if let Some(gap) = track.gaps.get_mut(at) {
-                if gap.contains(key) {
-                    let opened = gap.opened();
-                    let until = opened.saturating_add(self.config.grace.min(it.budget));
-                    if until <= self.now {
-                        let last = gap.last();
-                        it.next = last.saturating_add(1);
-                        return Step::Skipped(last);
-                    }
-                    gap.park(key, reader.slot(), waker, until);
-                    it.parked = Some(Parked { place: Place::Gap(key), epoch: 0, waker });
-                    self.wait_until(id, until);
-                    return Step::Wait;
-                }
-                if gap.first() > key {
-                    found = found.min(gap.first());
-                }
+            Spot::Next => {
+                let Some(ticket) = track.line.park(key, reader.slot(), waker) else { return Step::End };
+                it.parked = Some(Parked { place: Place::Tail, ticket, waker });
+                return Step::Wait(ticket);
             }
-            at += 1;
-        }
+            Spot::Late { opened, last } => {
+                let until = opened.saturating_add(self.config.grace.min(it.budget));
+                let ticket = if until <= self.now { None } else { track.line.park_late(key, reader.slot(), waker, until) };
+                let Some(ticket) = ticket else {
+                    it.next = last.saturating_add(1);
+                    return Step::Skipped(last);
+                };
+                it.parked = Some(Parked { place: Place::Gap(key), ticket, waker });
+                self.wait_until(id, until);
+                return Step::Wait(ticket);
+            }
+            Spot::Gone(next) => next,
+        };
         if track.fills {
             if track.lost.contains(key) {
                 return self.fetch(reader, id, key);
@@ -334,10 +306,15 @@ impl Engine {
             return Step::Skipped(key);
         };
         self.found(track, key);
+        let now = self.now;
         if let Some(it) = self.tracks.get_mut(track) {
-            it.groups.insert(key, id);
+            if let Landed::Refused = it.line.land(key, id, now, &mut self.woken) {
+                self.let_go(track, key, id);
+                return Step::Skipped(key);
+            }
             it.order.push_back(id);
         }
+        self.bill_gaps(track);
         if let Some(cached) = self.groups.get_mut(id) {
             cached.passed = self.now;
         }

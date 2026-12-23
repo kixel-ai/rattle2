@@ -148,7 +148,8 @@ impl Engine {
             let Some(cached) = self.groups.get_mut(latest) else { continue };
             let end = cached.taken;
             if cached.group.head_bytes() > 0 && end >= cached.group.base() {
-                cached.group.cool(&mut self.store);
+                let unbilled = cached.group.cool(&mut self.store);
+                unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
             }
             self.shed(latest, Shed { end, debt: u64::MAX, cap: u64::MAX });
         }
@@ -162,9 +163,9 @@ impl Engine {
             self.abort(id);
             return;
         }
-        cached.group.shed(&mut self.store, Shed { end: u64::MAX, debt: u64::MAX, cap: u64::MAX }, 0);
-        cached.group.cool(&mut self.store);
-        self.refresh(id);
+        let shed = cached.group.shed(&mut self.store, Shed { end: u64::MAX, debt: u64::MAX, cap: u64::MAX }, 0);
+        let unbilled = shed.then(cached.group.cool(&mut self.store));
+        unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
     }
 
     #[total]
@@ -265,7 +266,7 @@ impl Engine {
         let mut groups = Vec::new();
         let mut more: u64 = 0;
         if first <= last {
-            'groups: for (_, id) in it.groups.range(first..=last) {
+            'groups: for (_, id) in it.line.groups().range(first..=last) {
                 groups.push(*id);
                 if let Some(cached) = self.groups.get(*id) {
                     if cached.pins == 0 {

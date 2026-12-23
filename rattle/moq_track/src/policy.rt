@@ -10,7 +10,6 @@ use std::collections::VecDeque;
 use track_parts::group::Shed;
 use track_parts::ledger::{Entry, FLOATING, FREE, HELD, PINNED, RECORDED};
 use track_parts::table::Id;
-use track_parts::tail::Gap;
 
 /// How many groups a write looks at to pay its debt, or for unused ones.
 const SCAN: usize = 4;
@@ -210,7 +209,7 @@ impl Engine {
     fn evict(&mut self, track: Id, id: Id, lose: bool) {
         let Some(owner) = self.owner_in(track, id) else { return };
         if let Some(it) = self.tracks.get_mut(track) {
-            it.groups.remove(&owner.key);
+            it.line.remove(owner.key);
         }
         if lose {
             self.lose(track, owner.key);
@@ -278,7 +277,7 @@ impl Engine {
     #[total]
     pub(crate) fn bill_gaps(&mut self, track: Id) {
         let Some(it) = self.tracks.get(track) else { return };
-        let bytes = (it.gaps.len() as u64).saturating_mul(self.config.gap);
+        let bytes = (it.line.gaps() as u64).saturating_mul(self.config.gap);
         self.ledger.change(&it.gaps_bill, Entry::new(bytes, FREE, 0));
     }
 
@@ -286,14 +285,15 @@ impl Engine {
     #[total]
     fn shed_gaps(&mut self, track: Id, now: &mut Payment, cap: u64) {
         let mut left = match self.tracks.get(track) {
-            Some(it) => it.gaps.len(),
+            Some(it) => it.line.gaps(),
             None => 0,
         };
         'gaps: while left > 0 && now.debt > 0 && now.paid < cap {
             left -= 1;
             let Some(it) = self.tracks.get_mut(track) else { break };
-            let Some(gap) = it.gaps.pop_front() else { break };
-            gap.close(&mut self.woken);
+            if !it.line.pop_gap(&mut self.woken) {
+                break;
+            }
             self.bill_gaps(track);
             now.debt = now.debt.saturating_sub(self.config.gap);
             now.paid = now.paid.saturating_add(self.config.gap);
@@ -348,8 +348,9 @@ impl Engine {
         if cached.pins > 0 || cached.group.head_bytes() == 0 || cached.group.head_bytes() > debt {
             return 0;
         }
-        let freed = cached.group.cool(&mut self.store);
-        self.refresh(latest);
+        let unbilled = cached.group.cool(&mut self.store);
+        let freed = unbilled.freed();
+        unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
         freed
     }
 
@@ -534,20 +535,8 @@ impl Engine {
         if it.due > now {
             return it.due;
         }
-        let mut due = u64::MAX;
-        let mut left = it.gaps.len();
-        'gaps: while left > 0 {
-            left -= 1;
-            let Some(mut gap) = it.gaps.pop_front() else { break };
-            let end = gap.opened().saturating_add(grace);
-            if end <= now {
-                gap.close(&mut self.woken);
-                continue;
-            }
-            due = due.min(end).min(gap.expire(now, &mut self.woken));
-            it.gaps.push_back(gap);
-        }
-        'groups: for (_, id) in it.groups.iter() {
+        let mut due = it.line.expire(now, grace, &mut self.woken);
+        'groups: for (_, id) in it.line.groups().iter() {
             if let Some(cached) = self.groups.get_mut(*id) {
                 due = due.min(cached.group.expire(now, &mut self.woken));
             }
@@ -555,33 +544,5 @@ impl Engine {
         it.due = due;
         self.bill_gaps(track);
         due
-    }
-
-    /// A late group came: its gap is two, or none.
-    #[total]
-    pub(crate) fn close_gap(&mut self, track: Id, key: u64) {
-        let Some(it) = self.tracks.get_mut(track) else { return };
-        let mut left = it.gaps.len();
-        'gaps: while left > 0 {
-            left -= 1;
-            let Some(gap) = it.gaps.pop_front() else { break };
-            if !gap.contains(key) {
-                it.gaps.push_back(gap);
-                continue;
-            }
-            let opened = gap.opened();
-            let (first, last) = gap.close(&mut self.woken);
-            if key > first {
-                if let Some(below) = Gap::new(first, key - 1, opened) {
-                    it.gaps.push_back(below);
-                }
-            }
-            if key < last {
-                if let Some(above) = Gap::new(key + 1, last, opened) {
-                    it.gaps.push_back(above);
-                }
-            }
-        }
-        self.bill_gaps(track);
     }
 }

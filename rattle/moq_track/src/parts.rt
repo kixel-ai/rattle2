@@ -4,9 +4,10 @@ use rangemap::set::RangeInclusiveSet;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
 use track_parts::ledger::{Bill, Entry, FLOATING, FREE, HELD, PINNED, PINS};
+use track_parts::owed::Ticket;
 use track_parts::slots::Price;
 use track_parts::table::Id;
-use track_parts::tail::{Gap, Tail};
+use track_parts::timeline::Timeline;
 
 /// How much is kept, and for how long. Times are in the caller's ticks, of which moq-net has ten a second.
 #[derive(Clone, Copy)]
@@ -183,7 +184,9 @@ impl Cached {
 
     /// What its content counts for. A live edge that still grows can lose its front, so only a finished one is spared.
     #[total]
-    pub fn content_entry(&self) -> Entry {
+    pub fn content_entry(&self) -> Entry
+        ensures { result.bytes ≡ track_parts.specs.cost_of self.now.group }
+    {
         let edge = self.edges > 0;
         let tab = if self.floor || edge { self.tab } else { FREE };
         Entry {
@@ -218,11 +221,8 @@ pub(crate) struct Track {
     pub listed: bool,
     /// Whether evicted groups can be asked for again.
     pub fills: bool,
-    pub groups: BTreeMap<u64, Id>,
+    pub line: Timeline,
     pub latest: Option<Id>,
-    pub tail: Tail,
-    /// Late groups, the oldest gap first.
-    pub gaps: VecDeque<Gap>,
     pub gaps_bill: Bill,
     pub lost: RangeInclusiveSet,
     pub losses: VecDeque<Lost>,
@@ -254,8 +254,7 @@ pub(crate) enum Place {
 #[derive(Clone, Copy)]
 pub(crate) struct Parked {
     pub place: Place,
-    /// The place's epoch then. Another one now says that it was woken.
-    pub epoch: u64,
+    pub ticket: Ticket,
     pub waker: u64,
 }
 

@@ -235,11 +235,19 @@ fn ends(engine: &mut Engine, reader: Id) -> bool {
     'polls: while left > 0 {
         left -= 1;
         match engine.poll(reader, 1 << 40) {
-            Step::End | Step::Wait => return true,
+            Step::End | Step::Wait(_) => return true,
             _ => {}
         }
     }
     false
+}
+
+#[total]
+fn waits(engine: &mut Engine, reader: Id, waker: u64) -> bool {
+    match engine.poll(reader, waker) {
+        Step::Wait(_) => true,
+        _ => false,
+    }
 }
 
 #[total]
@@ -325,7 +333,7 @@ fn read_all(engine: &mut Engine, watchers: &mut Vec<Watcher>, hash: u64, asks: b
         let it = watchers[at];
         if it.is_waiting && !has(&woken, at as u64) {
             // Another task has to find nothing either, or it was stranded.
-            if asks && (engine.poll(it.id, 1000) != Step::Wait || engine.poll(it.id, at as u64) != Step::Wait) {
+            if asks && (!waits(engine, it.id, 1000) || !waits(engine, it.id, at as u64)) {
                 return 0;
             }
         } else {
@@ -356,7 +364,7 @@ fn is_billed(engine: &Engine) -> bool {
     'tracks: for slot in 0..engine.tracks.slots() {
         let Some(id) = engine.tracks.at(slot) else { continue };
         let Some(it) = engine.tracks.get(id) else { continue };
-        all += it.losses.len() as u64 * engine.config.lost + it.gaps.len() as u64 * engine.config.gap;
+        all += it.losses.len() as u64 * engine.config.lost + it.line.gaps() as u64 * engine.config.gap;
     }
     all + engine.ledger.sum(RECORDED) + engine.spares() * 64 == engine.ledger.used()
 }
@@ -398,7 +406,7 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
         left -= 1;
         it.is_waiting = false;
         match engine.poll(it.id, waker) {
-            Step::Wait => {
+            Step::Wait(_) => {
                 it.is_waiting = true;
                 return Some(it);
             }

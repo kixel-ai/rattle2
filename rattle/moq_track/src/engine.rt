@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::{Group, Shed};
 use track_parts::ledger::{Bill, Entry, FREE, Ledger, PINNED};
 use track_parts::table::{Id, Table};
-use track_parts::tail::{Gap, Tail};
+use track_parts::timeline::{Landed, Timeline};
 
 /// A frame write outranks what was only inserted in the same tick, and a read outranks both.
 pub(crate) const WRITE_BOOST: u64 = 1;
@@ -119,8 +119,8 @@ impl Engine {
     #[total]
     pub fn group_size(&self, track: Id, key: u64) -> u64 {
         match self.tracks.get(track) {
-            Some(it) => match it.groups.get(&key) {
-                Some(id) => self.size(*id),
+            Some(it) => match it.line.get(key) {
+                Some(id) => self.size(id),
                 None => 0,
             },
             None => 0,
@@ -188,10 +188,8 @@ impl Engine {
             queued: false,
             listed: false,
             fills,
-            groups: BTreeMap::new(),
+            line: Timeline::new(),
             latest: None,
-            tail: Tail::new(),
-            gaps: VecDeque::new(),
             gaps_bill,
             lost: RangeInclusiveSet::new(),
             losses: VecDeque::new(),
@@ -228,10 +226,8 @@ impl Engine {
             queued: _,
             listed: _,
             fills: _,
-            groups: _,
+            line,
             latest: _,
-            tail,
-            mut gaps,
             gaps_bill,
             lost: _,
             losses: _,
@@ -247,11 +243,7 @@ impl Engine {
             recorded: _,
             folding: _,
         } = track;
-        tail.end_of(&mut self.woken);
-        'gaps: while let Some(gap) = gaps.pop_front() {
-            gap.close(&mut self.woken);
-        }
-        gaps.destroy_empty();
+        line.end_of(&mut self.woken);
         self.ledger.close(gaps_bill);
         self.ledger.close(lost_bill);
     }
@@ -260,10 +252,7 @@ impl Engine {
     #[total]
     pub fn finish_track(&mut self, track: Id) {
         let Some(it) = self.tracks.get_mut(track) else { return };
-        it.tail.finish(&mut self.woken);
-        'gaps: while let Some(gap) = it.gaps.pop_front() {
-            gap.close(&mut self.woken);
-        }
+        it.line.finish(&mut self.woken);
         self.bill_gaps(track);
         self.leave_order(track);
         let Some(it) = self.tracks.get_mut(track) else { return };
@@ -280,7 +269,7 @@ impl Engine {
     pub fn close_track(&mut self, track: Id) {
         self.finish_track(track);
         let Some(it) = self.tracks.get_mut(track) else { return };
-        let groups = std::mem::replace(&mut it.groups, BTreeMap::new());
+        let groups = it.line.take();
         'groups: for (key, id) in groups.iter() {
             self.let_go(track, *key, *id);
         }
@@ -314,13 +303,12 @@ impl Engine {
     #[total]
     pub fn begin(&mut self, track: Id, key: u64) -> Option<Id> {
         let it = self.tracks.get(track)?;
-        if let Some(id) = it.groups.get(&key) {
-            let id = *id;
+        if let Some(id) = it.line.get(key) {
             let cached = self.groups.get(id)?;
             let is_answer = cached.asked && cached.group.is_open() && cached.group.end() == 0;
             return if is_answer { Some(id) } else { None };
         }
-        if !it.tail.is_open() || key == u64::MAX {
+        if !it.line.is_open() || key == u64::MAX {
             return None;
         }
         let id = self.insert(track, key, false)?;
@@ -333,7 +321,7 @@ impl Engine {
     /// The newest key that a track had, plus one.
     #[total]
     pub fn next_key(&self, track: Id) -> Option<u64> {
-        Some(self.tracks.get(track)?.tail.next())
+        Some(self.tracks.get(track)?.line.next())
     }
 
     /// A new group that nothing knows yet but the ledger.
@@ -414,23 +402,25 @@ impl Engine {
         let now = self.now;
         let grace = self.config.grace;
         let Some(it) = self.tracks.get_mut(track) else { return };
-        let next = it.tail.next();
-        it.groups.insert(key, id);
-        if key < next {
-            it.order.push_back(id);
-            self.demote(id, false);
-            self.close_gap(track, key);
-            return;
-        }
-        let before = it.latest.replace(id);
-        if next > 0 && key > next {
-            if let Some(gap) = Gap::new(next, key - 1, now) {
-                it.gaps.push_back(gap);
-                it.due = it.due.min(now.saturating_add(grace));
-                self.due = self.due.min(it.due);
+        let leaves_gap = match it.line.land(key, id, now, &mut self.woken) {
+            // `begin` and `share` looked, but if there was one, this one wouldn't stay for nothing.
+            Landed::Refused => {
+                self.let_go(track, key, id);
+                return;
             }
+            Landed::Late => {
+                it.order.push_back(id);
+                self.demote(id, false);
+                self.bill_gaps(track);
+                return;
+            }
+            Landed::Newest { leaves_gap } => leaves_gap,
+        };
+        let before = it.latest.replace(id);
+        if leaves_gap {
+            it.due = it.due.min(now.saturating_add(grace));
+            self.due = self.due.min(it.due);
         }
-        it.tail.land(key + 1, &mut self.woken);
         if let Some(before) = before {
             it.order.push_back(before);
             self.demote(before, true);
@@ -447,7 +437,7 @@ impl Engine {
     #[total]
     pub fn share(&mut self, track: Id, key: u64, group: Id) -> bool {
         let Some(it) = self.tracks.get(track) else { return false };
-        if it.groups.contains_key(&key) || !it.tail.is_open() || key == u64::MAX {
+        if it.line.get(key).is_some() || !it.line.is_open() || key == u64::MAX {
             return false;
         }
         let Some(cached) = self.groups.get_mut(group) else { return false };
@@ -533,11 +523,17 @@ impl Engine {
             return Wrote::Full;
         }
         let before = cached.group.cost();
-        let Some(count) = cached.group.write(&mut self.store, bytes, last, &mut self.woken) else { return Wrote::Full };
-        let cost = cached.group.cost();
+        let Some((count, unbilled)) = cached.group.write(&mut self.store, bytes, last, &mut self.woken) else {
+            return Wrote::Full;
+        };
+        let cost = unbilled.cost();
         cached.stamp = cached.stamp.max(self.now.saturating_mul(4).saturating_add(WRITE_BOOST));
         cached.dated = u64::MAX;
-        self.ledger.change(&cached.content, cached.content_entry());
+        if !unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry()) {
+            // There was room for it, but what can't be billed can't stay.
+            self.abort(id);
+            return Wrote::Gone;
+        }
         let owner = cached.owner.track;
         let is_edge = cached.edges > 0;
         if let Some(it) = self.tracks.get_mut(owner) {
@@ -594,8 +590,7 @@ impl Engine {
     #[total]
     pub fn refuse(&mut self, track: Id, key: u64) {
         let Some(it) = self.tracks.get(track) else { return };
-        let Some(id) = it.groups.get(&key) else { return };
-        let id = *id;
+        let Some(id) = it.line.get(key) else { return };
         if let Some(cached) = self.groups.get(id) {
             if cached.asked && cached.group.end() == 0 {
                 self.abort(id);
@@ -607,7 +602,7 @@ impl Engine {
     #[total]
     fn forget(&mut self, owner: Owner, id: Id) {
         if let Some(it) = self.tracks.get_mut(owner.track) {
-            it.groups.remove(&owner.key);
+            it.line.remove(owner.key);
             if it.latest == Some(id) {
                 it.latest = None;
             }
@@ -667,8 +662,9 @@ impl Engine {
         let warm = self.config.warm;
         let Some(cached) = self.groups.get_mut(id) else { return 0 };
         let warm = if cached.edges > 0 { warm } else { 0 };
-        let freed = cached.group.shed(&mut self.store, shed, warm);
-        self.ledger.change(&cached.content, cached.content_entry());
+        let unbilled = cached.group.shed(&mut self.store, shed, warm);
+        let freed = unbilled.freed();
+        unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
         freed
     }
 

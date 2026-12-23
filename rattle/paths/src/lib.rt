@@ -1,4 +1,4 @@
-#![never_panics]
+#![total]
 
 //! The one walk that splits a broadcast path into segments.
 //!
@@ -22,6 +22,7 @@ mod strip;
 /// ```
 pub fn parts(path: &str) -> Parts<'_>
     ensures { result.rest ≡ cond (eqb (length path.now) 0) None (Some path) }
+    ensures finite { specs.left result.rest < specs.endless }
 {
 	Parts {
 		rest: (!path.is_empty()).then_some(path),
@@ -29,7 +30,7 @@ pub fn parts(path: &str) -> Parts<'_>
 }
 
 /// The iterator [`parts`] returns, walking from either end.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Parts<'a> {
 	rest: Option<&'a str>,
 }
@@ -47,18 +48,8 @@ fn escaped(bytes: &[u8], at: usize) -> bool
 impl<'a> Iterator for Parts<'a> {
 	type Item = &'a str;
 
-    ghost next_gives = {
-        λ before item after. Lift (elim before.rest [
-            | None ↦ (item ≡ None) × (after.rest ≡ None)
-            | Some s ↦ elim item [
-                | None ↦ ⊥
-                | Some head ↦ specs.Split s.now head.now (elim after.rest [
-                    | None ↦ None
-                    | Some tail ↦ Some tail.now
-                ])
-            ]
-        ])
-    };
+    ghost next_gives = { λ before item after. Lift (specs.Yields before.rest item after.rest) };
+    ghost remaining = { specs.parts_left };
 
 	fn next(&mut self) -> Option<&'a str> {
 		let s = self.rest?;
@@ -151,7 +142,7 @@ pub fn escape(content: &str) -> Cow<'_, str>
 
 /// Whether `segment` is escaped: every `\` escapes a `\` or `/`, and no `/` is bare. An empty
 /// segment passes, so callers check emptiness themselves.
-pub(crate) fn is_segment(segment: &str) -> bool
+pub fn is_segment(segment: &str) -> bool
     ensures { result ≡ specs.segment false segment.now }
 {
 	let mut bytes = segment.bytes();

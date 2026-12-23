@@ -29,17 +29,22 @@ const load = (path) => {
 const workloads = {
   varint({ exports, word, isOurs, at }) {
     const memory = new Uint8Array(exports.memory.buffer);
-    // QUIC's forms of 1, 2, 4 and 8 bytes, and numbers that take as many.
+    // QUIC's forms of 1, 2, 4 and 8 bytes, and then the numbers that these say, the lowest byte first.
     const cases = [
       [0, 0x25, 1, 2, 3, 4, 5, 6, 7, 8],
       [0, 0x7b, 0xbd, 2, 3, 4, 5, 6, 7, 8],
       [0, 0x9d, 0x7f, 0x3e, 0x7d, 4, 5, 6, 7, 8],
       [0, 0xc2, 0x19, 0x7c, 0x5e, 0xff, 0x14, 0xe8, 0x8c, 8],
+      [0, 0x25, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0xbd, 0x3b, 0, 0, 0, 0, 0, 0],
+      [0, 0x7d, 0x3e, 0x7f, 0x1d, 0, 0, 0, 0],
+      [0, 0x8c, 0xe8, 0x14, 0xff, 0x5e, 0x7c, 0x19, 0x02],
     ];
     cases.forEach((it, index) => memory.set(it, at + 16 * index));
-    const places = cases.map((_, index) => word(at + 16 * index));
+    const all = cases.map((_, index) => word(at + 16 * index));
     const count = word(10);
     return ["value", "rest", "size", "written"].map((name) => {
+      const places = name === "value" || name === "rest" ? all.slice(0, 4) : all.slice(4);
       const call = exports[isOurs ? `varint::${name}` : name];
       let next = 0;
       return { name, call: () => call(places[next++ & 3], count), hash: () => places.map((it) => BigInt.asUintN(64, call(it, count))) };

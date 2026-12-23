@@ -11,7 +11,7 @@ from Rattle.wasm.crate.proofs.Growing use
 from Rattle.core.contracts use option-Option-impl-PartialEq-members
 from Rattle.wasm.contracts use types-Val-impl-PartialEq-members
 from Rattle.wasm.crate.proofs.State use same_val
-from Rattle.wasm.specs.Instr use Scope, Step, Steps, encode_all, finish, start
+from Rattle.wasm.specs.Instr use Fits, Scope, Signed, Step, Steps, encode_all, finish, start
 from Rattle.wasm.specs.Leb use unsigned
 from Rattle.wasm.specs.Module use
     AreFunctions, Each, Function, IsBody, IsExport, IsFunction, Unique, exports_bytes, global_bytes, header,
@@ -19,7 +19,10 @@ from Rattle.wasm.specs.Module use
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
 from Rattle.core.specs.Traits.Cmp use list_eq
 from RattleGenerated.Prelude use Bool, eqb, false, true, ◌&&◌
-from Rattle.wasm.types use types-Export as Export, types-Signature as Signature, types-Val as Val
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌≤ℤ◌
+from Rattle.wasm.types use
+    Block, Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, Else, End, GlobalGet, GlobalSet, If, Load,
+    LocalGet, LocalSet, Loop, Numeric, Return, Store, Unreachable, code-Instr as Instr, types-Export as Export, types-Signature as Signature, types-Val as Val
 from std.Option use Option, none, some
 from native.List use
     drop, length, length-append, length-drop, take, take-append-drop, take-append_of_le, take_of_length-le
@@ -31,7 +34,7 @@ module-impl-Module-declare-invariant_of-self it =
     let old = it.args.self.old in
     let more = [ it.args.signature ] in
     let (functions, done, are, bodies) = it.ranges.self-invariant.written in
-    let (code, same, steps) = it.ranges.self-invariant.runs in
+    let (code, same, fit, steps) = it.ranges.self-invariant.runs in
     let (exports, unique) = it.ranges.self-invariant.exported in
     let longer : length (old.signatures ++ more) ≡ length old.signatures + 1 = length-append old.signatures more in
     rw it.push.ensures.value record {
@@ -39,7 +42,7 @@ module-impl-Module-declare-invariant_of-self it =
         rw (take-append_of_le old.count old.signatures more done)
           (functions_more old.signatures more (take old.count old.signatures) functions are),
         bodies);
-      runs = (code, same, steps_with_signatures old.signatures more old.locals old.result code steps);
+      runs = (code, same, fit, steps_with_signatures old.signatures more old.locals old.result code steps);
       exported = (each_so (IsExport (length old.signatures)) (IsExport (length (old.signatures ++ more))) old.exports
         (λ _ (below, ascii). (omega (below, longer), ascii)) exports, unique)
     }
@@ -47,21 +50,73 @@ module-impl-Module-declare-invariant_of-self it =
 pub module-impl-Module-local-invariant_of-self {𝓁} : needs.module-impl-Module-local-invariant_of-self-goal {𝓁}
 module-impl-Module-local-invariant_of-self it =
     let old = it.args.self.old in
-    let (code, same, steps) = it.ranges.self-invariant.runs in
+    let (code, same, fit, steps) = it.ranges.self-invariant.runs in
     rw it.push.ensures.value record {
       written = it.ranges.self-invariant.written;
-      runs = (code, same, steps_with_locals old.signatures old.locals [ it.args.val ] old.result code steps);
+      runs = (code, same, fit, steps_with_locals old.signatures old.locals [ it.args.val ] old.result code steps);
       exported = it.ranges.self-invariant.exported
     }
 
+signed_32 : (x : ℤ) → (negsuc 2147483647 ≤ℤ x) × (x ≤ℤ pos 2147483647) → Signed 2147483648 x
+signed_32 (pos _) fits = omega fits
+signed_32 (negsuc _) fits = omega fits
+
+signed_64 : (x : ℤ) → (negsuc 9223372036854775807 ≤ℤ x) × (x ≤ℤ pos 9223372036854775807) → Signed 9223372036854775808 x
+signed_64 (pos _) fits = omega fits
+signed_64 (negsuc _) fits = omega fits
+
+-- What Rattle knows of each number in an instruction, as the standard has it.
+instr_fits : (instr : Instr)
+    → ((x : ℕ) → instr ≡ Branch x → x < 4294967296)
+    → ((x : ℕ) → instr ≡ BranchIf x → x < 4294967296)
+    → ((x : ℕ) → instr ≡ Call x → x < 4294967296)
+    → ((x : ℕ) → instr ≡ LocalGet x → x < 4294967296)
+    → ((x : ℕ) → instr ≡ LocalSet x → x < 4294967296)
+    → ((op x : ℕ) → instr ≡ Load op x → x < 4294967296)
+    → ((op x : ℕ) → instr ≡ Store op x → x < 4294967296)
+    → ((x : ℤ) → instr ≡ ConstI32 x → Signed 2147483648 x)
+    → ((x : ℤ) → instr ≡ ConstI64 x → Signed 9223372036854775808 x)
+    → ((x : ℕ) → instr ≡ ConstF32 x → x < 4294967296)
+    → ((x : ℕ) → instr ≡ ConstF64 x → x < 18446744073709551616)
+    → Fits instr
+instr_fits (Branch x) it _ _ _ _ _ _ _ _ _ _ = it x refl
+instr_fits (BranchIf x) _ it _ _ _ _ _ _ _ _ _ = it x refl
+instr_fits (Call x) _ _ it _ _ _ _ _ _ _ _ = it x refl
+instr_fits (LocalGet x) _ _ _ it _ _ _ _ _ _ _ = it x refl
+instr_fits (LocalSet x) _ _ _ _ it _ _ _ _ _ _ = it x refl
+instr_fits (Load op x) _ _ _ _ _ it _ _ _ _ _ = it op x refl
+instr_fits (Store op x) _ _ _ _ _ _ it _ _ _ _ = it op x refl
+instr_fits (ConstI32 x) _ _ _ _ _ _ _ it _ _ _ = it x refl
+instr_fits (ConstI64 x) _ _ _ _ _ _ _ _ it _ _ = it x refl
+instr_fits (ConstF32 x) _ _ _ _ _ _ _ _ _ it _ = it x refl
+instr_fits (ConstF64 x) _ _ _ _ _ _ _ _ _ _ it = it x refl
+instr_fits Unreachable _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits Block _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits Loop _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits If _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits Else _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits End _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits Return _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits Drop _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits GlobalGet _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits GlobalSet _ _ _ _ _ _ _ _ _ _ _ = tt
+instr_fits (Numeric _) _ _ _ _ _ _ _ _ _ _ _ = tt
+
 pub module-impl-Module-push-invariant_of-self-2 {𝓁} : needs.module-impl-Module-push-invariant_of-self-2-goal {𝓁}
 module-impl-Module-push-invariant_of-self-2 it =
-    let (code, same, steps) = it.ranges.self-invariant.runs in
+    let (code, same, fit, steps) = it.ranges.self-invariant.runs in
     let step = rw (it.deref.ensures.value, it.deref-2.ensures.value, it.in_ok-step.is) at it.step.ensures.value in
     record {
       written = it.ranges.self-invariant.written;
       runs = (code ++ [ it.args.instr ],
         rw (it.encode.ensures.value, same) (sym (encode_then code it.args.instr)),
+        each_then Fits code it.args.instr fit (let known = it.ranges.instr-variants in
+          instr_fits it.args.instr
+            (λ x is. known.Branch x is) (λ x is. known.BranchIf x is) (λ x is. known.Call x is)
+            (λ x is. known.LocalGet x is) (λ x is. known.LocalSet x is)
+            (λ op x is. (known.Load op x is).1) (λ op x is. (known.Store op x is).1)
+            (λ x is. signed_32 x (known.ConstI32 x is)) (λ x is. signed_64 x (known.ConstI64 x is))
+            (λ x is. known.ConstF32 x is) (λ x is. known.ConstF64 x is)),
         steps_then _ code it.args.instr steps step);
       exported = it.ranges.self-invariant.exported
     }
@@ -125,7 +180,7 @@ pub module-impl-Module-end_function-invariant_of-self-2 {𝓁} : needs.module-im
 module-impl-Module-end_function-invariant_of-self-2 it =
     let old = it.args.self.old in
     let (functions, _, are, bodies) = it.ranges.self-invariant.written in
-    let (code, same, steps) = it.ranges.self-invariant.runs in
+    let (code, same, fit, steps) = it.ranges.self-invariant.runs in
     let (inside, found) = rw (it.in-Some.is, it.deref.ensures.value) at it.get-signature.ensures.value in
     let type : Signature = it.in-Some.field-0.now in
     -- Its parameters come first, and then its variables.
@@ -144,6 +199,7 @@ module-impl-Module-end_function-invariant_of-self-2 it =
     } in
     let function : Function = record { locals = later; code = code } in
     let is_function : IsFunction old.signatures type function = (omega (length-drop n old.locals, it.if-len-gt4294967295.is, it.len-else-params-len.ensures.value),
+      fit,
       subst (λ state. Steps (record { signatures = old.signatures; locals = type.params ++ later; result = type.result })
           code start state) ends
         (subst (λ locals. Steps (record { signatures = old.signatures; locals = locals; result = type.result })
@@ -165,7 +221,7 @@ module-impl-Module-end_function-invariant_of-self-2 it =
         rw (next, take_next old.signatures old.count type found)
           (functions_then old.signatures (take old.count old.signatures) functions type function are is_function),
         rw sizes (bodies_then functions function old.bodies _ bodies is_body));
-      runs = ([], it.new-code.ensures.value, sym it.new-state.ensures.value);
+      runs = ([], it.new-code.ensures.value, tt, sym it.new-state.ensures.value);
       exported = it.ranges.self-invariant.exported
     }
 
@@ -214,7 +270,7 @@ module-impl-Module-finish-returns-2 it =
     let (small5, is5) = rw exported at (it.write_section-5.ensures.value it.in_ok-write_section-5.is) in
     let (small6, is6) = rw coded at (it.write_section-6.ensures.value it.in_ok-write_section-6.is) in
     let valid = subst (λ types. AreFunctions now.signatures types functions) (take_of_length-le now.signatures (omega count)) are in
-    (functions, ((valid, exports, unique, it.if-pages-gt65536.is),
+    (functions, ((valid, exports, unique, it.if-pages-gt65536.is, signed_32 it.args.global it.ranges.global),
       (now.bodies, bodies, (small1, (small2, (small3, (small4, (small5, (small6, tt)))))),
         in_turn header _ _ _ _ _ _
           (it.write_header.ensures.value ∙ ap (◌++ header) it.new-out.ensures.value) is1 is2 is3 is4 is5 is6)))

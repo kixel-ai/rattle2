@@ -540,8 +540,10 @@ impl<'a, 'b> Body<'a, 'b> {
             return Err(Refusal::new("no translation for a type with an alignment over 16"));
         }
         let distance = align_up(add(self.used, layout.size)?, layout.align)?;
-        if distance > self.most {
-            self.most = distance;
+        // At least one byte, or a type without any could leave the function without a frame, and its address null.
+        let needed = if distance == 0 { 1 } else { distance };
+        if needed > self.most {
+            self.most = needed;
         }
         Ok(distance)
     }
@@ -621,6 +623,31 @@ impl<'a, 'b> Body<'a, 'b> {
         }
         // A type with no leaves never uses it.
         Ok(first.unwrap_or(0))
+    }
+
+    /// A new variable of this type, which is zero whenever control comes here.
+    fn zeros(&mut self, ty: usize) -> Result<u32, Refusal> {
+        let first = self.allocate(ty)?;
+        let count = self.compiler.types.get(ty)?.leaves.len();
+        'leaves: for leaf in 0..count {
+            self.emit(match self.leaf(ty, leaf)?.val() {
+                Val::I32 => Instr::ConstI32(0),
+                Val::I64 => Instr::ConstI64(0),
+                Val::F32 => Instr::ConstF32(0),
+                Val::F64 => Instr::ConstF64(0),
+            })?;
+            self.emit(Instr::LocalSet(sum(first, leaf)?))?;
+        }
+        Ok(first)
+    }
+
+    fn is_in_loop(&self) -> bool {
+        'scopes: for it in &self.scopes {
+            if let Ends::Loop = it.ends {
+                return true;
+            }
+        }
+        false
     }
 
     fn leaf(&self, ty: usize, leaf: usize) -> Result<Scalar, Refusal> {
@@ -1266,6 +1293,9 @@ impl<'a, 'b> Body<'a, 'b> {
                 self.push(operand)?;
                 self.set(Target { ty, first: param })?;
                 first = Some(param);
+            } else if self.is_in_loop() && let Ok(ty) = ty.ty() {
+                // A call's variables start as zero, and not as the last turn left them.
+                first = Some(self.zeros(ty)?);
             }
             locals.push(Local { ty, first });
         }

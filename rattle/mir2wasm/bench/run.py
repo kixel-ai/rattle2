@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares `mir2wasm` with `mir2rs`, `rustc` and LLVM for wasm32-wasip1, on `comb` and `varint`: how long each takes to
 compile a program, how many bytes that gives, and how fast V8 runs it. Rattle proved `spike` for 64 bits only, so `mir2rs`
-refuses it here. `just mir2wasm` has to have built the compiler."""
+refuses it here."""
 
 import json
 import os

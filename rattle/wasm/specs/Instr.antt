@@ -11,6 +11,7 @@ from Rattle.wasm.types use
     code-Instr as Instr, state-State as State, types-Operator as Operator, types-Signature as Signature,
     types-Val as Val
 from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Bool use ltb
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true
@@ -110,6 +111,28 @@ encode (Numeric opcode) = [ opcode ]
 abbrev pub encode_all : List Instr → List ℕ
 encode_all [] = []
 encode_all (instr ∷ rest) = encode instr ++ encode_all rest
+
+-- ---- Numbers
+
+-- It is from `- limit` to `limit - 1`.
+abbrev pub Signed : (limit : ℕ) → ℤ → Type 0
+Signed limit (pos n) = n < limit
+Signed limit (negsuc n) = n < limit
+
+-- Each number in it has as few bits as the standard gives it.
+abbrev pub Fits : Instr → Type 0
+Fits (Branch depth) = depth < 4294967296
+Fits (BranchIf depth) = depth < 4294967296
+Fits (Call function) = function < 4294967296
+Fits (LocalGet local) = local < 4294967296
+Fits (LocalSet local) = local < 4294967296
+Fits (Load _ offset) = offset < 4294967296
+Fits (Store _ offset) = offset < 4294967296
+Fits (ConstI32 value) = Signed 2147483648 value
+Fits (ConstI64 value) = Signed 9223372036854775808 value
+Fits (ConstF32 bits) = bits < 4294967296
+Fits (ConstF64 bits) = bits < 18446744073709551616
+Fits _ = Unit
 
 -- ---- Types
 

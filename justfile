@@ -59,6 +59,7 @@ mir2wasm-bugs: toolchain
 
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 mir2wasm-bench: toolchain
+    quest gate rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
     quest gate python3 rattle/mir2wasm/bench/run.py
 
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.

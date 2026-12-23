@@ -112,8 +112,8 @@ pub functions_more : (all more types : List Signature) (functions : List Functio
 functions_more _ _ [] [] _ = tt
 functions_more _ _ [] (_ ∷ _) are = are
 functions_more _ _ (_ ∷ _) [] are = are
-functions_more all more (type ∷ types) (it ∷ rest) ((small, steps), are) =
-    ((small, steps_with_signatures all more (type.params ++ it.locals) type.result it.code steps),
+functions_more all more (type ∷ types) (it ∷ rest) ((small, fit, steps), are) =
+    ((small, fit, steps_with_signatures all more (type.params ++ it.locals) type.result it.code steps),
       functions_more all more types rest are)
 
 pub functions_then : (all types : List Signature) (functions : List Function) (type : Signature) (it : Function)

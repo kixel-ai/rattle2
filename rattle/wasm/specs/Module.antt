@@ -4,7 +4,7 @@
 -- Rules: https://webassembly.github.io/spec/core/valid/modules.html
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌
-from Rattle.wasm.specs.Instr use Scope, Steps, encode_all, finish, list, start, val_code
+from Rattle.wasm.specs.Instr use Fits, Scope, Signed, Steps, encode_all, finish, list, start, val_code
 from Rattle.wasm.specs.Leb use signed, unsigned
 from Rattle.wasm.types use code-Instr as Instr, state-State as State,
     types-Export as Export, types-Signature as Signature, types-Val as Val
@@ -48,6 +48,7 @@ pub record Module : Type 0 where
 abbrev pub IsFunction : (all : List Signature) → Signature → Function → Type 0
 IsFunction all type it =
     (length it.locals ≤ most)
+    × Each Fits it.code
     × Steps (record { signatures = all; locals = type.params ++ it.locals; result = type.result }) it.code start finish
 
 -- These functions have these signatures.
@@ -74,6 +75,7 @@ Valid it =
     × Each (IsExport (length it.signatures)) it.exports
     × Unique (names it.exports)
     × (it.pages ≤ 65536)
+    × Signed 2147483648 it.global
 
 -- ---- Bytes
 
@@ -184,7 +186,7 @@ IsWasm bytes = (it : Module) × Valid it × Encodes it bytes
 
 -- These bytes are instructions that lead to this state.
 abbrev pub Runs : Scope → List ℕ → State → Type 0
-Runs scope bytes state = (code : List Instr) × (bytes ≡ encode_all code) × Steps scope code start state
+Runs scope bytes state = (code : List Instr) × (bytes ≡ encode_all code) × Each Fits code × Steps scope code start state
 
 -- These bytes are the first of the functions.
 abbrev pub Written : List Signature → (count : ℕ) → List ℕ → Type 0

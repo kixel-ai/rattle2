@@ -17,34 +17,63 @@ macro_rules! export {
 #[cfg(feature = "varint")]
 export!(value rest size written);
 
-/// Filters `at + n` samples in place, as `comb_run` of `run.mjs` has `mir2wasm`'s module do.
+/// The filter that `combRun` of `run.mjs` has `mir2wasm`'s module make.
 ///
 /// # Safety
 ///
-/// The samples have to be there, and 120 weights.
+/// 120 weights have to be there.
+#[cfg(feature = "comb")]
+unsafe fn made<'a>(weights: *const f32, at: usize, n: usize) -> Option<comb::Comb<'a>> {
+    use comb::{Tapset, Window, comb, fade, filter};
+
+    // SAFETY: the caller has put them there.
+    let weights = unsafe { std::slice::from_raw_parts(weights, 120) };
+    let old = filter(100, 0.5, Tapset::try_from(0).ok()?);
+    let new = filter(150, 0.25, Tapset::try_from(1).ok()?);
+    comb(fade(old, new, Some(Window::try_from(weights).ok()?)), at, n)
+}
+
+/// Filters `at + n` samples in place.
+///
+/// # Safety
+///
+/// The samples have to be there, and 120 weights, which don't overlap.
 #[cfg(feature = "comb")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn run(samples: *mut f32, weights: *const f32, at: usize, n: usize) -> u32 {
-    use comb::{Tapset, Window, comb, fade, filter, filter_in_place};
-
     // SAFETY: the caller has put these there, and they don't overlap.
-    let (samples, weights) = unsafe {
+    let (comb, samples) = unsafe {
         (
+            made(weights, at, n),
             std::slice::from_raw_parts_mut(samples, at + n),
-            std::slice::from_raw_parts(weights, 120),
         )
     };
-    let (Ok(old), Ok(new), Ok(window)) = (
-        Tapset::try_from(0),
-        Tapset::try_from(1),
-        Window::try_from(weights),
-    ) else {
-        return 0;
+    comb.is_some_and(|it| comb::filter_in_place(samples, it).is_ok())
+        .into()
+}
+
+/// The same to other memory. Nothing calls this: it is here since `mir2wasm`'s module has it too, for their sizes.
+///
+/// # Safety
+///
+/// As for `run`, with room for `n` samples at `out`.
+#[cfg(feature = "comb")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn run_into(
+    samples: *const f32,
+    weights: *const f32,
+    at: usize,
+    n: usize,
+    out: *mut f32,
+) -> u32 {
+    // SAFETY: the caller has put these there, and they don't overlap.
+    let (comb, samples, out) = unsafe {
+        (
+            made(weights, at, n),
+            std::slice::from_raw_parts(samples, at + n),
+            std::slice::from_raw_parts_mut(out, n),
+        )
     };
-    let old = filter(100, 0.5, old);
-    let new = filter(150, 0.25, new);
-    let Some(comb) = comb(fade(old, new, Some(window)), at, n) else {
-        return 0;
-    };
-    filter_in_place(samples, comb).is_ok().into()
+    comb.is_some_and(|it| comb::filter_into(samples, it, out).is_ok())
+        .into()
 }

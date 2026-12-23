@@ -14,4 +14,4 @@ Non-goals: a general Cargo for Rattle, a registry or publishing, an MCP server, 
 - **Rattle in CI**: x86-64 Linux runs `snek prove` in `just ci`. `program.mir` leaves git, and other hosts fetch it by its hash.
 - **One manifest per crate**: adding a crate edits no shared list.
 - **Honest words**: `trial`, `proven` and `tested` are different types, so no trial, translation or benchmark can be reported as proven.
-- **Both compilers measured**: benchmark `mir2rs` → `rustc`, which we ship, and Rattle's own x86-64 binary, to see how far away Rattle-native is.
+- **The subcommand picks the compiler**: `snek bench` measures Rattle's own x86-64 binary. `snek rs` holds the bootstrapping through Rust/LLVM, which we ship today: `emit`, `bench` and `inspect`. `snek bench --compare-rs` shows how far away Rattle-native is.

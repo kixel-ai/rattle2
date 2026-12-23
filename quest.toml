@@ -77,6 +77,23 @@ paths = [
 ]
 run = "mir2rs/tests/wasm32.sh"
 
+# And on a 32-bit machine that aligns a `u128` to 8 bytes, where Rattle has 16.
+[tests.armv7]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/**",
+  "mir2rs/tests/armv7.sh",
+  "rattle/*/mir/**",
+  "rattle/comb/clip.s16le",
+  "rattle/kongest/facade/mir/**",
+  "rattle/kongest/facade/src/cases.rt",
+  "stand-ins/**",
+  "wait/**",
+]
+run = "mir2rs/tests/armv7.sh"
+
 # That the tests above would see a mistake in the translator.
 [tests.planted]
 tier = "gate"

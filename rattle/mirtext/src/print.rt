@@ -8,7 +8,8 @@ use mir::{
     Impl, ImplConstant, Intrinsic, List, Operand, Place, Projection, Rvalue, Statement, Static, Term,
     ThreadLocal, Ty, TypeDefinition, VectorOp,
 };
-use std::collections::HashSet;
+use mir_library::Bodies;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 
 pub fn list(units: &[Unit]) -> String {
@@ -24,9 +25,15 @@ pub fn list(units: &[Unit]) -> String {
 
 /// These functions. With `calls`, also every item that they reach: a method can be behind any impl that is named, so
 /// each impl brings all of its methods. Then each type, which only names other types.
-pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, String> {
+pub fn items(
+    units: &[Unit],
+    hints: &[Bodies],
+    wanted: &[String],
+    calls: bool,
+) -> Result<String, String> {
     let mut printer = Printer {
         names: Names::new(units)?,
+        hints: hint_texts(hints),
         types: Queue::new(),
         items: Queue::new(),
         text: String::new(),
@@ -56,7 +63,7 @@ pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, S
                 if it.id() == id {
                     is_known = true;
                     let name = printer.names.get(id);
-                    printer.function(&name, &it.item().get());
+                    printer.function(id, &name, &it.item().get());
                 }
             }
             if let Some(it) = unit.declaration(id) {
@@ -90,6 +97,35 @@ pub fn items(units: &[Unit], wanted: &[String], calls: bool) -> Result<String, S
     Ok(printer.text)
 }
 
+/// What the `inline` and `cold` attributes of each function ask for, by its id. No proof covers these, and nothing that
+/// a function computes depends on them.
+fn hint_texts(crates: &[Bodies]) -> HashMap<u64, String> {
+    let mut texts = HashMap::new();
+    for bodies in crates {
+        for function in bodies.functions() {
+            let Some(source) = &function.source else {
+                continue;
+            };
+            let hint = source.summary.hint;
+            let mut text = String::new();
+            if hint.is_always() {
+                text.push_str(" inline_always");
+            } else if hint.is_never() {
+                text.push_str(" inline_never");
+            } else if hint.is_inline {
+                text.push_str(" inline");
+            }
+            if hint.is_cold {
+                text.push_str(" cold");
+            }
+            if !text.is_empty() {
+                texts.insert(function.id.to_bits(), text);
+            }
+        }
+    }
+    texts
+}
+
 /// Ids in the order that they were first seen.
 struct Queue {
     ids: Vec<ItemId>,
@@ -116,6 +152,7 @@ struct Scope {
 
 struct Printer {
     names: Names,
+    hints: HashMap<u64, String>,
     types: Queue,
     items: Queue,
     text: String,
@@ -130,7 +167,7 @@ impl Printer {
         self.text.push('\n');
     }
 
-    fn function(&mut self, name: &str, function: &Function<'_>) {
+    fn function(&mut self, id: ItemId, name: &str, function: &Function<'_>) {
         let mut parameters = Vec::new();
         for ty in function.parameters.clone() {
             parameters.push(format!("_{}: {}", parameters.len(), ty_text(ty)));
@@ -143,6 +180,10 @@ impl Printer {
             ty_text(function.result),
         );
         self.line(0, &head);
+        if let Some(hint) = self.hints.get(&id.to_bits()) {
+            let hint = format!("hint{hint}");
+            self.line(1, &hint);
+        }
         let terms = self.terms(1, function.generics.parameter_count, &function.generics.terms);
         if let Entry::Resume(place, local, labels) = &function.entry {
             let entry = format!("entry resume {} _{local} {labels}", place_text(place));

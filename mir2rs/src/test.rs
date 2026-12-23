@@ -17,6 +17,33 @@ fn casts_stop_at_the_ends_of_a_type() {
 }
 
 #[test]
+fn a_bitmask_has_each_lane() {
+    fn check<const LANES: usize>() {
+        let last = if LANES == 64 {
+            u64::MAX
+        } else {
+            (1 << LANES) - 1
+        };
+        for bits in [0, 1, last, last & 0xa5c3_9669_5a3c_f00f, 1 << (LANES - 1)] {
+            let bytes: [i8; LANES] =
+                core::array::from_fn(|i| if bits >> i & 1 == 1 { -128 } else { 127 });
+            assert_eq!(rt::bitmask(bytes, |it| it < 0), bits, "{LANES} lanes");
+            let bools: [bool; LANES] = core::array::from_fn(|i| bits >> i & 1 == 1);
+            assert_eq!(rt::bitmask(bools, |it| it), bits, "{LANES} lanes");
+            let words: [i64; LANES] =
+                core::array::from_fn(|i| if bits >> i & 1 == 1 { -1 } else { 1 });
+            assert_eq!(rt::bitmask(words, |it| it < 0), bits, "{LANES} lanes");
+        }
+    }
+    check::<1>();
+    check::<4>();
+    check::<16>();
+    check::<17>();
+    check::<32>();
+    check::<64>();
+}
+
+#[test]
 fn minimum_and_maximum_of_floats() {
     use rt::float64::{canonical, maximum, minimum};
     assert!(minimum(1.0, f64::NAN).is_nan() && maximum(f64::NAN, 1.0).is_nan());

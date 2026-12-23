@@ -1,0 +1,185 @@
+//! Translates a few functions that no crate of ours has the like of, and runs them.
+
+use std::path::Path;
+use std::process::Command;
+
+/// Builds this MIR's functions and `main` with rustc's checks for undefined behavior, and gives what it prints.
+#[track_caller]
+fn run(mir: &str, entries: &[&str], main: &str) -> String {
+    let entries: Vec<String> = entries.iter().map(|it| it.to_string()).collect();
+    let translated = mir2rs::translate(mir, &entries).expect("a translation");
+    let folder = tempfile::tempdir().expect("a folder");
+    let write = |name: &str, text: &str| {
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    };
+    write("mir.rs", &translated);
+    write("rt.rs", mir2rs::RUNTIME);
+    write(
+        "main.rs",
+        &format!("mod mir;\n#[allow(warnings)]\nmod rt;\nfn main() {{ unsafe {{ {main} }} }}\n"),
+    );
+    let program = folder.path().join("main");
+    succeeds(
+        Command::new("rustc")
+            .args(["--edition", "2024", "-Cdebug-assertions=on", "-o"])
+            .args([&program, &folder.path().join("main.rs")]),
+        folder.path(),
+    );
+    succeeds(&mut Command::new(program), folder.path())
+}
+
+#[track_caller]
+fn succeeds(command: &mut Command, folder: &Path) -> String {
+    let output = command.current_dir(folder).output().expect("it starts");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    String::from_utf8(output.stdout).expect("text")
+}
+
+/// The locals that `mir2rs` starts as zeros, in a function that begins with these statements. rustc refuses to build a
+/// function that reads one of the others too early.
+#[track_caller]
+fn zeroed(statements: &str) -> Vec<u32> {
+    let mir = format!(
+        "fn f(_0: bool, _1: u32) -> u32 {{ let _2: u32 let _3: u32 {statements} return _2 }}"
+    );
+    run(&mir, &["f"], "mir::f(true, 1); mir::f(false, 2);");
+    let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+    (2..4)
+        .filter(|it| text.contains(&format!("let mut _{it}: u32 = rt::zeroed();")))
+        .collect()
+}
+
+#[test]
+fn only_a_local_that_may_be_read_early_starts_as_zeros() {
+    // Every way to the read gives it a value.
+    assert_eq!(zeroed("_2 = _1"), []);
+    assert_eq!(zeroed("cond _0 { _2 = 1:u32 } else { _2 = 2:u32 }"), []);
+    assert_eq!(zeroed("cond _0 { _2 = 1:u32 } else { return 3:u32 }"), []);
+    assert_eq!(
+        zeroed("switch _1 { 1 => { _2 = 1:u32 } otherwise => { _2 = 2:u32 } }"),
+        []
+    );
+    assert_eq!(zeroed("block { loop { _2 = _1 exit 1 } }"), []);
+    assert_eq!(
+        zeroed("block { cond _0 { _2 = 1:u32 exit 0 } _2 = 2:u32 }"),
+        []
+    );
+
+    // One doesn't.
+    assert_eq!(zeroed(""), [2]);
+    assert_eq!(zeroed("cond _0 { _2 = 1:u32 }"), [2]);
+    assert_eq!(zeroed("cond _0 { _2 = 1:u32 } else { _3 = 2:u32 }"), [2]);
+    assert_eq!(
+        zeroed("switch _1 { 1 => { _2 = 1:u32 } otherwise => { } }"),
+        [2]
+    );
+    assert_eq!(zeroed("block { cond _0 { exit 0 } _2 = 2:u32 }"), [2]);
+    assert_eq!(
+        zeroed("_2 = 0:u32 block { loop { cond _0 { _2 = _3 exit 1 } _3 = 1:u32 _0 = 1:bool } }"),
+        [3]
+    );
+}
+
+#[test]
+fn a_local_without_a_value_is_zero() {
+    let mir = "fn f(_0: bool) -> u32 { let _1: u32 cond _0 { _1 = 7:u32 } return _1 }";
+    let main = r#"println!("{} {}", mir::f(true), mir::f(false));"#;
+    assert_eq!(run(mir, &["f"], main), "7 0\n");
+}
+
+/// The first type's valid numbers are of 8 bytes, which it aligns to 4, and `Option` takes one of the others.
+#[test]
+fn a_tag_can_be_unaligned() {
+    let mir = "
+        fn some(_0: u32, _1: u32) -> t1 {
+            term t0 = A::Pair term t1 = A::Option<t0> let _2: t0 let _3: t1
+            _2 = construct t0.0(_0, _1) _3 = construct t1.1(_2) return _3
+        }
+        fn none() -> t1 { term t0 = A::Pair term t1 = A::Option<t0> let _0: t1 _0 = construct t1.0() return _0 }
+        fn variant(_0: non_null) -> u32 {
+            term t0 = A::Pair term t1 = A::Option<t0> let _1: u32 _1 = variant_at *(_0: t1) return _1
+        }
+        fn packed(_0: non_null) -> u32 {
+            term t0 = A::Wide let _1: u32 _1 = variant_at *(_0: t0).unaligned return _1
+        }
+        fn wide(_0: u32) -> t0 { term t0 = A::Wide let _1: t0 _1 = construct t0.1(_0) return _1 }
+        type A::Pair { variant(u32, u32) valid 0 1000 }
+        type A::Option<t0> { variant() variant(t0) }
+        type A::Wide { variant() variant(u32) }";
+    let main = r#"
+        unsafe fn put<T>(at: *mut u8, it: T) { unsafe { at.cast::<T>().write_unaligned(it) } }
+        for shift in 0..2 {
+            let mut room = [0u64; 4];
+            let at = room.as_mut_ptr().cast::<u32>().add(shift).cast::<u8>();
+            put(at, mir::some(5, 0));
+            print!("{} ", mir::variant(at));
+            put(at, mir::none());
+            print!("{} ", mir::variant(at));
+            let at = at.add(1);
+            put(at, mir::wide(3));
+            println!("{}", mir::packed(at));
+        }"#;
+    let entries = ["some", "none", "variant", "packed", "wide"];
+    assert_eq!(run(mir, &entries, main), "1 0 1\n1 0 1\n");
+}
+
+#[test]
+fn only_a_non_null_pointer_is_never_null() {
+    let mir = "
+        fn any(_0: non_null) -> raw_pointer { let _1: raw_pointer _1 = load *(_0: raw_pointer) return _1 }
+        fn some(_0: non_null) -> non_null { let _1: non_null _1 = load *(_0: non_null) return _1 }";
+    let main = r#"
+        let (mut null, mut one) = (core::ptr::null_mut::<u8>(), core::ptr::dangling_mut::<u8>());
+        println!("{} {}", mir::any((&raw mut null).cast()).addr(), mir::some((&raw mut one).cast()).addr());"#;
+    assert_eq!(run(mir, &["any", "some"], main), "0 1\n");
+}
+
+/// LLVM forgets where a pointer leads if an integer holds it on the way.
+#[test]
+fn an_enum_with_a_pointer_has_units_that_are_pointers() {
+    let units = |field: &str, more: &str| {
+        let mir = format!(
+            "fn f(_0: usize) -> usize {{ term t0 = A::E let _1: t0 _1 = construct t0.0() return _0 }}
+             type A::E {{ {field} }} {more}"
+        );
+        let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+        let line = text.lines().find(|it| it.contains("pub struct T0_E("));
+        line.expect("the enum").contains(", true>")
+    };
+    assert!(units("variant() variant(raw_pointer, u64)", ""));
+    assert!(units("variant() variant(non_null)", ""));
+    assert!(units("term t0 = [non_null; 2] variant() variant(t0)", ""));
+    assert!(units(
+        "term t0 = maybe_uninit non_null variant() variant(t0)",
+        ""
+    ));
+    assert!(units(
+        "term t0 = A::S variant() variant(t0)",
+        "type A::S { variant(u8, non_null) }"
+    ));
+    assert!(!units("variant() variant(u64, usize)", ""));
+}
+
+#[test]
+fn hints_become_attributes() {
+    let with = |hint: &str| {
+        let mir = format!("fn f(_0: usize) -> usize {{ {hint} return _0 }}");
+        mir2rs::translate(&mir, &["f".to_string()])
+    };
+    for (hint, expected) in [
+        ("hint inline", "`f`\n#[inline]\npub"),
+        ("hint inline_always", "`f`\n#[inline(always)]\npub"),
+        (
+            "hint inline_never cold",
+            "`f`\n#[inline(never)]\n#[cold]\npub",
+        ),
+        ("hint cold", "`f`\n#[cold]\npub"),
+        ("", "`f`\npub"),
+    ] {
+        let text = with(hint).expect(hint);
+        assert!(text.contains(expected), "{hint}: {text}");
+    }
+    let error = with("hint sometimes").expect_err("no such hint");
+    assert!(error.contains("a hint has no rule"), "{error}");
+}

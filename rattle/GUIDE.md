@@ -14,10 +14,11 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 
 **Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
 
-| Carries over to our Rust | Only steers Rattle's own O3 |
+| Carries over to our Rust | Doesn't |
 |---|---|
-| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | `#[inline(always)]`, `#[inline(never)]` and `#[cold]`: `mir2rs` writes no such attribute on a translated function |
-| Fields copied to locals, which matters more there: MIR passes raw pointers, so LLVM can't assume that a `&mut` is unique | `core::hint::select_unpredictable` does nothing special in either. It is an ordinary `if` for now. |
+| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals |
+| `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
+| `core::hint::select_unpredictable`, which Rattle's own compiler makes an ordinary `if` for now | |
 
 `mir2rs` also refuses to spawn a thread (so `thread::join` too), files, the network and other system calls. Keep those in Rust.
 
@@ -191,7 +192,7 @@ mask = record {
 
 **`ray_tracer`: claim a tolerance, and not bits.** `Near size error a x` says that the float `a` stands for the real `x`. Prove one lemma for each operation, and compose them. Wrap lanes in a `Copy` struct with a `Model` (`lanes/src/floats.rt`), and lay out data as arrays of structs of eight lanes. Use `Simd` and not `asm fn`, whose machine code is only for x86-64.
 
-**`rounding`: keep rare cases out of line.** A rare fix-up goes in a `#[cold] #[inline(never)]` function, so that it stays a branch that is predicted and not a select that the result waits for. In our Rust the attributes are gone, so look at what `rustc` made.
+**`rounding`: keep rare cases out of line.** A rare fix-up goes in a `#[cold] #[inline(never)]` function, so that it stays a branch that is predicted and not a select that the result waits for. Our Rust has the same attributes, but `rustc` decides on its own, so look at what it made.
 
 ## Proofs that scale
 

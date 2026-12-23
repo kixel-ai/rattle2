@@ -370,7 +370,7 @@ def make_stdlib(pool):
 
 def make_mirtext():
     labels = ["codegen", "object"]
-    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/cli/header:file_header"]
+    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header"]
     script = """
         source bootstrap/steps.sh
         for label; do crates "$label"; done | awk '!seen[$0]++' | while read -r crate; do

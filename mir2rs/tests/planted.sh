@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 planted='
 arithmetic|spike boundary|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 precondition|spike boundary|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
-field-offset|spike boundary|interpreter|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
+field-offset|spike boundary|interpreter|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|misaligned pointer
 bounds|spike boundary|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 leak|spike boundary|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 wait-order|wait|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
@@ -30,6 +30,16 @@ owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
 owned-sync|boundary|owned|debug|boundary.rs|("Sync", shape.is_sync)|("Sync", true)|as Rattle has them
+initialized|mir2rs|runs|debug|body.rs|left.intersection(&right)|left.union(&right)|only_a_local_that_may_be_read_early
+tag-alignment|mir2rs|runs|debug|emit.rs|(start % size == 0 && layout.align >= size)|start % size == 0|misaligned pointer
+place-alignment|mir2rs|runs|debug|body.rs|place.pointer, !place.is_unaligned|place.pointer, true|misaligned pointer
+pointer-units|mir2rs|runs|debug|emit.rs|if self.has_pointer(ty)? {|if false {|an_enum_with_a_pointer
+non-null|mir2rs|runs|debug|body.rs|Type::NonNull => format!("rt::non_null({value})")|it if Scalar::of(it) == Some(Scalar::Pointer) => format!("rt::non_null({value})")|unsafe precondition
+field-alignment|spike boundary|interpreter|debug|emit.rs|rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>|[u8; {align} * {count}]|another alignment
+bitmask|boundary|interpreter|debug|rt.rs|{ -1 } else { 0 }|{ 0 } else { -1 }|left == right
+select|kongest|interpreter|debug|body.rs|({condition}, {a}, {b})|({condition}, {b}, {a})|left == right
+wide|boundary kongest|interpreter|armv7|emit.rs|int.bits() == 128|int.bits() == 256|another alignment
+wide-slice|mir2rs|refuse|debug|surface.rs|ends_with("128")|ends_with("256")|it has another alignment
 owned-linear|mir2rs|refuse|debug|boundary.rs|match (self.is_copy(id)?, &shape.drop)|match ([self.is_copy(id)?, shape.drop.is_none()].contains(&true), &shape.drop)|pub struct T
 '
 
@@ -53,12 +63,11 @@ plant() {
 		arguments+=(-p "$crate")
 	done
 	if [ ${#configs[@]} -gt 0 ]; then cargo run -q -p mir2rs -- "${configs[@]}"; fi
-	if [ "$build" = asan ]; then
-		cargo=mir2rs/tests/asan.sh
-	else
-		cargo=cargo
-	fi
-	"$cargo" "${arguments[@]}" --no-run
+	case $build in
+	asan | armv7) cargo=mir2rs/tests/$build.sh ;;
+	*) cargo=cargo ;;
+	esac
+	# rustc refuses some of them, so the message has to say why this fails.
 	if "$cargo" "${arguments[@]}" >"$work/$name.log" 2>&1; then
 		echo "$name: no test saw it"
 		return 1

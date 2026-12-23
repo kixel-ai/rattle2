@@ -5,13 +5,15 @@
 
 use crate::rt;
 
-#[cfg(not(all(target_endian = "little", any(target_pointer_width = "64", target_arch = "wasm32"))))]
-compile_error!("mir2rs translates for little-endian targets with 64 bits, and for wasm32");
+#[cfg(not(all(target_endian = "little", any(target_pointer_width = "64", target_arch = "wasm32", target_arch = "arm"))))]
+compile_error!("mir2rs translates for little-endian targets with 64 bits, and for wasm32 and arm");
+
+const _: () = { rt::check_layout::<u64>(8, 8); rt::check_layout::<f64>(8, 8); };
 
 /// `comb::Tapset`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T0_Tapset(rt::Blob<{ 1 }, { 1 }>);
+pub struct T0_Tapset(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T0_Tapset>(1, 1); };
 
 impl T0_Tapset {
@@ -19,7 +21,7 @@ impl T0_Tapset {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 0);
+        rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -27,7 +29,7 @@ impl T0_Tapset {
     pub const unsafe fn v1() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 1);
+        rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -35,7 +37,7 @@ impl T0_Tapset {
     pub const unsafe fn v2() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 2);
+        rt::put_tag(start, 0, 1, 2, true);
         it
     }
 
@@ -43,8 +45,8 @@ impl T0_Tapset {
 
 impl rt::Enum for T0_Tapset {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, 2 => 2, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, 2 => 2, _ => rt::unreachable() }
     }
 }
 
@@ -78,7 +80,7 @@ const _: () = { rt::check_layout::<T3_Window>(rt::pick(8, 16), rt::pick(4, 8)); 
 /// `core::option::Option<comb::Window>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T2_Option(rt::Blob<{ rt::pick(4, 8) }, { 2 }>);
+pub struct T2_Option(rt::Blob<{ rt::pick(4, 8) }, { 2 }, true>);
 const _: () = { rt::check_layout::<T2_Option>(rt::pick(8, 16), rt::pick(4, 8)); };
 
 impl T2_Option {
@@ -86,7 +88,7 @@ impl T2_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0); } else { rt::put_tag(start, 0, 8, 0); }
+        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0, true); } else { rt::put_tag(start, 0, 8, 0, true); }
         it
     }
 
@@ -102,8 +104,8 @@ impl T2_Option {
 
 impl rt::Enum for T2_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4) { 0 => 0, _ => 1 } } else { match rt::tag(start, 0, 8) { 0 => 0, _ => 1 } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4, is_aligned) { 0 => 0, _ => 1 } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, _ => 1 } }
     }
 }
 
@@ -130,7 +132,7 @@ const _: () = { rt::check_layout::<T7_Comb>(rt::pick(40, 64), rt::pick(4, 8)); a
 /// `core::option::Option<comb::Comb>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T6_Option(rt::Blob<{ rt::pick(4, 8) }, { rt::pick(10, 8) }>);
+pub struct T6_Option(rt::Blob<{ rt::pick(4, 8) }, { rt::pick(10, 8) }, true>);
 const _: () = { rt::check_layout::<T6_Option>(rt::pick(40, 64), rt::pick(4, 8)); };
 
 impl T6_Option {
@@ -138,7 +140,7 @@ impl T6_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put_tag(start, 8, 1, 255); } else { rt::put_tag(start, 12, 1, 255); }
+        if size_of::<usize>() == 4 { rt::put_tag(start, 8, 1, 255, true); } else { rt::put_tag(start, 12, 1, 255, true); }
         it
     }
 
@@ -154,8 +156,8 @@ impl T6_Option {
 
 impl rt::Enum for T6_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 8, 1) { 255 => 0, _ => 1 } } else { match rt::tag(start, 12, 1) { 255 => 0, _ => 1 } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 8, 1, is_aligned) { 255 => 0, _ => 1 } } else { match rt::tag(start, 12, 1, is_aligned) { 255 => 0, _ => 1 } }
     }
 }
 
@@ -171,7 +173,7 @@ const _: () = { rt::check_layout::<T8_MutSlice>(rt::pick(8, 16), rt::pick(4, 8))
 /// `core::result::Result<(), ()>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T9_Result(rt::Blob<{ 1 }, { 1 }>);
+pub struct T9_Result(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T9_Result>(1, 1); };
 
 impl T9_Result {
@@ -179,7 +181,7 @@ impl T9_Result {
     pub const unsafe fn v0(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 0);
+        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -187,7 +189,7 @@ impl T9_Result {
     pub const unsafe fn v1(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1);
+        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -195,15 +197,15 @@ impl T9_Result {
 
 impl rt::Enum for T9_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() }
     }
 }
 
 /// `core::result::Result<comb::Tapset, ()>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T10_Result(rt::Blob<{ 1 }, { 1 }>);
+pub struct T10_Result(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T10_Result>(1, 1); };
 
 impl T10_Result {
@@ -219,7 +221,7 @@ impl T10_Result {
     pub const unsafe fn v1(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 0, f0); rt::put_tag(start, 0, 1, 255);
+        rt::put(start, 0, f0); rt::put_tag(start, 0, 1, 255, true);
         it
     }
 
@@ -227,15 +229,15 @@ impl T10_Result {
 
 impl rt::Enum for T10_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 255 => 1, _ => 0 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 255 => 1, _ => 0 }
     }
 }
 
 /// `core::result::Result<comb::Window, ()>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T11_Result(rt::Blob<{ rt::pick(4, 8) }, { 2 }>);
+pub struct T11_Result(rt::Blob<{ rt::pick(4, 8) }, { 2 }, true>);
 const _: () = { rt::check_layout::<T11_Result>(rt::pick(8, 16), rt::pick(4, 8)); };
 
 impl T11_Result {
@@ -251,7 +253,7 @@ impl T11_Result {
     pub const unsafe fn v1(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put(start, 0, f0); rt::put_tag(start, 0, 4, 0); } else { rt::put(start, 0, f0); rt::put_tag(start, 0, 8, 0); }
+        if size_of::<usize>() == 4 { rt::put(start, 0, f0); rt::put_tag(start, 0, 4, 0, true); } else { rt::put(start, 0, f0); rt::put_tag(start, 0, 8, 0, true); }
         it
     }
 
@@ -259,8 +261,8 @@ impl T11_Result {
 
 impl rt::Enum for T11_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4) { 0 => 1, _ => 0 } } else { match rt::tag(start, 0, 8) { 0 => 1, _ => 0 } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4, is_aligned) { 0 => 1, _ => 0 } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 1, _ => 0 } }
     }
 }
 
@@ -295,9 +297,9 @@ const _: () = { rt::check_layout::<T14_generated_2ddfb47c19085556>(12, 4); asser
 
 /// `comb::filter`
 pub unsafe fn f0_filter(mut _0: usize, mut _1: f32, mut _2: T0_Tapset) -> T1_Filter {
-    let mut _3: T1_Filter = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
+    let mut _3: T1_Filter;
+    let mut _4: usize;
+    let mut _5: bool;
     _5 = _0 < 15usize;
     if _5 {
         _4 = 15usize;
@@ -310,29 +312,29 @@ pub unsafe fn f0_filter(mut _0: usize, mut _1: f32, mut _2: T0_Tapset) -> T1_Fil
 
 /// `comb::fade`
 pub unsafe fn f1_fade(mut _0: T1_Filter, mut _1: T1_Filter, mut _2: T2_Option) -> T5_Fade {
-    let mut _3: T5_Fade = rt::zeroed();
+    let mut _3: T5_Fade;
     _3 = T5_Fade { f0: _0, f1: _1, f2: _2 };
     return _3;
 }
 
 /// `comb::comb`
 pub unsafe fn f2_comb(mut _0: T5_Fade, mut _1: usize, mut _2: usize) -> T6_Option {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T6_Option = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: T6_Option = rt::zeroed();
-    let mut _13: bool = rt::zeroed();
-    let mut _14: bool = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: T6_Option = rt::zeroed();
-    let mut _17: T7_Comb = rt::zeroed();
-    let mut _18: T5_Fade = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: T6_Option;
+    let mut _5: bool;
+    let mut _6: bool;
+    let mut _7: bool;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: T6_Option;
+    let mut _13: bool;
+    let mut _14: bool;
+    let mut _15: *mut u8;
+    let mut _16: T6_Option;
+    let mut _17: T7_Comb;
+    let mut _18: T5_Fade;
     {
         let mut storage = core::mem::MaybeUninit::<T5_Fade>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -399,164 +401,164 @@ pub unsafe fn f2_comb(mut _0: T5_Fade, mut _1: usize, mut _2: usize) -> T6_Optio
 
 /// `comb::filter_in_place`
 pub unsafe fn f3_filter_in_place(mut _0: T8_MutSlice, mut _1: T7_Comb) -> T9_Result {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T9_Result = rt::zeroed();
-    let mut _4: f32 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: f32 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: bool = rt::zeroed();
-    let mut _13: bool = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: T4_RefSlice = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: usize = rt::zeroed();
-    let mut _19: T4_RefSlice = rt::zeroed();
-    let mut _20: usize = rt::zeroed();
-    let mut _21: usize = rt::zeroed();
-    let mut _22: T9_Result = rt::zeroed();
-    let mut _23: bool = rt::zeroed();
-    let mut _24: bool = rt::zeroed();
-    let mut _25: f32 = rt::zeroed();
-    let mut _26: f32 = rt::zeroed();
-    let mut _27: T9_Result = rt::zeroed();
-    let mut _28: T5_Fade = rt::zeroed();
-    let mut _29: T12_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _30: usize = rt::zeroed();
-    let mut _31: usize = rt::zeroed();
-    let mut _32: T3_Window = rt::zeroed();
-    let mut _33: bool = rt::zeroed();
-    let mut _34: bool = rt::zeroed();
-    let mut _35: *mut u8 = rt::zeroed();
-    let mut _36: T4_RefSlice = rt::zeroed();
-    let mut _37: T13_Taps = rt::zeroed();
-    let mut _38: T13_Taps = rt::zeroed();
-    let mut _39: f32 = rt::zeroed();
-    let mut _40: f32 = rt::zeroed();
-    let mut _41: f32 = rt::zeroed();
-    let mut _42: f32 = rt::zeroed();
-    let mut _43: f32 = rt::zeroed();
-    let mut _44: T1_Filter = rt::zeroed();
-    let mut _45: T1_Filter = rt::zeroed();
-    let mut _46: usize = rt::zeroed();
-    let mut _47: usize = rt::zeroed();
-    let mut _48: usize = rt::zeroed();
-    let mut _49: usize = rt::zeroed();
-    let mut _50: usize = rt::zeroed();
-    let mut _51: usize = rt::zeroed();
-    let mut _52: usize = rt::zeroed();
-    let mut _53: bool = rt::zeroed();
-    let mut _54: usize = rt::zeroed();
-    let mut _55: f32 = rt::zeroed();
-    let mut _56: f32 = rt::zeroed();
-    let mut _57: usize = rt::zeroed();
-    let mut _58: f32 = rt::zeroed();
-    let mut _59: usize = rt::zeroed();
-    let mut _60: usize = rt::zeroed();
-    let mut _61: usize = rt::zeroed();
-    let mut _62: f32 = rt::zeroed();
-    let mut _63: usize = rt::zeroed();
-    let mut _64: usize = rt::zeroed();
-    let mut _65: f32 = rt::zeroed();
-    let mut _66: usize = rt::zeroed();
-    let mut _67: f32 = rt::zeroed();
-    let mut _68: f32 = rt::zeroed();
-    let mut _69: f32 = rt::zeroed();
-    let mut _70: f32 = rt::zeroed();
-    let mut _71: f32 = rt::zeroed();
-    let mut _72: f32 = rt::zeroed();
-    let mut _73: usize = rt::zeroed();
-    let mut _74: f32 = rt::zeroed();
-    let mut _75: f32 = rt::zeroed();
-    let mut _76: f32 = rt::zeroed();
-    let mut _77: usize = rt::zeroed();
-    let mut _78: f32 = rt::zeroed();
-    let mut _79: f32 = rt::zeroed();
-    let mut _80: f32 = rt::zeroed();
-    let mut _81: f32 = rt::zeroed();
-    let mut _82: f32 = rt::zeroed();
-    let mut _83: usize = rt::zeroed();
-    let mut _84: usize = rt::zeroed();
-    let mut _85: f32 = rt::zeroed();
-    let mut _86: f32 = rt::zeroed();
-    let mut _87: f32 = rt::zeroed();
-    let mut _88: f32 = rt::zeroed();
-    let mut _89: f32 = rt::zeroed();
-    let mut _90: usize = rt::zeroed();
-    let mut _91: usize = rt::zeroed();
-    let mut _92: f32 = rt::zeroed();
-    let mut _93: f32 = rt::zeroed();
-    let mut _94: f32 = rt::zeroed();
-    let mut _95: f32 = rt::zeroed();
-    let mut _96: f32 = rt::zeroed();
-    let mut _97: f32 = rt::zeroed();
-    let mut _98: f32 = rt::zeroed();
-    let mut _99: f32 = rt::zeroed();
-    let mut _100: f32 = rt::zeroed();
-    let mut _101: f32 = rt::zeroed();
-    let mut _102: f32 = rt::zeroed();
-    let mut _103: f32 = rt::zeroed();
-    let mut _104: f32 = rt::zeroed();
-    let mut _105: f32 = rt::zeroed();
-    let mut _106: f32 = rt::zeroed();
-    let mut _107: f32 = rt::zeroed();
-    let mut _108: f32 = rt::zeroed();
-    let mut _109: usize = rt::zeroed();
-    let mut _110: usize = rt::zeroed();
-    let mut _111: f32 = rt::zeroed();
-    let mut _112: f32 = rt::zeroed();
-    let mut _113: f32 = rt::zeroed();
-    let mut _114: bool = rt::zeroed();
-    let mut _115: f32 = rt::zeroed();
-    let mut _116: T13_Taps = rt::zeroed();
-    let mut _117: f32 = rt::zeroed();
-    let mut _118: f32 = rt::zeroed();
-    let mut _119: f32 = rt::zeroed();
-    let mut _120: f32 = rt::zeroed();
-    let mut _121: T1_Filter = rt::zeroed();
-    let mut _122: usize = rt::zeroed();
-    let mut _123: usize = rt::zeroed();
-    let mut _124: usize = rt::zeroed();
-    let mut _125: usize = rt::zeroed();
-    let mut _126: usize = rt::zeroed();
-    let mut _127: usize = rt::zeroed();
-    let mut _128: usize = rt::zeroed();
-    let mut _129: usize = rt::zeroed();
-    let mut _130: usize = rt::zeroed();
-    let mut _131: usize = rt::zeroed();
-    let mut _132: usize = rt::zeroed();
-    let mut _133: bool = rt::zeroed();
-    let mut _134: f32 = rt::zeroed();
-    let mut _135: f32 = rt::zeroed();
-    let mut _136: usize = rt::zeroed();
-    let mut _137: usize = rt::zeroed();
-    let mut _138: usize = rt::zeroed();
-    let mut _139: f32 = rt::zeroed();
-    let mut _140: f32 = rt::zeroed();
-    let mut _141: f32 = rt::zeroed();
-    let mut _142: usize = rt::zeroed();
-    let mut _143: f32 = rt::zeroed();
-    let mut _144: f32 = rt::zeroed();
-    let mut _145: f32 = rt::zeroed();
-    let mut _146: f32 = rt::zeroed();
-    let mut _147: f32 = rt::zeroed();
-    let mut _148: f32 = rt::zeroed();
-    let mut _149: f32 = rt::zeroed();
-    let mut _150: f32 = rt::zeroed();
-    let mut _151: usize = rt::zeroed();
-    let mut _152: usize = rt::zeroed();
-    let mut _153: f32 = rt::zeroed();
-    let mut _154: f32 = rt::zeroed();
-    let mut _155: f32 = rt::zeroed();
-    let mut _156: *mut u8 = rt::zeroed();
-    let mut _158: usize = rt::zeroed();
-    let mut _159: u32 = rt::zeroed();
-    let mut _162: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T9_Result;
+    let mut _4: f32;
+    let mut _5: *mut u8;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: f32;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: bool;
+    let mut _13: bool;
+    let mut _14: usize;
+    let mut _15: T4_RefSlice;
+    let mut _16: usize;
+    let mut _17: usize;
+    let mut _18: usize;
+    let mut _19: T4_RefSlice;
+    let mut _20: usize;
+    let mut _21: usize;
+    let mut _22: T9_Result;
+    let mut _23: bool;
+    let mut _24: bool;
+    let mut _25: f32;
+    let mut _26: f32;
+    let mut _27: T9_Result;
+    let mut _28: T5_Fade;
+    let mut _29: T12_generated_5515cc7a453fbe40;
+    let mut _30: usize;
+    let mut _31: usize;
+    let mut _32: T3_Window;
+    let mut _33: bool;
+    let mut _34: bool;
+    let mut _35: *mut u8;
+    let mut _36: T4_RefSlice;
+    let mut _37: T13_Taps;
+    let mut _38: T13_Taps;
+    let mut _39: f32;
+    let mut _40: f32;
+    let mut _41: f32;
+    let mut _42: f32;
+    let mut _43: f32;
+    let mut _44: T1_Filter;
+    let mut _45: T1_Filter;
+    let mut _46: usize;
+    let mut _47: usize;
+    let mut _48: usize;
+    let mut _49: usize;
+    let mut _50: usize;
+    let mut _51: usize;
+    let mut _52: usize;
+    let mut _53: bool;
+    let mut _54: usize;
+    let mut _55: f32;
+    let mut _56: f32;
+    let mut _57: usize;
+    let mut _58: f32;
+    let mut _59: usize;
+    let mut _60: usize;
+    let mut _61: usize;
+    let mut _62: f32;
+    let mut _63: usize;
+    let mut _64: usize;
+    let mut _65: f32;
+    let mut _66: usize;
+    let mut _67: f32;
+    let mut _68: f32;
+    let mut _69: f32;
+    let mut _70: f32;
+    let mut _71: f32;
+    let mut _72: f32;
+    let mut _73: usize;
+    let mut _74: f32;
+    let mut _75: f32;
+    let mut _76: f32;
+    let mut _77: usize;
+    let mut _78: f32;
+    let mut _79: f32;
+    let mut _80: f32;
+    let mut _81: f32;
+    let mut _82: f32;
+    let mut _83: usize;
+    let mut _84: usize;
+    let mut _85: f32;
+    let mut _86: f32;
+    let mut _87: f32;
+    let mut _88: f32;
+    let mut _89: f32;
+    let mut _90: usize;
+    let mut _91: usize;
+    let mut _92: f32;
+    let mut _93: f32;
+    let mut _94: f32;
+    let mut _95: f32;
+    let mut _96: f32;
+    let mut _97: f32;
+    let mut _98: f32;
+    let mut _99: f32;
+    let mut _100: f32;
+    let mut _101: f32;
+    let mut _102: f32;
+    let mut _103: f32;
+    let mut _104: f32;
+    let mut _105: f32;
+    let mut _106: f32;
+    let mut _107: f32;
+    let mut _108: f32;
+    let mut _109: usize;
+    let mut _110: usize;
+    let mut _111: f32;
+    let mut _112: f32;
+    let mut _113: f32;
+    let mut _114: bool;
+    let mut _115: f32;
+    let mut _116: T13_Taps;
+    let mut _117: f32;
+    let mut _118: f32;
+    let mut _119: f32;
+    let mut _120: f32;
+    let mut _121: T1_Filter;
+    let mut _122: usize;
+    let mut _123: usize;
+    let mut _124: usize;
+    let mut _125: usize;
+    let mut _126: usize;
+    let mut _127: usize;
+    let mut _128: usize;
+    let mut _129: usize;
+    let mut _130: usize;
+    let mut _131: usize;
+    let mut _132: usize;
+    let mut _133: bool;
+    let mut _134: f32;
+    let mut _135: f32;
+    let mut _136: usize;
+    let mut _137: usize;
+    let mut _138: usize;
+    let mut _139: f32;
+    let mut _140: f32;
+    let mut _141: f32;
+    let mut _142: usize;
+    let mut _143: f32;
+    let mut _144: f32;
+    let mut _145: f32;
+    let mut _146: f32;
+    let mut _147: f32;
+    let mut _148: f32;
+    let mut _149: f32;
+    let mut _150: f32;
+    let mut _151: usize;
+    let mut _152: usize;
+    let mut _153: f32;
+    let mut _154: f32;
+    let mut _155: f32;
+    let mut _156: *mut u8;
+    let mut _158: usize;
+    let mut _159: u32;
+    let mut _162: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T7_Comb>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -629,7 +631,7 @@ pub unsafe fn f3_filter_in_place(mut _0: T8_MutSlice, mut _1: T7_Comb) -> T9_Res
             _11 = 0usize;
             'b6: {
                 'b7: {
-                    _159 = <T2_Option as rt::Enum>::variant(_5.wrapping_add(rt::pick(24, 32)));
+                    _159 = <T2_Option as rt::Enum>::variant(_5.wrapping_add(rt::pick(24, 32)), true);
                     match _159 as u32 {
                         1 => {
                         }
@@ -912,172 +914,172 @@ pub unsafe fn f3_filter_in_place(mut _0: T8_MutSlice, mut _1: T7_Comb) -> T9_Res
 
 /// `comb::filter_into`
 pub unsafe fn f4_filter_into(mut _0: T4_RefSlice, mut _1: T7_Comb, mut _2: T8_MutSlice) -> T9_Result {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T9_Result = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: f32 = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _17: T4_RefSlice = rt::zeroed();
-    let mut _18: usize = rt::zeroed();
-    let mut _19: T9_Result = rt::zeroed();
-    let mut _20: bool = rt::zeroed();
-    let mut _21: bool = rt::zeroed();
-    let mut _22: f32 = rt::zeroed();
-    let mut _23: f32 = rt::zeroed();
-    let mut _24: *mut u8 = rt::zeroed();
-    let mut _25: usize = rt::zeroed();
-    let mut _26: usize = rt::zeroed();
-    let mut _27: f32 = rt::zeroed();
-    let mut _28: usize = rt::zeroed();
-    let mut _29: usize = rt::zeroed();
-    let mut _30: usize = rt::zeroed();
-    let mut _31: T5_Fade = rt::zeroed();
-    let mut _32: T12_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _33: usize = rt::zeroed();
-    let mut _34: usize = rt::zeroed();
-    let mut _35: T3_Window = rt::zeroed();
-    let mut _36: bool = rt::zeroed();
-    let mut _37: bool = rt::zeroed();
-    let mut _38: *mut u8 = rt::zeroed();
-    let mut _39: T4_RefSlice = rt::zeroed();
-    let mut _40: T13_Taps = rt::zeroed();
-    let mut _41: T13_Taps = rt::zeroed();
-    let mut _42: f32 = rt::zeroed();
-    let mut _43: f32 = rt::zeroed();
-    let mut _44: f32 = rt::zeroed();
-    let mut _45: f32 = rt::zeroed();
-    let mut _46: f32 = rt::zeroed();
-    let mut _47: T1_Filter = rt::zeroed();
-    let mut _48: T1_Filter = rt::zeroed();
-    let mut _49: usize = rt::zeroed();
-    let mut _50: usize = rt::zeroed();
-    let mut _51: usize = rt::zeroed();
-    let mut _52: usize = rt::zeroed();
-    let mut _53: usize = rt::zeroed();
-    let mut _54: usize = rt::zeroed();
-    let mut _55: usize = rt::zeroed();
-    let mut _56: bool = rt::zeroed();
-    let mut _57: usize = rt::zeroed();
-    let mut _58: f32 = rt::zeroed();
-    let mut _59: f32 = rt::zeroed();
-    let mut _60: usize = rt::zeroed();
-    let mut _61: f32 = rt::zeroed();
-    let mut _62: usize = rt::zeroed();
-    let mut _63: usize = rt::zeroed();
-    let mut _64: usize = rt::zeroed();
-    let mut _65: f32 = rt::zeroed();
-    let mut _66: usize = rt::zeroed();
-    let mut _67: usize = rt::zeroed();
-    let mut _68: f32 = rt::zeroed();
-    let mut _69: usize = rt::zeroed();
-    let mut _70: f32 = rt::zeroed();
-    let mut _71: f32 = rt::zeroed();
-    let mut _72: f32 = rt::zeroed();
-    let mut _73: f32 = rt::zeroed();
-    let mut _74: f32 = rt::zeroed();
-    let mut _75: f32 = rt::zeroed();
-    let mut _76: usize = rt::zeroed();
-    let mut _77: f32 = rt::zeroed();
-    let mut _78: f32 = rt::zeroed();
-    let mut _79: f32 = rt::zeroed();
-    let mut _80: usize = rt::zeroed();
-    let mut _81: f32 = rt::zeroed();
-    let mut _82: f32 = rt::zeroed();
-    let mut _83: f32 = rt::zeroed();
-    let mut _84: f32 = rt::zeroed();
-    let mut _85: f32 = rt::zeroed();
-    let mut _86: usize = rt::zeroed();
-    let mut _87: usize = rt::zeroed();
-    let mut _88: f32 = rt::zeroed();
-    let mut _89: f32 = rt::zeroed();
-    let mut _90: f32 = rt::zeroed();
-    let mut _91: f32 = rt::zeroed();
-    let mut _92: f32 = rt::zeroed();
-    let mut _93: usize = rt::zeroed();
-    let mut _94: usize = rt::zeroed();
-    let mut _95: f32 = rt::zeroed();
-    let mut _96: f32 = rt::zeroed();
-    let mut _97: f32 = rt::zeroed();
-    let mut _98: f32 = rt::zeroed();
-    let mut _99: f32 = rt::zeroed();
-    let mut _100: f32 = rt::zeroed();
-    let mut _101: f32 = rt::zeroed();
-    let mut _102: f32 = rt::zeroed();
-    let mut _103: f32 = rt::zeroed();
-    let mut _104: f32 = rt::zeroed();
-    let mut _105: f32 = rt::zeroed();
-    let mut _106: f32 = rt::zeroed();
-    let mut _107: f32 = rt::zeroed();
-    let mut _108: f32 = rt::zeroed();
-    let mut _109: f32 = rt::zeroed();
-    let mut _110: f32 = rt::zeroed();
-    let mut _111: f32 = rt::zeroed();
-    let mut _112: usize = rt::zeroed();
-    let mut _113: f32 = rt::zeroed();
-    let mut _114: f32 = rt::zeroed();
-    let mut _115: f32 = rt::zeroed();
-    let mut _116: bool = rt::zeroed();
-    let mut _117: f32 = rt::zeroed();
-    let mut _118: T13_Taps = rt::zeroed();
-    let mut _119: f32 = rt::zeroed();
-    let mut _120: f32 = rt::zeroed();
-    let mut _121: f32 = rt::zeroed();
-    let mut _122: f32 = rt::zeroed();
-    let mut _123: T1_Filter = rt::zeroed();
-    let mut _124: usize = rt::zeroed();
-    let mut _125: usize = rt::zeroed();
-    let mut _126: usize = rt::zeroed();
-    let mut _127: usize = rt::zeroed();
-    let mut _128: usize = rt::zeroed();
-    let mut _129: usize = rt::zeroed();
-    let mut _130: usize = rt::zeroed();
-    let mut _131: usize = rt::zeroed();
-    let mut _132: usize = rt::zeroed();
-    let mut _133: usize = rt::zeroed();
-    let mut _134: usize = rt::zeroed();
-    let mut _135: bool = rt::zeroed();
-    let mut _136: f32 = rt::zeroed();
-    let mut _137: f32 = rt::zeroed();
-    let mut _138: usize = rt::zeroed();
-    let mut _139: usize = rt::zeroed();
-    let mut _140: usize = rt::zeroed();
-    let mut _141: f32 = rt::zeroed();
-    let mut _142: f32 = rt::zeroed();
-    let mut _143: f32 = rt::zeroed();
-    let mut _144: usize = rt::zeroed();
-    let mut _145: f32 = rt::zeroed();
-    let mut _146: f32 = rt::zeroed();
-    let mut _147: f32 = rt::zeroed();
-    let mut _148: f32 = rt::zeroed();
-    let mut _149: f32 = rt::zeroed();
-    let mut _150: f32 = rt::zeroed();
-    let mut _151: f32 = rt::zeroed();
-    let mut _152: f32 = rt::zeroed();
-    let mut _153: usize = rt::zeroed();
-    let mut _154: f32 = rt::zeroed();
-    let mut _155: f32 = rt::zeroed();
-    let mut _156: f32 = rt::zeroed();
-    let mut _157: usize = rt::zeroed();
-    let mut _158: bool = rt::zeroed();
-    let mut _159: usize = rt::zeroed();
-    let mut _160: usize = rt::zeroed();
-    let mut _161: f32 = rt::zeroed();
-    let mut _162: usize = rt::zeroed();
-    let mut _163: usize = rt::zeroed();
-    let mut _164: usize = rt::zeroed();
-    let mut _165: *mut u8 = rt::zeroed();
-    let mut _167: usize = rt::zeroed();
-    let mut _168: u32 = rt::zeroed();
-    let mut _171: *mut u8 = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: T9_Result;
+    let mut _5: usize;
+    let mut _6: f32;
+    let mut _7: bool;
+    let mut _8: bool;
+    let mut _9: bool;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: usize;
+    let mut _13: usize;
+    let mut _14: usize;
+    let mut _15: usize;
+    let mut _16: usize;
+    let mut _17: T4_RefSlice;
+    let mut _18: usize;
+    let mut _19: T9_Result;
+    let mut _20: bool;
+    let mut _21: bool;
+    let mut _22: f32;
+    let mut _23: f32;
+    let mut _24: *mut u8;
+    let mut _25: usize;
+    let mut _26: usize;
+    let mut _27: f32;
+    let mut _28: usize;
+    let mut _29: usize;
+    let mut _30: usize;
+    let mut _31: T5_Fade;
+    let mut _32: T12_generated_5515cc7a453fbe40;
+    let mut _33: usize;
+    let mut _34: usize;
+    let mut _35: T3_Window;
+    let mut _36: bool;
+    let mut _37: bool;
+    let mut _38: *mut u8;
+    let mut _39: T4_RefSlice;
+    let mut _40: T13_Taps;
+    let mut _41: T13_Taps;
+    let mut _42: f32;
+    let mut _43: f32;
+    let mut _44: f32;
+    let mut _45: f32;
+    let mut _46: f32;
+    let mut _47: T1_Filter;
+    let mut _48: T1_Filter;
+    let mut _49: usize;
+    let mut _50: usize;
+    let mut _51: usize;
+    let mut _52: usize;
+    let mut _53: usize;
+    let mut _54: usize;
+    let mut _55: usize;
+    let mut _56: bool;
+    let mut _57: usize;
+    let mut _58: f32;
+    let mut _59: f32;
+    let mut _60: usize;
+    let mut _61: f32;
+    let mut _62: usize;
+    let mut _63: usize;
+    let mut _64: usize;
+    let mut _65: f32;
+    let mut _66: usize;
+    let mut _67: usize;
+    let mut _68: f32;
+    let mut _69: usize;
+    let mut _70: f32;
+    let mut _71: f32;
+    let mut _72: f32;
+    let mut _73: f32;
+    let mut _74: f32;
+    let mut _75: f32;
+    let mut _76: usize;
+    let mut _77: f32;
+    let mut _78: f32;
+    let mut _79: f32;
+    let mut _80: usize;
+    let mut _81: f32;
+    let mut _82: f32;
+    let mut _83: f32;
+    let mut _84: f32;
+    let mut _85: f32;
+    let mut _86: usize;
+    let mut _87: usize;
+    let mut _88: f32;
+    let mut _89: f32;
+    let mut _90: f32;
+    let mut _91: f32;
+    let mut _92: f32;
+    let mut _93: usize;
+    let mut _94: usize;
+    let mut _95: f32;
+    let mut _96: f32;
+    let mut _97: f32;
+    let mut _98: f32;
+    let mut _99: f32;
+    let mut _100: f32;
+    let mut _101: f32;
+    let mut _102: f32;
+    let mut _103: f32;
+    let mut _104: f32;
+    let mut _105: f32;
+    let mut _106: f32;
+    let mut _107: f32;
+    let mut _108: f32;
+    let mut _109: f32;
+    let mut _110: f32;
+    let mut _111: f32;
+    let mut _112: usize;
+    let mut _113: f32;
+    let mut _114: f32;
+    let mut _115: f32;
+    let mut _116: bool;
+    let mut _117: f32;
+    let mut _118: T13_Taps;
+    let mut _119: f32;
+    let mut _120: f32;
+    let mut _121: f32;
+    let mut _122: f32;
+    let mut _123: T1_Filter;
+    let mut _124: usize;
+    let mut _125: usize;
+    let mut _126: usize;
+    let mut _127: usize;
+    let mut _128: usize;
+    let mut _129: usize;
+    let mut _130: usize;
+    let mut _131: usize;
+    let mut _132: usize;
+    let mut _133: usize;
+    let mut _134: usize;
+    let mut _135: bool;
+    let mut _136: f32;
+    let mut _137: f32;
+    let mut _138: usize;
+    let mut _139: usize;
+    let mut _140: usize;
+    let mut _141: f32;
+    let mut _142: f32;
+    let mut _143: f32;
+    let mut _144: usize;
+    let mut _145: f32;
+    let mut _146: f32;
+    let mut _147: f32;
+    let mut _148: f32;
+    let mut _149: f32;
+    let mut _150: f32;
+    let mut _151: f32;
+    let mut _152: f32;
+    let mut _153: usize;
+    let mut _154: f32;
+    let mut _155: f32;
+    let mut _156: f32;
+    let mut _157: usize;
+    let mut _158: bool;
+    let mut _159: usize;
+    let mut _160: usize;
+    let mut _161: f32;
+    let mut _162: usize;
+    let mut _163: usize;
+    let mut _164: usize;
+    let mut _165: *mut u8;
+    let mut _167: usize;
+    let mut _168: u32;
+    let mut _171: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T7_Comb>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -1161,7 +1163,7 @@ pub unsafe fn f4_filter_into(mut _0: T4_RefSlice, mut _1: T7_Comb, mut _2: T8_Mu
                     _30 = 0usize;
                     'b10: {
                         'b11: {
-                            _168 = <T2_Option as rt::Enum>::variant(_24.wrapping_add(rt::pick(24, 32)));
+                            _168 = <T2_Option as rt::Enum>::variant(_24.wrapping_add(rt::pick(24, 32)), true);
                             match _168 as u32 {
                                 1 => {
                                 }
@@ -1474,11 +1476,11 @@ pub unsafe fn f4_filter_into(mut _0: T4_RefSlice, mut _1: T7_Comb, mut _2: T8_Mu
 
 /// `comb::impl-TryFrom-u8-for-Tapset::try_from`
 pub unsafe fn f5_try_from(mut _0: u8) -> T10_Result {
-    let mut _1: T10_Result = rt::zeroed();
-    let mut _2: u8 = rt::zeroed();
-    let mut _3: T0_Tapset = rt::zeroed();
-    let mut _4: T0_Tapset = rt::zeroed();
-    let mut _5: T0_Tapset = rt::zeroed();
+    let mut _1: T10_Result;
+    let mut _2: u8;
+    let mut _3: T0_Tapset;
+    let mut _4: T0_Tapset;
+    let mut _5: T0_Tapset;
     _2 = _0;
     match _2 as u8 {
         0 => {
@@ -1502,8 +1504,8 @@ pub unsafe fn f5_try_from(mut _0: u8) -> T10_Result {
 
 /// `comb::impl-From-Tapset-for-u8::from`
 pub unsafe fn f6_from(mut _0: T0_Tapset) -> u8 {
-    let mut _1: u8 = rt::zeroed();
-    let mut _5: u32 = rt::zeroed();
+    let mut _1: u8;
+    let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
     match _5 as u32 {
         0 => {
@@ -1524,13 +1526,13 @@ pub unsafe fn f6_from(mut _0: T0_Tapset) -> u8 {
 
 /// `comb::impl-TryFrom-a-MaybeNan-f32-for-Window-a::try_from`
 pub unsafe fn f7_try_from(mut _0: T4_RefSlice) -> T11_Result {
-    let mut _1: T11_Result = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: T3_Window = rt::zeroed();
-    let mut _5: T4_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _1: T11_Result;
+    let mut _2: bool;
+    let mut _3: usize;
+    let mut _4: T3_Window;
+    let mut _5: T4_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _3 = f9_len(_0);
     _2 = _3 == 120usize;
     if _2 {
@@ -1546,10 +1548,11 @@ pub unsafe fn f7_try_from(mut _0: T4_RefSlice) -> T11_Result {
 }
 
 /// `core::option::impl-Option-T::is_some<comb::Window>`
+#[inline]
 pub unsafe fn f8_is_some(mut _0: *mut u8) -> bool {
-    let mut _1: bool = rt::zeroed();
-    let mut _5: u32 = rt::zeroed();
-    _5 = <T2_Option as rt::Enum>::variant(_0);
+    let mut _1: bool;
+    let mut _5: u32;
+    _5 = <T2_Option as rt::Enum>::variant(_0, true);
     match _5 as u32 {
         1 => {
             _1 = true;
@@ -1565,35 +1568,38 @@ pub unsafe fn f8_is_some(mut _0: *mut u8) -> bool {
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<maybe_nan_f32>`
+#[inline]
 pub unsafe fn f9_len(mut _0: T4_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `core::num::impl-MaybeNan-f32::new`
+#[inline]
 pub unsafe fn f10_new(mut _0: f32) -> f32 {
-    let mut _1: f32 = rt::zeroed();
+    let mut _1: f32;
     _1 = _0 as f32;
     return _1;
 }
 
 /// `comb::impl-Fade::is_same`
+#[inline]
 pub unsafe fn f11_is_same(mut _0: *mut u8) -> bool {
-    let mut _1: bool = rt::zeroed();
-    let mut _2: T1_Filter = rt::zeroed();
-    let mut _3: T1_Filter = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
-    let mut _7: f32 = rt::zeroed();
-    let mut _8: f32 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: u8 = rt::zeroed();
-    let mut _12: u8 = rt::zeroed();
-    let mut _13: T0_Tapset = rt::zeroed();
-    let mut _14: T0_Tapset = rt::zeroed();
+    let mut _1: bool;
+    let mut _2: T1_Filter;
+    let mut _3: T1_Filter;
+    let mut _4: bool;
+    let mut _5: bool;
+    let mut _6: bool;
+    let mut _7: f32;
+    let mut _8: f32;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _11: u8;
+    let mut _12: u8;
+    let mut _13: T0_Tapset;
+    let mut _14: T0_Tapset;
     _2 = _0.cast::<T1_Filter>().read();
     _3 = _0.wrapping_add(rt::pick(12, 16)).cast::<T1_Filter>().read();
     'b0: {
@@ -1630,28 +1636,29 @@ pub unsafe fn f11_is_same(mut _0: *mut u8) -> bool {
 }
 
 /// `comb::impl-Filter::taps`
+#[inline]
 pub unsafe fn f12_taps(mut _0: T1_Filter) -> T13_Taps {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T13_Taps = rt::zeroed();
-    let mut _3: f32 = rt::zeroed();
-    let mut _4: f32 = rt::zeroed();
-    let mut _5: f32 = rt::zeroed();
-    let mut _6: T14_generated_2ddfb47c19085556 = rt::zeroed();
-    let mut _7: f32 = rt::zeroed();
-    let mut _8: f32 = rt::zeroed();
-    let mut _9: f32 = rt::zeroed();
-    let mut _10: f32 = rt::zeroed();
-    let mut _11: f32 = rt::zeroed();
-    let mut _12: f32 = rt::zeroed();
-    let mut _13: f32 = rt::zeroed();
-    let mut _14: f32 = rt::zeroed();
-    let mut _15: f32 = rt::zeroed();
-    let mut _19: u32 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T13_Taps;
+    let mut _3: f32;
+    let mut _4: f32;
+    let mut _5: f32;
+    let mut _6: T14_generated_2ddfb47c19085556;
+    let mut _7: f32;
+    let mut _8: f32;
+    let mut _9: f32;
+    let mut _10: f32;
+    let mut _11: f32;
+    let mut _12: f32;
+    let mut _13: f32;
+    let mut _14: f32;
+    let mut _15: f32;
+    let mut _19: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T1_Filter>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
         _1.cast::<T1_Filter>().write(_0);
-        _19 = <T0_Tapset as rt::Enum>::variant(_1.wrapping_add(rt::pick(8, 12)));
+        _19 = <T0_Tapset as rt::Enum>::variant(_1.wrapping_add(rt::pick(8, 12)), true);
         match _19 as u32 {
             0 => {
                 _6 = T14_generated_2ddfb47c19085556 { f0: f32::from_bits(0x3e9d0000), f1: f32::from_bits(0x3e5e4000), f2: f32::from_bits(0x3e04c000) };

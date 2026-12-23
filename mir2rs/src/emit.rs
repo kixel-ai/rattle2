@@ -8,7 +8,7 @@ use crate::interface::Interface;
 use crate::layout::{Layout, Width};
 use crate::ops::{self, Scalar};
 use crate::surface::{Callback, Wrapped};
-use crate::syntax::{Constant, Term, Ty};
+use crate::syntax::{Constant, Inline, Term, Ty};
 use crate::types::{Environment, Held, Id, Result, Type, Types, pick};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Write;
@@ -171,7 +171,7 @@ impl Emitter<'_, '_> {
                 let name = self.function_name(number, &path);
                 let own = format!("{path}{}", self.types.names(&arguments));
                 self.function_text(&name, &path, &arguments)
-                    .map(|text| format!("/// `{own}`\n{text}"))
+                    .map(|text| format!("/// `{own}`\n{}{text}", self.attributes(&path)))
                     .map_err(|error| format!("in {own}: {error}"))
             }
             Item::Dispatch(number, dispatch) => self.dispatch_text(number, &dispatch),
@@ -185,6 +185,18 @@ impl Emitter<'_, '_> {
     }
 
     // ---- Functions
+
+    /// The function's own attributes. Rust may ignore each of them, as Rattle may.
+    fn attributes(&self, path: &str) -> String {
+        let hint = self.types.program.functions[path].hint;
+        let inline = match hint.inline {
+            None => "",
+            Some(Inline::Hint) => "#[inline]\n",
+            Some(Inline::Always) => "#[inline(always)]\n",
+            Some(Inline::Never) => "#[inline(never)]\n",
+        };
+        format!("{inline}{}", if hint.is_cold { "#[cold]\n" } else { "" })
+    }
 
     fn function_name(&self, number: usize, path: &str) -> String {
         match self.entries.iter().any(|it| it == path) {
@@ -316,7 +328,7 @@ impl Emitter<'_, '_> {
             Type::Witness(..) | Type::Const(_) => {
                 return Err(format!("the table of {name} has no type"));
             }
-            _ => self.ty(ty)?,
+            _ => self.stored(ty)?,
         };
         Ok(format!("rt::table_for::<{ty}, {number}>()"))
     }
@@ -494,8 +506,11 @@ impl Emitter<'_, '_> {
         let name = self.static_name(path)?;
         let environment = self.static_environment(&item.terms);
         let ty = self.types.resolve(item.ty, &environment)?;
-        let ty = self.ty(ty)?;
-        let initial = self.initial(&item.initial, &environment)?;
+        let mut initial = self.initial(&item.initial, &environment)?;
+        if self.is_wide(ty) {
+            initial = format!("rt::Aligned16({initial})");
+        }
+        let ty = self.stored(ty)?;
         Ok(format!(
             "/// `{path}`\npub static {name}: rt::Static<{ty}> = rt::Static::new(unsafe {{ {initial} }});\n"
         ))
@@ -506,7 +521,7 @@ impl Emitter<'_, '_> {
         let name = self.thread_local_name(path)?;
         let environment = self.static_environment(&item.terms);
         let ty = self.types.resolve(item.ty, &environment)?;
-        let ty = self.ty(ty)?;
+        let ty = self.stored(ty)?;
         Ok(format!(
             "std::thread_local! {{\n    /// `{path}`\n    pub static {name}: rt::Static<{ty}> = const {{ rt::Static::new(unsafe {{ rt::zeroed() }}) }};\n}}\n"
         ))
@@ -601,14 +616,17 @@ impl Emitter<'_, '_> {
 
     pub fn construct(&mut self, ty: Id, variant: usize, fields: &[String]) -> Result<String> {
         let name = self.ty(ty)?;
+        let mut wide = Vec::new();
         let expected = match self.types.get(ty).clone() {
             Type::Array(_, len) | Type::Simd(_, len) if variant == 0 => len,
-            Type::Named(path, arguments) => self
-                .types
-                .variants(&path, &arguments)?
-                .get(variant)
-                .ok_or(format!("{name} has no variant {variant}"))?
-                .len() as u64,
+            Type::Named(path, arguments) => {
+                let variants = self.types.variants(&path, &arguments)?;
+                let types = variants
+                    .get(variant)
+                    .ok_or(format!("{name} has no variant {variant}"))?;
+                wide.extend(types.iter().map(|&it| self.is_wide(it)));
+                types.len() as u64
+            }
             _ => return Err(format!("{name} has no variant {variant}")),
         };
         if fields.len() as u64 != expected {
@@ -622,7 +640,13 @@ impl Emitter<'_, '_> {
                 let fields: Vec<String> = fields
                     .iter()
                     .enumerate()
-                    .map(|(index, it)| format!("f{index}: {it}"))
+                    .map(|(index, it)| {
+                        let marker = match wide.get(index) {
+                            Some(true) => format!("a{index}: [], "),
+                            _ => String::new(),
+                        };
+                        format!("{marker}f{index}: {it}")
+                    })
                     .collect();
                 format!("{name} {{ {} }}", fields.join(", "))
             }
@@ -653,7 +677,44 @@ impl Emitter<'_, '_> {
         ])
     }
 
-    /// The Rust type, which has the size and alignment that Rattle gives the MIR one.
+    /// Whether any of the type's bytes are a pointer's.
+    fn has_pointer(&mut self, id: Id) -> Result<bool> {
+        Ok(match self.types.get(id).clone() {
+            Type::RawPointer | Type::NonNull => true,
+            Type::Array(inner, _) | Type::Simd(inner, _) | Type::MaybeUninit(inner) => {
+                self.has_pointer(inner)?
+            }
+            Type::Named(path, arguments) => {
+                for ty in self.types.variants(&path, &arguments)?.concat() {
+                    if self.has_pointer(ty)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether Rust may align the type to less than Rattle does, as ARM's `u128` is.
+    pub fn is_wide(&self, id: Id) -> bool {
+        match *self.types.get(id) {
+            Type::Int(int) => int.bits() == 128,
+            Type::Array(element, _) => self.is_wide(element),
+            _ => false,
+        }
+    }
+
+    /// The type of a place that holds one. It has Rattle's alignment on each target, and the same address.
+    pub fn stored(&mut self, id: Id) -> Result<String> {
+        let ty = self.ty(id)?;
+        Ok(match self.is_wide(id) {
+            true => format!("rt::Aligned16<{ty}>"),
+            false => ty,
+        })
+    }
+
+    /// The Rust type, which has the size that Rattle gives the MIR one, and its alignment unless it `is_wide`.
     pub fn ty(&mut self, id: Id) -> Result<String> {
         Ok(match self.types.get(id).clone() {
             Type::Unit => "()".into(),
@@ -672,7 +733,7 @@ impl Emitter<'_, '_> {
             }
             Type::MaybeUninit(_) => {
                 let layouts = self.layouts(id)?;
-                blob(&layouts)
+                blob(&layouts, self.has_pointer(id)?)
             }
             Type::Simd(..) | Type::Named(..) => {
                 let (number, is_new) = self.named.number(&id);
@@ -734,6 +795,9 @@ impl Emitter<'_, '_> {
             let _ = writeln!(text, "pub struct {name} {{");
             let mut checks = check;
             for index in order {
+                if self.is_wide(variants[0][index]) {
+                    let _ = writeln!(text, "    pub a{index}: [rt::Aligned16<()>; 0],");
+                }
                 let _ = writeln!(text, "    pub f{index}: {},", fields[index]);
                 let offset = number(layouts[0].offsets[0][index], layouts[1].offsets[0][index]);
                 let _ = write!(
@@ -744,7 +808,7 @@ impl Emitter<'_, '_> {
             return Ok(format!("{text}}}\nconst _: () = {{ {checks} }};\n"));
         }
 
-        let blob = blob(&layouts);
+        let blob = blob(&layouts, self.has_pointer(id)?);
         let mut text = format!(
             "#[derive(Clone, Copy)]\n#[repr(transparent)]\npub struct {name}({blob});\nconst _: () = {{ {check} }};\n\nimpl {name} {{\n"
         );
@@ -763,10 +827,11 @@ impl Emitter<'_, '_> {
                 by_width(&narrow, &wide)
             );
         }
-        let [narrow, wide] = [&layouts[0], &layouts[1]].map(|it| reads(it));
+        let [narrow, wide] = [(&layouts[0], Width::Bits32), (&layouts[1], Width::Bits64)]
+            .map(|(it, width)| reads(it, width));
         let _ = writeln!(
             text,
-            "}}\n\nimpl rt::Enum for {name} {{\n    #[inline(always)]\n    unsafe fn variant(start: *const u8) -> u32 {{\n        {}\n    }}\n}}",
+            "}}\n\nimpl rt::Enum for {name} {{\n    #[inline(always)]\n    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {{\n        {}\n    }}\n}}",
             by_width(&narrow, &wide)
         );
         Ok(text)
@@ -790,11 +855,19 @@ fn by_width(narrow: &str, wide: &str) -> String {
     }
 }
 
-fn blob(layouts: &[Rc<Layout>; 2]) -> String {
+/// Bytes of a type's size and alignment. LLVM has to see a pointer as one, and copies integers better.
+fn blob(layouts: &[Rc<Layout>; 2], has_pointer: bool) -> String {
     let [narrow, wide] = layouts;
     let align = number(narrow.align, wide.align);
     let count = number(narrow.size / narrow.align, wide.size / wide.align);
-    format!("rt::Blob<{{ {align} }}, {{ {count} }}>")
+    format!("rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>")
+}
+
+/// Whether an aligned value has its tag at an address that suits an integer of the tag's size. One that is made of a
+/// struct's valid numbers may not.
+fn tag_is_aligned(layout: &Layout) -> bool {
+    let (start, size) = layout.tag;
+    size == 0 || (start % size == 0 && layout.align >= size)
 }
 
 /// Stores a variant's fields and its tag.
@@ -806,7 +879,11 @@ fn writes(layout: &Layout, variant: usize) -> String {
     let (start, size) = layout.tag;
     match layout.tags[variant] {
         Some(tag) => {
-            let _ = write!(text, "rt::put_tag(start, {start}, {size}, {tag});");
+            let _ = write!(
+                text,
+                "rt::put_tag(start, {start}, {size}, {tag}, {});",
+                tag_is_aligned(layout)
+            );
         }
         None if layout.untagged == Some(variant) => {}
         // It has a field with no values.
@@ -816,7 +893,7 @@ fn writes(layout: &Layout, variant: usize) -> String {
 }
 
 /// Which variant is there, from its tag.
-fn reads(layout: &Layout) -> String {
+fn reads(layout: &Layout, width: Width) -> String {
     let (start, size) = layout.tag;
     let otherwise = match layout.untagged {
         Some(variant) => format!("{variant}"),
@@ -831,5 +908,10 @@ fn reads(layout: &Layout) -> String {
     if arms.is_empty() {
         return otherwise;
     }
-    format!("match rt::tag(start, {start}, {size}) {{ {arms}_ => {otherwise} }}")
+    // Rattle proves no more than a pointer's alignment of where it reads a tag.
+    let is_aligned = match tag_is_aligned(layout) && size <= width.bytes() {
+        true => "is_aligned",
+        false => "false",
+    };
+    format!("match rt::tag(start, {start}, {size}, {is_aligned}) {{ {arms}_ => {otherwise} }}")
 }

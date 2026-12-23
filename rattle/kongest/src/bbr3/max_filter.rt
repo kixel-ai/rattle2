@@ -21,7 +21,7 @@ impl MaxFilter {
         }
     }
     pub(super) fn get_max(&self) -> u64 {
-        self.samples[0].value.unwrap_or(0)
+        self.samples[0].value
     }
 
     /// Update the tracked maximum with a new `measurement` at `current_round`
@@ -31,22 +31,24 @@ impl MaxFilter {
     pub(super) fn update_max(&mut self, current_round: u64, measurement: u64) {
         let sample = MaxSample {
             round: current_round,
-            value: Some(measurement),
+            value: measurement,
         };
 
-        if self.samples[0].value.is_none()  // uninitialised
-            ||  sample.value >= self.samples[0].value // found new max?
-            ||  sample.round.saturating_sub(self.samples[2].round) > self.window
+        if measurement >= self.samples[0].value // found new max, or the first?
+            || current_round.saturating_sub(self.samples[2].round) > self.window
         // nothing left in window?
         {
-            self.samples = [sample, sample, sample];
+            self.samples[0] = sample;
+            self.samples[1] = sample;
+            self.samples[2] = sample;
             return;
         }
 
-        if sample.value >= self.samples[1].value {
-            self.samples = [self.samples[0], sample, sample];
-        } else if sample.value >= self.samples[2].value {
-            self.samples = [self.samples[0], self.samples[1], sample];
+        if measurement >= self.samples[1].value {
+            self.samples[1] = sample;
+            self.samples[2] = sample;
+        } else if measurement >= self.samples[2].value {
+            self.samples[2] = sample;
         }
 
         self.subwin_update(sample);
@@ -63,23 +65,31 @@ impl MaxFilter {
              * may also be outside the window (we checked on entry
              * that the third choice was in the window).
              */
-            self.samples = [self.samples[1], self.samples[2], sample];
+            self.shift(sample);
             if sample.round.saturating_sub(self.samples[0].round) > self.window {
-                self.samples = [self.samples[1], self.samples[2], sample];
+                self.shift(sample);
             }
         } else if self.samples[1].round == self.samples[0].round && dt > self.window / 4 {
             /*
              * We've passed a quarter of the window without a new sample
              * so take a 2nd choice from the 2nd quarter of the window.
              */
-            self.samples = [self.samples[0], sample, sample];
+            self.samples[1] = sample;
+            self.samples[2] = sample;
         } else if self.samples[2].round == self.samples[1].round && dt > self.window / 2 {
             /*
              * We've passed half the window without finding a new sample
              * so take a 3rd choice from the last half of the window
              */
-            self.samples = [self.samples[0], self.samples[1], sample];
+            self.samples[2] = sample;
         }
+    }
+
+    /// Drops the 1st choice, and takes `sample` as the 3rd
+    fn shift(&mut self, sample: MaxSample) {
+        self.samples[0] = self.samples[1];
+        self.samples[1] = self.samples[2];
+        self.samples[2] = sample;
     }
 }
 
@@ -97,7 +107,8 @@ pub(crate) struct MaxSample {
     /// `round` count, not a timestamp as per <https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-07.html#section-5.5.1>
     /// can also be a count of cycle as per <https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-07.html#section-5.5.6>
     pub(crate) round: u64,
-    pub(crate) value: Option<u64>,
+    /// Zero before the first measurement, which is what the maximum of none is, and which any measurement replaces.
+    pub(crate) value: u64,
 }
 
 // Based on Linux kernel code released here

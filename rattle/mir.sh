@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves the spike and the boundary crate with the pinned Rattle, and rewrites what `just ci` compares: their MIR and
+# Proves the spike, the boundary crate and the comb filter with the pinned Rattle, and rewrites what `just ci` compares: their MIR and
 # interfaces, the inputs, the interpreter's answers and our Rust.
 set -euo pipefail
 
@@ -7,11 +7,14 @@ cd "$(dirname "$0")/.."
 sources=$(rattle/sources.sh)
 rattle/prove.sh --executable rattle/spike
 rattle/prove.sh --executable rattle/clock rattle/boundary
+rattle/prove.sh --executable rattle/comb
 rattle/sandbox.sh --offline --proofs python3 -I /ours/steps.py mirtext
-for crate in spike boundary; do
+for crate in spike boundary comb; do
 	out=rattle/$crate/mir
 	mkdir -p "$out"
-	python3 -I rattle/cases.py >"$out/cases.txt"
+	cases=rattle/$crate/cases.py
+	if [ ! -e "$cases" ]; then cases=rattle/cases.py; fi
+	python3 -I "$cases" >"$out/cases.txt"
 	mapfile -t lists < <(python3 -I -c 'import sys, tomllib
 config = tomllib.load(open(sys.argv[1], "rb"))
 for name in ("shown", "exports", "interpreted"): print(*config.get(name, []))' "generated/$crate/mir2rs.toml")

@@ -30,11 +30,12 @@ paths = [
 run = """
 rattle/sources.sh | diff rattle/spike/mir/sources.sha256 -
 rattle/sources.sh | diff rattle/boundary/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/comb/mir/sources.sha256 -
 cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary
+cargo test --release -p spike -p boundary -p comb
 """
 
 # AddressSanitizer, also for leaks.
@@ -46,9 +47,10 @@ paths = [
   "generated/**",
   "mir2rs/tests/asan.sh",
   "rattle/*/mir/**",
+  "rattle/comb/clip.s16le",
   "stand-ins/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb --tests"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.
 [tests.wasm32]
@@ -59,6 +61,7 @@ paths = [
   "generated/**",
   "mir2rs/tests/wasm32.sh",
   "rattle/*/mir/**",
+  "rattle/comb/clip.s16le",
   "stand-ins/**",
 ]
 run = "mir2rs/tests/wasm32.sh"
@@ -72,6 +75,7 @@ paths = [
   "generated/**",
   "mir2rs/**",
   "rattle/*/mir/**",
+  "rattle/comb/clip.s16le",
   "stand-ins/**",
 ]
 run = "mir2rs/tests/planted.sh"

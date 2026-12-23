@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.comb.crate.given use filter_in_place-given, filter_into-given
+from RattleGenerated.Prelude use ◌-◌, ◌≤◌
+
+abbrev pub filter_in_place {𝓁} : filter_in_place-given {𝓁, _}
+filter_in_place = record {
+  run!loop-i-then-not-is_same = λ now. now.i ≤ 120;
+  run!loop-i-then-not-is_same-measure = λ now. 120 - now.i;
+  run!loop-i-then-gain-new = λ now. now.i ≤ now.args.comb.n;
+  run!loop-i-then-gain-new-measure = λ now. now.args.comb.n - now.i;
+}
+
+abbrev pub filter_into {𝓁} : filter_into-given {𝓁, _}
+filter_into = record {
+  run!loop-i-then-not-is_same = λ now. now.i ≤ 120;
+  run!loop-i-then-not-is_same-measure = λ now. 120 - now.i;
+  run!loop-i-then-gain-new = λ now. now.i ≤ now.args.comb.n;
+  run!loop-i-then-gain-new-measure = λ now. now.args.comb.n - now.i;
+  loop-done = λ now. now.done ≤ now.args.comb.n;
+  loop-done-measure = λ now. now.args.comb.n - now.done;
+}

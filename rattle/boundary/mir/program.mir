@@ -558,6 +558,153 @@ fn boundary::zoo(_0: t1) -> u64 {
     return _1
 }
 
+fn boundary::levels(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = u64
+    term t3 = std::sync::mutex::Leveled
+    term t4 = std::sync::mutex::Mutex<t2, t3>
+    term t5 = core::slice::iter::Iter<t0>
+    term t6 = non_null
+    term t7 = core::option::Option<t6>
+    term t8 = std::sync::mutex::MutexGuard<t2>
+    term t9 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t10 = impl "std::sync::mutex::impl-Deref-for-MutexGuard-T"<t2>
+    term t11 = impl "std::sync::mutex::impl-DerefMut-for-MutexGuard-T"<t2>
+    term t12 = impl "core::slice::iter::Iter::impl-Drop"<t0>
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: t4
+    let _5: t4
+    let _6: t5
+    let _7: non_null
+    let _8: t7
+    let _9: non_null
+    let _10: non_null
+    let _11: non_null
+    let _12: non_null
+    let _13: non_null
+    let _14: t8
+    let _15: non_null
+    let _16: t8
+    let _17: u64
+    let _18: u64
+    let _19: u64
+    let _20: non_null
+    let _21: non_null
+    let _22: u64
+    let _23: non_null
+    let _24: non_null
+    let _25: u8
+    let _26: u64
+    let _27: u64
+    let _28: u64
+    let _29: non_null
+    let _30: non_null
+    let _31: non_null
+    let _32: non_null
+    let _33: non_null
+    let _34: non_null
+    let _35: u64
+    let _36: unit
+    let _37: t8
+    let _38: unit
+    let _39: t8
+    let _40: u64
+    let _41: u64
+    let _42: u64
+    let _43: t4
+    let _44: t4
+    let _45: non_null
+    let _46: non_null
+    let _47: usize
+    let _48: u32
+    let _49: unit
+    let _50: raw_pointer
+    let _51: non_null
+    let _52: non_null
+    with_storage _2: t4 {
+        with_storage _3: t4 {
+            _4 = call "std::sync::mutex::impl-Mutex-T-Leveled::with_level"<t2>(1:u64)
+            store *(_2: t4) = _4
+            _5 = call "std::sync::mutex::impl-Mutex-T-Leveled::with_level"<t2>(2:u64)
+            store *(_3: t4) = _5
+            _6 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_0)
+            block {
+                block {
+                    with_storage _7: t5 {
+                        store *(_7: t5) = _6
+                        block {
+                            loop {
+                                _9 = address_of *(_7: t5)
+                                _8 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_9)
+                                _48 = variant_of _8
+                                switch _48 {
+                                    1 => {
+                                        _10 = extract _8.1.0
+                                        with_storage _11: t8 {
+                                            with_storage _12: t8 {
+                                                _13 = address_of *(_2: t4)
+                                                _14 = call "std::sync::mutex::impl-Mutex-T-Leveled::lock"<t2>(_13)
+                                                store *(_11: t8) = _14
+                                                _15 = address_of *(_3: t4)
+                                                _16 = call "std::sync::mutex::impl-Mutex-T-Leveled::lock"<t2>(_15)
+                                                store *(_12: t8) = _16
+                                                _21 = address_of *(_12: t8)
+                                                _20 = call "std::sync::mutex::impl-Deref-for-MutexGuard-T::deref"<t2>(_21)
+                                                _19 = load *(_20: u64)
+                                                _18 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_19, 31:u64)
+                                                _25 = load *(_10: u8)
+                                                _22 = cast u8 -> u64 _25
+                                                _17 = bit_xor u64 _18, _22
+                                                _24 = address_of *(_12: t8)
+                                                _23 = call "std::sync::mutex::impl-DerefMut-for-MutexGuard-T::deref_mut"<t2>(_24)
+                                                store *(_23: u64) = _17
+                                                _30 = address_of *(_11: t8)
+                                                _29 = call "std::sync::mutex::impl-Deref-for-MutexGuard-T::deref"<t2>(_30)
+                                                _28 = load *(_29: u64)
+                                                _27 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_28, 7:u64)
+                                                _32 = address_of *(_12: t8)
+                                                _31 = call "std::sync::mutex::impl-Deref-for-MutexGuard-T::deref"<t2>(_32)
+                                                _35 = load *(_31: u64)
+                                                _26 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_27, _35)
+                                                _34 = address_of *(_11: t8)
+                                                _33 = call "std::sync::mutex::impl-DerefMut-for-MutexGuard-T::deref_mut"<t2>(_34)
+                                                store *(_33: u64) = _26
+                                                _37 = load *(_12: t8)
+                                                _36 = call "std::sync::mutex::impl-MutexGuard-T::unlock"<t2>(_37)
+                                                _39 = load *(_11: t8)
+                                                _38 = call "std::sync::mutex::impl-MutexGuard-T::unlock"<t2>(_39)
+                                            }
+                                        }
+                                    }
+                                    0 => {
+                                        exit 1
+                                    }
+                                    otherwise => {
+                                        unreachable
+                                    }
+                                }
+                            }
+                        }
+                        _45 = address_of *(_7: t5)
+                        _49 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_45)
+                    }
+                    exit 1
+                }
+            }
+            _43 = load *(_2: t4)
+            _41 = call "std::sync::mutex::impl-Mutex-T-L::into_inner"<t2, t3>(_43)
+            _40 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_41, 31:u64)
+            _44 = load *(_3: t4)
+            _42 = call "std::sync::mutex::impl-Mutex-T-L::into_inner"<t2, t3>(_44)
+            _1 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_40, _42)
+        }
+    }
+    return _1
+}
+
 fn boundary::count_cases(_0: t1) -> u64 {
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
@@ -2226,6 +2373,110 @@ fn "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t2, t3, t4>(_0: non_null) -
     _15 = address_of *(_0: t5).0.1
     _19 = call method t4.#bb6fbcc5043d0a1c.0(_15)
     return 0:unit
+}
+
+fn "std::sync::mutex::impl-Mutex-T-Leveled::with_level"<t0>(_0: t0) -> t2 {
+    term t1 = std::sync::mutex::Leveled
+    term t2 = std::sync::mutex::Mutex<t0, t1>
+    term t3 = os::lock::RawLock
+    term t4 = core::cell::UnsafeCell<t3>
+    term t5 = core::cell::UnsafeCell<t0>
+    term t6 = core::cell::UnsafeCell<t1>
+    term t7 = core::marker::PhantomData<t6>
+    let _1: t2
+    let _2: t4
+    let _3: t3
+    let _4: t5
+    let _5: t7
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = call os::lock::unlocked()
+    _2 = call "core::cell::impl-UnsafeCell-T::new"<t3>(_3)
+    _4 = call "core::cell::impl-UnsafeCell-T::new"<t0>(_0)
+    _5 = construct t7.0()
+    _1 = construct t2.0(_2, _4, _5)
+    return _1
+}
+
+fn "std::sync::mutex::impl-Mutex-T-Leveled::lock"<t0>(_0: non_null) -> t1 {
+    term t1 = std::sync::mutex::MutexGuard<t0>
+    term t2 = std::sync::mutex::Leveled
+    term t3 = std::sync::mutex::Mutex<t0, t2>
+    term t4 = os::lock::RawLock
+    term t5 = core::cell::UnsafeCell<t4>
+    term t6 = core::cell::UnsafeCell<t0>
+    let _1: t1
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: unit
+    let _5: non_null
+    let _6: raw_pointer
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _3 = address_of *(_0: t3).0.0
+    _2 = _3
+    _4 = call os::lock::acquire(_2)
+    _7 = address_of *(_0: t3).0.1
+    _6 = _7
+    _5 = address_of *(_6: t0)
+    _1 = construct t1.0(_2, _5)
+    return _1
+}
+
+fn "std::sync::mutex::impl-MutexGuard-T::unlock"<t0>(_0: t1) -> unit {
+    term t1 = std::sync::mutex::MutexGuard<t0>
+    let _1: raw_pointer
+    let _2: unit
+    let _3: unit
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _1 = extract _0.0.0
+    _2 = 0:unit
+    _3 = call os::lock::release(_1)
+    return 0:unit
+}
+
+fn "std::sync::mutex::impl-Mutex-T-L::into_inner"<t0, t1>(_0: t2) -> t0 {
+    term t2 = std::sync::mutex::Mutex<t0, t1>
+    term t3 = os::lock::RawLock
+    term t4 = core::cell::UnsafeCell<t3>
+    term t5 = core::cell::UnsafeCell<t0>
+    let _1: t0
+    let _2: t4
+    let _3: t5
+    let _4: unit
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = extract _0.0.0
+    _3 = extract _0.0.1
+    _4 = 0:unit
+    _1 = call "core::cell::impl-UnsafeCell-T::into_inner"<t0>(_3)
+    return _1
 }
 
 impl "boundary::count_cases::closure-1::Drop" {
@@ -12374,6 +12625,53 @@ fn alloc::vec::buffer::deallocate_in<t0, t1, t2>(_0: non_null, _1: non_null, _2:
     _7 = align_of t0
     _8 = call method t2.#1f7efd5383b70dbd.1(_0, _6, _3, _7)
     return 0:unit
+}
+
+fn os::lock::unlocked() -> t0 {
+    term t0 = os::lock::RawLock
+    let _0: t0
+    let _1: raw_pointer
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = 0:raw_pointer
+    _0 = construct t0.0(0:u32, 0:u32, _1)
+    return _0
+}
+
+fn "core::cell::impl-UnsafeCell-T::new"<t0>(_0: t0) -> t1 {
+    term t1 = core::cell::UnsafeCell<t0>
+    let _1: t1
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = construct t1.0(_0)
+    return _1
+}
+
+fn "core::cell::impl-UnsafeCell-T::into_inner"<t0>(_0: t1) -> t0 {
+    term t1 = core::cell::UnsafeCell<t0>
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = extract _0.0.0
+    return _1
 }
 
 fn "boundary::count_cases::closure-1::Drop::drop"(_0: non_null) -> unit {
@@ -46522,21 +46820,6 @@ fn os::thread_local::drop_if_any<t0, t1>(_0: t2) -> unit {
     }
 }
 
-fn "core::cell::impl-UnsafeCell-T::new"<t0>(_0: t0) -> t1 {
-    term t1 = core::cell::UnsafeCell<t0>
-    let _1: t1
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = construct t1.0(_0)
-    return _1
-}
-
 fn os::thread_local::register(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: u64) -> unit {
     term t0 = os::thread_local::Registered
     term t1 = raw_pointer
@@ -48036,21 +48319,6 @@ fn heap::mapping::unmap(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
         _7 = call heap::mapping::release(_3, _2)
     }
     return 0:unit
-}
-
-fn "core::cell::impl-UnsafeCell-T::into_inner"<t0>(_0: t1) -> t0 {
-    term t1 = core::cell::UnsafeCell<t0>
-    let _1: t0
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = extract _0.0.0
-    return _1
 }
 
 thread_local os::thread_local::REGISTERED: t0 {
@@ -49951,6 +50219,9 @@ type boundary::Boxes {
 type core::object::RefDyn<t0> {
     term t1 = non_null
     variant(non_null, non_null)
+}
+
+type std::sync::mutex::Leveled {
 }
 
 type "boundary::count_cases::closure-1"<t0> {

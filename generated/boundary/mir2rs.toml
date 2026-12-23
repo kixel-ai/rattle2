@@ -11,6 +11,7 @@ exports = [
   "boundary::reverse",
   "boundary::operators",
   "boundary::zoo",
+  "boundary::levels",
   "boundary::count_cases",
   "boundary::deposit_cases",
   "boundary::digit_cases",
@@ -23,6 +24,7 @@ exports = [
 interpreted = [
   "boundary::operators",
   "boundary::zoo",
+  "boundary::levels",
   "boundary::count_cases",
   "boundary::deposit_cases",
   "boundary::digit_cases",

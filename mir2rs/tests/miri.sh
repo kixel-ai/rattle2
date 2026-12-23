@@ -10,7 +10,7 @@ unset RUSTC_WRAPPER
 cargo miri test -p spike -p boundary --no-run
 tests=("$@")
 if [ $# = 0 ]; then
-	tests=(sum tallies zoo operators count_cases deposit_cases digit_cases mask_cases remaining_cases reverse_cases)
+	tests=(sum tallies zoo levels operators count_cases deposit_cases digit_cases mask_cases remaining_cases reverse_cases)
 	tests+=(an_invariant borrows_cross a_callback_keeps time_stops threads_share)
 fi
 # Each is a program of its own, and Miri runs on one core.

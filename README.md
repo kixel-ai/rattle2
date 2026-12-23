@@ -205,11 +205,11 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 ## What the translator covers
 
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
-- **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics and [`Mutex`](rattle/boundary/src/main.rt)'s waits.
+- **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
 - **Platforms**: any that `rustc` has. The compiler works out each layout for 32 or 64 bits, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` elsewhere.
 
-It refuses anything else and names it, such as threads, files, the network and other system calls. We haven't tried a `Mutex` with a level.
+It refuses anything else and names it, such as spawning a thread, files, the network and other system calls. All of [`rattle/wait`](#waiting) translates and compiles for x86-64 and wasm32, but we have only run it with Rattle.
 
 All 26 of [Rattle's first programs](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs) translate, so `mir2rs` refuses none, and each prints what Rattle expects. Six of them are meant to panic, and those abort.
 
@@ -253,7 +253,7 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 
 ## Waiting
 
-[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. It isn't translated to Rust yet. A poll that can't finish returns what it waits for, and registering that is a separate step:
+[`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. It isn't shipped as Rust yet. A poll that can't finish returns what it waits for, and registering that is a separate step:
 
 ```rust
 match queue.poll_pop(&mut tasks) {

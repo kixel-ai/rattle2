@@ -4,7 +4,7 @@
 mod numbers;
 
 use std::num::MaybeNan;
-use std::sync::Mutex;
+use std::sync::{Leveled, Mutex};
 
 /// `below! { Name: integer < limit }` makes a type of the integers below a limit. Its invariant is proved, so a function
 /// that takes one needs no `requires`, and safe Rust can call it.
@@ -180,6 +180,21 @@ pub fn zoo(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// Holds one lock while it takes another. Their levels let Rattle prove that this can't deadlock, and aren't in the MIR.
+pub fn levels(bytes: &[u8]) -> u64 {
+    let outer: Mutex<u64, Leveled> = Mutex::with_level(1);
+    let inner: Mutex<u64, Leveled> = Mutex::with_level(2);
+    for byte in bytes.iter() {
+        let mut count = outer.lock();
+        let mut sum = inner.lock();
+        *sum = sum.wrapping_mul(31) ^ (*byte as u64);
+        *count = count.wrapping_mul(7).wrapping_add(*sum);
+        sum.unlock();
+        count.unlock();
+    }
+    outer.into_inner().wrapping_mul(31).wrapping_add(inner.into_inner())
+}
+
 /// The operators, each on random numbers.
 pub fn operators(bytes: &[u8]) -> u64 {
     numbers::numbers(bytes)
@@ -245,6 +260,6 @@ fn main() -> u8 {
     let column = Column::try_from(3).map_or(0, |it| u32::from(it) ^ mask(it) as u32);
     let sum = remaining(1, 2, 3) ^ deposit(4) ^ count_if(&bytes, &mut |it: u8| it == 2) as u64 ^ digit as u64;
     let cases = count_cases(&bytes) ^ deposit_cases(&bytes) ^ digit_cases(&bytes) ^ reverse_cases(&bytes);
-    let tested = zoo(&bytes) ^ remaining_cases(&bytes) ^ mask_cases(&bytes) ^ operators(&bytes) ^ cases;
+    let tested = zoo(&bytes) ^ remaining_cases(&bytes) ^ mask_cases(&bytes) ^ operators(&bytes) ^ levels(&bytes) ^ cases;
     if sum ^ column as u64 ^ tested == 0 { 1 } else { 0 }
 }

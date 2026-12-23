@@ -10,7 +10,8 @@ ci *args:
 
 # Apply formatters without changing program behavior.
 fix:
-    quest fmt
+    # `mir2rs --check` compares its files byte for byte.
+    quest fmt --excludes 'generated/*/src/*'
 
 # Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. `just ci` needs neither.
 toolchain:

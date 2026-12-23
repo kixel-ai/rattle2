@@ -54,40 +54,46 @@ pub fn zoo(a0: &[u8]) -> u64 {
     unsafe { mir::f7_zoo(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
+/// `boundary::levels`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn levels(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f8_levels(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}
+
 /// `boundary::count_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn count_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f8_count_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f9_count_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `boundary::deposit_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn deposit_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f9_deposit_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f10_deposit_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `boundary::digit_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn digit_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f10_digit_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f11_digit_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `boundary::mask_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn mask_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f11_mask_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f12_mask_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `boundary::remaining_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn remaining_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f12_remaining_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f13_remaining_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `boundary::reverse_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn reverse_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f13_reverse_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f14_reverse_cases(T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `boundary::Column`. Only translated code makes one, so it has the invariant that Rattle proved.
@@ -99,13 +105,13 @@ impl TryFrom<u32> for Column {
 
     fn try_from(value: u32) -> Result<Column, ()> {
         // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-        unsafe { { let it: T6_Result = mir::f14_try_from(value); match rt::Enum::variant_of(&it) { 0 => Ok(Column(rt::field::<_, T0_Column>(&it, 0, 4), core::marker::PhantomData)), _ => Err(rt::field::<_, ()>(&it, 1, 4)) } } }
+        unsafe { { let it: T6_Result = mir::f15_try_from(value); match rt::Enum::variant_of(&it) { 0 => Ok(Column(rt::field::<_, T0_Column>(&it, 0, 4), core::marker::PhantomData)), _ => Err(rt::field::<_, ()>(&it, 1, 4)) } } }
     }
 }
 
 impl From<Column> for u32 {
     fn from(value: Column) -> u32 {
         // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-        unsafe { mir::f15_from(value.0) }
+        unsafe { mir::f16_from(value.0) }
     }
 }

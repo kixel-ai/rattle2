@@ -451,7 +451,7 @@ Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reaso
 | of 1,200 bytes | 2.1 µs, 18.8k instructions | **1.5 µs**, 9.1k |
 
 - **Memory.** Each writes the 60 KB of a frame once. `safe.rs` writes them again for each reader, 3.9 MB for 64. `segment.rs` allocates 53 times for a frame, and moq's small frames once each. The slabs never do once they are warm. For 64 readers they also do 0.7 times as many loads as `segment.rs`, and 0.3 times as many stores.
-- **Instructions.** What runs for each reader is `slice`, `get` and `release`. They are `#[inline]`, which took a fifth to two fifths off, so thin LTO only saves a sixth more.
+- **Instructions.** What runs for each reader is `slice`, `get` and `release`. They are `#[inline]`, which took a fifth to two fifths off, so thin LTO saves only a sixth more at 64 readers.
 - **Time.** At 64 readers the slabs run 0.8 times as many instructions as `segment.rs` in a quarter of the time. We think that is the locked add with which a `Bytes` counts its readers, where a `SliceRef` has a plain one, but this machine has no performance counters to show it.
 
 ## kongest

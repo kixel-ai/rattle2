@@ -1,0 +1,17 @@
+[package]
+name = "rangemap"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+upstream = { package = "rangemap", version = "1.10.0" }
+
+# The workspace's, and `mir2rs` always imports `rt`, which these exports don't need.
+[lints.rust]
+unused_imports = "allow"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

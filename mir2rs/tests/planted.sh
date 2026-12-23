@@ -16,6 +16,9 @@ precondition|spike boundary|interpreter|debug|rt.rs|self.unchecked_sub(other)|ot
 field-offset|spike boundary|interpreter|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
 bounds|spike boundary|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 leak|spike boundary|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+rangemap-remainder|rangemap|cases|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
+rangemap-precondition|rangemap|cases|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+rangemap-leak|rangemap|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 wait-order|wait|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 wait-precondition|wait|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wait-leak|wait|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
@@ -56,7 +59,8 @@ plant() {
 	arguments+=(--test "${selected[@]}")
 	for crate in $crates; do
 		if [ "$crate" != mir2rs ]; then configs+=("generated/$crate/mir2rs.toml"); fi
-		arguments+=(-p "$crate")
+		# Rust's `rangemap`, which ours is compared with, has the same name.
+		if [ "$crate" = rangemap ]; then arguments+=(-p rangemap@0.0.0); else arguments+=(-p "$crate"); fi
 	done
 	if [ ${#configs[@]} -gt 0 ]; then cargo run -q -p mir2rs -- "${configs[@]}"; fi
 	if [ "$build" = asan ]; then

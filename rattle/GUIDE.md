@@ -117,6 +117,7 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 ### Collections and lawful traits
 
 - Look-ups take `K: HashKey<Q>, Q: HashQuery` or `K: OrdKey<Q>, Q: OrdQuery`, with a sized query such as `&str`, in place of `Borrow<Q>` and `Q: ?Sized`. Your own keys owe `keeps_eq` and `keeps_hash`, or `keeps_cmp`.
+- To know which entry `range(..=k).next_back()` or `range(k..).next()` of a `BTreeMap` gives, call `at_or_before` or `at_or_after` of [`rattle/rangemap`](rangemap/src/one_sided.rt), or cite `yields_before` or `yields_after`. `auto` proves that such a range never panics. If its `-ends` goal is open, the key's derived `Ord` isn't `#[total]`: put that on the type. If an `is_backward` goal is, `one_sided` in the `default_tactic` proves it.
 - **`HashMap::new()` has a fixed seed, so a peer can flood it.** `RandomState::new()` makes a system call, so it is `#[unconfined]` and `mir2rs` refuses it. Take the keys from Rust:
 
 ```rattle

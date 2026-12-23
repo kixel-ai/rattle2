@@ -26,6 +26,10 @@ kongest-float|kongest|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b}
 kongest-precondition|kongest|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 kongest-less|kongest|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|left == right
 kongest-leak|kongest|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+wire-saturating|moq_wire|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|SIGABRT
+wire-precondition|moq_wire|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+wire-bounds|moq_wire|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+wire-leak|moq_wire|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them

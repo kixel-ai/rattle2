@@ -112,6 +112,11 @@ wire-record:
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record >.tmp/wire/moq.txt
     mv .tmp/wire/moq.txt rattle/moq_wire/moq.txt
 
-# Check that Rattle refuses planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
+# Compare how many instructions rattle/moq_wire and moq's own crates take, with swole.
+wire-sim:
+    parity/wire/fetch.sh
+    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
     quest gate python3 -I rattle/moq_wire/bugs.py

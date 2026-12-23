@@ -15,7 +15,7 @@ struct Case {
 fn cases() -> impl Iterator<Item = Case> {
     let lines = RECORDED.lines().enumerate();
     // Miri would take hours for all.
-    let lines = lines.filter(|(index, line)| !cfg!(miri) || (index % 16 == 0 && line.len() < 150));
+    let lines = lines.filter(|(index, line)| !cfg!(miri) || (index % 24 == 0 && line.len() < 150));
     lines.map(|(_, line)| {
         let mut parts = line.split(' ');
         let mut part = || parts.next().expect("three parts");

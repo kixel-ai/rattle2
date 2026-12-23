@@ -145,9 +145,16 @@ pub fn print() {
         );
     }
     for (name, run, _) in SCRIPTS {
-        for _ in 0..40 {
-            let mut script = vec![0; random.random_range(4..90)];
-            random.fill_bytes(&mut script);
+        for _ in 0..120 {
+            // Of a few, the one that gives the most, since most texts are refused.
+            let script = (0..12)
+                .map(|_| {
+                    let mut script = vec![0; random.random_range(4..90)];
+                    random.fill_bytes(&mut script);
+                    script
+                })
+                .max_by_key(|it| run(it).len())
+                .expect("a few");
             println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
         }
     }

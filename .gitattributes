@@ -6,4 +6,5 @@ rattle/*/mir/** linguist-generated -diff
 rattle/kongest/facade/mir/** linguist-generated -diff
 # A copy of kodecs' own.
 generated/comb/tests/kodecs/comb.rs linguist-vendored
+# Written by `just wire-record`.
 rattle/moq_wire/moq.txt linguist-generated -diff

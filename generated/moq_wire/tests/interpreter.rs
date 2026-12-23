@@ -8,7 +8,7 @@ fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
     assert!(answers.lines().count() > 1000);
     for (index, (case, answer)) in cases.lines().zip(answers.lines()).enumerate() {
         // Miri would take hours for all.
-        if cfg!(miri) && (index % 16 != 0 || case.len() > 2 * 60) {
+        if cfg!(miri) && (index % 24 != 0 || case.len() > 2 * 60) {
             continue;
         }
         let bytes: Box<[u8]> = (0..case.len() / 2)

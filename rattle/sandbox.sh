@@ -40,7 +40,9 @@ if [ -x /usr/bin/bwrap ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivil
 fi
 
 root=$(nix build --no-link --print-out-paths "$repo#rattle-root")
-mkdir -p "$RATTLE_CACHE/home"
+mkdir -p "$RATTLE_CACHE/home" "$RATTLE_CACHE/roots"
+# Without this link, a garbage collection of Nix deletes the folder while a long build still uses it.
+nix-store --realise "$root" --add-root "$RATTLE_CACHE/roots/${root##*/}" >/dev/null
 # The loader looks up libraries only in a cache beside its own files, which `ldconfig` writes below.
 glibc=$(dirname "$(dirname "$(realpath "$root/usr/lib64/ld-linux-x86-64.so.2")")")
 

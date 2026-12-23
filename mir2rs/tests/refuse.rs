@@ -1,7 +1,5 @@
 //! That each construct with no translation is refused, by name.
 
-use std::path::PathBuf;
-
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str) -> Result<String, String> {
     let mir = format!(
@@ -74,13 +72,19 @@ fn layouts_without_a_rule() {
 
 /// Writes a crate with one function `c::f` whose source and MIR are these.
 fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
-    let api = |(path, _): &(PathBuf, String)| path.ends_with("src/api.rs");
     let files = export_all(interface, mir, extra)?;
-    let (_, text) = files.into_iter().find(api).expect("the safe functions");
+    let (_, text) = files
+        .into_iter()
+        .find(|(name, _)| *name == "api.rs")
+        .expect("the safe functions");
     Ok(text)
 }
 
-fn export_all(interface: &str, mir: &str, extra: &str) -> Result<Vec<(PathBuf, String)>, String> {
+fn export_all(
+    interface: &str,
+    mir: &str,
+    extra: &str,
+) -> Result<[(&'static str, String); 4], String> {
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
@@ -91,7 +95,6 @@ fn export_all(interface: &str, mir: &str, extra: &str) -> Result<Vec<(PathBuf, S
     );
     write("program.mir", mir);
     write("interface.txt", interface);
-    write("sources.sha256", "");
     mir2rs::generate(&folder.path().join("mir2rs.toml"))
 }
 
@@ -744,16 +747,9 @@ fn a_slice_of_u128_on_armv7() {
         let write = |name: &str, text: &str| {
             std::fs::write(folder.path().join(name), text).expect("a file");
         };
-        for (path, text) in export_all(&interface, &mir, "").expect(element) {
-            write(
-                path.file_name().and_then(|it| it.to_str()).expect("a name"),
-                &text,
-            );
+        for (name, text) in export_all(&interface, &mir, "").expect(element) {
+            write(name, &text);
         }
-        write(
-            "lib.rs",
-            "mod api;\nmod mir;\n#[allow(warnings)]\nmod rt;\npub use api::*;\n",
-        );
         let output = std::process::Command::new("rustc")
             .args([
                 "--edition",

@@ -10,7 +10,7 @@
 | --- | --- |
 | At 64 bits, the functions that the theorems of the pinned `core`, `alloc` and `std` have meet their contracts | **Proven** by Rattle, about their MIR, if what they use of other crates does too. Only a program's verdict checks that, down to its allocator |
 | At 32 bits, `alloc`'s do too, with the same condition | **Proven**, as `alloc`'s theorem takes any valid target. `core`'s and `std`'s need 64 bits, for the sake of the functions below, so they say nothing about 32 |
-| Those are all the functions in the theorems that need 64 bits | **Tested**: Rattle's own compiler prints them, with [a patch](census.patch). [A script of ours](reach.py) finds the same ones in the MIR of our eight programs |
+| Those are all the functions in the theorems that need 64 bits | **Tested**: Rattle's own compiler prints them, with [a patch](census.patch). [A script of ours](reach.py) finds the same ones in the MIR of our programs |
 | Just what is listed below fails at 32 bits | **Tested**, with [a compiler that we patched](narrow.patch). Its proofs justify no code |
 | A program does at 32 bits what Rattle's interpreter does at 64 | **Tested**, on the inputs that `just ci` runs. Arithmetic that overflows there aborts |
 
@@ -27,7 +27,7 @@ Rattle proves a crate for every valid target, unless it lists some, and the stan
 
 A theorem leaves out some functions, such as those of a module that its crate lists as unproved. The catalog counts them, and they aren't in this table.
 
-`comb`, `rangemap`, `slab`, `wait` and `kongest` have none of these in their MIR. `moq_wire` has one, `usize`'s `Step::greatest`. `spike` has one of its own, and `boundary` ten of its own and four of the atomics.
+`comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_auth` and `kuic_base` have none of these in their MIR. `moq_wire` and `moq_route` have one, `usize`'s `Step::greatest`. `spike` has one of its own, and `boundary` ten of its own and four of the atomics.
 
 ## What fails at 32 bits
 

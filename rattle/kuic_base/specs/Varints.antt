@@ -1,0 +1,34 @@
+-- The bytes that a varint is written as, and those that are read as it.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The four forms: a tag in the top two bits, and the value in the others.
+abbrev pub form1 : ℕ → List ℕ
+form1 value = big_endian 1 value
+
+abbrev pub form2 : ℕ → List ℕ
+form2 value = big_endian 2 (2 ^ 14 + value)
+
+abbrev pub form4 : ℕ → List ℕ
+form4 value = big_endian 4 (2 ^ 31 + value)
+
+abbrev pub form8 : ℕ → List ℕ
+form8 value = big_endian 8 (3 * 2 ^ 62 + value)
+
+-- The shortest one that has room.
+abbrev pub varint : ℕ → List ℕ
+varint value =
+    cond (ltb value (2 ^ 6)) (form1 value)
+      (cond (ltb value (2 ^ 14)) (form2 value) (cond (ltb value (2 ^ 30)) (form4 value) (form8 value)))
+
+-- RFC 9000 lets a writer use any form that has room.
+abbrev pub ReadsVarint : List ℕ → ℕ → Type 0
+ReadsVarint bytes value =
+    ((value < 2 ^ 6) × (bytes ≡ form1 value))
+    ⊎ (((value < 2 ^ 14) × (bytes ≡ form2 value))
+    ⊎ (((value < 2 ^ 30) × (bytes ≡ form4 value)) ⊎ ((value < 2 ^ 62) × (bytes ≡ form8 value))))

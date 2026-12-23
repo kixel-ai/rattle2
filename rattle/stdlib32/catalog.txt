@@ -83,9 +83,14 @@ comb: 13 functions, 3 of the library, 0 only for 64 bits
 rangemap: 874 functions, 791 of the library, 0 only for 64 bits
 slab: 677 functions, 560 of the library, 0 only for 64 bits
 wait: 597 functions, 480 of the library, 0 only for 64 bits
+hls: 519 functions, 457 of the library, 0 only for 64 bits
 kongest: 1115 functions, 682 of the library, 0 only for 64 bits
-moq_wire: 2823 functions, 1462 of the library, 1 only for 64 bits
+moq_wire: 2894 functions, 1530 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
+moq_auth: 1355 functions, 1119 of the library, 0 only for 64 bits
+moq_route: 2181 functions, 1507 of the library, 1 only for 64 bits
+  core::iter::step::integers::impl-Step-for-usize::greatest
+kuic_base: 908 functions, 787 of the library, 0 only for 64 bits
 
 # 32 bits, with the library as it is
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `width t` = 64, `width t / 8` = 8, `width t % 8` = 0. It read 1 hypothesis about numbers. A fact that it needs may stand in no hypothesis: hand it over in the list, `omega h`

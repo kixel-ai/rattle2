@@ -56,7 +56,14 @@ impl Instant {
     }
 
     /// This instant moved forward by `duration`, or `None` past the clock's range.
-    pub fn checked_add(&self, duration: Duration) -> Option<Instant> {
+    pub fn checked_add(&self, duration: Duration) -> Option<Instant>
+        ensures {
+            elim result [
+              | Some at ↦ at.nanos ≡ self.now.nanos + specs.nanos duration
+              | None ↦ 2 ^ 64 ≤ self.now.nanos + specs.nanos duration
+            ]
+        }
+    {
         let nanos = duration.as_nanos();
         if nanos > (u64::MAX - self.nanos) as u128 {
             return None;

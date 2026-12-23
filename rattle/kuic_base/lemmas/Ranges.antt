@@ -1,0 +1,557 @@
+-- How a set of ranges changes when one is put in or cut out.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.kuic_base.specs.Sets use
+    All, Apart, Inserts, Intervals, Removes, covers, end_of, passes, some_range, start_of, within
+from native.Bool use leb, ltb
+from native.List use drop, drop-drop, drop_of_length-le, get_elem?, length, set, take, take-append-drop
+from RattleGenerated.Prelude use max, min
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists
+
+mod _ {A : Type 0} {P : A → Type 0} where
+  pub all_split : (front rest : List A) → All P (front ++ rest) → All P front × All P rest
+  all_split [] rest all = (record {}, all)
+  all_split (x ∷ front) rest all = let more = all_split front rest all.1 in ((all.0, more.0), more.1)
+
+  pub all_join : (front rest : List A) → All P front → All P rest → All P (front ++ rest)
+  all_join [] rest _ all = all
+  all_join (x ∷ front) rest first all = (first.0, all_join front rest first.1 all)
+
+  pub all_weaken : {Q : A → Type 0} (list : List A) → ((x : A) → P x → Q x) → All P list → All Q list
+  all_weaken [] _ _ = record {}
+  all_weaken (x ∷ rest) weaker all = (weaker x all.0, all_weaken rest weaker all.1)
+
+  pub all_at : (list : List A) → ((i : ℕ) (x : A) → get_elem? list i ≡ some x → P x) → All P list
+  all_at [] _ = record {}
+  all_at (x ∷ rest) each = (each 0 x refl, all_at rest λ i y has. each (suc i) y has)
+
+  pub at_all : (list : List A) → All P list → (i : ℕ) (x : A) → get_elem? list i ≡ some x → P x
+  at_all [] _ i x has = absurd (grind_qf only has)
+  at_all (y ∷ rest) all zero x has = subst P (grind_qf only has) all.0
+  at_all (y ∷ rest) all (suc i) x has = at_all rest all.1 i x has
+
+-- ---- Intervals
+
+pub covers_join : (front rest : Intervals) (key : ℕ) → covers (front ++ rest) key ≡ covers front key || covers rest key
+covers_join [] rest key = refl
+covers_join (range ∷ front) rest key = grind_qf (covers_join front rest key)
+
+-- Each of the first ends before each of the others.
+abbrev pub Before : (front rest : Intervals) → Type 0
+Before front rest = All (λ (range : ℕ × ℕ). All (λ (later : ℕ × ℕ). range.1 < later.0) rest) front
+
+pub apart_split : (front rest : Intervals) → Apart (front ++ rest) → Apart front × Apart rest × Before front rest
+apart_split [] rest apart = (record {}, apart, record {})
+apart_split (range ∷ front) rest apart =
+    let more = apart_split front rest apart.2 in
+    let both = all_split front rest apart.1 in
+    ((apart.0, both.0, more.0), more.1, (both.1, more.2))
+
+pub apart_join : (front rest : Intervals) → Apart front → Apart rest → Before front rest → Apart (front ++ rest)
+apart_join [] rest _ apart _ = apart
+apart_join (range ∷ front) rest first apart before =
+    (first.0, all_join front rest first.1 before.0, apart_join front rest first.2 apart before.1)
+
+-- All numbers below these ranges aren't in them, and neither are those above.
+pub none_below : (ranges : Intervals) (key : ℕ) → All (λ (it : ℕ × ℕ). key < it.0) ranges → covers ranges key ≡ false
+none_below [] key _ = refl
+none_below (range ∷ rest) key all = let more = none_below rest key all.1 in let here = all.0 in grind_qf only (more, here)
+
+pub none_above : (ranges : Intervals) (key : ℕ) → All (λ (it : ℕ × ℕ). it.1 ≤ key) ranges → covers ranges key ≡ false
+none_above [] key _ = refl
+none_above (range ∷ rest) key all = let more = none_above rest key all.1 in let here = all.0 in grind_qf only (more, here)
+
+-- The numbers of neighbors that all touch a range are, with that range's own, one range.
+pub hull : (start end : ℕ) (touching : Intervals) (key : ℕ)
+    → start < end
+    → Apart touching
+    → All (λ (it : ℕ × ℕ). start ≤ it.1) touching
+    → All (λ (it : ℕ × ℕ). it.0 ≤ end) touching
+    → within (min start (start_of touching start), max end (end_of touching end)) key
+      ≡ within (start, end) key || covers touching key
+hull start end [] key _ _ _ _ = grind
+hull start end (range ∷ []) key ordered apart low high =
+    let a = apart.0 in let b = low.0 in let c = high.0 in grind
+hull start end (range ∷ (next ∷ rest)) key ordered apart low high =
+    let more = hull start end (next ∷ rest) key ordered apart.2 low.1 high.1 in
+    let a = apart.0 in let b = low.0 in let c = high.0 in let d = apart.1.0 in
+    grind
+
+-- Where neighbors start and end, by what they all keep.
+pub start_keeps : (P : ℕ → Type 0) (ranges : Intervals) (default : ℕ) → P default → All (λ (it : ℕ × ℕ). P it.0) ranges
+    → P (start_of ranges default)
+start_keeps _ [] _ holds _ = holds
+start_keeps _ (_ ∷ _) _ _ all = all.0
+
+pub end_keeps : (P : ℕ → Type 0) (ranges : Intervals) (default : ℕ) → P default → All (λ (it : ℕ × ℕ). P it.1) ranges
+    → P (end_of ranges default)
+end_keeps _ [] _ holds _ = holds
+end_keeps P (range ∷ rest) _ _ all = end_keeps P rest range.1 all.0 all.1
+
+pub before_swap : (front rest : Intervals) → Before front rest
+    → All (λ (later : ℕ × ℕ). All (λ (range : ℕ × ℕ). range.1 < later.0) front) rest
+before_swap [] rest _ = all_weaken {P = λ _. Unit {0}} rest (λ _ _. record {}) (units rest)
+  where
+    units : (list : Intervals) → All (λ _. Unit {0}) list
+    units [] = record {}
+    units (_ ∷ more) = (record {}, units more)
+before_swap (range ∷ front) rest before = both rest before.0 (before_swap front rest before.1)
+  where
+    both : (list : Intervals) → All (λ (later : ℕ × ℕ). range.1 < later.0) list
+        → All (λ (later : ℕ × ℕ). All (λ (it : ℕ × ℕ). it.1 < later.0) front) list
+        → All (λ (later : ℕ × ℕ). All (λ (it : ℕ × ℕ). it.1 < later.0) (range ∷ front)) list
+    both [] _ _ = record {}
+    both (_ ∷ more) one others = ((one.0, others.0), both more one.1 others.1)
+
+-- ---- Putting in a range. `front` ends before it, `touching` meets it or its ends, and `back` starts after it.
+
+mod _ (start end : ℕ) (front touching back : Intervals) (ordered : start < end)
+    (apart : Apart (front ++ (touching ++ back)))
+    (below : All (λ (it : ℕ × ℕ). it.1 < start) front)
+    (low : All (λ (it : ℕ × ℕ). start ≤ it.1) touching)
+    (high : All (λ (it : ℕ × ℕ). it.0 ≤ end) touching)
+    (above : All (λ (it : ℕ × ℕ). end < it.0) back) where
+  pub put_apart : Apart (front ++ ((min start (start_of touching start), max end (end_of touching end)) ∷ back))
+  put_apart =
+      let outer = apart_split front (touching ++ back) apart in
+      let inner = apart_split touching back outer.1 in
+      let sides = all_weaken front (λ it more. all_split touching back more) outer.2 in
+      let starts : All (λ (it : ℕ × ℕ). it.1 < min start (start_of touching start)) front =
+        all_both front below (all_weaken front (λ it more. more.0) sides) in
+      let ends : All (λ (it : ℕ × ℕ). max end (end_of touching end) < it.0) back =
+        ends_before back above (before_swap touching back inner.2) in
+      let one : min start (start_of touching start) < max end (end_of touching end) = grind only ordered in
+      apart_join front _ outer.0 (one, ends, inner.1)
+        (pairs front starts (all_weaken front (λ it more. more.1) sides))
+    where
+      all_both : (list : Intervals) → All (λ (it : ℕ × ℕ). it.1 < start) list
+          → All (λ (it : ℕ × ℕ). All (λ (later : ℕ × ℕ). it.1 < later.0) touching) list
+          → All (λ (it : ℕ × ℕ). it.1 < min start (start_of touching start)) list
+      all_both [] _ _ = record {}
+      all_both (it ∷ more) one others =
+          (let first = start_keeps (λ at. it.1 < at) touching start one.0 others.0 in let here = one.0 in grind only (first, here),
+            all_both more one.1 others.1)
+      ends_before : (list : Intervals) → All (λ (it : ℕ × ℕ). end < it.0) list
+          → All (λ (later : ℕ × ℕ). All (λ (it : ℕ × ℕ). it.1 < later.0) touching) list
+          → All (λ (it : ℕ × ℕ). max end (end_of touching end) < it.0) list
+      ends_before [] _ _ = record {}
+      ends_before (it ∷ more) one others =
+          (let last = end_keeps (λ at. at < it.0) touching end one.0 others.0 in let here = one.0 in grind only (last, here),
+            ends_before more one.1 others.1)
+      pairs : (list : Intervals) → All (λ (it : ℕ × ℕ). it.1 < min start (start_of touching start)) list
+          → All (λ (it : ℕ × ℕ). All (λ (later : ℕ × ℕ). it.1 < later.0) back) list
+          → Before list ((min start (start_of touching start), max end (end_of touching end)) ∷ back)
+      pairs [] _ _ = record {}
+      pairs (_ ∷ more) one others = ((one.0, others.0), pairs more one.1 others.1)
+
+  pub put_covers : (key : ℕ)
+      → covers (front ++ ((min start (start_of touching start), max end (end_of touching end)) ∷ back)) key
+        ≡ within (start, end) key || covers (front ++ (touching ++ back)) key
+  put_covers key =
+      let outer = apart_split front (touching ++ back) apart in
+      let inner = apart_split touching back outer.1 in
+      grind_qf (covers_join front ((min start (start_of touching start), max end (end_of touching end)) ∷ back) key,
+        covers_join front (touching ++ back) key, covers_join touching back key, hull start end touching key ordered inner.0 low high)
+
+  -- A number that is new, unless one range had them all.
+  pub put_new : ((range : ℕ × ℕ) (rest : Intervals) → touching ≡ range ∷ rest → range.0 ≤ start → end ≤ range.1 → ⊥)
+      → (key : ℕ) × (within (start, end) key ≡ true) × (covers (front ++ (touching ++ back)) key ≡ false)
+  put_new new = go touching refl
+    where
+      all_later : (list : Intervals) (key : ℕ) → key ≤ end → All (λ (it : ℕ × ℕ). end < it.0) list → All (λ (it : ℕ × ℕ). key < it.0) list
+      all_later list key less = all_weaken list λ it more. omega (less, more)
+      in_none : (key : ℕ) → start ≤ key → key < end → covers touching key ≡ false → covers (front ++ (touching ++ back)) key ≡ false
+      in_none key from upto middle = grind_qf (covers_join front (touching ++ back) key, covers_join touching back key,
+        none_above front key (all_weaken front (λ it more. omega (from, more)) below), none_below back key (all_later back key (omega upto) above), middle)
+      go : (list : Intervals) → list ≡ touching
+          → (key : ℕ) × (within (start, end) key ≡ true) × (covers (front ++ (touching ++ back)) key ≡ false)
+      go [] is = (start, grind only ordered, in_none start omega ordered (subst (λ (it : Intervals). covers it start ≡ false) is refl))
+      go (range ∷ rest) is =
+          let outer = apart_split front (touching ++ back) apart in
+          let inner = apart_split touching back outer.1 in
+          let mine : Apart (range ∷ rest) = subst Apart (sym is) inner.0 in
+          let reach : start ≤ range.1 = (subst (All (λ (it : ℕ × ℕ). start ≤ it.1)) (sym is) low).0 in
+          let cases : (start < range.0) ⊎ ((range.0 ≤ start) × (range.1 < end) ⊎ (range.0 ≤ start) × (end ≤ range.1)) = omega in
+          elim cases [
+            inl first ↦ (start, grind only ordered, in_none start omega ordered
+              (subst (λ (it : Intervals). covers it start ≡ false) is
+                (none_below (range ∷ rest) start (first, all_weaken rest (λ it more. omega (more, first, mine.0)) mine.1))))
+            | inr (inl short) ↦ (range.1, grind only (reach, short), in_none range.1 reach short.1
+              (subst (λ (it : Intervals). covers it range.1 ≡ false) is
+                (let more = none_below rest range.1 mine.1 in grind_qf only (more))))
+            | inr (inr whole) ↦ absurd (new range rest (sym is) whole.0 whole.1)
+          ]
+
+-- ---- Cutting out a range. `front` ends before it, `touching` shares numbers with it, and `back` starts after it.
+
+-- What is left of the ranges that share numbers with one that is cut out.
+pub trimmed : (start end : ℕ) (touching : Intervals) (key : ℕ)
+    → start < end
+    → Apart touching
+    → All (λ (it : ℕ × ℕ). start < it.1) touching
+    → All (λ (it : ℕ × ℕ). it.0 < end) touching
+    → covers (some_range (start_of touching start) start ++ some_range end (end_of touching end)) key
+      ≡ not (within (start, end) key) && covers touching key
+trimmed start end [] key _ _ _ _ = grind
+trimmed start end (range ∷ []) key ordered apart low high =
+    let a = apart.0 in let b = low.0 in let c = high.0 in grind_qf only (a, b, c, ordered)
+trimmed start end (range ∷ (next ∷ rest)) key ordered apart low high =
+    let more : covers (some_range next.0 start ++ some_range end (end_of rest next.1)) key
+        ≡ not (within (start, end) key) && (within next key || covers rest key) =
+      trimmed start end (next ∷ rest) key ordered apart.2 low.1 high.1 in
+    let a = apart.0 in let b = low.0 in let c = high.0 in let d = apart.1.0 in
+    let e = high.1.0 in
+    grind_qf only (more, a, b, c, d, e, ordered)
+
+pub some_apart : (start end : ℕ) (rest : Intervals)
+    → (start < end → All (λ (it : ℕ × ℕ). end < it.0) rest)
+    → Apart rest
+    → Apart (some_range start end ++ rest)
+some_apart start end rest gap apart = by_bool (ltb start end) refl
+  where
+    by_bool : (test : Bool) → ltb start end ≡ test → Apart (some_range start end ++ rest)
+    by_bool true is = subst (λ it. Apart (cond it [ (start, end) ] [] ++ rest)) (sym is)
+      (grind only is, gap (grind only is), apart)
+    by_bool false is = subst (λ it. Apart (cond it [ (start, end) ] [] ++ rest)) (sym is) apart
+
+pub some_after : (P : ℕ → Type 0) (start end : ℕ) (rest : Intervals)
+    → (start < end → P start)
+    → All (λ (it : ℕ × ℕ). P it.0) rest
+    → All (λ (it : ℕ × ℕ). P it.0) (some_range start end ++ rest)
+some_after P start end rest holds all = by_bool (ltb start end) refl
+  where
+    by_bool : (test : Bool) → ltb start end ≡ test → All (λ (it : ℕ × ℕ). P it.0) (some_range start end ++ rest)
+    by_bool true is = subst (λ it. All (λ (it : ℕ × ℕ). P it.0) (cond it [ (start, end) ] [] ++ rest)) (sym is)
+      (holds (grind only is), all)
+    by_bool false is = subst (λ it. All (λ (it : ℕ × ℕ). P it.0) (cond it [ (start, end) ] [] ++ rest)) (sym is) all
+
+pub all_pair : {A : Type 0} {P Q R : A → Type 0} (list : List A) → ((x : A) → P x → Q x → R x) → All P list → All Q list → All R list
+all_pair [] _ _ _ = record {}
+all_pair (x ∷ rest) both one other = (both x one.0 other.0, all_pair rest both one.1 other.1)
+
+mod _ (start end : ℕ) (front touching back : Intervals) (ordered : start < end)
+    (apart : Apart (front ++ (touching ++ back)))
+    (below : All (λ (it : ℕ × ℕ). it.1 ≤ start) front)
+    (low : All (λ (it : ℕ × ℕ). start < it.1) touching)
+    (high : All (λ (it : ℕ × ℕ). it.0 < end) touching)
+    (above : All (λ (it : ℕ × ℕ). end ≤ it.0) back) where
+  pub cut_covers : (key : ℕ)
+      → covers (front ++ (some_range (start_of touching start) start ++ (some_range end (end_of touching end) ++ back))) key
+        ≡ not (within (start, end) key) && covers (front ++ (touching ++ back)) key
+  cut_covers key =
+      let outer = apart_split front (touching ++ back) apart in
+      let inner = apart_split touching back outer.1 in
+      let left = some_range (start_of touching start) start in
+      let right = some_range end (end_of touching end) in
+      let clear_front : within (start, end) key ≡ true → covers front key ≡ false =
+        λ inside. none_above front key (all_weaken front (λ it more. grind only (inside, more)) below) in
+      let clear_back : within (start, end) key ≡ true → covers back key ≡ false =
+        λ inside. none_below back key (all_weaken back (λ it more. grind only (inside, more)) above) in
+      let whole = trimmed start end touching key ordered inner.0 low high in
+      cases (within (start, end) key) (covers front key) (covers left key) (covers right key) (covers back key)
+        (covers touching key) _ _ clear_front clear_back
+        (covers_join front (left ++ (right ++ back)) key ∙ ap (λ it. covers front key || it) (covers_join left (right ++ back) key
+          ∙ ap (λ it. covers left key || it) (covers_join right back key)))
+        (covers_join front (touching ++ back) key ∙ ap (λ it. covers front key || it) (covers_join touching back key))
+        (sym (covers_join left right key) ∙ whole)
+    where
+      cases : (inside f l r b t new old : Bool) → (inside ≡ true → f ≡ false) → (inside ≡ true → b ≡ false)
+          → new ≡ f || (l || (r || b)) → old ≡ f || (t || b) → l || r ≡ not inside && t → new ≡ not inside && old
+      cases true f l r b t new old no_front no_back one other middle =
+          let x = no_front refl in let y = no_back refl in grind_qf only (x, y, one, other, middle)
+      cases false f l r b t new old _ _ one other middle = grind_qf only (one, other, middle)
+
+  pub cut_apart : Apart (front ++ (some_range (start_of touching start) start ++ (some_range end (end_of touching end) ++ back)))
+  cut_apart =
+      let outer = apart_split front (touching ++ back) apart in
+      let inner = apart_split touching back outer.1 in
+      let sides = all_weaken front (λ it more. all_split touching back more) outer.2 in
+      let after : end < end_of touching end → All (λ (it : ℕ × ℕ). end_of touching end < it.0) back =
+        λ more. ends_before touching more (before_swap touching back inner.2) in
+      let right = some_apart end (end_of touching end) back after inner.1 in
+      let left = some_apart (start_of touching start) start (some_range end (end_of touching end) ++ back)
+        (λ _. some_after (λ at. start < at) end (end_of touching end) back (λ _. ordered)
+          (all_weaken back (λ it more. omega (more, ordered)) above)) right in
+      apart_join front _ outer.0 left (all_pair front (λ it one more.
+        some_after (λ at. it.1 < at) (start_of touching start) start (some_range end (end_of touching end) ++ back)
+          (λ less. starts_after touching it.1 less more.0)
+          (some_after (λ at. it.1 < at) end (end_of touching end) back (λ _. omega (one, ordered)) more.1)) below sides)
+    where
+      ends_before : (list : Intervals) → end < end_of list end
+          → All (λ (later : ℕ × ℕ). All (λ (it : ℕ × ℕ). it.1 < later.0) list) back
+          → All (λ (it : ℕ × ℕ). end_of list end < it.0) back
+      ends_before [] less _ = absurd (omega less)
+      ends_before (range ∷ rest) _ others = all_weaken back (λ it more. end_keeps (λ at. at < it.0) rest range.1 more.0 more.1) others
+      starts_after : (list : Intervals) (at : ℕ) → start_of list start < start → All (λ (it : ℕ × ℕ). at < it.0) list → at < start_of list start
+      starts_after [] at less _ = absurd (omega less)
+      starts_after (_ ∷ _) at _ all = all.0
+
+  pub cut_old : (range : ℕ × ℕ) (rest : Intervals) → touching ≡ range ∷ rest
+      → (key : ℕ) × (within (start, end) key ≡ true) × (covers (front ++ (touching ++ back)) key ≡ true)
+  cut_old range rest is =
+      let outer = apart_split front (touching ++ back) apart in
+      let inner = apart_split touching back outer.1 in
+      let mine = (subst Apart is inner.0).0 in
+      let from = (subst (All (λ (it : ℕ × ℕ). start < it.1)) is low).0 in
+      let upto = (subst (All (λ (it : ℕ × ℕ). it.0 < end)) is high).0 in
+      let key = max range.0 start in
+      let inside : within (start, end) key ≡ true = grind only (ordered, upto) in
+      let there : within range key ≡ true = grind only (mine, from) in
+      let has : covers touching key ≡ true = subst (λ (it : Intervals). covers it key ≡ true) (sym is) (grind_qf only there) in
+      (key, inside, grind_qf only (has, covers_join front (touching ++ back) key, covers_join touching back key))
+
+-- ---- Searches of ranges in order
+
+pub not_empty : (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). it.0 < it.1) ranges
+not_empty [] _ = record {}
+not_empty (range ∷ rest) apart = (apart.0, not_empty rest apart.2)
+
+mod _ (P Q : ℕ × ℕ → Type 0) where
+  -- If one holds, it does for all before.
+  pub upto : (ranges : Intervals) (at : ℕ) (range : ℕ × ℕ)
+      → ((one later : ℕ × ℕ) → one.0 < one.1 → one.1 < later.0 → later.0 < later.1 → P later → P one)
+      → Apart ranges → get_elem? ranges at ≡ some range → P range → All P (take (suc at) ranges)
+  upto [] at range _ _ has _ = absurd (grind_qf only has)
+  upto (first ∷ rest) zero range down apart has holds = (subst P (sym (grind_qf only has)) holds, record {})
+  upto (first ∷ rest) (suc at) range down apart has holds =
+      let gap = at_all rest apart.1 at range has in
+      let more = at_all rest (not_empty rest apart.2) at range has in
+      (down first range apart.0 gap more holds, upto rest at range down apart.2 has holds)
+
+  -- And if one fails, it does for all after.
+  pub from : (ranges : Intervals) (at : ℕ) (range : ℕ × ℕ)
+      → ((one later : ℕ × ℕ) → one.0 < one.1 → one.1 < later.0 → later.0 < later.1 → Q one → Q later)
+      → Apart ranges → get_elem? ranges at ≡ some range → Q range → All Q (drop at ranges)
+  from [] at range _ _ has _ = absurd (grind_qf only has)
+  from (first ∷ rest) zero range up apart has holds =
+      let is : range ≡ first = grind_qf only has in
+      let here = subst Q is holds in
+      (here, all_pair rest (λ it gap more. up first it apart.0 gap more here) apart.1 (not_empty rest apart.2))
+  from (first ∷ rest) (suc at) range up apart has holds = from rest at range up apart.2 has holds
+
+-- ---- Lists that are cut in three
+
+mod _ {A : Type 0} where
+  pub three : (list : List A) (low count : ℕ) → take low list ++ (take count (drop low list) ++ drop count (drop low list)) ≡ list
+  three list low count = ap (λ it. take low list ++ it) (take-append-drop count (drop low list)) ∙ take-append-drop low list
+
+  pub get_drop : (list : List A) (low i : ℕ) → get_elem? (drop low list) i ≡ get_elem? list (low + i)
+  get_drop list zero i = ap (get_elem? list) (let is : i ≡ 0 + i = omega in is)
+  get_drop [] (suc low) i = refl
+  get_drop (x ∷ list) (suc low) i = get_drop list low i ∙ ap (get_elem? (x ∷ list)) (let is : suc (low + i) ≡ suc low + i = omega in is)
+
+  -- What starts at an element starts with it.
+  pub head_at : (list : List A) (low count : ℕ) (x : A) → get_elem? list low ≡ some x
+      → take (suc count) (drop low list) ≡ x ∷ take count (drop (suc low) list)
+  head_at [] low _ x has = absurd (grind_qf only has)
+  head_at (y ∷ list) zero count x has = ap (λ it. it ∷ take count list) (grind_qf only has)
+  head_at (y ∷ list) (suc low) count x has = head_at list low count x has
+
+  pub set_front : (list : List A) (at : ℕ) (old x : A) → get_elem? list at ≡ some old
+      → take (suc at) (set list at x) ≡ take at list ++ [ x ]
+  set_front [] at old x has = absurd (grind_qf only has)
+  set_front (y ∷ list) zero old x has = refl
+  set_front (y ∷ list) (suc at) old x has = ap (λ it. y ∷ it) (set_front list at old x has)
+
+  pub put_front : (list rest : List A) (at : ℕ) (x : A) → at ≤ length list
+      → take (suc at) (take at list ++ (x ∷ rest)) ≡ take at list ++ [ x ]
+  put_front list rest zero x fits = refl
+  put_front [] rest (suc at) x fits = absurd (omega fits)
+  put_front (y ∷ list) rest (suc at) x fits = ap (λ it. y ∷ it) (put_front list rest at x (omega fits))
+
+  pub put_back : (list rest : List A) (at : ℕ) (x : A) → at ≤ length list → drop (suc at) (take at list ++ (x ∷ rest)) ≡ rest
+  put_back list rest zero x fits = refl
+  put_back [] rest (suc at) x fits = absurd (omega fits)
+  put_back (y ∷ list) rest (suc at) x fits = put_back list rest at x (omega fits)
+
+  -- Those after two cuts.
+  pub drop_twice : (list : List A) (low count : ℕ) → drop count (drop low list) ≡ drop (low + count) list
+  drop_twice list low count = drop-drop count low list
+
+pub end_at : (list : Intervals) (count : ℕ) (range : ℕ × ℕ) (default : ℕ) → get_elem? list count ≡ some range
+    → end_of (take (suc count) list) default ≡ range.1
+end_at [] count range _ has = absurd (grind_qf only has)
+end_at (x ∷ list) zero range _ has = ap (λ (it : ℕ × ℕ). it.1) (let is : x ≡ range = grind_qf only has in is)
+end_at (x ∷ list) (suc count) range _ has = end_at list count range x.1 has
+
+-- ---- All that `insert` and `remove` do to a list, which two searches cut in three
+
+mod _ (list : Intervals) (start end low count : ℕ) (ordered : start < end) (apart : Apart list) where
+  -- `count` ranges from `low` on meet the new one.
+  pub record Meets : Type 0 where
+    pub below : All (λ (it : ℕ × ℕ). passes false it.1 start ≡ true) (take low list)
+    pub low_ends : All (λ (it : ℕ × ℕ). passes false it.1 start ≡ false) (drop low list)
+    pub high_starts : All (λ (it : ℕ × ℕ). passes true it.0 end ≡ true) (take count (drop low list))
+    pub above : All (λ (it : ℕ × ℕ). passes true it.0 end ≡ false) (drop count (drop low list))
+
+  -- `count` ranges from `low` on share a number with what is cut.
+  pub record Shares : Type 0 where
+    pub below : All (λ (it : ℕ × ℕ). passes true it.1 start ≡ true) (take low list)
+    pub low_ends : All (λ (it : ℕ × ℕ). passes true it.1 start ≡ false) (drop low list)
+    pub high_starts : All (λ (it : ℕ × ℕ). passes false it.0 end ≡ true) (take count (drop low list))
+    pub above : All (λ (it : ℕ × ℕ). passes false it.0 end ≡ false) (drop count (drop low list))
+
+  cut_in_three : Apart (take low list ++ (take count (drop low list) ++ drop count (drop low list)))
+  cut_in_three = subst Apart (sym (three list low count)) apart
+
+  -- The searches as inequalities.
+  ends : (with : Bool) → All (λ (it : ℕ × ℕ). passes with it.1 start ≡ false) (drop low list)
+      → All (λ (it : ℕ × ℕ). passes with it.1 start ≡ false) (take count (drop low list))
+  ends with all = (all_split {P = λ (it : ℕ × ℕ). passes with it.1 start ≡ false} (take count (drop low list)) (drop count (drop low list))
+    (subst (All (λ (it : ℕ × ℕ). passes with it.1 start ≡ false)) (sym (take-append-drop count (drop low list))) all)).0
+
+  pub inserted : (new : Intervals) (first last : ℕ) → Meets
+      → first ≡ min start (start_of (take count (drop low list)) start)
+      → last ≡ max end (end_of (take count (drop low list)) end)
+      → new ≡ take low list ++ ((first, last) ∷ drop count (drop low list))
+      → ((range : ℕ × ℕ) (rest : Intervals) → take count (drop low list) ≡ range ∷ rest → range.0 ≤ start → end ≤ range.1 → ⊥)
+      → Inserts (start, end) list new true × Apart new
+  inserted new first last meets first_is last_is is fresh =
+      let front = take low list in
+      let touching = take count (drop low list) in
+      let back = drop count (drop low list) in
+      let below : All (λ (it : ℕ × ℕ). it.1 < start) front = all_weaken front (λ it more. grind only more) meets.below in
+      let reach : All (λ (it : ℕ × ℕ). start ≤ it.1) touching = all_weaken touching (λ it more. grind only more) (ends false meets.low_ends) in
+      let high : All (λ (it : ℕ × ℕ). it.0 ≤ end) touching = all_weaken touching (λ it more. grind only more) meets.high_starts in
+      let above : All (λ (it : ℕ × ℕ). end < it.0) back = all_weaken back (λ it more. grind only more) meets.above in
+      let same : front ++ ((min start (start_of touching start), max end (end_of touching end)) ∷ back) ≡ new =
+        ap (λ (it : ℕ × ℕ). front ++ (it ∷ back)) (let pair : (min start (start_of touching start), max end (end_of touching end)) ≡ (first, last) =
+          grind_qf only (first_is, last_is) in pair) ∙ sym is in
+      let whole = three list low count in
+      let keys = put_covers start end front touching back ordered cut_in_three below reach high above in
+      let (key, inside, absent) = put_new start end front touching back ordered cut_in_three below reach high above fresh in
+      ((λ key. ap (λ it. covers it key) (sym same) ∙ keys key ∙ ap (λ it. within (start, end) key || covers it key) whole,
+          (key, inside, ap (λ it. covers it key) (sym whole) ∙ absent)),
+        subst Apart same (put_apart start end front touching back ordered cut_in_three below reach high above))
+
+  pub removed : (new : Intervals) → Shares
+      → new ≡ take low list ++ (some_range (start_of (take count (drop low list)) start) start
+          ++ (some_range end (end_of (take count (drop low list)) end) ++ drop count (drop low list)))
+      → (range : ℕ × ℕ) (rest : Intervals) → take count (drop low list) ≡ range ∷ rest
+      → Removes (start, end) list new true × Apart new
+  removed new shares is range rest starts =
+      let front = take low list in
+      let touching = take count (drop low list) in
+      let back = drop count (drop low list) in
+      let below : All (λ (it : ℕ × ℕ). it.1 ≤ start) front = all_weaken front (λ it more. grind only more) shares.below in
+      let reach : All (λ (it : ℕ × ℕ). start < it.1) touching = all_weaken touching (λ it more. grind only more) (ends true shares.low_ends) in
+      let high : All (λ (it : ℕ × ℕ). it.0 < end) touching = all_weaken touching (λ it more. grind only more) shares.high_starts in
+      let above : All (λ (it : ℕ × ℕ). end ≤ it.0) back = all_weaken back (λ it more. grind only more) shares.above in
+      let whole = three list low count in
+      let keys = cut_covers start end front touching back ordered cut_in_three below reach high above in
+      let (key, inside, there) = cut_old start end front touching back ordered cut_in_three below reach high above range rest starts in
+      ((λ key. ap (λ it. covers it key) is ∙ keys key ∙ ap (λ it. not (within (start, end) key) && covers it key) whole,
+          (key, inside, ap (λ it. covers it key) (sym whole) ∙ there)),
+        subst Apart (sym is) (cut_apart start end front touching back ordered cut_in_three below reach high above))
+
+  -- Nothing is there to cut.
+  pub kept : Shares → count ≡ 0 → Removes (start, end) list list false
+  kept shares zero_left =
+      let below : All (λ (it : ℕ × ℕ). it.1 ≤ start) (take low list) = all_weaken (take low list) (λ it more. grind only more) shares.below in
+      let above : All (λ (it : ℕ × ℕ). end ≤ it.0) (drop low list) = all_weaken (drop low list) (λ it more. grind only more)
+        (subst (λ n. All (λ (it : ℕ × ℕ). passes false it.0 end ≡ false) (drop n (drop low list))) zero_left shares.above) in
+      (λ key.
+        let whole = ap (λ it. covers it key) (sym (take-append-drop low list)) ∙ covers_join (take low list) (drop low list) key in
+        let clear : within (start, end) key ≡ true → covers list key ≡ false = λ inside.
+          let one = none_above (take low list) key (all_weaken (take low list) (λ it more. grind only (inside, more)) below) in
+          let two = none_below (drop low list) key (all_weaken (drop low list) (λ it more. grind only (inside, more)) above) in
+          grind_qf only (whole, one, two) in
+        by (within (start, end) key) (covers list key) clear, refl)
+    where
+      by : (inside there : Bool) → (inside ≡ true → there ≡ false) → there ≡ not inside && there
+      by true there clear = clear refl
+      by false there _ = refl
+
+-- One range already has all.
+pub had : (list : Intervals) (start end at : ℕ) (range : ℕ × ℕ) → get_elem? list at ≡ some range
+    → range.0 ≤ start → end ≤ range.1 → Inserts (start, end) list list false
+had list start end at range has first last = (λ key. go list at has key, refl)
+  where
+    go : (list : Intervals) (at : ℕ) → get_elem? list at ≡ some range → (key : ℕ) → covers list key ≡ within (start, end) key || covers list key
+    go [] at has key = absurd (grind_qf only has)
+    go (x ∷ list) zero has key = let is : x ≡ range = grind_qf only has in grind_qf only (is, first, last)
+    go (x ∷ list) (suc at) has key = let more = go list at has key in grind_qf only more
+
+-- ---- Answers
+
+-- The first range that ends after a number is the only one that can have it.
+pub finds : (list : Intervals) (at key : ℕ) → Apart list
+    → All (λ (it : ℕ × ℕ). passes true it.1 key ≡ true) (take at list)
+    → All (λ (it : ℕ × ℕ). passes true it.1 key ≡ false) (drop at list)
+    → (length list ≤ at → covers list key ≡ false)
+      × ((range : ℕ × ℕ) → get_elem? list at ≡ some range → covers list key ≡ leb range.0 key)
+finds list at key apart front rest =
+    let whole = ap (λ it. covers it key) (sym (take-append-drop at list)) ∙ covers_join (take at list) (drop at list) key in
+    let before = none_above (take at list) key (all_weaken (take at list) (λ it more. grind only more) front) in
+    let parts = apart_split (take at list) (drop at list) (subst Apart (sym (take-append-drop at list)) apart) in
+    (λ past. let empty = drop_of_length-le list past in
+      let gone : covers (drop at list) key ≡ false = ap (λ it. covers it key) empty in
+      grind_qf only (whole, before, gone),
+      λ range has.
+        let starts = tail_at list at range has in
+        let mine = subst Apart starts parts.1 in
+        let ends = (subst (All (λ (it : ℕ × ℕ). passes true it.1 key ≡ false)) starts rest).0 in
+        let tail : covers (drop at list) key ≡ leb range.0 key = ap (λ it. covers it key) starts ∙ first range (drop (suc at) list) mine ends in
+        grind_qf only (whole, before, tail))
+  where
+    tail_at : (list : Intervals) (at : ℕ) (range : ℕ × ℕ) → get_elem? list at ≡ some range → drop at list ≡ range ∷ drop (suc at) list
+    tail_at [] at range has = absurd (grind_qf only has)
+    tail_at (x ∷ list) zero range has = ap (λ it. it ∷ list) (grind_qf only has)
+    tail_at (x ∷ list) (suc at) range has = tail_at list at range has
+    first : (range : ℕ × ℕ) (rest : Intervals) → Apart (range ∷ rest) → passes true range.1 key ≡ false
+        → covers (range ∷ rest) key ≡ leb range.0 key
+    first range rest mine ends =
+        let less : key < range.1 = grind only ends in
+        let after = none_below rest key (all_weaken rest (λ it more. omega (more, less)) mine.1) in
+        grind_qf only (after, less)
+
+-- The last range has the largest number.
+pub top : (list : Intervals) (at : ℕ) (range : ℕ × ℕ) → Apart list → get_elem? list at ≡ some range → suc at ≡ length list
+    → (range.0 < range.1) × (covers list (range.1 - 1) ≡ true) × ((key : ℕ) → covers list key ≡ true → key < range.1)
+top [] at range _ has _ = absurd (grind_qf only has)
+top (x ∷ []) zero range apart has _ =
+    let is : x ≡ range = grind_qf only has in
+    let some_there = apart.0 in
+    (grind_qf only (is, some_there), grind only (is, some_there), λ key there. grind_qf only (is, there))
+top (x ∷ []) (suc at) range _ has _ = absurd (grind_qf only has)
+top (x ∷ (y ∷ list)) zero range _ _ size = absurd (omega size)
+top (x ∷ (y ∷ list)) (suc at) range apart has size =
+    let more = top (y ∷ list) at range apart.2 has (omega size) in
+    let gap = apart.1.0 in
+    let mine = apart.2.0 in
+    let near = more.2 y.0 (grind_qf only mine) in
+    (more.0, let there = more.1 in grind_qf only there,
+      λ key there. let later = more.2 key in grind_qf only (there, later, near, gap))
+
+-- ---- The ranges of a set are the only ones that it could have
+
+outside : (range : ℕ × ℕ) (rest : Intervals) (key : ℕ) → Apart (range ∷ rest) → key ≤ range.1 → covers rest key ≡ false
+outside range rest key apart below = none_below rest key (all_weaken rest (λ later gap. grind_qf only (gap, below)) apart.1)
+
+-- So the array and the tree of the same numbers have the same ranges.
+pub same : (a b : Intervals) → Apart a → Apart b → ((key : ℕ) → covers a key ≡ covers b key) → a ≡ b
+same [] [] _ _ _ = refl
+same [] (y ∷ b) _ apart is = absurd (grind_qf only (is y.0, apart.0))
+same (x ∷ a) [] apart _ is = absurd (grind_qf only (is x.0, apart.0))
+same (x ∷ a) (y ∷ b) first second is =
+    let starts : x.0 ≡ y.0 = by_bool (ltb x.0 y.0)
+      (λ less. absurd (grind_qf only (less, is x.0, first.0, second.0, outside y b x.0 second (grind_qf only (less, second.0)))))
+      (λ else. by_bool (ltb y.0 x.0)
+        (λ more. absurd (grind_qf only (more, is y.0, first.0, second.0, outside x a y.0 first (grind_qf only (more, first.0)))))
+        (λ also. grind_qf only (else, also))) in
+    let ends : x.1 ≡ y.1 = by_bool (ltb x.1 y.1)
+      (λ less. absurd (grind_qf only (less, is x.1, starts, first.0, second.0, outside x a x.1 first (grind_qf))))
+      (λ else. by_bool (ltb y.1 x.1)
+        (λ more. absurd (grind_qf only (more, is y.1, starts, first.0, second.0, outside y b y.1 second (grind_qf))))
+        (λ also. grind_qf only (else, also))) in
+    let head : x ≡ y = grind_qf only (starts, ends) in
+    let rest : (key : ℕ) → covers a key ≡ covers b key = λ key. by_bool (ltb key x.1)
+      (λ less. outside x a key first (grind_qf only less) ∙ sym (outside y b key second (grind_qf only (less, ends))))
+      (λ else. grind_qf only (is key, else, starts, ends)) in
+    ap₂ (λ (it : ℕ × ℕ) (more : Intervals). it ∷ more) head (same a b first.2 second.2 rest)

@@ -1,0 +1,7 @@
+//! moq-net's own part of its `route` and `goaway` modules, whose rest is `kixel_node`'s.
+
+#![total]
+#![never_panics]
+
+pub mod goaway;
+pub mod route;

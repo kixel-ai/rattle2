@@ -10,7 +10,9 @@ exactly what it replaces.
 
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 OURS = Path(__file__).resolve().parent
@@ -39,8 +41,11 @@ def main():
         sys.exit(__doc__)
     mode, moq = sys.argv[1], Path(sys.argv[2])
     src = moq / "rs/kongest/src"
-    for name in ("api.rs", "mir.rs", "rt.rs"):
-        shutil.copyfile(OURS.parent / "src" / name, src / name)
+    with tempfile.TemporaryDirectory() as made:
+        # In our own checkout, whose toolchain builds `mir2rs`.
+        subprocess.run(["cargo", "run", "-q", "-p", "mir2rs", "--", OURS.parent / "mir2rs.toml", made], cwd=OURS, check=True)
+        for name in ("api.rs", "mir.rs", "rt.rs"):
+            shutil.copyfile(Path(made) / name, src / name)
     shutil.copyfile(OURS / "translated.rs", src / "translated.rs")
     # The translation counts in nanoseconds from the clock's origin, which only `kio` could read.
     edit(

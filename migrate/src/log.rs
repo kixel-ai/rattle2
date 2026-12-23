@@ -22,15 +22,33 @@ pub struct Problem {
     pub goals: Vec<(String, usize, String)>,
 }
 
+/// The name that Rattle has for the crate in this folder, which is the crate's or its src/.
+pub fn crate_of(folder: &Path) -> Result<String, String> {
+    let path = folder
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", folder.display()))?;
+    let of = if path.join("src").is_dir() {
+        Some(path.as_path())
+    } else {
+        path.parent()
+    };
+    let name = of.and_then(|it| it.file_name()?.to_str());
+    name.map(str::to_owned)
+        .ok_or_else(|| format!("{} has no name for a crate", folder.display()))
+}
+
 /// `/crates/NAME/src/FILE:LINE:COLUMN`, as the sandbox has it.
-fn place(text: &str) -> Option<Place> {
+fn place(text: &str, name: &str) -> Option<Place> {
     let mut words = text.trim().rsplitn(3, ':');
     let (column, line, path) = (
         words.next()?.parse().ok()?,
         words.next()?.parse().ok()?,
         words.next()?,
     );
-    let (_, file) = path.strip_prefix("/crates/")?.split_once("/src/")?;
+    let file = path
+        .strip_prefix("/crates/")?
+        .strip_prefix(name)?
+        .strip_prefix("/src/")?;
     Some(Place {
         file: file.into(),
         line,
@@ -38,8 +56,8 @@ fn place(text: &str) -> Option<Place> {
     })
 }
 
-/// A problem in another place, such as the standard library, isn't among them. Two steps may print the same one.
-pub fn problems(log: &str) -> Vec<Problem> {
+/// The problems in the crate of this name. One in another place, such as the standard library, isn't among them. Two steps may print the same one.
+pub fn problems(log: &str, name: &str) -> Vec<Problem> {
     let (mut problems, mut message): (Vec<Problem>, Option<&str>) = (Vec::new(), None);
     // Whether the lines are still about the last problem.
     let mut is_open = false;
@@ -48,7 +66,7 @@ pub fn problems(log: &str) -> Vec<Problem> {
             (message, is_open) = (Some(text), false);
         } else if let Some(text) = line.trim_start().strip_prefix("--> ") {
             if let Some(message) = message.take()
-                && let Some(place) = place(text)
+                && let Some(place) = place(text, name)
             {
                 problems.push(Problem {
                     message: message.to_owned(),
@@ -60,14 +78,16 @@ pub fn problems(log: &str) -> Vec<Problem> {
             }
         } else if let Some(problem) = problems.last_mut().filter(|_| is_open) {
             if let Some(text) = line.strip_prefix("note: the value is at ") {
-                problem.value = place(text);
-            } else if let Some((name, rest)) = line
+                problem.value = place(text, name);
+            } else if let Some((goal_name, rest)) = line
                 .strip_prefix("    goal ")
                 .and_then(|it| it.split_once(", line "))
                 && let Some((line, goal)) = rest.split_once(" : ")
                 && let Ok(line) = line.parse()
             {
-                problem.goals.push((name.to_owned(), line, goal.to_owned()));
+                problem
+                    .goals
+                    .push((goal_name.to_owned(), line, goal.to_owned()));
             }
         }
     }

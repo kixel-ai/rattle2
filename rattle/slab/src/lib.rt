@@ -1,0 +1,8 @@
+//! The same crate as `main.rt`, as a library for others in Rattle, such as `rattle/worker`.
+#![never_panics]
+
+pub mod arena;
+pub mod cache;
+mod policy;
+pub mod store;
+pub mod cases;

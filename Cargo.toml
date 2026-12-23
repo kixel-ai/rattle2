@@ -8,6 +8,7 @@ members = [
   "slab",
   "stand-ins",
   "wait",
+  "worker",
 ]
 resolver = "3"
 

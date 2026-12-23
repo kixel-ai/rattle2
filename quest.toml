@@ -63,7 +63,12 @@ run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 
 # ThreadSanitizer, for what threads share.
 [tests.tsan]
 tier = "gate"
-paths = ["Cargo.*", "rust-toolchain.toml", "generated/hls/**", "mir2rs/tests/tsan.sh"]
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/hls/**",
+  "mir2rs/tests/tsan.sh",
+]
 run = "mir2rs/tests/tsan.sh test -p hls --test threads"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.

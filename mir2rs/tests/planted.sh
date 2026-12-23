@@ -116,7 +116,8 @@ plant() {
 	fi
 	if ! grep -qF -- "$message" "$work/$name.log"; then
 		echo "$name: the tests failed for another reason"
-		tail -n 40 "$work/$name.log"
+		# The build cache's warnings can be longer than the error.
+		grep -v '^\[WARN \]\|^mbx\[' "$work/$name.log" | tail -n 40
 		return 1
 	fi
 	echo "$name: seen, as '$message'"

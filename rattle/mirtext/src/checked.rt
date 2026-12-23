@@ -115,6 +115,15 @@ impl Checked {
         Some(format!("{}::drop", self.impl_of(ty, drop)?.path().as_str()))
     }
 
+    /// Whether the crate says itself what the type's values are, for any of its lifetimes. That can be an invariant.
+    pub fn has_owns(&self, ty: &Item) -> bool {
+        let owns = ItemId::root("core").child("marker").child("Owns");
+        self.interface.items().iter().any(|item| {
+            let ItemKind::Impl(it) = item.kind() else { return false };
+            matches!(item.table().head_at(it.self_ty()), Head::Named(id) if id == ty.id()) && implements(item, it, owns)
+        })
+    }
+
     /// The impl of a trait for this type, if it is for all of the type's lifetimes and asks nothing.
     fn impl_of(&self, ty: &Item, of: ItemId) -> Option<&Item> {
         for item in self.interface.items() {

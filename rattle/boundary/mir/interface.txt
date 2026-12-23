@@ -1,3 +1,185 @@
+public_type boundary::crossing::Acked {
+    derive "Clone"
+    derive "Copy"
+    field "packet" "u64" private
+    field "size" "u16" private invariant
+    ghost "fits"
+    send
+    sync
+}
+public_fn "boundary::crossing::impl-Acked::new" {
+    on "Acked" "boundary::crossing::Acked"
+    parameter "u64"
+    parameter "u16"
+    result "Option<Acked>" "boundary::crossing::Acked"
+}
+public_fn "boundary::crossing::impl-Acked::packet" {
+    on "Acked" "boundary::crossing::Acked"
+    receiver "&self" "boundary::crossing::Acked"
+    result "u64"
+}
+public_fn "boundary::crossing::impl-Acked::size" {
+    on "Acked" "boundary::crossing::Acked"
+    receiver "&self" "boundary::crossing::Acked"
+    result "u16"
+}
+public_fn boundary::crossing::unused {
+    parameter "&[Acked]" "boundary::crossing::Acked"
+    result "u64"
+}
+public_fn boundary::crossing::halve {
+    parameter "&mut [Acked]" "boundary::crossing::Acked"
+}
+public_fn boundary::crossing::after {
+    parameter "&[Acked]" "boundary::crossing::Acked"
+    parameter "usize"
+    result "&[Acked]" "boundary::crossing::Acked"
+}
+public_fn boundary::crossing::after_mut {
+    parameter "&mut [Acked]" "boundary::crossing::Acked"
+    parameter "usize"
+    result "&mut [Acked]" "boundary::crossing::Acked"
+}
+public_type boundary::crossing::Signal {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Idle" unit
+    variant "Level" tuple
+    field "0" "u32" private
+    variant "Span" named
+    field "start" "u64" private
+    field "len" "u16" private
+    variant "At" tuple
+    field "0" "Column" private
+    variant "Near" tuple
+    field "0" "Option<Column>" private
+    field "1" "bool" private
+    variant "Wide" tuple
+    field "0" "u128" private
+    send
+    sync
+}
+public_fn "boundary::crossing::impl-Signal::size" {
+    on "Signal" "boundary::crossing::Signal"
+    receiver "&self" "boundary::crossing::Signal"
+    result "usize"
+}
+public_type boundary::crossing::Refused {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Short" unit
+    variant "Unknown" unit
+    send
+    sync
+}
+public_type boundary::crossing::Only {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Pair" tuple
+    field "0" "u8" private
+    field "1" "u32" private
+    send
+    sync
+}
+public_fn boundary::crossing::swapped {
+    parameter "Only" "boundary::crossing::Only"
+    result "Only" "boundary::crossing::Only"
+}
+public_fn boundary::crossing::encode {
+    parameter "Signal" "boundary::crossing::Signal"
+    parameter "&mut Vec<u8>"
+}
+public_fn boundary::crossing::decode {
+    parameter "&[u8]"
+    result "Result<Signal, Refused>" "boundary::crossing::Signal" "boundary::crossing::Refused"
+}
+public_type boundary::crossing::Event {
+    derive "Drop"
+    enum
+    variant "Closed" unit
+    variant "Data" tuple
+    field "0" "Vec<u8>" private
+    variant "Noted" named
+    field "journal" "Journal" private
+    field "signal" "Signal" private
+    send
+    sync
+    drop "boundary::crossing::Event::impl-Drop::drop"
+}
+public_fn boundary::crossing::turned {
+    parameter "Event" "boundary::crossing::Event"
+    result "Event" "boundary::crossing::Event"
+}
+public_fn boundary::crossing::weight {
+    parameter "Event" "boundary::crossing::Event"
+    result "u64"
+}
+public_type boundary::crossing::Part {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Bytes" tuple
+    field "0" "&'a [u8]" private
+    variant "Text" tuple
+    field "0" "&'a str" private
+    variant "Acks" named
+    field "acks" "&'a [Acked]" private
+    send
+    sync
+}
+public_fn boundary::crossing::part {
+    lifetime "'a"
+    parameter "&'a [u8]"
+    parameter "&'a [Acked]" "boundary::crossing::Acked"
+    result "Part<'a>" "boundary::crossing::Part"
+}
+public_fn boundary::crossing::extended {
+    parameter "Vec<u8>"
+    parameter "&[u8]"
+    result "Vec<u8>"
+}
+public_fn boundary::crossing::cut {
+    parameter "&mut Vec<u8>"
+    parameter "usize"
+    result "Option<Vec<u8>>"
+}
+public_type boundary::crossing::Small {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Below" named
+    field "value" "u32" private invariant
+    ghost "below"
+    variant "Other" unit
+    send
+    sync
+}
+public_fn boundary::crossing::small {
+    parameter "u32"
+    result "Small" "boundary::crossing::Small"
+}
+public_type boundary::crossing::Loud {
+    enum
+    variant "Quiet" unit
+    variant "Bytes" tuple
+    field "0" "Vec<u8>" private
+    send
+    sync
+    drop "boundary::crossing::impl-Drop-for-Loud::drop"
+}
+public_impl boundary::crossing "Drop" for "Loud"
+public_fn boundary::crossing::loud {
+    parameter "&[u8]"
+    result "Loud" "boundary::crossing::Loud"
+}
+public_fn boundary::crossing::crossing_cases {
+    parameter "&[u8]"
+    result "u64"
+}
 public_type boundary::owned::Journal {
     derive "Drop"
     field "bytes" "Vec<u8>" private

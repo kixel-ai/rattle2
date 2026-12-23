@@ -61,6 +61,13 @@ public_type wait::state::WaitKey {
     derive "Clone"
     derive "Copy"
     enum
+    variant "Closed" unit
+    variant "VersionGt" tuple
+    field "0" "u64" private
+    variant "AtLeast" tuple
+    field "0" "u64" private
+    variant "RoomFor" tuple
+    field "0" "u64" private
     send
     sync
 }
@@ -134,6 +141,10 @@ public_type wait::table::Poll {
     generic "W"
     derive "Drop"
     enum
+    variant "Ready" tuple
+    field "0" "T" private
+    variant "Pending" tuple
+    field "0" "W" private
 }
 public_type wait::table::Wait {
     derive "Drop"
@@ -150,6 +161,8 @@ public_type wait::table::Registered {
     derive "Clone"
     derive "Copy"
     enum
+    variant "AlreadyMet" unit
+    variant "Waiting" unit
     send
     sync
 }
@@ -256,6 +269,8 @@ public_type wait::signal::Refused {
     derive "Clone"
     derive "Copy"
     enum
+    variant "Closed" unit
+    variant "Exhausted" unit
     send
     sync
 }
@@ -485,6 +500,12 @@ public_type wait::tasks::Stage {
     derive "Clone"
     derive "Copy"
     enum
+    variant "Idle" unit
+    variant "Queued" unit
+    variant "Running" unit
+    variant "Woken" unit
+    variant "Vacant" unit
+    variant "Retired" unit
     send
     sync
 }

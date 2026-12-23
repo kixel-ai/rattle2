@@ -96691,17 +96691,17 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
     term t4 = moq_coding::error::Error
     term t5 = core::result::Result<t3, t4>
     term t6 = kixel_net::path::Path
-    term t7 = usize
-    term t8 = generated_5515cc7a453fbe40<t7, t0>
-    term t9 = core::option::Option<t8>
-    term t10 = moq_lite::compress::AnnounceEncoder
-    term t11 = moq_coding::lite::Version
-    term t12 = core::str::RefStr
-    term t13 = alloc::alloc::Global
-    term t14 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t15 = alloc::vec::into_iter::IntoIter<t12, t13, t14>
-    term t16 = alloc::vec::Vec<t12, t13, t14>
-    term t17 = core::option::Option<t12>
+    term t7 = moq_lite::compress::Shared
+    term t8 = core::option::Option<t7>
+    term t9 = moq_lite::compress::AnnounceEncoder
+    term t10 = moq_coding::lite::Version
+    term t11 = core::str::RefStr
+    term t12 = alloc::alloc::Global
+    term t13 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t14 = alloc::vec::into_iter::IntoIter<t11, t12, t13>
+    term t15 = alloc::vec::Vec<t11, t12, t13>
+    term t16 = core::option::Option<t11>
+    term t17 = core::option::Option<t6>
     term t18 = non_null
     term t19 = core::option::Option<t18>
     term t20 = moq_lite::compress::Ids
@@ -96709,31 +96709,31 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
     term t22 = std::collections::btree_map::BTreeMap<t6, t20, t21>
     term t23 = impl "core::cmp::scalars::impl-Ord-for-u64"
     term t24 = std::collections::btree_set::BTreeSet<t0, t23>
-    term t25 = core::option::Option<t6>
-    term t26 = core::option::Option<t20>
-    term t27 = std::collections::btree_map::BTreeMap<t0, t6, t23>
-    term t28 = impl "kixel_net::path::Path::impl-Drop"
-    term t29 = impl "alloc::vec::impl-IntoIterator-for-Vec-T-A"<t12, t13, t14>
-    term t30 = impl "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A"<t12, t13, t14>
-    term t31 = impl "std::collections::ord_key::impl-OrdQuery-for-q-str"
-    term t32 = impl "kixel_net::path::impl-OrdKey-q-str-for-Path"
-    term t33 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t25 = core::option::Option<t20>
+    term t26 = std::collections::btree_map::BTreeMap<t0, t6, t23>
+    term t27 = impl "kixel_net::path::Path::impl-Drop"
+    term t28 = impl "alloc::vec::impl-IntoIterator-for-Vec-T-A"<t11, t12, t13>
+    term t29 = impl "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A"<t11, t12, t13>
+    term t30 = impl "std::collections::ord_key::impl-OrdQuery-for-q-str"
+    term t31 = impl "kixel_net::path::impl-OrdKey-q-str-for-Path"
+    term t32 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t33 = impl "kixel_net::path::Path::impl-Clone"
     term t34 = impl "moq_lite::compress::Ids::impl-Drop"
     term t35 = impl "core::option::Option::impl-Drop"<t20, t34>
-    term t36 = impl "core::ops::impl-Drop-for-T"<t12>
-    term t37 = impl "core::ops::impl-Drop-for-T"<t13>
-    term t38 = impl "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A"<t12, t13, t36, t14, t37>
-    term t39 = impl "core::option::Option::impl-Drop"<t6, t28>
+    term t36 = impl "core::option::Option::impl-Drop"<t6, t27>
+    term t37 = impl "core::ops::impl-Drop-for-T"<t11>
+    term t38 = impl "core::ops::impl-Drop-for-T"<t12>
+    term t39 = impl "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A"<t11, t12, t37, t13, t38>
     let _2: non_null
     let _3: t5
     let _4: u64
     let _5: u64
-    let _6: t9
+    let _6: t8
     let _7: usize
     let _8: t2
     let _9: bool
     let _10: bool
-    let _11: t11
+    let _11: t10
     let _12: t5
     let _13: t3
     let _14: t1
@@ -96744,61 +96744,71 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
     let _19: t4
     let _20: bool
     let _21: bool
-    let _22: t11
+    let _22: t10
     let _23: t5
     let _24: t3
     let _25: t1
     let _26: t2
     let _27: t6
-    let _28: t15
-    let _29: t16
+    let _28: t14
+    let _29: t15
     let _30: non_null
     let _31: non_null
-    let _32: t17
+    let _32: t16
     let _33: non_null
-    let _34: t12
-    let _35: bool
-    let _36: usize
-    let _37: t19
-    let _38: non_null
+    let _34: t11
+    let _35: non_null
+    let _36: bool
+    let _37: usize
+    let _38: t19
     let _39: non_null
-    let _40: t9
+    let _40: non_null
     let _41: t8
-    let _42: usize
-    let _43: u64
-    let _44: bool
-    let _45: non_null
-    let _46: non_null
-    let _47: u64
-    let _48: t25
-    let _49: non_null
-    let _50: t6
-    let _51: non_null
-    let _52: non_null
+    let _42: t7
+    let _43: usize
+    let _44: usize
+    let _45: u64
+    let _46: bool
+    let _47: non_null
+    let _48: non_null
+    let _49: u64
+    let _50: bool
+    let _51: usize
+    let _52: usize
     let _53: non_null
     let _54: t6
-    let _55: t20
-    let _56: t24
-    let _57: t26
-    let _58: non_null
-    let _59: non_null
+    let _55: non_null
+    let _56: t17
+    let _57: non_null
+    let _58: t17
+    let _59: t6
     let _60: non_null
     let _61: non_null
-    let _62: t6
-    let _63: t25
-    let _64: t3
-    let _65: t1
-    let _66: non_null
+    let _62: non_null
+    let _63: t6
+    let _64: t20
+    let _65: t24
+    let _66: t25
     let _67: non_null
-    let _68: usize
-    let _69: u32
-    let _70: unit
-    let _71: raw_pointer
-    let _72: non_null
-    let _73: non_null
+    let _68: non_null
+    let _69: non_null
+    let _70: non_null
+    let _71: t6
+    let _72: t17
+    let _73: t3
+    let _74: t1
+    let _75: bool
+    let _76: non_null
+    let _77: non_null
+    let _78: usize
+    let _79: u32
+    let _80: unit
+    let _81: raw_pointer
+    let _82: non_null
+    let _83: non_null
     with_storage _2: t6 {
         store *(_2: t6) = _1
-        _11 = load *(_0: t10).0.0
+        _11 = load *(_0: t9).0.0
         _10 = call "moq_coding::lite::impl-Version::has_announce_id"(_11)
         _9 = not bool _10
         cond _9 {
@@ -96809,12 +96819,12 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
             _12 = construct t5.0(_13)
             return _12
         }
-        _4 = load *(_0: t10).0.1
+        _4 = load *(_0: t9).0.1
         block {
             block {
                 _17 = call "core::num::unsigned::arithmetic::impl-u64::checked_add"(_4, 1:u64)
-                _69 = variant_of _17
-                switch _69 {
+                _79 = variant_of _17
+                switch _79 {
                     1 => {
                     }
                     otherwise => {
@@ -96826,12 +96836,12 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
             }
             _19 = call moq_lite::compress::VIOLATION()
             _18 = construct t5.1(_19)
-            _66 = address_of *(_2: t6)
-            _70 = call "kixel_net::path::Path::impl-Drop::drop"(_66)
+            _76 = address_of *(_2: t6)
+            _80 = call "kixel_net::path::Path::impl-Drop::drop"(_76)
             return _18
         }
-        store *(_0: t10).0.1 = _5
-        _22 = load *(_0: t10).0.0
+        store *(_0: t9).0.1 = _5
+        _22 = load *(_0: t9).0.0
         _21 = call "moq_coding::lite::impl-Version::has_announce_compression"(_22)
         _20 = not bool _21
         cond _20 {
@@ -96842,79 +96852,103 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
             _23 = construct t5.0(_24)
             return _23
         }
-        _6 = construct t9.0()
+        _6 = construct t8.0()
         _7 = 0:usize
         _30 = address_of *(_2: t6)
         _29 = call "kixel_net::path::impl-Path::heads"(_30)
-        _28 = call "alloc::vec::impl-IntoIterator-for-Vec-T-A::into_iter"<t12, t13, t14>(_29)
+        _28 = call "alloc::vec::impl-IntoIterator-for-Vec-T-A::into_iter"<t11, t12, t13>(_29)
         block {
             block {
-                with_storage _31: t15 {
-                    store *(_31: t15) = _28
+                with_storage _31: t14 {
+                    store *(_31: t14) = _28
                     block {
                         loop {
-                            _33 = address_of *(_31: t15)
-                            _32 = call "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A::next"<t12, t13, t14>(_33)
-                            _69 = variant_of _32
-                            switch _69 {
+                            _33 = address_of *(_31: t14)
+                            _32 = call "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A::next"<t11, t12, t13>(_33)
+                            _79 = variant_of _32
+                            switch _79 {
                                 1 => {
                                     _34 = extract _32.1.0
-                                    _35 = call "core::str::impl-RefStr-a::is_empty"(_34)
-                                    cond _35 {
-                                        exit 0
-                                    }
-                                    _36 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_7, 1:usize)
-                                    _7 = _36
-                                    block {
-                                        block {
-                                            _38 = address_of *(_0: t10).0.3
-                                            _37 = call "std::collections::btree_map::impl-BTreeMap-K-V::get_mut"<t6, t20, t21, t12, t31, t32>(_38, _34)
-                                            _69 = variant_of _37
-                                            switch _69 {
-                                                1 => {
-                                                }
-                                                otherwise => {
-                                                    exit 0
-                                                }
-                                            }
-                                            _39 = extract _37.1.0
-                                            _42 = _7
-                                            _43 = load *(_39: t20).0.0
-                                            _41 = construct t8.0(_42, _43)
-                                            _40 = construct t9.1(_41)
-                                            _6 = _40
-                                            _47 = load *(_39: t20).0.0
-                                            _46 = address_of *(_39: t20).0.1
-                                            _44 = call "std::collections::btree_set::impl-BTreeSet-K-3::insert"<t0, t23, t33>(_46, _47)
-                                            store *(_39: t20).0.0 = _4
-                                            exit 1
+                                    with_storage _35: t17 {
+                                        _75 = 0:bool
+                                        _36 = call "core::str::impl-RefStr-a::is_empty"(_34)
+                                        cond _36 {
+                                            exit 0
                                         }
+                                        _37 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_7, 1:usize)
+                                        _7 = _37
                                         block {
                                             block {
-                                                _49 = address_of *(_2: t6)
-                                                _48 = call "kixel_net::path::impl-Path::head"(_49, _7)
-                                                _69 = variant_of _48
-                                                switch _69 {
+                                                _39 = address_of *(_0: t9).0.3
+                                                _38 = call "std::collections::btree_map::impl-BTreeMap-K-V::get_mut"<t6, t20, t21, t11, t30, t31>(_39, _34)
+                                                _79 = variant_of _38
+                                                switch _79 {
                                                     1 => {
                                                     }
                                                     otherwise => {
                                                         exit 0
                                                     }
                                                 }
-                                                _50 = extract _48.1.0
-                                                with_storage _51: t26 {
-                                                    _54 = _50
-                                                    _56 = call "std::collections::btree_set::impl-BTreeSet-K::new"<t0, t23>()
-                                                    _55 = construct t20.0(_4, _56)
-                                                    _53 = address_of *(_0: t10).0.3
-                                                    _57 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t6, t20, t21, t28, t34>(_53, _54, _55)
-                                                    store *(_51: t26) = _57
-                                                    _66 = address_of *(_51: t26)
-                                                    _70 = call "core::option::Option::impl-Drop::drop"<t20, t34>(_66)
+                                                _40 = extract _38.1.0
+                                                _43 = _7
+                                                _44 = call "core::str::impl-RefStr-a::len"(_34)
+                                                _45 = load *(_40: t20).0.0
+                                                _42 = construct t7.0(_43, _44, _45)
+                                                _41 = construct t8.1(_42)
+                                                _6 = _41
+                                                _49 = load *(_40: t20).0.0
+                                                _48 = address_of *(_40: t20).0.1
+                                                _46 = call "std::collections::btree_set::impl-BTreeSet-K-3::insert"<t0, t23, t32>(_48, _49)
+                                                store *(_40: t20).0.0 = _4
+                                                exit 2
+                                            }
+                                        }
+                                        _51 = call "core::str::impl-RefStr-a::len"(_34)
+                                        _53 = address_of *(_2: t6)
+                                        _52 = call "kixel_net::path::impl-Path::len"(_53)
+                                        _50 = eq usize _51, _52
+                                        cond _50 {
+                                            _55 = address_of *(_2: t6)
+                                            _54 = call "kixel_net::path::Path::impl-Clone::clone"(_55)
+                                            _56 = construct t17.1(_54)
+                                            store *(_35: t17) = _56
+                                            _75 = 1:bool
+                                        } else {
+                                            _57 = address_of *(_2: t6)
+                                            _58 = call "kixel_net::path::impl-Path::head"(_57, _7)
+                                            store *(_35: t17) = _58
+                                            _75 = 1:bool
+                                        }
+                                        block {
+                                            block {
+                                                _79 = variant_at *(_35: t17)
+                                                switch _79 {
+                                                    1 => {
+                                                    }
+                                                    otherwise => {
+                                                        exit 0
+                                                    }
+                                                }
+                                                _75 = 0:bool
+                                                _59 = load *(_35: t17).1.0
+                                                with_storage _60: t25 {
+                                                    _63 = _59
+                                                    _65 = call "std::collections::btree_set::impl-BTreeSet-K::new"<t0, t23>()
+                                                    _64 = construct t20.0(_4, _65)
+                                                    _62 = address_of *(_0: t9).0.3
+                                                    _66 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t6, t20, t21, t27, t34>(_62, _63, _64)
+                                                    store *(_60: t25) = _66
+                                                    _76 = address_of *(_60: t25)
+                                                    _80 = call "core::option::Option::impl-Drop::drop"<t20, t34>(_76)
                                                 }
                                                 exit 1
                                             }
                                         }
+                                        cond _75 {
+                                            _76 = address_of *(_35: t17)
+                                            _80 = call "core::option::Option::impl-Drop::drop"<t6, t27>(_76)
+                                        }
+                                        _75 = 0:bool
                                     }
                                 }
                                 0 => {
@@ -96926,26 +96960,26 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
                             }
                         }
                     }
-                    _66 = address_of *(_31: t15)
-                    _70 = call "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A::drop"<t12, t13, t36, t14, t37>(_66)
+                    _76 = address_of *(_31: t14)
+                    _80 = call "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A::drop"<t11, t12, t37, t13, t38>(_76)
                 }
                 exit 1
             }
         }
-        _58 = address_of *(_0: t10)
-        _59 = address_of *(_2: t6)
-        _8 = call "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_58, _59, _4, _6)
-        with_storage _60: t25 {
-            _61 = address_of *(_0: t10).0.2
-            _62 = load *(_2: t6)
-            _63 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t6, t23, t33, t28>(_61, _4, _62)
-            store *(_60: t25) = _63
-            _66 = address_of *(_60: t25)
-            _70 = call "core::option::Option::impl-Drop::drop"<t6, t28>(_66)
+        _67 = address_of *(_0: t9)
+        _68 = address_of *(_2: t6)
+        _8 = call "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_67, _68, _4, _6)
+        with_storage _69: t17 {
+            _70 = address_of *(_0: t9).0.2
+            _71 = load *(_2: t6)
+            _72 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t6, t23, t32, t27>(_70, _4, _71)
+            store *(_69: t17) = _72
+            _76 = address_of *(_69: t17)
+            _80 = call "core::option::Option::impl-Drop::drop"<t6, t27>(_76)
         }
-        _65 = construct t1.1(_4)
-        _64 = construct t3.0(_65, _8)
-        _3 = construct t5.0(_64)
+        _74 = construct t1.1(_4)
+        _73 = construct t3.0(_74, _8)
+        _3 = construct t5.0(_73)
         return _3
     }
 }
@@ -129161,113 +129195,109 @@ fn "kixel_net::path::Path::impl-Ord::cmp"(_0: non_null, _1: non_null) -> t0 {
     return _2
 }
 
-fn "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_0: non_null, _1: non_null, _2: u64, _3: t4) -> t0 {
+fn "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_0: non_null, _1: non_null, _2: u64, _3: t2) -> t0 {
     term t0 = moq_lite::announce::PathRef
-    term t1 = usize
-    term t2 = u64
-    term t3 = generated_5515cc7a453fbe40<t1, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = moq_coding::coding::varint::Form
-    term t6 = moq_lite::compress::AnnounceEncoder
-    term t7 = moq_coding::lite::Version
-    term t8 = kixel_net::path::Path
-    term t9 = core::option::Option<t8>
-    term t10 = impl "kixel_net::path::Path::impl-Drop"
-    term t11 = impl "kixel_net::path::Path::impl-Clone"
+    term t1 = moq_lite::compress::Shared
+    term t2 = core::option::Option<t1>
+    term t3 = moq_coding::coding::varint::Form
+    term t4 = moq_lite::compress::AnnounceEncoder
+    term t5 = moq_coding::lite::Version
+    term t6 = kixel_net::path::Path
+    term t7 = core::option::Option<t6>
+    term t8 = impl "kixel_net::path::Path::impl-Clone"
     let _4: non_null
     let _5: t0
-    let _6: t5
-    let _7: t7
+    let _6: t3
+    let _7: t5
     let _8: usize
-    let _9: u64
-    let _10: t9
-    let _11: non_null
-    let _12: t8
-    let _13: u64
+    let _9: usize
+    let _10: u64
+    let _11: u64
+    let _12: usize
+    let _13: usize
     let _14: usize
     let _15: usize
     let _16: usize
     let _17: usize
     let _18: usize
-    let _19: u64
-    let _20: usize
-    let _21: non_null
+    let _19: usize
+    let _20: u64
+    let _21: usize
     let _22: usize
     let _23: usize
     let _24: usize
-    let _25: bool
-    let _26: t0
-    let _27: u64
-    let _28: t8
-    let _29: t8
-    let _30: non_null
-    let _31: non_null
-    let _32: usize
-    let _33: u32
-    let _34: unit
-    let _35: raw_pointer
-    let _36: non_null
-    let _37: non_null
-    with_storage _4: t4 {
-        store *(_4: t4) = _3
-        _7 = load *(_0: t6).0.0
+    let _25: usize
+    let _26: bool
+    let _27: t7
+    let _28: t6
+    let _29: t0
+    let _30: u64
+    let _31: t6
+    let _32: non_null
+    let _33: non_null
+    let _34: usize
+    let _35: u32
+    let _36: unit
+    let _37: raw_pointer
+    let _38: non_null
+    let _39: non_null
+    with_storage _4: t2 {
+        store *(_4: t2) = _3
+        _7 = load *(_0: t4).0.0
         _6 = call "moq_coding::lite::impl-Version-2::form"(_7)
         block {
             block {
-                _33 = variant_at *(_4: t4)
-                switch _33 {
+                _35 = variant_at *(_4: t2)
+                switch _35 {
                     1 => {
                     }
                     otherwise => {
                         exit 0
                     }
                 }
-                _8 = load *(_4: t4).1.0.0.0
-                _9 = load *(_4: t4).1.0.0.1
-                block {
+                _8 = load *(_4: t2).1.0.0.0
+                _9 = load *(_4: t2).1.0.0.1
+                _10 = load *(_4: t2).1.0.0.2
+                _11 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_2, _10)
+                _16 = call "kixel_net::path::impl-Path::len"(_1)
+                _15 = call "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_16, _9)
+                _12 = call "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_15, 1:usize)
+                _18 = call moq_lite::compress::varint_size(_11, _6)
+                _20 = cast usize -> u64 _8
+                _19 = call moq_lite::compress::varint_size(_20, _6)
+                _17 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_18, _19)
+                _21 = call moq_lite::compress::string_size(_12, _6)
+                _13 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_17, _21)
+                _23 = call moq_lite::compress::varint_size(0:u64, _6)
+                _22 = call "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_23, 2:usize)
+                _25 = call "kixel_net::path::impl-Path::len"(_1)
+                _24 = call moq_lite::compress::string_size(_25, _6)
+                _14 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_22, _24)
+                _26 = lt usize _13, _14
+                cond _26 {
                     block {
-                        with_storage _11: t8 {
-                            _10 = call "kixel_net::path::impl-Path::skip"(_1, _8)
-                            _33 = variant_of _10
-                            switch _33 {
+                        block {
+                            _27 = call "kixel_net::path::impl-Path::skip"(_1, _8)
+                            _35 = variant_of _27
+                            switch _35 {
                                 1 => {
                                 }
                                 otherwise => {
                                     exit 0
                                 }
                             }
-                            _12 = extract _10.1.0
-                            store *(_11: t8) = _12
-                            _13 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_2, _9)
-                            _17 = call moq_lite::compress::varint_size(_13, _6)
-                            _19 = cast usize -> u64 _8
-                            _18 = call moq_lite::compress::varint_size(_19, _6)
-                            _16 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_17, _18)
-                            _21 = address_of *(_11: t8)
-                            _20 = call moq_lite::compress::string_size(_21, _6)
-                            _14 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_16, _20)
-                            _23 = call moq_lite::compress::varint_size(0:u64, _6)
-                            _22 = call "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_23, 2:usize)
-                            _24 = call moq_lite::compress::string_size(_1, _6)
-                            _15 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_22, _24)
-                            _25 = lt usize _14, _15
-                            cond _25 {
-                                _27 = cast usize -> u64 _8
-                                _28 = load *(_11: t8)
-                                _26 = construct t0.0(_13, _27, _28)
-                                return _26
-                            }
-                            _30 = address_of *(_11: t8)
-                            _34 = call "kixel_net::path::Path::impl-Drop::drop"(_30)
+                            _28 = extract _27.1.0
+                            _30 = cast usize -> u64 _8
+                            _29 = construct t0.0(_11, _30, _28)
+                            return _29
                         }
-                        exit 1
                     }
                 }
                 exit 1
             }
         }
-        _29 = call "kixel_net::path::Path::impl-Clone::clone"(_1)
-        _5 = call "moq_lite::announce::impl-PathRef::literal"(_29)
+        _31 = call "kixel_net::path::Path::impl-Clone::clone"(_1)
+        _5 = call "moq_lite::announce::impl-PathRef::literal"(_31)
         return _5
     }
 }
@@ -148384,24 +148414,22 @@ fn moq_lite::compress::varint_size(_0: u64, _1: t0) -> usize {
     return _2
 }
 
-fn moq_lite::compress::string_size(_0: non_null, _1: t0) -> usize {
+fn moq_lite::compress::string_size(_0: usize, _1: t0) -> usize {
     term t0 = moq_coding::coding::varint::Form
     let _2: usize
     let _3: usize
-    let _4: usize
-    let _5: u64
+    let _4: u64
+    let _5: non_null
     let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
     let _12: non_null
-    let _13: non_null
-    _3 = call "kixel_net::path::impl-Path::len"(_0)
-    _5 = cast usize -> u64 _3
-    _4 = call moq_lite::compress::varint_size(_5, _1)
-    _2 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_4, _3)
+    _4 = cast usize -> u64 _0
+    _3 = call moq_lite::compress::varint_size(_4, _1)
+    _2 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_3, _0)
     return _2
 }
 
@@ -200698,6 +200726,10 @@ type std::collections::btree_map::ranges::Entries<t0, t1> {
 type std::collections::btree_map::iter::Keys<t0, t1> {
     term t2 = std::collections::btree_map::ranges::Entries<t0, t1>
     variant(t2, usize)
+}
+
+type moq_lite::compress::Shared {
+    variant(usize, usize, u64)
 }
 
 type core::panicking::LocationText {

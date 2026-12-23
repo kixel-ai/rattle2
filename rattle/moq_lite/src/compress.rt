@@ -122,6 +122,15 @@ impl Ids {
     }
 }
 
+/// What a path has in common with a live one.
+#[derive(Clone, Copy)]
+struct Shared {
+    /// How many leading segments, and how long they are.
+    keep: usize,
+    bytes: usize,
+    id: u64,
+}
+
 impl AnnounceEncoder {
     /// Nothing is announced yet.
     pub fn new(version: Version) -> AnnounceEncoder {
@@ -150,10 +159,14 @@ impl AnnounceEncoder {
             }
             keep = keep.saturating_add(1);
             if let Some(ids) = self.heads.get_mut(head) {
-                best = Some((keep, ids.newest));
+                best = Some(Shared { keep, bytes: head.len(), id: ids.newest });
                 ids.older.insert(ids.newest);
                 ids.newest = id;
-            } else if let Some(head) = suffix.head(keep) {
+                continue;
+            }
+            // The whole suffix is its last head, and shares its text.
+            let head = if head.len() == suffix.len() { Some(suffix.clone()) } else { suffix.head(keep) };
+            if let Some(head) = head {
                 self.heads.insert(head, Ids { newest: id, older: BTreeSet::new() });
             }
         }
@@ -178,19 +191,20 @@ impl AnnounceEncoder {
         true
     }
 
-    /// The wire form of `suffix`, whose first segments are the live entry's in `best`. It is sized from its parts so only the
+    /// The wire form of `suffix`, given what it shares with its closest live entry. It is sized from its parts so only the
     /// winner is built.
-    fn path_ref(&self, suffix: &Path, next: u64, best: Option<(usize, u64)>) -> PathRef {
+    fn path_ref(&self, suffix: &Path, next: u64, best: Option<Shared>) -> PathRef {
         let form = self.version.form();
-        if let Some((keep, id)) = best {
-            // Where the segments after `keep` start.
-            if let Some(rest) = suffix.skip(keep) {
-                let base = next.saturating_sub(id);
-                let size = varint_size(base, form)
-                    .saturating_add(varint_size(keep as u64, form))
-                    .saturating_add(string_size(&rest, form));
-                let literal = varint_size(0, form).saturating_mul(2).saturating_add(string_size(suffix, form));
-                if size < literal {
+        if let Some(Shared { keep, bytes, id }) = best {
+            let base = next.saturating_sub(id);
+            // Without the `/` between them, if anything comes after.
+            let rest = suffix.len().saturating_sub(bytes).saturating_sub(1);
+            let size = varint_size(base, form)
+                .saturating_add(varint_size(keep as u64, form))
+                .saturating_add(string_size(rest, form));
+            let literal = varint_size(0, form).saturating_mul(2).saturating_add(string_size(suffix.len(), form));
+            if size < literal {
+                if let Some(rest) = suffix.skip(keep) {
                     return PathRef { base, keep: keep as u64, rest };
                 }
             }
@@ -204,8 +218,7 @@ fn varint_size(value: u64, form: Form) -> usize {
     varint::size(value, form).unwrap_or(varint::HUGE)
 }
 
-/// The bytes `path` takes on the wire: a varint length, then the string.
-fn string_size(path: &Path, form: Form) -> usize {
-    let len = path.len();
+/// The bytes a path of `len` bytes takes on the wire: a varint length, then the string.
+fn string_size(len: usize, form: Form) -> usize {
     varint_size(len as u64, form).saturating_add(len)
 }

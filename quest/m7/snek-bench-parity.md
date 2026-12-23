@@ -13,28 +13,39 @@ One set of commands compares every port with what it was ported from, in answers
 - `drift` fails when an upstream file changed or is gone, and when GitHub doesn't answer. `record` writes the answers whole or not at all.
 - For each crate, compare the pins, files and answers before and after the move.
 
-**`snek bench --backend rattle|rs|both [crate...] [sim|bench|inspect] [base]`**
+**`snek bench [crate...] [--base COMMIT] [--wall]`: Rattle's own compiler**
 
-- The two backends are separate benchmarks. What is fast through `rustc` and LLVM can be slow in Rattle's own compiler, and the other way round. So `--backend` has no default, and an agent names the one that it optimizes.
-- `rs` wraps `swole` over the Rust that `snek rs` writes, against the original or a base commit. It replaces the `bench.sh` scripts and `simd_bench.sh`.
-- `rattle` measures Rattle's own x86-64 binary, built with `-O3`, against that of a base commit.
-- `both` runs the same Rattle programs through each, and prints two sections, one after the other. This tracks how close Rattle-native is.
-- Each section is a table of its own, headed by its compiler, and in `--json` an object of its own. No table, ratio, total or score mixes the two, and a gain in one never hides a loss in the other. Test this on a change that speeds up one backend and slows the other.
-- `swole` counts a program only between marks that its harness sets, which a proven Rattle program can't call without an axiom. So for `rattle` and `both`, give both builds one entry program that takes how often to run, count the whole process of each the same way, and subtract a run of zero. Check that both give the same answers first.
-- A speed is never `proven`, and a comparison is no gate.
+- It measures Rattle's own x86-64 binary, built with `-O3`, and with `--base` compares it with that of a base commit. It never runs `mir2rs` or `rustc` without `--compare-rs`.
+- `swole` counts a program only between marks that its harness sets, which a proven Rattle program can't call without an axiom. So give each benchmark an entry program that takes how often to run, count its whole process, and subtract a run of zero.
+- By default, `snek bench` and `snek rs bench` count in `swole`'s simulator. `--wall` times them on the host instead.
 
-**Lines of Rattle in `inspect`**
+**`snek rs bench [crate...] [--base COMMIT] [--wall]`: Rust and LLVM**
 
-- `inspect` reads generated Rust, so it takes only `--backend rs`. Any other is an error, since lines that are hot there needn't be in Rattle's own binary.
+- It wraps `swole` over the Rust of `snek rs emit`, against the original or, with `--base`, a base commit. It replaces the `bench.sh` scripts and `simd_bench.sh`.
+
+**`snek bench --compare-rs [crate...] [--wall]`: how close Rattle-native is**
+
+- What is fast through LLVM can be slow in Rattle's own compiler, and the other way round. So this prints two tables, one headed Rattle-native and one headed `snek rs` → `rustc`, and then one line, the native-to-LLVM ratio. In `--json` these are two objects and one field of their own.
+- The ratio is the geometric mean, over the entry programs, of the native cost divided by the cost through LLVM, and its label says that above 1 Rattle-native is slower. Nothing else mixes the two compilers.
+- Both builds run the same entry programs, counted the same way. Check that both give the same answers first.
+- It compares the two compilers on this checkout, so `--base` with it is an error.
+- Test it on a change that speeds up one compiler's build and slows the other's: each table shows its own side.
+
+A speed is never `proven`, and a comparison is no gate.
+
+**`snek rs inspect [crate...] [--base COMMIT]`: lines of Rattle**
+
+- It runs `swole inspect` over the Rust of `snek rs emit`. Lines that are hot there needn't be in Rattle's own binary.
 - Show the `.rt` line beside each hot line of generated Rust, and in diffs of instructions. `mir2rs` writes a map beside its Rust, and `snek` applies it to what `swole` prints, so `swole` needs no change.
 - Rattle's MIR has no source lines. Start by finding where the compiler still has them, and export them from [`mirtext`](/rattle/mirtext) as a file beside the MIR. A line without a known source shows its function, and says so. Never guess one.
 - Test on a function that is inlined, one that is generic and one that `mir2rs` folded with another.
 
 **Decisions**
 
-- Decided 2026-12-23: ✅ benchmark Rattle-native separately from `snek rs` (Rust/LLVM), always in separate tables, so that we don't optimize for the wrong thing (rejected: one table or score for both).
+- Decided 2026-12-23: ✅ the subcommand picks the compiler: `snek bench` runs Rattle's own x86-64 binary, and `snek rs bench` and `snek rs inspect` go through Rust/LLVM (rejected: a `--backend` flag that changes what each command does).
+- Decided 2026-12-23: ✅ compare the two compilers in two separate tables or JSON objects plus one labelled native-to-LLVM ratio, so that we don't optimize for the wrong thing (rejected: one table or unlabelled score for both, no ratio).
 - Decided 2026-12-23: ✅ benchmark both mir2rs -> rustc (via swole) and Rattle's own x86-64 native binary directly (rejected: mir2rs -> rustc only).
-- Decided 2026-12-23: ✅ include .rt source-line mapping in swole inspect (rejected: generated Rust lines only).
+- Decided 2026-12-23: ✅ include .rt source-line mapping in `snek rs inspect` (rejected: generated Rust lines only).
 
 ## Required
 

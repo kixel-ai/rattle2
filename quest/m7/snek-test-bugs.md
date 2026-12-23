@@ -8,7 +8,7 @@ One command tests a crate on any target, one shows that the checks see planted b
 
 **`snek test [--target host,asan,tsan,wasm32,armv7,miri,interp]`**
 
-- Replaces the scripts in [`mir2rs/tests`](/mir2rs/tests), apart from `simd_bench.sh`, which goes to [`snek bench`](/quest/m7/snek-bench-parity.md). `host` also covers the vector registers of `simd.sh`.
+- Replaces the scripts in [`mir2rs/tests`](/mir2rs/tests), apart from `simd_bench.sh`, which goes to [`snek rs bench`](/quest/m7/snek-bench-parity.md). `host` also covers the vector registers of `simd.sh`.
 - Keep what they check besides passing, such as that `spike` is refused on 32 bits.
 - Cache passes on `wasm32` and `armv7`, which `swole` doesn't. The key has the test binary, the runner, its options and the files that it reads.
 - An unsupported target, or one that ran no test, is an error.

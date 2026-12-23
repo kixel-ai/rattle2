@@ -2,7 +2,7 @@
 
 ## Goal
 
-Adding a crate edits no shared list, git no longer carries `program.mir`, and `just ci` on x86-64 Linux proves what changed with Rattle itself. Every other host can still test the translation without Rattle. `snek` is the only command line: `snek rs` writes the Rust, and `mir2rs` is a library behind it.
+Adding a crate edits no shared list, git no longer carries `program.mir`, and `just ci` on x86-64 Linux proves what changed with Rattle itself. Every other host can still test the translation without Rattle. `snek` is the only command line: `snek rs emit` writes the Rust, and `mir2rs` is a library behind it.
 
 **If Rattle is too slow to use in CI, we fix it**, rather than hiding behind committed MIR indefinitely.
 
@@ -17,11 +17,12 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 
 **`snek rs` replaces the `mir2rs` command.**
 
-- `snek rs CRATE [--out FOLDER]` writes a crate's Rust, by default to `.tmp/generated/CRATE`. `snek rs --entries PATH... < program.mir` prints that of a program without a manifest.
-- `mir2rs/` stays a crate with only a library, which `snek rs` and the shared `build.rs` both call. So `cargo build` needs no `snek` binary, and both write the same Rust.
-- Delete `mir2rs/src/main.rs`, and move every script and recipe that runs it to `snek rs`. `just mir2rs` becomes `just rs`. The Rust of every crate stays byte-identical.
+- `snek rs` holds everything that goes through generated Rust and LLVM, which is for bootstrapping. The commands outside it are Rattle's own, so the subcommand picks the compiler, and no flag does. This quest adds `emit`, and [`snek rs bench` and `snek rs inspect`](/quest/m7/snek-bench-parity.md) come later.
+- `snek rs emit CRATE [--out FOLDER]` writes a crate's Rust, by default to `.tmp/generated/CRATE`. `snek rs emit --entries PATH... < program.mir` prints that of a program without a manifest.
+- `mir2rs/` stays a crate with only a library, which `snek rs emit` and the shared `build.rs` both call. So `cargo build` needs no `snek` binary, and both write the same Rust.
+- Delete `mir2rs/src/main.rs`, and move every script and recipe that runs it to `snek rs emit`. `just mir2rs` becomes `just rs`. The Rust of every crate stays byte-identical.
 - `snek rs --help` and the README call it the Rust/LLVM backend for bootstrapping, beside Rattle's own compiler. Only its module and what tests or measures its Rust use `mir2rs`: an edit to the translator makes `tested` results stale, and never a proof.
-- Decided 2026-12-23: ✅ make the Rust translator a subcommand, `snek rs`, with `mir2rs` as the library behind it and `build.rs` (rejected: a separate `mir2rs` CLI beside `snek`).
+- Decided 2026-12-23: ✅ put bootstrapping through Rust/LLVM under its own subcommand, `snek rs`, with `emit` for the translator and `mir2rs` as the library behind it and `build.rs` (rejected: a separate `mir2rs` CLI beside `snek`, a `--backend` flag).
 
 **Rattle in CI, and no MIR in git.**
 

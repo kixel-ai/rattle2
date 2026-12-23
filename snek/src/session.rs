@@ -22,7 +22,7 @@ pub struct Toolchain {
     pub stdlib: String,
     /// The pinned commit of Rattle's checkout, for the steps that see it.
     pub checkout: String,
-    /// What starts a step and brings back its outputs.
+    /// What starts a step and brings back its outputs, with the tools that it sees.
     pub sandbox: Digest,
 }
 

@@ -115,10 +115,12 @@ if "$snek" check rattle/test_program >"$work/log" 2>&1; then fail "a trial passe
 says 'goal returns'
 if "$snek" check rattle/test_program --only no_such >"$work/log" 2>&1; then fail "a trial of nothing passed"; fi
 
+touch "${mir%.mir}"
 if prove; then fail "a false contract was proven"; fi
 says 'rattle/test_program/src/main.rt:3:1: `main` has goals'
 says 'rattle/test_program: FAILED at test_program.theorem'
 none_proven
+[ ! -e "${mir%.mir}" ] || fail "the executable of an older verdict is still there"
 sed -i 's/result ≡ 7/result ≡ 6/' "$program"
 prove || fail "the true contract again"
 [ -s "$mir" ] || fail "no MIR again"

@@ -117,7 +117,7 @@ def main():
         for name, block in re.findall(r"^error: `([^`]+)` has goals(.*?)(?=^error|\Z)", printed, re.M | re.S)
     }
     failures = [f"{name} has no bug, but was refused for {goals}" for name, goals in refused.items() if name not in BUGS]
-    others = re.findall(r"^error: (?!`[^`]+` has goals|the theorem step of kongest\.theorem failed$).*", printed, re.M)
+    others = re.findall(r"^error: (?!`[^`]+` has goals|kongest\.theorem failed$).*", printed, re.M)
     failures += [f"no bug explains: {it}" for it in others]
     for name, (*_, reason) in BUGS.items():
         goals = refused.get(name, [])

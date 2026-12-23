@@ -40,6 +40,11 @@ migrate from to *options: toolchain
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Check that the tests of `snek` see mistakes in it, also those that only show with Rattle.
+snek-bugs: toolchain
+    quest gate python3 -I snek/planted.py
+    quest gate python3 -I snek/planted.py --rattle
+
 # Test `just migrate` on a crate of Rust and one that uses it.
 test-migrate: toolchain
     quest gate rattle/test_migrate.sh

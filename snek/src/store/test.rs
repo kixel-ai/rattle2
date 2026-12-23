@@ -117,14 +117,14 @@ fn a_damaged_object_is_replaced() {
 #[test]
 fn runs_at_once_do_not_disturb_each_other() {
     let root = TempDir::new().unwrap();
-    let start = Barrier::new(4);
+    let start = Barrier::new(8);
     let expected: Outputs = [("/proofs/a".to_owned(), Digest::of(b"a"))].into();
     let key = Digest::of(b"key");
     std::thread::scope(|scope| {
-        for _ in 0..4 {
+        for _ in 0..8 {
             scope.spawn(|| {
                 start.wait();
-                for _ in 0..20 {
+                for _ in 0..50 {
                     let store = Store::open(root.path()).unwrap();
                     assert!(matches!(store.look(key), Found::Nothing | Found::Whole(_)));
                     store.add_bytes(b"a").unwrap();
@@ -159,4 +159,33 @@ fn only_the_folder_of_a_killed_run_is_swept() {
     Store::open(root.path()).unwrap();
     assert!(!runs.join("dead").exists() && outside.exists());
     assert_eq!(fs::read(alive.file(digest).unwrap()).unwrap(), b"in use");
+}
+
+#[test]
+fn a_damaged_root_is_asked_for_again() {
+    let root = TempDir::new().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let flake = Digest::of(b"flake");
+    assert_eq!(store.root(flake), None);
+    store.set_root(flake, "/nix/store/root").unwrap();
+    assert_eq!(store.root(flake).as_deref(), Some("/nix/store/root"));
+    let path = root.path().join("roots").join(flake.to_string());
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("root", "boot")).unwrap();
+    assert_eq!(store.root(flake), None);
+}
+
+#[test]
+fn no_run_sweeps_one_that_starts() {
+    let root = TempDir::new().unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..300 {
+                    let store = Store::open(root.path()).unwrap();
+                    store.temporary().unwrap();
+                }
+            });
+        }
+    });
 }

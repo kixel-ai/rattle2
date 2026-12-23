@@ -300,3 +300,28 @@ fn it_says_how_many_errors_rattle_left_out() {
     let report = parse(&text);
     assert_eq!((report.omitted, report.unparsed.len()), (30, 0));
 }
+
+#[test]
+fn facts_that_no_goal_follows_are_shown() {
+    let text = recorded("kixel_net");
+    let (before, last) = text.rsplit_once("    goal ").unwrap();
+    let broken = std::format!("{before}{}", last.split_once('\n').unwrap().1);
+    let report = parse(&broken);
+    assert!(
+        report
+            .unparsed
+            .iter()
+            .any(|it| it.starts_with("  if-byte-eq92 : ")),
+        "{:?}",
+        report.unparsed
+    );
+
+    let broken = recorded("closure").replacen("    given ", "    given nothing of ", 1);
+    assert_ne!(broken, recorded("closure"));
+    assert!(
+        parse(&broken)
+            .unparsed
+            .iter()
+            .any(|it| it.starts_with("given nothing of "))
+    );
+}

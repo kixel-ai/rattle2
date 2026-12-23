@@ -89,7 +89,7 @@ impl Store {
     /// Opens the cache in this folder, and deletes what runs that were killed left.
     pub fn open(root: &Path) -> Result<Self> {
         let runs = root.join("runs");
-        for folder in ["objects", "steps", "runs"] {
+        for folder in ["objects", "steps", "roots", "runs"] {
             let folder = root.join(folder);
             fs::create_dir_all(&folder)
                 .with_context(|| format!("can't create {}", folder.display()))?;
@@ -204,13 +204,7 @@ impl Store {
     }
 
     fn read_entry(&self, key: Digest, bytes: &[u8]) -> Result<Outputs> {
-        let text = str::from_utf8(bytes)?;
-        let (digest, entry) = text.split_once('\n').context("its entry was cut off")?;
-        ensure!(
-            digest.parse() == Ok(Digest::of(entry.as_bytes())),
-            "its entry has other bytes than it had"
-        );
-        let entry: Entry = serde_json::from_str(entry)?;
+        let entry: Entry = serde_json::from_str(unsealed(bytes)?)?;
         ensure!(entry.key == key, "its entry is another step's");
         for digest in entry.outputs.values() {
             self.check(*digest)?;
@@ -235,11 +229,39 @@ impl Store {
             step: step.to_owned(),
             outputs: outputs.clone(),
         })?;
+        self.seal(&self.entry(key), &entry)
+    }
+
+    /// Writes a text with its own hash.
+    fn seal(&self, path: &Path, text: &str) -> Result<()> {
         let mut file = self.temporary()?;
-        write!(file, "{}\n{entry}", Digest::of(entry.as_bytes()))?;
-        file.persist(self.entry(key))?;
+        write!(file, "{}\n{text}", Digest::of(text.as_bytes()))?;
+        file.persist(path)?;
         Ok(())
     }
+
+    /// Where Nix's store has the sandbox's root for a flake with this hash, if an earlier run asked.
+    pub fn root(&self, flake: Digest) -> Option<String> {
+        let bytes = fs::read(self.root.join("roots").join(flake.to_string())).ok()?;
+        Some(unsealed(&bytes).ok()?.to_owned())
+    }
+
+    /// Remembers that.
+    pub fn set_root(&self, flake: Digest, root: &str) -> Result<()> {
+        self.seal(&self.root.join("roots").join(flake.to_string()), root)
+    }
+}
+
+/// The text of a file that `seal` wrote, if it is still as it was.
+fn unsealed(bytes: &[u8]) -> Result<&str> {
+    let (digest, text) = str::from_utf8(bytes)?
+        .split_once('\n')
+        .context("its entry was cut off")?;
+    ensure!(
+        digest.parse() == Ok(Digest::of(text.as_bytes())),
+        "its entry has other bytes than it had"
+    );
+    Ok(text)
 }
 
 /// `io::copy` with room for more bytes at once.

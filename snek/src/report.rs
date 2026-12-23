@@ -197,7 +197,13 @@ impl Outcome {
         for file in &self.wrote {
             let _ = writeln!(text, "wrote {file}");
         }
-        let _ = writeln!(text, "{} steps ran, {} reused", self.ran.len(), self.reused);
+        let steps = if self.ran.len() == 1 { "step" } else { "steps" };
+        let _ = writeln!(
+            text,
+            "{} {steps} ran, {} reused",
+            self.ran.len(),
+            self.reused
+        );
         text
     }
 }

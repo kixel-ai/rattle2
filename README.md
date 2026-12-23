@@ -1337,27 +1337,36 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 
 ## Proving a crate
 
+[`snek`](snek) checks and proves crates. Each command has a short answer that starts with what failed, and `--json`:
+
 ```bash
-just prove path/to/crate          # src/, specs/ and proofs/, with no Bazel and no sudo
-just prove path/to/lib path/to/bin # each can use those before it
-just prove --tests path/to/lib    # prove its #[test] functions with it, and run them
-just prove --unproved path/to/bin # only compile it, to .tmp/proofs/NAME-unproved
+just check moq_ietf --only object  # try the functions whose names start with `object`, in seconds, which proves nothing
+just prove moq_wire                # prove a program and all below it, and rewrite the MIR and answers that we ship
+just prove rattle/moq_coding       # only prove it: one folder brings its own dependencies
+just prove path/to/lib path/to/bin # others are named first to last. src/, specs/ and proofs/, with no Bazel and no sudo
+just prove --tests path/to/lib     # prove its #[test] functions with it, and run them
+just prove --unproved path/to/bin  # only compile it, to .tmp/proofs/NAME-unproved
+just status                        # what is proven, tested, only tried or stale, without running anything
+just explain moq_wire              # why each step ran the last time, and which input had changed
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 ```
 
-`just prove` writes a program's proven MIR to `.tmp/proofs/NAME.mir`. It runs [Rattle's own steps](rattle/steps.py), on a standard library that we proved in advance.
+A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`.
 
-| `rattle/spike` | Ubuntu, 24 cores | NixOS, 64 cores, busy with other work |
-|---|---|---|
-| The first time | 2.0 to 2.5 s | 5.3 to 6.5 s |
-| After an edit | 2.0 to 2.1 s | 5.2 to 6.0 s |
-| Nothing changed | 0.1 s | 0.4 to 0.6 s |
+**A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and it checks each file against its hash when it reads it. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
 
-The times on Ubuntu are from before each run hashed the compiler, which adds 0.1 to 0.2 s.
+| `moq_wire` and the 6 crates below it, on NixOS with 64 cores, busy with other work | |
+|---|---|
+| The driver before `snek`, with nothing proven yet | 67 s |
+| `snek`, with nothing proven yet | 28 s |
+| Nothing changed, here or in a second checkout | 0.5 to 0.8 s |
+| A trial of `moq_ietf`, the first and the second time | 17 s, 5 s |
 
-`just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
+These are single runs. The MIR had the same bytes each time.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict, of its crate or of those named after it.
+`just toolchain` takes about 26 seconds, and then 4 GB of disk.
+
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [36 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
@@ -1444,7 +1453,8 @@ just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just miri                       # look for undefined behavior and leaks with Miri
-just test-prove                 # test `just prove` on true and false contracts
+just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
+just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes
 just stdlib32                   # see what fails of it for pointers of 32 bits
 just bootstrap                  # build the compiler from source instead, which takes hours

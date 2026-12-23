@@ -146,7 +146,7 @@ impl Host {
             "the pinned Rattle isn't here; run `just toolchain`"
         );
         let store = Store::open(&cache()?)?;
-        let sandbox = Sandbox::new(&repo.root, &pins)?;
+        let sandbox = Sandbox::new(&repo.root, &pins, &store)?;
         let compiler = hash(&pins.stdlib.join("rattle"))?;
         ensure!(
             compiler == pins.compiler,
@@ -343,14 +343,17 @@ impl Host {
             }
             plan.add(&crates, mode, &self.logic, &self.tools, printing.as_ref())?;
         }
-        // What fails leaves no older result behind.
+        // What fails leaves no older result behind, not even an executable that this run wouldn't make.
         for export in plan.exports() {
-            match fs::remove_file(self.repo.proofs().join(&export.name)) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(error)
-                        .with_context(|| format!("can't delete the older {}", export.name));
+            let program = export.name.trim_end_matches(".mir");
+            for name in [program, &format!("{program}.mir")] {
+                match fs::remove_file(self.repo.proofs().join(name)) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(error)
+                            .with_context(|| format!("can't delete the older {name}"));
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
 

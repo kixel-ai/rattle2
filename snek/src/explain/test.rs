@@ -48,6 +48,21 @@ fn each_step_says_why_it_ran() {
     let inputs = ["/proofs/a.theorem".to_owned()].into();
     assert_eq!(why(&edited, "a.typing"), &Why::Changed { inputs });
 
+    let mut fewer = library("a");
+    fewer.files.remove("proofs/lib/f.antt");
+    let fewer = whys(
+        &mut world,
+        &plan(&[fewer], &PROVE),
+        Some(&before),
+        Policy::Reuse,
+    );
+    let inputs = [
+        "the command".to_owned(),
+        "/crates/a/proofs/lib/f.antt".to_owned(),
+    ]
+    .into();
+    assert_eq!(why(&fewer, "a.theorem"), &Why::Changed { inputs });
+
     world.cache.clear();
     let lost = whys(&mut world, &first, Some(&before), Policy::Reuse);
     assert!(lost.steps.iter().all(|it| it.why == Why::Absent));

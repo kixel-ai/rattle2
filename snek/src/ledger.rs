@@ -277,9 +277,8 @@ fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> bool {
         && steps.len() == needs.len()
         && steps.iter().all(|it| it.kind.proves())
         && crates.into_iter().all(|it| {
-            has(it, Kind::Theorem)
-                && has(it, Kind::Bodies)
-                && (has(it, Kind::Typing) || has(it, Kind::Verdict))
+            // Either of the last two reads the theorem.
+            has(it, Kind::Bodies) && (has(it, Kind::Typing) || has(it, Kind::Verdict))
         })
 }
 

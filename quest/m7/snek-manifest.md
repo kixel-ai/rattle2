@@ -29,7 +29,6 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 
 ## Required
 
-- [snek core](/quest/m7/snek-core.md) - the CLI and its cache
 - [kuic's stream buffers](/quest/m5/kuic-assembler.md) - adds a crate to every list that this deletes
 - [Third-party programs](/quest/m4/mir2rs-third-party-corpus.md) - changes the same scripts
 

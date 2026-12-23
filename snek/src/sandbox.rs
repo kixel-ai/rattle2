@@ -2,7 +2,7 @@
 
 use crate::repo::Pins;
 use crate::store::{Hashing, Store, copy};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use snek::Digest;
 use snek::frame::{Frames, Next};
 use snek::plan::Step;
@@ -10,7 +10,6 @@ use snek::session::{Outputs, Resolved};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::thread;
 use tempfile::NamedTempFile;
 
@@ -23,8 +22,8 @@ pub struct Sandbox {
     digest: Digest,
     stdlib: PathBuf,
     checkout: PathBuf,
-    /// The `/usr` of each, which takes Nix a while. A run that reuses all needs none.
-    root: OnceLock<Result<String, String>>,
+    /// Where the `/usr` of each is, in Nix's store.
+    root: String,
 }
 
 /// What a command did.
@@ -38,40 +37,42 @@ pub struct Done {
 }
 
 impl Sandbox {
-    pub fn new(repo: &Path, pins: &Pins) -> Result<Self> {
+    pub fn new(repo: &Path, pins: &Pins, store: &Store) -> Result<Self> {
+        let read = |file: &str| {
+            let path = repo.join(file);
+            std::fs::read(&path).with_context(|| format!("can't read {}", path.display()))
+        };
         let script = repo.join("rattle/sandbox.sh");
-        let policy =
-            std::fs::read(&script).with_context(|| format!("can't read {}", script.display()))?;
+        let policy = read("rattle/sandbox.sh")?;
+        // Nix takes a while to say where it is, and says the same for the same files.
+        let flake = Digest::of_parts([&*policy, &read("flake.nix")?, &read("flake.lock")?]);
+        let known = store.root(flake).filter(|it| Path::new(it).exists());
+        let root = match known {
+            Some(it) => it,
+            None => {
+                let done = Command::new("bash").arg(&script).arg("--root").output()?;
+                ensure!(
+                    done.status.success(),
+                    "the sandbox has no root: {}",
+                    String::from_utf8_lossy(&done.stderr)
+                );
+                let root = String::from_utf8(done.stdout)?.trim().to_owned();
+                store.set_root(flake, &root)?;
+                root
+            }
+        };
         Ok(Sandbox {
-            digest: Digest::of_parts([SCRIPT.as_bytes(), &policy]),
+            digest: Digest::of_parts([SCRIPT.as_bytes(), &policy, root.as_bytes()]),
             script,
             stdlib: pins.stdlib.clone(),
             checkout: pins.checkout.clone(),
-            root: OnceLock::new(),
+            root,
         })
     }
 
     /// What decides how a step runs, besides the step.
     pub fn digest(&self) -> Digest {
         self.digest
-    }
-
-    fn root(&self) -> Result<&str> {
-        let root = self.root.get_or_init(|| {
-            let done = Command::new("bash")
-                .arg(&self.script)
-                .arg("--root")
-                .output();
-            let done = done.map_err(|it| it.to_string())?;
-            if !done.status.success() {
-                return Err(String::from_utf8_lossy(&done.stderr).into_owned());
-            }
-            Ok(String::from_utf8_lossy(&done.stdout).trim().to_owned())
-        });
-        match root {
-            Ok(it) => Ok(it),
-            Err(error) => bail!("the sandbox has no root: {error}"),
-        }
     }
 
     /// Runs a step. An error is the sandbox's own, and says nothing about the step.
@@ -83,7 +84,7 @@ impl Sandbox {
         kept: Option<&Path>,
     ) -> Result<Done> {
         let mut command = Command::new("bash");
-        command.arg(&self.script).args(["--sealed", self.root()?]);
+        command.arg(&self.script).args(["--sealed", &self.root]);
         let mut bind = |from: &Path, to: &str| {
             command.arg("--ro-bind").arg(from).arg(to);
         };

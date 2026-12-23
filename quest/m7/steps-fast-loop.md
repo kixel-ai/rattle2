@@ -17,10 +17,6 @@ Change [`rattle/steps.py`](/rattle/steps.py), [`rattle/sandbox.sh`](/rattle/sand
 - Extend [`rattle/test.sh`](/rattle/test.sh): a comment edit re-proves nothing above it, a changed contract does, a changed body below a `--tests` crate runs its tests with the new body, a library whose theorem fails leaves no verdict above it even if that crate finished first, and a trial leaves no `.mir` and no key. See each fail on a broken driver. The MIR of every program stays byte-identical.
 - Decided 2026-12-23: ✅ include immediate steps.py/sandbox.sh speedups ahead of snek (rejected: waiting for full snek rewrite).
 
-## Related
-
-- [snek core](/quest/m7/snek-core.md) - takes over this driver, and what it learned
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

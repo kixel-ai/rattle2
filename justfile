@@ -84,7 +84,7 @@ wait-bench mode *args:
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py
 
-# Compare the translated slabs with moq's frame storage (sim or bench).
+# Compare the translated slabs with moq's frame storage (sim, bench, or wasm in wasmtime).
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
 
@@ -96,7 +96,7 @@ rangemap-bugs: toolchain
 comb-bugs: toolchain
     quest gate python3 -I rattle/comb/bugs.py
 
-# Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
+# Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim, bench, or wasm in wasmtime).
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
 
@@ -210,6 +210,6 @@ h264-bugs: toolchain
 wire-simd-bugs: toolchain
     quest gate python3 -I rattle/bugs.py wire_simd
 
-# Compare the kernels on vectors with hand-written Rust, and with themselves on each set of registers (sim or bench).
+# Compare the kernels on vectors with hand-written Rust, and with themselves on each set of registers (sim, bench, or wasm in wasmtime).
 simd-bench mode *args:
     nix develop .#bench --command quest gate mir2rs/tests/simd_bench.sh {{ mode }} {{ args }}

@@ -205,6 +205,32 @@ fn transform_kodecs(it: &mut Planes) {
     }
 }
 
+/// Runs a benchmark this often. swole can't measure a wasm module, so `simd_bench.sh wasm` counts what more runs add.
+fn repeat(name: &str, count: u32) {
+    fn runs<T, R>(count: u32, mut it: T, run: fn(&mut T) -> R) {
+        for _ in 0..count {
+            black_box(run(black_box(&mut it)));
+        }
+    }
+    match name {
+        "satd_port" => runs(count, planes(), satd_port),
+        "satd_scalar_port" => runs(count, planes(), satd_scalar_port),
+        "satd_kodecs_scalar" => runs(count, planes(), satd_kodecs_scalar),
+        "forward_port" => runs(count, planes(), forward_port),
+        "forward_kodecs_scalar" => runs(count, planes(), forward_kodecs_scalar),
+        "quant_port" => runs(count, coefficients(), quant_port),
+        "quant_kodecs_scalar" => runs(count, wide_coefficients(), quant_kodecs_scalar),
+        "transform_port" => runs(count, planes(), transform_port),
+        _ => panic!("no such benchmark: {name}"),
+    }
+}
+
 fn main() {
-    swole::main();
+    let args: Vec<String> = std::env::args().collect();
+    match &args[..] {
+        [_, name, count] if cfg!(target_family = "wasm") => {
+            repeat(name, count.parse().expect("a count"));
+        }
+        _ => swole::main(),
+    }
 }

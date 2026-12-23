@@ -264,7 +264,12 @@ impl Pacer {
         // The rate changes at most once an ACK, and each packet asks at least once.
         let inputs = Inputs { amount: rate, mtu, is_rate: true };
         if self.inputs != inputs {
-            self.resize(rate_capacity(rate, mtu), inputs);
+            let capacity = rate_capacity(rate, mtu);
+            // A packet larger than the burst can leave more debt than that. It is only cut once the burst changes.
+            if capacity != self.capacity {
+                self.resize(capacity, inputs);
+            }
+            self.inputs = inputs;
         }
 
         let speed = Speed {

@@ -17829,29 +17829,31 @@ fn "kongest::pacer::impl-Pacer::delay_at_rate"(_0: non_null, _1: u64, _2: u64, _
     let _12: bool
     let _13: non_null
     let _14: non_null
-    let _15: non_null
-    let _16: non_null
+    let _15: u64
+    let _16: bool
     let _17: u64
-    let _18: t2
+    let _18: non_null
     let _19: unit
-    let _20: non_null
-    let _21: unit
-    let _22: u64
-    let _23: bool
-    let _24: bool
-    let _25: u64
-    let _26: u64
-    let _27: t1
-    let _28: t0
-    let _29: non_null
-    let _30: non_null
+    let _20: t2
+    let _21: t2
+    let _22: non_null
+    let _23: unit
+    let _24: u64
+    let _25: bool
+    let _26: bool
+    let _27: u64
+    let _28: u64
+    let _29: t1
+    let _30: t0
     let _31: non_null
-    let _32: usize
-    let _33: u32
-    let _34: unit
-    let _35: raw_pointer
-    let _36: non_null
-    let _37: non_null
+    let _32: non_null
+    let _33: non_null
+    let _34: usize
+    let _35: u32
+    let _36: unit
+    let _37: raw_pointer
+    let _38: non_null
+    let _39: non_null
     with_storage _7: t2 {
         _6 = call "core::cmp::impl-u64::max"(_1, 1:u64)
         _10 = construct t2.0(_6, _3, 1:bool)
@@ -17861,37 +17863,43 @@ fn "kongest::pacer::impl-Pacer::delay_at_rate"(_0: non_null, _1: u64, _2: u64, _
         _12 = call "kongest::pacer::Inputs::impl-PartialEq::eq"(_13, _14)
         _11 = not bool _12
         cond _11 {
-            _17 = call kongest::pacer::rate_capacity(_6, _3)
-            _18 = load *(_7: t2)
-            _16 = address_of *(_0: t4)
-            _19 = call "kongest::pacer::impl-Pacer::resize"(_16, _17, _18)
+            _15 = call kongest::pacer::rate_capacity(_6, _3)
+            _17 = load *(_0: t4).0.0
+            _16 = ne u64 _15, _17
+            cond _16 {
+                _18 = address_of *(_0: t4)
+                _20 = load *(_7: t2)
+                _19 = call "kongest::pacer::impl-Pacer::resize"(_18, _15, _20)
+            }
+            _21 = load *(_7: t2)
+            store *(_0: t4).0.1 = _21
         }
         _8 = construct t3.0(_6, 1000000000:u128)
-        _20 = address_of *(_0: t4)
-        _21 = call "kongest::pacer::impl-Pacer::earn"(_20, _4, _8)
-        _22 = load *(_0: t4).0.0
-        _9 = call core::cmp::Ord::min<t6, t7, t8>(_2, _22)
+        _22 = address_of *(_0: t4)
+        _23 = call "kongest::pacer::impl-Pacer::earn"(_22, _4, _8)
+        _24 = load *(_0: t4).0.0
+        _9 = call core::cmp::Ord::min<t6, t7, t8>(_2, _24)
         block {
             block {
-                _25 = load *(_0: t4).0.3
-                _23 = eq u64 _25, 0:u64
-                cond _23 {
+                _27 = load *(_0: t4).0.3
+                _25 = eq u64 _27, 0:u64
+                cond _25 {
                 } else {
                     exit 0
                 }
-                _26 = load *(_0: t4).0.2
-                _24 = ge u64 _26, _9
-                cond _24 {
+                _28 = load *(_0: t4).0.2
+                _26 = ge u64 _28, _9
+                cond _26 {
                 } else {
                     exit 0
                 }
-                _27 = construct t1.0()
-                return _27
+                _29 = construct t1.0()
+                return _29
             }
         }
-        _29 = address_of *(_0: t4)
-        _28 = call "kongest::pacer::impl-Pacer::release"(_29, _9, _8)
-        _5 = construct t1.1(_28)
+        _31 = address_of *(_0: t4)
+        _30 = call "kongest::pacer::impl-Pacer::release"(_31, _9, _8)
+        _5 = construct t1.1(_30)
     }
     return _5
 }

@@ -15348,20 +15348,23 @@ pub unsafe fn f433_delay_at_rate(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut 
     let mut _12: bool;
     let mut _13: *mut u8;
     let mut _14: *mut u8;
-    let mut _16: *mut u8;
+    let mut _15: u64;
+    let mut _16: bool;
     let mut _17: u64;
-    let mut _18: T23_Inputs;
+    let mut _18: *mut u8;
     let mut _19: ();
-    let mut _20: *mut u8;
-    let mut _21: ();
-    let mut _22: u64;
-    let mut _23: bool;
-    let mut _24: bool;
-    let mut _25: u64;
-    let mut _26: u64;
-    let mut _27: T10_Option;
-    let mut _28: T4_Instant;
-    let mut _29: *mut u8;
+    let mut _20: T23_Inputs;
+    let mut _21: T23_Inputs;
+    let mut _22: *mut u8;
+    let mut _23: ();
+    let mut _24: u64;
+    let mut _25: bool;
+    let mut _26: bool;
+    let mut _27: u64;
+    let mut _28: u64;
+    let mut _29: T10_Option;
+    let mut _30: T4_Instant;
+    let mut _31: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T23_Inputs>::uninit();
         _7 = (&raw mut storage).cast::<u8>();
@@ -15373,37 +15376,43 @@ pub unsafe fn f433_delay_at_rate(mut _0: *mut u8, mut _1: u64, mut _2: u64, mut 
         _12 = f434_eq(_13, _14);
         _11 = !_12;
         if _11 {
-            _17 = f495_rate_capacity(_6, _3);
-            _18 = _7.cast::<T23_Inputs>().read();
-            _16 = _0;
-            _19 = f435_resize(_16, _17, _18);
+            _15 = f495_rate_capacity(_6, _3);
+            _17 = _0.cast::<u64>().read();
+            _16 = _15 != _17;
+            if _16 {
+                _18 = _0;
+                _20 = _7.cast::<T23_Inputs>().read();
+                _19 = f435_resize(_18, _15, _20);
+            }
+            _21 = _7.cast::<T23_Inputs>().read();
+            _0.wrapping_add(8).cast::<T23_Inputs>().write(_21);
         }
         _8 = T26_Speed { f0: _6, a1: [], f1: 1000000000u128 };
-        _20 = _0;
-        _21 = f439_earn(_20, _4, _8);
-        _22 = _0.cast::<u64>().read();
-        _9 = f165_min(_2, _22);
+        _22 = _0;
+        _23 = f439_earn(_22, _4, _8);
+        _24 = _0.cast::<u64>().read();
+        _9 = f165_min(_2, _24);
         'b0: {
             'b1: {
-                _25 = _0.wrapping_add(32).cast::<u64>().read();
-                _23 = _25 == 0u64;
-                if _23 {
+                _27 = _0.wrapping_add(32).cast::<u64>().read();
+                _25 = _27 == 0u64;
+                if _25 {
                 } else {
                     break 'b1;
                 }
-                _26 = _0.wrapping_add(24).cast::<u64>().read();
-                _24 = _26 >= _9;
-                if _24 {
+                _28 = _0.wrapping_add(24).cast::<u64>().read();
+                _26 = _28 >= _9;
+                if _26 {
                 } else {
                     break 'b1;
                 }
-                _27 = T10_Option::v0();
-                return _27;
+                _29 = T10_Option::v0();
+                return _29;
             }
         }
-        _29 = _0;
-        _28 = f440_release(_29, _9, _8);
-        _5 = T10_Option::v1(_28);
+        _31 = _0;
+        _30 = f440_release(_31, _9, _8);
+        _5 = T10_Option::v1(_30);
     }
     return _5;
 }

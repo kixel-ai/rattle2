@@ -362,10 +362,29 @@ pub fn decode(bytes: &[u8], timed: bool) -> Result<Table, Broken>
     Ok(Table { frame_start, entries, frames: table, skips, payload: bytes.len() - rest.len() })
 }
 
+/// A record of only skips.
+#[derive(Debug, Drop)]
+pub struct SkipRecord {
+    pub runs: Vec<Run>,
+}
+
+impl SkipRecord {
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.runs }
+    {
+        self.runs.len()
+    }
+
+    pub fn get(&self, at: usize) -> Option<Run>
+    {
+        self.runs.get(at).copied()
+    }
+}
+
 /// Reads a record of only skips.
-pub fn decode_skips(bytes: &[u8]) -> Result<Vec<Run>, Broken>
-    ensures size { (it : _) → result ≡ Ok it → length it < length bytes.now }
-    ensures apart { (it : _) → result ≡ Ok it → specs.Apart 0 it }
+pub fn decode_skips(bytes: &[u8]) -> Result<SkipRecord, Broken>
+    ensures size { (it : _) → result ≡ Ok it → length it.runs < length bytes.now }
+    ensures apart { (it : _) → result ≡ Ok it → specs.Apart 0 it.runs }
 {
     let (version, rest) = number(bytes)?;
     if version != 3 {
@@ -375,5 +394,5 @@ pub fn decode_skips(bytes: &[u8]) -> Result<Vec<Run>, Broken>
     if rest.len() != 0 {
         return Err(Broken::Table);
     }
-    if runs.is_empty() { Err(Broken::Empty) } else { Ok(runs) }
+    if runs.is_empty() { Err(Broken::Empty) } else { Ok(SkipRecord { runs }) }
 }

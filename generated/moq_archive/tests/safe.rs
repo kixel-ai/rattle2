@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use moq_archive::{
-    Archive, Arrival, Ask, Cutter, Held, Key, Loader, Next, Policy, Prefix, Reader, Stage, Start,
+    Archive, Arrival, Ask, Cutter, Fate, Held, Key, Loader, Name, Next, Policy, Prefix, Reader,
+    Skips, Stage, Start,
 };
 
 /// Every name of up to two bytes, and a few more, has a segment of its own.
@@ -62,6 +63,14 @@ fn a_loader_is_bounded() {
         assert!(loader.used() <= 100 && loader.len() <= 8);
     }
     assert!(held > 10);
+    // It keeps what is asked for again.
+    let mut loader = Loader::new(1, 2, 8);
+    for group in 0..2 {
+        loader.ask(key(group), 1, false);
+        assert!(matches!(loader.next(), Next::Read(_)) && loader.loaded(key(group), 1));
+    }
+    assert!(matches!(loader.ask(key(0), 1, false), Ask::Ready));
+    assert!(matches!(loader.evict(), Some(key) if key.group() == 1));
 }
 
 /// A listing that is behind hides an end until all that is before it is listed.
@@ -110,13 +119,75 @@ fn an_object_is_read_in_place() {
     assert!(moq_archive::decode(&bytes[..bytes.len() - 1], true).is_err());
 }
 
-/// However slow the store, a recorder never holds more than two objects of 100 bytes.
+/// What moq's objects say of their skips, and a skip record, make a hole's verdict.
+#[test]
+fn a_hole_is_judged() {
+    let object = |bytes: &[u8]| moq_archive::decode(bytes, false).ok().expect("an object");
+    // Group 2, and then group 9 after skipping 7 and 8. Then the first again, of version 2.
+    let lower = object(&[3, 0, 1, 2, 0, 1, 0, 0]);
+    let upper = object(&[3, 0, 1, 9, 0, 1, 0, 1, 7, 1]);
+    let silent = object(&[2, 0, 1, 2, 0, 1, 0]);
+    // Groups 4 and 5.
+    let record = moq_archive::decode_skips(&[3, 1, 4, 1]).ok().expect("runs");
+    let runs: Vec<_> = (0..record.len()).filter_map(|at| record.get(at)).collect();
+    let mut skips = Skips::new(8);
+    assert!(skips.record(&runs));
+    let fates = |lower| {
+        let verdict = skips.judge(3, 9, lower, Some(&upper));
+        let fates = (0..10).map(|group| match verdict.fate(group) {
+            Fate::Unknown => '?',
+            Fate::Skipped(run) if run.start() <= group && group < run.end() => 's',
+            Fate::Lost(run) if run.start() <= group && group < run.end() => 'l',
+            _ => panic!("another run"),
+        });
+        fates.collect::<String>()
+    };
+    assert_eq!(fates(Some(&lower)), "???lsslss?");
+    assert_eq!(fates(None), "???lsslss?");
+    assert_eq!(fates(Some(&silent)), "??????????");
+}
+
+#[test]
+fn only_a_key_is_written() {
+    let object = Name::Object(Start::new(7, 3).ok().expect("small numbers"));
+    let track = b"a/b".to_vec();
+    let key = moq_archive::write_key(Key::Track {
+        track,
+        name: object,
+    })
+    .ok();
+    let expected = b"a%2Fb/0000000000000000007-0000000000000000003";
+    assert_eq!(key.as_deref(), Some(&expected[..]));
+    assert!(matches!(
+        moq_archive::parse(expected),
+        Ok(Key::Track { track, name: Name::Object(start) })
+            if track == b"a/b" && (start.group(), start.frame()) == (7, 3)
+    ));
+    for track in [vec![], vec![0xff]] {
+        assert!(
+            moq_archive::write_key(Key::Track {
+                track,
+                name: Name::End
+            })
+            .is_err()
+        );
+    }
+    let skip = |sequence| {
+        moq_archive::write_key(Key::Skip {
+            track: b"a".to_vec(),
+            sequence,
+        })
+    };
+    assert!(skip((1 << 53) - 1).is_ok() && skip(1 << 53).is_err());
+}
+
+/// However slow the store, a recorder never holds more than two objects of 141 bytes.
 #[test]
 fn a_cutter_waits_for_the_store() {
-    let mut cutter = Cutter::new(Policy::new(10, 5, 50, 100));
-    let push = |cutter: &mut Cutter, index, size| {
-        let taken = cutter.push(Arrival::new(0, index, index, index, size));
-        assert!(cutter.held() <= 200);
+    let mut cutter = Cutter::new(Policy::new(10, 5, 50, 141));
+    let push = |cutter: &mut Cutter, index, payload| {
+        let taken = cutter.push(Arrival::new(0, index, index, index, payload));
+        assert!(cutter.held() <= 282);
         taken
     };
     assert!(matches!(push(&mut cutter, 0, 101), Err(Held::TooLarge)));
@@ -125,4 +196,16 @@ fn a_cutter_waits_for_the_store() {
     assert!(matches!(push(&mut cutter, 2, 80), Err(Held::Wait)));
     cutter.written();
     assert!(matches!(push(&mut cutter, 2, 80), Ok(true)));
+}
+
+/// A publisher that sends nothing, at one time, for good.
+#[test]
+fn frames_of_nothing_fill_an_object() {
+    let mut cutter = Cutter::new(Policy::new(10, 5, 50, 410));
+    let mut taken = 0;
+    while cutter.push(Arrival::new(0, taken, 0, 0, 0)).is_ok() {
+        taken += 1;
+        assert!(cutter.frames() <= 10);
+    }
+    assert_eq!(taken, 20);
 }

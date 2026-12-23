@@ -2,6 +2,10 @@
 from Rattle.moq_archive.types use cut-Arrival, cut-Open, cut-Policy
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, leb, ltb, not, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌||◌
 
+-- What a frame counts for besides its payload.
+abbrev pub row : ℕ
+row = 41
+
 abbrev pub filling_size : Option cut-Open → ℕ
 filling_size None = 0
 filling_size (Some filling) = filling.size

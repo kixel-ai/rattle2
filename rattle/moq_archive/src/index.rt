@@ -4,7 +4,7 @@
 //! and a group is called skipped only if some record says so.
 
 use crate::key::Start;
-use crate::table::Run;
+use crate::table::{Run, Table};
 use rangemap::set::RangeSet;
 
 /// Why a listing isn't taken in. Nothing changed.
@@ -368,5 +368,96 @@ impl Skips {
         take_runs(&mut lost, runs_of(upper));
         let skipped = without(&lost, start, end);
         Hole::Recorded { skipped, lost }
+    }
+
+    /// As `hole`, between the objects of these tables.
+    pub fn judge(&self, start: u64, end: u64, lower: Option<&Table>, upper: Option<&Table>) -> Verdict
+        ensures honest {
+            (skipped lost : _) → result.hole ≡ types.Recorded skipped lost
+            → (key : ℕ) → specs.covers skipped key
+              ≡ ((leb start key && ltb key end)
+                && (specs.covers self.now.runs key || specs.runs_cover (specs.table_runs lower) key
+                  || specs.runs_cover (specs.table_runs upper) key))
+        }
+        ensures whole {
+            (skipped lost : _) → result.hole ≡ types.Recorded skipped lost
+            → (key : ℕ) → specs.covers lost key ≡ ((leb start key && ltb key end) && not (specs.covers skipped key))
+        }
+        ensures silent {
+            (specs.table_silent lower ≡ true) ⊎ (specs.table_silent upper ≡ true) → result.hole ≡ types.Unrecorded
+        }
+    {
+        Verdict { hole: self.hole(start, end, bound_of(lower), bound_of(upper)) }
+    }
+}
+
+fn bound_of(table: Option<&Table>) -> Bound<'_>
+    ensures { (specs.said result ≡ specs.table_runs table) × (specs.silent result ≡ specs.table_silent table) }
+{
+    match table {
+        None => Bound::None,
+        Some(table) => match &table.skips {
+            Some(runs) => Bound::Says(runs),
+            None => Bound::Silent,
+        },
+    }
+}
+
+/// A hole that was judged.
+#[derive(Drop)]
+pub struct Verdict {
+    hole: Hole,
+}
+
+/// What became of a group, with all beside it that the same became of.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Fate {
+    /// Nothing says, or it isn't in the hole.
+    Unknown,
+    Skipped(Run),
+    Lost(Run),
+}
+
+/// The run of the set that has this group.
+fn run_at(set: &RangeSet, group: u64) -> Option<Run>
+    ensures {
+        elim result [
+            Some run ↦ (specs.covers set.now group ≡ true) × (run.start ≤ group) × (group < run.end)
+            | None ↦ specs.covers set.now group ≡ false
+        ]
+    }
+{
+    if !set.contains(group) {
+        return None;
+    }
+    let run = set.get(group)?;
+    Some(Run { start: run.start, end: run.end })
+}
+
+impl Verdict {
+    pub fn fate(&self, group: u64) -> Fate
+        ensures skipped {
+            (run : _) → result ≡ types.Skipped run
+            → (skipped : _) × (lost : _) × (self.now.hole ≡ types.Recorded skipped lost)
+              × (specs.covers skipped group ≡ true) × (run.start ≤ group) × (group < run.end)
+        }
+        ensures lost {
+            (run : _) → result ≡ types.Lost run
+            → (skipped : _) × (lost : _) × (self.now.hole ≡ types.Recorded skipped lost)
+              × (specs.covers lost group ≡ true) × (run.start ≤ group) × (group < run.end)
+        }
+        ensures unknown {
+            result ≡ types.Unknown → (skipped lost : _) → self.now.hole ≡ types.Recorded skipped lost
+            → (specs.covers skipped group ≡ false) × (specs.covers lost group ≡ false)
+        }
+    {
+        let Hole::Recorded { skipped, lost } = &self.hole else { return Fate::Unknown };
+        if let Some(run) = run_at(skipped, group) {
+            return Fate::Skipped(run);
+        }
+        match run_at(lost, group) {
+            Some(run) => Fate::Lost(run),
+            None => Fate::Unknown,
+        }
     }
 }

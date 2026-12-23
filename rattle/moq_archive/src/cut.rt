@@ -1,5 +1,6 @@
 //! When a recorder closes an object and starts the next. Whatever the timestamps of a publisher, it holds at most two
-//! objects of at most `ceiling` bytes for a track: one that is open, and one that is being written.
+//! objects of at most `ceiling` bytes for a track: one that is open, and one that is being written. Each frame counts for some
+//! bytes more than its payload, so there are at most that many frames too.
 
 /// When to cut. Times are in the units of the clock that they're compared by.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
@@ -22,6 +23,10 @@ impl Policy {
     }
 }
 
+/// What a frame counts for besides its payload, however small that is. Its place in the table is two numbers of at most eight
+/// bytes, and that of a group is at most 25 bytes.
+const ROW: u64 = 41;
+
 /// One frame.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
 pub struct Arrival {
@@ -31,14 +36,18 @@ pub struct Arrival {
     pub time: u64,
     /// When it came.
     pub now: u64,
-    pub size: u64,
+    /// What it takes in an object.
+    size: u64,
+    /// So that frames of nothing fill an object too.
+    ghost charged: { specs.row ≤ size },
 }
 
 impl Arrival {
-    pub fn new(group: u64, index: u64, time: u64, now: u64, size: u64) -> Arrival
-        ensures { (result.group ≡ group) × (result.index ≡ index) × (result.time ≡ time) × (result.now ≡ now) × (result.size ≡ size) }
+    pub fn new(group: u64, index: u64, time: u64, now: u64, payload: u64) -> Arrival
+        ensures { (result.group ≡ group) × (result.index ≡ index) × (result.time ≡ time) × (result.now ≡ now) }
+        ensures charged { (payload ≤ result.size) × (payload + specs.row < 2 ^ 64 → result.size ≡ payload + specs.row) }
     {
-        Arrival { group, index, time, now, size }
+        Arrival { group, index, time, now, size: payload.saturating_add(ROW) }
     }
 }
 
@@ -52,7 +61,9 @@ pub struct Open {
     pub run: u64,
     /// When the first frame came.
     pub since: u64,
-    pub size: u64,
+    size: u64,
+    frames: u64,
+    ghost charged: { specs.row * frames ≤ size },
 }
 
 /// Why a frame wasn't taken. Nothing changed.
@@ -114,6 +125,16 @@ impl Cutter {
         filling as u128 + self.owed.unwrap_or(0) as u128
     }
 
+    /// How many frames the open object has.
+    pub fn frames(&self) -> u64
+        ensures { specs.row * result ≤ self.now.policy.ceiling }
+    {
+        match self.filling {
+            Some(filling) => filling.frames,
+            None => 0,
+        }
+    }
+
     /// Takes a frame, and says whether the object before it was closed, to be written now.
     pub fn push(&mut self, frame: Arrival) -> Result<bool, Held>
         ensures refused { (why : _) → result ≡ Err why → self.new ≡ self.old }
@@ -131,7 +152,7 @@ impl Cutter {
         if frame.size > policy.ceiling {
             return Err(Held::TooLarge);
         }
-        let fresh = Open { group: frame.group, first: frame.time, run: frame.time, since: frame.now, size: frame.size };
+        let fresh = Open { group: frame.group, first: frame.time, run: frame.time, since: frame.now, size: frame.size, frames: 1 };
         let Some(filling) = self.filling else {
             self.filling = Some(fresh);
             return Ok(false);
@@ -144,6 +165,7 @@ impl Cutter {
                 run,
                 since: filling.since,
                 size: filling.size + frame.size,
+                frames: filling.frames + 1,
             });
             return Ok(false);
         }

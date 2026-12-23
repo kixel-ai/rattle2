@@ -9,6 +9,7 @@ from Rattle.moq_archive.crate.needs use
     loader-first_queued-scan-preserved-goal,
     loader-impl-Loader-ask-invariant_of-self-goal,
     loader-impl-Loader-ask-invariant_of-self-2-goal,
+    loader-impl-Loader-ask-invariant_of-self-in-Some-goal,
     loader-impl-Loader-ask-returns-clause-waits-goal,
     loader-impl-Loader-ask-returns-in-Held-clause-held-goal,
     loader-impl-Loader-ask-returns-in-Some-clause-waits-goal,
@@ -33,6 +34,7 @@ from Rattle.moq_archive.crate.needs use
     loader-impl-Loader-next-returns-then-size-budget-clause-idle-goal,
     loader-oldest-returns-goal,
     loader-oldest-scan-preserved-goal,
+    loader-move_back-returns-goal,
     loader-put-returns-goal,
     loader-take_out-returns-goal
 from Rattle.moq_archive.specs.Keys use place
@@ -99,6 +101,12 @@ loader-put-returns known was there of =
     let changed : known.args.slots.new ≡ set known.args.slots.old known.args.at known.args.slot = grind_qf only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
     ap (λ slots. total of slots + of was) changed ∙ total_set of known.args.slots.old known.args.at was known.args.slot there.0
 
+pub loader-move_back-returns {𝓁} : loader-move_back-returns-goal {𝓁}
+loader-move_back-returns known was there of =
+    let loses = known.take_out.ensures.value was there of in
+    ap (λ slots. total of slots + of was) known.push.ensures.value
+      ∙ omega only (total-append of known.borrow-take_out.new [ known.args.slot ], loses)
+
 pub loader-impl-Loader-ask-returns-in-Held-clause-held {𝓁} : loader-impl-Loader-ask-returns-in-Held-clause-held-goal {𝓁}
 loader-impl-Loader-ask-returns-in-Held-clause-held known _ =
     let there : At known.args.self.old.slots known.in-Some.field-0.0 known.in-Some.field-0.1 × (place known.in-Some.field-0.1.key ≡ place known.args.key) =
@@ -108,6 +116,19 @@ loader-impl-Loader-ask-returns-in-Held-clause-held known _ =
 
 pub loader-impl-Loader-ask-invariant_of-self {𝓁} : loader-impl-Loader-ask-invariant_of-self-goal {𝓁}
 loader-impl-Loader-ask-invariant_of-self known =
+    let there : At known.args.self.old.slots known.in-Some.field-0.0 known.in-Some.field-0.1 × (place known.in-Some.field-0.1.key ≡ place known.args.key) =
+      grind_qf only (known.deref.ensures.value, known.find.ensures.value, known.in-Some.is) in
+    let moves = known.move_back.ensures.value known.in-Some.field-0.1 there.0 in
+    record {
+      few = omega only (known.move_back.ensures.same, known.ranges.self-invariant.few);
+      reads = (omega only (moves busy, known.ranges.self-invariant.reads), known.ranges.self-invariant.reads.1);
+      sizes = (omega only (moves load, known.ranges.self-invariant.sizes), known.ranges.self-invariant.sizes.1);
+      fit = omega only (moves (over known.args.self.old.budget), known.ranges.self-invariant.fit);
+      once = once_after known.args.self.old.slots known.borrow-move_back.new known.in-Some.field-0.1 _ refl moves known.ranges.self-invariant.once;
+    }
+
+pub loader-impl-Loader-ask-invariant_of-self-in-Some {𝓁} : loader-impl-Loader-ask-invariant_of-self-in-Some-goal {𝓁}
+loader-impl-Loader-ask-invariant_of-self-in-Some known =
     let there : At known.args.self.old.slots known.in-Some.field-0.0 known.in-Some.field-0.1 × (place known.in-Some.field-0.1.key ≡ place known.args.key) =
       grind_qf only (known.deref.ensures.value, known.find.ensures.value, known.in-Some.is) in
     let moves = known.put.ensures.value known.in-Some.field-0.1 there.0 in
@@ -298,32 +319,32 @@ loader-impl-Loader-loaded-invariant_of-self-2 known =
     let there : At known.args.self.old.slots known.in-Some.field-0.0 known.in-Some.field-0.1 × (place known.in-Some.field-0.1.key ≡ place known.args.key) =
       grind_qf only (known.deref.ensures.value, known.find-at.ensures.value, known.in-Some.is) in
     let was : (busy known.in-Some.field-0.1 ≡ 1) × (load known.in-Some.field-0.1 ≡ known.in-Some.field-0.1.size) = (grind_qf only known.in-Loading.is, grind_qf only known.in-Loading.is) in
-    let moves = known.put.ensures.value known.in-Some.field-0.1 there.0 in
+    let moves = known.move_back.ensures.value known.in-Some.field-0.1 there.0 in
     let new : loader-Slot = record { key = known.in-Some.field-0.1.key; size = known.args.size; state = Held; urgent = known.in-Some.field-0.1.urgent; } in
     let fits = total_at load known.args.self.old.slots known.in-Some.field-0.0 known.in-Some.field-0.1 there.0.0 in
     let less : over known.args.self.old.budget new ≤ over known.args.self.old.budget known.in-Some.field-0.1 = grind only known.if-size-size.is in
     record {
-      few = omega only (known.put.ensures.same, known.ranges.self-invariant.few);
+      few = omega only (known.move_back.ensures.same, known.ranges.self-invariant.few);
       reads = (omega only (moves busy, was.0, known.ranges.self-invariant.reads), omega only known.ranges.self-invariant.reads);
       sizes = (omega only (moves load, was.1, known.ranges.self-invariant.sizes, fits), omega only (known.ranges.self-invariant.sizes, known.if-size-size.is, fits, was.1));
       fit = omega only (moves (over known.args.self.old.budget), known.ranges.self-invariant.fit, less);
-      once = once_after known.args.self.old.slots known.borrow-put.new known.in-Some.field-0.1 _ refl moves known.ranges.self-invariant.once;
+      once = once_after known.args.self.old.slots known.borrow-move_back.new known.in-Some.field-0.1 _ refl moves known.ranges.self-invariant.once;
     }
 
 pub loader-impl-Loader-loaded-returns-clause-kept {𝓁} : loader-impl-Loader-loaded-returns-clause-kept-goal {𝓁}
 loader-impl-Loader-loaded-returns-clause-kept known _ =
     let there : At known.args.self.old.slots known.in-Some.field-0.0 known.in-Some.field-0.1 × (place known.in-Some.field-0.1.key ≡ place known.args.key) =
       grind_qf only (known.deref.ensures.value, known.find-at.ensures.value, known.in-Some.is) in
-    let moves = known.put.ensures.value known.in-Some.field-0.1 there.0 in
-    let found = alone_after (place known.args.key) known.args.self.old.slots known.borrow-put.new known.in-Some.field-0.0 known.in-Some.field-0.1 _ there.0 there.1 refl (known.ranges.self-invariant.once (place known.args.key)) moves in
+    let moves = known.move_back.ensures.value known.in-Some.field-0.1 there.0 in
+    let found = alone_after (place known.args.key) known.args.self.old.slots known.borrow-move_back.new known.in-Some.field-0.0 known.in-Some.field-0.1 _ there.0 there.1 refl (known.ranges.self-invariant.once (place known.args.key)) moves in
     ap (λ self. total (holds (place known.args.key)) self.slots) known.end-self ∙ found.1
 
 pub loader-impl-Loader-loaded-returns-clause-over {𝓁} : loader-impl-Loader-loaded-returns-clause-over-goal {𝓁}
 loader-impl-Loader-loaded-returns-clause-over known =
     let there : At known.args.self.old.slots known.in-Some.field-0.0 known.in-Some.field-0.1 × (place known.in-Some.field-0.1.key ≡ place known.args.key) =
       grind_qf only (known.deref.ensures.value, known.find-at.ensures.value, known.in-Some.is) in
-    let moves = known.put.ensures.value known.in-Some.field-0.1 there.0 in
-    let found = alone_after (place known.args.key) known.args.self.old.slots known.borrow-put.new known.in-Some.field-0.0 known.in-Some.field-0.1 _ there.0 there.1 refl (known.ranges.self-invariant.once (place known.args.key)) moves in
+    let moves = known.move_back.ensures.value known.in-Some.field-0.1 there.0 in
+    let found = alone_after (place known.args.key) known.args.self.old.slots known.borrow-move_back.new known.in-Some.field-0.0 known.in-Some.field-0.1 _ there.0 there.1 refl (known.ranges.self-invariant.once (place known.args.key)) moves in
     ap (λ self. total (loads (place known.args.key)) self.slots) known.end-self ∙ found.2
 
 pub loader-impl-Loader-forget-overflow_sub-loading {𝓁} : loader-impl-Loader-forget-overflow_sub-loading-goal {𝓁}

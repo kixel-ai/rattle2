@@ -24,16 +24,17 @@ from Rattle.moq_archive.crate.needs use
     key-parse_name-returns-in_err-new-clause-complete-goal,
     key-split-returns-goal,
     key-split-returns-then-text-eq47-goal,
-    key-split-scan-preserved-goal
+    key-split-scan-preserved-goal,
+    key-write_key-returns-clause-sound-goal
 from Rattle.core.specs.slice use Gets
-from Rattle.moq_archive.specs.Keys use IsKey, IsName, digits, encoded, has_slash, key, name, read
+from Rattle.moq_archive.specs.Keys use IsKey, IsName, IsTrack, digits, encoded, has_slash, key, name, read
 from Rattle.moq_archive.specs.Lemmas.Keys use
     more_digits, object_found, object_written, read_encoded, same_start, skip_found, skip_split, skip_unsplit, slash-snoc, ten,
     track_found, unsplit
 from Rattle.moq_archive.types.key-Key use BroadcastEnd, Skip, Track
 from Rattle.moq_archive.types.key-Name use End, Info, Object
 from RattleGenerated.Prelude use
-    Err, List, None, Ok, Option, Some, [], drop, false, length, refl, take, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌,
+    Err, List, None, Ok, Option, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌,
     ◌≤◌
 from native.List use take-append-drop, take_of_length-le
 from std.Path use ap, subst, sym, ◌∙◌
@@ -250,3 +251,14 @@ key-parse-returns-clause-complete known it bytes small is =
     let track = known.decode_track-track-2.ensures.complete found.0 found.3 found.4 found.6 in
     let named = known.parse_name.ensures.complete found.1 found.5 found.7 in
     grind_qf only (track, named, known.in_ok-track-2.is, known.in_ok-parse_name.is, found.2)
+
+pub key-write_key-returns-clause-sound {𝓁} : key-write_key-returns-clause-sound-goal {𝓁}
+key-write_key-returns-clause-sound known bytes is =
+    let valid : IsKey known.args.key = elim known.match-key.branch [
+        inl way ↦ subst IsKey (sym way.in-BroadcastEnd.is) tt
+        | inr (inl way) ↦ subst IsKey (sym way.in-Track.is)
+          (subst IsTrack way.deref.ensures.value (way.check_track.ensures.sound way.in_ok-check_track.is), way.fits.ensures.sound way.if-not-fits.is)
+        | inr (inr way) ↦ subst IsKey (sym way.in-Skip.is)
+          (subst IsTrack way.deref-in-Skip.ensures.value (way.check_track-in-Skip.ensures.sound way.in_ok-check_track-2.is), way.if-sequence-gt9007199254740991.is)
+      ] in
+    (grind_qf only (is, known.write.ensures.value), valid)

@@ -2,6 +2,7 @@
 //! read, when to cut and what to write next. Reading and writing the store is left to Rust.
 
 #![total]
+#![never_panics]
 
 pub mod cases;
 pub mod cut;

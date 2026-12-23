@@ -48,9 +48,20 @@ fn bound(kind: u8, runs: Vec<Range<u64>>) -> Option<Object> {
     })
 }
 
-fn fold_set(hash: u64, set: &[Range<u64>]) -> u64 {
-    (0..16).fold(hash, |hash, key| {
-        fold(hash, set.iter().any(|it| it.contains(&key)).into())
+/// What became of groups 0 to 15.
+fn fold_hole(hash: u64, hole: &Hole) -> u64 {
+    let (skipped, lost) = match hole {
+        Hole::Unrecorded(_) => (&[][..], &[][..]),
+        Hole::Recorded { skipped, lost } => (&skipped[..], &lost[..]),
+    };
+    (0..16).fold(hash, |hash, group| {
+        let within = |runs: &[Range<u64>]| runs.iter().find(|it| it.contains(&group)).cloned();
+        match (within(skipped), within(lost)) {
+            (None, None) => fold(hash, 0),
+            (Some(run), None) => fold(fold(fold(hash, 1), run.start), run.end),
+            (None, Some(run)) => fold(fold(fold(hash, 2), run.start), run.end),
+            _ => panic!("moq gives group {group} two fates"),
+        }
     })
 }
 
@@ -110,10 +121,10 @@ fn indexes(bytes: &[u8]) -> u64 {
                 let upper = bound(g / 4, runs(u16::from_le_bytes([d, e])));
                 let (one, two) = (u64::from(a % 16), u64::from(f % 16));
                 let range = one.min(two)..one.max(two);
-                hash = match Hole::new(range, lower.as_ref(), upper.as_ref(), &mut index) {
-                    Hole::Unrecorded(_) => fold(hash, 7),
-                    Hole::Recorded { skipped, lost } => fold_set(fold_set(hash, &skipped), &lost),
-                };
+                hash = fold_hole(
+                    hash,
+                    &Hole::new(range, lower.as_ref(), upper.as_ref(), &mut index),
+                );
             }
         }
         for byte in 0..32 {

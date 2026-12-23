@@ -81,7 +81,7 @@ fn find(slots: &[Slot], key: &Start) -> Option<(usize, Slot)>
     None
 }
 
-/// The first object that is held, in the order in which they were asked for.
+/// The first object that is held. Those that were asked for, or read, last are at the end.
 fn oldest(slots: &[Slot]) -> Option<(usize, Slot)>
     ensures {
         elim result [
@@ -147,6 +147,19 @@ fn put(slots: &mut Vec<Slot>, at: usize, slot: Slot)
     slots[at] = slot;
 }
 
+/// Changes a slot as `put` does, and makes it the last one.
+fn move_back(slots: &mut Vec<Slot>, at: usize, slot: Slot)
+    requires { at < length slots.old }
+    ensures {
+        (was : _) → specs.At slots.old at was
+        → (of : _) → specs.total of slots.new + of was ≡ specs.total of slots.old + of slot
+    }
+    ensures same { length slots.new ≡ length slots.old }
+{
+    take_out(slots, at);
+    slots.push(slot);
+}
+
 impl Loader {
     pub fn new(turns: u32, budget: u64, entries: usize) -> Loader
         ensures { (result.turns ≡ turns) × (result.budget ≡ budget) × (result.entries ≡ entries) }
@@ -184,6 +197,7 @@ impl Loader {
     {
         if let Some((at, slot)) = find(&self.slots, &key) {
             if let State::Held = slot.state {
+                move_back(&mut self.slots, at, slot);
                 return Ask::Ready;
             }
             put(&mut self.slots, at, Slot { key: slot.key, size: slot.size, state: slot.state, urgent: urgent || slot.urgent });
@@ -199,7 +213,7 @@ impl Loader {
         Ask::Wait
     }
 
-    /// Forgets the object that was asked for first, of those that are held.
+    /// Forgets the object that has gone unasked for longest, of those that are held.
     pub fn evict(&mut self) -> Option<Start>
         ensures { specs.SameCaps self.old self.new }
         ensures none { result ≡ None → (self.new ≡ self.old) × (specs.total specs.held self.old.slots ≡ 0) }
@@ -266,7 +280,7 @@ impl Loader {
             return false;
         }
         self.used += size;
-        put(&mut self.slots, at, Slot { key: slot.key, size, state: State::Held, urgent: slot.urgent });
+        move_back(&mut self.slots, at, Slot { key: slot.key, size, state: State::Held, urgent: slot.urgent });
         true
     }
 

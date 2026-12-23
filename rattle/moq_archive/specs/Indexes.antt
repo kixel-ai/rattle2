@@ -1,7 +1,8 @@
 -- An index's objects, by their places.
 from Rattle.moq_archive.specs.Keys use place
-from Rattle.moq_archive.types use index-Bound, key-Start, table-Run
+from Rattle.moq_archive.types use index-Bound, key-Start, table-Run, table-Table
 from Rattle.moq_archive.types.index-Bound use None as Nothing, Says, Silent
+from RattleOwnership.References use RefValue
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], drop, eqb, false, leb, ltb, take, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
 
@@ -47,3 +48,12 @@ abbrev pub said : index-Bound → List table-Run
 said Nothing = []
 said Silent = []
 said (Says runs) = runs.now
+
+-- The runs that an object's table names, and whether it is one that says nothing of them.
+abbrev pub table_runs : Option (RefValue table-Table) → List table-Run
+table_runs None = []
+table_runs (Some table) = elim table.now.skips [ Some runs ↦ runs | None ↦ [] ]
+
+abbrev pub table_silent : Option (RefValue table-Table) → Bool
+table_silent None = false
+table_silent (Some table) = elim table.now.skips [ Some _ ↦ false | None ↦ true ]

@@ -104,6 +104,13 @@ BUGS = {
         "",
         ["goal returns-clause-writes,"],
     ),
+    "frames_of_nothing_are_free": (
+        "cut-impl-Arrival-new",
+        "src/cut.rt",
+        "size: payload.saturating_add(ROW)",
+        "size: payload",
+        ["goal invariant_of-", "goal returns-clause-charged,"],
+    ),
     # ---- Writes out of order
     "the_broadcast_ends_before_its_track": (
         "writes-impl-Archive-write_broadcast_end",

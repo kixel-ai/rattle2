@@ -2,12 +2,11 @@
 //! arguments from any bytes. `parity/archive` does the same with moq's code.
 
 use crate::cut::{Arrival, Cutter, Held, Policy};
-use crate::index::{Bound, Hole, Index, Skips};
+use crate::index::{Fate, Index, Skips, Verdict};
 use crate::key::{self, Key, Name, Start};
 use crate::loader::{Ask, Loader, Next};
-use crate::table::{self, Run};
+use crate::table::{self, Run, Table};
 use crate::writes::{Archive, Prefix, Reader, Stage};
-use rangemap::set::RangeSet;
 
 fn fold(hash: u64, word: u64) -> u64 {
     (hash ^ word).wrapping_mul(0x100000001b3)
@@ -68,7 +67,10 @@ pub fn keys_cases(bytes: &[u8]) -> u64 {
         }
         Key::Skip { track, sequence } => fold(fold_bytes(fold(SEED, 6), track), *sequence),
     };
-    fold_bytes(hash, &key.write())
+    match key::write_key(key) {
+        Ok(text) => fold_bytes(hash, &text),
+        Err(_) => 0,
+    }
 }
 
 /// Writes and reads a name for a store that takes capitals for small letters, and its key's text if they read it back.
@@ -99,7 +101,7 @@ pub fn tables_cases(bytes: &[u8]) -> u64 {
     let Some((mode, bytes)) = bytes.split_first() else { return 0 };
     if *mode >= 192 {
         return match table::decode_skips(bytes) {
-            Ok(runs) => fold_runs(SEED, &runs),
+            Ok(record) => fold_runs(SEED, &record.runs),
             Err(_) => 1,
         };
     }
@@ -163,19 +165,25 @@ fn runs(set: u16) -> Vec<Run> {
     runs
 }
 
-fn bound(kind: u8, runs: &[Run]) -> Bound<'_> {
-    match kind % 4 {
-        0 => Bound::None,
-        1 => Bound::Silent,
-        _ => Bound::Says(runs),
-    }
+/// None, or the table of an object that says nothing of skips, or one that says these.
+fn beside(kind: u8, runs: Vec<Run>) -> Option<Table> {
+    let skips = match kind % 4 {
+        0 => return None,
+        1 => None,
+        _ => Some(runs),
+    };
+    Some(Table { frame_start: 0, entries: Vec::new(), frames: Vec::new(), skips, payload: 0 })
 }
 
-/// Which of groups 0 to 15 are in it.
+/// What became of groups 0 to 15.
 #[partial]
-fn fold_set(mut hash: u64, set: &RangeSet) -> u64 {
-    for key in 0..16u64 {
-        hash = fold_flag(hash, set.contains(key));
+fn fold_verdict(mut hash: u64, verdict: &Verdict) -> u64 {
+    for group in 0..16u64 {
+        hash = match verdict.fate(group) {
+            Fate::Unknown => fold(hash, 0),
+            Fate::Skipped(run) => fold(fold(fold(hash, 1), run.start), run.end),
+            Fate::Lost(run) => fold(fold(fold(hash, 2), run.start), run.end),
+        };
     }
     hash
 }
@@ -227,15 +235,11 @@ pub fn indexes_cases(bytes: &[u8]) -> u64 {
                 }
             }
             _ => {
-                let lower = runs(u16::from_le_bytes([b, c]));
-                let upper = runs(u16::from_le_bytes([d, e]));
+                let lower = beside(g, runs(u16::from_le_bytes([b, c])));
+                let upper = beside(g / 4, runs(u16::from_le_bytes([d, e])));
                 let (one, two) = ((a % 16) as u64, (f % 16) as u64);
                 let (start, end) = if one < two { (one, two) } else { (two, one) };
-                let hole = skips.hole(start, end, bound(g, &lower), bound(g / 4, &upper));
-                hash = match &hole {
-                    Hole::Unrecorded => fold(hash, 7),
-                    Hole::Recorded { skipped, lost } => fold_set(fold_set(hash, skipped), lost),
-                };
+                hash = fold_verdict(hash, &skips.judge(start, end, lower.as_ref(), upper.as_ref()));
             }
         }
         hash = fold_index(hash, &index, &other);
@@ -352,7 +356,7 @@ pub fn loads_cases(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Records frames of up to 63 bytes in objects of up to 100.
+/// Records frames of up to 127 bytes in objects of up to 150.
 #[partial]
 pub fn cuts_cases(bytes: &[u8]) -> u64 {
     let Some((policy, bytes)) = bytes.split_first() else { return 0 };
@@ -360,7 +364,7 @@ pub fn cuts_cases(bytes: &[u8]) -> u64 {
         duration: (policy % 4) as u64 * 5,
         flush: (policy / 4 % 4) as u64 * 9,
         least: (policy / 16 % 4) as u64 * 20,
-        ceiling: 100,
+        ceiling: 150,
     });
     let mut hash = SEED;
     let (mut group, mut index, mut now) = (0u64, 0u64, 0u64);
@@ -381,7 +385,7 @@ pub fn cuts_cases(bytes: &[u8]) -> u64 {
             14 => fold_flag(hash, cutter.close()),
             _ => {
                 let time = now.wrapping_add((time / 8) as u64);
-                match cutter.push(Arrival { group, index, time, now, size: (size % 128) as u64 }) {
+                match cutter.push(Arrival::new(group, index, time, now, (size % 128) as u64)) {
                     Ok(cut) => fold_flag(hash, cut),
                     Err(Held::Wait) => fold(hash, 2),
                     Err(Held::TooLarge) => fold(hash, 3),
@@ -389,7 +393,7 @@ pub fn cuts_cases(bytes: &[u8]) -> u64 {
             }
         };
         let Ok(held) = u64::try_from(cutter.held()) else { return 0 };
-        hash = fold_flag(fold(hash, held), cutter.is_due(now));
+        hash = fold_flag(fold(fold(hash, held), cutter.frames()), cutter.is_due(now));
     }
     hash
 }

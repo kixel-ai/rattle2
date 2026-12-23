@@ -163,7 +163,15 @@ pub fn decode_segment(text: &[u8], folded: bool) -> Option<Vec<u8>>
     if again.as_slice() == text { Some(name) } else { None }
 }
 
-/// The name of a track: not empty, and text.
+/// The name of a track is not empty, and is text.
+fn check_track(name: &[u8]) -> Result<(), Refused>
+    ensures sound { result ≡ Ok tt → specs.IsTrack name.now }
+    ensures complete { specs.IsTrack name.now → result ≡ Ok tt }
+{
+    if name.is_empty() || std::str::from_utf8(name).is_err() { Err(Refused::Track) } else { Ok(()) }
+}
+
+/// Reads the name of a track.
 fn decode_track(text: &[u8]) -> Result<Vec<u8>, Refused>
     ensures sound {
         (name : _) → result ≡ Ok name → (specs.encoded false name ≡ text.now) × specs.IsTrack name
@@ -174,9 +182,7 @@ fn decode_track(text: &[u8]) -> Result<Vec<u8>, Refused>
     }
 {
     let Some(name) = decode_segment(text, false) else { return Err(Refused::Track) };
-    if name.is_empty() || std::str::from_utf8(&name).is_err() {
-        return Err(Refused::Track);
-    }
+    check_track(&name)?;
     Ok(name)
 }
 
@@ -317,4 +323,38 @@ pub fn parse(text: &[u8]) -> Result<Key, Refused>
     }
     let track = decode_track(folder)?;
     Ok(Key::Track { track, name: parse_name(rest)? })
+}
+
+/// Whether the numbers in the name fit, which those of a [`Start`] always do.
+fn fits(name: Name) -> bool
+    ensures sound { result ≡ true → specs.IsName name }
+    ensures complete { specs.IsName name → result ≡ true }
+{
+    match name {
+        Name::Object(start) => start.group <= ID_MAX && start.frame <= ID_MAX,
+        _ => true,
+    }
+}
+
+/// Writes a key, unless its name isn't one that a track may have, or its number is too large.
+pub fn write_key(key: Key) -> Result<Vec<u8>, Refused>
+    ensures sound { (bytes : _) → result ≡ Ok bytes → (bytes ≡ specs.key key) × specs.IsKey key }
+    ensures complete { (why : _) → result ≡ Err why → specs.IsKey key → ⊥ }
+{
+    match &key {
+        Key::BroadcastEnd => {}
+        Key::Track { track, name } => {
+            check_track(track)?;
+            if !fits(*name) {
+                return Err(Refused::Id);
+            }
+        }
+        Key::Skip { track, sequence } => {
+            check_track(track)?;
+            if *sequence > ID_MAX {
+                return Err(Refused::Id);
+            }
+        }
+    }
+    Ok(key.write())
 }

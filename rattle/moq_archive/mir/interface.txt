@@ -61,7 +61,8 @@ public_type moq_archive::cut::Arrival {
     field "index" "u64" public
     field "time" "u64" public
     field "now" "u64" public
-    field "size" "u64" public
+    field "size" "u64" private invariant
+    ghost "charged"
     send
     sync
     drop "moq_archive::cut::Arrival::impl-Drop::drop"
@@ -75,6 +76,7 @@ public_fn "moq_archive::cut::impl-Arrival::new" {
     parameter "u64"
     result "Arrival" "moq_archive::cut::Arrival"
     clause "ensures"
+    clause "ensures"
 }
 public_type moq_archive::cut::Open {
     derive "Clone"
@@ -87,7 +89,9 @@ public_type moq_archive::cut::Open {
     field "first" "u64" public
     field "run" "u64" public
     field "since" "u64" public
-    field "size" "u64" public
+    field "size" "u64" private invariant
+    field "frames" "u64" private invariant
+    ghost "charged"
     send
     sync
     drop "moq_archive::cut::Open::impl-Drop::drop"
@@ -128,6 +132,12 @@ public_fn "moq_archive::cut::impl-Cutter::held" {
     receiver "&self" "moq_archive::cut::Cutter"
     result "u128"
     clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::frames" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    receiver "&self" "moq_archive::cut::Cutter"
+    result "u64"
     clause "ensures"
 }
 public_fn "moq_archive::cut::impl-Cutter::push" {
@@ -327,6 +337,51 @@ public_fn "moq_archive::index::impl-Skips::hole" {
     clause "ensures"
     clause "ensures"
 }
+public_fn "moq_archive::index::impl-Skips::judge" {
+    on "Skips" "moq_archive::index::Skips"
+    receiver "&self" "moq_archive::index::Skips"
+    parameter "u64"
+    parameter "u64"
+    parameter "Option<&Table>" "moq_archive::table::Table"
+    parameter "Option<&Table>" "moq_archive::table::Table"
+    result "Verdict" "moq_archive::index::Verdict"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_archive::index::Verdict {
+    derive "Drop"
+    field "hole" "Hole" private
+    send
+    sync
+    drop "moq_archive::index::Verdict::impl-Drop::drop"
+}
+public_type moq_archive::index::Fate {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unknown" unit
+    variant "Skipped" tuple
+    field "0" "Run" private
+    variant "Lost" tuple
+    field "0" "Run" private
+    send
+    sync
+    drop "moq_archive::index::Fate::impl-Drop::drop"
+}
+public_fn "moq_archive::index::impl-Verdict::fate" {
+    on "Verdict" "moq_archive::index::Verdict"
+    receiver "&self" "moq_archive::index::Verdict"
+    parameter "u64"
+    result "Fate" "moq_archive::index::Fate"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
 public_type moq_archive::key::Refused {
     derive "Clone"
     derive "Copy"
@@ -449,6 +504,12 @@ public_fn "moq_archive::key::impl-Key::write" {
 public_fn moq_archive::key::parse {
     parameter "&[u8]"
     result "Result<Key, Refused>" "moq_archive::key::Key" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_archive::key::write_key {
+    parameter "Key" "moq_archive::key::Key"
+    result "Result<Vec<u8>, Refused>" "alloc::vec::Vec" "moq_archive::key::Refused"
     clause "ensures"
     clause "ensures"
 }
@@ -758,9 +819,29 @@ public_fn moq_archive::table::decode {
     clause "ensures"
     clause "ensures"
 }
+public_type moq_archive::table::SkipRecord {
+    derive "Debug"
+    derive "Drop"
+    field "runs" "Vec<Run>" public
+    send
+    sync
+    drop "moq_archive::table::SkipRecord::impl-Drop::drop"
+}
+public_fn "moq_archive::table::impl-SkipRecord::len" {
+    on "SkipRecord" "moq_archive::table::SkipRecord"
+    receiver "&self" "moq_archive::table::SkipRecord"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-SkipRecord::get" {
+    on "SkipRecord" "moq_archive::table::SkipRecord"
+    receiver "&self" "moq_archive::table::SkipRecord"
+    parameter "usize"
+    result "Option<Run>" "moq_archive::table::Run"
+}
 public_fn moq_archive::table::decode_skips {
     parameter "&[u8]"
-    result "Result<Vec<Run>, Broken>" "alloc::vec::Vec" "moq_archive::table::Run" "moq_archive::table::Broken"
+    result "Result<SkipRecord, Broken>" "moq_archive::table::SkipRecord" "moq_archive::table::Broken"
     clause "ensures"
     clause "ensures"
 }
@@ -979,6 +1060,7 @@ public_impl moq_archive "crate::fmt::Debug" for "Open < >"
 public_impl moq_archive "crate::fmt::Debug" for "Held < >"
 public_impl moq_archive "crate::fmt::Debug" for "Cutter < >"
 public_impl moq_archive "crate::fmt::Debug" for "Rejected < >"
+public_impl moq_archive "crate::fmt::Debug" for "Fate < >"
 public_impl moq_archive "crate::fmt::Debug" for "Refused < >"
 public_impl moq_archive "crate::fmt::Debug" for "Start < >"
 public_impl moq_archive "crate::fmt::Debug" for "Name < >"
@@ -993,6 +1075,7 @@ public_impl moq_archive "crate::fmt::Debug" for "Frame < >"
 public_impl moq_archive "crate::fmt::Debug" for "Entry < >"
 public_impl moq_archive "crate::fmt::Debug" for "Run < >"
 public_impl moq_archive "crate::fmt::Debug" for "Table < >"
+public_impl moq_archive "crate::fmt::Debug" for "SkipRecord < >"
 public_impl moq_archive "crate::fmt::Debug" for "Stage < >"
 public_impl moq_archive "crate::fmt::Debug" for "Reader < >"
 public_impl moq_archive "crate::fmt::Debug" for "Forbidden < >"

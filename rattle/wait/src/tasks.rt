@@ -1,0 +1,264 @@
+//! Which task runs next. A runtime polls the task that `next` names, then says if it is done.
+
+ghost { use std.Option as option };
+
+use crate::ticket::Dispatch;
+use std::collections::VecDeque;
+use std::sync::{Leveled, Mutex};
+
+/// A scheduler that threads share. A task that is woken while it runs is run again, so no wake is lost.
+#[derive(Drop)]
+pub struct Tasks {
+    board: Mutex<Board, Leveled>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Stage {
+    /// Waits for a wake.
+    Idle,
+    /// Is among the ready ones, once.
+    Queued,
+    Running,
+    /// Runs, and was woken since it began to.
+    Woken,
+    /// Is done, and its slot can be used again.
+    Vacant,
+    /// Is done, and its slot has no ids left.
+    Retired,
+}
+
+/// What a task's id says is its slot's index, modulo 2^32, and how often the slot was used before. So a late wake
+/// can't reach another task.
+#[derive(Clone, Copy)]
+pub struct Slot {
+    id: u64,
+    stage: Stage,
+}
+
+/// What the lock guards.
+#[derive(Drop)]
+struct Board {
+    slots: Vec<Slot>,
+    ready: VecDeque<u64>,
+    free: Vec<u64>,
+    ghost ready_once: { specs.Lists specs.queued slots ready },
+    ghost free_once: { specs.Lists specs.vacant slots free },
+    ghost free_have_next: { specs.HaveNext slots },
+}
+
+#[total]
+fn stage_of(slots: &Vec<Slot>, id: u64) -> Option<Stage>
+    ensures { result ≡ specs.stage_at slots.now id }
+{
+    let index = (id % 4294967296) as usize;
+    if index < slots.len() {
+        let slot = slots[index];
+        if slot.id == id {
+            return Some(slot.stage);
+        }
+    }
+    None
+}
+
+/// Overwrites the slot of `id`.
+#[total]
+fn replace(slots: &mut Vec<Slot>, id: u64, slot: Slot)
+    requires is_there { specs.IsKnown slots.old id }
+    requires same_place { slot.id % 4294967296 ≡ id % 4294967296 }
+    ensures { specs.Replaced id slot slots.old slots.new }
+{
+    slots[(id % 4294967296) as usize] = slot;
+}
+
+impl Board {
+    #[total]
+    fn new() -> Self
+        ensures { (result.slots ≡ []) × (result.ready ≡ []) }
+    {
+        Board { slots: Vec::new(), ready: VecDeque::new(), free: Vec::new() }
+    }
+
+    /// The id of a new task, which is ready. It is `None` if there are 2^32 tasks.
+    #[total]
+    fn spawn(&mut self) -> Option<u64>
+        ensures spawned {
+            elim result [
+                Some id ↦ specs.Spawned id self.old.slots self.new.slots × (self.new.ready ≡ self.old.ready ++ [ id ])
+                | None ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        if let Some(old) = self.free.pop() {
+            let id = old + 4294967296;
+            replace(&mut self.slots, old, Slot { id, stage: Stage::Queued });
+            self.ready.push_back(id);
+            return Some(id);
+        }
+        let id = self.slots.len() as u64;
+        if id >= 4294967296 {
+            return None;
+        }
+        self.slots.push(Slot { id, stage: Stage::Queued });
+        self.ready.push_back(id);
+        Some(id)
+    }
+
+    /// Makes the task run, or run again if it is running. Says if that made it ready.
+    #[total]
+    fn wake(&mut self, id: u64) -> bool
+        ensures moved { specs.Moved specs.waking id self.old.slots self.new.slots }
+        ensures ready { result ≡ true → self.new.ready ≡ self.old.ready ++ [ id ] }
+        ensures not_ready { result ≡ false → self.new.ready ≡ self.old.ready }
+    {
+        match stage_of(&self.slots, id) {
+            Some(Stage::Idle) => {
+                replace(&mut self.slots, id, Slot { id, stage: Stage::Queued });
+                self.ready.push_back(id);
+                return true;
+            }
+            Some(Stage::Running) => {
+                replace(&mut self.slots, id, Slot { id, stage: Stage::Woken });
+                return false;
+            }
+            _ => return false,
+        }
+    }
+
+    /// The task that has been ready for longest. It is running from now on.
+    #[total]
+    fn next(&mut self) -> Option<u64>
+        ensures first { result ≡ specs.first self.old.ready }
+        ensures ready { self.new.ready ≡ drop 1 self.old.ready }
+        ensures moved {
+            elim result [
+                Some id ↦
+                    (specs.stage_at self.old.slots id ≡ option.some types.Queued)
+                    × specs.Moved (λ _. types.Running) id self.old.slots self.new.slots
+                | None ↦ self.new.slots ≡ self.old.slots
+            ]
+        }
+    {
+        let id = self.ready.pop_front()?;
+        replace(&mut self.slots, id, Slot { id, stage: Stage::Running });
+        Some(id)
+    }
+
+    /// The task's poll was pending. If it was woken in the meantime it is ready again, and this says so.
+    #[total]
+    fn park(&mut self, id: u64) -> bool
+        ensures moved { specs.Moved specs.parking id self.old.slots self.new.slots }
+        ensures ready { result ≡ true → self.new.ready ≡ self.old.ready ++ [ id ] }
+        ensures not_ready { result ≡ false → self.new.ready ≡ self.old.ready }
+    {
+        match stage_of(&self.slots, id) {
+            Some(Stage::Running) => {
+                replace(&mut self.slots, id, Slot { id, stage: Stage::Idle });
+                return false;
+            }
+            Some(Stage::Woken) => {
+                replace(&mut self.slots, id, Slot { id, stage: Stage::Queued });
+                self.ready.push_back(id);
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    /// The running task is done. Its id never names another task.
+    #[total]
+    fn finish(&mut self, id: u64)
+        ensures moved { specs.Moved (specs.finishing id) id self.old.slots self.new.slots }
+        ensures ready { self.new.ready ≡ self.old.ready }
+    {
+        match stage_of(&self.slots, id) {
+            Some(Stage::Running | Stage::Woken) => {
+                if id >= 18446744069414584320 {
+                    replace(&mut self.slots, id, Slot { id, stage: Stage::Retired });
+                    return;
+                }
+                replace(&mut self.slots, id, Slot { id, stage: Stage::Vacant });
+                self.free.push(id);
+                return;
+            }
+            _ => return,
+        }
+    }
+}
+
+impl Tasks {
+    pub fn new() -> Tasks
+        ghost level: { specs.mutex.MaybeLevel }
+        ensures { result.board ≡ level }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        Tasks { board: Mutex::with_level(Board::new()) }
+    }
+
+    /// The id of a new task, which is ready. It is `None` if there are 2^32 tasks.
+    pub fn spawn(&self) -> Option<u64>
+        total_if { specs.MayLock self.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut board = self.board.lock();
+        let id = board.spawn();
+        board.unlock();
+        id
+    }
+
+    /// Makes the task run, or run again if it is running. Says if there is one more for `next`, so that a thread that
+    /// sleeps can be told.
+    pub fn wake(&self, id: u64) -> bool
+        total_if { specs.MayLock self.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut board = self.board.lock();
+        let is_ready = board.wake(id);
+        board.unlock();
+        is_ready
+    }
+
+    /// The task that has been ready for longest. Poll it, then call `park` or `finish`.
+    pub fn next(&self) -> Option<u64>
+        total_if { specs.MayLock self.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut board = self.board.lock();
+        let id = board.next();
+        board.unlock();
+        id
+    }
+
+    /// The task's poll was pending. If it was woken in the meantime it is ready again, and this says so.
+    pub fn park(&self, id: u64) -> bool
+        total_if { specs.MayLock self.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut board = self.board.lock();
+        let is_ready = board.park(id);
+        board.unlock();
+        is_ready
+    }
+
+    /// The running task is done. Its id never names another task.
+    pub fn finish(&self, id: u64)
+        total_if { specs.MayLock self.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut board = self.board.lock();
+        board.finish(id);
+        board.unlock();
+    }
+}
+
+/// A source can wake tasks straight away.
+impl Dispatch for &Tasks {
+    ghost wakes = { λ old _ new. new ≡ old };
+
+    fn wake(&mut self, waker: u64)
+        total_if { specs.MayLock self.old.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let _is_ready = Tasks::wake(*self, waker);
+    }
+}

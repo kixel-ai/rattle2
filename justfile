@@ -24,6 +24,10 @@ bootstrap:
 mir: toolchain
     quest gate rattle/mir.sh
 
+# Prove rattle/wait with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
+wait: toolchain
+    quest gate rattle/wait.sh
+
 # Compare the ported sources with one snapshot of moq main (commit, blob ID, path).
 drift:
     #!/usr/bin/env bash

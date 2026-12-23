@@ -1,0 +1,37 @@
+//! What can be waited for.
+
+/// What a source tells its waiters. These alone decide whether a key is met.
+#[derive(Clone, Copy)]
+pub struct State {
+    /// How often a value was published.
+    pub version: u64,
+    /// How many items there are to take.
+    pub items: u64,
+    /// How many more items fit.
+    pub room: u64,
+    /// Nothing changes once a source is closed, so that meets every key.
+    pub closed: bool,
+}
+
+/// What a waiter waits for.
+#[derive(Clone, Copy)]
+pub enum WaitKey {
+    Closed,
+    VersionGt(u64),
+    AtLeast(u64),
+    RoomFor(u64),
+}
+
+impl WaitKey {
+    #[total]
+    pub fn eval(self, state: &State) -> bool
+        ensures { result ≡ specs.eval self state.now }
+    {
+        state.closed || match self {
+            WaitKey::Closed => false,
+            WaitKey::VersionGt(version) => version < state.version,
+            WaitKey::AtLeast(items) => items <= state.items,
+            WaitKey::RoomFor(room) => room <= state.room,
+        }
+    }
+}

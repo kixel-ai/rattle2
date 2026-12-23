@@ -1,0 +1,14 @@
+//! Waiting without lost or spurious wakeups. A poll that can't finish returns the `Wait` that says what it waits for.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+
+pub mod history;
+pub mod state;
+pub mod ticket;
+pub mod table;
+pub mod signal;
+pub mod queue;
+pub mod channel;
+pub mod set;
+pub mod tasks;
+pub mod export;

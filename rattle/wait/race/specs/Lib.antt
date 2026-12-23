@@ -1,0 +1,9 @@
+from Rattle.race.types use World
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- An actor is locked before the queue or the tasks are, so its lock has the higher level.
+abbrev pub Layered : World → Type 0
+Layered world =
+    (world.producer ≡ some 4) × (world.consumer ≡ some 4) × (world.queue.inner ≡ some 1)
+    × (world.last.inner ≡ some 1) × (world.tasks.board ≡ some 1)

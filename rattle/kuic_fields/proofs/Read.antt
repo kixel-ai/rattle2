@@ -1,0 +1,86 @@
+-- Each read is the inverse of its write.
+from RattleGenerated.Prelude use ThisTarget
+mod Read ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_fields.crate.needs as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own, splits
+from native.List use drop_left, length, length-append, length-take, take, take-append-drop, take_left
+from std.List use append_assoc, ◌++◌, ◌∷◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub field-take-returns-clause-inverse {𝓁} : needs.field-take-returns-clause-inverse-goal {𝓁}
+field-take-returns-clause-inverse known bytes rest sized is =
+    let split = splits known.args.len _ bytes rest is sized in grind_qf
+
+pub field-impl-Field-a-for-VarInt-read-returns-in_err-decode {𝓁} : needs.field-impl-Field-a-for-VarInt-read-returns-in_err-decode-goal {𝓁}
+field-impl-Field-a-for-VarInt-read-returns-in_err-decode known = record {
+  inverse = λ value rest fits is.
+    let found = known.decode.ensures.finds (varint value) rest value (reads_own value fits) is in grind_qf;
+  within = grind_qf;
+}
+
+pub field-impl-Field-a-for-VarInt-read-returns {𝓁} : needs.field-impl-Field-a-for-VarInt-read-returns-goal {𝓁}
+field-impl-Field-a-for-VarInt-read-returns known = record {
+  inverse = λ value rest fits is.
+    let found = known.decode.ensures.finds (varint value) rest value (reads_own value fits) is in grind_qf;
+  within = λ value is.
+    let read = known.decode.ensures.reads known.in_ok-decode.field-0 known.in_ok-decode.is in
+    grind only (read.2, length-append);
+}
+
+pub field-take-returns-clause-splits {𝓁} : needs.field-take-returns-clause-splits-goal {𝓁}
+field-take-returns-clause-splits known bytes is =
+    let whole = take-append-drop known.in-Ok.field-0 known.rest-rest.result.now in grind (auto, length-take)
+
+pub id-impl-ConnectionId-new-returns {𝓁} : needs.id-impl-ConnectionId-new-returns-goal {𝓁}
+id-impl-ConnectionId-new-returns known =
+    let len : known.len-2.result ≡ known.len.result = grind_qf in
+    let picked = known.index.ensures.value in
+    grind (auto, drop_left, take_left)
+
+pub id-impl-Field-a-for-ConnectionId-read-returns-in_err-len {𝓁} : needs.id-impl-Field-a-for-ConnectionId-read-returns-in_err-len-goal {𝓁}
+id-impl-Field-a-for-ConnectionId-read-returns-in_err-len known = record {
+  inverse = λ value rest fits is.
+    let one = known.read-len.ensures.inverse (length value) (value ++ rest) (omega fits) (grind_qf only (is, fits)) in grind_qf;
+  within = grind_qf;
+}
+
+pub id-impl-Field-a-for-ConnectionId-read-returns-then-len-gt20 {𝓁} : needs.id-impl-Field-a-for-ConnectionId-read-returns-then-len-gt20-goal {𝓁}
+id-impl-Field-a-for-ConnectionId-read-returns-then-len-gt20 known = record {
+  inverse = λ value rest fits is.
+    let one = known.read-len.ensures.inverse (length value) (value ++ rest) (omega fits) (grind_qf only (is, fits)) in grind_qf;
+  within = grind_qf;
+}
+
+pub id-impl-Field-a-for-ConnectionId-read-returns-in_err-take {𝓁} : needs.id-impl-Field-a-for-ConnectionId-read-returns-in_err-take-goal {𝓁}
+id-impl-Field-a-for-ConnectionId-read-returns-in_err-take known = record {
+  inverse = λ value rest fits is.
+    let one = known.read-len.ensures.inverse (length value) (value ++ rest) (omega fits) (grind_qf only (is, fits)) in
+    let two = known.take.ensures.inverse value rest (grind_qf) (one.1) in grind_qf;
+  within = grind_qf;
+}
+
+pub id-impl-Field-a-for-ConnectionId-read-returns {𝓁} : needs.id-impl-Field-a-for-ConnectionId-read-returns-goal {𝓁}
+id-impl-Field-a-for-ConnectionId-read-returns known = record {
+  inverse = λ value rest fits is.
+    let one = known.read-len.ensures.inverse (length value) (value ++ rest) (omega fits) (grind_qf only (is, fits)) in
+    let two = known.take.ensures.inverse value rest (grind_qf) (one.1) in grind_qf;
+  within = λ value is.
+    let one = known.read-len.ensures.within known.in_ok-len.field-0 known.in_ok-len.is in
+    let two = known.take.ensures.splits known.in_ok-take.field-0 known.in_ok-take.is in
+    grind only (one, two.0, length-append);
+}
+
+pub id-impl-Field-a-for-ResetToken-read-returns {𝓁} : needs.id-impl-Field-a-for-ResetToken-read-returns-goal {𝓁}
+id-impl-Field-a-for-ResetToken-read-returns known =
+    let whole : known.args.buf.old.rest.now ≡ known.in_ok-array.field-0 ++ known.args.buf.new.rest.now =
+      grind_qf only (known.array.ensures.value, known.in_ok-array.is) in
+    record {
+      inverse = λ value rest fits is.
+        let one = splits 16 _ _ _ whole known.ranges-value-field-0.value-length in
+        let two = splits 16 _ value.field-0 rest is fits in
+        grind_qf;
+      within = grind only (whole, length-append);
+    }

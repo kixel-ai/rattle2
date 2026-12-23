@@ -25,7 +25,9 @@ impl NodeName {
     }
 
     /// The Node ID a node announces what it took over a marked link under.
-    pub fn as_marked(self) -> NodeName {
+    pub fn as_marked(self) -> NodeName
+        ensures { result ≡ record { relay = self.relay; marked = true } }
+    {
         NodeName { relay: self.relay, marked: true }
     }
 }
@@ -110,7 +112,7 @@ impl Offer {
     /// extended a route that led to `origin` and did not name this relay, by its own hop, and never past the longest
     /// path.
     pub fn is_built(&self, me: Id, origin: NodeName, sender: NodeName) -> bool
-        ensures { result ≡ true → specs.crosses me.id self.now.path ≡ false }
+        ensures { result ≡ true → (specs.crosses me.id self.now.path ≡ false) × (length self.now.path ≤ 32) }
     {
         let (Some(first), Some(last)) = (self.path.first(), self.path.last()) else {
             return false;
@@ -179,7 +181,9 @@ pub struct Port {
 
 impl Port {
     /// The node at the other end, if routes are exchanged with it.
-    pub fn routing(&self) -> Option<NodeName> {
+    pub fn routing(&self) -> Option<NodeName>
+        ensures { result ≡ specs.routing self.now.role }
+    {
         match &self.role {
             Role::Routing(node) => Some(*node),
             Role::Scoped(_) | Role::Endpoint => None,

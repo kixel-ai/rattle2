@@ -323,7 +323,7 @@ impl Router {
                 let origin = taken.key.3;
                 let mut claim = taken.claim.clone();
                 if !self.is_self(origin) {
-                    claim = taken.claim.over(&self.best.get(&origin)?.offer);
+                    claim = taken.claim.over(&self.routes.best().get(&origin)?.offer);
                 }
                 (taken.from.clone(), self.source_of(origin, taken.from, identity), claim)
             }
@@ -337,7 +337,7 @@ impl Router {
                 return None;
             }
         }
-        let claim = claim.exported(self.me.relay, self.forwards, state.port.upstream)?;
+        let claim = claim.exported(self.me().relay, self.forwards, state.port.upstream)?;
         Some(Told { claim: claim.lowered(below_by(path, &from)), from })
     }
 
@@ -402,7 +402,7 @@ impl Router {
                 if precedence(gone.claim.item) == *at
                     && (!port.view_local || is_local)
                     && !(port.upstream && gone.claim.marked)
-                    && gone.claim.fits(self.me.relay, self.forwards)
+                    && gone.claim.fits(self.me().relay, self.forwards)
                 {
                     return Some((from.clone(), gone.source, gone.claim.clone()));
                 }

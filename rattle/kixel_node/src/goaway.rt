@@ -97,6 +97,8 @@ pub struct Drain {
     redirect: bool,
     /// What this side sent.
     sent: Option<Goaway>,
+    /// This side moves to another session, which the peer is told of some other way.
+    leaving: bool,
     /// What the peer sent.
     received: Option<Goaway>,
     /// The caller lets go of the session, so this side sends nothing more.
@@ -111,7 +113,7 @@ pub struct Drain {
 impl Drain {
     /// `redirect` is whether this side may name a URI in its own GOAWAY.
     pub fn new(redirect: bool) -> Drain {
-        Drain { redirect, sent: None, received: None, released: false, closed: false, stale: false }
+        Drain { redirect, sent: None, leaving: false, received: None, released: false, closed: false, stale: false }
     }
 
     /// Send this session's GOAWAY.
@@ -129,6 +131,12 @@ impl Drain {
         }
         self.sent = Some(goaway);
         Ok(())
+    }
+
+    /// Leave the session for another to the same peer without sending a GOAWAY, which would name this whole node as
+    /// draining. The session drains here as after [`Drain::send`], which may still follow.
+    pub fn leave(&mut self) {
+        self.leaving = true;
     }
 
     /// The caller lets go of the session.
@@ -171,9 +179,14 @@ impl Drain {
         self.received.is_some()
     }
 
-    /// Whether either side sent a GOAWAY, so the session is draining.
+    /// Whether this side sent its own GOAWAY, or leaves.
+    pub fn is_sent(&self) -> bool {
+        self.leaving || self.sent.is_some()
+    }
+
+    /// Whether either side sent a GOAWAY or this side leaves, so the session is draining.
     pub fn is_draining(&self) -> bool {
-        self.sent.is_some() || self.received.is_some()
+        self.is_sent() || self.is_going_away()
     }
 
     /// The peer's transport reports it stale, or live again.
@@ -181,9 +194,13 @@ impl Drain {
         self.stale = stale;
     }
 
-    /// Whether the session's routes rank as draining now.
+    /// Whether the session's routes rank as draining now: either side's GOAWAY or this side leaving lasts, and a stale peer
+    /// recovers.
+    ///
+    /// Only the peer's own GOAWAY says anything about the peer, so [`Drain::is_going_away`] alone names it draining to the
+    /// mesh.
     pub fn is_demoted(&self) -> bool {
-        self.is_going_away() || self.stale
+        self.is_draining() || self.stale
     }
 
     /// Whether the session's routes rank as draining, once that differs from `last`.

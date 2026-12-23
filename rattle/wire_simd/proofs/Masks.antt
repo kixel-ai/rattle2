@@ -1,0 +1,139 @@
+-- XOR with the key's bytes in turn, many at a time.
+from RattleGenerated.Prelude use ThisTarget
+mod Masks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.wire_simd.crate.invariants use Masking
+from Rattle.wire_simd.crate.needs use
+    scalar-mask-mask-preserved-goal, scalar-mask-returns-goal, vectors-mask-mask-preserved-goal, vectors-mask-returns-goal
+from Rattle.wire_simd.crate.proofs.Slices use Replaced, replaced, replaced-one, splits
+from Rattle.wire_simd.specs use masked
+from native.List use drop, drop-eq-get_or-cons, drop_of_length-le, get_elem?, get_or, length, set, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, zip_with, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub masked-append : (key : List ℕ) (at : ℕ) (xs ys : List ℕ)
+    → masked key at (xs ++ ys) ≡ masked key at xs ++ masked key (at + length xs) ys
+masked-append key at [] ys = ap (λ n. masked key n ys) omega
+masked-append key at (x ∷ xs) ys =
+    ap (λ it. bit_xor x (get_or key (at % 4) 0) ∷ it)
+      (masked-append key (suc at) xs ys ∙ ap (λ n. masked key (suc at) xs ++ masked key n ys) omega)
+
+pub length-masked : (key : List ℕ) (at : ℕ) (xs : List ℕ) → length (masked key at xs) ≡ length xs
+length-masked key at [] = refl
+length-masked key at (_ ∷ xs) = ap suc (length-masked key (suc at) xs)
+
+-- One more piece is masked.
+pub masks-more : (key old new next : List ℕ) (start at count end : ℕ) → Masking key old new start at
+    → at + count ≡ end → length (take count (drop at new)) ≡ count
+    → Replaced new next (masked key at (take count (drop at new))) at end → end ≤ length new
+    → Masking key old next start end
+masks-more key old new next start at count end (from, _, same) ends sized (long, front, rest) within =
+    let block = take count (drop at new) in
+    (omega (from, ends), omega (within, long),
+      ap₂ (λ front rest. front ++ masked key end rest) front rest
+      ∙ append_assoc (take at new) (masked key at block) (masked key end (drop end new))
+      ∙ ap (λ it. take at new ++ it)
+          (ap (λ n. masked key at block ++ masked key n (drop end new)) (omega (ends, sized))
+            ∙ sym (masked-append key at block (drop end new)) ∙ ap (masked key at) (sym (splits new at count end ends)))
+      ∙ same)
+
+pub get_or-is : (xs : List ℕ) (i value : ℕ) → get_elem? xs i ≡ some value → get_or xs i 0 ≡ value
+get_or-is [] _ _ clash = absurd (cc only clash)
+get_or-is (x ∷ _) zero value is = grind_qf only is
+get_or-is (_ ∷ xs) (suc i) value is = get_or-is xs i value is
+
+-- ---- The key's bytes for many places
+
+abbrev pub turns : (key : List ℕ) (at count : ℕ) → List ℕ
+turns key at zero = []
+turns key at (suc count) = get_or key (at % 4) 0 ∷ turns key (suc at) count
+
+pub masked-turns : (key : List ℕ) (at : ℕ) (xs : List ℕ) → masked key at xs ≡ zip_with bit_xor xs (turns key at (length xs))
+unfolding zip_with
+masked-turns key at [] = refl
+masked-turns key at (x ∷ xs) = ap (λ it. bit_xor x (get_or key (at % 4) 0) ∷ it) (masked-turns key (suc at) xs)
+
+abbrev pub quads : ℕ → ℕ
+quads zero = 0
+quads (suc count) = suc (suc (suc (suc (quads count))))
+
+abbrev pub repeated : (count a b c d : ℕ) → List ℕ
+repeated zero _ _ _ _ = []
+repeated (suc count) a b c d = a ∷ (b ∷ (c ∷ (d ∷ repeated count a b c d)))
+
+pub quad-turns : (count a b c d at : ℕ) → at % 4 ≡ 0 → turns [ a, b, c, d ] at (quads count) ≡ repeated count a b c d
+quad-turns zero a b c d at aligned = refl
+quad-turns (suc count) a b c d at aligned =
+    let key : List ℕ = [ a, b, c, d ] in
+    let turn : (place : ℕ) → ℕ = λ place. get_or key place 0 in
+    let one : suc at % 4 ≡ 1 = omega aligned in
+    let two : suc (suc at) % 4 ≡ 2 = omega aligned in
+    let three : suc (suc (suc at)) % 4 ≡ 3 = omega aligned in
+    let more = quad-turns count a b c d (suc (suc (suc (suc at)))) (omega aligned) in
+    λ i. turn (aligned i) ∷ (turn (one i) ∷ (turn (two i) ∷ (turn (three i) ∷ more i)))
+
+pub scalar-mask-mask-preserved {𝓁} : scalar-mask-mask-preserved-goal {𝓁}
+scalar-mask-mask-preserved known =
+    let bytes = known.mask.bytes in
+    let at = known.mask.at in
+    let next : at + 1 ≡ known.at.result = sym known.at.is in
+    let within : at < length bytes = omega (known.mask-test.is, known.len.ensures.value) in
+    let single : take 1 (drop at bytes) ≡ [ known.element-bytes.value ] =
+      ap (take 1) (drop-eq-get_or-cons bytes at 0 within)
+      ∙ ap (λ it. [ it ]) (get_or-is bytes at known.element-bytes.value known.element-bytes.is) in
+    let turn : get_or known.args.key (at % 4) 0 ≡ known.element-key.value = get_or-is known.args.key (at % 4) known.element-key.value known.element-key.is in
+    let block : masked known.args.key at (take 1 (drop at bytes)) ≡ [ bit_xor known.element-bytes.value known.element-key.value ] =
+      ap (masked known.args.key at) single ∙ ap (λ it. [ bit_xor known.element-bytes.value it ]) turn in
+    let written = replaced-one bytes at (bit_xor known.element-bytes.value known.element-key.value) within in
+    masks-more known.args.key known.args.bytes.old bytes (set bytes at (bit_xor known.element-bytes.value known.element-key.value))
+      known.args.at at 1 known.at.result known.mask.invariant next (ap length single)
+      (subst (λ n. Replaced bytes (set bytes at (bit_xor known.element-bytes.value known.element-key.value))
+          (masked known.args.key at (take 1 (drop at bytes))) at n) next
+        (written.0, written.1 ∙ ap (λ it. take at bytes ++ it) (sym block), written.2))
+      (omega (next, within))
+
+pub scalar-mask-returns {𝓁} : scalar-mask-returns-goal {𝓁}
+scalar-mask-returns known =
+    let at = known.mask.at in
+    let past : length known.mask.bytes ≤ at = omega (known.mask-test.is, known.len.ensures.value) in
+    let all = take_of_length-le known.mask.bytes past in
+    let none = drop_of_length-le known.mask.bytes past in
+    known.end-bytes ∙ sym (append-nil known.mask.bytes)
+    ∙ sym (ap₂ (λ front rest. front ++ masked known.args.key at rest) all none) ∙ known.mask.invariant.2
+
+pub vectors-mask-mask-preserved {𝓁} : vectors-mask-mask-preserved-goal {𝓁}
+vectors-mask-mask-preserved known =
+    let bytes = known.mask.bytes in
+    let at = known.mask.at in
+    let key = known.to_be_bytes-key.result in
+    let a = known.element-key.value in
+    let b = known.element-key-2.value in
+    let c = known.element-key-3.value in
+    let d = known.element-key-4.value in
+    let four : key ≡ [ a, b, c, d ] =
+      grind_qf only (known.element-key.is, known.element-key-2.is, known.element-key-3.is, known.element-key-4.is,
+        known.to_be_bytes-key.range-length) in
+    let within : at + 32 ≤ length bytes = omega (known.mask-test.is, known.len.ensures.value) in
+    let block = take 32 (drop at bytes) in
+    let sized : length block ≡ 32 = ap length (sym known.chunk_at_mut-chunk.ensures.before) ∙ known.chunk_at_mut-chunk.range-length in
+    let (aligned, so_far) = known.mask.invariant in
+    let is : masked key at block ≡ known.chunk_at_mut-chunk.result.new =
+      masked-turns key at block
+      ∙ ap (zip_with bit_xor block) (ap₂ (λ key n. turns key at n) four sized ∙ quad-turns 8 a b c d at aligned)
+      ∙ sym (known.end-chunk ∙ known.to_array-chunk.ensures.value ∙ known.bitxor.ensures.value
+        ∙ ap₂ (zip_with bit_xor) (known.from_array.ensures.value ∙ known.chunk_at_mut-chunk.ensures.before) known.from_array-keys.ensures.value) in
+    let long : length (masked key at block) ≡ 32 = length-masked key at block ∙ sized in
+    let next : at + 32 ≡ known.at.result = sym known.at.is in
+    (omega (aligned, next),
+      masks-more key known.args.bytes.old bytes known.borrow-chunk_at_mut.new 0 at 32 known.at.result so_far next sized
+        (replaced bytes known.borrow-chunk_at_mut.new (masked key at block) at known.at.result (omega (long, next)) (omega (within, next))
+          (known.chunk_at_mut-chunk.ensures.after (ap length (sym is) ∙ long)
+            ∙ ap₂ (λ it n. take at bytes ++ it ++ drop n bytes) (sym is) next))
+        (omega (within, next)))
+
+pub vectors-mask-returns {𝓁} : vectors-mask-returns-goal {𝓁}
+vectors-mask-returns known =
+    known.end-bytes ∙ known.mask-2.ensures.value ∙ known.mask.invariant.1.2
+    ∙ ap (λ key. masked key 0 known.args.bytes.old) known.to_be_bytes-key.ensures.value

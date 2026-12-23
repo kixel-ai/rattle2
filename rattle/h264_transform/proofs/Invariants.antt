@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.h264_transform.crate.given use scalar-quant-given
+from Rattle.h264_transform.specs use level, nonzero, zigzag
+from RattleIntegers.Integer use pos, ℤ
+from native.List use get_or
+from std.List use List
+from std.Path use ◌≡◌
+
+-- The levels up to here are done, and the rest are still 0.
+abbrev pub Filled : (raster : List ℤ) (qp first i : ℕ) (levels : List ℤ) → Type 0
+Filled raster qp first i levels =
+    ((k : ℕ) → first + k < i → get_or levels k (pos 0) ≡ level raster qp (get_or zigzag (first + k) 0))
+    × ((k : ℕ) → i ≤ first + k → get_or levels k (pos 0) ≡ pos 0)
+
+abbrev pub scalar-quant {𝓁} : scalar-quant-given {𝓁, _}
+scalar-quant = record {
+  scan = λ now.
+    (now.first ≤ now.i) × (now.i ≤ 16) × (now.count ≤ now.i) × (now.count ≡ nonzero now.levels)
+    × Filled now.args.coefficients.now.raster now.args.qp.value now.first now.i now.levels;
+  scan-measure = λ now. 16 - now.i;
+}

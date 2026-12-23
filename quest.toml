@@ -38,10 +38,10 @@ cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 # Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
 # `parity/wire` runs the scripts of both with one.
 cmp rattle/{moq_wire,moq_model}/src/script.rt
-for it in parity/kuic/src/*.rs parity/wire/{src,benches,moq-net,kixel-net}/*.rs parity/auth/{src,moq-auth}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
+for it in parity/{kodecs,kuic}/src/*.rs parity/kuic_wire/src/{,api/}*.rs parity/wire/{src,benches,moq-net,kixel-net}/*.rs parity/auth/{src,moq-auth}/*.rs parity/size/src/*.rs parity/size/src/bin/*.rs parity/archive/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base
+cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265
 """
 
 # AddressSanitizer, also for leaks. Each crate in generated/ is what mir2rs/ makes of its MIR, so this reads all of these.
@@ -53,15 +53,18 @@ paths = [
   "generated/**",
   "mir2rs/**",
   "model/**",
+  "rattle/*/*.txt",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
+  "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
   "wait/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 --tests"
 
 # ThreadSanitizer, for what threads share.
 [tests.tsan]
@@ -84,10 +87,13 @@ paths = [
   "generated/**",
   "mir2rs/**",
   "model/**",
+  "rattle/*/*.txt",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
+  "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
   "wait/**",
@@ -103,15 +109,37 @@ paths = [
   "generated/**",
   "mir2rs/**",
   "model/**",
+  "rattle/*/*.txt",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
+  "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
   "wait/**",
 ]
 run = "mir2rs/tests/armv7.sh"
+
+# The vector registers that `cargo test` doesn't use on x86-64, and none of them.
+[tests.simd]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/boundary/**",
+  "generated/h264_transform/**",
+  "generated/wire_simd/**",
+  "mir2rs/**",
+  "rattle/boundary/mir/**",
+  "rattle/h264_transform/mir/**",
+  "rattle/h264_transform/src/cases.rt",
+  "rattle/wire_simd/mir/**",
+  "rattle/wire_simd/src/cases.rt",
+  "stand-ins/**",
+]
+run = "mir2rs/tests/simd.sh"
 
 # That the tests above would see a mistake in the translator.
 [tests.planted]
@@ -122,10 +150,13 @@ paths = [
   "generated/**",
   "mir2rs/**",
   "model/**",
+  "rattle/*/*.txt",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
+  "rattle/h264_transform/src/cases.rt",
   "rattle/kongest/facade/src/cases.rt",
+  "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
   "wait/**",

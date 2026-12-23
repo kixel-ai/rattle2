@@ -1,0 +1,44 @@
+public_type wire_simd::Read {
+    derive "Clone"
+    derive "Copy"
+    field "count" "usize" private
+    field "used" "usize" private
+    send
+    sync
+}
+public_fn "wire_simd::impl-Read::count" {
+    on "Read" "wire_simd::Read"
+    receiver "&self" "wire_simd::Read"
+    result "usize"
+    clause "ensures"
+}
+public_fn "wire_simd::impl-Read::used" {
+    on "Read" "wire_simd::Read"
+    receiver "&self" "wire_simd::Read"
+    result "usize"
+    clause "ensures"
+}
+public_fn wire_simd::read_varints {
+    parameter "&[u8]"
+    parameter "&mut [u64]"
+    result "Read" "wire_simd::Read"
+    clause "ensures"
+}
+public_fn wire_simd::mask {
+    parameter "&mut [u8]"
+    parameter "u32"
+    clause "ensures"
+}
+public_fn wire_simd::scalar_read_varints {
+    parameter "&[u8]"
+    parameter "&mut [u64]"
+    result "Read" "wire_simd::Read"
+    clause "ensures"
+}
+public_fn wire_simd::scalar_mask {
+    parameter "&mut [u8]"
+    parameter "u32"
+    clause "ensures"
+}
+crate rangemap
+crate kuic_base

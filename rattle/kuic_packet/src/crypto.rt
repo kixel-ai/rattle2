@@ -1,0 +1,35 @@
+//! What the crypto provider has to do. These contracts are trusted: no proof here covers a provider.
+
+use kuic_fields::PathId;
+
+/// Hides the packet number and some bits of the first byte (RFC 9001, section 5.4).
+pub trait HeaderKey {
+    /// How many bytes the key looks at, four after the start of the packet number.
+    ghost sample: { Self → ℕ };
+
+    fn sample_size(&self) -> usize
+        ensures { (result ≡ sample self.now) × (result ≤ 255) };
+
+    /// Shows them again. It may change any byte, but not how many there are.
+    fn decrypt(&self, number_at: usize, packet: &mut [u8])
+        requires { number_at + 4 + sample self.now ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old };
+
+    fn encrypt(&self, number_at: usize, packet: &mut [u8])
+        requires { number_at + 4 + sample self.now ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old };
+}
+
+/// Encrypts what is after a header. The path is a part of the nonce (RFC 10069, section 2.4).
+pub trait PacketKey {
+    /// How many bytes its tag has.
+    ghost tag: { Self → ℕ };
+
+    fn tag_len(&self) -> usize
+        ensures { (result ≡ tag self.now) × (result ≤ 255) };
+
+    /// Encrypts all between the header and the tag, and writes the tag at the end.
+    fn encrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize)
+        requires { header_len + tag self.now ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old };
+}

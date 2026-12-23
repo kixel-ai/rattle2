@@ -1,0 +1,68 @@
+//! What names a stream.
+
+use crate::field::Field;
+use crate::Error;
+use kuic_base::coding::Reader;
+use kuic_base::varint::VarInt;
+
+/// Which end of a connection.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Side {
+    Client,
+    Server,
+}
+
+/// Whether both ends send on a stream, or only the one that opened it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Dir {
+    Bi,
+    Uni,
+}
+
+/// A stream of a connection.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct StreamId(pub VarInt);
+
+impl StreamId {
+    /// The stream with this index among those that one end opened in a direction, if it can have so many.
+    pub fn new(initiator: Side, dir: Dir, index: u64) -> Option<StreamId> {
+        if index >= 1 << 60 {
+            return None;
+        }
+        let kind = match (dir, initiator) {
+            (Dir::Bi, Side::Client) => 0,
+            (Dir::Bi, Side::Server) => 1,
+            (Dir::Uni, Side::Client) => 2,
+            (Dir::Uni, Side::Server) => 3,
+        };
+        Some(StreamId(VarInt::from_u64(index * 4 + kind).ok()?))
+    }
+
+    /// Who opened it.
+    pub fn initiator(self) -> Side {
+        if self.0.into_inner() % 2 == 0 { Side::Client } else { Side::Server }
+    }
+
+    pub fn dir(self) -> Dir {
+        if self.0.into_inner() % 4 < 2 { Dir::Bi } else { Dir::Uni }
+    }
+
+    /// How many like it were opened before it.
+    pub fn index(self) -> u64 {
+        self.0.into_inner() / 4
+    }
+}
+
+impl<'a> Field<'a> for StreamId {
+    ghost wire = { λ it. specs.varint it.field-0 };
+    ghost Fits = { λ it. it.field-0 < 2 ^ 62 };
+    ghost Asks = { λ _. ⊤ };
+
+    fn read(buf: &mut Reader<'a>) -> Result<StreamId, Error> {
+        Ok(StreamId(VarInt::read(buf)?))
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+    }
+}

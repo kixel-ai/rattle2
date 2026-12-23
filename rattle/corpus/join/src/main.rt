@@ -1,0 +1,63 @@
+//! Joins the files that `rattle mir` wrote, one of each crate, to the one that `rattle verdict --mir` writes, which
+//! `mirtext` reads. No proof covers any of it.
+
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use base::{IdVec, ItemId};
+use codegen::Unit;
+use file_header::Header;
+use limits::CompilationConfig;
+use mir_library::{Bodies, Foreign};
+use object::Rope;
+use std::fs;
+use std::process::ExitCode;
+
+/// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
+type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    match join(&words) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[unconfined]
+fn join(words: &[String]) -> Result<(), String> {
+    if words.len() < 3 {
+        return Err(String::from("usage: join OUTPUT CRATE FILE..."));
+    }
+    let (mut units, mut limits) = (Vec::new(), None);
+    for path in &words[2..] {
+        let (own, unit) = read(path)?;
+        limits = Some(own);
+        units.push(unit);
+    }
+    let Some(limits) = limits else { return Err(String::from("there is no file")) };
+    let none: Vec<Bodies> = Vec::new();
+    let hints = Rope::from_vec(encoding::list_to_bytes(&none, 0));
+    let main = ItemId::root(&words[1]).child("main");
+    let file: MirFile = ((limits, main), (IdVec::from_vec(units), hints));
+    fs::write(&words[0], encoding::to_bytes(&file)).map_err(|error| format!("can't write {}: {error}", words[0]))
+}
+
+/// As `disk::read_with_limits` in `compiler/cli` does.
+#[unconfined]
+fn read(path: &str) -> Result<(CompilationConfig, Unit), String> {
+    let damaged = || format!("{path} isn't a crate's MIR");
+    let file = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
+    let (header, rest) = Header::split(&file).ok_or_else(damaged)?;
+    if header.kind != b"mir" {
+        return Err(damaged());
+    }
+    let (_, rest) = file_header::split_versions(rest).ok_or_else(damaged)?;
+    let (limits, rest) = codegen::split_limits(rest).ok_or_else(damaged)?;
+    let (unit, _) = encoding::from_bytes::<(Unit, Foreign)>(rest).map_err(|_| damaged())?;
+    Ok((limits, unit))
+}

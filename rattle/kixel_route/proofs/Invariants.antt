@@ -7,13 +7,20 @@ from Rattle.kixel_route.crate.given use
     claim-has-given, claim-takes-given, offer-impl-Here-is_closed-given,
     offer-impl-Here-is_draining-given, offer-impl-Offer-onward-given,
     offer-impl-Offer-visits-given, offer-names-given, prefix-below-given,
-    prefix-below_set-given
-from Rattle.kixel_route.specs.Prefix use Beyond, Climbs, bare, names, nows, scan_below
+    prefix-below_except-given, prefix-below_set-given, prefix-first_in-given, prefix-reshaped-given,
+    prefix-skipped-given, prefix-within_set-given
+from Rattle.kixel_net.specs.Lemmas.Paths use Has
+from Rattle.kixel_net.specs.Path use heads, texts
+from Rattle.kixel_route.specs.Prefix use
+    Beyond, Climbs, Ends, any_between, bare, first_in, names, nows, scan_below, scan_except
 from Rattle.kixel_route.specs.Rule use crosses, drained, drains_on, fresh, on_chain, shut_after, visits
 from Rattle.std.contracts use
     collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
+    collections-btree_set-BTreeSet-kept_invariants-Hidden, collections-btree_set-BTreeSet-read-Hidden,
     shared-ArcStr-read-Hidden
-from std.List use [], ◌++◌
+from Prim.Native.Nat use ℕ, ◌^◌
+from native.List use length
+from std.List use List, [], ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub prefix-below {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
@@ -67,4 +74,52 @@ prefix-below_set = record {
       (names now.found ++ scan_below now.prefix.now.text (bare now.paths-iterator)
         ≡ scan_below now.prefix.now.text now.set.now)
       × Climbs (bare now.paths-iterator) × Beyond now.prefix.now.text (bare now.paths-iterator);
+}
+
+abbrev pub prefix-within_set {𝓁} : prefix-within_set-given {𝓁, _}
+prefix-within_set = record {
+  below = λ now.
+      names now.found ++ names now.below-iterator
+      ≡ names now.found-initial ++ scan_below now.prefix.now.text now.set.now;
+}
+
+abbrev pub prefix-first_in {𝓁} : prefix-first_in-given {𝓁, _}
+prefix-first_in = record {
+  heads-2 = λ now. first_in now.regions.now (texts now.heads-iterator) ≡ first_in now.regions.now (heads now.path.now.text);
+}
+
+abbrev pub prefix-skipped {𝓁} : prefix-skipped-given {𝓁, _}
+prefix-skipped = record {
+  heads-2 = λ now.
+      (any_between now.prefix.now.text now.path.now.text now.skips.now (texts now.heads-iterator)
+        ≡ any_between now.prefix.now.text now.path.now.text now.skips.now (heads now.path.now.text))
+      × ((at : List ℕ) → Has at (texts now.heads-iterator) → Has at (heads now.path.now.text));
+}
+
+-- No map has more entries.
+abbrev pub prefix-below_except-entries-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+prefix-below_except-entries-bound _ = 2 ^ 64
+
+abbrev pub prefix-below_except {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    → ⦃b : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
+    → ⦃c : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    → ⦃d : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → ⦃e : shared-ArcStr-read-Hidden {𝓁}⦄
+    → (generics : _) → prefix-below_except-given {𝓁, _} generics
+prefix-below_except generics = record {
+  entries = λ now.
+      (nows now.found ++ scan_except now.prefix.now.text now.skips.now now.entries
+        ≡ scan_except now.prefix.now.text now.skips.now now.map.now)
+      × Climbs now.entries × Beyond now.prefix.now.text now.entries × Ends now.map.now now.entries;
+  entries-measure = λ now. length now.entries;
+}
+
+abbrev pub prefix-reshaped {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    → ⦃b : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
+    → ⦃c : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    → ⦃d : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → ⦃e : shared-ArcStr-read-Hidden {𝓁}⦄
+    → (generics : _) → prefix-reshaped-given {𝓁, _} generics
+prefix-reshaped generics = record {
+  below = λ now.
+      nows now.found ++ nows now.below-iterator
+      ≡ nows now.found-initial ++ scan_except now.region.now.text now.other.now now.map.now;
 }

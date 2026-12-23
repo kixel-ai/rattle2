@@ -1,0 +1,32 @@
+//! What a chunk's header says, for both directions.
+
+/// The formats of a header, from the longest. Each leaves out more, which is then as in the last header of its chunk
+/// stream.
+pub const FULL: u8 = 0;
+pub const NO_STREAM: u8 = 1;
+pub const NO_LENGTH: u8 = 2;
+pub const EMPTY: u8 = 3;
+
+/// A time of 24 bits that stands for one of 32 bits after the header.
+pub const MARKER: u32 = 0xff_ffff;
+/// The largest size of a chunk has 31 bits.
+pub const MAX_CHUNK: usize = 0x7fff_ffff;
+
+#[derive(Clone, Copy, Drop)]
+pub struct Header {
+    pub timestamp: u32,
+    /// The time that was sent, which is a difference unless the header was full.
+    pub field: u32,
+    pub length: u32,
+    pub kind: u8,
+    pub stream: u32,
+}
+
+impl Header {
+    /// Whether this can be of a later chunk of the message that `first` began.
+    pub fn continues(&self, first: &Header) -> bool
+        ensures { result ≡ true → self.now.length ≡ first.now.length }
+    {
+        self.length == first.length && self.kind == first.kind && self.stream == first.stream && self.timestamp == first.timestamp
+    }
+}

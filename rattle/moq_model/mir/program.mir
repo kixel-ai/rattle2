@@ -70515,7 +70515,7 @@ fn std::collections::hash_table::window::set_lane(_0: t1, _1: usize, _2: u8) -> 
     _14 = construct t7.0(_18, _20)
     _13 = call core::slice::arrays::copy_chunk_at<t0, t2>(_14, 0:usize)
     _12 = vector from_array _13
-    _5 = vector select _10, _11, _12
+    _5 = vector select top_bits _10, _11, _12
     _15 = vector to_array _5
     _20 = extract _0.0.1
     _18 = extract _0.0.0

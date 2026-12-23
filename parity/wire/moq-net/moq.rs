@@ -2,8 +2,11 @@
 #![allow(unreachable_pub, reason = "the port has the same names in public")]
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use crate::auth::Delta;
+use crate::goaway::Handle;
 use crate::route::Error;
 use crate::stats::RouteClose;
 use crate::{Prefix, Prefixes};
@@ -33,6 +36,23 @@ pub fn close(error: u8) -> u8 {
         // No error of the rule closes a session so, and the port has neither.
         RouteClose::Stalled | RouteClose::Overrun => 0,
     }
+}
+
+/// Leaves a session, to a relay or not, again and again: whether each is refused, whether it is sent, and whether the peer
+/// is sent a GOAWAY.
+pub fn leave(relay: bool) -> Vec<bool> {
+    let (handle, protocol) = Handle::new(true);
+    let handle = handle.with_relay(Arc::new(AtomicBool::new(relay)));
+    let going_away = protocol.going_away();
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        said.push(going_away.is_sent());
+        said.push(handle.leave().is_err());
+        said.push(going_away.is_sent());
+        said.push(going_away.is_set());
+        said.push(protocol.poll_triggered(&kio::Waiter::noop()).is_ready());
+    }
+    said
 }
 
 fn reduced(paths: &BTreeSet<Path>) -> BTreeSet<Prefix> {

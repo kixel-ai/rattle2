@@ -28,7 +28,7 @@ for name; do
 done
 
 cargo build -q -p mir2rs
-cp mir2rs/src/rt.rs "$work/rt.rs"
+cp mir2rs/src/{rt,simd}.rs "$work"
 export work mir2rs=${CARGO_TARGET_DIR:-target}/debug/mir2rs RUSTC_BOOTSTRAP=1
 build() {
 	set -euo pipefail
@@ -38,8 +38,8 @@ build() {
 	if ! "$mir2rs" --entries "$name::main" <"$work/$name.mir" >"$folder/mir.rs" 2>"$work/log"; then
 		echo "$name: refused, $(cat "$work/log")" && exit 1
 	fi
-	cp "$work/rt.rs" "$folder"
-	echo 'mod mir; mod rt; fn main() -> std::process::ExitCode { unsafe { mir::main() }.into() }' >"$folder/main.rs"
+	cp "$work"/{rt,simd}.rs "$folder"
+	echo 'mod mir; mod rt; mod simd; fn main() -> std::process::ExitCode { unsafe { mir::main() }.into() }' >"$folder/main.rs"
 	compile() { rustc --edition 2024 -Awarnings "$@" "$folder/main.rs"; }
 	compile -Cdebug-assertions=on -o "$folder/debug"
 	compile -Copt-level=3 -o "$folder/release"

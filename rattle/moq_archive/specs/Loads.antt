@@ -1,0 +1,46 @@
+-- What the objects that a loader knows of add up to.
+from Rattle.moq_archive.specs.Keys use place
+from Rattle.moq_archive.types use loader-Loader, loader-Slot, loader-State
+from Rattle.moq_archive.types.loader-State use Held, Loading, Queued
+from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, length, ltb, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+
+abbrev pub total : (loader-Slot → ℕ) → List loader-Slot → ℕ
+total _ [] = 0
+total of (slot ∷ rest) = of slot + total of rest
+
+abbrev pub one_if : loader-State → (queued loading held : ℕ) → ℕ
+one_if Queued queued _ _ = queued
+one_if Loading _ loading _ = loading
+one_if Held _ _ held = held
+
+abbrev pub queued : loader-Slot → ℕ
+queued slot = one_if slot.state 1 0 0
+
+abbrev pub busy : loader-Slot → ℕ
+busy slot = one_if slot.state 0 1 0
+
+abbrev pub held : loader-Slot → ℕ
+held slot = one_if slot.state 0 0 1
+
+abbrev pub load : loader-Slot → ℕ
+load slot = one_if slot.state 0 slot.size slot.size
+
+-- Counts what would never fit.
+abbrev pub over : (budget : ℕ) → loader-Slot → ℕ
+over budget slot = cond (ltb budget slot.size) 1 0
+
+abbrev pub is : (key : ℕ) → loader-Slot → ℕ
+is key slot = cond (eqb (place slot.key) key) 1 0
+
+abbrev pub holds : (key : ℕ) → loader-Slot → ℕ
+holds key slot = cond (eqb (place slot.key) key) (held slot) 0
+
+abbrev pub loads : (key : ℕ) → loader-Slot → ℕ
+loads key slot = cond (eqb (place slot.key) key) (busy slot) 0
+
+abbrev pub SameCaps : (old new : loader-Loader) → Type 0
+SameCaps old new = (new.turns ≡ old.turns) × (new.budget ≡ old.budget) × (new.entries ≡ old.entries)
+
+abbrev pub At : List loader-Slot → (at : ℕ) → loader-Slot → Type 0
+At slots at slot = (get_elem? slots at ≡ Some slot) × (at < length slots)

@@ -1,0 +1,53 @@
+-- Reading a value from bytes that are all its own.
+from RattleGenerated.Prelude use ThisTarget
+mod Values ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_params.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_params.specs.Params use AddressFits
+from native.List use length
+from std.List use [], append-nil
+from std.Logic use inl, inr
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub value-front-returns-in_err-value-clause-inverse {𝓁} : needs.value-front-returns-in_err-value-clause-inverse-goal {𝓁}
+value-front-returns-in_err-value-clause-inverse T known value fits is =
+    let got = known.read-value.ensures.inverse value [] fits (grind_qf only (is, known.new-buf.ensures) ∙ sym (append-nil _)) in grind_qf only (got.0, known.in_err-value.is)
+
+pub value-front-returns-clause-inverse {𝓁} : needs.value-front-returns-clause-inverse-goal {𝓁}
+value-front-returns-clause-inverse T known value fits is =
+    let got = known.read-value.ensures.inverse value [] fits (grind_qf only (is, known.new-buf.ensures) ∙ sym (append-nil _)) in grind (got, known.in_ok-value.is, known.remaining.ensures)
+
+pub value-read_address-returns-in_err-parts-clause-inverse {𝓁} : needs.value-read_address-returns-in_err-parts-clause-inverse-goal {𝓁}
+value-read_address-returns-in_err-parts-clause-inverse known it fits is =
+    let got = known.front-parts.ensures.inverse ((it.v4), ((it.v6), (it.cid, it.token))) (fits.0, (fits.1, (fits.2, fits.3))) is in grind_qf only (got, known.in_err-parts.is)
+
+pub value-read_address-returns-clause-inverse {𝓁} : needs.value-read_address-returns-clause-inverse-goal {𝓁}
+value-read_address-returns-clause-inverse known it fits is =
+    let got = known.front-parts.ensures.inverse ((it.v4), ((it.v6), (it.cid, it.token))) (fits.0, (fits.1, (fits.2, fits.3))) is in
+    grind_qf only (got, fits, known.in_ok-parts.is, known.new.ensures, known.match-new.branch)
+
+pub value-impl-Value-read-returns-clause-fits {𝓁} : needs.value-impl-Value-read-returns-clause-fits-goal {𝓁}
+value-impl-Value-read-returns-clause-fits known value is =
+    elim known.match-kind.branch [
+      inl way ↦ grind
+      | inr (inl way) ↦ grind
+      | inr (inr (inl way)) ↦ grind
+      | inr (inr (inr (inl way))) ↦ grind
+      | inr (inr (inr (inr (inl way)))) ↦ grind --e
+      | inr (inr (inr (inr (inr (inl way))))) ↦ grind --f
+      | inr (inr (inr (inr (inr (inr way))))) ↦ grind --g
+    ]
+
+pub value-read_address-returns-clause-fits {𝓁} : needs.value-read_address-returns-clause-fits-goal {𝓁}
+value-read_address-returns-clause-fits known it is = 
+    elim known.match-new.branch [
+      inl way ↦ 
+        let parts = known.in_ok-parts.field-0.0 in
+        let bounds : ((parts.0.0 < 256 ^ 4) × (parts.0.1 < 256 ^ 2)) × ((parts.1.0.0 < 256 ^ 16) × (parts.1.0.1 < 256 ^ 2))
+            × (length parts.1.1.0 ≤ 20) × (length parts.1.1.1.field-0 ≡ 16) = grind in
+        let same = known.new.ensures.some way.in-Some.field-0 way.in-Some.is in
+        let one : it.0 ≡ way.in-Some.field-0 = grind_qf only (is, way.value-is) in
+        subst (λ any. AddressFits any) (sym (one ∙ same.0)) (bounds.0, bounds.1, bounds.2, bounds.3, same.1)
+      | inr way ↦ grind (is, way)
+    ]

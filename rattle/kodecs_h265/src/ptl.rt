@@ -1,0 +1,148 @@
+//! Profiles, tiers and levels.
+
+use crate::bits::BitReader;
+use crate::error::{ensure, ParseError};
+use crate::trace::Trace;
+
+/// A stream has at most this many sub-layers.
+pub const MAX_SUB_LAYERS: usize = 7;
+
+// Sets of profiles, where profile `n` has bit `31 - n`, as in the compatibility flags.
+const EXTENDED: u32 = 0x0ff0_0000;
+const UPTO_14_BIT: u32 = 0x0470_0000;
+const MAIN_10: u32 = 0x2000_0000;
+const INBLD: u32 = 0x7c50_0000;
+/// The profiles for screen content, 9 and 11.
+pub const SCREEN: u32 = 0x0050_0000;
+
+#[derive(Clone, Copy, Drop)]
+pub struct ProfileInfo {
+    space: u8,
+    tier: bool,
+    idc: u8,
+    /// The flag of profile 0 is the most significant bit.
+    compatibility: u32,
+    constraints: [u8; 6],
+    ghost few: { idc < 32 },
+}
+
+impl ProfileInfo {
+    fn absent() -> ProfileInfo {
+        ProfileInfo { space: 0, tier: false, idc: 0, compatibility: 0, constraints: [0; 6] }
+    }
+
+    /// Whether it is of one of these profiles, or compatible with one.
+    pub fn is(&self, profiles: u32) -> bool {
+        (self.compatibility | 0x8000_0000 >> self.idc as u32) & profiles != 0
+    }
+
+    fn read(r: &mut BitReader<'_>) -> Result<ProfileInfo, ParseError> {
+        let space = r.bits8(2)?;
+        let tier = r.flag()?;
+        let idc = r.bits8(5)?;
+        let compatibility = r.bits(32)?;
+        let constraints = [r.bits8(8)?, r.bits8(8)?, r.bits8(8)?, r.bits8(8)?, r.bits8(8)?, r.bits8(8)?];
+        Ok(ProfileInfo { space, tier, idc, compatibility, constraints })
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.byte(self.space);
+        out.flag(self.tier);
+        out.byte(self.idc);
+        out.number(self.compatibility);
+        out.slice(&self.constraints);
+        let [first, second, _, _, _, last] = self.constraints;
+        // Progressive, interlaced, non-packed and frame-only.
+        out.byte(first / 16);
+        // From 12 bits to one picture only, which only some profiles define. The others leave the rest reserved.
+        let extended = self.is(EXTENDED);
+        out.byte(if extended { first % 16 } else { 0 });
+        out.byte(if extended {
+            second / 8
+        } else if self.is(MAIN_10) {
+            second & 0x10
+        } else {
+            0
+        });
+        out.flag(extended && self.is(UPTO_14_BIT) && second & 4 != 0);
+        out.flag(self.is(INBLD) && last % 2 == 1);
+    }
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct ProfileTierLevel {
+    general: ProfileInfo,
+    level: u8,
+    profile_present: [bool; 6],
+    level_present: [bool; 6],
+    sub_layers: [ProfileInfo; 6],
+    sub_layer_levels: [u8; 6],
+}
+
+impl ProfileTierLevel {
+    pub fn general(&self) -> ProfileInfo {
+        self.general
+    }
+
+    /// 30 times the level, which can be any number.
+    pub fn level(&self) -> u8 {
+        self.level
+    }
+
+    pub fn read(r: &mut BitReader<'_>, max_sub_layers_minus1: u8) -> Result<ProfileTierLevel, ParseError> {
+        let count = max_sub_layers_minus1 as usize;
+        ensure(count < MAX_SUB_LAYERS, "max_sub_layers_minus1")?;
+        let mut it = ProfileTierLevel {
+            general: ProfileInfo::read(r)?,
+            level: r.bits8(8)?,
+            profile_present: [false; 6],
+            level_present: [false; 6],
+            sub_layers: [ProfileInfo::absent(); 6],
+            sub_layer_levels: [0; 6],
+        };
+        'present: for i in 0..count {
+            it.profile_present[i] = r.flag()?;
+            it.level_present[i] = r.flag()?;
+        }
+        if count > 0 {
+            // The flags are padded to those of 8 sub-layers.
+            r.skip(2 * (8 - count as u32))?;
+        }
+        'sub_layers: for i in 0..count {
+            if it.profile_present[i] {
+                it.sub_layers[i] = ProfileInfo::read(r)?;
+            }
+            if it.level_present[i] {
+                it.sub_layer_levels[i] = r.bits8(8)?;
+            }
+        }
+        Ok(it)
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        self.general.put(out);
+        out.byte(self.level);
+        out.flags(&self.profile_present);
+        out.flags(&self.level_present);
+        for it in &self.sub_layers {
+            it.put(out);
+        }
+        out.slice(&self.sub_layer_levels);
+    }
+}
+
+/// The most luma samples of a picture at this level. An unknown one counts as level 6.2.
+pub fn max_luma_samples(level: u8) -> u32
+    ensures { (1 ≤ result) × (result ≤ 35651584) }
+{
+    match level {
+        30 => 36_864,
+        60 => 122_880,
+        63 => 245_760,
+        90 => 552_960,
+        93 => 983_040,
+        120 | 123 => 2_228_224,
+        150 | 153 | 156 => 8_912_896,
+        _ => 35_651_584,
+    }
+}

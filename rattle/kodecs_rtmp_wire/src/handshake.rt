@@ -1,0 +1,245 @@
+//! The handshake that opens a connection. Each side sends a version, a packet of 1,536 bytes, and an answer to the
+//! other's packet. Flash Player 9 signs those with HMAC, and an older peer gets its own packet back.
+//!
+//! The caller gives the random bytes, so nothing here makes a system call.
+
+use crate::sha256::hmac;
+
+/// Packets 1 and 2 have this many bytes.
+pub const PACKET: usize = 1536;
+/// How many random bytes a handshake needs: for all of packet 1 but its first eight bytes, and for packet 2.
+pub const RANDOM: usize = 2 * PACKET - 8;
+
+/// The only version, which has no encryption.
+const VERSION: u8 = 3;
+const DIGEST: usize = 32;
+
+/// "Genuine Adobe Flash Media Server 001", and 32 bytes that only packet 2 is signed with too.
+const SERVER_KEY: [u8; 68] = [
+    0x47, 0x65, 0x6e, 0x75, 0x69, 0x6e, 0x65, 0x20, 0x41, 0x64, 0x6f, 0x62, 0x65, 0x20, 0x46, 0x6c, 0x61, 0x73, 0x68, 0x20,
+    0x4d, 0x65, 0x64, 0x69, 0x61, 0x20, 0x53, 0x65, 0x72, 0x76, 0x65, 0x72, 0x20, 0x30, 0x30, 0x31, 0xf0, 0xee, 0xc2, 0x4a,
+    0x80, 0x68, 0xbe, 0xe8, 0x2e, 0x00, 0xd0, 0xd1, 0x02, 0x9e, 0x7e, 0x57, 0x6e, 0xec, 0x5d, 0x2d, 0x29, 0x80, 0x6f, 0xab,
+    0x93, 0xb8, 0xe6, 0x36, 0xcf, 0xeb, 0x31, 0xae,
+];
+/// "Genuine Adobe Flash Player 001", and the same 32 bytes.
+const CLIENT_KEY: [u8; 62] = [
+    0x47, 0x65, 0x6e, 0x75, 0x69, 0x6e, 0x65, 0x20, 0x41, 0x64, 0x6f, 0x62, 0x65, 0x20, 0x46, 0x6c, 0x61, 0x73, 0x68, 0x20,
+    0x50, 0x6c, 0x61, 0x79, 0x65, 0x72, 0x20, 0x30, 0x30, 0x31, 0xf0, 0xee, 0xc2, 0x4a, 0x80, 0x68, 0xbe, 0xe8, 0x2e, 0x00,
+    0xd0, 0xd1, 0x02, 0x9e, 0x7e, 0x57, 0x6e, 0xec, 0x5d, 0x2d, 0x29, 0x80, 0x6f, 0xab, 0x93, 0xb8, 0xe6, 0x36, 0xcf, 0xeb,
+    0x31, 0xae,
+];
+const SERVER_NAME: usize = 36;
+const CLIENT_NAME: usize = 30;
+
+/// Which side we are.
+#[derive(Clone, Copy, Drop)]
+pub enum Side {
+    Server,
+    Client,
+}
+
+impl Side {
+    fn other(self) -> Side {
+        match self {
+            Side::Server => Side::Client,
+            Side::Client => Side::Server,
+        }
+    }
+}
+
+/// Signs `first` and `second` as this side signs its packet 1.
+fn sign(side: Side, first: &[u8], second: &[u8]) -> [u8; 32] {
+    match side {
+        Side::Server => hmac(&SERVER_KEY[..SERVER_NAME], first, second),
+        Side::Client => hmac(&CLIENT_KEY[..CLIENT_NAME], first, second),
+    }
+}
+
+/// Signs `bytes` as this side signs its packet 2.
+fn sign_answer(side: Side, bytes: &[u8]) -> [u8; 32] {
+    match side {
+        Side::Server => hmac(&SERVER_KEY, bytes, &[]),
+        Side::Client => hmac(&CLIENT_KEY, bytes, &[]),
+    }
+}
+
+/// Why a handshake failed.
+#[derive(Clone, Copy, Drop)]
+pub enum HandshakeError {
+    /// The peer doesn't speak version 3.
+    BadVersion,
+    /// The handshake has failed or finished before.
+    Finished,
+}
+
+#[derive(Clone, Copy, Drop)]
+enum Stage {
+    /// We have sent nothing.
+    Start,
+    /// Waits for the peer's version.
+    Version,
+    /// Waits for its packet 1.
+    Packet1,
+    /// Waits for its packet 2.
+    Packet2,
+    Finished,
+}
+
+/// One side of a handshake.
+#[derive(Drop)]
+pub struct Handshake {
+    side: Side,
+    stage: Stage,
+    /// The bytes of a packet that isn't whole. After the handshake, what followed it.
+    input: Vec<u8>,
+    random: Vec<u8>,
+    ghost enough: { length random ≡ 3064 },
+}
+
+impl Handshake {
+    /// `None` unless there are [`RANDOM`] random bytes, which nobody else may know.
+    pub fn new(side: Side, random: &[u8]) -> Option<Handshake> {
+        if random.len() != RANDOM {
+            return None;
+        }
+        let mut own = Vec::with_capacity(RANDOM);
+        own.extend_from_slice(random);
+        Some(Handshake { side, stage: Stage::Start, input: Vec::new(), random: own })
+    }
+
+    /// Appends our version and packet 1 to `out`, unless they were sent before. A client begins with this.
+    pub fn start(&mut self, out: &mut Vec<u8>) {
+        if let Stage::Start = self.stage {
+            self.stage = Stage::Version;
+            out.push(VERSION);
+            out.extend_from_slice(&self.packet1());
+        }
+    }
+
+    /// Reads bytes of the peer, and appends what we answer to `out`. It gives whether the handshake is complete, and an
+    /// error ends it. We don't check the peer's packet 2, since Flash Player signs it in another way.
+    pub fn process(&mut self, bytes: &[u8], out: &mut Vec<u8>) -> Result<bool, HandshakeError> {
+        let mut rest = bytes;
+        if let Stage::Finished = self.stage {
+            return Err(HandshakeError::Finished);
+        }
+        if let Stage::Start | Stage::Version = self.stage {
+            match rest {
+                &[] => {
+                    self.start(out);
+                    return Ok(false);
+                }
+                &[version, ref after @ ..] => {
+                    // Before we spend a signature on a peer that we can't talk to.
+                    if version != VERSION {
+                        self.stage = Stage::Finished;
+                        return Err(HandshakeError::BadVersion);
+                    }
+                    rest = after;
+                }
+            }
+            self.start(out);
+            self.stage = Stage::Packet1;
+        }
+        self.input.extend_from_slice(rest);
+        if let Stage::Packet1 = self.stage {
+            if self.input.len() < PACKET {
+                return Ok(false);
+            }
+            self.answer(out);
+            self.input = self.input.split_off(PACKET);
+            self.stage = Stage::Packet2;
+        }
+        if self.input.len() < PACKET {
+            return Ok(false);
+        }
+        self.input = self.input.split_off(PACKET);
+        self.stage = Stage::Finished;
+        Ok(true)
+    }
+
+    /// What the peer sent after a complete handshake.
+    pub fn remaining(&self) -> &[u8] {
+        self.input.as_slice()
+    }
+
+    fn packet1(&self) -> [u8; 1536] {
+        let mut packet = [0; 1536];
+        // The time is 0. A version of Flash comes next.
+        packet[4] = 128;
+        packet[6] = 7;
+        packet[7] = 2;
+        let mut at = 8;
+        'random: while at < PACKET {
+            packet[at] = self.random[at - 8];
+            at += 1;
+        }
+        let offset = match self.side {
+            Side::Server => server_offset(&packet),
+            Side::Client => client_offset(&packet),
+        };
+        let digest = sign(self.side, &packet[..offset], &packet[offset + DIGEST..]);
+        let mut i = 0;
+        'digest: while i < DIGEST {
+            packet[offset + i] = digest[i];
+            i += 1;
+        }
+        packet
+    }
+
+    /// Appends our packet 2, which answers the peer's packet 1.
+    fn answer(&self, out: &mut Vec<u8>)
+        requires { 1536 ≤ length self.now.input }
+    {
+        let packet = &self.input[..PACKET];
+        match digest_of(self.side.other(), packet) {
+            // A peer that doesn't sign wants its own packet back.
+            None => out.extend_from_slice(packet),
+            Some(digest) => {
+                let random = &self.random[PACKET - 8..RANDOM - DIGEST];
+                let key = sign_answer(self.side, &digest);
+                out.extend_from_slice(random);
+                out.extend_from_slice(&hmac(&key, random, &[]));
+            }
+        }
+    }
+}
+
+/// The digest in a packet 1 that `side` signed. Peers put it in either of two places.
+fn digest_of(side: Side, packet: &[u8]) -> Option<[u8; 32]>
+    requires { length packet.now ≡ 1536 }
+{
+    match digest_at(side, packet, client_offset(packet)) {
+        Some(digest) => Some(digest),
+        None => digest_at(side, packet, server_offset(packet)),
+    }
+}
+
+fn digest_at(side: Side, packet: &[u8], offset: usize) -> Option<[u8; 32]>
+    requires { length packet.now ≡ 1536 }
+    requires { offset + 32 ≤ 1536 }
+{
+    let digest = sign(side, &packet[..offset], &packet[offset + DIGEST..]);
+    let mut i = 0;
+    'compare: while i < DIGEST {
+        if packet[offset + i] != digest[i] {
+            return None;
+        }
+        i += 1;
+    }
+    Some(digest)
+}
+
+fn client_offset(packet: &[u8]) -> usize
+    requires { length packet.now ≡ 1536 }
+    ensures { result < 740 }
+{
+    (packet[8] as usize + packet[9] as usize + packet[10] as usize + packet[11] as usize) % 728 + 12
+}
+
+fn server_offset(packet: &[u8]) -> usize
+    requires { length packet.now ≡ 1536 }
+    ensures { result < 1504 }
+{
+    (packet[772] as usize + packet[773] as usize + packet[774] as usize + packet[775] as usize) % 728 + 776
+}

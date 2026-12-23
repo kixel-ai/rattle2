@@ -1,9 +1,10 @@
-//! What moq-net adds to the route layer: where two sets of regions disagree, and how a session that the router closed counts.
+//! What moq-net adds to the route layer: where two sets of regions disagree, how a session that the router closed
+//! counts, and how one is left.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::moq::{Moved, Path, close, scopes};
-use crate::script::{Script, put, put_path};
+use crate::moq::{Moved, Path, close, leave, scopes};
+use crate::script::{Script, put, put_bool, put_path};
 
 fn put_moved(out: &mut Vec<u8>, moved: Vec<Moved>, map: &BTreeMap<Path, u64>) {
     put(out, moved.len() as u64);
@@ -20,6 +21,11 @@ pub fn run(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for error in 0..10 {
         out.push(close(error));
+    }
+    for relay in [false, true] {
+        for said in leave(relay) {
+            put_bool(&mut out, said);
+        }
     }
     let mut map: BTreeMap<Path, u64> = BTreeMap::new();
     let size = script.below(30);

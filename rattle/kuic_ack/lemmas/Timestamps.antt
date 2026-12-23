@@ -1,0 +1,70 @@
+-- What is read of when packets arrived, one number at a time.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_ack.specs.Timestamps use Earlier, IsBack, Stamps, Times, back
+from Rattle.kuic_base.specs.Sets use All
+from Rattle.kuic_base.specs.Varints use ReadsVarint
+from native.List use get_elem?, length
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One more in front
+
+pub stamps_more : (ranges less largest : ℕ) (last : Option ℕ) (first many tail : List ℕ) (gap count : ℕ) → ranges ≡ suc less
+    → ReadsVarint first gap → ReadsVarint many count → gap ≤ largest → count ≤ largest - gap + 1
+    → Times count last tail (Stamps less largest)
+    → Stamps ranges largest last (first ++ (many ++ tail))
+stamps_more _ _ largest last first many tail gap count is one two low few times =
+    subst (λ it. Stamps it largest last (first ++ (many ++ tail))) (sym is)
+      (first, many, tail, gap, count, refl, one, two, low, few, times)
+
+pub times_more : (count less : ℕ) (last : Option ℕ) (delta tail : List ℕ) (value : ℕ) (Rest : Option ℕ → List ℕ → Type 0)
+    → count ≡ suc less → ReadsVarint delta value → IsBack last value → Times less (some (back last value)) tail Rest
+    → Times count last (delta ++ tail) Rest
+times_more _ _ last delta tail value Rest is reads fits times =
+    subst (λ it. Times it last (delta ++ tail) Rest) (sym is) (delta, tail, value, refl, reads, fits, times)
+
+-- ---- The one in front
+
+abbrev pub Range : (less largest : ℕ) (last : Option ℕ) (bytes : List ℕ) → Type 0
+Range less largest last bytes =
+    (first many after : List ℕ) × (gap count : ℕ)
+    × (bytes ≡ first ++ (many ++ after))
+    × ReadsVarint first gap × ReadsVarint many count
+    × (gap ≤ largest) × (count ≤ largest - gap + 1)
+    × Times count last after (Stamps less largest)
+
+pub stamps_first : (ranges less largest : ℕ) (last : Option ℕ) (bytes : List ℕ) → ranges ≡ suc less
+    → Stamps ranges largest last bytes → Range less largest last bytes
+stamps_first _ _ largest last bytes is stamps = subst (λ it. Stamps it largest last bytes) is stamps
+
+abbrev pub Time : (less : ℕ) (last : Option ℕ) (bytes : List ℕ) → (Option ℕ → List ℕ → Type 0) → Type 0
+Time less last bytes Rest =
+    (delta after : List ℕ) × (value : ℕ)
+    × (bytes ≡ delta ++ after) × ReadsVarint delta value × IsBack last value
+    × Times less (some (back last value)) after Rest
+
+pub times_first : (count less : ℕ) (last : Option ℕ) (bytes : List ℕ) (Rest : Option ℕ → List ℕ → Type 0) → count ≡ suc less
+    → Times count last bytes Rest → Time less last bytes Rest
+times_first _ _ last bytes Rest is times = subst (λ it. Times it last bytes Rest) is times
+
+pub times_none : (count : ℕ) (last : Option ℕ) (bytes : List ℕ) (Rest : Option ℕ → List ℕ → Type 0) → count ≡ 0
+    → Times count last bytes Rest → Rest last bytes
+times_none zero _ _ _ _ rest = rest
+times_none (suc _) _ _ _ is _ = absurd (omega is)
+
+-- ---- Arrivals
+
+pub earlier_at : (last : ℕ) (list : List (ℕ × ℕ)) (at : ℕ) (one : ℕ × ℕ) → Earlier last list → get_elem? list at ≡ some one
+    → one.1 ≤ last
+earlier_at _ [] _ _ _ is = absurd (grind_qf only is)
+earlier_at _ (it ∷ more) zero one earlier is = grind_qf only (is, earlier.0)
+earlier_at last (it ∷ more) (suc at) one earlier is =
+    omega (earlier_at it.1 more at one earlier.1 is, earlier.0)
+
+pub earlier_next : (last : ℕ) (list : List (ℕ × ℕ)) (at : ℕ) (one two : ℕ × ℕ) → Earlier last list
+    → get_elem? list at ≡ some one → get_elem? list (suc at) ≡ some two → two.1 ≤ one.1
+earlier_next _ [] _ _ _ _ is _ = absurd (grind_qf only is)
+earlier_next _ (it ∷ more) zero one two earlier is then_ =
+    let here : it.1 ≡ one.1 = grind_qf only is in omega (earlier_at it.1 more 0 two earlier.1 then_, here)
+earlier_next last (it ∷ more) (suc at) one two earlier is then_ = earlier_next it.1 more at one two earlier.1 is then_

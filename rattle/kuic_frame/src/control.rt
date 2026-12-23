@@ -1,0 +1,242 @@
+//! The frames that manage streams, connection IDs and paths.
+
+use crate::kind::{self, put};
+use kuic_base::coding::Reader;
+use kuic_base::varint::VarInt;
+use kuic_fields::{ConnectionId, Error, Field, MAX_CID_SIZE, PathId, PathStatus, RESET_TOKEN_SIZE, ResetToken, StreamId};
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+/// A stream ends early.
+#[derive(Debug, Copy, Clone)]
+pub struct ResetStream {
+    pub id: StreamId,
+    pub error_code: VarInt,
+    pub final_offset: VarInt,
+    /// How much of it is still delivered, if this is a RESET_STREAM_AT.
+    pub reliable_size: Option<VarInt>,
+}
+
+impl ResetStream {
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let body = (self.id, (self.error_code, self.final_offset));
+        match self.reliable_size {
+            None => put(out, kind::RESET_STREAM, &body),
+            Some(size) => {
+                put(out, kind::RESET_STREAM_AT, &body);
+                size.write(out);
+            }
+        }
+    }
+}
+
+/// Asks to reset a stream.
+#[derive(Debug, Copy, Clone)]
+pub struct StopSending {
+    pub id: StreamId,
+    pub error_code: VarInt,
+}
+
+impl StopSending {
+    pub fn write(&self, out: &mut Vec<u8>) {
+        put(out, kind::STOP_SENDING, &(self.id, self.error_code));
+    }
+}
+
+/// Another name for the peer to address. It isn't empty, and doesn't retire itself.
+#[derive(Copy, Clone)]
+pub struct NewConnectionId {
+    path: Option<VarInt>,
+    sequence: VarInt,
+    retire_prior_to: VarInt,
+    id: ConnectionId,
+    reset_token: ResetToken,
+    ghost fits: { (retire_prior_to ≤ sequence) × (0 < length id) },
+}
+
+impl NewConnectionId {
+    /// None, if the ID is empty or `retire_prior_to` is after `sequence`.
+    pub fn new(path: Option<VarInt>, sequence: VarInt, retire_prior_to: VarInt, id: ConnectionId, reset_token: ResetToken)
+        -> Option<NewConnectionId>
+        ensures {
+            (retire_prior_to ≤ sequence) × (0 < length id)
+            → result ≡ Some (record { path = path; sequence = sequence; retire_prior_to = retire_prior_to; id = id; reset_token = reset_token })
+        }
+    {
+        if id.is_empty() || retire_prior_to.into_inner() > sequence.into_inner() {
+            return None;
+        }
+        Some(NewConnectionId { path, sequence, retire_prior_to, id, reset_token })
+    }
+
+    /// The path that it is for, if this is a PATH_NEW_CONNECTION_ID.
+    pub fn path(&self) -> Option<VarInt> {
+        self.path
+    }
+
+    pub fn sequence(&self) -> VarInt
+        ensures { (result ≡ self.now.sequence) × (self.now.retire_prior_to ≤ result) }
+    {
+        self.sequence
+    }
+
+    pub fn retire_prior_to(&self) -> VarInt
+        ensures { (result ≡ self.now.retire_prior_to) × (result ≤ self.now.sequence) }
+    {
+        self.retire_prior_to
+    }
+
+    pub fn id(&self) -> ConnectionId
+        ensures { (result ≡ self.now.id) × (0 < length result) }
+    {
+        self.id
+    }
+
+    pub fn reset_token(&self) -> ResetToken {
+        self.reset_token
+    }
+
+    /// Reads what follows the type and any path.
+    pub fn read(buf: &mut Reader<'_>, path: Option<VarInt>) -> Result<NewConnectionId, Error>
+        ensures { (it : _) → result ≡ Ok it → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        let (sequence, retire_prior_to): (VarInt, VarInt) = Field::read(buf)?;
+        if retire_prior_to.into_inner() > sequence.into_inner() {
+            return Err(Error::Malformed);
+        }
+        let (id, reset_token): (ConnectionId, ResetToken) = {
+            let id = ConnectionId::read(buf)?;
+            if id.is_empty() {
+                return Err(Error::Malformed);
+            }
+            (id, ResetToken::read(buf)?)
+        };
+        Ok(NewConnectionId { path, sequence, retire_prior_to, id, reset_token })
+    }
+
+    /// The most bytes that it takes.
+    pub fn size_bound(&self) -> usize {
+        let most = 1 + 8 + 8 + 1 + MAX_CID_SIZE + RESET_TOKEN_SIZE;
+        if self.path.is_some() { most + 1 + 8 } else { most }
+    }
+
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let body = (self.sequence, (self.retire_prior_to, (self.id, self.reset_token)));
+        match self.path {
+            None => put(out, kind::NEW_CONNECTION_ID, &body),
+            Some(path) => put(out, kind::PATH_NEW_CONNECTION_ID, &(path, body)),
+        }
+    }
+}
+
+/// A name that the peer won't use any more.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct RetireConnectionId {
+    /// The path that it was for, if this is a PATH_RETIRE_CONNECTION_ID.
+    pub path: Option<VarInt>,
+    pub sequence: VarInt,
+}
+
+impl RetireConnectionId {
+    /// The most bytes that it takes.
+    pub fn size_bound(&self) -> usize {
+        if self.path.is_some() { 2 + 8 + 8 } else { 1 + 8 }
+    }
+
+    pub fn write(&self, out: &mut Vec<u8>) {
+        match self.path {
+            None => put(out, kind::RETIRE_CONNECTION_ID, &self.sequence),
+            Some(path) => put(out, kind::PATH_RETIRE_CONNECTION_ID, &(path, self.sequence)),
+        }
+    }
+}
+
+/// How often the peer is to acknowledge.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct AckFrequency {
+    pub sequence: VarInt,
+    pub ack_eliciting_threshold: VarInt,
+    pub request_max_ack_delay: VarInt,
+    pub reordering_threshold: VarInt,
+}
+
+impl AckFrequency {
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let last = (self.request_max_ack_delay, self.reordering_threshold);
+        put(out, kind::ACK_FREQUENCY, &(self.sequence, (self.ack_eliciting_threshold, last)));
+    }
+}
+
+/// An address, as it is on the wire.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Address {
+    V4(Ipv4Addr),
+    V6(Ipv6Addr),
+}
+
+/// Where the peer's packets came from (draft-ietf-quic-address-discovery).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct ObservedAddress {
+    pub sequence: VarInt,
+    pub ip: Address,
+    pub port: u16,
+}
+
+impl ObservedAddress {
+    pub fn write(&self, out: &mut Vec<u8>) {
+        match self.ip {
+            Address::V4(ip) => put(out, kind::OBSERVED_ADDRESS_V4, &(self.sequence, (ip, self.port))),
+            Address::V6(ip) => put(out, kind::OBSERVED_ADDRESS_V6, &(self.sequence, (ip, self.port))),
+        }
+    }
+}
+
+/// A path ends.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct PathAbandon {
+    pub path: VarInt,
+    pub error_code: VarInt,
+}
+
+impl PathAbandon {
+    pub fn write(&self, out: &mut Vec<u8>) {
+        put(out, kind::PATH_ABANDON, &(self.path, self.error_code));
+    }
+}
+
+/// Raises how many bytes the peer may send on all streams together.
+pub fn write_max_data(out: &mut Vec<u8>, max: VarInt)
+    ensures { out.new ≡ out.old ++ (specs.varint 0x10 ++ specs.varint max) }
+{
+    put(out, kind::MAX_DATA, &max);
+}
+
+/// Raises the offset up to which the peer may send on a stream.
+pub fn write_max_stream_data(out: &mut Vec<u8>, id: StreamId, offset: VarInt)
+    ensures { out.new ≡ out.old ++ (specs.varint 0x11 ++ (specs.varint id.field-0 ++ specs.varint offset)) }
+{
+    put(out, kind::MAX_STREAM_DATA, &(id, offset));
+}
+
+/// Writes whether a path is to be used.
+pub fn write_path_status(out: &mut Vec<u8>, path: VarInt, sequence: VarInt, status: PathStatus) {
+    let ty = match status {
+        PathStatus::Available => kind::PATH_STATUS_AVAILABLE,
+        PathStatus::Backup => kind::PATH_STATUS_BACKUP,
+    };
+    put(out, ty, &(path, sequence));
+}
+
+/// Raises the number of the last path that the peer may open.
+pub fn write_max_path_id(out: &mut Vec<u8>, max: PathId) {
+    put(out, kind::MAX_PATH_ID, &VarInt::from(max));
+}
+
+/// Says that the peer's limit keeps a path from being opened.
+pub fn write_paths_blocked(out: &mut Vec<u8>, max: PathId) {
+    put(out, kind::PATHS_BLOCKED, &VarInt::from(max));
+}
+
+/// Says that a path has no connection ID left.
+pub fn write_path_cids_blocked(out: &mut Vec<u8>, path: PathId, next: VarInt) {
+    put(out, kind::PATH_CIDS_BLOCKED, &(VarInt::from(path), next));
+}

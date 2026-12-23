@@ -1,12 +1,11 @@
 //! Object Properties: what a relay passes on with an object, and what it interprets.
 
 use moq_coding::coding::{Decoder, Encoder};
-use moq_coding::object::{Block, Properties, Property, Value};
+use moq_coding::object::{Block, Properties};
 use moq_coding::{Error, SessionError, StreamError};
 
 use crate::Version;
 use crate::group::MAX_OBJECT_EXTENSIONS;
-use crate::parameters::encode_pairs;
 
 /// Draft-22 assigns property 0x06 to SUBGROUP_DELIVERY_TIMEOUT.
 const DELIVERY_TIMEOUT: u64 = 0x06;
@@ -93,13 +92,22 @@ struct Known {
     group_fin: Option<u64>,
 }
 
-/// Every property of an object.
-#[derive(Drop)]
-struct List {
-    values: Vec<Property>,
+/// What an object's properties say, once all of them were read.
+#[derive(Clone, Copy, Drop)]
+struct Found {
+    /// Those outside the Immutable Properties and inside.
     known: Known,
-    sealed_inflated: Option<u64>,
+    sealed: Known,
+    /// Whether [`DELIVERY_TIMEOUT`] is one of the Immutable Properties.
+    sealed_timeout: bool,
     immutable: bool,
+}
+
+/// A property's value, where it was read from.
+#[derive(Clone, Copy, Drop)]
+enum Raw<'a> {
+    Int(u64),
+    Bytes(&'a [u8]),
 }
 
 fn once(place: &mut Option<u64>, value: u64) -> Result<(), Error> {
@@ -148,85 +156,130 @@ impl Known {
     }
 }
 
-/// Reads one property, whose number is after `previous`.
-fn next(r: &mut Decoder<'_>, previous: u64, known: &mut Known) -> Result<Property, Error>
+/// Reads one property and its number, which is after `previous`.
+fn next<'a>(r: &mut Decoder<'a>, previous: u64) -> Result<(u64, Raw<'a>), Error>
     ensures took { (it : _) → result ≡ Ok it → length r.new.buf.now < length r.old.buf.now }
 {
     let Some(id) = previous.checked_add(r.varint()?) else { return Err(Error::MalformedTrack) };
     if id % 2 == 0 {
-        let value = r.varint()?;
-        known.take(id, value)?;
-        return Ok(Property { id, value: Value::Int(value) });
+        return Ok((id, Raw::Int(r.varint()?)));
     }
     let bytes = r.bytes()?;
     if bytes.len() > 0xffff {
         return Err(Error::MalformedTrack);
     }
-    Ok(Property { id, value: Value::Bytes(bytes.to_vec()) })
+    Ok((id, Raw::Bytes(bytes)))
 }
 
-/// The Immutable Properties, which can't hold others.
-fn sealed_list(data: &[u8], version: Version) -> Result<List, Error> {
+/// Reads the Immutable Properties, which can't hold others. Says too whether [`DELIVERY_TIMEOUT`] is there.
+fn scan_sealed(data: &[u8], version: Version) -> Result<(Known, bool), Error> {
     let mut r = Decoder::new(data, version.form());
     let mut known = Known::default();
-    let mut values = Vec::new();
+    let mut timeout = false;
     let mut previous = 0;
     while !r.is_empty() {
-        let property = next(&mut r, previous, &mut known)?;
-        if property.id == IMMUTABLE {
+        let (id, value) = next(&mut r, previous)?;
+        if id == IMMUTABLE {
             return Err(Error::MalformedTrack);
         }
-        previous = property.id;
-        values.push(property);
+        if let Raw::Int(value) = value {
+            known.take(id, value)?;
+            timeout |= id == DELIVERY_TIMEOUT;
+        }
+        previous = id;
     }
-    Ok(List { values, known, sealed_inflated: None, immutable: false })
+    Ok((known, timeout))
 }
 
-fn list(data: &[u8], version: Version) -> Result<List, Error> {
+/// Reads all of an object's properties, and keeps none of them.
+fn scan(data: &[u8], version: Version) -> Result<Found, Error> {
     let mut r = Decoder::new(data, version.form());
-    let mut known = Known::default();
-    let mut values = Vec::new();
+    let mut found = Found { known: Known::default(), sealed: Known::default(), sealed_timeout: false, immutable: false };
     let mut previous = 0;
-    let mut immutable = false;
-    let mut sealed_inflated = None;
     while !r.is_empty() {
-        let property = next(&mut r, previous, &mut known)?;
-        if let Value::Bytes(bytes) = &property.value {
-            if property.id == IMMUTABLE {
-                if immutable {
-                    return Err(Error::MalformedTrack);
+        let (id, value) = next(&mut r, previous)?;
+        match value {
+            Raw::Int(value) => found.known.take(id, value)?,
+            Raw::Bytes(bytes) => {
+                if id == IMMUTABLE {
+                    if found.immutable {
+                        return Err(Error::MalformedTrack);
+                    }
+                    found.immutable = true;
+                    let Ok((sealed, timeout)) = scan_sealed(bytes, version) else { return Err(Error::MalformedTrack) };
+                    found.sealed = sealed;
+                    found.sealed_timeout = timeout;
+                    found.known.merge(sealed)?;
                 }
-                immutable = true;
-                let Ok(sealed) = sealed_list(bytes, version) else { return Err(Error::MalformedTrack) };
-                sealed_inflated = sealed.known.inflated;
-                known.merge(sealed.known)?;
             }
         }
-        previous = property.id;
-        values.push(property);
+        previous = id;
     }
-    Ok(List { values, known, sealed_inflated, immutable })
+    Ok(found)
 }
 
-fn serialize(values: Vec<Property>, version: Version) -> Result<Vec<u8>, Error> {
-    let mut w = Encoder::new(Vec::new(), version.form());
-    encode_pairs(&mut w, values)?;
-    Ok(w.finish())
+/// Writes properties in ascending order, each number as what it adds to the one before.
+#[derive(Drop)]
+struct Writer {
+    w: Encoder,
+    previous: u64,
 }
 
-/// All but the properties with this number.
-fn without(values: Vec<Property>, id: u64) -> Vec<Property> {
-    let mut kept = Vec::with_capacity(values.len());
-    for property in values {
-        if property.id != id {
-            kept.push(property);
+impl Writer {
+    fn new(room: usize, version: Version) -> Writer {
+        Writer { w: Encoder::new(Vec::with_capacity(room), version.form()), previous: 0 }
+    }
+
+    fn put(&mut self, id: u64, value: Raw<'_>) -> Result<(), Error> {
+        // They ascend, so there is always one.
+        let Some(delta) = id.checked_sub(self.previous) else { return Err(Error::MalformedTrack) };
+        self.w.varint(delta)?;
+        self.previous = id;
+        match value {
+            Raw::Int(value) => self.w.varint(value)?,
+            Raw::Bytes(bytes) => self.w.bytes(bytes)?,
         }
+        Ok(())
     }
-    kept
+
+    fn finish(self) -> Vec<u8> {
+        let Writer { w, previous: _ } = self;
+        w.finish()
+    }
 }
 
-fn int(id: u64, value: u64) -> Property {
-    Property { id, value: Value::Int(value) }
+/// Writes properties of version `source` that [`scan`] read as those of `version`, but for the numbers in `without`, and
+/// with one more if there is an `extra`.
+fn rewrite(
+    data: &[u8],
+    source: Version,
+    version: Version,
+    without: &[u64],
+    extra: Option<(u64, u64)>,
+) -> Result<Vec<u8>, Error> {
+    let mut r = Decoder::new(data, source.form());
+    // Seldom does it grow, as when a varint is wider in the other version.
+    let mut out = Writer::new(data.len().saturating_add(if extra.is_some() { 16 } else { 0 }), version);
+    let mut extra = extra;
+    let mut previous = 0;
+    while !r.is_empty() {
+        let (id, value) = next(&mut r, previous)?;
+        previous = id;
+        if without.contains(&id) {
+            continue;
+        }
+        if let Some((own, value)) = extra {
+            if own < id {
+                out.put(own, Raw::Int(value))?;
+                extra = None;
+            }
+        }
+        out.put(id, value)?;
+    }
+    if let Some((own, value)) = extra {
+        out.put(own, Raw::Int(value))?;
+    }
+    Ok(out.finish())
 }
 
 /// The Object ID and the properties of the empty object that says where a timed group ends.
@@ -238,40 +291,28 @@ pub fn group_fin(
     gap: Option<u64>,
 ) -> Result<(u64, Properties), Error> {
     let (id, tie) = timestamp_object_id(start, prior, end);
-    let mut values = Vec::with_capacity(3);
+    let mut out = Writer::new(16, version);
     if let Some(gap) = gap {
-        values.push(int(PRIOR_GROUP_ID_GAP, gap));
+        out.put(PRIOR_GROUP_ID_GAP, Raw::Int(gap))?;
     }
     if tie > 0 {
-        values.push(int(TIMESTAMP_TIE, tie));
+        out.put(TIMESTAMP_TIE, Raw::Int(tie))?;
     }
-    values.push(int(GROUP_FIN, 0));
-    Ok((id, Properties { block: block(values, version)? }))
+    out.put(GROUP_FIN, Raw::Int(0))?;
+    Ok((id, Properties { block: Some(Block { bytes: out.finish(), immutable: false }) }))
 }
 
 /// The properties that this side adds to an object.
 pub fn own_properties(group_gap: Option<u64>, tie: Option<u64>, version: Version) -> Result<Vec<u8>, Error> {
-    let mut values = Vec::with_capacity(2);
+    let mut out = Writer::new(0, version);
     if let Some(gap) = group_gap {
-        values.push(int(PRIOR_GROUP_ID_GAP, gap));
+        out.put(PRIOR_GROUP_ID_GAP, Raw::Int(gap))?;
     }
     match tie {
-        Some(tie) if tie > 0 => values.push(int(TIMESTAMP_TIE, tie)),
+        Some(tie) if tie > 0 => out.put(TIMESTAMP_TIE, Raw::Int(tie))?,
         _ => {}
     }
-    serialize(values, version)
-}
-
-/// These properties as they are on the wire.
-pub fn block(values: Vec<Property>, version: Version) -> Result<Option<Block>, Error> {
-    if values.is_empty() {
-        return Ok(None);
-    }
-    let mut immutable = false;
-    for property in values.iter() {
-        immutable |= property.id == IMMUTABLE;
-    }
-    Ok(Some(Block { bytes: serialize(values, version)?, immutable }))
+    Ok(out.finish())
 }
 
 /// What [`check`] finds.
@@ -291,12 +332,12 @@ pub fn check(bytes: &[u8], version: Version) -> Result<Checked, Error> {
         return Err(Error::MalformedTrack);
     }
     // They are in ascending order, since each number is written as what it adds.
-    let parsed = list(bytes, version)?;
-    let fin_tie = match parsed.known.group_fin {
-        Some(_) => Some(parsed.known.tie.unwrap_or(0)),
+    let found = scan(bytes, version)?;
+    let fin_tie = match found.known.group_fin {
+        Some(_) => Some(found.known.tie.unwrap_or(0)),
         None => None,
     };
-    Ok(Checked { fin_tie, immutable: parsed.immutable, gap: parsed.known.gap })
+    Ok(Checked { fin_tie, immutable: found.immutable, gap: found.known.gap })
 }
 
 fn is_too_big(len: usize) -> Result<(), Error> {
@@ -308,19 +349,19 @@ pub fn compression(data: Vec<u8>, version: Version, inflated: Option<u64>) -> Re
     if data.is_empty() && inflated.is_none() {
         return Ok(data);
     }
-    let List { values, sealed_inflated, .. } = list(&data, version)?;
-    if let Some(sealed) = sealed_inflated {
+    let found = scan(&data, version)?;
+    if let Some(sealed) = found.sealed.inflated {
         return if inflated == Some(sealed) {
-            serialize(values, version)
+            rewrite(&data, version, version, &[], None)
         } else {
             Err(Error::Stream(StreamError::NotSupported))
         };
     }
-    let mut values = without(values, INFLATED);
-    if let Some(size) = inflated {
-        values.push(int(INFLATED, size));
-    }
-    let out = serialize(values, version)?;
+    let extra = match inflated {
+        Some(size) => Some((INFLATED, size)),
+        None => None,
+    };
+    let out = rewrite(&data, version, version, &[INFLATED], extra)?;
     is_too_big(out.len())?;
     Ok(out)
 }
@@ -328,12 +369,6 @@ pub fn compression(data: Vec<u8>, version: Version, inflated: Option<u64>) -> Re
 /// An object says how many bytes it inflates to exactly if its track is compressed.
 pub fn check_inflated(size: Option<u64>, compressed: bool) -> Result<Option<u64>, Error> {
     if size.is_some() == compressed { Ok(size) } else { Err(Error::MalformedTrack) }
-}
-
-/// The properties in a block.
-pub fn values(block: &Block, version: Version) -> Result<Vec<Property>, Error> {
-    let List { values, .. } = list(&block.bytes, version)?;
-    Ok(values)
 }
 
 /// Reads an object's properties.
@@ -348,9 +383,9 @@ pub fn unframed(data: &[u8], version: Version) -> Result<Properties, Error> {
 }
 
 fn decode(data: &[u8], version: Version, framed: bool) -> Result<Decoded, Error> {
-    let List { values, known, .. } = list(data, version)?;
-    let values = if framed { without(values, INFLATED) } else { values };
-    let properties = Properties { block: block(values, version)? };
+    let Found { known, immutable, .. } = scan(data, version)?;
+    let bytes = rewrite(data, version, version, if framed { &[INFLATED] } else { &[] }, None)?;
+    let properties = Properties { block: if bytes.is_empty() { None } else { Some(Block { bytes, immutable }) } };
     is_too_big(properties.heap())?;
     Ok(Decoded {
         properties,
@@ -372,13 +407,12 @@ pub fn write(properties: &Properties, source: Option<Version>, version: Version)
         // The common case: the block is already what this draft would send.
         return Ok(block.bytes.clone());
     }
-    let values = values(block, source)?;
-    if sealed_key(&values, source, DELIVERY_TIMEOUT)? {
+    if scan(&block.bytes, source)?.sealed_timeout {
         return Err(Error::Stream(StreamError::NotSupported));
     }
     // Another draft's varints can be wider, so a block re-encoded for it may not fit: refused, as the receiver would
     // refuse it.
-    let out = serialize(without(values, DELIVERY_TIMEOUT), version)?;
+    let out = rewrite(&block.bytes, source, version, &[DELIVERY_TIMEOUT], None)?;
     is_too_big(out.len())?;
     Ok(out)
 }
@@ -393,39 +427,21 @@ pub fn write_with_tie(
     let Some(tie) = tie else { return write(properties, source, version) };
     let Some(block) = &properties.block else { return own_properties(None, tie, version) };
     let Some(source) = source else { return Err(Error::MalformedTrack) };
-    let mut values = values(block, source)?;
-    if has_delivery_timeout(source) != has_delivery_timeout(version) {
-        if sealed_key(&values, source, DELIVERY_TIMEOUT)? {
-            return Err(Error::Stream(StreamError::NotSupported));
-        }
-        values = without(values, DELIVERY_TIMEOUT);
-    }
-    if sealed_key(&values, source, TIMESTAMP_TIE)? || sealed_key(&values, source, PRIOR_OBJECT_ID_GAP)? {
+    let found = scan(&block.bytes, source)?;
+    let drops_timeout = has_delivery_timeout(source) != has_delivery_timeout(version);
+    if (drops_timeout && found.sealed_timeout) || found.sealed.tie.is_some() || found.sealed.gap.is_some() {
         return Err(Error::Stream(StreamError::NotSupported));
     }
-    let mut values = without(without(values, TIMESTAMP_TIE), PRIOR_OBJECT_ID_GAP);
-    match tie {
-        Some(tie) if tie > 0 => values.push(int(TIMESTAMP_TIE, tie)),
-        _ => {}
-    }
-    let out = serialize(values, version)?;
+    let without: &[u64] = if drops_timeout {
+        &[DELIVERY_TIMEOUT, TIMESTAMP_TIE, PRIOR_OBJECT_ID_GAP]
+    } else {
+        &[TIMESTAMP_TIE, PRIOR_OBJECT_ID_GAP]
+    };
+    let extra = match tie {
+        Some(tie) if tie > 0 => Some((TIMESTAMP_TIE, tie)),
+        _ => None,
+    };
+    let out = rewrite(&block.bytes, source, version, without, extra)?;
     is_too_big(out.len())?;
     Ok(out)
-}
-
-/// Whether the Immutable Properties have this one.
-fn sealed_key(values: &[Property], version: Version, id: u64) -> Result<bool, Error> {
-    for property in values {
-        if property.id == IMMUTABLE {
-            let Value::Bytes(bytes) = &property.value else { return Err(Error::MalformedTrack) };
-            let List { values: sealed, .. } = sealed_list(bytes, version)?;
-            for property in sealed.iter() {
-                if property.id == id {
-                    return Ok(true);
-                }
-            }
-            return Ok(false);
-        }
-    }
-    Ok(false)
 }

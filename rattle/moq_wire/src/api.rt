@@ -193,9 +193,9 @@ pub fn named(versions: Vec<Version>) -> Versions {
 
 /// Writes a varint that fits.
 pub fn append_varint(bytes: &mut Vec<u8>, value: u64, draft: Draft) {
-    let mut w = Encoder::new(Vec::new(), draft.form());
+    let mut w = Encoder::new(std::mem::take(bytes), draft.form());
     let _ = w.varint(value);
-    bytes.extend_from_slice(&w.finish());
+    *bytes = w.finish();
 }
 
 /// An object that only says where its group ends, whether it has sealed properties, and the gap before it.

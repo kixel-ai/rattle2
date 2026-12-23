@@ -16,6 +16,11 @@ pub trait Message<'a> {
     /// The number before the message.
     const ID: u64;
 
+    /// The number before the message in this version.
+    fn wire_id(_version: Version) -> u64 {
+        Self::ID
+    }
+
     ghost Proven: { Type 0 } = { ⊥ };
     /// The body's bytes.
     ghost wire: { Self → specs.Version → coding.Form → List ℕ } = { λ _ _ _. [] };

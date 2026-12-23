@@ -5,10 +5,10 @@ mod Messages ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.moq_coding.specs use prefixed, varint
+from Rattle.moq_coding.specs use optional, prefixed, varint
 from Rattle.moq_coding.specs.Lemmas.Varints use not_empty, small
 use Rattle.moq_ietf.crate.needs as needs
-from Rattle.moq_ietf.specs.Fields use group_type, on_draft_18, optional
+from Rattle.moq_ietf.specs.Fields use group_type, on_draft_18
 from Rattle.moq_coding.types use coding-varint-Form as Form
 from Rattle.moq_ietf.types use group-GroupFlags as GroupFlags
 from std.Bool use cond, false, true

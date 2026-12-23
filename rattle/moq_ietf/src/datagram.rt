@@ -1,0 +1,201 @@
+//! OBJECT_DATAGRAM: one Object carried in a QUIC datagram (draft-22 section 11.2.1). The Type is a set of flags.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// What follows an OBJECT_DATAGRAM's header.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum DatagramBody<'a> {
+    /// The Object Payload, delimited by the datagram boundary.
+    Payload(&'a [u8]),
+    /// The Object Status of an Object without a payload.
+    Status(u64),
+}
+
+/// A decoded OBJECT_DATAGRAM.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct ObjectDatagram<'a> {
+    pub track_alias: u64,
+    pub group_id: u64,
+    /// The Object ID, or `None` when the ZERO_OBJECT_ID bit omits it (Object 0).
+    pub object_id: Option<u64>,
+    /// The Publisher Priority, or `None` to inherit the subscription's.
+    pub publisher_priority: Option<u8>,
+    /// No Object past this one exists in the group.
+    pub end_of_group: bool,
+    /// The Object Properties block without its length prefix, which carries the Timestamp.
+    pub properties: Option<&'a [u8]>,
+    pub body: DatagramBody<'a>,
+}
+
+/// The fields that a Type says are there.
+#[derive(Clone, Copy, Drop)]
+struct Kind {
+    has_properties: bool,
+    end_of_group: bool,
+    has_object_id: bool,
+    has_priority: bool,
+    is_status: bool,
+}
+
+impl Kind {
+    /// The Type. The bit 0x10 is reserved.
+    fn code(self) -> u64
+        ensures { result ≡ specs.datagram_type self }
+    {
+        let mut code: u64 = 0;
+        if self.has_properties {
+            code += 0x01;
+        }
+        if self.end_of_group {
+            code += 0x02;
+        }
+        if !self.has_object_id {
+            code += 0x04;
+        }
+        if !self.has_priority {
+            code += 0x08;
+        }
+        if self.is_status {
+            code += 0x20;
+        }
+        code
+    }
+
+    /// What a Type says, if it is defined. A status cannot also end the group.
+    fn decode(code: u64) -> Option<Kind>
+        ensures inverse {
+            (kind : _) → code ≡ specs.datagram_type kind → specs.IsDatagramKind kind → result ≡ Some kind
+        }
+    {
+        let kind = Kind {
+            has_properties: code % 2 == 1,
+            end_of_group: code / 0x02 % 2 == 1,
+            has_object_id: code / 0x04 % 2 == 0,
+            has_priority: code / 0x08 % 2 == 0,
+            is_status: code / 0x20 % 2 == 1,
+        };
+        let is_defined = code < 0x40 && code / 0x10 % 2 == 0;
+        if !is_defined || (kind.is_status && kind.end_of_group) { None } else { Some(kind) }
+    }
+}
+
+/// Reads a block of properties, if it is there. It isn't empty.
+fn decode_properties<'a>(r: &mut Decoder<'a>, is_there: bool) -> Result<Option<&'a [u8]>, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (value : _) (rest : List ℕ) → r.old.buf.now ≡ specs.optional_bytes r.old.form value ++ rest
+        → is_there ≡ coding.is_some value → specs.IsBlock r.old.form value → coding.Gives r result value rest
+    }
+{
+    if !is_there {
+        return Ok(None);
+    }
+    let properties = r.bytes()?;
+    if properties.is_empty() { Err(DecodeError::InvalidValue) } else { Ok(Some(properties)) }
+}
+
+impl<'a> DatagramBody<'a> {
+    /// Reads all that is left.
+    fn decode(r: &mut Decoder<'a>, kind: Kind) -> Result<DatagramBody<'a>, DecodeError>
+        ensures inverse {
+            (body : _) → r.old.buf.now ≡ specs.datagram_body r.old.form body → kind.is_status ≡ specs.is_status body
+            → specs.IsBodyOf r.old.form kind.has_properties body → coding.Gives r result body []
+        }
+    {
+        if !kind.is_status {
+            return Ok(DatagramBody::Payload(r.rest()));
+        }
+        let status = r.varint()?;
+        // Only a Normal Object may carry properties.
+        if kind.has_properties && status != 0 {
+            return Err(DecodeError::InvalidValue);
+        }
+        if r.is_empty() { Ok(DatagramBody::Status(status)) } else { Err(DecodeError::TrailingBytes) }
+    }
+}
+
+impl<'a> ObjectDatagram<'a> {
+    fn kind(&self) -> Kind
+        ensures { result ≡ specs.datagram_kind self.now }
+    {
+        Kind {
+            has_properties: self.properties.is_some(),
+            end_of_group: self.end_of_group,
+            has_object_id: self.object_id.is_some(),
+            has_priority: self.publisher_priority.is_some(),
+            is_status: matches!(self.body, DatagramBody::Status(_)),
+        }
+    }
+
+    /// Writes the datagram.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (specs.datagram w.old.form self.now) }
+        ensures fits { result ≡ Ok tt → specs.IsDatagram w.old.form self.now }
+    {
+        let kind = self.kind();
+        if kind.is_status && kind.end_of_group {
+            return Err(EncodeError::InvalidState);
+        }
+
+        w.varint(kind.code())?;
+        w.varint(self.track_alias)?;
+        w.varint(self.group_id)?;
+        if let Some(object_id) = self.object_id {
+            w.varint(object_id)?;
+        }
+        if let Some(priority) = self.publisher_priority {
+            w.u8(priority);
+        }
+        if let Some(properties) = self.properties {
+            // A present but empty block is a protocol violation for the peer.
+            if properties.is_empty() {
+                return Err(EncodeError::InvalidState);
+            }
+            w.bytes(properties)?;
+        }
+
+        match self.body {
+            DatagramBody::Status(status) => {
+                // Only a Normal Object may carry properties.
+                if self.properties.is_some() && status != 0 {
+                    return Err(EncodeError::InvalidState);
+                }
+                w.varint(status)
+            }
+            DatagramBody::Payload(payload) => {
+                // Runs to the datagram boundary: written raw, no length prefix.
+                w.slice(payload);
+                Ok(())
+            }
+        }
+    }
+
+    /// Reads a datagram, which is all that the decoder has.
+    pub fn decode(r: &mut Decoder<'a>) -> Result<ObjectDatagram<'a>, DecodeError>
+        ensures inverse {
+            (it : _) → r.old.buf.now ≡ specs.datagram r.old.form it → specs.IsDatagram r.old.form it
+            → coding.Gives r result it []
+        }
+    {
+        let Some(kind) = Kind::decode(r.varint()?) else { return Err(DecodeError::InvalidValue) };
+
+        let track_alias = r.varint()?;
+        let group_id = r.varint()?;
+        let object_id = r.varint_if(kind.has_object_id)?;
+        let publisher_priority = r.u8_if(kind.has_priority)?;
+        let properties = decode_properties(r, kind.has_properties)?;
+        let body = DatagramBody::decode(r, kind)?;
+
+        Ok(ObjectDatagram {
+            track_alias,
+            group_id,
+            object_id,
+            publisher_priority,
+            end_of_group: kind.end_of_group,
+            properties,
+            body,
+        })
+    }
+}

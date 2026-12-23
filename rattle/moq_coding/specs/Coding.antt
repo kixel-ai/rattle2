@@ -38,6 +38,24 @@ from_option (some value) = value + 1
 abbrev pub prefixed : Form → List ℕ → List ℕ
 prefixed form bytes = varint form (length bytes) ++ bytes
 
+-- ---- Fields that may be there
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some none = false
+is_some (some _) = true
+
+abbrev pub optional_byte : Option ℕ → List ℕ
+optional_byte none = []
+optional_byte (some value) = [ value ]
+
+abbrev pub optional : Form → Option ℕ → List ℕ
+optional _ none = []
+optional form (some value) = varint form value
+
+abbrev pub OptionFits : Form → Option ℕ → Type 0
+OptionFits _ none = Unit {0}
+OptionFits form (some value) = Fits form value
+
 -- A form can carry this text.
 abbrev pub IsText : Form → List ℕ → Type 0
 IsText form text = Fits form (length text) × IsUtf8 text

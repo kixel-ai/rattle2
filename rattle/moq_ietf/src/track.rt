@@ -1,0 +1,84 @@
+//! TRACK_STATUS and its answer.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::Path;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::namespace::encode_track;
+use crate::subscribe::{Subscribe, include_properties};
+use crate::token::RequestToken;
+use crate::{Location, Message, Properties, RequestId, Version};
+
+/// TRACK_STATUS (0x0d), with the same wire format as SUBSCRIBE. The response is REQUEST_OK.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct TrackStatus<'a> {
+    /// The credential authorizing this request alone.
+    pub authorization_token: Option<RequestToken>,
+    pub request_id: RequestId,
+    pub track_namespace: Path,
+    pub track_name: &'a str,
+    /// Whether the requester wants Track Properties on the answer (INCLUDE_PROPERTIES, draft-22).
+    pub properties_wanted: bool,
+}
+
+impl<'a> Message<'a> for TrackStatus<'a> {
+    const ID: u64 = 0x0d;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        self.request_id.encode(w)?;
+        encode_track(w, &self.track_namespace, self.track_name)?;
+        let include_properties = include_properties(self.properties_wanted, version);
+        encode_params!(w, version,
+            0x03 => self.authorization_token,
+            0x35 => include_properties,
+        );
+        Ok(())
+    }
+
+    /// Every draft defines TRACK_STATUS as identical to SUBSCRIBE, so it decodes as one and keeps what names the track and
+    /// shapes the answer.
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<TrackStatus<'a>, DecodeError> {
+        let subscribe = Subscribe::decode_msg(r, version)?;
+        Ok(TrackStatus {
+            request_id: subscribe.request_id,
+            authorization_token: subscribe.authorization_token,
+            track_namespace: subscribe.track_namespace,
+            track_name: subscribe.track_name,
+            properties_wanted: subscribe.properties_wanted,
+        })
+    }
+}
+
+/// TRACK_STATUS_OK: what a SUBSCRIBE_OK would say about the track, with no subscription, sent as a REQUEST_OK with Track
+/// Properties.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct TrackStatusOk {
+    /// The largest Location in the track (LARGEST_OBJECT), absent while it has no content.
+    pub largest: Option<Location>,
+
+    /// The Track Properties.
+    pub properties: Properties,
+}
+
+impl<'a> Message<'a> for TrackStatusOk {
+    /// REQUEST_OK.
+    const ID: u64 = 0x07;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        // The parameters SUBSCRIBE_OK carries.
+        encode_params!(w, version, 0x09 => self.largest);
+        // Track Properties are the final field, so nothing may follow.
+        self.properties.encode(w, version)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<TrackStatusOk, DecodeError> {
+        // Read as SUBSCRIBE_OK's are: EXPIRES is ignored.
+        decode_params!(r, version,
+            0x08 => _expires: Option<u64>,
+            0x09 => largest: Option<Location>,
+        );
+        let properties = Properties::decode(r, version)?;
+        Ok(TrackStatusOk { largest, properties })
+    }
+}

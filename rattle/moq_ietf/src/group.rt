@@ -11,7 +11,13 @@ use crate::{Param, Version, priority};
 pub const MAX_OBJECT_EXTENSIONS: usize = 0x1_0000;
 
 /// Reads how many bytes an object's extensions have.
-pub fn decode_extensions_length(r: &mut Decoder<'_>) -> Result<usize, DecodeError> {
+pub fn decode_extensions_length(r: &mut Decoder<'_>) -> Result<usize, DecodeError>
+    ensures took { coding.Took r result }
+    ensures inverse {
+        (len : ℕ) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form len ++ rest → len ≤ 0x10000
+        → coding.Gives r result len rest
+    }
+{
     let Ok(size) = usize::try_from(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
     if size > MAX_OBJECT_EXTENSIONS {
         return Err(DecodeError::MessageTooLarge { size, max: MAX_OBJECT_EXTENSIONS });

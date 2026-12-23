@@ -1,22 +1,19 @@
 -- The bytes of the messages' fields.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.moq_coding.specs use Fits, Form, IsText, flag, prefixed, varint
+from Rattle.moq_coding.specs use Fits, Form, IsText, OptionFits, flag, optional, prefixed, varint
 from Rattle.moq_coding.types use ietf-Version as Version, Draft18, Draft20, Draft22, Draft23
 from Rattle.moq_ietf.types use
     filter-EndLocation as EndLocation, filter-Filter as Filter, Absolute, NextObject, Relative, Unfiltered,
     goaway-GoAway as GoAway, group-GroupFlags as GroupFlags, group-GroupHeader as GroupHeader,
-    group-GroupOrder as GroupOrder, Any, Ascending, Descending, location-Location as Location
+    group-GroupOrder as GroupOrder, Any, Ascending, Descending, location-Location as Location,
+    publish-PublishDone as PublishDone, request-RequestError as RequestError
 from native.List use length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
-
-abbrev pub optional : Form → Option ℕ → List ℕ
-optional _ none = []
-optional form (some value) = varint form value
 
 -- ---- Locations and filters
 
@@ -33,10 +30,6 @@ until form start (some end) = varint form (end.group - start.group) ++ optional 
 
 abbrev pub absolute : Form → Location → Option EndLocation → List ℕ
 absolute form start end = location form start ++ until form start end
-
-abbrev pub OptionFits : Form → Option ℕ → Type 0
-OptionFits _ none = Unit {0}
-OptionFits form (some value) = Fits form value
 
 abbrev pub UntilFits : Form → Location → Option EndLocation → Type 0
 UntilFits _ _ none = Unit {0}
@@ -114,3 +107,19 @@ KeepsGoAway it version =
 abbrev pub IsGoAway : GoAway → Version → Form → Type 0
 IsGoAway it version form =
     KeepsGoAway it version × IsText form it.new_session_uri.now × Fits form it.timeout × OptionFits form it.request_id
+
+-- ---- Answers
+
+abbrev pub request_error : RequestError → Version → Form → List ℕ
+request_error it _ form =
+    varint form it.error_code ++ (varint form it.retry_interval ++ prefixed form it.reason_phrase.now)
+
+abbrev pub IsRequestError : RequestError → Version → Form → Type 0
+IsRequestError it _ form = Fits form it.error_code × Fits form it.retry_interval × IsText form it.reason_phrase.now
+
+abbrev pub publish_done : PublishDone → Version → Form → List ℕ
+publish_done it _ form =
+    varint form it.status_code ++ (varint form it.stream_count ++ prefixed form it.reason_phrase.now)
+
+abbrev pub IsPublishDone : PublishDone → Version → Form → Type 0
+IsPublishDone it _ form = Fits form it.status_code × Fits form it.stream_count × IsText form it.reason_phrase.now

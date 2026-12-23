@@ -1,0 +1,259 @@
+//! The moq-transport messages that publish a track.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::{Error, Path, StreamError};
+
+use crate::namespace::{decode_track, encode_track};
+use crate::token::{RequestToken, single};
+use crate::{Fill, Filter, GroupOrder, Location, Message, Properties, RequestId, Version};
+
+/// PUBLISH_DONE statuses emitted by this implementation.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum PublishDoneStatus {
+    /// An implementation-specific failure ended the subscription.
+    InternalError,
+    /// The subscriber is no longer authorized for the track.
+    Unauthorized,
+    /// The track is no longer being published.
+    TrackEnded,
+    /// A requested subscription update could not be applied.
+    UpdateFailed,
+    /// A relay found the track malformed, so it ended every subscription to it.
+    MalformedTrack,
+    /// The authorization token that authorized the subscription expired. Registered from draft-23 on (section 12.4), so
+    /// only [`PublishDoneStatus::token_expired`] picks it.
+    ExpiredAuthToken,
+}
+
+impl PublishDoneStatus {
+    /// The status for a subscription whose authorization token expired.
+    ///
+    /// Draft-23 registers EXPIRED_AUTH_TOKEN for it. In earlier drafts EXPIRED means the subscription's own lifetime ran
+    /// out, so there the subscriber is told it is no longer authorized.
+    pub const fn token_expired(version: Version) -> PublishDoneStatus {
+        match version {
+            Version::Draft18 | Version::Draft20 | Version::Draft22 => PublishDoneStatus::Unauthorized,
+            Version::Draft23 => PublishDoneStatus::ExpiredAuthToken,
+        }
+    }
+
+    /// The registered wire code.
+    pub const fn code(self) -> u64 {
+        match self {
+            PublishDoneStatus::InternalError => 0x0,
+            PublishDoneStatus::Unauthorized => 0x1,
+            PublishDoneStatus::TrackEnded => 0x2,
+            PublishDoneStatus::UpdateFailed => 0x8,
+            PublishDoneStatus::MalformedTrack => 0x12,
+            PublishDoneStatus::ExpiredAuthToken => 0x7,
+        }
+    }
+}
+
+/// PUBLISH_DONE (0x0b), which used to be called SUBSCRIBE_DONE.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct PublishDone<'a> {
+    pub status_code: u64,
+    pub stream_count: u64,
+    pub reason_phrase: &'a str,
+}
+
+impl PublishDone<'_> {
+    /// How the publisher ended the subscription: cleanly, or with the error its status names.
+    pub fn end(&self, version: Version) -> Result<(), Error> {
+        match self.status_code {
+            0x2 => Ok(()),
+            0x1 => Err(Error::Stream(StreamError::Unauthorized)),
+            // The peer's code, as a moq-lite MALFORMED_TRACK reset reads, so bindings name it.
+            0x12 => Err(Error::Stream(StreamError::MalformedTrack)),
+            // SUBSCRIPTION_ENDED: the subscription reached the end its filter asked for. Draft-22 removed it and left 0x3
+            // unassigned.
+            0x3 if matches!(version, Version::Draft18) => Ok(()),
+            // EXPIRED_AUTH_TOKEN, registered from draft-23. Read as the UNAUTHORIZED an earlier draft's publisher sends for
+            // the same end. Before draft-23 the value is unassigned and stays the peer's code.
+            0x7 if !matches!(version, Version::Draft18 | Version::Draft20 | Version::Draft22) => {
+                Err(Error::Stream(StreamError::Unauthorized))
+            }
+            code => Err(Error::Remote(u32::try_from(code).unwrap_or(u32::MAX))),
+        }
+    }
+}
+
+impl<'a> Message<'a> for PublishDone<'a> {
+    const ID: u64 = 0x0b;
+
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.publish_done };
+    ghost Carries = { specs.IsPublishDone };
+
+    fn encode_msg(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        w.varint(self.status_code)?;
+        w.varint(self.stream_count)?;
+        w.string(self.reason_phrase)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, _version: Version) -> Result<PublishDone<'a>, DecodeError> {
+        let status_code = r.varint()?;
+        let stream_count = r.varint()?;
+        let reason_phrase = r.str()?;
+        Ok(PublishDone { status_code, stream_count, reason_phrase })
+    }
+}
+
+/// PUBLISH (0x1D): the publisher initiates a subscription to a track.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Publish<'a> {
+    /// The credential authorizing this request alone.
+    pub authorization_token: Option<RequestToken>,
+    pub request_id: RequestId,
+    pub track_namespace: Path,
+    pub track_name: &'a str,
+    pub track_alias: u64,
+    pub largest_location: Option<Location>,
+    pub forward: bool,
+
+    /// Metadata about the track, sent as Track Properties.
+    pub properties: Properties,
+    /// The subscription's SUBSCRIBER_PRIORITY (draft-22), `None` when absent: 128.
+    pub subscriber_priority: Option<u8>,
+    /// The subscription's GROUP_ORDER (draft-22), `None` when absent: the track's own.
+    pub group_order: Option<GroupOrder>,
+    /// The subscription's Location Filter (draft-22), `None` when absent: unfiltered.
+    pub filter: Option<Filter>,
+}
+
+/// Whether PUBLISH may carry FILL_PARAMETERS and SUBSCRIBE_TRACKS_ID (draft-23 section 9.8). Before draft-23 neither is
+/// listed for it, so either closes the session.
+fn has_fill(version: Version) -> bool {
+    !matches!(version, Version::Draft18 | Version::Draft20 | Version::Draft22)
+}
+
+impl<'a> Message<'a> for Publish<'a> {
+    const ID: u64 = 0x1D;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        self.request_id.encode(w)?;
+        encode_track(w, &self.track_namespace, self.track_name)?;
+        w.varint(self.track_alias)?;
+
+        // GROUP_ORDER is illegal on PUBLISH on draft-18, and from draft-22 one of the subscription's parameters, which
+        // moved here. The publisher's preference is a DEFAULT_PUBLISHER_GROUP_ORDER track property instead.
+        let draft20 = Filter::is_draft20(version);
+        let forward = if version.paused() { None } else { Some(self.forward) };
+        let paused = if version.paused() { Some(!self.forward) } else { None };
+        let subscriber_priority = if draft20 { self.subscriber_priority } else { None };
+        let filter = if draft20 { self.filter } else { None };
+        let group_order = if draft20 { self.group_order } else { None };
+        encode_params!(w, version,
+            0x03 => self.authorization_token,
+            0x09 => self.largest_location,
+            0x10 => forward,
+            0x11 => paused,
+            0x20 => subscriber_priority,
+            0x21 => filter,
+            0x22 => group_order,
+        );
+
+        // Track Properties are the final field, so nothing may follow.
+        self.properties.encode(w, version)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Publish<'a>, DecodeError> {
+        let request_id = RequestId::decode(r)?;
+        let (track_namespace, track_name) = decode_track(r)?;
+        let track_alias = r.varint()?;
+
+        // GROUP_ORDER is legal on PUBLISH from draft-22, when the subscription parameters moved here; before that it
+        // closes the session. The draft-22 parameters have to parse even though reverse publishing is unsupported: an
+        // unlisted parameter fails the whole message, which would kill the session instead of letting the request reach
+        // NOT_SUPPORTED. The timeouts are dropped.
+        let draft20 = Filter::is_draft20(version);
+        decode_params!(r, version,
+            0x02 => _object_delivery_timeout: Option<u64> where draft20,
+            0x03 => authorization_token: Vec<RequestToken>,
+            0x06 => _subgroup_delivery_timeout: Option<u64> where draft20,
+            0x08 => _expires: Option<u64>,
+            0x09 => largest_location: Option<Location>,
+            0x10 => forward: Option<bool> where !version.paused(),
+            0x11 => paused: Option<bool> where version.paused(),
+            0x20 => subscriber_priority: Option<u8> where draft20,
+            0x21 => filter: Option<Filter> where draft20,
+            0x22 => group_order: Option<GroupOrder> where draft20,
+            // Draft-23 adds two (section 9.8). Both are read and dropped: neither changes the refusal the request is headed
+            // for.
+            0x23 => _fill: Option<Fill> where has_fill(version),
+            0x36 => _subscribe_tracks_id: Option<u64> where has_fill(version),
+        );
+        let properties = Properties::decode(r, version)?;
+        // Last, so a malformed field closes the session before a token refusal.
+        let authorization_token = single(authorization_token)?;
+
+        Ok(Publish {
+            authorization_token,
+            request_id,
+            track_namespace,
+            track_name,
+            track_alias,
+            largest_location,
+            forward: Version::forward_state(forward, paused).unwrap_or(true),
+            properties,
+            subscriber_priority,
+            group_order,
+            filter,
+        })
+    }
+}
+
+/// PUBLISH_OK (0x1E): the subscriber accepts a PUBLISH.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct PublishOk {
+    pub forward: bool,
+    /// SUBSCRIBER_PRIORITY, `None` when absent: the subscription keeps the one it had.
+    pub subscriber_priority: Option<u8>,
+    /// GROUP_ORDER (through draft-18), `None` when absent.
+    pub group_order: Option<GroupOrder>,
+    /// The Location Filter (through draft-18), `None` when absent.
+    pub filter: Option<Filter>,
+    /// NEW_GROUP_REQUEST (through draft-18), which a dynamic track judges as a join.
+    pub new_group: Option<u64>,
+}
+
+impl<'a> Message<'a> for PublishOk {
+    const ID: u64 = 0x1E;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        // Draft-22 moved the subscription parameters out of PUBLISH_OK; they belong to PUBLISH and REQUEST_UPDATE now, so
+        // a PUBLISH_OK carries none of them.
+        if Filter::is_draft20(version) {
+            return w.varint(0);
+        }
+        encode_params!(w, version,
+            0x10 => self.forward,
+            0x20 => self.subscriber_priority,
+            0x21 => self.filter,
+            0x22 => self.group_order,
+            0x32 => self.new_group,
+        );
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<PublishOk, DecodeError> {
+        // EXPIRES is ignored, as in SUBSCRIBE_OK. Delivery timeouts are legal on the drafts that list them and dropped:
+        // nothing here acts on a publisher's timeout.
+        let draft18 = !Filter::is_draft20(version);
+        decode_params!(r, version,
+            0x02 => _delivery_timeout: Option<u64> where draft18,
+            0x06 => _subgroup_delivery_timeout: Option<u64> where draft18,
+            0x08 => _expires: Option<u64>,
+            0x10 => forward: Option<bool> where draft18,
+            0x20 => subscriber_priority: Option<u8> where draft18,
+            0x21 => filter: Option<Filter> where draft18,
+            0x22 => group_order: Option<GroupOrder> where draft18,
+            0x32 => new_group: Option<u64> where draft18,
+        );
+
+        Ok(PublishOk { forward: forward.unwrap_or(true), subscriber_priority, group_order, filter, new_group })
+    }
+}

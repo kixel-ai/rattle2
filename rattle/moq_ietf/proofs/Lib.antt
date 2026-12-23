@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Filter
 pub mod Messages
+pub mod Objects
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc

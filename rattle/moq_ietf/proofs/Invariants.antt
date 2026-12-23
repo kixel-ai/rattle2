@@ -5,11 +5,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.moq_ietf.crate.given use
-    namespace-write_fields-given, object-list-given, object-sealed_list-given, parameters-encode_pairs-given,
+    cluster-impl-Param-for-HopPath-param_decode-given, namespace-write_fields-given, object-list-given, object-sealed_list-given, parameters-encode_pairs-given,
     parameters-impl-Parameters-decode-given, properties-impl-Properties-decode-given, properties-read_sealed-given,
-    properties-sealed_keys-given
+    properties-sealed_keys-given, request-skip_details-given, token-single-given
 from native.List use length
-from std.List use List
+from std.List use []
 from std.Path use ◌≡◌
 
 -- ---- Loops that read until nothing is left: each step takes at least a byte
@@ -32,6 +32,18 @@ properties-read_sealed = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ no
 
 abbrev pub properties-sealed_keys {𝓁} : properties-sealed_keys-given {𝓁, _}
 properties-sealed_keys = record { loop-r = λ _. 0 ≤ 0; loop-r-measure = λ now. length now.r.buf.now; }
+
+abbrev pub cluster-impl-Param-for-HopPath-param_decode {𝓁} : cluster-impl-Param-for-HopPath-param_decode-given {𝓁, _}
+cluster-impl-Param-for-HopPath-param_decode = record { loop-buf = λ _. 0 ≤ 0; loop-buf-measure = λ now. length now.buf.buf.now; }
+
+abbrev pub request-skip_details {𝓁} : request-skip_details-given {𝓁, _}
+request-skip_details = record {
+  loop-r = λ now. now.args.r.old.buf.now ≡ [] → now.r.old.buf.now ≡ [];
+  loop-r-measure = λ now. length now.r.buf.now;
+}
+
+abbrev pub token-single {𝓁} : token-single-given {𝓁, _}
+token-single = record { loop-left = λ _. 0 ≤ 0; loop-left-measure = λ now. length now.left; }
 
 -- ---- Loops that write
 

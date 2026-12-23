@@ -192,6 +192,28 @@ impl<'a> Decoder<'a> {
         Ok(self.varint()?.checked_sub(1))
     }
 
+    /// Reads a varint, if it is there.
+    pub fn varint_if(&mut self, is_there: bool) -> Result<Option<u64>, DecodeError>
+        ensures kept { specs.Kept self }
+        ensures inverse {
+            (value : Option ℕ) (rest : List ℕ) → self.old.buf.now ≡ specs.optional self.old.form value ++ rest
+            → is_there ≡ specs.is_some value → specs.OptionFits self.old.form value → specs.Gives self result value rest
+        }
+    {
+        if is_there { Ok(Some(self.varint()?)) } else { Ok(None) }
+    }
+
+    /// Reads a byte, if it is there.
+    pub fn u8_if(&mut self, is_there: bool) -> Result<Option<u8>, DecodeError>
+        ensures kept { specs.Kept self }
+        ensures inverse {
+            (value : Option ℕ) (rest : List ℕ) → self.old.buf.now ≡ specs.optional_byte value ++ rest
+            → is_there ≡ specs.is_some value → specs.Gives self result value rest
+        }
+    {
+        if is_there { Ok(Some(self.u8()?)) } else { Ok(None) }
+    }
+
     /// Reads a varint length, then that many raw bytes.
     pub fn bytes(&mut self) -> Result<&'a [u8], DecodeError>
         ensures took { specs.Took self result }

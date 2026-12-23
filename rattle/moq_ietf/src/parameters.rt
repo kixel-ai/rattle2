@@ -384,3 +384,18 @@ macro_rules! decode_params {
         $(let $name: $ty = $name.unwrap_or_default();)*
     };
 }
+
+/// Reads the parameters of a message that may have none.
+pub fn decode_none(r: &mut Decoder<'_>) -> Result<(), DecodeError>
+    ensures took { coding.Took r result }
+{
+    match r.varint()? {
+        0 => Ok(()),
+        count if count > MAX_PARAMS as u64 => Err(DecodeError::TooMany),
+        // The first one's number is read before it is refused.
+        _ => {
+            r.varint()?;
+            Err(DecodeError::InvalidValue)
+        }
+    }
+}

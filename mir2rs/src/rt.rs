@@ -671,13 +671,109 @@ pub fn old<T>(outcome: Result<T, T>) -> T {
     }
 }
 
-/// A futex. Rattle's locks are proven on top of it, and their MIR is translated like any other.
+/// A futex. Rattle's locks are proven on top of it, and their MIR is translated like any other. A lock that nobody waits
+/// for never gets here, so none of this may be inlined into one.
 mod futex {
+    use std::time::Duration;
+
+    /// Sleeps until a wake, if the word still has this value. It can also return for no reason. As in Rattle, a timeout
+    /// of zero only lets other threads run.
+    ///
+    /// # Safety
+    /// The word has to be a `u32` that threads may share.
+    #[cold]
+    #[inline(never)]
+    pub unsafe extern "C" fn wait(word: *mut u8, expected: u32, timeout: Option<Duration>) {
+        if timeout == Some(Duration::ZERO) {
+            return std::thread::yield_now();
+        }
+        // SAFETY: the caller promises it.
+        unsafe { super::sleepers::wait(word.cast(), expected, timeout) }
+    }
+
+    /// Wakes this many of the word's sleepers, or all if there are fewer. Nothing reads the word, which may be gone.
+    #[cold]
+    #[inline(never)]
+    pub extern "C" fn wake(word: *mut u8, count: u32) {
+        super::sleepers::wake(word.cast(), count);
+    }
+}
+pub use futex::{wait, wake};
+
+/// Linux's own futexes, on the machines where our tests have run.
+#[cfg(all(
+    target_os = "linux",
+    any(
+        all(target_arch = "x86_64", target_pointer_width = "64"),
+        all(target_arch = "aarch64", target_pointer_width = "64"),
+        target_arch = "arm"
+    ),
+    not(miri)
+))]
+pub mod sleepers {
+    use core::ffi::{c_int, c_long};
+    use std::time::Duration;
+
+    #[cfg(target_arch = "x86_64")]
+    const FUTEX: c_long = 202;
+    #[cfg(target_arch = "aarch64")]
+    const FUTEX: c_long = 98;
+    #[cfg(target_arch = "arm")]
+    const FUTEX: c_long = 240;
+
+    /// Only threads of this process share the word.
+    const WAIT_PRIVATE: c_int = 128;
+    const WAKE_PRIVATE: c_int = 129;
+
+    /// The kernel's `timespec` for this call, whose fields are 32 bits wide on 32-bit ARM whatever the C library has.
+    #[repr(C)]
+    struct Timespec {
+        seconds: c_long,
+        nanoseconds: c_long,
+    }
+
+    unsafe extern "C" {
+        /// From the C library, which `std` links anyway.
+        fn syscall(number: c_long, ...) -> c_long;
+    }
+
+    /// # Safety
+    /// The word has to be a `u32` that threads may share.
+    pub unsafe fn wait(word: *mut u32, expected: u32, timeout: Option<Duration>) {
+        let timeout = timeout.map(|it| Timespec {
+            // A longer one ends early.
+            seconds: c_long::try_from(it.as_secs()).unwrap_or(c_long::MAX),
+            nanoseconds: it.subsec_nanos() as c_long,
+        });
+        let timeout: *const Timespec = timeout.as_ref().map_or(core::ptr::null(), |it| it);
+        // Each error is a reason to look at the word again: it changed, the time is up, or a signal came.
+        // SAFETY: the caller promises the word, and the timeout is null or outlives the call.
+        unsafe { syscall(FUTEX, word, WAIT_PRIVATE, expected, timeout) };
+    }
+
+    /// Gives how many it woke.
+    pub fn wake(word: *mut u32, count: u32) -> c_long {
+        let count = c_int::try_from(count).unwrap_or(c_int::MAX);
+        // SAFETY: for a private futex the kernel only compares the address.
+        unsafe { syscall(FUTEX, word, WAKE_PRIVATE, count) }
+    }
+}
+
+/// Everywhere else `std` has to do. A thread that waits for one address may be woken for another, as the machine allows.
+#[cfg(not(all(
+    target_os = "linux",
+    any(
+        all(target_arch = "x86_64", target_pointer_width = "64"),
+        all(target_arch = "aarch64", target_pointer_width = "64"),
+        target_arch = "arm"
+    ),
+    not(miri)
+)))]
+mod sleepers {
     use core::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Condvar, Mutex, PoisonError};
     use std::time::Duration;
 
-    /// A thread that waits for one address may be woken for another, as the machine allows.
     struct Bucket {
         sleepers: Mutex<()>,
         wakes: Condvar,
@@ -690,21 +786,19 @@ mod futex {
         }
     }; 64];
 
-    fn bucket(word: *const u8) -> &'static Bucket {
+    fn bucket(word: *const u32) -> &'static Bucket {
         &BUCKETS[(word.addr() / 4).wrapping_mul(0x9e37_79b1) >> 7 & 63]
     }
 
-    /// Sleeps until a wake, if the word still has this value. It can also return for no reason.
-    ///
     /// # Safety
     /// The word has to be a `u32` that threads may share.
-    pub unsafe extern "C" fn wait(word: *mut u8, expected: u32, timeout: Option<Duration>) {
+    pub unsafe fn wait(word: *mut u32, expected: u32, timeout: Option<Duration>) {
         let bucket = bucket(word);
         let sleepers = bucket.sleepers.lock();
         let sleepers = sleepers.unwrap_or_else(PoisonError::into_inner);
         // A waker changes the word before it takes the lock, so this sees the change or gets the wake.
         // SAFETY: the caller promises it.
-        if unsafe { AtomicU32::from_ptr(word.cast()) }.load(Ordering::SeqCst) != expected {
+        if unsafe { AtomicU32::from_ptr(word) }.load(Ordering::SeqCst) != expected {
             return;
         }
         match timeout {
@@ -713,13 +807,13 @@ mod futex {
         }
     }
 
-    pub extern "C" fn wake(word: *mut u8) {
+    /// Wakes the whole bucket, since any fewer could all be another word's.
+    pub fn wake(word: *mut u32, _count: u32) {
         let bucket = bucket(word);
         drop(bucket.sleepers.lock());
         bucket.wakes.notify_all();
     }
 }
-pub use futex::{wait, wake};
 
 /// Writes to standard output or standard error, and gives the count or a negative error, as Linux does.
 ///

@@ -2,6 +2,9 @@ public_type comb::Tapset {
     derive "Clone"
     derive "Copy"
     enum
+    variant "Wide" unit
+    variant "Middle" unit
+    variant "Narrow" unit
     send
     sync
 }

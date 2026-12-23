@@ -40,7 +40,7 @@ impl State {
     }
 }
 
-/// Rust makes a key by these, since an enum's variants aren't exported.
+/// Each makes a key of one kind.
 impl WaitKey {
     #[total]
     pub fn closed() -> WaitKey

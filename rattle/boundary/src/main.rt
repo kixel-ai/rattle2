@@ -1,6 +1,7 @@
 //! What safe Rust can call, and the parts of MIR that `spike` doesn't have. It isn't for one target, so `mir2rs` also
 //! translates it for wasm32.
 
+pub mod crossing;
 mod numbers;
 pub mod owned;
 
@@ -263,6 +264,8 @@ fn main() -> u8 {
     let cases = count_cases(&bytes) ^ deposit_cases(&bytes) ^ digit_cases(&bytes) ^ reverse_cases(&bytes);
     let tested = zoo(&bytes) ^ remaining_cases(&bytes) ^ mask_cases(&bytes) ^ operators(&bytes) ^ levels(&bytes) ^ cases;
     let ticket = owned::redeem(owned::ticket(5));
-    let tested = tested ^ owned::owned_cases(&bytes) ^ ticket as u64;
-    if sum ^ column as u64 ^ tested == 0 { 1 } else { 0 }
+    let tested = tested ^ owned::owned_cases(&bytes) ^ ticket as u64 ^ crossing::crossing_cases(&bytes);
+    let small = matches!(crossing::small(7), crossing::Small::Other);
+    let _loud = crossing::loud(&bytes);
+    if sum ^ column as u64 ^ tested ^ small as u64 == 0 { 1 } else { 0 }
 }

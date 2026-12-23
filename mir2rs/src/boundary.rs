@@ -1,7 +1,7 @@
 //! Writes functions that safe Rust can call. It refuses one that asks a caller for more than its types say.
 
 use crate::emit::{Dispatch, Emitter, Purpose, short};
-use crate::interface::{Impl, Interface, Signature, Written};
+use crate::interface::{Form, Impl, Interface, Shape, Signature, Written};
 use crate::ops::Scalar;
 use crate::surface::{Callback, Surface};
 use crate::types::{Id, Type};
@@ -18,10 +18,29 @@ const FN_MUT: &str = "#3021f60df3e50959";
 const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
 
 /// What the wrappers' own code uses.
-const TAKEN: [&str; 14] = [
+const TAKEN: [&str; 15] = [
     "Option", "Some", "None", "Result", "Ok", "Err", "TryFrom", "From", "Drop", "Send", "Sync",
-    "Copy", "Clone", "Self",
+    "Copy", "Clone", "Self", "Vec",
 ];
+
+const LINEAR: &str = "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`";
+
+/// A value that MIR only has for one call.
+struct Lent {
+    name: String,
+    value: String,
+    /// What gives it back.
+    back: Option<String>,
+}
+
+impl Lent {
+    /// Its address, after these statements.
+    fn add(self, before: &mut String, after: &mut String) -> String {
+        let _ = write!(before, "let mut {} = {}; ", self.name, self.value);
+        *after += &self.back.unwrap_or_default();
+        format!("(&raw mut {}).cast::<u8>()", self.name)
+    }
+}
 
 /// A closure that safe Rust passes. Its table's number counts down from the largest.
 pub fn external_number(index: usize) -> u32 {
@@ -112,10 +131,15 @@ impl Emitter<'_, '_> {
         let mut parameters = Vec::new();
         let mut lines = String::new();
         let mut values = Vec::new();
+        // What MIR only has for the call, and what Rust gets back after it.
+        let (mut before, mut after) = (String::new(), String::new());
         if let Some(receiver) = &signature.receiver {
             let surface = receiver_surface(receiver, owner.as_ref())?;
             parameters.push(receiver.text.clone());
-            values.push(self.incoming(&surface, own[0], "self")?);
+            values.push(match self.lent(&surface, own[0], "self")? {
+                Some(it) => it.add(&mut before, &mut after),
+                None => self.incoming(&surface, own[0], "self")?,
+            });
         }
         for (index, (written, &id)) in signature
             .parameters
@@ -129,19 +153,36 @@ impl Emitter<'_, '_> {
                 let _ = writeln!(lines, "    let mut {name} = {name};");
             }
             parameters.push(format!("{name}: {}", surface.rust()));
-            values.push(self.incoming(&surface, id, &name)?);
+            values.push(match self.lent(&surface, id, &name)? {
+                Some(it) => it.add(&mut before, &mut after),
+                None => self.incoming(&surface, id, &name)?,
+            });
         }
         let result = match &signature.result {
             Some(written) => Surface::read(written, owner.as_ref())?,
             None => Surface::Unit,
         };
         // The callback is only there until the function returns.
-        if !lines.is_empty() && result.may_borrow() {
-            return Err("its result could keep the callback".into());
+        if self.may_borrow(&result) {
+            if !lines.is_empty() {
+                return Err("its result could keep the callback".into());
+            }
+            if !before.is_empty() {
+                return Err(
+                    "its result could keep a `Vec` or an enum that MIR only has for the call"
+                        .into(),
+                );
+            }
         }
         let name = self.function(path, &[])?;
         let call = format!("mir::{name}({})", values.join(", "));
-        let value = self.outgoing(&result, own_result, &call)?;
+        let value = match before.is_empty() {
+            true => self.outgoing(&result, own_result, &call)?,
+            false => format!(
+                "{before}let result = {call}; {after}{}",
+                self.outgoing(&result, own_result, "result")?
+            ),
+        };
         let generics = lifetimes(&signature.lifetimes);
         let (start, end) = match (&signature.owner, &owner) {
             (Some(it), Some(surface)) => (
@@ -159,6 +200,50 @@ impl Emitter<'_, '_> {
         ))
     }
 
+    /// A `&mut Vec<u8>`, or a `&` to an enum, for which MIR gets a value of its own. It is gone after the call, so the
+    /// lifetime mustn't have a name that something longer could share.
+    fn lent(&mut self, surface: &Surface, id: Id, place: &str) -> Result<Option<Lent>> {
+        let (lifetime, lent) = match surface {
+            Surface::VecMut { lifetime } => {
+                self.check(surface, id)?;
+                let value = self.vec_incoming(&format!("core::mem::take({place})"))?;
+                let back = self.vec_outgoing(&format!("lent_{place}"))?;
+                let lent = Lent {
+                    name: format!("lent_{place}"),
+                    value,
+                    back: Some(format!("*{place} = {back}; ")),
+                };
+                (lifetime, lent)
+            }
+            Surface::Reference {
+                lifetime,
+                is_mut: false,
+                target,
+            } => {
+                let own = self.target(target)?;
+                // One that isn't `Copy` would have two owners.
+                if self.variants_of(own).is_none() || !self.is_copy(own)? {
+                    return Ok(None);
+                }
+                self.check(surface, id)?;
+                let lent = Lent {
+                    name: format!("lent_{place}"),
+                    value: self.incoming(target, own, &format!("(*{place})"))?,
+                    back: None,
+                };
+                (lifetime, lent)
+            }
+            _ => return Ok(None),
+        };
+        match lifetime {
+            Some(it) if it != "'_" => Err(format!(
+                "`{}` could be kept after the call, for which alone MIR has what it leads to",
+                surface.rust()
+            )),
+            _ => Ok(Some(lent)),
+        }
+    }
+
     fn wrapper(&mut self, name: &str, id: Id) -> Result<String> {
         let path = self.path_of(id)?;
         let interface: &Interface = self.interface;
@@ -171,15 +256,13 @@ impl Emitter<'_, '_> {
         if let Some(field) = shape.exposed.first() {
             return Err(format!("its invariant mentions its public field `{field}`"));
         }
+        if shape.variants.is_some() {
+            return Ok(self.enumeration(name, id, &path, shape)? + &self.conversions(name)?);
+        }
         let destructor = match (self.is_copy(id)?, &shape.drop) {
             (true, _) => None,
             (false, Some(path)) => Some(self.destructor(path)?),
-            (false, None) => {
-                return Err(
-                    "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`"
-                        .into(),
-                );
-            }
+            (false, None) => return Err(LINEAR.into()),
         };
 
         let generics = lifetimes(&shape.lifetimes);
@@ -215,6 +298,13 @@ impl Emitter<'_, '_> {
                 );
             }
         }
+        Ok(text + &self.conversions(name)?)
+    }
+
+    /// The conversions from and to a type, unless another type's text already has them.
+    fn conversions(&mut self, name: &str) -> Result<String> {
+        let interface: &Interface = self.interface;
+        let mut text = String::new();
         for (index, it) in interface.impls.iter().enumerate() {
             let mentions = |text: &str| {
                 text.split(|it: char| !it.is_ascii_alphanumeric() && it != '_')
@@ -227,6 +317,151 @@ impl Emitter<'_, '_> {
             }
         }
         Ok(text)
+    }
+
+    /// A Rust enum with the same variants, and what makes a value of either from one of the other. Safe Rust can make
+    /// any of its values, so none may break what Rattle's proof assumes of one.
+    fn enumeration(&mut self, name: &str, id: Id, path: &str, shape: &Shape) -> Result<String> {
+        let variants = shape.variants.as_deref().unwrap_or_default();
+        if shape.has_owns {
+            return Err("its own `Owns` can be an invariant, which safe Rust could break".into());
+        }
+        for variant in variants {
+            if let Some(ghost) = variant.ghosts.first() {
+                return Err(format!(
+                    "its variant `{}` has the invariant `{ghost}`, which safe Rust could break",
+                    variant.name
+                ));
+            }
+        }
+        let is_copy = self.is_copy(id)?;
+        match &shape.drop {
+            _ if is_copy => {}
+            None => return Err(LINEAR.into()),
+            // Rust then drops what each field has, as this does.
+            Some(it) if *it == format!("{path}::impl-Drop::drop") => {}
+            Some(_) => {
+                return Err("it has a destructor of its own, which Rust wouldn't run".into());
+            }
+        }
+        let own = self.types.variants(path, &[])?;
+        if own.len() != variants.len() || own.is_empty() {
+            return Err(format!("its MIR has {} variants", own.len()));
+        }
+        // `as` gives these in Rust too, but only for an enum with no fields.
+        let numbers = &self.types.program.definitions[path].repr.discriminants;
+        let has_numbers = numbers.len() == own.len() && own.iter().all(Vec::is_empty);
+        let is_struct = self.is_struct(id)?;
+
+        let mut markers = [true, true];
+        let (mut declared, mut into, mut from) = (String::new(), String::new(), String::new());
+        for (index, (variant, own)) in variants.iter().zip(&own).enumerate() {
+            if own.len() != variant.fields.len() {
+                return Err(format!(
+                    "its variant `{}` has {} fields in its MIR",
+                    variant.name,
+                    own.len()
+                ));
+            }
+            let (mut types, mut incoming, mut outgoing) = (Vec::new(), Vec::new(), Vec::new());
+            for (at, ((field, ty), &own)) in variant.fields.iter().zip(own).enumerate() {
+                let refused =
+                    |error: String| format!("its field `{}.{field}`: {error}", variant.name);
+                let surface = Surface::parse(ty).map_err(refused)?;
+                if surface.has_reference() || matches!(surface, Surface::Callback(_)) {
+                    return Err(refused(format!("no translation for `{ty}` in an enum")));
+                }
+                self.check(&surface, own).map_err(refused)?;
+                markers[0] &= self.is_marked(&surface, own, true)?;
+                markers[1] &= self.is_marked(&surface, own, false)?;
+                types.push(surface.rust());
+                let value = self.incoming(&surface, own, &format!("f{at}"));
+                incoming.push(value.map_err(refused)?);
+                let value = match is_struct {
+                    true => self.outgoing(&surface, own, &format!("it.f{at}")),
+                    false => self.payload(&surface, id, own, (index, at)),
+                };
+                outgoing.push(value.map_err(refused)?);
+            }
+            // `Name`, `Name(..)` or `Name { field: .. }`.
+            let whole = |parts: Vec<String>| match variant.form {
+                Form::Unit => variant.name.clone(),
+                Form::Tuple => format!("{}({})", variant.name, parts.join(", ")),
+                Form::Named => {
+                    let fields = variant.fields.iter().zip(&parts);
+                    let fields: Vec<String> = fields
+                        .map(|((it, _), part)| format!("{it}: {part}"))
+                        .collect();
+                    format!("{} {{ {} }}", variant.name, fields.join(", "))
+                }
+            };
+            let number = match has_numbers {
+                true => format!(" = {}", numbers[index]),
+                false => String::new(),
+            };
+            let names = (0..own.len()).map(|it| format!("f{it}")).collect();
+            let value = self.construct(id, index, &incoming)?;
+            let _ = writeln!(declared, "    {}{number},", whole(types));
+            let _ = writeln!(into, "        {name}::{} => {value},", whole(names));
+            let _ = writeln!(from, "        {index} => {name}::{},", whole(outgoing));
+        }
+        for (marker, in_rust, is_proved) in [
+            ("Send", markers[0], shape.is_send),
+            ("Sync", markers[1], shape.is_sync),
+        ] {
+            if in_rust && !is_proved {
+                return Err(format!("Rust would make it `{marker}`, and Rattle doesn't"));
+            }
+        }
+
+        let derive = if is_copy {
+            "#[derive(Clone, Copy)]\n"
+        } else {
+            ""
+        };
+        let generics = lifetimes(&shape.lifetimes);
+        let ty = self.ty(id)?;
+        let variant = match is_struct {
+            true => "0",
+            false => "rt::Enum::variant_of(&it)",
+        };
+        Ok(format!(
+            "/// `{path}`. It has no invariant, so any value will do.\n{derive}pub enum {name}{generics} {{\n{declared}}}\n\n\
+             /// # Safety\n/// Only MIR may have the result, which owns what the enum did.\n#[inline]\n\
+             unsafe fn {name}__into_mir{generics}(it: {name}{generics}) -> mir::{ty} {{\n    match it {{\n{into}    }}\n}}\n\n\
+             /// # Safety\n/// The value has to be MIR's, which may not use it again.\n#[inline]\n\
+             unsafe fn {name}__from_mir{generics}(it: mir::{ty}) -> {name}{generics} {{\n    match {variant} {{\n{from}        \
+             _ => rt::unreachable(),\n    }}\n}}\n\n"
+        ))
+    }
+
+    /// Whether Rust's type is `Send`, or else `Sync`.
+    fn is_marked(&self, surface: &Surface, id: Id, is_send: bool) -> Result<bool> {
+        Ok(match (surface, self.types.get(id)) {
+            (Surface::Named { .. }, Type::Named(path, _)) => {
+                let shape = &self.interface.types[path];
+                if is_send {
+                    shape.is_send
+                } else {
+                    shape.is_sync
+                }
+            }
+            // A `&[T]` is `Send` if a `T` is `Sync`.
+            (
+                Surface::Slice {
+                    is_mut, element, ..
+                },
+                Type::Named(_, arguments),
+            ) => self.is_marked(element, arguments[0], is_send && *is_mut)?,
+            (Surface::Option(inner), Type::Named(_, arguments)) => {
+                self.is_marked(inner, arguments[0], is_send)?
+            }
+            (Surface::Result(ok, err), Type::Named(_, arguments)) => {
+                self.is_marked(ok, arguments[0], is_send)?
+                    && self.is_marked(err, arguments[1], is_send)?
+            }
+            _ => true,
+        })
     }
 
     /// The function that drops a value and all that it holds.

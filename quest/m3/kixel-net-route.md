@@ -11,10 +11,6 @@ Port and prove Stage 3 of [`rattle/PORTING.md`](/rattle/PORTING.md) (`kixel-net:
 - Prove `#![never_panics]`, `#[total]` termination/convergence, loop-freedom (`NoDup hops`), and specification-twin refinement showing the indexed `BTreeMap` prefix router agrees with a simple linear-scan reference, subsuming the 28 Kani harnesses in `kixel-net/src/route/relay/proofs.rs` and bridging directly to `route-algebra`.
 - Compile via `mir2rs` for 64-bit and 32-bit (`wasm32`), verify against Rattle's interpreter and `kixel-net` test vectors in debug (`ub_checks`), release, and ASan/Miri, confirm planted router/loop bugs fail proofs and differential checks, and track upstream `moq` files in `rattle/moq.tsv` for `just drift`.
 
-## Related
-
-- [Export data-carrying enums, CopyWrapper slices, and zero-copy Vec buffers across mir2rs](/quest/m3/mir2rs-enums-buffers.md)
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

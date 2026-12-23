@@ -1,6 +1,6 @@
 // Written by mir2rs. Don't edit it.
 #![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
-#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
 
 use crate::mir::{self, *};
 use crate::rt;
@@ -47,7 +47,7 @@ impl Notifier {
 #[inline]
 pub fn poll(&self, a0: WaitKey) -> Option<State> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T17_Option = mir::f4_poll(core::ptr::from_ref(self).cast_mut().cast::<u8>(), a0.0); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(State(rt::field::<_, T8_State>(&it, 1, 0), core::marker::PhantomData)) } } }
+    unsafe { { let it: T17_Option = mir::f4_poll(core::ptr::from_ref(self).cast_mut().cast::<u8>(), WaitKey__into_mir(a0)); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(State(rt::field::<_, T8_State>(&it, 1, 0), core::marker::PhantomData)) } } }
 }
 }
 
@@ -66,7 +66,7 @@ impl Notifier {
 #[inline]
 pub fn register(&self, a0: u64, a1: WaitKey) -> bool {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f6_register(core::ptr::from_ref(self).cast_mut().cast::<u8>(), a0, a1.0) }
+    unsafe { mir::f6_register(core::ptr::from_ref(self).cast_mut().cast::<u8>(), a0, WaitKey__into_mir(a1)) }
 }
 }
 
@@ -141,7 +141,7 @@ impl Numbers {
 #[inline]
 pub fn register(&self, a0: u64, a1: WaitKey) -> bool {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f14_register(core::ptr::from_ref(self).cast_mut().cast::<u8>(), a0, a1.0) }
+    unsafe { mir::f14_register(core::ptr::from_ref(self).cast_mut().cast::<u8>(), a0, WaitKey__into_mir(a1)) }
 }
 }
 
@@ -258,7 +258,7 @@ impl WaitKey {
 #[inline]
 pub fn at_least(a0: u64) -> WaitKey {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { WaitKey(mir::f27_at_least(a0), core::marker::PhantomData) }
+    unsafe { WaitKey__from_mir(mir::f27_at_least(a0)) }
 }
 }
 
@@ -267,7 +267,7 @@ impl WaitKey {
 #[inline]
 pub fn closed() -> WaitKey {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { WaitKey(mir::f28_closed(), core::marker::PhantomData) }
+    unsafe { WaitKey__from_mir(mir::f28_closed()) }
 }
 }
 
@@ -276,7 +276,7 @@ impl WaitKey {
 #[inline]
 pub fn room_for(a0: u64) -> WaitKey {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { WaitKey(mir::f29_room_for(a0), core::marker::PhantomData) }
+    unsafe { WaitKey__from_mir(mir::f29_room_for(a0)) }
 }
 }
 
@@ -285,7 +285,7 @@ impl WaitKey {
 #[inline]
 pub fn version_gt(a0: u64) -> WaitKey {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { WaitKey(mir::f30_version_gt(a0), core::marker::PhantomData) }
+    unsafe { WaitKey__from_mir(mir::f30_version_gt(a0)) }
 }
 }
 
@@ -314,16 +314,39 @@ unsafe impl Send for Notifier {}
 // SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
 unsafe impl Sync for Notifier {}
 
-/// `wait::state::WaitKey`. Only translated code makes one, so it has the invariant that Rattle proved.
+/// `wait::state::WaitKey`. It has no invariant, so any value will do.
 #[derive(Clone, Copy)]
-#[repr(transparent)]
-pub struct WaitKey(mir::T16_WaitKey, core::marker::PhantomData<(*mut (),)>);
+pub enum WaitKey {
+    Closed,
+    VersionGt(u64),
+    AtLeast(u64),
+    RoomFor(u64),
+}
 
-// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
-unsafe impl Send for WaitKey {}
+/// # Safety
+/// Only MIR may have the result, which owns what the enum did.
+#[inline]
+unsafe fn WaitKey__into_mir(it: WaitKey) -> mir::T16_WaitKey {
+    match it {
+        WaitKey::Closed => T16_WaitKey::v0(),
+        WaitKey::VersionGt(f0) => T16_WaitKey::v1(f0),
+        WaitKey::AtLeast(f0) => T16_WaitKey::v2(f0),
+        WaitKey::RoomFor(f0) => T16_WaitKey::v3(f0),
+    }
+}
 
-// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
-unsafe impl Sync for WaitKey {}
+/// # Safety
+/// The value has to be MIR's, which may not use it again.
+#[inline]
+unsafe fn WaitKey__from_mir(it: mir::T16_WaitKey) -> WaitKey {
+    match rt::Enum::variant_of(&it) {
+        0 => WaitKey::Closed,
+        1 => WaitKey::VersionGt(rt::field::<_, u64>(&it, 1, 8)),
+        2 => WaitKey::AtLeast(rt::field::<_, u64>(&it, 2, 8)),
+        3 => WaitKey::RoomFor(rt::field::<_, u64>(&it, 3, 8)),
+        _ => rt::unreachable(),
+    }
+}
 
 /// `wait::state::State`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[derive(Clone, Copy)]

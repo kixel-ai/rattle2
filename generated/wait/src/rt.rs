@@ -610,6 +610,22 @@ pub unsafe fn reallocate(block: *mut u8, size: usize, new_size: usize, align: us
     }
 }
 
+/// What a Rust `Vec<u8>` is made of: its block, its capacity and its length. Rattle's has the same, and also gives its
+/// allocator the capacity and an alignment of 1. As that is [`allocate`], either side can grow or free the block.
+#[inline]
+pub fn vec_parts(bytes: Vec<u8>) -> (*mut u8, usize, usize) {
+    let mut bytes = core::mem::ManuallyDrop::new(bytes);
+    (bytes.as_mut_ptr(), bytes.capacity(), bytes.len())
+}
+
+/// # Safety
+/// They have to be from [`vec_parts`], or of a `Vec<u8>` of Rattle's. The result owns the block.
+#[inline]
+pub unsafe fn vec_from(block: *mut u8, capacity: usize, len: usize) -> Vec<u8> {
+    // SAFETY: the caller promises it, and Rust's allocator made the block, if there is one.
+    unsafe { Vec::from_raw_parts(block, len, capacity) }
+}
+
 // ---- The rest of the machine
 
 /// The program gives up, as a panic does in Rattle.

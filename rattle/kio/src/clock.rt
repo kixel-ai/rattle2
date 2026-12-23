@@ -37,6 +37,7 @@ impl Instant {
     /// The time from `earlier` to this instant, zero if `earlier` is later.
     pub fn saturating_duration_since(&self, earlier: Instant) -> Duration
         ensures { specs.nanos result ≡ self.now.nanos - earlier.nanos }
+        ensures short { specs.nanos result < 2 ^ 64 }
     {
         Duration::from_nanos(self.nanos.saturating_sub(earlier.nanos))
     }

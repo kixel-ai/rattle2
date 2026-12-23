@@ -7,6 +7,7 @@ from RattleIntegers.Integer use negsuc, pos
 from RattleTriples.Tests use T
 from std.Bool use false, not, true
 from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- 2 ^ k.
@@ -30,6 +31,10 @@ AtLeast bound x = le bound (with_sign false x) ≡ true
 
 abbrev pub IsNumber : Float → Type 0
 IsNumber x = T (not (is_nan x))
+
+abbrev pub IsNumberIfAny : Option Float → Type 0
+IsNumberIfAny none = Unit
+IsNumberIfAny (some x) = IsNumber x
 
 -- A bandwidth is finite. One that also stands for "no limit" may be infinite.
 abbrev pub IsBandwidth : Float → Type 0

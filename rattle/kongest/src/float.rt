@@ -85,7 +85,9 @@ impl Bandwidth {
     }
 
     /// The bytes sent in `duration`.
-    pub(crate) fn during(self, duration: Duration) -> f64 {
+    pub(crate) fn during(self, duration: Duration) -> f64
+        ensures { specs.Upto (specs.power 158) result }
+    {
         self.value * seconds(duration)
     }
 

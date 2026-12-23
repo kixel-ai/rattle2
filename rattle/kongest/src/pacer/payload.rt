@@ -14,6 +14,10 @@ pub struct Pacer {
     prev: Instant,
     // Keep fractions of a byte across frequent polls, even below eight bits/s.
     credit: u128,
+
+    ghost credit_fits: { credit ≤ burst * 8000000000 },
+    ghost reserved_fits: { specs.IsBeyond burst reserved },
+    ghost suspended_fits: { specs.IsBeyond burst suspended },
 }
 
 // Credit beyond the burst belongs exclusively to the queued packet. Smaller
@@ -52,7 +56,7 @@ impl Pacer {
         self.burst = capacity(bits_per_second, burst);
         self.credit = self.credit.min(u128::from(self.burst) * BYTE);
         self.suspended = None;
-        self.cancel_wait();
+        self.reserved = None;
     }
 
     fn refill(&mut self, now: Instant) {

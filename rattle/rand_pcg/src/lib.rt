@@ -1,5 +1,7 @@
 //! A stand-in for `rand_pcg`'s `Pcg32` and the part of `rand` that `kongest` samples it with.
 
+#![total]
+
 const MULTIPLIER: u64 = 6364136223846793005;
 
 /// The PCG XSH RR 64/32 generator.

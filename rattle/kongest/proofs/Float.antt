@@ -5,7 +5,7 @@ mod Float ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Numbers.Int.Duration use nanos
 from Rattle.kongest.crate.needs use
-    float-impl-Bandwidth-new-invariant_of-result-goal, float-impl-Bandwidth-part-invariant_of-result-goal,
+    float-impl-Bandwidth-during-returns-goal, float-impl-Bandwidth-new-invariant_of-result-goal, float-impl-Bandwidth-part-invariant_of-result-goal,
     float-impl-Bandwidth-round-invariant_of-result-goal, float-impl-Bandwidth-share_under-returns-goal,
     float-impl-Cap-part-invariant_of-result-goal, float-seconds-returns-clause-above-goal,
     float-seconds-returns-goal, float-to_f64-returns-clause-above-goal, float-to_f64-returns-goal
@@ -137,3 +137,10 @@ pub float-impl-Cap-part-invariant_of-result {𝓁} : float-impl-Cap-part-invaria
 float-impl-Cap-part-invariant_of-result known =
     let share = known.args.share in
     record { bounded = capped share known.args.self.value known.requires.unnamed-1 known.requires.above known.ranges.self-invariant.bounded }
+
+pub float-impl-Bandwidth-during-returns {𝓁} : float-impl-Bandwidth-during-returns-goal {𝓁}
+float-impl-Bandwidth-during-returns known =
+    let x = known.args.self.value in
+    let it = known.ranges.self-invariant.bounded in
+    let time = known.seconds in
+    (within-mul 1 (pos 94) 1 (pos 64) x time.result it.0 time.ensures.value.0, plus-mul x time.result it.1 time.ensures.value.1)

@@ -389,7 +389,7 @@ impl Detector {
 /// The least-squares slope of `points`, or `None` if they share one arrival
 fn slope(points: &VecDeque<Point>) -> Option<f64>
     requires { 0 < length points.now }
-    ensures { (slope : Float) → result ≡ Some slope → specs.IsNumber slope }
+    ensures { specs.IsNumberIfAny result }
 {
     let n = to_f64(points.len() as u64);
     let (mut sum_x, mut sum_y) = (0.0, 0.0);
@@ -400,8 +400,9 @@ fn slope(points: &VecDeque<Point>) -> Option<f64>
     let (x, y) = (sum_x / n, sum_y / n);
     let (mut num, mut den) = (0.0, 0.0);
     for spread in points {
-        num += (spread.arrival - x) * (spread.delay - y);
-        den += (spread.arrival - x) * (spread.arrival - x);
+        let across = spread.arrival - x;
+        num += across * (spread.delay - y);
+        den += across * across;
     }
     if den != 0.0 { Some(num / den) } else { None }
 }

@@ -1,6 +1,8 @@
 -- The names that the crate's clauses use.
 
 pub mod Floats
+pub mod Pacers
 pub from Rattle.core.specs.Numbers.Int.Duration use nanos
 pub from Rattle.kongest.specs.Floats use
-    AtLeast, IsBandwidth, IsCap, IsNumber, Upto, Within, fraction, power
+    AtLeast, IsBandwidth, IsCap, IsNumber, IsNumberIfAny, Upto, Within, fraction, power
+pub from Rattle.kongest.specs.Pacers use IsBeyond, LARGEST_BURST

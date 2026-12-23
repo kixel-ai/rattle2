@@ -1,13 +1,13 @@
 -- How far each float operation can go, from how far its operands can.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.kongest.specs.Floats use AtLeast, IsNumber, Upto, Within, fraction, power
 from RattleIeee.Arithmetic use add, div, mul, ratio_round_half_up, sub, sum, ties_away, to_whole, unlike
 from RattleIeee.Compare use le, lt
 from RattleIeee.Convert use of_int
 from RattleIeee.Float use
-    Float, Format, binary64, canonicalize, down, fin, inf, is_nan, is_sign_negative, nan, neg, up, with_sign
-from RattleIeee.Round use round, units
+    Float, binary64, canonicalize, down, fin, inf, is_nan, is_sign_negative, nan, neg, up, with_sign
+from RattleIeee.Round use round
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleSep.Proofs.Ieee.Chain use le_in, le_of_not-lt, le_out
 from RattleSep.Proofs.Ieee.Class use IsFinite, NotZero, is_finite, is_infinite, is_sign_negative-with_sign, is_zero
@@ -19,7 +19,7 @@ from RattleSep.Proofs.Ieee.Signs use with_sign-round
 from RattleTriples.Tests use T
 from native.Nat use le_of_mul-le-mul_right, mul-le-mul, mul-le-mul_right, mul-pos, div-lt_iff_lt-mul
 from native.Bool use ltb
-from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, beq, cond, false, not, true, true≢false, ◌&&◌, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -241,6 +241,17 @@ plus-add (fin true _ _) _ never _ = absurd (test (sym never))
 plus-add _ (fin true _ _) _ never = absurd (test (sym never))
 plus-add _ _ first second = grind_qf
 
+-- What is left of a limit isn't negative.
+pub plus-sub_left : (M : ℕ) (E : ℤ) (y : Float)
+    → Within (fin false M E) y
+    → is_sign_negative (sub binary64 (fin false M E) y) ≡ false
+plus-sub_left M E (fin true n d) _ = round_sign false (M * up E * down d + n * up d * down E) (down E * down d)
+plus-sub_left M E (fin false n d) it =
+    let ordered : ltb (M * up E * down d) (n * up d * down E) ≡ false = grind (size_out M E false n d it) in
+    rw ordered (round_sign false (M * up E * down d - n * up d * down E) (down E * down d))
+plus-sub_left _ _ (inf _) never = absurd (test never)
+plus-sub_left _ _ (nan _ _ _) never = absurd (test never)
+
 pub plus-div : (x y : Float)
     → is_sign_negative x ≡ false
     → is_sign_negative y ≡ false
@@ -335,6 +346,15 @@ number-mul (inf _) (fin _ (suc n) _) _ _ _ = rw (eqb-suc-zero n) tt
 number-mul (nan _ _ _) _ never _ _ = absurd never
 number-mul _ (inf _) _ never _ = absurd never
 number-mul _ (nan _ _ _) _ never _ = absurd never
+
+pub number-mul_left : (x y : Float) → IsFinite x → NotZero x → IsNumber y → IsNumber (mul binary64 x y)
+unfolding is_finite is_zero
+number-mul_left (fin s m e) (fin t n d) _ _ _ = rw (is_nan-round binary64 (unlike s t) (m * up e * (n * up d)) (down e * down d)) tt
+number-mul_left (fin _ zero _) (inf _) _ never _ = absurd never
+number-mul_left (fin _ (suc n) _) (inf _) _ _ _ = rw (eqb-suc-zero n) tt
+number-mul_left _ (nan _ _ _) _ _ never = absurd never
+number-mul_left (inf _) _ never _ _ = absurd never
+number-mul_left (nan _ _ _) _ never _ _ = absurd never
 
 -- A finite addend can't cancel an infinity.
 pub number-add : (x y : Float) → IsNumber x → IsFinite y → IsNumber (add binary64 x y)
@@ -479,3 +499,53 @@ least-le x y x_number y_number = go (lt x y || is_nan y) refl
     go true _ = same x x_number
     go false failed =
         passed _ (le_of_not-lt x y x_number y_number (no_left (lt x y) (is_nan y) failed))
+
+-- ---- Tests
+
+-- What passes both tests of a clamp is between its ends.
+pub within-clamped : (M : ℕ) (E : ℤ) (N : ℕ) (D : ℤ) (x : Float)
+    → IsNumber x
+    → lt x (fin false (suc N) D) ≡ false
+    → lt (fin false M E) x ≡ false
+    → Within (fin false M E) x
+within-clamped M E N D (fin false m e) _ _ below =
+    passed _ (le_of_not-lt (fin false M E) (fin false m e) tt tt (subst (λ b. T (not b)) (sym below) tt))
+within-clamped _ _ N D (fin true m e) _ never _ =
+    absurd (grind_qf only (never, mul-pos (mul-pos {m = suc N} omega (up_pos D)) (down_pos e)))
+within-clamped _ _ _ _ (inf true) _ never _ = absurd (true≢false never)
+within-clamped _ _ _ _ (inf false) _ _ never = absurd (true≢false never)
+within-clamped _ _ _ _ (nan _ _ _) never _ _ = absurd never
+
+pub number-abs : (x : Float) → IsNumber x → IsNumber (with_sign false x)
+number-abs _ it = grind_qf
+
+pub plus-abs : (x : Float) → IsNumber x → is_sign_negative (with_sign false x) ≡ false
+plus-abs (fin _ _ _) _ = refl
+plus-abs (inf _) _ = refl
+plus-abs (nan _ _ _) never = absurd never
+
+abs-plus : (x : Float) → IsNumber x → is_sign_negative x ≡ false → with_sign false x ≡ x
+abs-plus (fin false _ _) _ _ = refl
+abs-plus (fin true _ _) _ never = absurd (true≢false never)
+abs-plus (inf false) _ _ = refl
+abs-plus (inf true) _ never = absurd (true≢false never)
+abs-plus (nan _ _ _) never _ = absurd never
+
+mod _ (M : ℕ) (E : ℤ) where
+  below_bound : (x : Float) → Within (fin false M E) x → le x (fin false M E) ≡ true
+  below_bound (fin false _ _) it = it
+  below_bound (fin true m e) it = passed _ (le_in true m e false M E omega)
+  below_bound (inf _) never = absurd (test never)
+  below_bound (nan _ _ _) never = absurd (test never)
+
+  -- A size that isn't over a limit is within the limit's own bound.
+  pub within-under : (x limit : Float)
+      → IsNumber x
+      → is_sign_negative x ≡ false
+      → Within (fin false M E) limit
+      → lt limit x ≡ false
+      → Within (fin false M E) x
+  within-under x limit number plus limit_in below =
+      let small = passed _ (le_of_not-lt limit x (within_number M E limit limit_in) number (subst (λ b. T (not b)) (sym below) tt)) in
+      subst (λ y. le y (fin false M E) ≡ true) (sym (abs-plus x number plus))
+        (le_trans x limit (fin false M E) small (below_bound limit limit_in))

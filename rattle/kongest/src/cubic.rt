@@ -130,7 +130,9 @@ impl Cubic {
         }
     }
 
-    fn minimum_window(&self) -> u64 {
+    fn minimum_window(&self) -> u64
+        ensures { 0 < result }
+    {
         2 * self.current_mtu
     }
 

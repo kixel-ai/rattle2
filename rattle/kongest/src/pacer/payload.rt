@@ -59,7 +59,9 @@ impl Pacer {
         self.reserved = None;
     }
 
-    fn refill(&mut self, now: Instant) {
+    fn refill(&mut self, now: Instant)
+        ensures { (self.new.burst ≡ self.old.burst) × (self.old.credit ≤ self.new.credit) }
+    {
         let elapsed = now.saturating_duration_since(self.prev);
         self.prev = self.prev.max(now);
         let earned = u128::from(self.bps) * elapsed.as_nanos();
@@ -72,7 +74,9 @@ impl Pacer {
     }
 
     /// Whole bytes available now, capped at the configured burst.
-    pub fn available(&mut self, now: Instant) -> u64 {
+    pub fn available(&mut self, now: Instant) -> u64
+        ensures { result ≤ self.new.burst }
+    {
         self.refill(now);
         (self.credit / BYTE) as u64
     }
@@ -100,7 +104,14 @@ impl Pacer {
 
     /// Spend a packet's payload if there is enough credit, leaving it untouched otherwise.
     /// Only the size reserved by [`ready_at`](Self::ready_at) can exceed the burst.
-    pub fn take(&mut self, bytes: u64, now: Instant) -> bool {
+    pub fn take(&mut self, bytes: u64, now: Instant) -> bool
+        // What it lets go out has left the bucket, which so never sends more than the burst at once.
+        ensures paid {
+            result ≡ true
+                → bytes ≤ self.old.burst
+                → self.new.credit + bytes * 8000000000 ≤ self.old.burst * 8000000000
+        }
+    {
         self.refill(now);
         let cost = u128::from(bytes) * BYTE;
         if bytes <= self.burst {

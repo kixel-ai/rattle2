@@ -4,6 +4,10 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kongest.types use pacer-payload-Reservation
 from std.Option use Option, none, some
 
+-- What a `u64` holds at most.
+abbrev pub LARGEST : ℕ
+LARGEST = 18446744073709551615
+
 -- 256 datagrams of the largest size that a `u16` holds.
 abbrev pub LARGEST_BURST : ℕ
 LARGEST_BURST = 256 * 65535

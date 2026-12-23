@@ -102,9 +102,25 @@ pub struct Cubic {
     pre_congestion_state: Option<State>,
     /// The transport's smoothed RTT as of the last ACK, which also sets the pacing rate.
     rtt: Duration,
+    /// Where the curves are, which the packets of one ACK share. `None` once anything that they come from changes.
+    target: Option<Target>,
     pacer: Pacer,
 
     ghost mtu_fits: { 0 < current_mtu × current_mtu < 65536 },
+    ghost window_open: { 2 * current_mtu ≤ state.window },
+}
+
+/// What the window grows toward at one instant.
+#[derive(Clone, Copy)]
+struct Target {
+    now: Instant,
+    /// Whether that is Reno's window, and not the cubic curve.
+    is_friendly: bool,
+    cubic: f64,
+    /// Either of them, in whole bytes.
+    bytes: u64,
+
+    ghost cubic_number: { specs.IsNumber cubic },
 }
 
 impl Cubic {
@@ -126,12 +142,13 @@ impl Cubic {
             current_mtu,
             pre_congestion_state: None,
             rtt: init.rtt,
+            target: None,
             pacer: Pacer::new(init.rtt, window, init.mtu, init.now),
         }
     }
 
     fn minimum_window(&self) -> u64
-        ensures { 0 < result }
+        ensures { result ≡ 2 * self.now.current_mtu }
     {
         2 * self.current_mtu
     }
@@ -139,11 +156,29 @@ impl Cubic {
     /// The transport's smoothed RTT, including the sample of the ACK in progress, whose packets come next.
     pub fn on_rtt(&mut self, rtt: Duration) {
         self.rtt = rtt;
+        self.target = None;
+    }
+
+    /// Where the curves are at `now`, `t` after congestion avoidance began.
+    #[inline(never)]
+    fn target_at(&self, now: Instant, t: Duration) -> Target {
+        let rtt = self.rtt;
+        // w_cubic(t + rtt)
+        let cubic = self.state.w_cubic(t.saturating_add(rtt), self.current_mtu);
+
+        // w_est(t), which a zero RTT would make infinite: with no Reno rate to be friendly
+        // to, only the cubic curve applies.
+        let reno = if rtt.is_zero() {
+            cubic
+        } else {
+            self.state.w_est(t, rtt, self.current_mtu)
+        };
+        let is_friendly = cubic < reno;
+        Target { now, is_friendly, cubic, bytes: to_u64(if is_friendly { reno } else { cubic }) }
     }
 
     /// Grows the window for one acknowledged packet.
     pub fn on_acked(&mut self, now: Instant, sent: Instant, bytes: u64, app_limited: bool) {
-        let rtt = self.rtt;
         if app_limited
             || self.state.in_recovery(sent)
         {
@@ -167,31 +202,30 @@ impl Cubic {
 
                     self.state.w_max = to_f64(self.state.window);
                     self.state.k = 0.0;
+                    self.target = None;
                 }
             }
 
-            let t = now.saturating_duration_since(ca_start_time);
-
-            // w_cubic(t + rtt)
-            let w_cubic = self.state.w_cubic(t.saturating_add(rtt), self.current_mtu);
-
-            // w_est(t), which a zero RTT would make infinite: with no Reno rate to be friendly
-            // to, only the cubic curve applies.
-            let w_est = if rtt.is_zero() {
-                w_cubic
-            } else {
-                self.state.w_est(t, rtt, self.current_mtu)
+            let known = match self.target {
+                Some(target) => target.now == now,
+                None => false,
+            };
+            if !known {
+                self.target = Some(self.target_at(now, now.saturating_duration_since(ca_start_time)));
+            }
+            let Some(target) = self.target else {
+                return;
             };
 
             let mut cubic_cwnd = self.state.window;
 
-            if w_cubic < w_est {
+            if target.is_friendly {
                 // TCP friendly region.
-                cubic_cwnd = cmp::max(cubic_cwnd, to_u64(w_est));
-            } else if cubic_cwnd < to_u64(w_cubic) {
+                cubic_cwnd = cmp::max(cubic_cwnd, target.bytes);
+            } else if cubic_cwnd < target.bytes {
                 // Concave region or convex region use same increment.
                 let cubic_inc =
-                    (w_cubic - to_f64(cubic_cwnd)) / to_f64(cubic_cwnd) * to_f64(self.current_mtu);
+                    (target.cubic - to_f64(cubic_cwnd)) / to_f64(cubic_cwnd) * to_f64(self.current_mtu);
 
                 // w_cubic grows cubically with the time since the last congestion
                 // event and can exceed `u64::MAX` after a long lossless period.
@@ -234,6 +268,7 @@ impl Cubic {
             self.pre_congestion_state = Some(self.state.clone());
         }
 
+        self.target = None;
         self.state.recovery_start_time = Some(now);
         let window = to_f64(self.state.window);
 
@@ -272,7 +307,7 @@ impl Controller for Cubic {
         self.pacer.on_transmit(sent.bytes);
     }
 
-    fn on_ack(&mut self, ack: Ack<'_>, _delivery: &mut Delivery) {
+    fn on_ack(&mut self, ack: &Ack<'_>, _delivery: &mut Delivery) {
         self.on_rtt(ack.rtt);
         for acked in ack.packets {
             self.on_acked(ack.now, acked.sent, acked.bytes.into(), ack.app_limited);
@@ -296,12 +331,15 @@ impl Controller for Cubic {
             && self.state.window < prior_state.window
         {
             self.state = prior_state;
+            self.target = None;
         }
     }
 
     fn on_mtu_update(&mut self, new_mtu: u16) {
-        self.current_mtu = Ord::max(new_mtu as u64, 1);
-        self.state.window = self.state.window.max(self.minimum_window());
+        let current_mtu = Ord::max(new_mtu as u64, 1);
+        self.state.window = self.state.window.max(2 * current_mtu);
+        self.current_mtu = current_mtu;
+        self.target = None;
     }
 
     /// Slow start until a congestion event sets ssthresh, and again after an undo restores it

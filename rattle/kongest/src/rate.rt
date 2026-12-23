@@ -11,7 +11,7 @@ use std::num::NonZeroU16;
 use std::time::Duration;
 
 use crate::float::Bandwidth;
-use crate::{Ack, Acked, Loss, Sent};
+use crate::{Ack, Loss, Sent};
 
 /// The delivery counters stamped on one sent packet, which the transport stores and hands back.
 ///
@@ -161,7 +161,7 @@ impl Delivery {
 }
 
 /// The most recently sent packet an ACK acknowledged: the last, since they come in send order.
-fn newest<'a>(ack: &Ack<'a>) -> Option<&'a Acked> {
+fn newest<'a>(ack: &Ack<'a>) -> Option<&'a crate::Acked> {
     match ack.packets.len() {
         0 => None,
         len => Some(&ack.packets[len - 1]),
@@ -170,7 +170,7 @@ fn newest<'a>(ack: &Ack<'a>) -> Option<&'a Acked> {
 
 /// The shortest interval a rate sample divides by, the floor BBR3's
 /// `init_pacing_rate_from_rtt` puts under a zero RTT.
-const MIN_INTERVAL: Duration = Duration::from_micros(1);
+const MIN_INTERVAL_NANOS: u64 = 1000;
 
 /// A rate sample from one ACK, equivalent to the draft's `RS`.
 /// <https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-07.html#section-2.3>
@@ -195,48 +195,36 @@ pub(crate) struct Sample {
 }
 
 impl Sample {
-    /// A sample for a lost packet: no delivery to measure, only its own flight and labels.
-    pub fn lost(packet: Packet, lost: u64) -> Self {
-        Self {
-            delivery_rate: Bandwidth::ZERO,
-            is_app_limited: packet.is_app_limited,
-            delivered: 0,
-            prior_delivered: packet.delivered,
-            rtt: Duration::ZERO,
-            tx_in_flight: packet.tx_in_flight.into(),
-            lost,
-        }
-    }
-
     /// equivalent to GenerateRateSample, for an ACK [`Delivery::on_ack`] already counted.
     ///
-    /// Samples `newest`, the most recently sent packet that the ACK at `now` acknowledged. A sample whose interval is shorter
-    /// than `min_rtt` (or this sample's own RTT, if lower) carries no rate, as the draft discards
+    /// Samples `p`, the stamp of the most recently sent packet that the ACK at `now` acknowledged, which was sent at
+    /// `sent`. A sample whose interval is shorter than `min_rtt` (or this sample's own RTT, if lower) carries no rate, as the draft discards
     /// it, but still describes the ACK.
     /// <https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-07.html#section-4.1.2.3>
-    pub fn from_ack(delivery: &Delivery, newest: &Acked, now: Instant, min_rtt: Duration) -> Self {
-        let p = newest.packet;
-        let send_elapsed = newest.sent.saturating_duration_since(p.first_send_time);
-        let ack_elapsed = now.saturating_duration_since(p.delivered_time);
-        let rtt = now.saturating_duration_since(newest.sent);
+    #[inline(always)]
+    pub fn from_ack(delivery: &Delivery, p: Packet, sent: Instant, now: Instant, min_rtt: Duration) -> Self {
+        // In nanoseconds, since a `Duration` takes a division to make.
+        let send_elapsed = sent.to_nanos().saturating_sub(p.first_send_time.to_nanos());
+        let ack_elapsed = now.to_nanos().saturating_sub(p.delivered_time.to_nanos());
+        let rtt = now.to_nanos().saturating_sub(sent.to_nanos());
         let interval = Ord::max(send_elapsed, ack_elapsed);
         let delivered = delivery.delivered.saturating_sub(p.delivered);
         let mut delivery_rate = Bandwidth::ZERO;
-        if interval >= Ord::min(min_rtt, rtt) {
+        if interval >= rtt || Duration::from_nanos(interval) >= min_rtt {
             // Only a zero RTT admits a zero interval: the bytes arrived faster than the clock
             // resolves. Discarded, a path whose round trips the clock cannot see would sample
             // only intervals spanning an idle wait or an outage, and its estimate would fall to
             // bytes per second with nothing to lift it. A zero interval divides as 1us, the
             // floor `init_pacing_rate_from_rtt` puts under a zero RTT, so a path below the
             // clock's resolution or with no latency at all samples a rate as it paces one.
-            delivery_rate = Bandwidth::new(delivered, interval.max(MIN_INTERVAL));
+            delivery_rate = Bandwidth::new(delivered, Duration::from_nanos(Ord::max(interval, MIN_INTERVAL_NANOS)));
         }
         Self {
             delivery_rate,
             is_app_limited: p.is_app_limited,
             delivered,
             prior_delivered: p.delivered,
-            rtt,
+            rtt: Duration::from_nanos(rtt),
             tx_in_flight: p.tx_in_flight.into(),
             lost: delivery.lost.saturating_sub(p.lost),
         }

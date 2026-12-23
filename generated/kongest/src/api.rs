@@ -271,7 +271,7 @@ impl Bbr3 {
 #[inline]
 pub fn on_acked(&mut self, a0: u64, a1: u16, a2: Packet, a3: Option<Time>) -> () {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f29_on_acked(core::ptr::from_mut(self).cast::<u8>(), a0, a1, a2.0, match a3 { None => T64_Option::v0(), Some(it) => T64_Option::v1(it.0) }) }
+    unsafe { mir::f29_on_acked(core::ptr::from_mut(self).cast::<u8>(), a0, a1, a2.0, match a3 { None => T65_Option::v0(), Some(it) => T65_Option::v1(it.0) }) }
 }
 }
 
@@ -699,7 +699,7 @@ unsafe impl Sync for Bbr3 {}
 
 /// `facade::Cubic`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[repr(transparent)]
-pub struct Cubic(core::cell::UnsafeCell<mir::T65_Cubic>, core::marker::PhantomData<(*mut (),)>);
+pub struct Cubic(core::cell::UnsafeCell<mir::T66_Cubic>, core::marker::PhantomData<(*mut (),)>);
 
 impl Drop for Cubic {
     #[inline]
@@ -717,7 +717,7 @@ unsafe impl Sync for Cubic {}
 
 /// `facade::Pacer`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[repr(transparent)]
-pub struct Pacer(core::cell::UnsafeCell<mir::T69_Pacer>, core::marker::PhantomData<(*mut (),)>);
+pub struct Pacer(core::cell::UnsafeCell<mir::T72_Pacer>, core::marker::PhantomData<(*mut (),)>);
 
 impl Drop for Pacer {
     #[inline]

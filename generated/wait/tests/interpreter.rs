@@ -91,7 +91,7 @@ fn from_safe_rust(bytes: &[u8]) -> u64 {
             11 => scheduler.next().unwrap_or(1000),
             12 => scheduler.park(number % 4).into(),
             13 => {
-                scheduler.finish(number % 4 + (number / 8 << 32));
+                scheduler.finish(number % 4 + ((number / 8) << 32));
                 0
             }
             _ => {

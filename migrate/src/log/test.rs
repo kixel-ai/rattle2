@@ -21,6 +21,8 @@ note: the value is at /crates/a/src/lib.rt:6:2
 error: lost
  --> /crates/a/src/lib.rt:7:3
 note: the value is at /crates/a/src/lib.rt:6:2
+error: in a dependency
+ --> /crates/ab/src/lib.rt:7:3
 error: the theorem step of a.theorem failed
 ";
     let place = |file: &str, line, column| Place {
@@ -42,7 +44,7 @@ error: the theorem step of a.theorem failed
             goals: Vec::new(),
         },
     ];
-    assert_eq!(problems(log), expected);
+    assert_eq!(problems(log, "a"), expected);
 }
 
 #[test]

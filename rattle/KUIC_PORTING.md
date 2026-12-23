@@ -67,7 +67,9 @@ So `Route`, which lets one connection type serve one path or many, is the costli
 
 ### `just migrate` on the untouched crate
 
-It exits in about 4 seconds at a `#[path]` module, which only a test uses. Without that file it stops after 21 seconds at `cfg(not(test))` and `cfg_attr(test, …)`, which `strip` leaves behind. It also can't strip `?Sized` from an `impl Trait` argument, bound one, or take a crate's dependencies. These are on [#29](https://github.com/kixel-ai/rattle2/issues/29).
+In the trial it exited in about 4 seconds at a `#[path]` module, which only a test uses. Without that file it stopped after 21 seconds at `cfg(not(test))` and `cfg_attr(test, …)`, which `strip` left behind. It also couldn't strip `?Sized` from an `impl Trait` argument, bound one, or take a crate's dependencies.
+
+It does all of these since. `strip` now takes the untouched crate and leaves the 70 files above, with no condition, `?Sized` or test. We haven't run Rattle on them again.
 
 ## 2. The crypto boundary
 

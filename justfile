@@ -20,13 +20,17 @@ toolchain:
 prove +folders: toolchain
     quest gate rattle/prove.sh {{ folders }}
 
-# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical.
-migrate from to *conditions: toolchain
-    quest gate rattle/migrate.sh {{ from }} {{ to }} {{ conditions }}
+# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
+migrate from to *options: toolchain
+    quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
 # Test `just prove` on crates that hold and crates that don't.
 test-prove: toolchain
     quest gate rattle/test.sh
+
+# Test `just migrate` on a crate of Rust and one that uses it.
+test-migrate: toolchain
+    quest gate rattle/test_migrate.sh
 
 # Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
 bootstrap:

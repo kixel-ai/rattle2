@@ -56,9 +56,11 @@ These are all that was left. Lines are of the source above. Number 6 is only in 
 
 ### Gaps in `just migrate`
 
-- **It keeps tests.** 39 of the 47 errors that it stops at are `#[kio::test]` in test modules. Delete those modules first.
-- **It takes one crate with no dependencies.** We ran its steps (`migrate strip` and `drops`) for each crate, and then Rattle on all three.
-- **`bounds` can't bound an `impl Trait` or `I::IntoIter`,** so numbers 3 to 5 are by hand. It names each place.
+The trial found three, which `just migrate` has closed since. We haven't run the trial again.
+
+- **It kept tests.** 39 of the 47 errors that it stopped at were `#[kio::test]` in test modules. It now drops them.
+- **It took one crate with no dependencies.** We ran its steps (`migrate strip` and `drops`) for each crate, and then Rattle on all three. Now `--dep` names them.
+- **`bounds` couldn't bound an `impl Trait` or `I::IntoIter`,** so numbers 3 to 5 are by hand. Now it does.
 
 `strip` and `drops` did the rest: 24 types got `#[derive(Drop)]`.
 

@@ -532,15 +532,15 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 | Each step on a route or a claim is [the rule](rattle/kixel_route/specs/Rule.antt): offering, taking, exporting, adopting, joining and ordering | **Proven**, for paths of any length. `kixel-net`'s Kani harnesses say it up to a few hops, and at the limit |
 | No route that follows the rule meets a node twice or crosses more than 32, even if every node acts on old news, and no relay is twice on a claim's chain | **Proven** [of the rule](rattle/kixel_route/proofs/Rule.antt): `walk-has-no-loop`, `walk-is-short` and `adopted-has-no-loop` |
 | No link improves a route, and one that costs something makes it worse | **Proven** of the rule. It's what `kixel-net`'s Agda proof of convergence needs of it |
-| Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. We wrote the rule again from its `Route.agda` by hand, and nothing checks that the two are the same |
-| `below`, `below_set` and `has_below` find what a scan of the whole map does | **Proven**. The other lookups by prefix are **tested** against a scan |
-| The router and the node keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end and don't panic |
+| Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. We wrote its rule again by hand. The two agree on [the 649 cases](rattle/kixel_route/proofs/Vectors.antt) that tie `kixel-net`'s router to that proof, which Agda and Rattle's prover each compute |
+| `below`, `below_set` and `has_below` find what a scan of the whole map does | **Proven**. The other lookups by prefix are only **tested**, against `kixel-net`'s and some a scan ([quest](quest/m3/kixel-net-route.md)) |
+| The router and the node keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end, don't panic and keep no route through themselves that a neighbour sent ([quest](quest/m3/kixel-net-route.md)) |
 | Restating claims stops because nothing is left, and not after its limit of turns | **Tested**: `Router::is_settled`. `kixel-net` has no limit |
 | All of it does the same as `kixel-net` and `moq-net` | **Tested** by `just route`: 500,000 random scripts for each of five parts. They reach 96% of the router's lines, 91% of the node's and 89% of the outbox's |
 
-**The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer and wasm32. Rattle's interpreter runs a third of them, and Miri a few of each.
+**The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
-**It sees mistakes.** `just route-bugs` plants 17 bugs. Rattle refuses 11, such as offering a route to a relay that is on it. The other six, such as a router that forgets to check what a peer sent, are proven all the same, and the recorded scripts find each. They miss three of the 11: a path at the longest length, a session closed at exactly its floor, which another map refuses too, and a count of what waits that overflows. A loop with no end isn't run.
+**It sees mistakes.** `just route-bugs` plants 17 bugs. Rattle refuses 12, such as offering a route to a relay that is on it, or taking one that leads through this one. The other five, such as a router that never says which session closed, are proven all the same, and the recorded scripts find each. They miss three of the 12: a path at the longest length, a session closed at exactly its floor, which another map refuses too, and a count of what waits that overflows. A loop with no end isn't run.
 
 `kixel-net` has since added leaving a session for another, which this [doesn't have](https://github.com/kixel-ai/rattle2/issues/36).
 
@@ -609,6 +609,7 @@ just wire-sim                   # compare the wire codecs' instructions with moq
 just wire-record                # record moq's answers again, for `just ci` to compare with
 just route                      # compare the route layer with kixel-net and moq-net on random scripts
 just route-bugs                 # check that Rattle refuses planted bugs in the route layer, and that its interpreter sees them
+just route-algebra              # write the cases of kixel-net's Agda proof again, which `just prove` checks
 just route-record               # record their answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap

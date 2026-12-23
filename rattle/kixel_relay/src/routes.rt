@@ -92,8 +92,11 @@ impl Router {
         false
     }
 
-    /// File `offer` as what `from` says of `origin`, keeping its copy of the claims.
-    fn hear(&mut self, origin: NodeName, from: Key, offer: Offer) {
+    /// File `offer` as what `from` says of `origin`, keeping its copy of the claims. No route is kept in any other way, so
+    /// none that this node keeps leads through it.
+    fn hear(&mut self, origin: NodeName, from: Key, offer: Offer)
+        requires { specs.crosses self.old.me.relay.id offer.path ≡ false }
+    {
         let path = offer.path.clone();
         let offers = self.heard.entry(origin).or_default();
         let mut old: Option<(Offer, bool)> = None;

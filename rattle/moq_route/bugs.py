@@ -32,6 +32,9 @@ BUGS = {
          "prefix-below", "proofs/Prefix.antt", "tree"),
     ],
     "kixel_relay": [
+        # Takes a route that names this relay from a neighbour that is wrong or hostile.
+        ("routes.rt", "if !offer.is_built(self.me.relay, origin, sender) {", "if offer.path.is_empty() {",
+         "routes-impl-Router-route", "hear-requires", "mesh"),
         # Looks forever for a route that never settles.
         ("claims.rt", "for _ in 0..turns {\n            if pending.is_empty() {", "while turns > 0 {\n            if pending.is_empty() {",
          "claims-impl-Router-restate", "loop-turns-smaller", None),
@@ -45,8 +48,6 @@ BUGS = {
 
 # The same, of what no contract speaks, so Rattle proves it.
 UNSEEN = [
-    # Takes a route that names this relay from a neighbour that is wrong or hostile.
-    ("kixel_relay", "routes.rt", "if !offer.is_built(self.me.relay, origin, sender) {", "if offer.path.is_empty() {", "mesh"),
     # Never names the session that closed.
     ("kixel_relay", "sessions.rt", "if !has_older {", "if has_older {", "mesh"),
     # Forgets the routes heard on a session that closed only once another route changes.

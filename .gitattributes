@@ -9,3 +9,5 @@ generated/comb/tests/kodecs/comb.rs linguist-vendored
 # Written by `just wire-record` and `just route-record`.
 rattle/moq_wire/moq.txt linguist-generated -diff
 rattle/moq_route/moq.txt linguist-generated -diff
+# Written by `just route-algebra`.
+rattle/kixel_route/proofs/Vectors.antt linguist-generated

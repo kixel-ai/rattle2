@@ -130,6 +130,11 @@ route count="100000":
     parity/wire/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- $(({{ count }} * 8)) route
 
+# Write the cases that tie kixel-net's router to its Agda proof as proofs about our rule, which `just prove` checks.
+route-algebra:
+    parity/wire/fetch.sh
+    python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+
 # Record what kixel-net and moq-net answer, which `just ci` compares with rattle/moq_route. Then run `just mir moq_route`.
 route-record:
     parity/wire/fetch.sh

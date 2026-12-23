@@ -46,8 +46,8 @@ BUGS = [
         ("agda/Increasing.agda", "  ... | yes _ | yes _ = invalid\n  ... | yes _ | no  _ = if refuses",
          "  ... | yes _ | yes _ = if 16 ≤ᵇ length (path v) then valid v else invalid\n  ... | yes _ | no  _ = if refuses"),
     ]),
-    ("Agda drops a claim's drain past a penalty of 200", CLAIM, [
-        ("agda/Claim.agda", "; drains       = S.drains", "; drains       = λ f → S.drains f ∧ (S.penalty f ≤ᵇ 999)"),
+    ("Agda ignores the drain of a link that costs over 999", CLAIM, [
+        ("agda/Claim.agda", "; drains       = S.drains", "; drains       = λ f → S.drains f ∧ (S.cost f ≤ᵇ 999)"),
     ]),
     ("agda.py takes ∨ for ∧", CASES, [("script/agda.py", '"∨": (5, "right", "||")', '"∨": (5, "right", "&&")')]),
     ("agda.py gives each `with` its first row", CASES, [

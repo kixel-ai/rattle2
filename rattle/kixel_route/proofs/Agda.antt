@@ -3,7 +3,7 @@
 -- rest, which it translates.
 --
 -- Agda's relations are types there, each with a proof that decides it. Here each is what that proof decides, so these say
--- when a relation holds. That they say it right is only tested, by the cases of `AgdaVectors.antt`.
+-- when a relation holds. That they say it right is only tested, by the cases that end those two files.
 
 from Prim.Native.Nat use ℕ
 from native.Bool use eqb, leb

@@ -671,7 +671,7 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 The proofs that the rules are equal assume, and don't show of the router, that:
 
 - A session that is closed by name is below a floor too. Agda knows only floors. `kixel-net` tests this.
-- No next hop is in use yet. The router prefers that one among equals, and Agda's order has no such thing.
+- No next hop is in use yet. The router prefers that one among equals, and the order in `Route.agda` has no such thing. `kixel-net` proves in `Sticky.agda` that the rule still settles with it, which we don't translate.
 - Two routes to choose from come from different neighbours, and two claims differ in their claimant or giver.
 - A priority is at most 127, as an `i8` is.
 - A claim's cost stays below its cap of 2^62 - 1, where ours saturates and Agda's goes on.

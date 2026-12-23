@@ -1,0 +1,423 @@
+public_type fanout::entry::Name {
+    derive "Drop"
+    field "log" "Seen" private
+    send
+    sync
+    drop "fanout::entry::Name::impl-Drop::drop"
+}
+public_type fanout::entry::Stamp {
+    derive "Clone"
+    derive "Copy"
+    field "seq" "u64" public
+    field "group" "u64" public
+    field "route" "u64" public
+    field "time" "u64" public
+    send
+    sync
+}
+public_type fanout::entry::Entry {
+    derive "Drop"
+    field "stamp" "Stamp" private invariant
+    field "payload" "Vec<u8>" private invariant
+    field "name" "Arc<Name>" private
+    field "log" "Seen" private
+    ghost "named"
+    ghost "last"
+    ghost "ordered"
+    send
+    sync
+    drop "fanout::entry::Entry::impl-Drop::drop"
+}
+public_fn "fanout::entry::impl-Entry::stamp" {
+    on "Entry" "fanout::entry::Entry"
+    receiver "&self" "fanout::entry::Entry"
+    result "Stamp" "fanout::entry::Stamp"
+    clause "ensures"
+}
+public_fn "fanout::entry::impl-Entry::payload" {
+    on "Entry" "fanout::entry::Entry"
+    receiver "&self" "fanout::entry::Entry"
+    result "&[u8]"
+    clause "ensures"
+}
+public_type fanout::segment::Segment {
+    derive "Drop"
+    field "base" "u64" private invariant
+    field "block" "Arc<Block>" private
+    ghost "fits"
+    send
+    sync
+    drop "fanout::segment::Segment::impl-Drop::drop"
+}
+public_type fanout::segment::Slot {
+    derive "Drop"
+    enum
+    variant "Unfilled" unit
+    variant "Evicted" unit
+    variant "Filled" tuple
+    field "0" "Arc<Entry>" private
+    send
+    sync
+    drop "fanout::segment::Slot::impl-Drop::drop"
+}
+public_type fanout::segment::After {
+    derive "Drop"
+    enum
+    variant "Unmade" unit
+    variant "Retired" unit
+    variant "Linked" tuple
+    field "0" "Segment" private
+    send
+    sync
+    drop "fanout::segment::After::impl-Drop::drop"
+}
+public_type fanout::bell::Bell {
+    derive "Drop"
+    field "worker" "u64" private
+    field "is_rung" "AtomicBool" private
+    send
+    sync
+    drop "fanout::bell::Bell::impl-Drop::drop"
+}
+public_type fanout::home::Chain {
+    derive "Drop"
+    field "segments" "VecDeque<Segment>" private invariant
+    ghost "some"
+    send
+    sync
+    drop "fanout::home::Chain::impl-Drop::drop"
+}
+public_type fanout::home::Home {
+    field "chain" "Mutex<Chain, Leveled>" private invariant
+    field "bells" "Mutex<Vec<Arc<Bell>>, Leveled>" private invariant
+    field "ringers" "AtomicU64" private
+    field "is_closed" "AtomicBool" private
+    ghost "levels"
+    send
+    sync
+    drop "fanout::home::impl-Drop-for-Home::drop"
+}
+public_impl fanout::home "Drop" for "Home"
+public_type fanout::reader::Next {
+    derive "Drop"
+    enum
+    variant "Item" tuple
+    field "0" "Arc<Entry>" private
+    variant "Empty" unit
+    variant "Closed" unit
+    send
+    sync
+    drop "fanout::reader::Next::impl-Drop::drop"
+}
+public_type fanout::reader::Reader {
+    derive "Drop"
+    field "home" "Arc<Home>" private
+    field "name" "Arc<Name>" private
+    field "segment" "Segment" private
+    field "cursor" "u64" private invariant
+    field "missed" "u64" private invariant
+    field "expired" "u64" private invariant
+    field "max_age" "u64" private
+    ghost "counts"
+    send
+    sync
+    drop "fanout::reader::Reader::impl-Drop::drop"
+}
+public_fn "fanout::reader::impl-Reader::missed" {
+    on "Reader" "fanout::reader::Reader"
+    receiver "&self" "fanout::reader::Reader"
+    result "u64"
+    clause "ensures"
+}
+public_fn "fanout::reader::impl-Reader::expired" {
+    on "Reader" "fanout::reader::Reader"
+    receiver "&self" "fanout::reader::Reader"
+    result "u64"
+    clause "ensures"
+}
+public_fn "fanout::reader::impl-Reader::next" {
+    on "Reader" "fanout::reader::Reader"
+    receiver "&mut self" "fanout::reader::Reader"
+    parameter "u64"
+    result "Next" "fanout::reader::Next"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "panics_only_if"
+}
+public_type fanout::writer::Refused {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Stale" unit
+    variant "Repeated" unit
+    variant "Shut" unit
+    variant "Exhausted" unit
+    send
+    sync
+}
+public_type fanout::writer::Writer {
+    field "home" "Arc<Home>" private
+    field "name" "Arc<Name>" private
+    field "ledger" "Ledger" private
+    field "segment" "Segment" private
+    field "kept" "VecDeque<Arc<Entry>>" private invariant
+    field "next" "u64" private invariant
+    field "route" "u64" private invariant
+    field "group" "u64" private invariant
+    field "time" "u64" private invariant
+    field "capacity" "usize" private invariant
+    field "max_age" "u64" private
+    field "bells" "Vec<Arc<Bell>>" private
+    field "is_closed" "bool" private
+    field "oldest" "u64" private invariant
+    ghost "named"
+    ghost "counts"
+    ghost "ordered"
+    ghost "below"
+    ghost "no_gap"
+    ghost "in_order"
+    ghost "bounded"
+    ghost "room"
+    ghost "place"
+    send
+    sync
+    drop "fanout::writer::impl-Drop-for-Writer::drop"
+}
+public_impl fanout::writer "Drop" for "Writer"
+public_fn "fanout::writer::impl-Writer::new" {
+    on "Writer" "fanout::writer::Writer"
+    parameter "NonZero<usize>"
+    parameter "u64"
+    result "Writer" "fanout::writer::Writer"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "fanout::writer::impl-Writer::max_age" {
+    on "Writer" "fanout::writer::Writer"
+    receiver "&self" "fanout::writer::Writer"
+    result "u64"
+    clause "ensures"
+}
+public_fn "fanout::writer::impl-Writer::route" {
+    on "Writer" "fanout::writer::Writer"
+    receiver "&self" "fanout::writer::Writer"
+    result "u64"
+    clause "ensures"
+}
+public_fn "fanout::writer::impl-Writer::switch" {
+    on "Writer" "fanout::writer::Writer"
+    receiver "&mut self" "fanout::writer::Writer"
+    result "Result<u64, Refused>" "fanout::writer::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "fanout::writer::impl-Writer::publish" {
+    on "Writer" "fanout::writer::Writer"
+    receiver "&mut self" "fanout::writer::Writer"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "Vec<u8>" "alloc::vec::Vec"
+    result "Result<u64, Refused>" "fanout::writer::Refused"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "fanout::writer::impl-Writer::expire" {
+    on "Writer" "fanout::writer::Writer"
+    receiver "&mut self" "fanout::writer::Writer"
+    parameter "u64"
+    clause "ensures"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "fanout::writer::impl-Writer::close" {
+    on "Writer" "fanout::writer::Writer"
+    receiver "&mut self" "fanout::writer::Writer"
+    clause "ensures"
+}
+public_type fanout::export::Publisher {
+    derive "Drop"
+    field "writer" "Writer" private
+    send
+    sync
+    drop "fanout::export::Publisher::impl-Drop::drop"
+}
+public_fn "fanout::export::impl-Publisher::new" {
+    on "Publisher" "fanout::export::Publisher"
+    parameter "usize"
+    parameter "u64"
+    result "Option<Publisher>" "fanout::export::Publisher"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "fanout::export::impl-Publisher::publish" {
+    on "Publisher" "fanout::export::Publisher"
+    receiver "&mut self" "fanout::export::Publisher"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "Vec<u8>" "alloc::vec::Vec"
+    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    result "Result<u64, Refused>" "fanout::writer::Refused"
+    clause "panics_only_if"
+}
+public_fn "fanout::export::impl-Publisher::route" {
+    on "Publisher" "fanout::export::Publisher"
+    receiver "&self" "fanout::export::Publisher"
+    result "u64"
+}
+public_fn "fanout::export::impl-Publisher::switch" {
+    on "Publisher" "fanout::export::Publisher"
+    receiver "&mut self" "fanout::export::Publisher"
+    result "Option<u64>"
+}
+public_fn "fanout::export::impl-Publisher::expire" {
+    on "Publisher" "fanout::export::Publisher"
+    receiver "&mut self" "fanout::export::Publisher"
+    parameter "u64"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "fanout::export::impl-Publisher::close" {
+    on "Publisher" "fanout::export::Publisher"
+    receiver "&mut self" "fanout::export::Publisher"
+    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    clause "panics_only_if"
+}
+public_fn "fanout::export::impl-Publisher::log" {
+    on "Publisher" "fanout::export::Publisher"
+    receiver "&self" "fanout::export::Publisher"
+    result "Log" "fanout::export::Log"
+}
+public_type fanout::export::Log {
+    derive "Drop"
+    field "home" "Arc<Home>" private
+    field "name" "Arc<Name>" private
+    field "max_age" "u64" private
+    send
+    sync
+    drop "fanout::export::Log::impl-Drop::drop"
+}
+public_fn "fanout::export::impl-Log::share" {
+    on "Log" "fanout::export::Log"
+    receiver "&self" "fanout::export::Log"
+    result "Log" "fanout::export::Log"
+}
+public_fn "fanout::export::impl-Log::subscribe" {
+    on "Log" "fanout::export::Log"
+    receiver "&self" "fanout::export::Log"
+    result "Subscription" "fanout::export::Subscription"
+    clause "panics_only_if"
+}
+public_fn "fanout::export::impl-Log::subscribe_live" {
+    on "Log" "fanout::export::Log"
+    receiver "&self" "fanout::export::Log"
+    result "Subscription" "fanout::export::Subscription"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn "fanout::export::impl-Log::alarm" {
+    on "Log" "fanout::export::Log"
+    receiver "&self" "fanout::export::Log"
+    parameter "u64"
+    result "Alarm" "fanout::export::Alarm"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_type fanout::export::Alarm {
+    derive "Drop"
+    field "bell" "Arc<Bell>" private
+    send
+    sync
+    drop "fanout::export::Alarm::impl-Drop::drop"
+}
+public_fn "fanout::export::impl-Alarm::take" {
+    on "Alarm" "fanout::export::Alarm"
+    receiver "&self" "fanout::export::Alarm"
+    result "bool"
+}
+public_type fanout::export::Subscription {
+    derive "Drop"
+    field "reader" "Reader" private
+    send
+    sync
+    drop "fanout::export::Subscription::impl-Drop::drop"
+}
+public_type fanout::export::Polled {
+    derive "Drop"
+    enum
+    variant "Message" tuple
+    field "0" "Message" private
+    variant "Empty" unit
+    variant "Closed" unit
+    send
+    sync
+    drop "fanout::export::Polled::impl-Drop::drop"
+}
+public_fn "fanout::export::impl-Subscription::poll" {
+    on "Subscription" "fanout::export::Subscription"
+    receiver "&mut self" "fanout::export::Subscription"
+    parameter "u64"
+    result "Polled" "fanout::export::Polled"
+    clause "panics_only_if"
+}
+public_fn "fanout::export::impl-Subscription::missed" {
+    on "Subscription" "fanout::export::Subscription"
+    receiver "&self" "fanout::export::Subscription"
+    result "u64"
+}
+public_fn "fanout::export::impl-Subscription::expired" {
+    on "Subscription" "fanout::export::Subscription"
+    receiver "&self" "fanout::export::Subscription"
+    result "u64"
+}
+public_type fanout::export::Message {
+    derive "Drop"
+    field "entry" "Arc<Entry>" private
+    send
+    sync
+    drop "fanout::export::Message::impl-Drop::drop"
+}
+public_fn "fanout::export::impl-Message::payload" {
+    on "Message" "fanout::export::Message"
+    receiver "&self" "fanout::export::Message"
+    result "&[u8]"
+    clause "ensures"
+}
+public_fn "fanout::export::impl-Message::seq" {
+    on "Message" "fanout::export::Message"
+    receiver "&self" "fanout::export::Message"
+    result "u64"
+    clause "ensures"
+}
+public_fn "fanout::export::impl-Message::group" {
+    on "Message" "fanout::export::Message"
+    receiver "&self" "fanout::export::Message"
+    result "u64"
+    clause "ensures"
+}
+public_fn "fanout::export::impl-Message::route" {
+    on "Message" "fanout::export::Message"
+    receiver "&self" "fanout::export::Message"
+    result "u64"
+    clause "ensures"
+}
+public_fn "fanout::export::impl-Message::time" {
+    on "Message" "fanout::export::Message"
+    receiver "&self" "fanout::export::Message"
+    result "u64"
+    clause "ensures"
+}
+public_fn fanout::cases::fanout_cases {
+    parameter "&[u8]"
+    result "u64"
+    clause "panics_only_if"
+}
+crate history

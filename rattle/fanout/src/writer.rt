@@ -284,9 +284,10 @@ impl Writer {
         self.segment = next;
     }
 
-    /// Wakes each worker that has a reader, unless it was woken before and has yet to look.
+    /// Wakes each worker that has a reader, unless it was woken before and has yet to look. It panics if `wake` does.
     pub(crate) fn ring(&mut self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop))
         ensures { (self.new.ledger ≡ self.old.ledger) × (self.new.kept ≡ self.old.kept) }
+        panics_only_if { ⊤ }
     {
         self.home.update(&mut self.bells);
         for bell in self.bells.iter() {

@@ -38,7 +38,9 @@ impl Publisher {
         now: u64,
         payload: Vec<u8>,
         wake: &mut (dyn FnMut(u64) + Unconditional + Drop),
-    ) -> Result<u64, Refused> {
+    ) -> Result<u64, Refused>
+        panics_only_if { ⊤ }
+    {
         let seq = self.writer.publish(route, group, now, payload)?;
         self.writer.ring(wake);
         Ok(seq)
@@ -66,7 +68,9 @@ impl Publisher {
     }
 
     /// Refuses further messages, and wakes everyone. Readers take what is left first.
-    pub fn close(&mut self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop)) {
+    pub fn close(&mut self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop))
+        panics_only_if { ⊤ }
+    {
         self.writer.close();
         self.writer.ring(wake);
     }

@@ -1,1 +1,101 @@
+use core::ops::Range;
+use super::{Log, Polled, Publisher, Subscription};
+use crate::writer::Refused;
 
+/// Publishes this many messages to the publisher's route, each a group of its own.
+fn fill(publisher: &mut Publisher, groups: Range<u64>, now: u64) {
+    for group in groups {
+        let route = publisher.route();
+        assert!(publisher.publish(route, group, now, Vec::new(), &mut |_: u64| {}).is_ok());
+    }
+}
+
+/// The group of the next message, or 1000 if there is none, or 1001 if there won't be one.
+fn next(reader: &mut Subscription, now: u64) -> u64 {
+    match reader.poll(now) {
+        Polled::Message(it) => it.group(),
+        Polled::Empty => 1000,
+        Polled::Closed => 1001,
+    }
+}
+
+#[test]
+fn a_reader_learns_exactly_what_it_missed() {
+    let Some(mut publisher) = Publisher::new(3, 1000) else { panic!() };
+    let log = publisher.log();
+    let mut reader = log.subscribe();
+    assert!(next(&mut reader, 0) == 1000);
+    // More than two segments, of which only the last 3 are kept.
+    fill(&mut publisher, 0..100, 0);
+    assert!(next(&mut reader, 0) == 97 && reader.missed() == 97);
+    assert!(next(&mut reader, 0) == 98 && next(&mut reader, 0) == 99);
+    assert!(next(&mut reader, 0) == 1000 && reader.missed() == 97);
+    // One that joins now has missed nothing.
+    let mut late = log.subscribe();
+    assert!(next(&mut late, 0) == 97 && late.missed() == 0);
+    let mut live = log.subscribe_live();
+    assert!(next(&mut live, 0) == 1000);
+    fill(&mut publisher, 100..101, 0);
+    assert!(next(&mut live, 0) == 100 && next(&mut late, 0) == 98 && next(&mut reader, 0) == 100);
+}
+
+#[test]
+fn nothing_too_old_is_read_or_kept() {
+    let Some(mut publisher) = Publisher::new(10, 5) else { panic!() };
+    let mut reader = publisher.log().subscribe();
+    fill(&mut publisher, 0..2, 0);
+    fill(&mut publisher, 2..3, 4);
+    // The publisher is idle, so the reader has to look at the time itself.
+    assert!(next(&mut reader, 6) == 2 && reader.expired() == 2 && reader.missed() == 0);
+    publisher.expire(10);
+    let mut late = publisher.log().subscribe();
+    assert!(next(&mut late, 10) == 1000 && late.missed() == 0 && late.expired() == 0);
+}
+
+#[test]
+fn a_reader_goes_on_after_a_switch() {
+    let Some(mut publisher) = Publisher::new(10, 1000) else { panic!() };
+    let mut reader = publisher.log().subscribe();
+    fill(&mut publisher, 0..2, 0);
+    let old = publisher.route();
+    assert!(publisher.switch() == Some(1));
+    assert!(matches!(publisher.publish(old, 2, 0, Vec::new(), &mut |_: u64| {}), Err(Refused::Stale)));
+    assert!(matches!(publisher.publish(1, 1, 0, Vec::new(), &mut |_: u64| {}), Err(Refused::Repeated)));
+    fill(&mut publisher, 2..3, 0);
+    assert!(next(&mut reader, 0) == 0 && next(&mut reader, 0) == 1 && next(&mut reader, 0) == 2);
+    assert!(reader.missed() == 0);
+}
+
+#[test]
+fn a_worker_is_woken_once_until_it_looks() {
+    let Some(mut publisher) = Publisher::new(10, 1000) else { panic!() };
+    let log = publisher.log();
+    let (alarm, _same, other) = (log.alarm(4), log.alarm(4), log.alarm(5));
+    let mut woken: u64 = 0;
+    let mut wake = |worker: u64| woken = woken.wrapping_mul(10).wrapping_add(worker);
+    assert!(publisher.publish(0, 0, 0, Vec::new(), &mut wake).is_ok());
+    assert!(publisher.publish(0, 1, 0, Vec::new(), &mut wake).is_ok());
+    assert!(alarm.take() && !alarm.take());
+    assert!(publisher.publish(0, 2, 0, Vec::new(), &mut wake).is_ok());
+    assert!(other.take());
+    publisher.close(&mut wake);
+    assert!(matches!(publisher.publish(0, 3, 0, Vec::new(), &mut wake), Err(Refused::Shut)));
+    assert!(woken == 4545);
+}
+
+#[test]
+fn a_message_outlives_its_log() {
+    let Some(mut publisher) = Publisher::new(1, 1000) else { panic!() };
+    let log: Log = publisher.log();
+    let mut reader = log.subscribe();
+    let mut payload = Vec::new();
+    payload.push(7);
+    assert!(publisher.publish(0, 0, 0, payload, &mut |_: u64| {}).is_ok());
+    let Polled::Message(message) = reader.poll(0) else { panic!() };
+    fill(&mut publisher, 1..40, 0);
+    let mut late = log.share().subscribe();
+    drop(publisher);
+    // What was left went with the publisher.
+    assert!(next(&mut late, 0) == 1001 && next(&mut reader, 0) == 1001);
+    assert!(message.payload().len() == 1 && message.payload()[0] == 7);
+}

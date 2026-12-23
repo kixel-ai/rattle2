@@ -10,7 +10,9 @@ fn fold(hash: u64, word: u64) -> u64 {
 /// Does what the bytes say to one log and up to four readers. `generated/fanout/tests/interpreter.rs` does the same from
 /// safe Rust, and has to get the same.
 #[partial]
-pub fn fanout_cases(bytes: &[u8]) -> u64 {
+pub fn fanout_cases(bytes: &[u8]) -> u64
+    panics_only_if { ⊤ }
+{
     let capacity = match bytes.len() % 4 {
         0 => 1,
         1 => 3,

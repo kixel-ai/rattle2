@@ -149,7 +149,7 @@ impl Home {
             None => {
                 let it = Arc::new(Bell::new(worker));
                 bells.push(it.clone());
-                self.ringers.store(bells.len() as u64, Ordering::Release);
+                self.ringers.swap(bells.len() as u64, Ordering::AcqRel);
                 it
             }
         };
@@ -163,7 +163,8 @@ impl Home {
         total_if { 1 < this-call.lock_limit }
         panics_only_if { ⊥ }
     {
-        if self.ringers.load(Ordering::Acquire) != known.len() as u64 {
+        // It writes, though it changes nothing. So either this sees a new bell, or its worker sees what was published before.
+        if self.ringers.fetch_add(0, Ordering::AcqRel) != known.len() as u64 {
             self.copy_bells(known);
         }
     }

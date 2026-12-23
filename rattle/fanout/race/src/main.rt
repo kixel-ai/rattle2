@@ -1,0 +1,133 @@
+//! One thread publishes while another reads from the same log, and each entry says which position it was made for. So a
+//! reader sees any entry that isn't what the log has there, and any that it wasn't told that it missed.
+
+use fanout::export::{Alarm, Log, Polled, Publisher, Subscription};
+use std::sync::Mutex;
+use std::thread;
+
+const ITEMS: u64 = 400;
+
+/// What a thread has to itself, until the other one is done.
+#[derive(Drop)]
+struct World {
+    publisher: Mutex<Publisher>,
+    reading: Mutex<Reading>,
+}
+
+#[derive(Drop)]
+struct Reading {
+    log: Log,
+    alarm: Alarm,
+    reader: Subscription,
+    count: u64,
+    next: u64,
+    is_right: bool,
+}
+
+fn publish_all(publisher: &mut Publisher) -> bool {
+    let mut is_right = true;
+    let mut wakes: u64 = 0;
+    for i in 0..ITEMS {
+        if i % 100 == 99 {
+            // The old route is refused from here on.
+            let old = publisher.route();
+            is_right &= publisher.switch().is_some();
+            is_right &= publisher.publish(old, i * 2, i, Vec::new(), &mut |_: u64| {}).is_err();
+        }
+        let mut payload = Vec::new();
+        payload.push((i % 251) as u8);
+        let route = publisher.route();
+        let mut wake = |_: u64| wakes = wakes.wrapping_add(1);
+        match publisher.publish(route, i * 2, i, payload, &mut wake) {
+            Ok(seq) => is_right &= seq == i,
+            Err(_) => is_right = false,
+        }
+    }
+    publisher.close(&mut |_: u64| wakes = wakes.wrapping_add(1));
+    is_right && wakes > 0
+}
+
+impl Reading {
+    /// Takes what there is. It says whether the log is closed.
+    fn drain(&mut self, now: u64) -> bool {
+        'drain: loop {
+            match self.reader.poll(now) {
+                Polled::Message(it) => {
+                    let seq = it.seq();
+                    // Without a gap that it wasn't told of, and with what was published there.
+                    self.is_right &= self.next <= seq && it.group() == seq.wrapping_mul(2) && it.time() == seq;
+                    self.is_right &= it.route() == seq.wrapping_add(1) / 100;
+                    self.is_right &= it.payload().len() == 1 && it.payload()[0] as u64 == seq % 251;
+                    self.next = seq.wrapping_add(1);
+                    self.count = self.count.wrapping_add(1);
+                    // What came before was either read, or missed, or too old.
+                    let passed = self.count.wrapping_add(self.reader.missed()).wrapping_add(self.reader.expired());
+                    self.is_right &= passed == self.next;
+                }
+                Polled::Empty => return false,
+                Polled::Closed => return true,
+            }
+        }
+    }
+
+    fn read_some(&mut self) {
+        for i in 0..3000_u64 {
+            if self.alarm.take() && self.drain(self.next) {
+                return;
+            }
+            // Joins that come and go beside the publisher.
+            if i % 50 == 0 {
+                let mut late = if i % 100 == 0 { self.log.subscribe() } else { self.log.subscribe_live() };
+                if let Polled::Message(it) = late.poll(0) {
+                    self.is_right &= it.group() == it.seq().wrapping_mul(2);
+                }
+            }
+        }
+    }
+}
+
+fn round(capacity: usize, max_age: u64) -> bool {
+    let Some(publisher) = Publisher::new(capacity, max_age) else { return false };
+    let log = publisher.log();
+    let (alarm, reader) = (log.alarm(3), log.subscribe());
+    let world = World {
+        publisher: Mutex::new(publisher),
+        reading: Mutex::new(Reading { log, alarm, reader, count: 0, next: 0, is_right: true }),
+    };
+    let mut is_published = false;
+    thread::join(
+        || {
+            let mut publisher = world.publisher.lock();
+            is_published = publish_all(&mut publisher);
+            publisher.unlock();
+        },
+        || {
+            let mut reading = world.reading.lock();
+            reading.read_some();
+            reading.unlock();
+        },
+    );
+    let mut reading = world.reading.into_inner();
+    // Whatever was left, all of it is in one of the counts now.
+    let is_closed = reading.drain(reading.next);
+    let passed = reading.count.wrapping_add(reading.reader.missed()).wrapping_add(reading.reader.expired());
+    // A log that keeps everything has nothing to miss.
+    let is_missing = capacity as u64 >= ITEMS && max_age >= ITEMS && reading.count != ITEMS;
+    is_published && is_closed && reading.is_right && passed == ITEMS && !is_missing
+}
+
+/// Exits with 0 if all went well.
+fn main() -> u8 {
+    for i in 0..60_usize {
+        let capacity = match i % 4 {
+            0 => 1,
+            1 => 31,
+            2 => 64,
+            _ => 1000,
+        };
+        if !round(capacity, if i % 3 == 0 { 20 } else { 1000 }) {
+            return 1;
+        }
+    }
+    0
+}

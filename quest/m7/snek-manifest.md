@@ -17,10 +17,10 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 
 **Rattle in CI, and no MIR in git.**
 
-- Delete every `rattle/*/mir/program.mir` (38 MB of the 42 MB in those folders). Keep the small, readable rest: the interface, the inputs and the interpreter's answers. Don't rewrite git's history.
+- Delete every `program.mir` below `rattle/`, also the one in `kongest/facade` (38 MB of the 42 MB in those `mir` folders). Keep the small, readable rest: the interface, the inputs and the interpreter's answers. Don't rewrite git's history.
 - Commit the hash of each crate's MIR beside its `sources.sha256`, one file per crate, so PRs don't conflict. `snek prove` writes it, and in CI fails if it differs.
 - `just ci` on x86-64 Linux runs `snek prove` for what changed, with the proof cache that all worktrees share. Report its time cold, after one edit and unchanged. If it is too slow, speed up the proofs, and don't skip them.
-- On other hosts, `snek` fetches a crate's MIR as a release asset of this repository, like [the standard library](/rattle/toolchain.sh), named by its hash and checked against the committed one. An x86-64 Linux host that proved it packs and uploads it, and never replaces an asset. If one is missing, fail and name the command that makes it.
+- On other hosts, `snek` fetches a crate's MIR as a release asset of this repository, like [the standard library](/rattle/toolchain.sh), named by its hash and checked against the committed one. An x86-64 Linux host that proved it packs and uploads it, and never replaces an asset. `just ci` on x86-64 Linux fails if a committed hash has no asset, and names the command that uploads it, so no PR lands without one. A fetch that finds none fails too.
 - Fetched MIR lets a host test the translation. It is never reported as `proven` there. This shares no proof between hosts, so the proof cache stays local.
 - A build that finds no MIR fails, and names the `snek` command that gets it. Plain `cargo build` never uses the network.
 - Test on a host without Rattle: fetch, then the whole of `just ci`. A changed byte in a bundle, a stale hash and an `.rt` edit that wasn't proved each fail.

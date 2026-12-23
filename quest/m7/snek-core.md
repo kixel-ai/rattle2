@@ -13,7 +13,7 @@ A plain Rust crate, `snek/`, in this workspace. It stays here until a second rep
 - **Sans-IO core**: the checks of a manifest, the graph and its schedule, cache keys and the ledger of what is proven are pure functions of their inputs, in modules that import no filesystem, process, clock or thread. A thin shell does the rest. That core can then move to Rattle, where we could prove that no trial or stale entry is ever reported as `proven`.
 - **Commands**, each with `--json` and by default a short answer for an LLM, the failures first:
   - `snek check [crate] [--only fn]`: a trial.
-  - `snek prove [crate...] [--no-cache]`: the proof, which replaces `steps.py prove`, `prove.sh` and `mir.sh` behind `just prove` and `just mir`.
+  - `snek prove [crate...] [--no-cache]`: the proof, which replaces `steps.py prove`, `prove.sh` and `mir.sh` behind `just prove` and `just mir`. It keeps their `--unproved`, `--tests` and `--executable`, and takes folders outside `rattle/`, which scripts such as `wait.sh` and `bugs.py` need. A result of `--unproved` is never `proven`.
   - `snek status`: the ledger for each crate and target.
   - `snek explain`: why a step ran or was reused, naming the input that changed.
 - **Goals as records**: parse what AnTT prints into `(file, fn, goal, line, hypotheses)`. If a part doesn't parse, print it as it is and fail, and never drop it. Test on recorded output of real failures.

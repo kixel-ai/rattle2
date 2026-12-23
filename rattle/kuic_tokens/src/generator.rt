@@ -1,0 +1,206 @@
+//! Connection IDs for a server to give out.
+
+use crate::siphash::siphash24;
+use kuic_base::coding::Reader;
+use kuic_fields::{ConnectionId, MAX_CID_SIZE};
+use std::time::Duration;
+
+/// One endpoint of a group that shares a port, which its connection IDs name.
+#[derive(Copy, Clone)]
+struct Shard {
+    index: u16,
+    count: u16,
+}
+
+/// The byte that has [`MARKER`].
+const MARKER_BYTE: usize = 3;
+
+/// Where an SRT data header has the two bits of its key, which are never both set.
+const MARKER: u8 = 0x18;
+
+/// Makes IDs of random bytes.
+#[derive(Copy, Clone)]
+pub struct RandomConnectionIdGenerator {
+    cid_len: usize,
+    lifetime: Option<Duration>,
+    shard: Option<Shard>,
+    generations: u16,
+    ghost small: { cid_len ≤ 20 },
+    ghost named: { specs.Named cid_len generations shard },
+}
+
+impl RandomConnectionIdGenerator {
+    pub fn new(cid_len: usize) -> RandomConnectionIdGenerator
+        requires { cid_len ≤ 20 }
+        ensures { (result.cid_len ≡ cid_len) × (result.shard ≡ None) × (result.generations ≡ 1) }
+    {
+        RandomConnectionIdGenerator { cid_len, lifetime: None, shard: None, generations: 1 }
+    }
+
+    /// Lets each ID live only so long.
+    pub fn set_lifetime(&mut self, lifetime: Duration)
+        ensures { (self.new.cid_len ≡ self.old.cid_len) × (self.new.shard ≡ self.old.shard) × (self.new.generations ≡ self.old.generations) }
+    {
+        self.lifetime = Some(lifetime);
+    }
+
+    /// Names shard `index` of `count` in each ID. The first byte is `index` modulo `count`, so that a filter can send a packet to the
+    /// endpoint that made its ID, and the fourth has a mark that tells it from SRT. All other bits stay random.
+    pub fn set_shard(&mut self, index: u16, count: u16)
+        requires { (index < count) × (count ≤ 256) × (3 < self.old.cid_len) × (count % self.old.generations ≡ 0) }
+        ensures { (self.new.shard ≡ Some (record { index = index; count = count })) × (self.new.generations ≡ self.old.generations) }
+        ensures same { self.new.cid_len ≡ self.old.cid_len }
+    {
+        self.shard = Some(Shard { index, count });
+    }
+
+    /// Splits the group into generations of equal size. IDs of the shard at the same place in another one are accepted too, such as
+    /// those of the process before this one.
+    pub fn set_generations(&mut self, generations: u16)
+        requires { 0 < generations }
+        requires evenly { (shard : _) → self.old.shard ≡ Some shard → shard.count % generations ≡ 0 }
+        ensures { (self.new.generations ≡ generations) × (self.new.shard ≡ self.old.shard) × (self.new.cid_len ≡ self.old.cid_len) }
+    {
+        self.generations = generations;
+    }
+
+    /// Makes an ID of secure random bytes. `stride` is random too, and picks among the first bytes that name the shard.
+    pub fn generate_cid(&self, random: [u8; MAX_CID_SIZE], stride: u32) -> ConnectionId
+        ensures { (length result ≡ self.now.cid_len) × (specs.accepts self.now result ≡ true) }
+        ensures plain { self.now.shard ≡ None → result ≡ take self.now.cid_len random }
+    {
+        let mut bytes = random;
+        if let Some(shard) = self.shard {
+            let choices = 256 / shard.count as u64;
+            let stride = (stride as u64 * choices) >> 32;
+            bytes[0] = (stride * shard.count as u64 + shard.index as u64) as u8;
+            bytes[MARKER_BYTE] |= MARKER;
+        }
+        ConnectionId::new(&bytes[..self.cid_len])
+    }
+
+    /// Whether this generator may have made the ID.
+    pub fn validate(&self, cid: &ConnectionId) -> bool
+        ensures { result ≡ specs.accepts self.now cid.now }
+    {
+        let Some(shard) = self.shard else { return true };
+        let bytes = cid.as_slice();
+        let period = shard.count / self.generations;
+        bytes.len() > MARKER_BYTE && bytes[0] as u16 % period == shard.index % period && bytes[MARKER_BYTE] & MARKER == MARKER
+    }
+
+    pub fn cid_len(&self) -> usize
+        ensures { (result ≡ self.now.cid_len) × (result ≤ 20) }
+    {
+        self.cid_len
+    }
+
+    pub fn cid_lifetime(&self) -> Option<Duration>
+        ensures { result ≡ self.now.lifetime }
+    {
+        self.lifetime
+    }
+
+    /// How many bits differ between IDs, which bounds how many there can be at once.
+    pub fn entropy_bits(&self) -> u32
+        ensures { (result ≤ 8 * self.now.cid_len) × (self.now.shard ≡ None → result ≡ 8 * self.now.cid_len) }
+    {
+        let all = self.cid_len as u32 * 8;
+        match self.shard {
+            None => all,
+            // The first byte has `256 / count` values, and the mark is two bits.
+            Some(shard) => all - (8 - (256 / shard.count as u32).ilog2() + 2),
+        }
+    }
+}
+
+const NONCE_LEN: usize = 5;
+const TAG_LEN: usize = 3;
+
+const LEGACY_NONCE_LEN: usize = 3;
+
+/// The tag that older servers wrote, which `rustc_hash` 2.1 makes on 64 bits.
+fn legacy_tag(key: u64, b0: u8, b1: u8, b2: u8) -> [u8; 5]
+    ensures { result ≡ specs.fx_tag key b0 b1 b2 }
+{
+    const FACTOR: u64 = 0xf135_7aea_2e62_a9c5;
+    let first = b0 as u64 ^ 0x243f_6a88_85a3_08d3;
+    let second = (b2 as u64 * 256 + b1 as u64) ^ 0x1319_8a2e_0370_7344;
+    let product = first as u128 * second as u128;
+    let bytes = (product % (1 << 64)) as u64 ^ (product >> 64) as u64 ^ 3;
+    let sum = key.wrapping_mul(FACTOR).wrapping_add(bytes).wrapping_mul(FACTOR);
+    let [a, b, c, d, e, ..] = sum.rotate_left(26).to_le_bytes();
+    [a, b, c, d, e]
+}
+
+/// Makes IDs of five random bytes and a tag of three, so that it can tell its own from others.
+#[derive(Copy, Clone)]
+pub struct HashedConnectionIdGenerator {
+    key: (u64, u64),
+    legacy_key: Option<u64>,
+    lifetime: Option<Duration>,
+}
+
+impl HashedConnectionIdGenerator {
+    /// The key is secret, and has to be the same after a restart for the IDs from before it to be known.
+    /// With a `legacy_key`, it also knows the IDs that older servers made.
+    pub fn new(key: [u8; 16], legacy_key: Option<u64>) -> HashedConnectionIdGenerator
+        ensures legacy { result.legacy_key ≡ legacy_key }
+        ensures { (result.key.0 ≡ specs.of_little_endian (take 8 key)) × (result.key.1 ≡ specs.of_little_endian (drop 8 key)) }
+    {
+        let mut buf = Reader::new(&key);
+        let (Ok(low), Ok(high)) = (buf.array::<8>(), buf.array::<8>()) else { unreachable!() };
+        HashedConnectionIdGenerator { key: (u64::from_le_bytes(low), u64::from_le_bytes(high)), legacy_key, lifetime: None }
+    }
+
+    fn tag(&self, nonce: &[u8]) -> [u8; TAG_LEN]
+        ensures { result ≡ specs.tag self.now.key.0 self.now.key.1 nonce.now }
+    {
+        let [a, b, c, ..] = siphash24(self.key, nonce).to_le_bytes();
+        [a, b, c]
+    }
+
+    /// Makes an ID of secure random bytes.
+    pub fn generate_cid(&self, nonce: [u8; NONCE_LEN]) -> ConnectionId
+        ensures { (result ≡ nonce ++ specs.tag self.now.key.0 self.now.key.1 nonce) × specs.Tagged self.now.key.0 self.now.key.1 result }
+    {
+        let [a, b, c] = self.tag(&nonce);
+        let [n0, n1, n2, n3, n4] = nonce;
+        ConnectionId::new(&[n0, n1, n2, n3, n4, a, b, c])
+    }
+
+    /// Whether this generator made the ID, but for one chance in 2^24.
+    pub fn validate(&self, cid: &ConnectionId) -> bool
+        ensures { (result ≡ true) ↔ (specs.Tagged self.now.key.0 self.now.key.1 cid.now ⊎ specs.Legacy self.now.legacy_key cid.now) }
+    {
+        let bytes = cid.as_slice();
+        if bytes.len() != NONCE_LEN + TAG_LEN {
+            return false;
+        }
+        let (nonce, tag) = bytes.split_at(NONCE_LEN);
+        if *tag == self.tag(nonce) {
+            return true;
+        }
+        let Some(key) = self.legacy_key else { return false };
+        bytes[LEGACY_NONCE_LEN..] == legacy_tag(key, bytes[0], bytes[1], bytes[2])
+    }
+
+    pub fn cid_len(&self) -> usize
+        ensures { result ≡ 8 }
+    {
+        NONCE_LEN + TAG_LEN
+    }
+
+    pub fn cid_lifetime(&self) -> Option<Duration>
+        ensures { result ≡ self.now.lifetime }
+    {
+        self.lifetime
+    }
+
+    /// How many bits differ between IDs, which bounds how many there can be at once.
+    pub fn entropy_bits(&self) -> u32
+        ensures { result ≡ 40 }
+    {
+        NONCE_LEN as u32 * 8
+    }
+}

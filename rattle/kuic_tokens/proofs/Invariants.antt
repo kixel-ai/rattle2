@@ -1,0 +1,13 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_tokens.crate.given use siphash-siphash24-given
+from Rattle.kuic_tokens.specs.Hashes use sip_start, sip_words
+from RattleGenerated.Prelude use ℕ, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub siphash-siphash24 {𝓁} : siphash-siphash24-given {𝓁, _}
+siphash-siphash24 = record {
+  words = λ now. (now.done ≤ now.words) × (now.state ≡ sip_words (sip_start now.key.0 now.key.1) now.bytes.now now.done);
+  words-measure = λ now. now.words - now.done;
+}

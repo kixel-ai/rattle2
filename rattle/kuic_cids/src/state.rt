@@ -1,0 +1,377 @@
+//! Our connection IDs on one path, and what the peer has retired of them.
+
+use kio::clock::Instant;
+use std::time::Duration;
+
+/// How many IDs a peer allows before it says more, which is also the least it can say.
+const LEAST_LIMIT: u16 = 2;
+
+/// IDs that expire at one time: those after the batch before, up to `sequence`.
+#[derive(Copy, Clone)]
+struct Batch {
+    sequence: u64,
+    expires: Instant,
+}
+
+/// Where the replacement of the oldest batch stands.
+#[derive(Copy, Clone)]
+enum Rotation {
+    Idle,
+    /// We asked for an ID, whose frame will have the new `retire_prior_to`.
+    Asked,
+    /// There was no ID to have, so it waits for the peer to retire one.
+    Deferred,
+}
+
+/// Our connection IDs on one path.
+pub struct CidState {
+    /// The oldest first, each with an ID that is active. So there are no more than there are active IDs.
+    batches: Vec<Batch>,
+    /// How many we issued, which is the sequence number of the next.
+    issued: u64,
+    /// The sequence numbers that the peer hasn't retired, in order.
+    active: Vec<u64>,
+    /// What we last sent as `retire_prior_to`.
+    retire_seq: u64,
+    /// How many IDs we asked for that weren't issued yet.
+    requested: u32,
+    /// How many the peer allows.
+    limit: u16,
+    cid_len: u8,
+    rotation: Rotation,
+    lifetime: Option<Duration>,
+    ghost rising: { specs.Rising 0 active issued },
+    ghost live: { specs.Live retire_seq batches active },
+    ghost within: { specs.Within retire_seq batches issued },
+    ghost fits: { specs.Fits retire_seq active requested limit rotation },
+    ghost waits: { specs.Waits retire_seq active issued batches rotation },
+    ghost small: { (issued < 2 ^ 62) × (cid_len ≤ 20) },
+}
+
+/// What a RETIRE_CONNECTION_ID did.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Retirement {
+    /// Nothing, as the peer had retired this ID before.
+    Repeat,
+    /// The ID isn't active any more.
+    Retired {
+        /// Whether we asked for one in its place, which there is only if the peer's limit leaves room.
+        replace: bool,
+    },
+}
+
+/// The peer retired an ID that we never issued.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct Unissued;
+
+/// Where the number is, or None.
+fn position(numbers: &[u64], number: u64) -> Option<usize>
+    ensures {
+        elim result [
+          Some at ↦ (at < length numbers.now) × (specs.has number numbers.now ≡ true)
+            × (take at numbers.now ++ drop (at + 1) numbers.now ≡ specs.without number numbers.now)
+          | None ↦ specs.has number numbers.now ≡ false
+        ]
+    }
+{
+    let mut at = 0;
+    'scan: while at < numbers.len() {
+        if numbers[at] == number {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether one of the numbers is from `low` to `last`.
+fn any_within(numbers: &[u64], low: u64, last: u64) -> bool
+    ensures { result ≡ specs.any_within low last numbers.now }
+{
+    let mut at = 0;
+    'scan: while at < numbers.len() {
+        if low <= numbers[at] && numbers[at] <= last {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Drops the batch that `sequence` was in, unless another of its IDs is active. Returns whether it was the oldest.
+fn forget(batches: &mut Vec<Batch>, active: &[u64], retire_seq: u64, sequence: u64) -> bool
+    requires { (high : ℕ) × specs.Within retire_seq batches.old high × (high < 2 ^ 63) }
+    ensures { batches.new ≡ specs.pruned sequence retire_seq batches.old active.now }
+    ensures first { result ≡ specs.ends_first sequence retire_seq batches.old active.now }
+{
+    let mut at = 0;
+    let mut start = retire_seq;
+    'find: while at < batches.len() {
+        let last = batches[at].sequence;
+        if sequence <= last {
+            if any_within(active, start, last) {
+                return false;
+            }
+            batches.remove(at);
+            return at == 0;
+        }
+        start = last + 1;
+        at += 1;
+    }
+    false
+}
+
+/// Notes when an ID expires that was just issued.
+fn track(batches: &mut Vec<Batch>, sequence: u64, expires: Instant)
+    ensures { batches.new ≡ specs.tracked sequence expires batches.old }
+{
+    let len = batches.len();
+    if len > 0 && batches[len - 1].expires.to_nanos() == expires.to_nanos() {
+        batches[len - 1].sequence = sequence;
+    } else {
+        batches.push(Batch { sequence, expires });
+    }
+}
+
+/// Adds as many numbers as `count` says, from `first` on.
+fn issue(active: &mut Vec<u64>, first: u64, count: u32)
+    requires { first + count < 2 ^ 62 }
+    ensures { active.new ≡ active.old ++ specs.upto first count }
+{
+    let mut done = 0;
+    'issue: while done < count {
+        active.push(first + done as u64);
+        done += 1;
+    }
+}
+
+impl CidState {
+    /// With the first `issued` IDs, those of the handshake. A `lifetime` is how long each ID lives.
+    pub fn new(cid_len: usize, lifetime: Option<Duration>, now: Instant, issued: u32) -> CidState
+        requires { (cid_len ≤ 20) × (issued ≤ 2) }
+        ensures { (result.active ≡ specs.upto 0 issued) × (result.issued ≡ issued) × (result.requested ≡ 0) × (result.limit ≡ 2) }
+        ensures same { (result.retire_seq ≡ 0) × (result.lifetime ≡ lifetime) × (result.cid_len ≡ cid_len) }
+    {
+        let mut active = Vec::new();
+        issue(&mut active, 0, issued);
+        let mut batches = Vec::new();
+        if issued > 0 {
+            if let Some(lifetime) = lifetime {
+                if let Some(expires) = now.checked_add(lifetime) {
+                    track(&mut batches, issued as u64 - 1, expires);
+                }
+            }
+        }
+        CidState {
+            batches,
+            issued: issued as u64,
+            active,
+            retire_seq: 0,
+            requested: 0,
+            limit: LEAST_LIMIT,
+            cid_len: cid_len as u8,
+            rotation: Rotation::Idle,
+            lifetime,
+        }
+    }
+
+    /// The peer allows this many IDs. It never allows fewer than before.
+    pub fn allow(&mut self, limit: u16)
+        ensures stays_retired { specs.StaysRetired self.old self.new }
+        ensures { (self.new.limit ≡ max self.old.limit limit) × (self.new.active ≡ self.old.active) }
+        ensures same { (self.new.issued ≡ self.old.issued) × (self.new.requested ≡ self.old.requested) × (self.new.retire_seq ≡ self.old.retire_seq) }
+    {
+        self.limit = self.limit.max(limit);
+    }
+
+    /// How many more IDs we may ask for.
+    pub fn room(&self) -> u32
+        ensures { result ≡ self.now.limit - (length self.now.active + self.now.requested) }
+    {
+        (self.limit as u32).saturating_sub(self.requested).saturating_sub(u32::try_from(self.active.len()).unwrap_or(u32::MAX))
+    }
+
+    /// Asks for as many IDs as there is room for, but at most `most`. Returns how many.
+    pub fn ask(&mut self, most: u32) -> u32
+        ensures stays_retired { specs.StaysRetired self.old self.new }
+        ensures { result ≡ min most (self.old.limit - (length self.old.active + self.old.requested)) }
+        ensures {
+            (self.new.requested ≡ self.old.requested + result) × (self.new.active ≡ self.old.active) × (self.new.issued ≡ self.old.issued)
+            × (self.new.limit ≡ self.old.limit) × (self.new.retire_seq ≡ self.old.retire_seq)
+        }
+    {
+        let count = most.min(self.room());
+        self.requested += count;
+        count
+    }
+
+    /// When the oldest IDs expire. None while the peer hasn't retired all that we last asked for, or while we wait for an ID whose
+    /// frame asks for more.
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures { result ≡ specs.timeout self.now }
+    {
+        if !self.active.is_empty() && self.active[0] < self.retire_seq {
+            return None;
+        }
+        match self.rotation {
+            Rotation::Idle => {}
+            _ => return None,
+        }
+        if self.batches.is_empty() { None } else { Some(self.batches[0].expires) }
+    }
+
+    /// The oldest IDs expired. Returns whether we asked for one more ID, whose frame will have the new `retire_prior_to`.
+    pub fn on_cid_timeout(&mut self) -> bool
+        ensures stays_retired { specs.StaysRetired self.old self.new }
+        ensures { result ≡ specs.is_some (specs.timeout self.old) }
+        ensures {
+            (self.new.requested ≡ self.old.requested + cond result 1 0) × (self.new.active ≡ self.old.active)
+            × (self.new.issued ≡ self.old.issued) × (self.new.limit ≡ self.old.limit) × (self.new.retire_seq ≡ self.old.retire_seq)
+        }
+        ensures expires { specs.Expires self.old → specs.Expires self.new }
+    {
+        if self.next_timeout().is_none() {
+            return false;
+        }
+        self.rotation = Rotation::Asked;
+        self.requested += 1;
+        true
+    }
+
+    /// Takes `count` new IDs, which answer `asked` of those that we asked for. Their sequence numbers go on from `issued`.
+    pub fn new_cids(&mut self, asked: u32, count: u32, now: Instant)
+        requires fewer { (count ≤ asked) × (asked ≤ self.old.requested) }
+        requires small { self.old.issued + count < 2 ^ 62 }
+        ensures stays_retired { specs.StaysRetired self.old self.new }
+        ensures {
+            (self.new.active ≡ self.old.active ++ specs.upto self.old.issued count) × (self.new.issued ≡ self.old.issued + count)
+            × (self.new.requested ≡ self.old.requested - asked) × (self.new.limit ≡ self.old.limit)
+        }
+        ensures retires {
+            self.new.retire_seq
+            ≡ cond (ltb 0 count && specs.is_rotating self.old.rotation) (specs.first_end self.old.retire_seq self.old.batches) self.old.retire_seq
+        }
+        ensures expires {
+            (lifetime : _) → self.old.lifetime ≡ Some lifetime → now.nanos + specs.nanos lifetime < 2 ^ 64
+            → specs.Expires self.old → specs.Expires self.new
+        }
+    {
+        self.requested -= asked;
+        if count == 0 {
+            if self.requested == 0 {
+                if let Rotation::Asked = self.rotation {
+                    self.rotation = Rotation::Deferred;
+                }
+            }
+            return;
+        }
+        match self.rotation {
+            Rotation::Idle => {}
+            _ => {
+                // Any new ID can bring it.
+                self.retire_seq = self.batches[0].sequence + 1;
+                self.batches.remove(0);
+                self.rotation = Rotation::Idle;
+            }
+        }
+        let first = self.issued;
+        issue(&mut self.active, first, count);
+        self.issued = first + count as u64;
+        if let Some(lifetime) = self.lifetime {
+            if let Some(expires) = now.checked_add(lifetime) {
+                track(&mut self.batches, first + count as u64 - 1, expires);
+            }
+        }
+    }
+
+    /// The peer retired the ID with this sequence number. If there is room for another, we asked for it.
+    pub fn on_cid_retirement(&mut self, sequence: u64) -> Result<Retirement, Unissued>
+        ensures stays_retired { specs.StaysRetired self.old self.new }
+        ensures unissued {
+            (self.old.cid_len ≡ 0) ⊎ (self.old.issued ≤ sequence) → (result ≡ Err (record {})) × (self.new ≡ self.old)
+        }
+        ensures repeat {
+            0 < self.old.cid_len → sequence < self.old.issued → specs.has sequence self.old.active ≡ false
+            → (result ≡ Ok types.state-Retirement.Repeat) × (self.new ≡ self.old)
+        }
+        ensures retired {
+            0 < self.old.cid_len → specs.has sequence self.old.active ≡ true
+            → (replace : Bool) × (result ≡ Ok (types.state-Retirement.Retired replace))
+              × (replace ≡ ltb (length self.old.active - 1 + self.old.requested) self.old.limit)
+              × (self.new.requested ≡ self.old.requested + cond replace 1 0)
+        }
+        ensures {
+            ((self.new.active ≡ self.old.active) ⊎ (self.new.active ≡ specs.without sequence self.old.active))
+            × (self.new.issued ≡ self.old.issued) × (self.new.limit ≡ self.old.limit) × (self.new.retire_seq ≡ self.old.retire_seq)
+        }
+        ensures gone { result ≢ Err (record {}) → specs.has sequence self.new.active ≡ false }
+        ensures expires { specs.Expires self.old → specs.Expires self.new }
+    {
+        if self.cid_len == 0 || sequence >= self.issued {
+            return Err(Unissued);
+        }
+        let Some(at) = position(&self.active, sequence) else { return Ok(Retirement::Repeat) };
+        self.active.remove(at);
+        if forget(&mut self.batches, &self.active, self.retire_seq, sequence) {
+            // The peer retired all that a rotation waits for, so it needs none now.
+            self.rotation = Rotation::Idle;
+        }
+        let replace = self.active.len() < self.limit as usize && self.active.len() as u32 + self.requested < self.limit as u32;
+        if replace {
+            self.requested += 1;
+        } else if let Rotation::Deferred = self.rotation {
+            // The peer retired an ID that we don't replace, so the rotation can ask for one itself.
+            self.rotation = Rotation::Idle;
+        }
+        Ok(Retirement::Retired { replace })
+    }
+
+    /// Whether we issued this ID and the peer hasn't retired it.
+    pub fn is_active(&self, sequence: u64) -> bool
+        ensures { result ≡ specs.has sequence self.now.active }
+    {
+        position(&self.active, sequence).is_some()
+    }
+
+    /// How many IDs we issued.
+    pub fn issued(&self) -> u64
+        ensures { result ≡ self.now.issued }
+    {
+        self.issued
+    }
+
+    /// How many of our IDs the peer hasn't retired.
+    pub fn active(&self) -> usize
+        ensures { result ≡ length self.now.active }
+    {
+        self.active.len()
+    }
+
+    /// How many IDs we asked for that weren't issued yet.
+    pub fn requested(&self) -> u32
+        ensures { result ≡ self.now.requested }
+    {
+        self.requested
+    }
+
+    /// The length of our IDs.
+    pub fn cid_len(&self) -> usize
+        ensures { (result ≡ self.now.cid_len) × (result ≤ 20) }
+    {
+        self.cid_len as usize
+    }
+
+    /// How long each ID lives, if it expires.
+    pub fn lifetime(&self) -> Option<Duration>
+        ensures { result ≡ self.now.lifetime }
+    {
+        self.lifetime
+    }
+
+    /// What to send as `retire_prior_to`.
+    pub fn retire_prior_to(&self) -> u64
+        ensures { (result ≡ self.now.retire_seq) × (result ≤ self.now.issued) }
+    {
+        self.retire_seq
+    }
+}

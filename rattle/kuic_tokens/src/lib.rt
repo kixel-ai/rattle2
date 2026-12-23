@@ -1,0 +1,14 @@
+//! What an endpoint makes of random bytes and of its keys: connection IDs, address tokens and stateless reset tokens.
+//!
+//! Nothing here is random or reads a clock. The caller gives secure bytes for every nonce and ID.
+#![total]
+
+pub mod crypto;
+pub mod generator;
+pub mod part;
+pub mod siphash;
+pub mod token;
+
+pub use crypto::{HandshakeTokenKey, HmacKey};
+pub use generator::{HashedConnectionIdGenerator, RandomConnectionIdGenerator};
+pub use token::{Issued, Payload, Token, reset_token};

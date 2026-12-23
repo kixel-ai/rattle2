@@ -16,4 +16,7 @@ exports = [
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = ["rangemap::cases::before_mut_cases", "rangemap::cases::rangemap_cases"]
+interpreted = [
+  "rangemap::cases::before_mut_cases",
+  "rangemap::cases::rangemap_cases",
+]

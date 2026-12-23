@@ -4,12 +4,14 @@ const RECORDED: &str = include_str!("../../../rattle/moq_route/moq.txt");
 
 #[test]
 fn real_routes_agree() {
-    let mut count = 0;
-    for (index, line) in RECORDED.lines().enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 40 != 0 || line.len() > 260) {
-            continue;
-        }
+    let mut lines: Vec<&str> = RECORDED.lines().collect();
+    // Miri would take hours for all, so it takes the shortest of each.
+    if cfg!(miri) {
+        lines.sort_by_key(|it| (it.split(' ').next(), it.len()));
+        lines.dedup_by_key(|it| it.split(' ').next());
+    }
+    assert!(lines.len() >= if cfg!(miri) { 5 } else { 600 });
+    for line in lines {
         let [name, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
             panic!("three parts: {line}")
         };
@@ -26,9 +28,7 @@ fn real_routes_agree() {
             other => panic!("{other} is new"),
         };
         assert_eq!(function(&script).to_string(), answer, "{line}");
-        count += 1;
     }
-    assert!(count >= if cfg!(miri) { 5 } else { 600 });
 }
 
 /// A mesh's trace ends with whether each of its routers stopped restating claims for want of changes, and not of turns,

@@ -144,11 +144,6 @@ impl<'a> Reader<'a> {
     fn u32_if(&mut self, is_there: bool) -> Option<Option<u32>> {
         if is_there { Some(Some(self.u32()?)) } else { Some(None) }
     }
-
-    /// What a box is read as, if that took all of its bytes.
-    fn done<T: Drop>(self, it: T) -> Result<T, FragmentError> {
-        if self.rest.is_empty() { Ok(it) } else { Err(FragmentError::Malformed) }
-    }
 }
 
 /// A whole box in a buffer.

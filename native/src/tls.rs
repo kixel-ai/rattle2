@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use rcgen::{CertificateParams, PKCS_ECDSA_P256_SHA256};
+use rustls::client::Resumption;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::quic::{self, Connection, KeyChange, Space, Version};
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
@@ -36,10 +37,12 @@ fn configs() -> Result<(Arc<ClientConfig>, Arc<ServerConfig>), Box<dyn std::erro
     let provider = Arc::new(rind_rustls::default_provider());
     let mut roots = RootCertStore::empty();
     roots.add(certificate.clone())?;
-    let client = ClientConfig::builder_with_provider(provider.clone())
+    let mut client = ClientConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_root_certificates(roots)
         .with_no_client_auth();
+    // Each handshake is a whole one. A resumed client also has the server's old parameters before that sends any.
+    client.resumption = Resumption::disabled();
     let server = ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()

@@ -1,4 +1,4 @@
-//! Each function here is an axiom of any program that uses this crate. See `rattle/native_ffi/axioms.tsv`.
+//! Each function here is an axiom of any program that uses this crate. See `rattle/native_ffi/native_ffi.verdict.axioms`.
 
 #[rust_path = "rattle_native::tls"]
 unsafe extern "Rust" {

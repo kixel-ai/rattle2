@@ -829,6 +829,7 @@ name = "rattle-native"
 version = "0.0.0"
 dependencies = [
  "cc",
+ "libc",
  "rcgen",
  "rind-rcgen",
  "rind-rustls",

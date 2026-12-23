@@ -1,0 +1,52 @@
+//! Runs steps on a lease, and tells what each gave. `parity/auth` compiles this file too; see `cases`.
+
+use crate::api::{Held, shown};
+use crate::cases::{Parts, put, put_number};
+
+/// The first line has the grant's expiry and cadence, and what the two clocks read then. Each other one is a step.
+pub fn lease(bytes: &[u8]) -> String {
+    let text = std::str::from_utf8(bytes).unwrap_or("");
+    let mut out = String::new();
+    let first = Parts::new(Parts::lines(bytes).at(0), ' ');
+    let now = first.number(2).unwrap_or(0);
+    let mut wall = first.number(3).unwrap_or(0);
+    let mut lease = Held::new(first.number(0), first.number(1), now, wall);
+    let mut now = now;
+    tell(&mut out, &lease);
+    let mut is_first = true;
+    for line in text.split('\n') {
+        if is_first {
+            is_first = false;
+            continue;
+        }
+        let step = Parts::new(line, ' ');
+        match step.at(0) {
+            // Time passes.
+            "after" => {
+                let nanos = step.number(1).unwrap_or(0);
+                let before = now;
+                now = now.saturating_add(nanos);
+                wall = wall.saturating_add(now - before);
+                lease.advance(now, wall);
+            }
+            "due" => put(&mut out, "due", lease.due()),
+            "failed" => put_number(&mut out, "delay", Some(lease.failed((step.number(1).unwrap_or(250) % 501) as u32))),
+            "ask" => lease.ask(),
+            "immediate" => lease.immediate(),
+            "renew" => lease.renew(step.number(1), step.number(2)),
+            "close" => put(&mut out, "ended", &lease.close(step.at(1), step.number(2).unwrap_or(0))),
+            "forbid" => put(&mut out, "ended", &lease.forbid(step.at(1))),
+            "refuse" => put(&mut out, "ended", &lease.refuse(step.at(1), step.at(2))),
+            other => put(&mut out, "no step", other),
+        }
+        tell(&mut out, &lease);
+    }
+    out
+}
+
+fn tell(out: &mut String, lease: &Held) {
+    put_number(out, "next", lease.next());
+    put_number(out, "expires", lease.expires());
+    put(out, "epoch", &shown(&lease.epoch()));
+    put(out, "closed", &lease.closed());
+}

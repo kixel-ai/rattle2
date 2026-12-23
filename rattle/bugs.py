@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""bugs.py PROGRAM
+
+Plants the bugs that `PROGRAM/bugs.py` lists in copies of the crates below it, and checks that
+
+- Rattle refuses each of BUGS for its own reason, and nothing else. Each is in a function of its own, so one proof of a crate
+  shows all of its bugs. It proves each of UNSEEN, of which no contract speaks.
+- Rattle's interpreter gives other answers than moq's own crates on what `moq.txt` recorded, or stops."""
+
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from shutil import copytree
+
+RATTLE = Path(__file__).resolve().parent
+PROGRAM = sys.argv[1]
+CRATES = subprocess.run([RATTLE / "crates.sh", PROGRAM], capture_output=True, text=True, check=True).stdout.split()
+LISTED = runpy.run_path(str(RATTLE / PROGRAM / "bugs.py"))
+BUGS, UNSEEN = LISTED["BUGS"], LISTED["UNSEEN"]
+
+
+def plant(crate, bugs, root):
+    """A copy of the crate with these bugs."""
+    copy = Path(root) / crate
+    for part in ["src", "specs", "lemmas", "proofs"]:
+        if (RATTLE / crate / part).exists():
+            copytree(RATTLE / crate / part, copy / part)
+    for file, old, new in bugs:
+        source = copy / "src" / file
+        text = source.read_text()
+        if text.count(old) != 1:
+            sys.exit(f"{file} of {crate} doesn't have this exactly once, so update bugs.py:\n{old}")
+        source.write_text(text.replace(old, new))
+    return copy
+
+
+def prove(crate, bugs):
+    """What Rattle prints of a crate with these bugs, or none if it proves it."""
+    with tempfile.TemporaryDirectory() as root:
+        copy = plant(crate, bugs, root)
+        below = [RATTLE / it for it in CRATES[: CRATES.index(crate)]]
+        proved = subprocess.run([RATTLE / "prove.sh", *below, copy], capture_output=True, text=True)
+        return None if proved.returncode == 0 else proved.stdout + proved.stderr
+
+
+def refusals(crate):
+    """Checks what Rattle refuses of a crate with all of its bugs."""
+    printed = prove(crate, [it[:3] for it in BUGS[crate]])
+    if printed is None:
+        return [f"{crate} was proved with its bugs"]
+    refused, failures, broken = {}, [], {}
+    for part in re.split(r"^error: ", printed, flags=re.M):
+        if name := re.match(r"`(\S+)` has goals", part):
+            refused[name[1]] = re.findall(r"^ +goal (\S+?),", part, re.M)
+        elif at := re.search(r"^ +--> /crates/\w+/(proofs/\w+\.antt):(\d+)", part, re.M):
+            # The bugs don't change the lines of `proofs`, so this is the answer that no longer holds, or whose goal is gone.
+            lines = (RATTLE / crate / at[1]).read_text().splitlines()[: int(at[2])]
+            broken[next((it.split()[1] for it in reversed(lines) if it.startswith("pub ")), at[1])] = at[1]
+    for _, _, _, function, goal, _ in BUGS[crate]:
+        # A goal that has a proof by hand isn't open. That proof doesn't check.
+        if goal in refused.pop(function, []) or goal in broken.values() or f"{function}-{goal}" in broken:
+            print(f"{crate}: {function} is refused, for {goal}")
+        else:
+            failures.append(f"{function} wasn't refused for {goal}:\n{printed}")
+    # `just prove` checks these without the bugs, so they fail for what they say of a function with one.
+    expected = {it for bug in BUGS[crate] for it in (bug[4], f"{bug[3]}-{bug[4]}")}
+    for it in sorted(it for it, file in broken.items() if expected.isdisjoint((it, file))):
+        print(f"{crate}: {it} doesn't check either, with these bugs")
+    return failures + [f"{function} of {crate} has no bug, but was refused for {goals}" for function, goals in refused.items()]
+
+
+def interpret(crate, bugs, target):
+    """How a program ends in Rattle's interpreter that gives 0 if the crates, with these bugs, have the recorded answers."""
+    recorded = [line.split() for line in (RATTLE / PROGRAM / "moq.txt").read_text().splitlines()]
+    cases = [f"(&[{", ".join(map(str, bytes.fromhex(hex)))}], {answer})" for name, hex, answer in recorded if name == target]
+    cases = cases[: LISTED.get("CASES", {}).get(target)]
+    assert cases
+    with tempfile.TemporaryDirectory() as root:
+        copies = {it: plant(it, bugs if it == crate else [], root) for it in CRATES}
+        main = copies[PROGRAM] / "src/main.rt"
+        text = main.read_text()
+        start = text.index("fn main() -> u8 {")
+        main.write_text(f"""{text[:start]}
+const CASES: [(&[u8], u64); {len(cases)}] = [{", ".join(cases)}];
+
+fn main() -> u8 {{
+    for (bytes, answer) in CASES.iter() {{
+        if {target}_cases(bytes) != *answer {{
+            return 1;
+        }}
+    }}
+    0
+}}
+""")
+        folders = [word for name, copy in copies.items() for word in ("--ro-bind", copy, f"/crates/{name}")]
+        library = subprocess.run(["bash", "-euc", 'source "$0"; echo "$STDLIB"', RATTLE / "pin.sh"], capture_output=True, text=True, check=True)
+        sandbox = [RATTLE / "sandbox.sh", "--offline", "--ro-bind", library.stdout.strip(), "/stdlib", *folders]
+        ran = subprocess.run([*sandbox, "python3", "-I", "/ours/interpret.py", *CRATES], capture_output=True, text=True)
+        return ran.stdout.strip() or ran.stderr
+
+
+def proofs():
+    """What is wrong with what Rattle proves, which it does one at a time."""
+    failures = [it for crate in BUGS for it in refusals(crate)]
+    for crate, file, old, new, _ in UNSEEN:
+        if printed := prove(crate, [(file, old, new)]):
+            failures.append(f"{file} of {crate} was refused, so it belongs in BUGS:\n{printed}")
+        else:
+            print(f"{crate}: {file} is proved with a bug that its contracts say nothing about")
+    return failures
+
+
+def answers(crate, bugs, target):
+    """What is wrong with what the interpreter gives."""
+    ended = interpret(crate, bugs, target)
+    what = f"{crate}/{bugs[0][0]}: {(bugs[0][2] or "without " + bugs[0][1].strip()).strip().splitlines()[0]}" if bugs else "no bug"
+    if re.match(r"returned 0$" if not bugs else r"returned 1$|faulted: |ran out of steps", ended):
+        print(f"{target}, with {what}: {ended.splitlines()[0]}")
+        return []
+    return [f"the interpreter gives on {target}, with {what}: {ended}"]
+
+
+def main():
+    seen = [(crate, [it[:3]], it[5]) for crate, bugs in BUGS.items() for it in bugs if it[5]]
+    seen += [(crate, [tuple(bug)], target) for crate, *bug, target in UNSEEN]
+    runs = [(None, [], target) for target in sorted({it[2] for it in seen})] + seen
+    with ThreadPoolExecutor(8) as pool:
+        jobs = [pool.submit(proofs), *(pool.submit(answers, *it) for it in runs)]
+    if failures := [failure for it in jobs for failure in it.result()]:
+        sys.exit("\n".join(failures))
+
+
+main()

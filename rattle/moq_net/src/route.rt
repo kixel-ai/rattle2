@@ -1,0 +1,138 @@
+//! What moq-net's sessions add to kixel-net's route layer.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::path::parts;
+use kixel_net::{Path, Prefix, Prefixes};
+use kixel_route::Error;
+use kixel_route::prefix::{below_except, within_any, within_set};
+
+/// How a session that the router closed counts in its stats.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum RouteClose {
+    /// A message that the rule never builds.
+    Malformed,
+    /// A message that its role never sends.
+    Role,
+    /// Something that nobody asked for.
+    Unasked,
+    /// This side's own mistake.
+    Other,
+}
+
+/// How a session this error closes counts in its stats.
+pub fn close(error: Error) -> RouteClose {
+    match error {
+        Error::Malformed | Error::Nested | Error::UnknownPrefix => RouteClose::Malformed,
+        Error::Role | Error::Partial => RouteClose::Role,
+        Error::Unasked | Error::Unrouted => RouteClose::Unasked,
+        Error::ZeroCost | Error::UnknownNeighbor | Error::Duplicate => RouteClose::Other,
+    }
+}
+
+/// A region one of two sets of regions holds and the other lacks: only what lies at, above, or beneath it can read
+/// otherwise under one than under the other.
+#[derive(Clone, Drop)]
+pub struct Moved {
+    /// The region, absolute, or where it is too deep for a path, the deepest path above it.
+    at: Path,
+    /// Whether `at` is the region itself, which paths beneath it can lie in.
+    whole: bool,
+    /// The other set covers the region too, from a region at or above it.
+    covered: bool,
+    /// The other set's regions strictly beneath it, absolute, which cover their subtrees alike.
+    kept: BTreeSet<Path>,
+}
+
+/// The absolute path of a prefix that is relative to `root`, unless it is too deep for one.
+fn absolute(root: &Path, prefix: &Prefix) -> Option<Path> {
+    root.join(&Path::new(prefix.as_str()).ok()?).ok()
+}
+
+/// The deepest path along `prefix`, absolute, that a peer could name.
+fn deepest(root: &Path, prefix: &Prefix) -> Path {
+    let mut at = root.clone();
+    for part in parts(prefix.as_str()) {
+        let Ok(part) = Path::new(part) else { break };
+        let Ok(deeper) = at.join(&part) else { break };
+        at = deeper;
+    }
+    at
+}
+
+impl Moved {
+    /// Where the absolute sets of regions `before` and `after` disagree.
+    pub fn between(before: &BTreeSet<Path>, after: &BTreeSet<Path>) -> Vec<Moved> {
+        let mut moved = Vec::new();
+        for (these, others) in [(before, after), (after, before)] {
+            for region in these {
+                if others.contains(region) {
+                    continue;
+                }
+                let mut kept: BTreeSet<Path> = BTreeSet::new();
+                for path in within_set(others, region) {
+                    kept.insert(path.clone());
+                }
+                moved.push(Moved { at: region.clone(), whole: true, covered: within_any(region, others), kept });
+            }
+        }
+        moved
+    }
+
+    /// Where two grants at `root` disagree: one had `gone`, and the other has `came`.
+    ///
+    /// Only changed members can overlap another changed member on the opposite side: a member common to both is disjoint
+    /// from every difference.
+    pub fn scopes(root: &Path, gone: &Prefixes, came: &Prefixes) -> Vec<Moved> {
+        let mut moved = Vec::new();
+        for (these, others) in [(gone, came), (came, gone)] {
+            for prefix in these.as_slice() {
+                // The deepest path a peer could name along it, which claims above it lie at or above.
+                let (at, whole) = match absolute(root, prefix) {
+                    Some(path) => (path, true),
+                    None => (deepest(root, prefix), false),
+                };
+                // A set has no member inside another, so one that covers this prefix is the only one that does.
+                let mut covered = false;
+                let mut kept: BTreeSet<Path> = BTreeSet::new();
+                for other in others.as_slice() {
+                    if other.matches(prefix.as_str()) {
+                        covered = true;
+                    }
+                    // One too deep for a path holds nothing a peer could name.
+                    if prefix.matches(other.as_str()) {
+                        if let Some(path) = absolute(root, other) {
+                            kept.insert(path);
+                        }
+                    }
+                }
+                moved.push(Moved { at, whole, covered, kept });
+            }
+        }
+        moved
+    }
+
+    /// The entries of `map` this can reach: at each path above the region, which reads what lies beneath it, and at or
+    /// beneath the region where the other set does not cover it alike. Never visits a subtree both sets cover.
+    pub fn reach<'a, V>(&self, map: &'a BTreeMap<Path, V>) -> Vec<(&'a Path, &'a V)> {
+        let mut reached = Vec::new();
+        for head in self.at.heads() {
+            if !self.whole || head.len() < self.at.len() {
+                if let Some(entry) = map.get_key_value(head) {
+                    reached.push(entry);
+                }
+            }
+        }
+        if self.whole && !self.covered {
+            if let Some(entry) = map.get_key_value(&self.at) {
+                reached.push(entry);
+            }
+            for (path, value) in below_except(map, &self.at, &self.kept) {
+                if !self.kept.contains(path) {
+                    reached.push((path, value));
+                }
+            }
+        }
+        reached
+    }
+}

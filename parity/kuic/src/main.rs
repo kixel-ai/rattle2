@@ -17,10 +17,27 @@ mod varint;
 // kuic's files name it so.
 pub(crate) use varint::VarInt;
 
+use harness::Script;
+
 fn main() {
     harness::run(&[
-        ("sets", script::sets_cases, kuic_base::sets_cases),
-        ("varint", script::varint_cases, kuic_base::varint_cases),
-        ("codec", script::codec_cases, kuic_base::codec_cases),
+        Script {
+            name: "sets",
+            kuic: script::sets_cases,
+            port: kuic_base::sets_cases,
+            distinct: 90,
+        },
+        Script {
+            name: "varint",
+            kuic: script::varint_cases,
+            port: kuic_base::varint_cases,
+            distinct: 90,
+        },
+        Script {
+            name: "codec",
+            kuic: script::codec_cases,
+            port: kuic_base::codec_cases,
+            distinct: 90,
+        },
     ]);
 }

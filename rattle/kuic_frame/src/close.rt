@@ -34,6 +34,7 @@ pub enum Close<'a> {
 fn cut(text: &[u8], room: usize) -> usize
     ensures { result ≤ length text.now }
     ensures all { length text.now ≤ room → result ≡ length text.now }
+    ensures short { result ≤ room }
 {
     if text.len() <= room {
         return text.len();
@@ -67,6 +68,7 @@ impl<'a> ConnectionClose<'a> {
                 code = self.now.code; frame = self.now.frame; reason = record { now = take kept self.now.reason.now }
               })))
         }
+        ensures within { 25 ≤ max_len → length out.new ≤ length out.old + max_len }
     {
         let code = VarInt::from(self.code);
         let ty = match self.frame {
@@ -109,6 +111,7 @@ impl<'a> ApplicationClose<'a> {
                 code = self.now.code; reason = record { now = take kept self.now.reason.now }
               })))
         }
+        ensures within { 17 ≤ max_len → length out.new ≤ length out.old + max_len }
     {
         let header = 1 + size(self.code.into_inner()) + size(self.reason.len() as u64);
         let reason = &self.reason[..cut(self.reason, max_len.saturating_sub(header))];

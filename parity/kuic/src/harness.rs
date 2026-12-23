@@ -5,8 +5,17 @@ use rand_pcg::Pcg64Mcg;
 
 pub(crate) type Run = fn(&[u8]) -> u64;
 
-/// What a script is called, what kuic's own code answers, and what the translation of the port does.
-pub(crate) type Script = (&'static str, Run, Run);
+/// Steps that an input picks, which both run.
+#[derive(Clone, Copy)]
+pub(crate) struct Script {
+    pub name: &'static str,
+    /// What kuic's own code answers.
+    pub kuic: Run,
+    /// What the translation of the port answers.
+    pub port: Run,
+    /// How many percent of random inputs have to have an answer of their own. If fewer do, they don't reach enough.
+    pub distinct: u64,
+}
 
 fn input(random: &mut Pcg64Mcg, most: usize) -> Vec<u8> {
     let mut bytes = vec![0; random.random_range(0..most)];
@@ -33,7 +42,7 @@ fn record(scripts: &[Script]) {
     for bytes in inputs {
         let answers: Vec<String> = scripts
             .iter()
-            .map(|(_, real, _)| real(&bytes).to_string())
+            .map(|it| (it.kuic)(&bytes).to_string())
             .collect();
         println!("{} {}", hex(&bytes), answers.join(" "));
     }
@@ -42,23 +51,24 @@ fn record(scripts: &[Script]) {
 fn fuzz(scripts: &[Script], count: u64) {
     let threads = 8;
     std::thread::scope(|scope| {
-        for (index, &(name, real, port)) in scripts.iter().enumerate() {
+        for (index, &script) in scripts.iter().enumerate() {
             for part in 0..threads {
                 scope.spawn(move || {
                     let mut random = Pcg64Mcg::seed_from_u64(index as u64 * 100 + part);
                     let mut answers = std::collections::HashSet::new();
                     for round in 0..count / threads {
                         let bytes = input(&mut random, 300);
-                        let (real, port) = (real(&bytes), port(&bytes));
-                        assert_eq!(real, port, "{name} {}", hex(&bytes));
+                        let (real, port) = ((script.kuic)(&bytes), (script.port)(&bytes));
+                        assert_eq!(real, port, "{} {}", script.name, hex(&bytes));
                         if round < 1000 {
                             answers.insert(real);
                         }
                     }
                     let rounds = count.min(1000 * threads) / threads;
                     assert!(
-                        answers.len() as u64 * 10 > rounds * 5,
-                        "{name}: {} answers",
+                        answers.len() as u64 * 100 > rounds * script.distinct,
+                        "{}: {} answers",
+                        script.name,
                         answers.len()
                     );
                 });

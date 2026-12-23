@@ -33,7 +33,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`kuic_base`](#quic-base), QUIC's varints and range sets, reads back what it writes, and holds the numbers that its operations say | **Proven** by Rattle, about its MIR, [as below](#quic-base) |
 | `kuic_base` answers as moq's own `kuic` does | **Tested**, [as below](#quic-base) |
 | [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
-| A frame reads back as it was written | **Proven** for [7 frames and all transport parameters](#quic-wire), and **tested** for the rest |
+| A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
 | They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
@@ -392,14 +392,14 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 | **No panic, overflow or read out of bounds,** whatever a peer sends (`#![never_panics]`) | **Proven** |
 | **The parsers and writers always end** (`#[total]`), and each frame takes at least a byte. The program and its scripts aren't total | **Proven** |
 | **What was checked once is never checked again:** to iterate over an ACK's ranges and times can't fail, by an [invariant](rattle/kuic_ack/src/blocks.rt) of its type | **Proven** |
-| **ACK, STREAM, CRYPTO, MAX_DATA, MAX_STREAM_DATA and both kinds of CONNECTION_CLOSE read back as their bytes say** ([`Reads`](rattle/kuic_frame/specs), [`Frames::next`](rattle/kuic_frame/src/frame.rt)), and those are the bytes that are written ([`Written`](rattle/kuic_frame/lemmas/Written.antt)). A reason that is too long is cut | **Proven**, for ACKs without times |
+| **ACK, STREAM, CRYPTO, MAX_DATA, MAX_STREAM_DATA and both kinds of CONNECTION_CLOSE are read as their bytes say** ([`Reads`](rattle/kuic_frame/specs), [`Frames::next`](rattle/kuic_frame/src/frame.rt)), and those are the bytes that are written ([`Written`](rattle/kuic_frame/lemmas/Written.antt)), but for MAX_DATA and MAX_STREAM_DATA, which nothing here writes. A close whose reason is too long is cut to the space that there is | **Proven**, for ACKs without times |
 | **Transport parameters read back as they were written,** in any order and with any reserved one among them, if they are legal, and are refused if they aren't ([`read`](rattle/kuic_params/src/params.rt)). Each getter and setter is for its own parameter | **Proven** |
 | A header's parts are within its packet, and a header is [the bytes that its spec has](rattle/kuic_packet/specs). A packet number that is close enough to the expected one is found again | **Proven** |
-| A header, and any other frame, reads back as it was written. Which error a peer's mistake gives, and how it is shown | **Tested** |
+| A header, and any other frame that has a writer, reads back as it was written. PING, HANDSHAKE_DONE, IMMEDIATE_ACK, PATH_CHALLENGE, PATH_RESPONSE, MAX_STREAMS and the three that say a limit blocks data or streams have none, as `kuic` writes them in its connection. Which error a peer's mistake gives, and how it is shown | **Tested** |
 | What a key does. [`HeaderKey` and `PacketKey`](rattle/kuic_packet/src/crypto.rt) say what we ask of one, such as that it keeps a packet's length | Trusted. The tests' keys only mix bytes |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_wire/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just kuic-wire` on 2 million random inputs of each kind |
 
-`just kuic-wire-bugs` plants 30 bugs, such as a length that is trusted, a sample past the end of its packet, and a parameter that may come twice. Rattle refuses each in the function that has it.
+`just kuic-wire-bugs` plants 32 bugs, such as a length that is trusted, a sample past the end of its packet, and a parameter that may come twice. Rattle refuses each in the function that has it.
 
 **It differs from `kuic` in shape, not in its answers:**
 
@@ -409,7 +409,7 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 - `ResetToken` has no `==`. Comparing two in constant time is the crypto provider's job, as Rattle proves nothing about time.
 - Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
 
-Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug` of a frame and `Display` of a close. We haven't compared speeds.
+Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
 
 ## Waiting
 

@@ -190,7 +190,7 @@ What the reading shows is that the safety of a parser often rests on a check in 
 
 - `scan_*` should return a type that says it was scanned, so that `AckIter` and `ReceiveTimestamps` owe nothing.
 - `VarInt`'s bound of 2^62 should be its type invariant. That removes 3 `unsafe` blocks that skip the check in `send_buffer.rs` and `connection/mod.rs`, one in `stream.rs`, and most `VarInt::from_u64(..).unwrap()`s. The fifth and last `unsafe` is `replace_inner`.
-- `NewConnectionId` should carry `retire_prior_to ≤ sequence`.
+- `NewConnectionId` should carry `retire_prior_to ≤ sequence`. In [`kuic_frame`](kuic_frame/src/control.rt) it does.
 
 ## 5. The split
 

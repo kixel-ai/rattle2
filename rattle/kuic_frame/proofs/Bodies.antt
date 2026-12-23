@@ -9,6 +9,7 @@ from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
 from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
 from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
 from Rattle.kuic_frame.specs.Frames use Counted, counts, named, number
+from Rattle.kuic_frame.specs.Lemmas.Sizes use no_longer
 from Rattle.kuic_frame.specs.Lemmas.Written use flat
 from native.List use length, length-append, length-take, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌
@@ -57,6 +58,29 @@ close-impl-ConnectionClose-a-write-returns known =
     let short : length (take known.cut.result known.args.self.now.reason.now) ≡ known.cut.result =
       grind (length-take, known.cut.ensures.value) in
     ( known.cut.result, known.cut.ensures.value, grind_qf, grind_qf (known.put.ensures, known.from-code.ensures, ty, text) )
+
+pub close-impl-ConnectionClose-a-write-returns-clause-within {𝓁} : needs.close-impl-ConnectionClose-a-write-returns-clause-within-goal {𝓁}
+close-impl-ConnectionClose-a-write-returns-clause-within known room =
+    let text : known.index-reason.result.now ≡ take known.cut.result known.args.self.now.reason.now = grind known.index-reason.ensures in
+    let kept : length known.index-reason.result.now ≡ known.cut.result =
+      ap length text ∙ grind (length-take, known.cut.ensures.value) in
+    let count = no_longer (length known.index-reason.result.now) known.len.result
+      (omega (kept, known.cut.ensures.value, known.len.ensures.value)) (omega (known.requires, known.len.ensures.value)) in
+    let one0 = no_longer known.from-code.result known.into_inner.result (omega known.into_inner.ensures.value.0) (omega known.into_inner.ensures.value.1) in
+    let one1 = no_longer known.match-frame.ty known.into_inner-2.result (omega known.into_inner-2.ensures.value.0) (omega known.into_inner-2.ensures.value.1) in
+    let all = ap length known.put.ensures.value in
+    grind (all, length-append, count, kept, room, known.cut.ensures.short, known.saturating_sub.ensures, known.header.is, one0, one1, known.size.ensures, known.size-2.ensures, known.size-3.ensures)
+
+pub close-impl-ApplicationClose-a-write-returns-clause-within {𝓁} : needs.close-impl-ApplicationClose-a-write-returns-clause-within-goal {𝓁}
+close-impl-ApplicationClose-a-write-returns-clause-within known room =
+    let text : known.index-reason.result.now ≡ take known.cut.result known.args.self.now.reason.now = grind known.index-reason.ensures in
+    let kept : length known.index-reason.result.now ≡ known.cut.result =
+      ap length text ∙ grind (length-take, known.cut.ensures.value) in
+    let count = no_longer (length known.index-reason.result.now) known.len.result
+      (omega (kept, known.cut.ensures.value, known.len.ensures.value)) (omega (known.requires, known.len.ensures.value)) in
+    let one0 = no_longer known.args.self.now.code known.into_inner.result (omega known.into_inner.ensures.value.0) (omega known.into_inner.ensures.value.1) in
+    let all = ap length known.put.ensures.value in
+    grind (all, length-append, count, kept, room, known.cut.ensures.short, known.saturating_sub.ensures, known.header.is, one0, known.size.ensures, known.size-2.ensures)
 
 -- What an ACK's bytes are, one field at a time.
 whole_ack : (all : List ℕ) (a b c d e rest body : List ℕ) → body ≡ a ++ (b ++ (c ++ (d ++ e))) → all ≡ body ++ rest

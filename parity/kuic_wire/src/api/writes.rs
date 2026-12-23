@@ -53,10 +53,12 @@ pub(crate) fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>
             .encode(&mut out);
         }
         2 => StopSending { id, error_code: b }.encode(&mut out),
+        // The port can't make one that every reader refuses.
+        3 | 4 if body.is_empty() => return,
         3 | 4 => NewConnectionId {
             path: (kind == 4).then_some(c),
-            sequence: a.into_inner(),
-            retire_prior_to: b.into_inner(),
+            sequence: a.max(b).into_inner(),
+            retire_prior_to: a.min(b).into_inner(),
             id: ConnectionId::new(&body[..body.len().min(20)]),
             reset_token: sixteen(body).into(),
         }

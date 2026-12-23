@@ -42,24 +42,62 @@ impl StopSending {
     }
 }
 
-/// Another name for the peer to address.
+/// Another name for the peer to address. It isn't empty, and doesn't retire itself.
 #[derive(Copy, Clone)]
 pub struct NewConnectionId {
-    /// The path that it is for, if this is a PATH_NEW_CONNECTION_ID.
-    pub path: Option<VarInt>,
-    pub sequence: VarInt,
-    pub retire_prior_to: VarInt,
-    pub id: ConnectionId,
-    pub reset_token: ResetToken,
+    path: Option<VarInt>,
+    sequence: VarInt,
+    retire_prior_to: VarInt,
+    id: ConnectionId,
+    reset_token: ResetToken,
+    ghost fits: { (retire_prior_to ≤ sequence) × (0 < length id) },
 }
 
 impl NewConnectionId {
+    /// None, if the ID is empty or `retire_prior_to` is after `sequence`.
+    pub fn new(path: Option<VarInt>, sequence: VarInt, retire_prior_to: VarInt, id: ConnectionId, reset_token: ResetToken)
+        -> Option<NewConnectionId>
+        ensures {
+            (retire_prior_to ≤ sequence) × (0 < length id)
+            → result ≡ Some (record { path = path; sequence = sequence; retire_prior_to = retire_prior_to; id = id; reset_token = reset_token })
+        }
+    {
+        if id.is_empty() || retire_prior_to.into_inner() > sequence.into_inner() {
+            return None;
+        }
+        Some(NewConnectionId { path, sequence, retire_prior_to, id, reset_token })
+    }
+
+    /// The path that it is for, if this is a PATH_NEW_CONNECTION_ID.
+    pub fn path(&self) -> Option<VarInt> {
+        self.path
+    }
+
+    pub fn sequence(&self) -> VarInt
+        ensures { (result ≡ self.now.sequence) × (self.now.retire_prior_to ≤ result) }
+    {
+        self.sequence
+    }
+
+    pub fn retire_prior_to(&self) -> VarInt
+        ensures { (result ≡ self.now.retire_prior_to) × (result ≤ self.now.sequence) }
+    {
+        self.retire_prior_to
+    }
+
+    pub fn id(&self) -> ConnectionId
+        ensures { (result ≡ self.now.id) × (0 < length result) }
+    {
+        self.id
+    }
+
+    pub fn reset_token(&self) -> ResetToken {
+        self.reset_token
+    }
+
     /// Reads what follows the type and any path.
     pub fn read(buf: &mut Reader<'_>, path: Option<VarInt>) -> Result<NewConnectionId, Error>
-        ensures {
-            (it : _) → result ≡ Ok it
-            → (length buf.new.rest.now ≤ length buf.old.rest.now) × (it.retire_prior_to ≤ it.sequence) × (0 < length it.id)
-        }
+        ensures { (it : _) → result ≡ Ok it → length buf.new.rest.now ≤ length buf.old.rest.now }
     {
         let (sequence, retire_prior_to): (VarInt, VarInt) = Field::read(buf)?;
         if retire_prior_to.into_inner() > sequence.into_inner() {

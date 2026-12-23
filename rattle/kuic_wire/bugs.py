@@ -42,6 +42,11 @@ BUGS = {
         ("timestamps.rt", "if used > space || cost > space - used {", "if used + cost > space {", "timestamps-write-"),
     ],
     "kuic_frame": [
+        # Leaves the type out of what a close takes, and makes a connection ID that retires itself.
+        ("close.rt", "let header = 1 + size(self.code.into_inner())", "let header = size(self.code.into_inner())",
+         "close-impl-ApplicationClose-a-write-"),
+        ("control.rt", "if id.is_empty() || retire_prior_to.into_inner() > sequence.into_inner() {", "if id.is_empty() {",
+         "control-impl-NewConnectionId-new-"),
         # Forgets which frame made the peer close.
         ("close.rt", "if ty.into_inner() == 0 { None }", "if ty.into_inner() <= 1 { None }", "close-named-"),
         # A reason that is only the ends of characters.

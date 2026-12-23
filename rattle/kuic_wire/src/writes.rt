@@ -52,7 +52,8 @@ pub fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>) {
         3 | 4 => {
             let id = ConnectionId::new(&body[..body.len().min(20)]);
             let path = if kind == 3 { None } else { Some(c) };
-            let it = NewConnectionId { path, sequence: a, retire_prior_to: b, id, reset_token: ResetToken(sixteen(body)) };
+            let (first, last) = if a.into_inner() < b.into_inner() { (a, b) } else { (b, a) };
+            let Some(it) = NewConnectionId::new(path, last, first, id, ResetToken(sixteen(body))) else { return };
             it.write(&mut out);
         }
         5 => RetireConnectionId { path: None, sequence: a }.write(&mut out),
@@ -154,7 +155,7 @@ pub fn ack(on: Option<u32>, delay: u64, ranges: &[(u64, u64)], marks: Option<[u6
     };
     let mut out = Vec::new();
     match on {
-        Some(path) => acks::write_path(&mut out, path, var(delay), &set, ecn.as_ref(), false),
+        Some(path) => acks::write_path(&mut out, path, var(delay), &set, ecn.as_ref()),
         None => acks::write(&mut out, var(delay), &set, ecn.as_ref(), false),
     }
     note_bytes(log, &out);

@@ -207,10 +207,10 @@ fn note_control(log: &mut Vec<u64>, frame: &Frame<'_>) {
     match frame {
         Frame::NewConnectionId(it) => {
             log.push(16);
-            note_var(log, it.path);
-            note(log, &[it.sequence, it.retire_prior_to]);
-            note_bytes(log, it.id.as_slice());
-            note_bytes(log, &it.reset_token.0);
+            note_var(log, it.path());
+            note(log, &[it.sequence(), it.retire_prior_to()]);
+            note_bytes(log, it.id().as_slice());
+            note_bytes(log, &it.reset_token().0);
             log.push(it.size_bound() as u64);
         }
         Frame::RetireConnectionId(it) => {

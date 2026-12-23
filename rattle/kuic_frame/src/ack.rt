@@ -117,24 +117,12 @@ pub fn write(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Opti
     write_fields(out, delay, ranges, ecn);
 }
 
-/// Writes a PATH_ACK, or a PATH_ACK_RECEIVE_TIMESTAMPS, whose times have to be written after it.
-pub fn write_path(
-    out: &mut Vec<u8>,
-    path: PathId,
-    delay: VarInt,
-    ranges: &ArrayRangeSet,
-    ecn: Option<&EcnCounts>,
-    timestamps: bool,
-)
+/// Writes a PATH_ACK.
+pub fn write_path(out: &mut Vec<u8>, path: PathId, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>)
     requires some { ranges.now ≢ [] }
     requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
 {
-    let ty = match (ecn, timestamps) {
-        (None, false) => kind::PATH_ACK,
-        (Some(_), false) => kind::PATH_ACK_ECN,
-        (None, true) => kind::PATH_ACK_RECEIVE_TIMESTAMPS,
-        (Some(_), true) => kind::PATH_ACK_RECEIVE_TIMESTAMPS_ECN,
-    };
+    let ty = if ecn.is_some() { kind::PATH_ACK_ECN } else { kind::PATH_ACK };
     put(out, ty, &VarInt::from(path));
     write_fields(out, delay, ranges, ecn);
 }

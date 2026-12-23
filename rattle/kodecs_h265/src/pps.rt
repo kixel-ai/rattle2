@@ -1,0 +1,658 @@
+//! Picture parameter sets.
+
+use crate::bits::BitReader;
+use crate::error::{ensure, ParseError};
+use crate::nal;
+use crate::scaling::ScalingLists;
+use crate::sps::{Palette, Sps};
+use crate::trace::Trace;
+
+/// How a picture is split into tiles.
+#[derive(Clone, Copy, Drop)]
+struct Tiles {
+    enabled: bool,
+    columns_minus1: u8,
+    rows_minus1: u8,
+    uniform: bool,
+    /// The width of each column minus 1, of which there are at most 20.
+    widths: [u32; 22],
+    heights: [u32; 22],
+    loop_filter_across: bool,
+    ghost few_columns: { columns_minus1 ≤ 19 },
+    ghost few_rows: { rows_minus1 ≤ 21 },
+}
+
+impl Tiles {
+    fn one(columns: u32, rows: u32) -> Tiles
+        requires { (1 ≤ columns) × (1 ≤ rows) }
+    {
+        let mut it = Tiles {
+            enabled: false,
+            columns_minus1: 0,
+            rows_minus1: 0,
+            uniform: true,
+            widths: [0; 22],
+            heights: [0; 22],
+            loop_filter_across: true,
+        };
+        it.widths[0] = columns - 1;
+        it.heights[0] = rows - 1;
+        it
+    }
+
+    fn read(r: &mut BitReader<'_>, columns: u32, rows: u32) -> Result<Tiles, ParseError>
+        requires { (1 ≤ columns) × (columns ≤ 2111) × (1 ≤ rows) × (rows ≤ 2111) }
+    {
+        let columns_minus1 = read_count(r, columns - 1)?;
+        let rows_minus1 = read_count(r, rows - 1)?;
+        ensure(columns_minus1 < 20, "num_tile_columns_minus1")?;
+        ensure(rows_minus1 < 22, "num_tile_rows_minus1")?;
+        ensure(columns_minus1 > 0 || rows_minus1 > 0, "num_tile_columns_minus1")?;
+        let uniform = r.flag()?;
+        let (widths, heights) = if uniform {
+            (split_evenly(columns, columns_minus1 as u32 + 1), split_evenly(rows, rows_minus1 as u32 + 1))
+        } else {
+            (read_sizes(r, columns, columns_minus1 as u32)?, read_sizes(r, rows, rows_minus1 as u32)?)
+        };
+        let loop_filter_across = r.flag()?;
+        Ok(Tiles { enabled: true, columns_minus1, rows_minus1, uniform, widths, heights, loop_filter_across })
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.enabled);
+        out.byte(self.columns_minus1);
+        out.byte(self.rows_minus1);
+        out.flag(self.uniform);
+        out.numbers(&self.widths[..20]);
+        out.numbers(&self.heights);
+        out.flag(self.loop_filter_across);
+    }
+}
+
+fn read_count(r: &mut BitReader<'_>, max: u32) -> Result<u8, ParseError>
+    ensures inside { (count : _) → result ≡ Ok count → count ≤ max }
+{
+    let count = r.upto(max)?;
+    if count > 255 {
+        return Err(ParseError::Fit(count as i64));
+    }
+    Ok(count as u8)
+}
+
+/// Sizes minus 1 that differ by at most 1, where the larger ones are spread evenly.
+fn split_evenly(total: u32, count: u32) -> [u32; 22]
+    requires { (1 ≤ count) × (count ≤ 22) × (count ≤ total) × (total ≤ 2111) }
+{
+    let mut sizes = [0; 22];
+    let mut before: u32 = 0;
+    'sizes: for i in 0..count {
+        let end = (i + 1) * total / count;
+        sizes[i as usize] = end - before - 1;
+        before = end;
+    }
+    sizes
+}
+
+/// Sizes minus 1, where the last one isn't coded.
+fn read_sizes(r: &mut BitReader<'_>, total: u32, last: u32) -> Result<[u32; 22], ParseError>
+    requires { (last ≤ 21) × (last < total) }
+{
+    let mut sizes = [0; 22];
+    let mut left = total;
+    'sizes: for i in 0..last {
+        // Each size after this one is 1 or more.
+        let size = r.upto(left - (last - i) - 1)?;
+        sizes[i as usize] = size;
+        left -= size + 1;
+    }
+    sizes[last as usize] = left - 1;
+    Ok(sizes)
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Deblocking {
+    pub disabled: bool,
+    pub beta_offset_div2: i8,
+    pub tc_offset_div2: i8,
+}
+
+impl Deblocking {
+    pub fn read(r: &mut BitReader<'_>) -> Result<Deblocking, ParseError> {
+        let disabled = r.flag()?;
+        Ok(Deblocking {
+            disabled,
+            beta_offset_div2: if disabled { 0 } else { r.signed8(-6, 6)? },
+            tc_offset_div2: if disabled { 0 } else { r.signed8(-6, 6)? },
+        })
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        out.flag(self.disabled);
+        out.signed(self.beta_offset_div2 as i64);
+        out.signed(self.tc_offset_div2 as i64);
+    }
+}
+
+/// The range extension.
+#[derive(Clone, Copy, Drop)]
+struct Range {
+    log2_max_transform_skip_minus2: u8,
+    cross_component_prediction: bool,
+    chroma_qp_offsets: bool,
+    chroma_qp_offset_depth: u8,
+    chroma_qp_offset_count_minus1: u8,
+    cb_qp_offsets: [i8; 6],
+    cr_qp_offsets: [i8; 6],
+    log2_sao_offset_scale_luma: u8,
+    log2_sao_offset_scale_chroma: u8,
+}
+
+impl Range {
+    fn inferred() -> Range {
+        Range {
+            log2_max_transform_skip_minus2: 0,
+            cross_component_prediction: false,
+            chroma_qp_offsets: false,
+            chroma_qp_offset_depth: 0,
+            chroma_qp_offset_count_minus1: 0,
+            cb_qp_offsets: [0; 6],
+            cr_qp_offsets: [0; 6],
+            log2_sao_offset_scale_luma: 0,
+            log2_sao_offset_scale_chroma: 0,
+        }
+    }
+
+    fn read(r: &mut BitReader<'_>, sps: &Sps, transform_skip: bool) -> Result<Range, ParseError> {
+        let mut it = Range::inferred();
+        if transform_skip {
+            it.log2_max_transform_skip_minus2 = r.upto8(sps.blocks().max_transform() - 2)?;
+        }
+        it.cross_component_prediction = r.flag()?;
+        ensure(!it.cross_component_prediction || sps.format().chroma() == 3, "cross_component_prediction_enabled_flag")?;
+        it.chroma_qp_offsets = r.flag()?;
+        if it.chroma_qp_offsets {
+            it.chroma_qp_offset_depth = r.upto8(sps.blocks().coding_range())?;
+            let count_minus1 = r.upto8(5)?;
+            it.chroma_qp_offset_count_minus1 = count_minus1;
+            'offsets: for i in 0..count_minus1 as usize + 1 {
+                it.cb_qp_offsets[i] = r.signed8(-12, 12)?;
+                it.cr_qp_offsets[i] = r.signed8(-12, 12)?;
+            }
+        }
+        it.log2_sao_offset_scale_luma = r.upto8(sps.format().depth_luma_minus8().saturating_sub(2))?;
+        it.log2_sao_offset_scale_chroma = r.upto8(sps.format().depth_chroma_minus8().saturating_sub(2))?;
+        Ok(it)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.byte(self.log2_max_transform_skip_minus2);
+        out.flag(self.cross_component_prediction);
+        out.flag(self.chroma_qp_offsets);
+        out.byte(self.chroma_qp_offset_depth);
+        out.byte(self.chroma_qp_offset_count_minus1);
+        'offsets: for i in 0..6_usize {
+            out.signed(self.cb_qp_offsets[i] as i64);
+            out.signed(self.cr_qp_offsets[i] as i64);
+        }
+        out.byte(self.log2_sao_offset_scale_luma);
+        out.byte(self.log2_sao_offset_scale_chroma);
+    }
+}
+
+/// The extension for screen content.
+#[derive(Drop)]
+struct Screen {
+    curr_pic_ref: bool,
+    colour_transform: bool,
+    slice_act_qp_offsets: bool,
+    act_y_qp_offset_plus5: i8,
+    act_cb_qp_offset_plus5: i8,
+    act_cr_qp_offset_plus3: i8,
+    has_palette: bool,
+    num_palette: u8,
+    monochrome: bool,
+    depth_luma_minus8: u8,
+    depth_chroma_minus8: u8,
+    palette: Palette,
+}
+
+impl Screen {
+    fn inferred() -> Screen {
+        Screen {
+            curr_pic_ref: false,
+            colour_transform: false,
+            slice_act_qp_offsets: false,
+            act_y_qp_offset_plus5: 0,
+            act_cb_qp_offset_plus5: 0,
+            act_cr_qp_offset_plus3: 0,
+            has_palette: false,
+            num_palette: 0,
+            monochrome: false,
+            depth_luma_minus8: 0,
+            depth_chroma_minus8: 0,
+            palette: Palette::empty(),
+        }
+    }
+
+    fn read(r: &mut BitReader<'_>, sps: &Sps) -> Result<Screen, ParseError> {
+        let mut it = Screen::inferred();
+        it.curr_pic_ref = r.flag()?;
+        it.colour_transform = r.flag()?;
+        if it.colour_transform {
+            it.slice_act_qp_offsets = r.flag()?;
+            it.act_y_qp_offset_plus5 = r.signed8(-7, 17)?;
+            it.act_cb_qp_offset_plus5 = r.signed8(-7, 17)?;
+            it.act_cr_qp_offset_plus3 = r.signed8(-9, 15)?;
+        }
+        it.has_palette = r.flag()?;
+        if it.has_palette {
+            it.num_palette = r.upto8(sps.max_palette_predictor())?;
+        }
+        if it.num_palette > 0 {
+            it.monochrome = r.flag()?;
+            // The colours are as deep as the samples.
+            let luma = sps.format().depth_luma_minus8();
+            r.between(luma as u32, luma as u32)?;
+            it.depth_luma_minus8 = luma;
+            let chroma = sps.format().depth_chroma_minus8();
+            if !it.monochrome {
+                r.between(chroma as u32, chroma as u32)?;
+                it.depth_chroma_minus8 = chroma;
+            }
+            it.palette = Palette::read(r, it.num_palette, !it.monochrome, luma, chroma)?;
+        }
+        Ok(it)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.curr_pic_ref);
+        out.flag(self.colour_transform);
+        out.flag(self.slice_act_qp_offsets);
+        out.signed(self.act_y_qp_offset_plus5 as i64);
+        out.signed(self.act_cb_qp_offset_plus5 as i64);
+        out.signed(self.act_cr_qp_offset_plus3 as i64);
+        out.flag(self.has_palette);
+        out.byte(self.num_palette);
+        out.flag(self.monochrome);
+        out.byte(self.depth_luma_minus8);
+        out.byte(self.depth_chroma_minus8);
+        self.palette.put(out);
+    }
+}
+
+#[derive(Drop)]
+struct Extensions {
+    present: bool,
+    has_range: bool,
+    range: Range,
+    has_screen: bool,
+    screen: Screen,
+    /// Bits for more extensions.
+    more: u8,
+}
+
+impl Extensions {
+    fn read(r: &mut BitReader<'_>, sps: &Sps, transform_skip: bool) -> Result<Extensions, ParseError> {
+        let mut it = Extensions {
+            present: r.flag()?,
+            has_range: false,
+            range: Range::inferred(),
+            has_screen: false,
+            screen: Screen::inferred(),
+            more: 0,
+        };
+        if it.present {
+            it.has_range = r.flag()?;
+            let multilayer = r.flag()?;
+            let three_d = r.flag()?;
+            it.has_screen = r.flag()?;
+            it.more = r.bits8(4)?;
+            if it.has_range {
+                it.range = Range::read(r, sps, transform_skip)?;
+            }
+            if multilayer {
+                return Err(ParseError::Unsupported("pps_multilayer_extension"));
+            }
+            if three_d {
+                return Err(ParseError::Unsupported("pps_3d_extension"));
+            }
+            if it.has_screen {
+                it.screen = Screen::read(r, sps)?;
+            }
+        }
+        Ok(it)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.present);
+        out.flag(self.has_range);
+        self.range.put(out);
+        out.flag(self.has_screen);
+        self.screen.put(out);
+        out.byte(self.more);
+    }
+}
+
+/// What a slice needs to know about the pictures it predicts from.
+#[derive(Clone, Copy, Drop)]
+struct Inter {
+    l0_active_minus1: u8,
+    l1_active_minus1: u8,
+    ghost few: { (l0_active_minus1 ≤ 14) × (l1_active_minus1 ≤ 14) },
+}
+
+/// The offsets of the quantisation parameters.
+#[derive(Clone, Copy, Drop)]
+struct Qp {
+    init_minus26: i8,
+    constrained_intra: bool,
+    transform_skip: bool,
+    has_delta: bool,
+    delta_depth: u8,
+    cb_offset: i8,
+    cr_offset: i8,
+    /// `QpBdOffsetY`, which grows with the depth.
+    depth_offset: i32,
+    ghost depth: { specs.Within 0 48 depth_offset },
+    ghost init: { specs.Within 74 25 init_minus26 },
+    ghost cb: { specs.Within 12 12 cb_offset },
+    ghost cr: { specs.Within 12 12 cr_offset },
+}
+
+impl Qp {
+    fn read(r: &mut BitReader<'_>, sps: &Sps) -> Result<Qp, ParseError> {
+        let depth_offset = 6 * sps.format().depth_luma_minus8() as i32;
+        let init_minus26 = r.signed(-(26 + depth_offset), 25)? as i8;
+        let constrained_intra = r.flag()?;
+        let transform_skip = r.flag()?;
+        let has_delta = r.flag()?;
+        Ok(Qp {
+            init_minus26,
+            constrained_intra,
+            transform_skip,
+            has_delta,
+            delta_depth: if has_delta { r.upto8(sps.blocks().coding_range())? } else { 0 },
+            cb_offset: r.signed8(-12, 12)?,
+            cr_offset: r.signed8(-12, 12)?,
+            depth_offset,
+        })
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.signed(self.init_minus26 as i64);
+        out.flag(self.constrained_intra);
+        out.flag(self.transform_skip);
+        out.flag(self.has_delta);
+        out.byte(self.delta_depth);
+        out.signed(self.cb_offset as i64);
+        out.signed(self.cr_offset as i64);
+        out.signed(self.depth_offset as i64);
+    }
+}
+
+#[derive(Drop)]
+pub struct Pps {
+    id: u8,
+    sps: u8,
+    dependent_slices: bool,
+    output_flag: bool,
+    extra_slice_bits: u8,
+    sign_data_hiding: bool,
+    cabac_init: bool,
+    inter: Inter,
+    qp: Qp,
+    slice_chroma_qp_offsets: bool,
+    weighted_pred: bool,
+    weighted_bipred: bool,
+    transquant_bypass: bool,
+    entropy_sync: bool,
+    tiles: Tiles,
+    loop_filter_across_slices: bool,
+    deblocking_control: bool,
+    deblocking_override: bool,
+    deblocking: Deblocking,
+    scaling_present: bool,
+    scaling: ScalingLists,
+    lists_modification: bool,
+    log2_parallel_merge_minus2: u8,
+    slice_header_extension: bool,
+    extensions: Extensions,
+    ghost name: { id ≤ 63 },
+    ghost of: { sps ≤ 15 },
+}
+
+impl Pps {
+    pub fn id(&self) -> u8
+        ensures { result ≤ 63 }
+    {
+        self.id
+    }
+
+    /// The SPS that it belongs to.
+    pub fn sps(&self) -> u8
+        ensures { result ≤ 15 }
+    {
+        self.sps
+    }
+
+    pub fn dependent_slices(&self) -> bool {
+        self.dependent_slices
+    }
+
+    pub fn output_flag(&self) -> bool {
+        self.output_flag
+    }
+
+    pub fn extra_slice_bits(&self) -> u8 {
+        self.extra_slice_bits
+    }
+
+    pub fn cabac_init(&self) -> bool {
+        self.cabac_init
+    }
+
+    pub fn l0_active_minus1(&self) -> u8
+        ensures { result ≤ 14 }
+    {
+        self.inter.l0_active_minus1
+    }
+
+    pub fn l1_active_minus1(&self) -> u8
+        ensures { result ≤ 14 }
+    {
+        self.inter.l1_active_minus1
+    }
+
+    /// `QpBdOffsetY`.
+    pub fn depth_qp_offset(&self) -> i32
+        ensures { specs.Within 0 48 result }
+    {
+        self.qp.depth_offset
+    }
+
+    pub fn init_qp(&self) -> i32
+        ensures { specs.Within 48 51 result }
+    {
+        26 + self.qp.init_minus26 as i32
+    }
+
+    pub fn cb_qp_offset(&self) -> i32
+        ensures { specs.Within 12 12 result }
+    {
+        self.qp.cb_offset as i32
+    }
+
+    pub fn cr_qp_offset(&self) -> i32
+        ensures { specs.Within 12 12 result }
+    {
+        self.qp.cr_offset as i32
+    }
+
+    pub fn slice_chroma_qp_offsets(&self) -> bool {
+        self.slice_chroma_qp_offsets
+    }
+
+    pub fn weighted_pred(&self) -> bool {
+        self.weighted_pred
+    }
+
+    pub fn weighted_bipred(&self) -> bool {
+        self.weighted_bipred
+    }
+
+    pub fn entropy_sync(&self) -> bool {
+        self.entropy_sync
+    }
+
+    pub fn tiles(&self) -> bool {
+        self.tiles.enabled
+    }
+
+    pub fn tile_columns(&self) -> u32
+        ensures { (1 ≤ result) × (result ≤ 20) }
+    {
+        self.tiles.columns_minus1 as u32 + 1
+    }
+
+    pub fn tile_rows(&self) -> u32
+        ensures { (1 ≤ result) × (result ≤ 22) }
+    {
+        self.tiles.rows_minus1 as u32 + 1
+    }
+
+    pub fn loop_filter_across_slices(&self) -> bool {
+        self.loop_filter_across_slices
+    }
+
+    pub fn deblocking_override(&self) -> bool {
+        self.deblocking_override
+    }
+
+    pub fn deblocking(&self) -> Deblocking {
+        self.deblocking
+    }
+
+    pub fn lists_modification(&self) -> bool {
+        self.lists_modification
+    }
+
+    pub fn slice_header_extension(&self) -> bool {
+        self.slice_header_extension
+    }
+
+    pub fn chroma_qp_offsets(&self) -> bool {
+        self.extensions.range.chroma_qp_offsets
+    }
+
+    pub fn slice_act_qp_offsets(&self) -> bool {
+        self.extensions.screen.slice_act_qp_offsets
+    }
+
+    pub fn curr_pic_ref(&self) -> bool {
+        self.extensions.screen.curr_pic_ref
+    }
+
+    /// The id of a set that may be wrong after it.
+    pub fn peek_id(payload: &[u8]) -> Result<u8, ParseError> {
+        let (payload, _) = nal::unescape(payload);
+        let mut r = BitReader::new(&payload)?;
+        r.upto8(63)
+    }
+
+    /// The rest, after the ids.
+    pub fn read(r: &mut BitReader<'_>, id: u8, sps: &Sps) -> Result<Pps, ParseError>
+        requires { id ≤ 63 }
+    {
+        let (columns, rows) = (sps.blocks().columns(), sps.blocks().rows());
+        let dependent_slices = r.flag()?;
+        let output_flag = r.flag()?;
+        let extra_slice_bits = r.bits8(3)?;
+        let sign_data_hiding = r.flag()?;
+        let cabac_init = r.flag()?;
+        let inter = Inter { l0_active_minus1: r.upto8(14)?, l1_active_minus1: r.upto8(14)? };
+        let qp = Qp::read(r, sps)?;
+        let slice_chroma_qp_offsets = r.flag()?;
+        let weighted_pred = r.flag()?;
+        let weighted_bipred = r.flag()?;
+        let transquant_bypass = r.flag()?;
+        let tiles_enabled = r.flag()?;
+        let entropy_sync = r.flag()?;
+        let tiles = if tiles_enabled { Tiles::read(r, columns, rows)? } else { Tiles::one(columns, rows) };
+        let loop_filter_across_slices = r.flag()?;
+        let deblocking_control = r.flag()?;
+        let deblocking_override = deblocking_control && r.flag()?;
+        let deblocking = if deblocking_control {
+            Deblocking::read(r)?
+        } else {
+            Deblocking { disabled: false, beta_offset_div2: 0, tc_offset_div2: 0 }
+        };
+        let scaling_present = r.flag()?;
+        ensure(!scaling_present || sps.scaling_enabled(), "pps_scaling_list_data_present_flag")?;
+        let scaling = if scaling_present { ScalingLists::read(r)? } else { sps.scaling() };
+        let lists_modification = r.flag()?;
+        let log2_parallel_merge_minus2 = r.upto8(sps.blocks().tree() - 2)?;
+        let slice_header_extension = r.flag()?;
+        let extensions = Extensions::read(r, sps, qp.transform_skip)?;
+        Ok(Pps {
+            id,
+            sps: sps.id(),
+            dependent_slices,
+            output_flag,
+            extra_slice_bits,
+            sign_data_hiding,
+            cabac_init,
+            inter,
+            qp,
+            slice_chroma_qp_offsets,
+            weighted_pred,
+            weighted_bipred,
+            transquant_bypass,
+            entropy_sync,
+            tiles,
+            loop_filter_across_slices,
+            deblocking_control,
+            deblocking_override,
+            deblocking,
+            scaling_present,
+            scaling,
+            lists_modification,
+            log2_parallel_merge_minus2,
+            slice_header_extension,
+            extensions,
+        })
+    }
+
+    /// Checks what comes after it.
+    pub fn finish(&self, r: BitReader<'_>) -> Result<(), ParseError> {
+        if self.extensions.more != 0 { r.finish_extension() } else { r.finish() }
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        out.byte(self.id);
+        out.byte(self.sps);
+        out.flag(self.dependent_slices);
+        out.flag(self.output_flag);
+        out.byte(self.extra_slice_bits);
+        out.flag(self.sign_data_hiding);
+        out.flag(self.cabac_init);
+        out.byte(self.inter.l0_active_minus1);
+        out.byte(self.inter.l1_active_minus1);
+        self.qp.put(out);
+        out.flag(self.slice_chroma_qp_offsets);
+        out.flag(self.weighted_pred);
+        out.flag(self.weighted_bipred);
+        out.flag(self.transquant_bypass);
+        out.flag(self.entropy_sync);
+        self.tiles.put(out);
+        out.flag(self.loop_filter_across_slices);
+        out.flag(self.deblocking_control);
+        out.flag(self.deblocking_override);
+        self.deblocking.put(out);
+        out.flag(self.scaling_present);
+        self.scaling.put(out);
+        out.flag(self.lists_modification);
+        out.byte(self.log2_parallel_merge_minus2);
+        out.flag(self.slice_header_extension);
+        self.extensions.put(out);
+    }
+}

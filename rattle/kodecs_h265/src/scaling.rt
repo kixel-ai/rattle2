@@ -1,0 +1,119 @@
+//! Scaling lists, 6 matrices of each of 4 sizes.
+
+use crate::bits::BitReader;
+use crate::error::{ensure, ParseError};
+use crate::trace::Trace;
+
+const INTRA: [u8; 64] = [
+    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 16, 17, 16, 17, 18, 17, 18, 18, 17, 18, 21, 19, 20, 21, 20, 19, 21, 24, 22,
+    22, 24, 24, 22, 22, 24, 25, 25, 27, 30, 27, 25, 25, 29, 31, 35, 35, 31, 29, 36, 41, 44, 41, 36, 47, 54, 54, 47, 65, 70,
+    65, 88, 88, 115,
+];
+
+const INTER: [u8; 64] = [
+    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 20, 20, 20, 20, 20, 20, 20, 24, 24,
+    24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25, 28, 28, 28, 28, 28, 28, 33, 33, 33, 33, 33, 41, 41, 41, 41, 54, 54,
+    54, 71, 71, 91,
+];
+
+/// A coefficient's place is `64 * (6 * size + matrix)` and its own number. The smallest size uses 16 of each 64.
+#[derive(Clone, Copy, Drop)]
+pub struct ScalingLists {
+    coefficients: [u8; 1536],
+    /// What `scaling_list_dc_coef_minus8` says for each `6 * size + matrix`, of which the smaller 2 sizes have none.
+    dc: [i16; 24],
+}
+
+impl ScalingLists {
+    pub fn inferred() -> ScalingLists {
+        let mut lists = ScalingLists { coefficients: [16; 1536], dc: [8; 24] };
+        'lists: for list in 6..24_usize {
+            lists.infer(list);
+        }
+        lists
+    }
+
+    fn infer(&mut self, list: usize)
+        requires { list < 24 }
+    {
+        // All of the smallest are 16.
+        let from = if list < 6 { &[16; 64] } else if list % 6 < 3 { &INTRA } else { &INTER };
+        self.set(list, from);
+        self.dc[list] = 8;
+    }
+
+    fn set(&mut self, list: usize, from: &[u8; 64])
+        requires { list < 24 }
+    {
+        self.coefficients[64 * list..64 * list + 64].copy_from_slice(from);
+    }
+
+    fn copy(&mut self, list: usize, from: usize)
+        requires { (list < 24) × (from < 24) }
+    {
+        'coefficients: for i in 0..64_usize {
+            self.coefficients[64 * list + i] = self.coefficients[64 * from + i];
+        }
+        self.dc[list] = self.dc[from];
+    }
+
+    pub fn read(r: &mut BitReader<'_>) -> Result<ScalingLists, ParseError> {
+        let mut lists = ScalingLists::inferred();
+        'lists: for list in 0..24_usize {
+            // The largest size codes only 2 matrices.
+            let step = if list < 18 { 1 } else { 3 };
+            if list % step != 0 {
+                continue;
+            }
+            if r.flag()? {
+                lists.read_list(r, list)?;
+                continue;
+            }
+            // 0 stands for the default, and others for a matrix before this one.
+            let back = r.upto((list % 6 / step) as u32)? as usize;
+            if back == 0 {
+                lists.infer(list);
+            } else {
+                lists.copy(list, list - back * step);
+            }
+        }
+        // For 4:4:4, the other matrices of the largest size are those of the size below.
+        lists.copy(19, 13);
+        lists.copy(20, 14);
+        lists.copy(22, 16);
+        lists.copy(23, 17);
+        'zeros: for i in 0..1536_usize {
+            ensure(lists.coefficients[i] != 0, "ScalingList")?;
+        }
+        Ok(lists)
+    }
+
+    fn read_list(&mut self, r: &mut BitReader<'_>, list: usize) -> Result<(), ParseError>
+        requires { list < 24 }
+    {
+        let mut next: u8 = 8;
+        if list >= 12 {
+            let dc = r.signed(-7, 247)?;
+            next = (dc + 8) as u8;
+            self.dc[list] = dc as i16;
+        }
+        let mut read = [16; 64];
+        'coefficients: for i in 0..if list < 6 { 16 } else { 64_usize } {
+            // It wraps around at 256.
+            next = next.wrapping_add_signed(r.signed8(-128, 127)?);
+            read[i] = next;
+        }
+        self.set(list, &read);
+        Ok(())
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        'smallest: for matrix in 0..6_usize {
+            out.slice(&self.coefficients[64 * matrix..64 * matrix + 16]);
+        }
+        out.slice(&self.coefficients[384..]);
+        'dc: for i in 12..24_usize {
+            out.signed(self.dc[i] as i64);
+        }
+    }
+}

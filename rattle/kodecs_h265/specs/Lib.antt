@@ -1,0 +1,16 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.kodecs_h265.types use bits-BitReader
+from RattleIntegers.Integer use ℤ, pos, ◌+ℤ◌, ◌≤ℤ◌
+from native.List use length
+
+-- The invariants of a `BitReader`, which each loop that reads has to keep.
+abbrev pub Reads : bits-BitReader → Type 0
+Reads r = (length r.data.now ≤ 268435456) × (r.position ≤ 8 * length r.data.now)
+
+-- How many bits are left.
+abbrev pub left : bits-BitReader → ℕ
+left r = 8 * length r.data.now - r.position
+
+-- That a number is from `-low` to `high`.
+abbrev pub Within : ℕ → ℕ → ℤ → Type 0
+Within low high it = (pos 0 ≤ℤ it +ℤ pos low) × (it ≤ℤ pos high)

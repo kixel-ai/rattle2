@@ -1,0 +1,217 @@
+//! Short-term reference picture sets.
+
+use crate::bits::BitReader;
+use crate::error::{ensure, ParseError};
+use crate::trace::Trace;
+
+/// The pictures of a set on one side of the current one, from the nearest.
+#[derive(Clone, Copy, Drop)]
+pub struct Pictures {
+    count: u8,
+    /// How far each is from the current one, in output order.
+    deltas: [i32; 16],
+    used: [bool; 16],
+    ghost few: { count ≤ 16 },
+}
+
+impl Pictures {
+    fn new() -> Pictures
+        ensures { result.count ≡ 0 }
+    {
+        Pictures { count: 0, deltas: [0; 16], used: [false; 16] }
+    }
+
+    fn push(&mut self, delta: i32, used: bool)
+        requires { self.old.count < 16 }
+        ensures { self.new.count ≡ self.old.count + 1 }
+    {
+        let at = self.count as usize;
+        self.deltas[at] = delta;
+        self.used[at] = used;
+        self.count += 1;
+    }
+
+    /// `count` pictures, each a coded step from the one before.
+    fn read(r: &mut BitReader<'_>, count: u8, before: bool) -> Result<Pictures, ParseError>
+        requires { count ≤ 15 }
+        ensures { (it : _) → result ≡ Ok it → it.count ≡ count }
+    {
+        let mut all = Pictures::new();
+        let mut distance: u32 = 0;
+        'pictures: while all.count < count {
+            distance += r.upto(0x7fff)? + 1;
+            let delta = distance as i32;
+            all.push(if before { -delta } else { delta }, r.flag()?);
+        }
+        Ok(all)
+    }
+
+    /// How many the current picture uses.
+    pub fn used(&self) -> u32
+        ensures { result ≤ 16 }
+    {
+        count_used(&self.used, self.count as usize)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.byte(self.count);
+        for it in &self.deltas {
+            out.signed(*it as i64);
+        }
+        out.flags(&self.used);
+    }
+}
+
+/// How many of the first flags are set.
+pub fn count_used(flags: &[bool; 16], count: usize) -> u32
+    requires { count ≤ 16 }
+    ensures { result ≤ count }
+{
+    let mut used = 0;
+    'flags: for i in 0..count {
+        if flags[i] {
+            used += 1;
+        }
+    }
+    used
+}
+
+/// How a set follows from another one.
+#[derive(Clone, Copy, Drop)]
+struct Prediction {
+    delta_idx_minus1: u8,
+    sign: bool,
+    abs_delta_minus1: u16,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct RefPicSet {
+    prediction: Option<Prediction>,
+    before: Pictures,
+    after: Pictures,
+    ghost few: { before.count + after.count ≤ 16 },
+}
+
+impl RefPicSet {
+    pub fn empty() -> RefPicSet {
+        RefPicSet { prediction: None, before: Pictures::new(), after: Pictures::new() }
+    }
+
+    pub fn len(&self) -> u8
+        ensures { result ≤ 16 }
+    {
+        self.before.count + self.after.count
+    }
+
+    /// How many the current picture uses.
+    pub fn used(&self) -> u32
+        ensures { result ≤ 32 }
+    {
+        self.before.used() + self.after.used()
+    }
+
+    /// Set `index` of `count` of the SPS, of which `sets` are before it, or that of a slice, whose index is `count`.
+    pub fn read(r: &mut BitReader<'_>, sets: &[RefPicSet], index: u8, count: u8, max_pics: u8) -> Result<RefPicSet, ParseError>
+        requires { max_pics ≤ 15 }
+    {
+        if index == 0 || !r.flag()? {
+            let before = r.upto8(max_pics)?;
+            let after = r.upto8(max_pics - before)?;
+            let before = Pictures::read(r, before, true)?;
+            let after = Pictures::read(r, after, false)?;
+            return Ok(RefPicSet { prediction: None, before, after });
+        }
+        let delta_idx_minus1 = if index == count { r.upto8(index - 1)? } else { 0 };
+        let sign = r.flag()?;
+        let abs_delta_minus1 = r.upto16(0x7fff)?;
+        let Some(reference) = sets.get((index - 1 - delta_idx_minus1) as usize) else {
+            return Err(ParseError::Invalid("delta_idx_minus1"));
+        };
+        let size = abs_delta_minus1 as i32 + 1;
+        let (before, after) = reference.predict(r, if sign { -size } else { size }, max_pics)?;
+        Ok(RefPicSet { prediction: Some(Prediction { delta_idx_minus1, sign, abs_delta_minus1 }), before, after })
+    }
+
+    /// The pictures of this set and the one that it belongs to, as another one sees them that is `delta` before it.
+    fn predict(&self, r: &mut BitReader<'_>, delta: i32, max_pics: u8) -> Result<(Pictures, Pictures), ParseError>
+        requires { max_pics ≤ 15 }
+        ensures few { (it : _) → result ≡ Ok it → it.0.count + it.1.count ≤ 16 }
+    {
+        let own = self.len() as usize;
+        let mut flags = Candidates { delta, used: [false; 17], kept: [true; 17] };
+        'flags: for j in 0..own + 1 {
+            flags.used[j] = r.flag()?;
+            if !flags.used[j] {
+                flags.kept[j] = r.flag()?;
+            }
+        }
+        let (first, second) = (self.before.count as usize, self.after.count as usize);
+        // From the nearest on either side, which is this set in reverse and then as it is.
+        let mut before = Pictures::new();
+        let mut j = second;
+        'after_reversed: while j > 0 {
+            j -= 1;
+            flags.add(&mut before, true, max_pics, self.after.deltas[j], first + j)?;
+        }
+        flags.add(&mut before, true, max_pics, 0, own)?;
+        'before: for j in 0..first {
+            flags.add(&mut before, true, max_pics, self.before.deltas[j], j)?;
+        }
+        let room = max_pics - before.count;
+        let mut after = Pictures::new();
+        let mut j = first;
+        'before_reversed: while j > 0 {
+            j -= 1;
+            flags.add(&mut after, false, room, self.before.deltas[j], j)?;
+        }
+        flags.add(&mut after, false, room, 0, own)?;
+        'after: for j in 0..second {
+            flags.add(&mut after, false, room, self.after.deltas[j], first + j)?;
+        }
+        Ok((before, after))
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        match self.prediction {
+            Some(it) => {
+                out.flag(true);
+                out.byte(it.delta_idx_minus1);
+                out.flag(it.sign);
+                out.number(it.abs_delta_minus1 as u32);
+            }
+            None => {
+                out.flag(false);
+                out.byte(0);
+                out.flag(false);
+                out.number(0);
+            }
+        }
+        self.before.put(out);
+        self.after.put(out);
+        out.byte(self.len());
+    }
+}
+
+/// The pictures that a set may take over from another.
+#[derive(Drop)]
+struct Candidates {
+    delta: i32,
+    used: [bool; 17],
+    kept: [bool; 17],
+}
+
+impl Candidates {
+    /// Adds candidate `j`, which is `from` away from the other set's picture, if it is kept and on this side.
+    fn add(&self, to: &mut Pictures, before: bool, room: u8, from: i32, j: usize) -> Result<(), ParseError>
+        requires { (j ≤ 16) × (room ≤ 15) × (to.old.count ≤ room) }
+        ensures { to.new.count ≤ room }
+    {
+        // Each set adds at most 2^15, and there are at most 65 of them, so this is never `None`. That is tested, not proven.
+        let Some(delta) = from.checked_add(self.delta) else { return Err(ParseError::Invalid("delta_poc")) };
+        if self.kept[j] && if before { delta < 0 } else { delta > 0 } {
+            ensure(to.count < room, if before { "NumNegativePics" } else { "NumPositivePics" })?;
+            to.push(delta, self.used[j]);
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,375 @@
+//! Chunks to messages. A peer interleaves messages on up to 65,600 chunk streams, so what it can make us keep is bounded
+//! by the invariants of [`Decoder`].
+
+use crate::header::{Header, FULL, NO_STREAM, NO_LENGTH, EMPTY, MARKER, MAX_CHUNK};
+
+/// A connection has at most this many chunk streams, of which we keep the last headers.
+pub const MAX_STREAMS: usize = 256;
+/// The messages that aren't whole have at most this many bytes by their headers, which is 4 of the longest.
+pub const MAX_ASSEMBLY: usize = 0x400_0000;
+/// The most bytes that wait to be read.
+pub const MAX_INPUT: usize = 0x400_0000;
+
+/// Why a peer's bytes aren't chunks. Each one ends the connection.
+#[derive(Clone, Copy, Drop)]
+pub enum ChunkError {
+    /// A header refers to an earlier one that this chunk stream doesn't have.
+    NoPreviousChunk(u32),
+    ChunkStreamLimit,
+    AssemblyLimit,
+    InputLimit,
+    /// The header changed in the middle of the message of this chunk stream.
+    InconsistentMessage(u32),
+    /// There was an error before.
+    Poisoned,
+}
+
+#[derive(Drop)]
+pub struct Message {
+    timestamp: u32,
+    kind: u8,
+    stream: u32,
+    data: Vec<u8>,
+}
+
+impl Message {
+    pub fn timestamp(&self) -> u32 {
+        self.timestamp
+    }
+
+    pub fn kind(&self) -> u8 {
+        self.kind
+    }
+
+    /// The message stream, which is a number of the application and no chunk stream.
+    pub fn stream(&self) -> u32 {
+        self.stream
+    }
+
+    pub fn data(&self) -> &[u8] {
+        self.data.as_slice()
+    }
+}
+
+/// The start of a message whose chunks haven't all come.
+#[derive(Drop)]
+struct Assembly {
+    header: Header,
+    bytes: Vec<u8>,
+    ghost unfinished: { length bytes < header.length },
+}
+
+#[derive(Drop)]
+struct Stream {
+    csid: u32,
+    /// Of its last chunk.
+    header: Header,
+    assembly: Option<Assembly>,
+}
+
+#[derive(Clone, Copy, Drop)]
+enum Stage {
+    /// For a header.
+    Waiting,
+    /// Of the data of `current`, whose header was read.
+    Reading,
+    Poisoned,
+}
+
+/// Turns a peer's bytes into messages.
+#[derive(Drop)]
+pub struct Decoder {
+    max_chunk: usize,
+    stage: Stage,
+    streams: Vec<Stream>,
+    current: usize,
+    /// The lengths that the headers of all unfinished messages promise.
+    charged: usize,
+    input: Vec<u8>,
+    /// Where the bytes start that aren't read.
+    start: usize,
+    ghost chunk: { (1 ≤ max_chunk) × (max_chunk < 2 ^ 31) },
+    ghost few: { length streams ≤ 256 },
+    ghost ready: { stage ≡ specs.Reading → current < length streams },
+    ghost exact: { charged ≡ specs.promised streams },
+    ghost bounded: { charged ≤ 0x4000000 },
+    ghost unread: { (start ≤ length input) × (length input ≤ start + 0x4000000) },
+}
+
+/// What [`Decoder::read_data`] did.
+enum Step {
+    Wait,
+    Next,
+    Complete(Message),
+}
+
+impl Decoder {
+    pub fn new() -> Decoder {
+        Decoder {
+            max_chunk: 128,
+            stage: Stage::Waiting,
+            streams: Vec::new(),
+            current: 0,
+            charged: 0,
+            input: Vec::new(),
+            start: 0,
+        }
+    }
+
+    /// Takes new bytes of the peer and gives the next whole message. After a message, call it again with no bytes. After
+    /// `None`, it needs more. After an error, it gives only errors.
+    ///
+    /// A message can change how the next bytes are read: see [`Decoder::set_max_chunk`] and [`Decoder::abort`].
+    pub fn next(&mut self, bytes: &[u8]) -> Result<Option<Message>, ChunkError> {
+        let result = self.read(bytes);
+        if result.is_err() {
+            // We no longer know where a chunk starts, so nothing that we keep is of use.
+            self.stage = Stage::Poisoned;
+            self.streams = Vec::new();
+            self.charged = 0;
+            self.input = Vec::new();
+            self.start = 0;
+        }
+        result
+    }
+
+    /// Follows the peer's `SetChunkSize`. `false` if no chunk can have this size.
+    pub fn set_max_chunk(&mut self, size: usize) -> bool {
+        if size == 0 || size > MAX_CHUNK {
+            return false;
+        }
+        self.max_chunk = size;
+        true
+    }
+
+    pub fn max_chunk(&self) -> usize
+        ensures { (1 ≤ result) × (result < 2 ^ 31) }
+    {
+        self.max_chunk
+    }
+
+    /// Follows the peer's `Abort`: forgets the unfinished message of this chunk stream, and not its last header.
+    pub fn abort(&mut self, csid: u32) {
+        if let Some(index) = find(&self.streams, csid) {
+            if let Some(assembly) = self.streams[index].assembly.take() {
+                self.charged -= assembly.header.length as usize;
+            }
+        }
+    }
+
+    fn read(&mut self, bytes: &[u8]) -> Result<Option<Message>, ChunkError> {
+        if let Stage::Poisoned = self.stage {
+            return Err(ChunkError::Poisoned);
+        }
+        let unread = self.input.len() - self.start;
+        if bytes.len() > MAX_INPUT - unread {
+            return Err(ChunkError::InputLimit);
+        }
+        // This moves fewer bytes than were read since the last time.
+        if self.start > unread {
+            self.input = self.input.split_off(self.start);
+            self.start = 0;
+        }
+        self.input.extend_from_slice(bytes);
+        'chunks: loop {
+            if let Stage::Waiting = self.stage {
+                if !self.read_header()? {
+                    return Ok(None);
+                }
+            }
+            match self.read_data()? {
+                Step::Wait => return Ok(None),
+                Step::Next => {}
+                Step::Complete(message) => return Ok(Some(message)),
+            }
+        }
+    }
+
+    /// Reads a header if all of it is there.
+    fn read_header(&mut self) -> Result<bool, ChunkError>
+        requires { self.old.stage ≡ specs.Waiting }
+        ensures ready { result ≡ Ok true → self.new.stage ≡ specs.Reading }
+        ensures shorter { result ≡ Ok true → self.old.start < self.new.start }
+        ensures same { length self.new.input ≡ length self.old.input }
+    {
+        let mut reader = Reader { rest: &self.input[self.start..] };
+        let Some((format, csid)) = reader.basic() else { return Ok(false) };
+        let found = find(&self.streams, csid);
+        if found.is_none() && self.streams.len() >= MAX_STREAMS {
+            return Err(ChunkError::ChunkStreamLimit);
+        }
+        let mut header = Header { timestamp: 0, field: 0, length: 0, kind: 0, stream: 0 };
+        let mut continues = false;
+        if let Some(index) = found {
+            continues = self.streams[index].assembly.is_some();
+            if format != FULL {
+                header = self.streams[index].header;
+            }
+        } else if format != FULL {
+            return Err(ChunkError::NoPreviousChunk(csid));
+        }
+        if !reader.header(format, continues, &mut header) {
+            return Ok(false);
+        }
+        self.start = self.input.len() - reader.rest.len();
+        match found {
+            Some(index) => {
+                self.streams[index].header = header;
+                self.current = index;
+            }
+            None => {
+                self.current = self.streams.len();
+                self.streams.push(Stream { csid, header, assembly: None });
+            }
+        }
+        self.stage = Stage::Reading;
+        Ok(true)
+    }
+
+    /// Reads the data of a chunk if all of it is there.
+    fn read_data(&mut self) -> Result<Step, ChunkError>
+        requires { self.old.stage ≡ specs.Reading }
+        ensures next { result ≡ Ok specs.Next → self.new.stage ≡ specs.Waiting }
+        ensures forward { self.old.start ≤ self.new.start }
+        ensures same { length self.new.input ≡ length self.old.input }
+    {
+        let stream = &self.streams[self.current];
+        let header = stream.header;
+        let length = header.length as usize;
+        let mut received = 0;
+        // What the other messages were promised.
+        let mut others = self.charged;
+        if let Some(assembly) = &stream.assembly {
+            if !header.continues(&assembly.header) {
+                return Err(ChunkError::InconsistentMessage(stream.csid));
+            }
+            received = assembly.bytes.len();
+            others -= length;
+        }
+        let count = (length - received).min(self.max_chunk);
+        let is_whole = received + count == length;
+        if !is_whole && length > MAX_ASSEMBLY - others {
+            return Err(ChunkError::AssemblyLimit);
+        }
+        if self.input.len() - self.start < count {
+            return Ok(Step::Wait);
+        }
+        let mut data = Vec::new();
+        if let Some(assembly) = self.streams[self.current].assembly.take() {
+            data = assembly.bytes;
+        }
+        grow(&mut data, count, length);
+        data.extend_from_slice(&self.input[self.start..self.start + count]);
+        self.start += count;
+        self.stage = Stage::Waiting;
+        if is_whole {
+            self.charged = others;
+            let Header { timestamp, kind, stream, .. } = header;
+            return Ok(Step::Complete(Message { timestamp, kind, stream, data }));
+        }
+        self.charged = others + length;
+        self.streams[self.current].assembly = Some(Assembly { header, bytes: data });
+        Ok(Step::Next)
+    }
+}
+
+/// Makes room for `count` more bytes. The room at least doubles, so that copying stays linear, but it is never more than
+/// the header promised. So a peer that wants us to take memory has to send bytes.
+fn grow(bytes: &mut Vec<u8>, count: usize, most: usize)
+    requires { length bytes.old + count ≤ most }
+    ensures { bytes.new ≡ bytes.old }
+{
+    let needed = bytes.len() + count;
+    if needed > bytes.capacity() {
+        let capacity = bytes.capacity().saturating_mul(2).max(needed).min(most);
+        bytes.reserve_exact(capacity - bytes.len());
+    }
+}
+
+fn find(streams: &Vec<Stream>, csid: u32) -> Option<usize>
+    ensures { (index : _) → result ≡ Some index → index < length streams.now }
+{
+    let mut i = 0;
+    'streams: while i < streams.len() {
+        if streams[i].csid == csid {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Reads a header, and gives `None` or `false` if the bytes end before it does.
+#[derive(Drop)]
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn byte(&mut self) -> Option<u8>
+        ensures shorter { (value : _) → result ≡ Some value → length self.new.rest.now < length self.old.rest.now }
+    {
+        let (first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(*first)
+    }
+
+    /// 3 bytes, with the most significant first.
+    fn three(&mut self) -> Option<u32>
+        ensures small { (value : _) → result ≡ Some value → value < 2 ^ 24 }
+        ensures shorter { (value : _) → result ≡ Some value → length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        Some(self.byte()? as u32 * 0x1_0000 + self.byte()? as u32 * 0x100 + self.byte()? as u32)
+    }
+
+    /// The format of a chunk's header, and its chunk stream.
+    fn basic(&mut self) -> Option<(u8, u32)>
+        ensures shorter { (it : _) → result ≡ Some it → length self.new.rest.now < length self.old.rest.now }
+    {
+        let first = self.byte()?;
+        let csid = match first % 64 {
+            0 => self.byte()? as u32 + 64,
+            1 => self.byte()? as u32 + 64 + self.byte()? as u32 * 256,
+            csid => csid as u32,
+        };
+        Some((first / 64, csid))
+    }
+
+    /// Reads what `format` says into `header`, which has the values of the last one of its chunk stream.
+    fn header(&mut self, format: u8, continues: bool, header: &mut Header) -> bool
+        ensures shorter { result ≡ true → length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        self.fields(format, continues, header).is_some()
+    }
+
+    fn fields(&mut self, format: u8, continues: bool, header: &mut Header) -> Option<()>
+        ensures shorter { (it : _) → result ≡ Some it → length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        if format < EMPTY {
+            header.field = self.three()?;
+            // Only a full header has a time. The others have what to add to the last one.
+            header.timestamp = if format == FULL { header.field } else { header.timestamp.wrapping_add(header.field) };
+        } else if !continues {
+            // The next message without any change also comes as much later. The other chunks of a message add nothing.
+            header.timestamp = header.timestamp.wrapping_add(header.field);
+        }
+        if format < NO_LENGTH {
+            header.length = self.three()?;
+            header.kind = self.byte()?;
+        }
+        if format < NO_STREAM {
+            header.stream = u32::from_le_bytes([self.byte()?, self.byte()?, self.byte()?, self.byte()?]);
+        }
+        if header.field >= MARKER {
+            let time = self.three()? as u64 * 256 + self.byte()? as u64;
+            let time = time as u32;
+            if format == FULL {
+                header.timestamp = time;
+            } else if !continues {
+                // The marker was added above in the place of this one. An encoder may send a smaller one, so this wraps.
+                header.timestamp = header.timestamp.wrapping_add(time.wrapping_sub(MARKER));
+            }
+        }
+        Some(())
+    }
+}

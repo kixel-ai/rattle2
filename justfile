@@ -148,10 +148,15 @@ route count="100000":
     parity/wire/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- $(({{ count }} * 8)) route
 
-# Write the cases that tie kixel-net's router to its Agda proof as proofs about our rule, which `just prove` checks.
+# Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.
 route-algebra:
     parity/wire/fetch.sh
     python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+
+# Check that Rattle refuses planted differences between our route rule and Agda's, and planted mistakes in its translation.
+route-algebra-bugs: toolchain
+    parity/wire/fetch.sh
+    quest gate python3 -I rattle/kixel_route/bugs.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
 
 # Record what kixel-net and moq-net answer, which `just ci` compares with rattle/moq_route. Then run `just mir moq_route`.
 route-record:
@@ -177,6 +182,21 @@ model-record:
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_model. `just mir moq_model` proves them.
 model-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_model
+
+# Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
+auth count="4000000":
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
+auth-record:
+    parity/auth/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- record >.tmp/auth/moq.txt
+    mv .tmp/auth/moq.txt rattle/moq_auth/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_auth and the crates below it. `just mir moq_auth` proves them.
+auth-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_auth
 
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000":

@@ -1,0 +1,65 @@
+//! Tokens' identifiers.
+
+use std::fmt;
+
+/// A token's identifier (its `jti` claim), such as a UUID an issuer records to revoke it.
+///
+/// One to 128 printable ASCII characters, so it logs safely and both libraries bound it by the same length. An issuer
+/// picks it; nothing here invents one.
+#[derive(Debug, Clone, Drop, PartialEq, Eq, Hash)]
+pub struct TokenId {
+    text: String,
+}
+
+/// Why a string is not a valid token ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenIdError {
+    /// The token ID is empty.
+    Empty,
+
+    /// The token ID is longer than 128 characters.
+    TooLong,
+
+    /// The token ID has a character outside printable ASCII, such as a space.
+    Invalid,
+}
+
+const MAX_LENGTH: usize = 128;
+
+impl TokenId {
+    /// Validate and create a token ID from a string.
+    pub fn decode(text: &str) -> Result<TokenId, TokenIdError>
+        ensures {
+            (id : _) → result ≡ Ok id
+            → (id.text ≡ text.now) × (0 < length text.now) × (length text.now ≤ 128)
+        }
+    {
+        if text.is_empty() {
+            return Err(TokenIdError::Empty);
+        }
+        if text.len() > MAX_LENGTH {
+            return Err(TokenIdError::TooLong);
+        }
+        if !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(TokenIdError::Invalid);
+        }
+        Ok(TokenId { text: text.to_string() })
+    }
+
+    /// The token ID as a string slice.
+    pub fn as_str(&self) -> &str
+        ensures { result.now ≡ self.now.text }
+    {
+        &self.text
+    }
+}
+
+impl fmt::Display for TokenIdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            TokenIdError::Empty => "token ID must not be empty",
+            TokenIdError::TooLong => "token ID exceeds maximum length of 128 characters",
+            TokenIdError::Invalid => "token ID contains invalid characters (only printable ASCII without spaces allowed)",
+        })
+    }
+}

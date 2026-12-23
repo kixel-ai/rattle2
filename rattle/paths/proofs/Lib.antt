@@ -15,6 +15,8 @@ from Rattle.core.specs.Text.Str use IsBoundary
 from Rattle.core.specs.Text.Str.Pattern use IsAmong, EndIs, NoneStarts
 from Rattle.core.specs.Text.Utf8 use AreScalars, encode, encode_all, IsFirst
 from Rattle.paths.specs use segment, escape, decode
+from Rattle.paths.specs.Lemmas.Segments use
+    end_names, has_name, joined_append, next_empty, next_name, onto_done, onto_first, start_names
 from native.List use drop_left, take, length, drop, get_elem?, lengths, length-eq-zero_iff, get_elem?-eq-none
 from std.Bool use true, false
 from std.List use append_assoc, append-nil, ◌++◌, List, [], ◌∷◌
@@ -280,3 +282,43 @@ codec _ _ _ quote read cs valid same =
     let encoded = quote cs (valid, same) in
     let decoded = read (escape cs) (escaped_scalars cs valid, encoded) in
     (decoded ∙ ap encode_all (round_trip cs) ∙ sym same, rw (sym encoded) at (one_segment cs))
+
+pub parts-returns-clause-cuts {𝓁} : needs.parts-returns-clause-cuts-goal {𝓁}
+parts-returns-clause-cuts k =
+    ap specs.names_left (k.then_some.ensures.value ∙ grind only (k.is_empty.ensures.value)) ∙ start_names k.args.path.now
+
+pub normalize-loop-part-preserved {𝓁} : needs.normalize-loop-part-preserved-goal {𝓁}
+normalize-loop-part-preserved k =
+    let step = (rw k.in-Some.is at k.next.ensures.value).lower in
+    let empty : length k.in-Some.field-0.now ≡ 0 = grind only (k.is_empty.ensures.value, k.if-is_empty.is) in
+    ap (specs.onto k.loop-part.out) (sym (next_empty _ _ _ step empty)) ∙ k.loop-part.invariant
+
+pub normalize-loop-part-preserved-2 {𝓁} : needs.normalize-loop-part-preserved-2-goal {𝓁}
+normalize-loop-part-preserved-2 k =
+    let part = k.in-Some.field-0.now in
+    let left = specs.names_left k.borrow-next.new.rest in
+    let step = (rw k.in-Some.is at k.next.ensures.value).lower in
+    let full : ¬ (length part ≡ 0) = λ is. grind only (k.is_empty.ensures.value, k.if-is_empty.is, is) in
+    let before = ap (specs.onto k.loop-part.out) (sym (next_name _ _ _ step full)) ∙ k.loop-part.invariant in
+    elim k.if-not-is_empty.branch [
+      | inl way ↦
+          let more : ¬ (length k.loop-part.out ≡ 0) =
+              λ is. grind only (k.is_empty-2.ensures.value, way.if-not-is_empty.is, is) in
+          let out : k.borrow-push_str.new ≡ k.loop-part.out ++ 47 ∷ part =
+              k.push_str.ensures.value ∙ ap (λ it. it ++ part) (way.out-is ∙ way.push.ensures.value)
+                ∙ append_assoc k.loop-part.out (47 ∷ []) part in
+          ap (λ it. specs.onto it left) out
+            ∙ sym (joined_append k.loop-part.out left part (has_name k.loop-part.out more)) ∙ before
+      | inr way ↦
+          let none : k.loop-part.out ≡ [] =
+              (length-eq-zero_iff _).0 (grind only (k.is_empty-2.ensures.value, way.if-not-is_empty.is)) in
+          let out : k.borrow-push_str.new ≡ part =
+              k.push_str.ensures.value ∙ ap (λ it. it ++ part) (way.out-is ∙ none) in
+          ap (λ it. specs.onto it left) out ∙ sym (onto_first left part (has_name part full))
+            ∙ (λ at. specs.onto (sym none at) (part ∷ left)) ∙ before
+    ]
+
+pub normalize-returns {𝓁} : needs.normalize-returns-goal {𝓁}
+normalize-returns k =
+    let step = (rw k.in-None.is at k.next.ensures.value).lower in
+    sym (onto_done k.loop-part.out) ∙ ap (specs.onto k.loop-part.out) (sym (end_names _ _ step)) ∙ k.loop-part.invariant

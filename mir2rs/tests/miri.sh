@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 PATH=$(tr ':' '\n' <<<"$PATH" | grep -v mbx | paste -sd:)
 export PATH MIRIFLAGS=-Zmiri-strict-provenance CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}/miri
 unset RUSTC_WRAPPER
-cargo miri test -p spike -p boundary -p comb -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire --no-run
+cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire --no-run
 tests=("$@")
 if [ $# = 0 ]; then
 	tests=(sum tallies zoo levels operators count_cases deposit_cases digit_cases mask_cases owned_cases remaining_cases reverse_cases)
@@ -15,6 +15,7 @@ if [ $# = 0 ]; then
 	tests+=(owned_values borrows_of_owned a_shared_borrow markers_are)
 	tests+=(comb_cases matches_kodecs_on_audio matches_kodecs_on_noise matches_kodecs_on_any_floats)
 	tests+=(kongest_cases)
+	tests+=(rangemap_cases before_mut_cases upstream_agrees)
 	tests+=(slab_cases slab_cache_cases evicts_what writes_keep)
 	tests+=(a_piece_is bytes_outlive a_reader_keeps a_socket_fills a_foreign_piece a_frame_is)
 	tests+=(wait_cases a_write_wakes a_panic_in a_waker_may a_slot_is values_are_compared no_reader_on tasks_on_threads)
@@ -25,5 +26,5 @@ fi
 # Each is a program of its own, and Miri runs on one core.
 # shellcheck disable=SC2016 # The inner Bash expands it.
 printf '%s\n' "${tests[@]}" | xargs -P 12 -I{} bash -c '
-	output=$(cargo miri test -p spike -p boundary -p comb -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire --tests {} 2>&1) || { echo "$output"; exit 1; }
+	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire --tests {} 2>&1) || { echo "$output"; exit 1; }
 	grep "^test .*ok$" <<<"$output"'

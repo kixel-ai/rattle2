@@ -1,0 +1,14 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/rangemap/mir"
+
+# What safe Rust can call.
+exports = [
+  "rangemap::cases::before_mut_cases",
+  "rangemap::cases::rangemap_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "rangemap::cases::before_mut_cases",
+  "rangemap::cases::rangemap_cases",
+]

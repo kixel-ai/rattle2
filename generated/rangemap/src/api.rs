@@ -1,0 +1,18 @@
+// Written by mir2rs. Don't edit it.
+#![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
+#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+
+use crate::mir::{self, *};
+use crate::rt;
+
+/// `rangemap::cases::before_mut_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn before_mut_cases(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f0_before_mut_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}
+
+/// `rangemap::cases::rangemap_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn rangemap_cases(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f1_rangemap_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}

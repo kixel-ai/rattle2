@@ -5,7 +5,15 @@
 
 #![total]
 
+pub mod by_id;
+pub mod bytes;
 pub mod chain;
+pub mod clock;
+pub mod flate;
 pub mod ordered;
 pub mod seeds;
+pub mod shrink;
 pub mod slots;
+pub mod wake;
+pub mod weak_cache;
+pub mod window;

@@ -1,0 +1,114 @@
+//! A cache of handles by key, with garbage collection in small steps: moq-net's `model/weak_cache.rs`.
+
+use crate::ordered::Ordered;
+use crate::seeds::SeededState;
+use std::clone::ExactClone;
+use std::collections::{HashKey, HashQuery};
+use std::hash::Hash;
+use std::marker::Unconditional;
+
+/// What the owner of the cache knows of its handles. In moq-net a handle knows this itself, by a lock that it shares.
+pub trait Probe<V> {
+    /// Whether the entry can go: its producers are gone, and nothing keeps it for later lookups.
+    fn is_closed(&self, value: &V) -> bool;
+
+    /// Whether a producer serves the entry, so that an insert under its key doesn't replace it. An entry that is neither
+    /// live nor closed is kept until another one takes its key.
+    fn is_live(&self, value: &V) -> bool {
+        !self.is_closed(value)
+    }
+}
+
+/// How many entries an insert or a removal looks at.
+const GC_PROBE: usize = 2;
+
+/// Handles by a key that a peer picks. Closed ones go as others come and leave, so no key that was used once stays, and
+/// nothing walks the whole table.
+#[derive(Drop)]
+#[keyed_by(Eq, Hash)]
+pub struct WeakCache<K: Eq + Hash, V> {
+    map: Ordered<K, V>,
+}
+
+impl<K: Hash + Eq + Clone + ExactClone + Drop, V: Clone + Drop> WeakCache<K, V> {
+    pub fn new(seeds: SeededState) -> WeakCache<K, V> {
+        WeakCache { map: Ordered::new(seeds) }
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// The handle, unless it is closed. The caller takes a closed one out with [`Self::remove`].
+    pub fn get<Q: HashQuery + Eq + Hash, P: Probe<V>>(&self, key: Q, probe: &P) -> Option<V>
+    where
+        K: HashKey<Q>,
+    {
+        let value = self.map.get(key)?;
+        if probe.is_closed(value) { None } else { Some(value.clone()) }
+    }
+
+    /// Puts the handle in, unless a live one has the key: then gives that one, for the caller to use.
+    pub fn insert<P: Probe<V>>(&mut self, key: K, value: V, probe: &P) -> Option<V> {
+        if let Some(existing) = self.map.get(&key) {
+            if probe.is_live(existing) {
+                return Some(existing.clone());
+            }
+        }
+        self.map.insert(key, value);
+        self.gc(probe);
+        None
+    }
+
+    pub fn remove<Q: HashQuery + Eq + Hash>(&mut self, key: Q) -> Option<V>
+    where
+        K: HashKey<Q>,
+    {
+        self.map.remove(key)
+    }
+
+    /// Takes the entry out if it is the one that the caller means, so a leaving owner leaves its successor's alone.
+    pub fn remove_if<Q: HashQuery + Eq + Hash + Copy, F: FnOnce(&V) -> bool + Unconditional + Drop, P: Probe<V>>(
+        &mut self,
+        key: Q,
+        is_own: F,
+        probe: &P,
+    ) -> Option<V>
+    where
+        K: HashKey<Q>,
+    {
+        if !is_own(self.map.get(key)?) {
+            return None;
+        }
+        let removed = self.map.remove(key);
+        self.gc(probe);
+        removed
+    }
+
+    /// Whether the key has an entry, also a closed one.
+    pub fn contains_key<Q: HashQuery + Eq + Hash>(&self, key: Q) -> bool
+    where
+        K: HashKey<Q>,
+    {
+        self.map.contains_key(key)
+    }
+
+    /// Takes the oldest entry out, for a teardown that has to settle every one.
+    pub fn pop_front(&mut self) -> Option<(K, V)> {
+        self.map.pop_front()
+    }
+
+    /// Looks at the oldest entries: a closed one goes, and any other goes to the back.
+    fn gc<P: Probe<V>>(&mut self, probe: &P) {
+        for _ in 0..self.map.len().min(GC_PROBE) {
+            let Some((key, value)) = self.map.pop_front() else { break };
+            if !probe.is_closed(&value) {
+                self.map.insert(key, value);
+            }
+        }
+    }
+}

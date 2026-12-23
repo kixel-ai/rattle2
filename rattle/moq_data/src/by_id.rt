@@ -1,0 +1,93 @@
+//! Few entries by a number: moq-net's `util/by_id.rs`. One is kept inline, where a tree would allocate a whole node.
+
+use std::collections::BTreeMap;
+
+#[derive(Drop)]
+pub enum ById<T> {
+    Empty,
+    One(u64, T),
+    Many(BTreeMap<u64, T>),
+}
+
+impl<T: Drop> ById<T> {
+    pub fn new() -> ById<T> {
+        ById::Empty
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            ById::Empty => 0,
+            ById::One(_, _) => 1,
+            ById::Many(map) => map.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(&self, id: u64) -> Option<&T> {
+        match self {
+            ById::Empty => None,
+            ById::One(key, value) => if *key == id { Some(value) } else { None },
+            ById::Many(map) => map.get(&id),
+        }
+    }
+
+    /// Gives the value that the id had.
+    pub fn insert(&mut self, id: u64, value: T) -> Option<T> {
+        match std::mem::replace(self, ById::Empty) {
+            ById::Empty => {
+                *self = ById::One(id, value);
+                None
+            }
+            ById::One(key, old) => {
+                if key == id {
+                    *self = ById::One(id, value);
+                    return Some(old);
+                }
+                let mut map = BTreeMap::new();
+                map.insert(key, old);
+                map.insert(id, value);
+                *self = ById::Many(map);
+                None
+            }
+            ById::Many(mut map) => {
+                let replaced = map.insert(id, value);
+                *self = ById::Many(map);
+                replaced
+            }
+        }
+    }
+
+    /// A tree stays one, since a change of an entry removes it and puts it back.
+    pub fn remove(&mut self, id: u64) -> Option<T> {
+        match std::mem::replace(self, ById::Empty) {
+            ById::Empty => None,
+            ById::One(key, value) => {
+                if key == id {
+                    return Some(value);
+                }
+                *self = ById::One(key, value);
+                None
+            }
+            ById::Many(mut map) => {
+                let removed = map.remove(&id);
+                *self = ById::Many(map);
+                removed
+            }
+        }
+    }
+
+    /// The entry with the lowest id from this one on.
+    pub fn next(&self, id: u64) -> Option<(u64, &T)> {
+        match self {
+            ById::Empty => None,
+            ById::One(key, value) => if *key >= id { Some((*key, value)) } else { None },
+            ById::Many(map) => {
+                let (key, value) = map.range(id..).next()?;
+                Some((*key, value))
+            }
+        }
+    }
+}

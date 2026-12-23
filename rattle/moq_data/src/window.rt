@@ -1,0 +1,219 @@
+//! Sorted runs of keys in one flat ring: moq-net's `util/window.rs`.
+//!
+//! A live track adds runs above every other and drops the lowest, which is constant time here. A lookup is a binary
+//! search, and a run in the middle moves the shorter side. So this is for where a peer can't make many runs, and
+//! `rangemap` is for elsewhere.
+
+use crate::shrink::Shrink;
+use std::collections::VecDeque;
+
+/// Keys from `start` up to but not including `end`, with their value.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Run<V> {
+    pub start: u64,
+    pub end: u64,
+    pub value: V,
+}
+
+/// Runs in order, that don't overlap. Two that touch have different values.
+#[derive(Drop)]
+pub struct WindowMap<V> {
+    runs: VecDeque<Run<V>>,
+}
+
+impl<V: Eq + Clone + Drop> WindowMap<V> {
+    pub fn new() -> WindowMap<V> {
+        WindowMap { runs: VecDeque::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.runs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    pub fn first(&self) -> Option<&Run<V>> {
+        self.runs.front()
+    }
+
+    pub fn last(&self) -> Option<&Run<V>> {
+        self.runs.back()
+    }
+
+    /// The run that has the key.
+    pub fn get(&self, key: u64) -> Option<&Run<V>> {
+        let run = self.ending_above(key)?;
+        if run.start <= key { Some(run) } else { None }
+    }
+
+    pub fn contains_key(&self, key: u64) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// The lowest run that ends above the key: the one that has it, or the next. To walk the runs, go on from its end.
+    pub fn ending_above(&self, key: u64) -> Option<&Run<V>> {
+        self.runs.get(self.after(key))
+    }
+
+    /// The lowest keys from `from` on, and below `end`, that no run has.
+    pub fn next_gap(&self, from: u64, end: u64) -> Option<(u64, u64)> {
+        let mut next = from;
+        // One run ends at `next` at most, since those that touch it are different runs.
+        for run in self.after(from)..self.runs.len() {
+            if next >= end {
+                return None;
+            }
+            let Some(run) = self.runs.get(run) else { break };
+            if run.start > next {
+                return Some((next, run.start.min(end)));
+            }
+            next = next.max(run.end);
+        }
+        if next < end { Some((next, end)) } else { None }
+    }
+
+    /// How many runs end at or below the key.
+    fn after(&self, key: u64) -> usize
+        ensures { result ≤ length self.now.runs }
+    {
+        // A live reader mostly asks about the newest keys.
+        match self.runs.back() {
+            Some(last) if last.end > key => {}
+            _ => return self.runs.len(),
+        }
+        let mut low = 0;
+        let mut high = self.runs.len();
+        // Each step halves what is left, of at most 2^64 runs.
+        for _ in 0..=u64::BITS {
+            if low >= high {
+                break;
+            }
+            let middle = low + (high - low) / 2;
+            let Some(run) = self.runs.get(middle) else { break };
+            if run.end <= key {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        low.min(self.runs.len())
+    }
+
+    /// How many runs start below the key.
+    fn before(&self, key: u64) -> usize
+        ensures { result ≤ length self.now.runs }
+    {
+        match self.runs.back() {
+            Some(last) if last.start >= key => {}
+            _ => return self.runs.len(),
+        }
+        let mut low = 0;
+        let mut high = self.runs.len();
+        // Each step halves what is left, of at most 2^64 runs.
+        for _ in 0..=u64::BITS {
+            if low >= high {
+                break;
+            }
+            let middle = low + (high - low) / 2;
+            let Some(run) = self.runs.get(middle) else { break };
+            if run.start < key {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        low.min(self.runs.len())
+    }
+
+    /// Gives every key from `start` up to `end` the value. No keys change nothing.
+    pub fn insert(&mut self, start: u64, end: u64, value: V) {
+        if start >= end {
+            return;
+        }
+        let above_all = match self.runs.back() {
+            Some(last) => last.end < start,
+            None => true,
+        };
+        if above_all {
+            self.runs.push_back(Run { start, end, value });
+            return;
+        }
+        // Every run that overlaps or touches the keys.
+        let from = match start.checked_sub(1) {
+            Some(below) => self.after(below),
+            None => 0,
+        };
+        let to = match end.checked_add(1) {
+            Some(past) => self.before(past),
+            None => self.runs.len(),
+        };
+        let mut joined = Run { start, end, value };
+        let mut below = None;
+        let mut above = None;
+        if from < to {
+            let first = &self.runs[from];
+            if first.start < start {
+                if first.value == joined.value {
+                    joined.start = first.start;
+                } else {
+                    below = Some(Run { start: first.start, end: first.end.min(start), value: first.value.clone() });
+                }
+            }
+            let last = &self.runs[to - 1];
+            if last.end > end {
+                if last.value == joined.value {
+                    joined.end = last.end;
+                } else {
+                    above = Some(Run { start: last.start.max(end), end: last.end, value: last.value.clone() });
+                }
+            }
+        }
+        self.replace(from, to, below, Some(joined), above);
+    }
+
+    /// Forgets every key from `start` up to `end`.
+    pub fn remove(&mut self, start: u64, end: u64) {
+        if start >= end {
+            return;
+        }
+        let from = self.after(start);
+        let to = self.before(end);
+        if from >= to {
+            return;
+        }
+        let mut below = None;
+        let mut above = None;
+        let first = &self.runs[from];
+        if first.start < start {
+            below = Some(Run { start: first.start, end: start, value: first.value.clone() });
+        }
+        let last = &self.runs[to - 1];
+        if last.end > end {
+            above = Some(Run { start: end, end: last.end, value: last.value.clone() });
+        }
+        self.replace(from, to, below, None, above);
+        self.runs.shrink();
+    }
+
+    /// Puts these runs where the ones from `from` up to `to` were. Turning the ring moves the shorter side.
+    fn replace(&mut self, from: usize, to: usize, below: Option<Run<V>>, middle: Option<Run<V>>, above: Option<Run<V>>)
+        requires { from ≤ length self.old.runs }
+    {
+        self.runs.rotate_left(from);
+        for _ in from..to {
+            self.runs.pop_front();
+        }
+        if let Some(run) = above {
+            self.runs.push_front(run);
+        }
+        if let Some(run) = middle {
+            self.runs.push_front(run);
+        }
+        if let Some(run) = below {
+            self.runs.push_front(run);
+        }
+        self.runs.rotate_right(from.min(self.runs.len()));
+    }
+}

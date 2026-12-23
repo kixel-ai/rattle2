@@ -1,17 +1,19 @@
 //! QUIC's transport parameters, which the peers tell each other in their handshake.
 //!
-//! Each has a slot of its own, so one proof covers reading and writing all of them.
+//! Inside, each has a slot in a table, so one proof covers reading and writing all of them. Outside, each has a getter and a
+//! setter of its own type.
 #![total]
 
-pub mod order;
-pub mod params;
-pub mod slot;
-pub mod value;
+mod access;
+mod order;
+mod params;
+mod slot;
+mod value;
 
 pub use order::Order;
 pub use params::{Reserved, TransportParameters};
-pub use slot::{COUNT, Kind, Slot};
-pub use value::{AddressDiscovery, PreferredAddress, Value};
+pub use slot::COUNT;
+pub use value::{AddressDiscovery, PreferredAddress};
 
 use kuic_base::coding::UnexpectedEnd;
 use kuic_frame::{Code, TransportError};

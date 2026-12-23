@@ -88,12 +88,31 @@ impl Value {
         }
     }
 
+    /// Does nothing, but for the proof: the types that a value is made of keep it within what its bytes can say.
+    #[inline]
+    pub fn within_limits(&self)
+        ensures { specs.Small self.now }
+    {
+        match self {
+            Value::Number(number) => {
+                let _number = number.into_inner();
+            }
+            Value::Cid(cid) => {
+                let _len = cid.len();
+            }
+            Value::Address(it) => {
+                let _limits = (it.v4.0.to_bits(), it.v6.0.to_bits(), it.cid.len());
+            }
+            Value::Flag | Value::Token(_) | Value::Discovery(_) | Value::Path(_) => {}
+        }
+    }
+
     /// Whether the parameter says no more with it than without it.
     pub fn is_default(&self, slot: Slot) -> bool
         ensures { result ≡ specs.is_default (specs.default slot.index) self.now }
     {
         match (self, slot.default()) {
-            (Value::Number(number), Some(default)) => number.into_inner() == default,
+            (Value::Number(number), Some(default)) => number.into_inner() == default as u64,
             _ => false,
         }
     }

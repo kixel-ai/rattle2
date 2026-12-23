@@ -3,7 +3,8 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_fields.specs.Fields use prefixed
-from Rattle.kuic_fields.types use stream-Side as Side
+from Rattle.kuic_fields.types use
+    id-PathId as PathId, id-ResetToken as Token, stream-Side as Side
 from Rattle.kuic_params.types use
     slot-Kind as Kind, value-AddressDiscovery as Discovery, value-PreferredAddress as Address, value-Value as Value
 from native.Bool use eqb, leb, ltb
@@ -130,6 +131,56 @@ abbrev pub Extra : List ℕ → Type 0
 Extra extra =
     (extra ≡ []) ⊎ ((number : ℕ) × (payload : List ℕ) × (extra ≡ varint number ++ prefixed payload)
       × (number < 2 ^ 62) × (length payload < 2 ^ 62) × Meaningless number)
+
+-- ---- What a parameter's own type says of a slot, and back
+
+abbrev pub number_only : Option Value → Option ℕ
+number_only (some (Value.Number it)) = some it
+number_only _ = none
+
+abbrev pub of_number : Option ℕ → Option Value
+of_number (some it) = some (Value.Number it)
+of_number none = none
+
+abbrev pub cid_of : Option Value → Option (List ℕ)
+cid_of (some (Value.Cid it)) = some it
+cid_of _ = none
+
+abbrev pub of_cid : Option (List ℕ) → Option Value
+of_cid (some it) = some (Value.Cid it)
+of_cid none = none
+
+abbrev pub token_of : Option Value → Option Token
+token_of (some (Value.Token it)) = some it
+token_of _ = none
+
+abbrev pub of_token : Option Token → Option Value
+of_token (some it) = some (Value.Token it)
+of_token none = none
+
+abbrev pub address_of : Option Value → Option Address
+address_of (some (Value.Address it)) = some it
+address_of _ = none
+
+abbrev pub of_address : Option Address → Option Value
+of_address (some it) = some (Value.Address it)
+of_address none = none
+
+abbrev pub discovery_of : Option Value → Option Discovery
+discovery_of (some (Value.Discovery it)) = some it
+discovery_of _ = none
+
+abbrev pub of_discovery : Option Discovery → Option Value
+of_discovery (some it) = some (Value.Discovery it)
+of_discovery none = none
+
+abbrev pub path_of : Option Value → Option PathId
+path_of (some (Value.Path it)) = some it
+path_of _ = none
+
+abbrev pub of_path : Option PathId → Option Value
+of_path (some it) = some (Value.Path it)
+of_path none = none
 
 -- ---- Orders
 

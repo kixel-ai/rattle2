@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Params ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kuic_params.crate.needs as needs
-from Rattle.kuic_params.specs.Lemmas.Params use Agrees, Next, Slotwise, ended, final, found_at, front, has_first, hold, id_small, next, own, put, short, start
+from Rattle.kuic_params.specs.Lemmas.Params use Agrees, Next, Slotwise, clears, ended, final, found_at, front, has_first, hold, id_small, next, own, put, short, start
 from Rattle.kuic_params.specs.Params use Holds, at, has, id, kept, kind, value, written
 from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
@@ -30,8 +30,13 @@ params-impl-TransportParameters-set-invariant_of-self known =
         subst (λ any. Holds (set known.args.self.old.values any known.if-is_default.value)) (sym here)
           (subst (λ any. Holds (set known.args.self.old.values known.args.slot.index any)) is
             (hold known.args.self.old.values known.args.slot.index known.args.value grind (omega (here, known.index.ensures.value.1))
-              known.ranges.self-invariant.fits known.requires.unnamed-1 known.requires.small));
+              known.ranges.self-invariant.fits known.requires known.within_limits.ensures.value));
     }
+
+pub params-impl-TransportParameters-clear-invariant_of-self {𝓁} : needs.params-impl-TransportParameters-clear-invariant_of-self-goal {𝓁}
+params-impl-TransportParameters-clear-invariant_of-self known = record {
+  fits = clears known.args.self.old.values known.index.result grind (omega known.index.ensures.value.1) known.ranges.self-invariant.fits;
+}
 
 pub params-impl-TransportParameters-get-returns {𝓁} : needs.params-impl-TransportParameters-get-returns-goal {𝓁}
 params-impl-TransportParameters-get-returns known =

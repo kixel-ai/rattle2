@@ -2,19 +2,19 @@
 
 use crate::order::Order;
 use crate::slot::{COUNT, Slot};
-use crate::value::{AddressDiscovery, PreferredAddress, Value};
+use crate::value::Value;
 use crate::Error;
 use kuic_base::coding::{Codec, Reader, write_var};
 use kuic_base::varint::VarInt;
-use kuic_fields::{ConnectionId, Field, PathId, ResetToken, Side};
+use kuic_fields::{Field, Side};
 
 ghost { from native.List use get_or, set };
 
 /// The most streams that there can be of one kind.
 const MAX_STREAM_COUNT: u64 = 1 << 60;
 
-/// What an endpoint says about itself.
-#[derive(Copy, Clone)]
+/// What an endpoint says about itself. It takes about 1.8 KB, so it isn't `Copy`.
+#[derive(Clone, Drop)]
 pub struct TransportParameters {
     /// By slot. A parameter that has its default is as absent as one that wasn't sent.
     values: [Option<Value>; COUNT],
@@ -50,74 +50,45 @@ impl TransportParameters {
         TransportParameters { values: [None; COUNT] }
     }
 
-    /// Changes one.
-    pub fn set(&mut self, slot: Slot, value: Value)
+    /// Changes one. Setting a default is the same as saying none.
+    pub(crate) fn set(&mut self, slot: Slot, value: Value)
         requires { specs.kind_of value ≡ specs.kind slot.index }
-        requires small { specs.Small value }
         ensures { self.new.values ≡ set self.old.values slot.index (specs.kept slot.index value) }
     {
+        value.within_limits();
         self.values[slot.index()] = if value.is_default(slot) { None } else { Some(value) };
     }
 
-    pub fn get(&self, slot: Slot) -> Option<Value>
+    pub(crate) fn clear(&mut self, slot: Slot)
+        ensures { self.new.values ≡ set self.old.values slot.index None }
+    {
+        self.values[slot.index()] = None;
+    }
+
+    pub(crate) fn get(&self, slot: Slot) -> Option<Value>
         ensures { result ≡ specs.at self.now.values slot.index }
     {
         self.values[slot.index()]
     }
 
     /// The number that it has, or else its default, or 0 if it has none.
-    pub fn number(&self, slot: Slot) -> u64
+    pub(crate) fn number(&self, slot: Slot) -> VarInt
         ensures { result ≡ specs.number self.now.values slot.index }
     {
         match self.get(slot) {
-            Some(Value::Number(number)) => number.into_inner(),
+            Some(Value::Number(number)) => number,
             _ => match slot.default() {
-                Some(number) => number,
-                None => 0,
+                Some(number) => VarInt::from_u32(number),
+                None => VarInt::from_u32(0),
             },
         }
     }
 
-    /// Whether the peer said it.
-    pub fn has(&self, slot: Slot) -> bool
+    /// Whether it says something: a parameter that was sent with its default doesn't.
+    pub(crate) fn has(&self, slot: Slot) -> bool
         ensures { result ≡ specs.has_value (specs.at self.now.values slot.index) }
     {
         self.get(slot).is_some()
-    }
-
-    pub fn cid(&self, slot: Slot) -> Option<ConnectionId> {
-        match self.get(slot) {
-            Some(Value::Cid(cid)) => Some(cid),
-            _ => None,
-        }
-    }
-
-    pub fn stateless_reset_token(&self) -> Option<ResetToken> {
-        match self.get(Slot::STATELESS_RESET_TOKEN) {
-            Some(Value::Token(token)) => Some(token),
-            _ => None,
-        }
-    }
-
-    pub fn preferred_address(&self) -> Option<PreferredAddress> {
-        match self.get(Slot::PREFERRED_ADDRESS) {
-            Some(Value::Address(it)) => Some(it),
-            _ => None,
-        }
-    }
-
-    pub fn address_discovery(&self) -> Option<AddressDiscovery> {
-        match self.get(Slot::ADDRESS_DISCOVERY) {
-            Some(Value::Discovery(it)) => Some(it),
-            _ => None,
-        }
-    }
-
-    pub fn initial_max_path_id(&self) -> Option<PathId> {
-        match self.get(Slot::INITIAL_MAX_PATH_ID) {
-            Some(Value::Path(path)) => Some(path),
-            _ => None,
-        }
     }
 
     /// Appends those that say something, in this order.
@@ -180,22 +151,22 @@ impl TransportParameters {
     fn numbers_legal(&self) -> bool
         ensures { result ≡ specs.numbers_legal self.now.values }
     {
-        self.number(Slot::ACTIVE_CONNECTION_ID_LIMIT) >= 2
-            && self.number(Slot::MAX_UDP_PAYLOAD_SIZE) >= 1200
-            && self.number(Slot::INITIAL_MAX_STREAMS_BIDI) <= MAX_STREAM_COUNT
-            && self.number(Slot::INITIAL_MAX_STREAMS_UNI) <= MAX_STREAM_COUNT
+        self.number(Slot::ACTIVE_CONNECTION_ID_LIMIT).into_inner() >= 2
+            && self.number(Slot::MAX_UDP_PAYLOAD_SIZE).into_inner() >= 1200
+            && self.number(Slot::INITIAL_MAX_STREAMS_BIDI).into_inner() <= MAX_STREAM_COUNT
+            && self.number(Slot::INITIAL_MAX_STREAMS_UNI).into_inner() <= MAX_STREAM_COUNT
     }
 
     fn timing_legal(&self) -> bool
         ensures { result ≡ specs.timing_legal self.now.values }
     {
-        let max_ack_delay = self.number(Slot::MAX_ACK_DELAY);
-        self.number(Slot::ACK_DELAY_EXPONENT) <= 20
+        let max_ack_delay = self.number(Slot::MAX_ACK_DELAY).into_inner();
+        self.number(Slot::ACK_DELAY_EXPONENT).into_inner() <= 20
             // Without a maximum, the exponent has no meaning.
-            && (self.number(Slot::MAX_RECEIVE_TIMESTAMPS_PER_ACK) == 0 || self.number(Slot::RECEIVE_TIMESTAMPS_EXPONENT) <= 20)
+            && (self.number(Slot::MAX_RECEIVE_TIMESTAMPS_PER_ACK).into_inner() == 0 || self.number(Slot::RECEIVE_TIMESTAMPS_EXPONENT).into_inner() <= 20)
             && max_ack_delay < 1 << 14
             // One counts microseconds, and the other milliseconds.
-            && self.number(Slot::MIN_ACK_DELAY) <= max_ack_delay * 1000
+            && self.number(Slot::MIN_ACK_DELAY).into_inner() <= max_ack_delay * 1000
     }
 
     fn address_legal(&self, side: Side) -> bool

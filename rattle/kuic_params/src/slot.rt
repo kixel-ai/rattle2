@@ -40,7 +40,7 @@ const KINDS: [Kind; COUNT] = [
 ];
 
 /// The numbers that parameters have if the peer says none.
-const DEFAULTS: [Option<u64>; COUNT] = [
+const DEFAULTS: [Option<u32>; COUNT] = [
     Some(0), Some(65527), Some(0), Some(0), Some(0), Some(0), Some(0), Some(0), Some(3), Some(25), Some(2),
     None, None, None, None, None, None, None, None, None, None, None, Some(0), Some(0), None, None,
 ];
@@ -59,8 +59,6 @@ impl Slot {
     /// Milliseconds.
     pub const MAX_ACK_DELAY: Slot = Slot { index: 9 };
     pub const ACTIVE_CONNECTION_ID_LIMIT: Slot = Slot { index: 10 };
-    /// Where a reserved parameter goes. It never has a value.
-    pub const RESERVED: Slot = Slot { index: 11 };
     pub const STATELESS_RESET_TOKEN: Slot = Slot { index: 12 };
     pub const DISABLE_ACTIVE_MIGRATION: Slot = Slot { index: 13 };
     pub const MAX_DATAGRAM_FRAME_SIZE: Slot = Slot { index: 14 };
@@ -106,7 +104,7 @@ impl Slot {
     }
 
     /// The number that it has if the peer doesn't say one.
-    pub fn default(self) -> Option<u64>
+    pub fn default(self) -> Option<u32>
         ensures { result ≡ specs.default self.index }
     {
         DEFAULTS[self.index]

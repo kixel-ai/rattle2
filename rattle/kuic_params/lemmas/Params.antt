@@ -127,6 +127,18 @@ pub final : (values found : List (Option Value)) (seen : List Bool) → length v
 final values found seen a b all = same none found values 26 b a all
 
 -- Changing one keeps the others as they are.
+pub clears : (values : List (Option Value)) (slot : ℕ) → length values ≡ 26 → slot < 26 → Holds values
+    → Holds (set values slot none)
+clears values slot sized small holds other value_ below is =
+    elim (which slot other) [
+      inl same_ ↦
+        let here : none ≡ some value_ =
+          sym (get_or-set_same values slot none none (omega (sized, small)))
+          ∙ ap (λ at_. at (set values slot none) at_) same_.1 ∙ is in
+        absurd (grind_qf only here)
+      | inr differs ↦ holds other value_ below (sym (get_or-set-ne values slot other none none differs.1) ∙ is)
+    ]
+
 pub hold : (values : List (Option Value)) (slot : ℕ) (it : Value) → length values ≡ 26 → slot < 26 → Holds values
     → kind_of it ≡ kind slot → Small it → Holds (set values slot (kept slot it))
 hold values slot it sized small holds kinds fits other value_ below is =

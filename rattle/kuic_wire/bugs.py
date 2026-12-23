@@ -87,6 +87,11 @@ BUGS = {
          "params-impl-TransportParameters-timing_legal-"),
         # Writes a parameter that has no place.
         ("params.rt", "if *slot == 11 {", "if *slot == 12 {", "params-impl-TransportParameters-write-"),
+        # Keeps an optional parameter that is taken back. The third `impl` of the file has those.
+        ("access.rt", "None => self.clear(Slot::$SLOT),", "None => {}", "access-impl-TransportParameters-3-"),
+        # Mixes up two parameters.
+        ("access.rt", "set_max_ack_delay MAX_ACK_DELAY 9;", "set_max_ack_delay ACK_DELAY_EXPONENT 9;",
+         "access-impl-TransportParameters-"),
     ],
 }
 

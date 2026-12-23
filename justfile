@@ -256,6 +256,21 @@ auth-record:
 auth-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_auth
 
+# Compare rattle/moq_mux_core with moq-mux, on this many random inputs of each kind. It gets moq from GitHub.
+mux count="4000000":
+    parity/mux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }}
+
+# Record what moq-mux answers, which `just ci` compares with rattle/moq_mux_core. Then run `just mir moq_mux_core`.
+mux-record:
+    parity/mux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record >.tmp/mux/moq.txt
+    mv .tmp/mux/moq.txt rattle/moq_mux_core/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_mux_core. `just mir moq_mux_core` proves it.
+mux-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_mux_core
+
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000":
     parity/kuic/fetch.sh

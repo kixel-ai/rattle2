@@ -1,0 +1,13 @@
+//! GOAWAY's errors as moq-net's own.
+
+use kixel_node::goaway::Error as Refused;
+use moq_coding::Error;
+
+/// The session's error for a GOAWAY that was refused.
+pub fn error(refused: Refused) -> Error {
+    match refused {
+        Refused::Closed => Error::Closed,
+        Refused::Duplicate => Error::Duplicate,
+        Refused::ProtocolViolation => Error::ProtocolViolation,
+    }
+}

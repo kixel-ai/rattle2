@@ -256,6 +256,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_base"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -314,6 +321,20 @@ dependencies = [
  "serde",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "moq_auth"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_route"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

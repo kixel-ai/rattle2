@@ -1,4 +1,5 @@
-//! Writes inputs and the real crates' answers, as the hashes that `rattle/moq_wire`'s `*_cases` functions give.
+//! Writes inputs and the real crates' answers, as the hashes that the `*_cases` functions of `rattle/moq_wire`
+//! and `rattle/moq_route` give.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -7,7 +8,7 @@ use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 use crate::codec::{Pool, hex, mutate_message, real, subscribe};
-use crate::scripts::{SCRIPTS, announce_stream, announces};
+use crate::scripts::{ROUTES, Run, SCRIPTS, announce_stream, announces};
 
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(hash, |hash, &it| {
@@ -15,7 +16,7 @@ fn mix(hash: u64, bytes: &[u8]) -> u64 {
     })
 }
 
-fn unhex(text: &str) -> Vec<u8> {
+pub fn unhex(text: &str) -> Vec<u8> {
     (0..text.len() / 2)
         .map(|it| u8::from_str_radix(&text[2 * it..2 * it + 2], 16).expect("hexadecimal"))
         .collect()
@@ -147,12 +148,26 @@ pub fn print() {
             mix(1, &announces(&stream, compress))
         );
     }
-    for (name, run, _) in SCRIPTS {
-        for _ in 0..120 {
+    print_scripts(&mut random, &SCRIPTS, 120, 90);
+}
+
+/// The same for the route layer, which needs longer scripts.
+pub fn print_routes() {
+    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &ROUTES, 120, 200);
+}
+
+fn print_scripts(
+    random: &mut Pcg64Mcg,
+    scripts: &[(&str, Run, Run)],
+    count: usize,
+    longest: usize,
+) {
+    for (name, run, _) in scripts {
+        for _ in 0..count {
             // Of a few, the one that gives the most, since most texts are refused.
             let script = (0..12)
                 .map(|_| {
-                    let mut script = vec![0; random.random_range(4..90)];
+                    let mut script = vec![0; random.random_range(4..longest)];
                     random.fill_bytes(&mut script);
                     script
                 })

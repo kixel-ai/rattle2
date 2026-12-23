@@ -1182,9 +1182,11 @@ impl Body<'_, '_, '_> {
                 let time = format!("core::time::Duration::from_nanos({nanoseconds})");
                 (format!("rt::wait({word}, {expected}, Some({time}))"), unit)
             }
-            // Waking more threads than it asks for is allowed, since a sleeper may wake for no reason.
-            (Intrinsic::Wake, [word] | [word, _]) if first_is_pointer => {
-                (format!("rt::wake({word})"), unit)
+            (Intrinsic::Wake, [word]) if first_is_pointer => {
+                (format!("rt::wake({word}, u32::MAX)"), unit)
+            }
+            (Intrinsic::Wake, [word, count]) if first_is_pointer => {
+                (format!("rt::wake({word}, {count})"), unit)
             }
             (Intrinsic::SystemCall(name), [file, bytes, size]) if name == "write" => {
                 (format!("rt::write({file} as u32, {bytes}, {size})"), isize)

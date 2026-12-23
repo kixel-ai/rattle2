@@ -8,7 +8,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+kixel-net = { path = "../../.tmp/wire/moq/rs/kixel-net", features = ["_fuzz"] }
 moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
+moq_route = { path = "../../generated/moq_route" }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"

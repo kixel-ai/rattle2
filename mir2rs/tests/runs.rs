@@ -184,6 +184,19 @@ fn hints_become_attributes() {
     assert!(error.contains("a hint has no rule"), "{error}");
 }
 
+/// No answer of the program would tell, since a sleeper may wake for no reason.
+#[test]
+fn a_wake_has_its_count() {
+    for (operands, expected) in [("_0", "_0, u32::MAX"), ("_0, _1", "_0, _1")] {
+        let mir = format!(
+            "fn f(_0: raw_pointer, _1: u32) -> unit {{ let _2: unit _2 = intrinsic wake({operands}) return _2 }}"
+        );
+        run(&mir, &["f"], "mir::f(std::ptr::null_mut(), 1);");
+        let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+        assert!(text.contains(&format!("rt::wake({expected})")), "{text}");
+    }
+}
+
 /// Each `dyn`'s type has its own `_3`, and an `exit` goes past where they end.
 #[test]
 fn a_local_of_a_witness_ends_with_it() {

@@ -49,7 +49,7 @@ glibc=$(dirname "$(dirname "$(realpath "$root/usr/lib64/ld-linux-x86-64.so.2")")
 
 # shellcheck disable=SC2016 # The inner Bash expands them.
 exec "$bwrap" --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session \
-	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb \
+	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb --setenv RATTLE_PIN "$RATTLE_PIN" \
 	--ro-bind /nix/store /nix/store --tmpfs "$glibc/etc" --ro-bind "$root/usr" /usr \
 	--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
 	--ro-bind-data 8 /etc/passwd --ro-bind-data 9 /etc/hosts --ro-bind "$(realpath /etc/resolv.conf)" /etc/resolv.conf \

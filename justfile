@@ -38,7 +38,8 @@ verify-upstream:
     quest gate rattle/verify-upstream.sh
 
 # Compare how long Anthropic's Rattle and our fork take to prove our crates.
-timings *rounds: toolchain
+timings *rounds:
+    RATTLE_PIN=fork rattle/toolchain.sh
     RATTLE_PIN=upstream rattle/toolchain.sh
     quest gate rattle/timings.py {{ rounds }}
 

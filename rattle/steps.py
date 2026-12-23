@@ -190,8 +190,8 @@ def verdict(program, output, *options):
 
 
 def key_of(files, *words):
-    """Names all that some outputs are made from."""
-    key = hashlib.sha256(repr(words).encode())
+    """Names all that some outputs are made from. RATTLE_PIN says which of the Rattles in pin.sh makes them."""
+    key = hashlib.sha256(repr((os.environ["RATTLE_PIN"], *words)).encode())
     for file in [Path(__file__), Path("/ours/pin.sh"), *files]:
         key.update(f"\0{file}\0{hashlib.sha256(Path(file).read_bytes()).hexdigest()}".encode())
     return key.hexdigest()

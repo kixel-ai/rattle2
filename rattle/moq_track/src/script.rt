@@ -1,0 +1,209 @@
+//! What moq-net's own cache runs too, in `parity/wire/moq-net/cached.rs`: groups, frames, reads, pins, floors, budgets,
+//! time and capacity. The two have to use the same bytes for the same groups after each step.
+
+use crate::engine::Engine;
+use crate::config::Config;
+use crate::read::Step;
+use track_parts::ledger::{FLOATING, FREE, PINNED, PINS};
+use track_parts::table::Id;
+
+/// What moq-net bills on a target of 64 bits, which `cached.rs` checks.
+const ENTRY: u64 = 1720;
+const LOST: u64 = 72;
+const SLOT: u64 = 104;
+const SEGMENT: u64 = 48;
+
+/// How many of a track's newest groups the steps can name, and the answers tell of.
+const NAMED: u64 = 12;
+
+#[derive(Clone, Copy)]
+struct Written {
+    track: Id,
+    group: Option<Id>,
+    next: u64,
+}
+
+#[total]
+fn tell(words: &mut Vec<u8>, word: u64) {
+    words.extend_from_slice(&word.to_le_bytes());
+}
+
+#[total]
+fn at(bytes: &[u8], index: usize) -> u64 {
+    match bytes.get(index) {
+        Some(it) => *it as u64,
+        None => 0,
+    }
+}
+
+/// Does what the bytes say, two for each step, and gives all that a step changed.
+#[total]
+pub fn cache_trace(bytes: &[u8]) -> Vec<u8> {
+    let mut words = Vec::new();
+    let shape = at(bytes, 0);
+    let capacity = at(bytes, 1) % 256 * 256;
+    let floor = if shape % 2 == 0 { 0 } else { 10 };
+    let config = Config::new(capacity)
+        .with_max(1 << 40)
+        // One holds all that a script writes, since a frame that is cut at its end needs two slots, and moq-net cuts none.
+        .with_slabs(1 << 18, 1 << 12)
+        .with_expiry(300)
+        .with_floor(floor)
+        // moq-net remembers what a track that is published here lost, until it has to pay.
+        .with_grace(u64::MAX)
+        .with_pins(if shape / 2 % 2 == 0 { u64::MAX } else { 9000 })
+        .with_costs(ENTRY, LOST, 0, SLOT, SEGMENT);
+    let mut engine = Engine::new(config);
+    trace(&mut engine, bytes, shape, &mut words);
+    engine.close();
+    words
+}
+
+/// The same as one number, for the tests.
+#[total]
+pub fn cache_cases(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    let words = cache_trace(bytes);
+    'words: for it in words.iter() {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+#[total]
+fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
+    let limit = if shape / 4 % 2 == 0 { Some(6000 + shape % 256 / 8 * 1000) } else { None };
+    let Some(local) = engine.open_session(limit, true) else { return };
+    let Some(other) = engine.open_session(None, true) else { return };
+    let mut tracks = Vec::new();
+    'opens: for index in 0..3 {
+        let session = if index < 2 { local } else { other };
+        let Some(track) = engine.open_track(Some(session), index, false) else { return };
+        tracks.push(Written { track, group: None, next: 0 });
+    }
+    let mut pins: Vec<Id> = Vec::new();
+    let mut now: u64 = 0;
+    let mut step = 2;
+    'steps: while step < bytes.len() {
+        let op = at(bytes, step) % 256;
+        let more = at(bytes, step.saturating_add(1)) % 256;
+        step = step.saturating_add(2);
+        let index = (op / 16 % 3) as usize;
+        let Some(it) = tracks.get(index).copied() else { return };
+        let size = more * 16;
+        let answer = match op % 16 {
+            0 | 1 | 2 | 3 | 4 | 5 => {
+                // A finished group, or one that stays open.
+                if let Some(open) = it.group {
+                    engine.finish(open);
+                }
+                let group = engine.begin(it.track, it.next);
+                let Some(group) = group else { return };
+                write(engine, group, size);
+                let is_open = op % 16 > 3;
+                if !is_open {
+                    engine.finish(group);
+                }
+                let now = Written { track: it.track, group: if is_open { Some(group) } else { None }, next: it.next.saturating_add(1) };
+                put(&mut tracks, index, now);
+                1
+            }
+            6 | 7 | 8 => match it.group {
+                Some(group) => {
+                    write(engine, group, size);
+                    2
+                }
+                None => 3,
+            },
+            9 => match it.group {
+                Some(group) => {
+                    put(&mut tracks, index, Written { track: it.track, group: None, next: it.next });
+                    if engine.finish(group) { 4 } else { 3 }
+                }
+                None => 5,
+            },
+            10 => read(engine, it.track, it.next.saturating_sub(more % NAMED + 1)),
+            11 => {
+                let first = it.next.saturating_sub(more % NAMED + 1);
+                match engine.pin(it.track, first, first.saturating_add(more / 64)) {
+                    Some(pin) => {
+                        pins.push(pin);
+                        6
+                    }
+                    None => 7,
+                }
+            }
+            12 => {
+                let len = pins.len();
+                if len > 0 {
+                    let at = more as usize % len;
+                    engine.unpin(pins.swap_remove(at));
+                }
+                8
+            }
+            13 => {
+                // moq-net's test clock notes at each step what was used since the last.
+                engine.date();
+                now = now.saturating_add(more % 16 * (if more > 240 { 40 } else { 1 }));
+                engine.advance(now);
+                9
+            }
+            14 => {
+                engine.resize(more * 256);
+                10
+            }
+            _ => {
+                engine.sweep();
+                11
+            }
+        };
+        tell(words, op * 256 + more);
+        tell(words, answer);
+        tell(words, engine.ledger().used());
+        tell(words, engine.ledger().sum(PINNED));
+        tell(words, engine.ledger().sum(PINS));
+        tell(words, engine.ledger().sum(FLOATING));
+        // moq-net counts only what has a limit.
+        tell(words, if limit.is_some() { engine.tab(local) } else { 0 });
+        tell(words, engine.ledger().average().unwrap_or(0));
+        'tracks: for it in tracks.iter() {
+            'keys: for back in 0..NAMED.min(it.next) {
+                tell(words, engine.group_size(it.track, it.next.saturating_sub(1).saturating_sub(back)));
+            }
+        }
+    }
+}
+
+#[total]
+fn put(tracks: &mut Vec<Written>, index: usize, now: Written) {
+    if let Some(it) = tracks.get_mut(index) {
+        *it = now;
+    }
+}
+
+#[total]
+fn write(engine: &mut Engine, group: Id, size: u64) {
+    let mut bytes = Vec::new();
+    bytes.resize_with_copies((size % 65536) as usize, 0);
+    engine.write(group, bytes.as_slice(), true);
+}
+
+/// A new reader of one group takes all of its frames. moq-net's takes them in batches, and counts those as read that it
+/// didn't give yet, so after only some of them the two would differ.
+#[total]
+fn read(engine: &mut Engine, track: Id, key: u64) -> u64 {
+    if engine.group_size(track, key) == 0 {
+        return 12;
+    }
+    let Some(reader) = engine.open_reader(track, Some(key), key.saturating_add(1), u64::MAX) else { return 13 };
+    engine.poll(reader, 0);
+    let mut count: u64 = 0;
+    'frames: while count < 200 {
+        match engine.poll(reader, 0) {
+            Step::Chunk { .. } => count = count.saturating_add(1),
+            _ => break,
+        }
+    }
+    engine.close_reader(reader);
+    count.saturating_add(100)
+}

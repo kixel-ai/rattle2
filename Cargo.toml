@@ -9,6 +9,7 @@ members = [
   "python",
   "slab",
   "stand-ins",
+  "track",
   "wait",
 ]
 resolver = "3"

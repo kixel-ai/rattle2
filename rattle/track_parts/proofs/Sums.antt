@@ -1,0 +1,168 @@
+-- The ledger's sums. No goal is cited here.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same
+from Rattle.track_parts.specs use at, count_in, count_of, hit, part_of, share_of, stamp_in, stamps_of, used_by
+from Rattle.track_parts.types use ledger-Entry
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, eqb, false, inl, inr, length, refl, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌^◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, get_or, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Entries : Type 0
+Entries = List ledger-Entry
+
+-- The sum over all of any one number of an entry.
+abbrev pub total : (part : ledger-Entry → ℕ) → Entries → ℕ
+total _ [] = 0
+total part (entry ∷ rest) = part entry + total part rest
+
+pub total_set : (part : ledger-Entry → ℕ) (all : Entries) (i : ℕ) (old new : ledger-Entry) → get_elem? all i ≡ Some old
+    → total part (set all i new) + part old ≡ total part all + part new
+total_set part [] i old new at = absurd (omega (at_bound [] i at))
+total_set part (first ∷ rest) zero old new at =
+    let is : first ≡ old = grind only at in omega (ap part is)
+total_set part (first ∷ rest) (suc i) old new at = omega (total_set part rest i old new (grind only at))
+
+pub total_push : (part : ledger-Entry → ℕ) (all : Entries) (new : ledger-Entry)
+    → total part (all ++ [ new ]) ≡ total part all + part new
+total_push part [] new = omega
+total_push part (first ∷ rest) new = omega (total_push part rest new)
+
+pub one_least : (part : ledger-Entry → ℕ) (all : Entries) (i : ℕ) (old : ledger-Entry) → get_elem? all i ≡ Some old
+    → part old ≤ total part all
+one_least part [] i old at = absurd (omega (at_bound [] i at))
+one_least part (first ∷ rest) zero old at = let is : first ≡ old = grind only at in omega (ap part is)
+one_least part (first ∷ rest) (suc i) old at = omega (one_least part rest i old (grind only at))
+
+pub total_most : (part : ledger-Entry → ℕ) (most : ℕ) (all : Entries)
+    → ((i : ℕ) (it : ledger-Entry) → get_elem? all i ≡ Some it → part it ≤ most) → total part all ≤ length all * most
+total_most _ _ [] _ = omega
+total_most part most (first ∷ rest) each = omega (each 0 first refl, total_most part most rest (λ i it at. each (suc i) it at))
+
+pub used_total : (all : Entries) → used_by all ≡ total (λ it. it.bytes) all
+used_total [] = refl
+used_total (first ∷ rest) = ap (λ n. first.bytes + n) (used_total rest)
+
+pub share_total : (account : ℕ) (all : Entries) → share_of account all ≡ total (part_of account) all
+share_total _ [] = refl
+share_total account (first ∷ rest) = ap (λ n. part_of account first + n) (share_total account rest)
+
+pub stamps_total : (all : Entries) → stamps_of all ≡ total stamp_in all
+stamps_total [] = refl
+stamps_total (first ∷ rest) = ap (λ n. stamp_in first + n) (stamps_total rest)
+
+pub count_total : (all : Entries) → count_of all ≡ total count_in all
+count_total [] = refl
+count_total (first ∷ rest) = ap (λ n. count_in first + n) (count_total rest)
+
+pub part_least : (account : ℕ) (it : ledger-Entry) → part_of account it ≤ 3 * it.bytes
+part_least account it = grind
+
+pub share_least : (account : ℕ) (all : Entries) → share_of account all ≤ 3 * used_by all
+share_least _ [] = omega
+share_least account (first ∷ rest) = omega (part_least account first, share_least account rest)
+
+-- ---- One account's cell
+
+pub at_set_sum : (sums : List ℕ) (i k v : ℕ) → i < length sums → at (set sums i v) k ≡ cond (eqb i k) v (at sums k)
+at_set_sum [] i k v few = absurd (omega few)
+at_set_sum (_ ∷ _) zero zero v _ = refl
+at_set_sum (_ ∷ _) zero (suc k) v _ = grind
+at_set_sum (_ ∷ _) (suc i) zero v _ = grind
+at_set_sum (_ ∷ rest) (suc i) (suc k) v few = grind (at_set_sum rest i k v (omega few))
+
+pub at_found : (sums : List ℕ) (i v : ℕ) → get_elem? sums i ≡ Some v → at sums i ≡ v
+at_found [] i v at = absurd (omega (at_bound [] i at))
+at_found (_ ∷ _) zero v at = grind only at
+at_found (_ ∷ rest) (suc i) v at = at_found rest i v (grind only at)
+
+pub at_past : (sums : List ℕ) (i : ℕ) → length sums ≤ i → at sums i ≡ 0
+at_past [] i _ = refl
+at_past (_ ∷ rest) zero past = absurd (omega past)
+at_past (_ ∷ rest) (suc i) past = at_past rest i (omega past)
+
+pub at_push : (sums : List ℕ) (i : ℕ) → at (sums ++ [ 0 ]) i ≡ at sums i
+at_push [] zero = refl
+at_push [] (suc i) = refl
+at_push (_ ∷ rest) zero = refl
+at_push (_ ∷ rest) (suc i) = at_push rest i
+
+pub hit_same : (a b : ℕ) → hit a a b ≡ b
+hit_same a b = grind
+
+pub hit_most : (a i b : ℕ) → hit a i b ≤ b
+hit_most a i b = grind
+
+-- ---- The sums that the ledger keeps
+
+pub used_set : (all : Entries) (i : ℕ) (old new : ledger-Entry) → get_elem? all i ≡ Some old
+    → used_by (set all i new) + old.bytes ≡ used_by all + new.bytes
+used_set all i old new at =
+    omega (used_total all, used_total (set all i new), total_set (λ it. it.bytes) all i old new at)
+
+pub share_set : (account : ℕ) (all : Entries) (i : ℕ) (old new : ledger-Entry) → get_elem? all i ≡ Some old
+    → share_of account (set all i new) + part_of account old ≡ share_of account all + part_of account new
+share_set account all i old new at =
+    rw (share_total account all, share_total account (set all i new)) (total_set (part_of account) all i old new at)
+
+pub stamps_set : (all : Entries) (i : ℕ) (old new : ledger-Entry) → get_elem? all i ≡ Some old
+    → stamps_of (set all i new) + stamp_in old ≡ stamps_of all + stamp_in new
+stamps_set all i old new at = rw (stamps_total all, stamps_total (set all i new)) (total_set stamp_in all i old new at)
+
+pub count_set : (all : Entries) (i : ℕ) (old new : ledger-Entry) → get_elem? all i ≡ Some old
+    → count_of (set all i new) + count_in old ≡ count_of all + count_in new
+count_set all i old new at = rw (count_total all, count_total (set all i new)) (total_set count_in all i old new at)
+
+pub used_push : (all : Entries) (new : ledger-Entry) → used_by (all ++ [ new ]) ≡ used_by all + new.bytes
+used_push all new = rw (used_total all, used_total (all ++ [ new ])) (total_push (λ it. it.bytes) all new)
+
+pub share_push : (account : ℕ) (all : Entries) (new : ledger-Entry)
+    → share_of account (all ++ [ new ]) ≡ share_of account all + part_of account new
+share_push account all new = rw (share_total account all, share_total account (all ++ [ new ])) (total_push (part_of account) all new)
+
+pub stamps_push : (all : Entries) (new : ledger-Entry) → stamps_of (all ++ [ new ]) ≡ stamps_of all + stamp_in new
+stamps_push all new = rw (stamps_total all, stamps_total (all ++ [ new ])) (total_push stamp_in all new)
+
+pub count_push : (all : Entries) (new : ledger-Entry) → count_of (all ++ [ new ]) ≡ count_of all + count_in new
+count_push all new = rw (count_total all, count_total (all ++ [ new ])) (total_push count_in all new)
+
+pub used_least : (all : Entries) (i : ℕ) (it : ledger-Entry) → get_elem? all i ≡ Some it → it.bytes ≤ used_by all
+used_least all i it at = rw (used_total all) (one_least (λ it. it.bytes) all i it at)
+
+pub share_one : (account : ℕ) (all : Entries) (i : ℕ) (it : ledger-Entry) → get_elem? all i ≡ Some it
+    → part_of account it ≤ share_of account all
+share_one account all i it at = rw (share_total account all) (one_least (part_of account) all i it at)
+
+pub stamps_least : (all : Entries) (i : ℕ) (it : ledger-Entry) → get_elem? all i ≡ Some it → stamp_in it ≤ stamps_of all
+stamps_least all i it at = rw (stamps_total all) (one_least stamp_in all i it at)
+
+pub count_least : (all : Entries) (i : ℕ) (it : ledger-Entry) → get_elem? all i ≡ Some it → count_in it ≤ count_of all
+count_least all i it at = rw (count_total all) (one_least count_in all i it at)
+
+pub stamps_most : (all : Entries) → ((i : ℕ) (it : ledger-Entry) → get_elem? all i ≡ Some it → it.stamp < 2 ^ 64)
+    → stamps_of all ≤ length all * 2 ^ 64
+stamps_most all each =
+    rw (stamps_total all) (total_most stamp_in (2 ^ 64) all
+      (λ i it at. let least : it.stamp < 2 ^ 64 = each i it at in grind only least))
+
+pub count_most : (all : Entries) → count_of all ≤ length all
+count_most [] = omega
+count_most (first ∷ rest) = let one : count_in first ≤ 1 = grind in omega (one, count_most rest)
+
+pub at_zeros : (n i : ℕ) → at (replicate n 0) i ≡ 0
+unfolding replicate
+at_zeros zero i = refl
+at_zeros (suc n) zero = refl
+at_zeros (suc n) (suc i) = at_zeros n i
+
+pub part_none : (account : ℕ)
+    → part_of account (record { bytes = 0; class = 0; tab = 0; pin = 0; stamp = 0; sampled = false }) ≡ 0
+part_none account = grind
+
+pub pushed : (all : Entries) (new : ledger-Entry) (i : ℕ) (it : ledger-Entry) → get_elem? (all ++ [ new ]) i ≡ Some it
+    → (get_elem? all i ≡ Some it) ⊎ (new ≡ it)
+pushed [] new zero it at = inr (grind only at)
+pushed [] new (suc i) it at = absurd (omega (at_bound [ new ] (suc i) at))
+pushed (first ∷ rest) new zero it at = inl at
+pushed (first ∷ rest) new (suc i) it at = pushed rest new i it at

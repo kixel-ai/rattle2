@@ -1,0 +1,132 @@
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, min, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.track_parts.types use group-Chunk, group-Group, ledger-Entry, owed-Owed, table-Id, tail-Gap, timeline-Timeline
+from native.List use get_or
+
+-- ---- The ledger
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at sums account = get_or sums account 0
+
+-- What bytes of one account add to another.
+abbrev pub hit : (account asked bytes : ℕ) → ℕ
+hit account asked bytes = cond (eqb account asked) bytes 0
+
+abbrev pub part_of : ℕ → ledger-Entry → ℕ
+part_of account entry =
+    hit entry.class account entry.bytes + hit entry.tab account entry.bytes + hit entry.pin account entry.bytes
+
+abbrev pub share_of : ℕ → List ledger-Entry → ℕ
+share_of _ [] = 0
+share_of account (entry ∷ rest) = part_of account entry + share_of account rest
+
+abbrev pub used_by : List ledger-Entry → ℕ
+used_by [] = 0
+used_by (entry ∷ rest) = entry.bytes + used_by rest
+
+abbrev pub stamp_in : ledger-Entry → ℕ
+stamp_in entry = cond entry.sampled entry.stamp 0
+
+abbrev pub stamps_of : List ledger-Entry → ℕ
+stamps_of [] = 0
+stamps_of (entry ∷ rest) = stamp_in entry + stamps_of rest
+
+abbrev pub count_in : ledger-Entry → ℕ
+count_in entry = cond entry.sampled 1 0
+
+abbrev pub count_of : List ledger-Entry → ℕ
+count_of [] = 0
+count_of (entry ∷ rest) = count_in entry + count_of rest
+
+-- All of its accounts are open.
+abbrev pub Known : ledger-Entry → ℕ → Type 0
+Known entry most = (entry.class < most) × (entry.tab < most) × (entry.pin < most)
+
+-- ---- Who waits
+
+-- The wakes of these, the last one's first.
+abbrev pub wakers : {T : Type 0} → List (owed-Owed T) → List ℕ
+wakers [] = []
+wakers (one ∷ rest) = wakers rest ++ [ one.waker ]
+
+-- Each waits for something between these.
+abbrev pub AllIn : (first last : ℕ) → List (owed-Owed ℕ) → Type 0
+AllIn _ _ [] = ⊤
+AllIn first last (one ∷ rest) = (first ≤ one.of) × (one.of ≤ last) × AllIn first last rest
+
+-- Each waits for this.
+abbrev pub AllFor : ℕ → List (owed-Owed ℕ) → Type 0
+AllFor what = AllIn what what
+
+-- Each waits for this or something later.
+abbrev pub AllFrom : ℕ → List (owed-Owed ℕ) → Type 0
+AllFrom first = AllIn first (2 ^ 64)
+
+-- None had to be woken by now.
+abbrev pub AllAfter : ℕ → List (owed-Owed ℕ) → Type 0
+AllAfter _ [] = ⊤
+AllAfter now (one ∷ rest) = (now < one.until) × AllAfter now rest
+
+-- ---- A group
+
+abbrev pub size : List group-Chunk → ℕ
+size [] = 0
+size (chunk ∷ rest) = chunk.piece.len + size rest
+
+-- Only its waiters changed.
+abbrev pub SameChunks : (old new : group-Group) → Type 0
+SameChunks old new = new ≡ record old { waiters = new.waiters; epoch = new.epoch }
+
+-- What a group is while chunks leave it.
+abbrev pub Weighed : group-Group → Type 0
+Weighed it = (it.base + length it.chunks ≡ it.end) × (it.bytes ≡ size it.chunks + size it.head)
+
+-- It waits as before.
+abbrev pub SameWait : (old new : group-Group) → Type 0
+SameWait old new = (new.waiters ≡ old.waiters) × (new.end ≡ old.end) × (new.grows ≡ old.grows)
+
+abbrev pub cost_of : group-Group → ℕ
+cost_of it = min (it.bytes + it.slots_cost) (2 ^ 64 - 1)
+
+-- ---- A track's groups, by key
+
+abbrev pub Keys : Type 0
+Keys = List (ℕ × table-Id)
+
+abbrev pub KeysBelow : ℕ → Keys → Type 0
+KeysBelow _ [] = ⊤
+KeysBelow next (entry ∷ rest) = (entry.0 < next) × KeysBelow next rest
+
+-- Each gap has a group, and its readers wait for one of them.
+abbrev pub GapsBelow : ℕ → List tail-Gap → Type 0
+GapsBelow _ [] = ⊤
+GapsBelow next (gap ∷ rest) =
+    (gap.first ≤ gap.last) × (gap.last < next) × AllIn gap.first gap.last gap.waiters × GapsBelow next rest
+
+abbrev pub Outside : ℕ → List tail-Gap → Type 0
+Outside _ [] = ⊤
+Outside key (gap ∷ rest) = ((key < gap.first) ⊎ (gap.last < key)) × Outside key rest
+
+abbrev pub KeysOutside : List tail-Gap → Keys → Type 0
+KeysOutside _ [] = ⊤
+KeysOutside gaps (entry ∷ rest) = Outside entry.0 gaps × KeysOutside gaps rest
+
+abbrev pub NotFor : ℕ → List (owed-Owed ℕ) → Type 0
+NotFor _ [] = ⊤
+NotFor key (one ∷ rest) = (one.of ≢ key) × NotFor key rest
+
+abbrev pub NotInGaps : ℕ → List tail-Gap → Type 0
+NotInGaps _ [] = ⊤
+NotInGaps key (gap ∷ rest) = NotFor key gap.waiters × NotInGaps key rest
+
+-- Nobody waits for this key.
+abbrev pub NoneWaits : ℕ → timeline-Timeline → Type 0
+NoneWaits key it = NotFor key it.tail.waiters × NotInGaps key it.gaps
+
+-- Its readers may be others, but they wait for the same groups.
+abbrev pub SameEnds : (old new : tail-Gap) → Type 0
+SameEnds old new = (new.first ≡ old.first) × (new.last ≡ old.last) × AllIn new.first new.last new.waiters
+
+-- These gaps can stay when a group of this key lands.
+abbrev pub Fine : (next key : ℕ) → Keys → List tail-Gap → Type 0
+Fine next key keys gaps = GapsBelow next gaps × KeysOutside gaps keys × Outside key gaps

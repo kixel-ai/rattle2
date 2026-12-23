@@ -20,8 +20,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [53 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
-| The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [65 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
@@ -242,16 +242,17 @@ Some of its rules guard against Rust's own undefined behavior:
 
 | In Rattle | In Rust |
 |---|---|
-| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `Option`, `Result` | The same |
+| Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `[u8; 4]`, tuples, `Option`, `Result` | The same. An array's length has to be a number in the source |
 | `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](rattle/spike/src/main.rt) |
-| A public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom` |
-| `&[T]` and `&mut [T]` of such a struct | The same, with no copy |
+| A public struct whose fields are all `pub`, with no invariant and no destructor of its own | [A Rust struct](#plain-structs) with the same `pub` fields |
+| Any other public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom`, whose error can be a type of the crate too |
+| `&[T]` and `&mut [T]` of a `Copy` struct | The same, with no copy |
 | A public `enum` | [A Rust enum](#enums-and-buffers) with the same variants, whose data can be anything in this table but a callback or a reference to a type of the crate. One with an invariant is refused |
-| `Vec<u8>`, `&mut Vec<u8>` | [The same](#enums-and-buffers), with no copy |
-| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused, and so is a callback that takes or gives a type of the crate or a `Vec` |
+| `Vec<T>`, `String`, `&mut Vec<T>`, `&mut String` | [The same](#enums-and-buffers), with no copy if both lay out a `T` in one way |
+| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. It can take and give any type here by value, but no reference to a type of the crate. A function that could keep it is refused |
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
-| Any other `Vec`, `Box`, `Duration` and others of the library | Refused |
+| `Box`, `Duration` and others of the library | Refused |
 | A generic function or a trait whose laws a proof uses | Refused |
 
 ```rust
@@ -271,9 +272,22 @@ match boundary::decode(&out)? {
 ```
 
 - **An enum has no secrets in Rust**, since anyone can make any of its values. So `mir2rs` refuses one with a `ghost` field, an `Owns` or a destructor of its own, and names it. Put an invariant in a struct, which an enum can hold.
-- **Its value is converted variant by variant**, as Rust lays out an enum in its own way. So there is no slice of an enum and no `&mut` to one, and a `&` only to one that is `Copy`.
-- **A `Vec<u8>` keeps its block.** Rattle's allocator is Rust's here, and both give it the capacity and an alignment of 1, so either side can grow or free what the other made.
-- **A `&mut Vec<u8>` or a `&` to an enum lasts for one call**, in which MIR has a value of its own in its place. A function that could keep one is refused.
+- **Its value is converted variant by variant**, as Rust lays out an enum in its own way. So there is no slice of an enum.
+- **A `Vec` or a `String` keeps its block.** Rattle's allocator is Rust's here, and both give it the same size and alignment, so either side can grow or free what the other made. Only a `Vec` of what Rust lays out in its own way, such as a `Vec<String>`, has each element converted, when it crosses by value.
+- **A `&` or `&mut` to an enum, a `Vec` or a `String` lasts for one call**, in which MIR has a value of its own in its place. That moves a few words and copies no block. A function that could keep one is refused, and so is a `&` to something that could change behind it.
+
+### Plain structs
+
+```rust
+let mut message = boundary::Message::new("track", [1, 2, 3, 4]);
+message.body = vec![5, 6]; // Rust's block
+message.push(7);           // which proven code grows
+assert_eq!(message.body, [5, 6, 7]);
+```
+
+- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that, and the crate has no such impl of its own.
+- **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
+- **Rust has the fields in Rattle's order** if it can lay out each as MIR does. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
 Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on 203 inputs, on each target [below](#what-is-tested).
 
@@ -298,7 +312,15 @@ std::thread::scope(|scope| {
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on 203 inputs, with threads, and for leaks and double frees |
 
-A crate can use another that only its proof needs in Rattle. [`boundary`](generated/boundary/mir2rs.toml) is proven with [`rattle/clock`](rattle/clock), and runs with [`stand-ins`](stand-ins/src/clock.rs), which is `kio`'s clock.
+### Stand-ins
+
+A crate can use another that only its proof needs in Rattle. [`boundary`](generated/boundary/mir2rs.toml) is proven with [`rattle/clock`](rattle/clock) and [`rattle/codec`](rattle/codec), and runs with [`stand-ins`](stand-ins/src/lib.rs): `kio`'s clock, and Rust that works on buffers, as a cipher or a compressor does.
+
+```rust
+pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize>
+```
+
+A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tuples, `Vec`, `Option` and `Result` of what isn't a slice. It gives the same but a slice, as nothing says how long that lives. A pointer, a float or a type of a crate is refused by name. **The proof trusts the Rattle crate's contracts**, so what the Rust does is only tested.
 
 ## What is tested
 

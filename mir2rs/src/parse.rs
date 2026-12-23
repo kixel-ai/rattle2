@@ -23,10 +23,6 @@ pub fn parse(text: &str) -> Result<Program> {
         }
         let name = parser.name()?;
         let is_new = match word.as_str() {
-            "crate" => {
-                let targets = parser.targets()?;
-                program.targets.insert(name, targets).is_none()
-            }
             "fn" => {
                 let function = parser.function()?;
                 program.functions.insert(name, function).is_none()
@@ -207,12 +203,6 @@ impl Parser {
         let text = word.strip_prefix('"').and_then(|it| it.strip_suffix('"'));
         text.map(str::to_string)
             .ok_or_else(|| self.error(&format!("`{word}` isn't in quotes")))
-    }
-
-    fn targets(&mut self) -> Result<Vec<String>> {
-        self.expect("targets")?;
-        self.expect("(")?;
-        self.list(")", Self::quoted)
     }
 
     fn generics(&mut self, parameters: Vec<usize>) -> Result<Generics> {

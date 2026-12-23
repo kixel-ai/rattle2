@@ -192,7 +192,7 @@ impl Printer {
         Ok(())
     }
 
-    /// Conversions are how safe Rust makes a type with an invariant, and reads it.
+    /// Conversions are how safe Rust makes a type with an invariant, and reads it. Rattle refuses clauses on their methods.
     fn implementation(&mut self, module: &str, it: Impl<'_>) -> Result<(), String> {
         if let Some(path) = it.trait_path() {
             let mut end = if it.predicates().is_empty() { "" } else { " where" };

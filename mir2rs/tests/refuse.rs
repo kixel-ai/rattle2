@@ -178,6 +178,15 @@ fn types_that_safe_rust_cannot_give() {
         "Rust's closure may not be `Send`",
     );
     assert!(export(&takes("&mut (dyn FnMut(u8) + Unconditional)"), dynamic, "").is_ok());
+    // Rust's wrapper only has the closure for one call.
+    cannot_export(
+        &takes("&'a mut (dyn FnMut(u8) + Unconditional)"),
+        dynamic,
+        "could be kept after the call",
+    );
+    let keeps =
+        function("parameter \"&mut (dyn FnMut(u8) + Unconditional)\"\nresult \"Option<Hook<'_>>\"");
+    cannot_export(&keeps, dynamic, "its result could keep the callback");
 }
 
 #[test]

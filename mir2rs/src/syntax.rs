@@ -396,8 +396,6 @@ pub struct ThreadLocal {
 
 #[derive(Debug, Default)]
 pub struct Program {
-    /// The crates that Rattle proved for only some targets, with those targets.
-    pub targets: BTreeMap<String, Vec<String>>,
     pub functions: BTreeMap<String, Function>,
     pub definitions: BTreeMap<String, Definition>,
     pub impls: BTreeMap<String, Impl>,

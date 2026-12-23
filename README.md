@@ -207,7 +207,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
-- **Platforms**: any that `rustc` has. The compiler works out each layout for 32 or 64 bits, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` elsewhere.
+- **Platforms**: any that `rustc` has. The compiler works out each layout for 32 or 64 bits, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones.
 
 It refuses anything else and names it, such as spawning a thread, files, the network and other system calls. All of [`rattle/wait`](#waiting) translates and compiles for x86-64 and wasm32, but we have only run it with Rattle.
 
@@ -228,7 +228,7 @@ Some of its rules guard against Rust's own undefined behavior:
 | Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `Option`, `Result` | The same |
 | `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](rattle/spike/src/main.rt) |
 | A public `Copy` type | A type with private fields, which only proven code can make, such as its `TryFrom` |
-| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind |
+| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused |
 | A type that has to be dropped, such as `Vec`, or that can't be (`!Drop`) | Refused, for now |
 | A generic function or a trait whose laws a proof uses | Refused |
 

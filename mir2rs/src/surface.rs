@@ -91,6 +91,19 @@ impl Surface {
         }
     }
 
+    /// Whether a value of this type could hold a reference.
+    pub fn may_borrow(&self) -> bool {
+        match self {
+            Surface::Unit | Surface::Scalar(_) | Surface::Float(_) | Surface::MaybeNan(_) => false,
+            Surface::Option(inner) => inner.may_borrow(),
+            Surface::Result(ok, err) => ok.may_borrow() || err.may_borrow(),
+            Surface::Slice { .. }
+            | Surface::Str { .. }
+            | Surface::Named { .. }
+            | Surface::Callback(_) => true,
+        }
+    }
+
     pub fn rust(&self) -> String {
         match self {
             Surface::Unit => "()".into(),
@@ -269,6 +282,10 @@ impl Parser {
         self.expect("dyn")?;
         if self.depth > 1 {
             return Err("a callback is inside another type".into());
+        }
+        // Rust gives its closure for one call only, by the address of a local.
+        if lifetime.as_ref().is_some_and(|it| it != "'_") {
+            return Err("a callback with a named lifetime could be kept after the call".into());
         }
         self.expect(if is_mut { "FnMut" } else { "Fn" })?;
         self.expect("(")?;

@@ -102,6 +102,10 @@ impl Emitter<'_, '_> {
             Some(text) => Surface::parse(text)?,
             None => Surface::Unit,
         };
+        // The callback is only there until the function returns.
+        if !lines.is_empty() && result.may_borrow() {
+            return Err("its result could keep the callback".into());
+        }
         let name = self.function(path, &[])?;
         let call = format!("mir::{name}({})", values.join(", "));
         let value = self.outgoing(&result, own_result, &call)?;

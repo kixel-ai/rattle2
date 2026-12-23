@@ -259,7 +259,7 @@ blocks-write-overflow_sub-end known =
     let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
       grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
     let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
-    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.requires.apart known.requires.small in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
     omega (some_, within)
 
 pub blocks-write-write_var-requires {𝓁} : needs.blocks-write-write_var-requires-goal {𝓁}
@@ -268,7 +268,7 @@ blocks-write-write_var-requires known =
     let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
       grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
     let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
-    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.requires.apart known.requires.small in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
     omega (some_, within)
 
 pub blocks-write-overflow_sub-end-2 {𝓁} : needs.blocks-write-overflow_sub-end-2-goal {𝓁}
@@ -277,7 +277,7 @@ blocks-write-overflow_sub-end-2 known =
     let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
       grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
     let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
-    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.requires.apart known.requires.small in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
     omega (some_, within)
 
 pub blocks-write-overflow_sub-end-3 {𝓁} : needs.blocks-write-overflow_sub-end-3-goal {𝓁}
@@ -286,7 +286,7 @@ blocks-write-overflow_sub-end-3 known =
     let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
       grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
     let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
-    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.requires.apart known.requires.small in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
     omega (some_, within)
 
 pub blocks-write-write_var-4-requires {𝓁} : needs.blocks-write-write_var-4-requires-goal {𝓁}
@@ -295,12 +295,12 @@ blocks-write-write_var-4-requires known =
     let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
       grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
     let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
-    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.requires.apart known.requires.small in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
     omega (some_, within)
 
 pub blocks-write-write_var-3-requires {𝓁} : needs.blocks-write-write_var-3-requires-goal {𝓁}
 blocks-write-write_var-3-requires known =
-    let count = few 0 (2 ^ 62) _ known.requires.apart (from_zero _) known.requires.small omega in
+    let count = few 0 (2 ^ 62) _ known.len.ensures.apart (from_zero _) known.requires.small omega in
     omega (count, known.len.ensures.value)
 
 pub blocks-write-blocks-init {𝓁} : needs.blocks-write-blocks-init-goal {𝓁}
@@ -309,12 +309,12 @@ blocks-write-blocks-init known =
     let is : known.iter-rest.result ≡ known.borrow-next_back.new ++ [ range ] =
       grind_qf only (known.next_back-first.ensures.value.lower, known.in-Some.is) in
     let all : known.iter-rest.result ≡ known.args.ranges.now = known.iter-rest.ensures.value in
-    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.requires.apart known.requires.small in
+    let (apart, some_, below, within, order) = last_of _ _ range (2 ^ 62) (sym all ∙ is) known.len.ensures.apart known.requires.small in
     let low = known.in-Some.field-0.start in
     let end = known.in-Some.field-0.end in
     let rest = newest_first known.borrow-next_back.new in
-    let sized : known.len.result ≡ length ((low, end - 1) ∷ rest) =
-      known.len.ensures.value ∙ sym (newest_first_length _) ∙ ap length order in
+    let sized : known.count.result ≡ length ((low, end - 1) ∷ rest) =
+      known.count.is ∙ known.len.ensures.value ∙ sym (newest_first_length _) ∙ ap length order in
     record {
       low = omega (some_, within);
       before = below;
@@ -322,7 +322,7 @@ blocks-write-blocks-init known =
       wrote =
         ap (λ it. it ++ gaps low rest)
             (known.write_var-4.ensures.value ∙ ap (λ it. it ++ varint (end - 1 - low)) (known.write_var-3.ensures.value
-              ∙ ap (λ it. it ++ varint (known.len.result - 1)) (known.write_var-2.ensures.value ∙ ap (λ it. it ++ varint known.args.delay) known.write_var.ensures.value)))
+              ∙ ap (λ it. it ++ varint (known.count.result - 1)) (known.write_var-2.ensures.value ∙ ap (λ it. it ++ varint known.args.delay) known.write_var.ensures.value)))
           ∙ flat known.args.out.old _ _ _ _ (gaps low rest)
           ∙ ap (λ it. known.args.out.old ++ (varint (end - 1) ++ (varint known.args.delay ++ (varint (it - 1) ++ (varint (end - 1 - low) ++ gaps low rest))))) sized
           ∙ ap (λ it. known.args.out.old ++ fields known.args.delay it) (sym order);

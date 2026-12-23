@@ -1,0 +1,154 @@
+-- Each frame's body is read as nested pairs.
+from RattleGenerated.Prelude use ThisTarget
+mod Bodies ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_frame.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_ack.specs.Blocks use Walks
+from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
+from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
+from Rattle.kuic_frame.specs.Frames use Counted, counts, named, number
+from Rattle.kuic_frame.specs.Lemmas.Written use flat
+from native.List use length, length-append, length-take, take, take_all
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data-impl-Crypto-a-read-returns-in_err-offset-clause-inverse {𝓁} : needs.data-impl-Crypto-a-read-returns-in_err-offset-clause-inverse-goal {𝓁}
+data-impl-Crypto-a-read-returns-in_err-offset-clause-inverse known value rest fits is =
+    let got = known.read-offset.ensures.inverse (value.offset, value.bytes) rest fits is in grind_qf only (got.0, known.in_err-offset.is)
+
+pub data-impl-Crypto-a-read-returns-clause-inverse {𝓁} : needs.data-impl-Crypto-a-read-returns-clause-inverse-goal {𝓁}
+data-impl-Crypto-a-read-returns-clause-inverse known value rest fits is =
+    let got = known.read-offset.ensures.inverse (value.offset, value.bytes) rest fits is in
+    grind_qf only (got, known.in_ok-offset.is)
+
+pub close-impl-ApplicationClose-a-read-returns-in_err-code-clause-inverse {𝓁} : needs.close-impl-ApplicationClose-a-read-returns-in_err-code-clause-inverse-goal {𝓁}
+close-impl-ApplicationClose-a-read-returns-in_err-code-clause-inverse known value rest fits is =
+    let got = known.read-code.ensures.inverse (value.code, value.reason) rest fits is in grind_qf only (got.0, known.in_err-code.is)
+
+pub close-impl-ApplicationClose-a-read-returns-clause-inverse {𝓁} : needs.close-impl-ApplicationClose-a-read-returns-clause-inverse-goal {𝓁}
+close-impl-ApplicationClose-a-read-returns-clause-inverse known value rest fits is =
+    let got = known.read-code.ensures.inverse (value.code, value.reason) rest fits is in
+    grind_qf only (got, known.in_ok-code.is)
+
+pub close-impl-ConnectionClose-a-read-returns-in_err-code-clause-inverse {𝓁} : needs.close-impl-ConnectionClose-a-read-returns-in_err-code-clause-inverse-goal {𝓁}
+close-impl-ConnectionClose-a-read-returns-in_err-code-clause-inverse known value rest fits is =
+    let got = known.read-code.ensures.inverse (value.code.number, (number value.frame, value.reason)) rest (fits.0, (fits.1, fits.2)) is in grind_qf only (got.0, known.in_err-code.is)
+
+pub close-impl-ConnectionClose-a-read-returns-clause-inverse {𝓁} : needs.close-impl-ConnectionClose-a-read-returns-clause-inverse-goal {𝓁}
+close-impl-ConnectionClose-a-read-returns-clause-inverse known value rest fits is =
+    let got = known.read-code.ensures.inverse (value.code.number, (number value.frame, value.reason)) rest (fits.0, (fits.1, fits.2)) is in
+    let frame : known.named.result ≡ value.frame =
+      known.named.ensures.value ∙ ap named (grind_qf only (got.0, known.in_ok-code.is)) ∙ fits.3 in
+    grind_qf only (got, known.in_ok-code.is, known.from-code.ensures, frame)
+
+pub close-impl-ConnectionClose-a-write-returns {𝓁} : needs.close-impl-ConnectionClose-a-write-returns-goal {𝓁}
+close-impl-ConnectionClose-a-write-returns known =
+    let ty : known.match-frame.ty ≡ number known.args.self.now.frame =
+      elim known.match-frame.branch [
+        inl way ↦ grind_qf only (way.ty-is, way.in-Some.is)
+        | inr way ↦ grind_qf only (way.ty-is, way.in-None.is, way.from_u32-ty.ensures)
+      ] in
+    let text : known.index-reason.result.now ≡ take known.cut.result known.args.self.now.reason.now = grind known.index-reason.ensures in
+    let short : length (take known.cut.result known.args.self.now.reason.now) ≡ known.cut.result =
+      grind (length-take, known.cut.ensures.value) in
+    ( known.cut.result, known.cut.ensures.value, grind_qf, grind_qf (known.put.ensures, known.from-code.ensures, ty, text) )
+
+-- What an ACK's bytes are, one field at a time.
+whole_ack : (all : List ℕ) (a b c d e rest body : List ℕ) → body ≡ a ++ (b ++ (c ++ (d ++ e))) → all ≡ body ++ rest
+    → all ≡ a ++ (b ++ (c ++ (d ++ (e ++ rest))))
+whole_ack all a b c d e rest body split is = is ∙ ap (λ it. it ++ rest) split ∙ flat a b c d e rest
+
+-- The counts, if there are any.
+ecn_some : (ecn : Bool) (it : Option EcnCounts) → Counted ecn it → ecn ≡ true
+    → (counts_ : EcnCounts) × (it ≡ some counts_) × ((counts_.ect0 < 2 ^ 62) × ((counts_.ect1 < 2 ^ 62) × (counts_.ce < 2 ^ 62)))
+ecn_some _ none counted is = absurd (grind_qf only (counted, is))
+ecn_some _ (some it) counted _ = (it, refl, (counted.1, (counted.2, counted.3)))
+
+ecn_none : (ecn : Bool) (it : Option EcnCounts) → Counted ecn it → ecn ≡ false → it ≡ none
+ecn_none _ none _ _ = refl
+ecn_none _ (some _) counted is = absurd (grind_qf only (counted.0, is))
+
+pub ack-impl-Ack-a-read-returns-in_err-more-clause-inverse {𝓁} : needs.ack-impl-Ack-a-read-returns-in_err-more-clause-inverse-goal {𝓁}
+ack-impl-Ack-a-read-returns-in_err-more-clause-inverse known value body rest reads is =
+    let (ranges, more, walks, sized, split, fits, delay_fits, more_fits, counted, untimed, no_times) = reads in
+    let whole = whole_ack _ (varint value.blocks.largest) (varint value.delay) (varint more) value.blocks.bytes.now (counts value.ecn) rest body split is in
+    let one = known.get_var-largest.ensures.finds (varint value.blocks.largest) _ _ (reads_own _ fits) whole in
+    let two = known.read-delay.ensures.inverse value.delay _ delay_fits one.1 in
+    let three = known.get_var-more.ensures.finds (varint more) _ _ (reads_own _ more_fits) two.1 in
+    grind_qf only (three.0, known.in_err-more.is)
+
+pub ack-impl-Ack-a-read-returns-in_err-blocks-clause-inverse {𝓁} : needs.ack-impl-Ack-a-read-returns-in_err-blocks-clause-inverse-goal {𝓁}
+ack-impl-Ack-a-read-returns-in_err-blocks-clause-inverse known value body rest reads is =
+    let (ranges, more, walks, sized, split, fits, delay_fits, more_fits, counted, untimed, no_times) = reads in
+    let whole = whole_ack _ (varint value.blocks.largest) (varint value.delay) (varint more) value.blocks.bytes.now (counts value.ecn) rest body split is in
+    let one = known.get_var-largest.ensures.finds (varint value.blocks.largest) _ _ (reads_own _ fits) whole in
+    let two = known.read-delay.ensures.inverse value.delay _ delay_fits one.1 in
+    let three = known.get_var-more.ensures.finds (varint more) _ _ (reads_own _ more_fits) two.1 in
+    let largest : value.blocks.largest ≡ known.in_ok-largest.field-0 = grind_qf only (one.0, known.in_ok-largest.is) in
+    let count : length ranges ≡ known.in_ok-more.field-0 + 1 = sized ∙ grind_qf only (three.0, known.in_ok-more.is) in
+    let four = known.read-blocks.ensures.inverse value.blocks.bytes.now _ ranges (subst (λ it. Walks it value.blocks.bytes.now ranges) largest walks) count three.1 in
+    grind_qf only (four.0, known.in_err-blocks.is)
+
+pub ack-impl-Ack-a-read-returns-in_err-read-clause-inverse {𝓁} : needs.ack-impl-Ack-a-read-returns-in_err-read-clause-inverse-goal {𝓁}
+ack-impl-Ack-a-read-returns-in_err-read-clause-inverse known value body rest reads is =
+    let (ranges, more, walks, sized, split, fits, delay_fits, more_fits, counted, untimed, no_times) = reads in
+    let whole = whole_ack _ (varint value.blocks.largest) (varint value.delay) (varint more) value.blocks.bytes.now (counts value.ecn) rest body split is in
+    let one = known.get_var-largest.ensures.finds (varint value.blocks.largest) _ _ (reads_own _ fits) whole in
+    let two = known.read-delay.ensures.inverse value.delay _ delay_fits one.1 in
+    let three = known.get_var-more.ensures.finds (varint more) _ _ (reads_own _ more_fits) two.1 in
+    let largest : value.blocks.largest ≡ known.in_ok-largest.field-0 = grind_qf only (one.0, known.in_ok-largest.is) in
+    let count : length ranges ≡ known.in_ok-more.field-0 + 1 = sized ∙ grind_qf only (three.0, known.in_ok-more.is) in
+    let four = known.read-blocks.ensures.inverse value.blocks.bytes.now _ ranges (subst (λ it. Walks it value.blocks.bytes.now ranges) largest walks) count three.1 in
+    let marks = ecn_some _ value.ecn counted known.if-ecn.is in
+    let five = known.read.ensures.inverse marks.0 rest marks.2 (four.1 ∙ ap (λ it. counts it ++ rest) marks.1) in
+    grind_qf only (five.0, known.in_err-read.is)
+
+pub ack-impl-Ack-a-read-returns-clause-inverse {𝓁} : needs.ack-impl-Ack-a-read-returns-clause-inverse-goal {𝓁}
+ack-impl-Ack-a-read-returns-clause-inverse known value body rest reads is =
+    let (ranges, more, walks, sized, split, fits, delay_fits, more_fits, counted, untimed, no_times) = reads in
+    let whole = whole_ack _ (varint value.blocks.largest) (varint value.delay) (varint more) value.blocks.bytes.now (counts value.ecn) rest body split is in
+    let one = known.get_var-largest.ensures.finds (varint value.blocks.largest) _ _ (reads_own _ fits) whole in
+    let two = known.read-delay.ensures.inverse value.delay _ delay_fits one.1 in
+    let three = known.get_var-more.ensures.finds (varint more) _ _ (reads_own _ more_fits) two.1 in
+    let largest : value.blocks.largest ≡ known.in_ok-largest.field-0 = grind_qf only (one.0, known.in_ok-largest.is) in
+    let count : length ranges ≡ known.in_ok-more.field-0 + 1 = sized ∙ grind_qf only (three.0, known.in_ok-more.is) in
+    let four = known.read-blocks.ensures.inverse value.blocks.bytes.now _ ranges (subst (λ it. Walks it value.blocks.bytes.now ranges) largest walks) count three.1 in
+    let blocks : known.in_ok-blocks.field-0 ≡ value.blocks = grind_qf only (four.0, known.in_ok-blocks.is, largest) in
+    let delay : known.in_ok-delay.field-0 ≡ value.delay = grind_qf only (two.0, known.in_ok-delay.is) in
+    let marks : (known.if-ecn.ecn ≡ value.ecn) × (known.if-ecn.buf.rest.now ≡ rest) =
+      elim known.if-ecn.branch [
+        inl way ↦
+          let some_ = ecn_some _ value.ecn counted way.if-ecn.is in
+          let five = way.read.ensures.inverse some_.0 rest some_.2 (four.1 ∙ ap (λ it. counts it ++ rest) some_.1) in
+          (grind_qf only (five.0, way.in_ok-read.is, way.ecn-is, some_.1), grind_qf only (five.1, way.buf-is))
+        | inr way ↦
+          let none_ = ecn_none _ value.ecn counted way.if-ecn.is in
+          (way.ecn-is ∙ sym none_, ap (λ it. it.rest.now) way.buf-is ∙ four.1 ∙ ap (λ it. counts it ++ rest) none_)
+      ] in
+    elim known.if-timestamps.branch [
+      inl way ↦ absurd (grind_qf only (way.if-timestamps.is, untimed))
+      | inr way ↦ grind_qf only (blocks, delay, marks, way.end-buf, way.timestamps-is, no_times)
+    ]
+
+pub ack-impl-Ack-a-read-returns-clause-within {𝓁} : needs.ack-impl-Ack-a-read-returns-clause-within-goal {𝓁}
+ack-impl-Ack-a-read-returns-clause-within known value is =
+    let (_, _, one) = known.get_var-largest.ensures.reads _ known.in_ok-largest.is in
+    let two = known.read-delay.ensures.within _ known.in_ok-delay.is in
+    let (_, _, three) = known.get_var-more.ensures.reads _ known.in_ok-more.is in
+    let four = (known.read-blocks.ensures.reads _ known.in_ok-blocks.is).0 in
+    let front : length known.borrow-read-2.new.rest.now ≤ length known.args.buf.old.rest.now =
+      grind only (one, two, three, four, length-append) in
+    let marks : length known.if-ecn.buf.rest.now ≤ length known.borrow-read-2.new.rest.now =
+      elim known.if-ecn.branch [
+        inl way ↦ grind_qf only (way.read.ensures.within _ way.in_ok-read.is, way.buf-is)
+        | inr way ↦ grind_qf only way.buf-is
+      ] in
+    elim known.if-timestamps.branch [
+      inl way ↦ omega (front, marks, way.read-then-timestamps.ensures.value _ way.in_ok-read-2.is)
+      | inr way ↦ grind_qf only (front, marks, way.end-buf)
+    ]

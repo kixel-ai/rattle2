@@ -95,16 +95,16 @@ impl<'a> AckIter<'a> {
 /// Writes the newest packet of a set, a delay, and the set's ranges.
 pub fn write(out: &mut Vec<u8>, delay: u64, ranges: &ArrayRangeSet)
     requires some { ranges.now ≢ [] }
-    requires apart { specs.Apart ranges.now }
     requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
     requires delay { delay < 2 ^ 62 }
     ensures { out.new ≡ out.old ++ specs.fields delay (specs.newest_first ranges.now) }
 {
+    let count = ranges.len() as u64;
     let mut rest = ranges.iter();
     let Some(first) = rest.next_back() else { unreachable!() };
     write_var(out, first.end - 1);
     write_var(out, delay);
-    write_var(out, ranges.len() as u64 - 1);
+    write_var(out, count - 1);
     write_var(out, first.end - 1 - first.start);
     let mut low = first.start;
     'blocks: while let Some(range) = rest.next_back() {

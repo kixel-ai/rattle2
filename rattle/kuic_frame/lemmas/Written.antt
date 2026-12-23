@@ -1,0 +1,11 @@
+-- What is written is read.
+from Prim.Native.Nat use ℕ
+from std.List use List, append_assoc, ◌++◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub flat : (a b c d e rest : List ℕ)
+    → (a ++ (b ++ (c ++ (d ++ e)))) ++ rest ≡ a ++ (b ++ (c ++ (d ++ (e ++ rest))))
+flat a b c d e rest =
+    append_assoc a (b ++ (c ++ (d ++ e))) rest
+    ∙ ap (λ it. a ++ it) (append_assoc b (c ++ (d ++ e)) rest
+      ∙ ap (λ it. b ++ it) (append_assoc c (d ++ e) rest ∙ ap (λ it. c ++ it) (append_assoc d e rest)))

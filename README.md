@@ -246,7 +246,7 @@ Some of its rules guard against Rust's own undefined behavior:
 | `&[T]` and `&mut [T]` of such a struct | The same, with no copy |
 | A public `enum` | [A Rust enum](#enums-and-buffers) with the same variants, whose data can be anything in this table but a callback or a reference to a type of the crate. One with an invariant is refused |
 | `Vec<u8>`, `&mut Vec<u8>` | [The same](#enums-and-buffers), with no copy |
-| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused |
+| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused, and so is a callback that takes or gives a type of the crate or a `Vec` |
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
 | Any other `Vec`, `Box`, `Duration` and others of the library | Refused |

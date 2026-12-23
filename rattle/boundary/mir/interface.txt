@@ -90,7 +90,7 @@ public_fn boundary::crossing::swapped {
 }
 public_fn boundary::crossing::encode {
     parameter "Signal" "boundary::crossing::Signal"
-    parameter "&mut Vec<u8>"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
 }
 public_fn boundary::crossing::decode {
     parameter "&[u8]"
@@ -138,14 +138,14 @@ public_fn boundary::crossing::part {
     result "Part<'a>" "boundary::crossing::Part"
 }
 public_fn boundary::crossing::extended {
-    parameter "Vec<u8>"
+    parameter "Vec<u8>" "alloc::vec::Vec"
     parameter "&[u8]"
-    result "Vec<u8>"
+    result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn boundary::crossing::cut {
-    parameter "&mut Vec<u8>"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
     parameter "usize"
-    result "Option<Vec<u8>>"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
 }
 public_type boundary::crossing::Small {
     derive "Clone"

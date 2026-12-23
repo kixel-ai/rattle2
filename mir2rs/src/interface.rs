@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// A type as the source writes it, and the paths of the crate's own types in it, in the same order.
+/// A type as the source writes it, and the paths of the crate's own types and of `Vec` in it, in the same order.
 #[derive(Debug)]
 pub struct Written {
     pub text: String,

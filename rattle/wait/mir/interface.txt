@@ -130,7 +130,7 @@ public_fn "wait::ticket::impl-WokenTicket::deliver" {
 }
 public_fn wait::ticket::deliver_all {
     generic "D"
-    parameter "Vec<WokenTicket>" "wait::ticket::WokenTicket"
+    parameter "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
     parameter "&mut D"
     clause "ensures"
     clause "total_if"
@@ -211,7 +211,7 @@ public_fn "wait::table::impl-WaitTable::change" {
     on "WaitTable" "wait::table::WaitTable"
     receiver "&mut self" "wait::table::WaitTable"
     parameter "State" "wait::state::State"
-    result "Vec<WokenTicket>" "wait::ticket::WokenTicket"
+    result "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
     clause "ensures"
     clause "ensures"
     clause "ensures"
@@ -249,7 +249,7 @@ public_fn "wait::table::impl-WaitTable::copy" {
 public_fn "wait::table::impl-WaitTable::write" {
     on "WaitTable" "wait::table::WaitTable"
     receiver "&self" "wait::table::WaitTable"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
 }
 public_fn "wait::table::impl-WaitTable::cancel" {
     on "WaitTable" "wait::table::WaitTable"
@@ -312,7 +312,7 @@ public_fn "wait::signal::impl-Signal::copy" {
 public_fn "wait::signal::impl-Signal::write" {
     on "Signal" "wait::signal::Signal"
     receiver "&self" "wait::signal::Signal"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }
@@ -397,7 +397,7 @@ public_fn "wait::queue::impl-Queue-u64::copy" {
 public_fn "wait::queue::impl-Queue-u64::write" {
     on "Queue<u64>" "wait::queue::Queue"
     receiver "&self" "wait::queue::Queue"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }
@@ -529,7 +529,7 @@ public_fn "wait::tasks::impl-Tasks::copy" {
 public_fn "wait::tasks::impl-Tasks::write" {
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }

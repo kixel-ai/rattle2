@@ -121,6 +121,10 @@ impl Surface {
                 ok.find(paths)?;
                 err.find(paths)
             }
+            Surface::Vec | Surface::VecMut { .. } => match paths.next() {
+                Some(it) if it == VEC => Ok(()),
+                _ => Err("its `Vec` isn't the library's".into()),
+            },
             Surface::Named { name, path, .. } => {
                 let found = paths.next();
                 if found.is_none_or(|it| it.rsplit("::").next() != Some(name)) {
@@ -162,6 +166,24 @@ impl Surface {
             Surface::Option(inner) => inner.has_reference(),
             Surface::Result(ok, err) => ok.has_reference() || err.has_reference(),
             _ => false,
+        }
+    }
+
+    /// Whether a callback can take or give it. The code that calls one has no name for the types of the crate.
+    fn is_plain(&self) -> bool {
+        match self {
+            Surface::Unit
+            | Surface::Scalar(_)
+            | Surface::Float(_)
+            | Surface::MaybeNan(_)
+            | Surface::Str { .. } => true,
+            Surface::Slice { element: it, .. } | Surface::Option(it) => it.is_plain(),
+            Surface::Result(ok, err) => ok.is_plain() && err.is_plain(),
+            Surface::Vec
+            | Surface::VecMut { .. }
+            | Surface::Named { .. }
+            | Surface::Reference { .. }
+            | Surface::Callback(_) => false,
         }
     }
 
@@ -422,15 +444,8 @@ impl Parser<'_> {
         {
             return Err("a callback's own types have a named lifetime".into());
         }
-        if parameters
-            .iter()
-            .chain([&result])
-            .any(Surface::has_reference)
-        {
-            return Err(
-                "no rule for a reference to a type of the crate in a callback, or to a `Vec`"
-                    .into(),
-            );
+        if !parameters.iter().chain([&result]).all(Surface::is_plain) {
+            return Err("no rule for a type of the crate or a `Vec` in a callback".into());
         }
         let mut is_unconditional = false;
         while self.take("+") {

@@ -164,7 +164,7 @@ fn types_that_safe_rust_cannot_give() {
         "no rule for what its reference leads to",
     );
     cannot_export(
-        &takes("Vec<u8>"),
+        &function("parameter \"Vec<u8>\" \"alloc::vec::Vec\"\nresult \"u32\""),
         &mir("u32"),
         "`Vec<u8>` in the source is u32 in its MIR",
     );
@@ -386,16 +386,20 @@ fn a_borrow_cannot_carry_a_callback_away() {
     let keeps = with("&mut (dyn FnMut(u8) + Unconditional)");
     cannot_export(&keeps, dynamic, "its result could keep the callback");
 
-    // MIR doesn't say where that leads, so nothing could check that the closure takes the same.
+    // What calls a closure is in the module `mir`, which has no name for these.
     for callback in [
         "&mut (dyn FnMut(&T) + Unconditional)",
         "&mut (dyn FnMut(Option<&Self>) + Unconditional)",
         "&(dyn Fn() -> &T + Unconditional)",
+        "&mut (dyn FnMut(T) + Unconditional)",
+        "&mut (dyn FnMut(&[T]) + Unconditional)",
+        "&(dyn Fn() -> Result<u8, T> + Unconditional)",
+        "&mut (dyn FnMut(Vec<u8>) + Unconditional)",
     ] {
         cannot_export(
             &with(callback),
             dynamic,
-            "no rule for a reference to a type of the crate in a callback",
+            "no rule for a type of the crate or a `Vec` in a callback",
         );
     }
 }
@@ -553,7 +557,12 @@ fn enums_that_rust_cannot_have() {
 #[test]
 fn references_to_what_rust_lays_out_itself() {
     let vec = |ty: &str, result: &str, more: &str| {
-        let interface = function(&format!("parameter \"{ty}\"\nresult {result}"))
+        let path = if ty.contains("Vec") {
+            "\"alloc::vec::Vec\""
+        } else {
+            ""
+        };
+        let interface = function(&format!("parameter \"{ty}\" {path}\nresult {result}"))
             + "public_type c::R {\nlifetime \"'a\"\nderive \"Copy\"\n}\n"
             + "public_type c::T {\nderive \"Copy\"\n}\n";
         let mir = format!(
@@ -597,20 +606,20 @@ fn references_to_what_rust_lays_out_itself() {
         let error = vec(ty, result, mir).expect_err(ty);
         assert!(error.contains(message), "{ty}, {result}: {error}");
     }
-    let given = function("result \"&'static mut Vec<u8>\"");
+    let given = function("result \"&'static mut Vec<u8>\" \"alloc::vec::Vec\"");
     let mir = "fn c::f() -> non_null { let _0: non_null return _0 }";
     cannot_export(&given, mir, "has to be a function's own parameter");
-    let optional = function("parameter \"Option<&mut Vec<u8>>\"");
+    let optional = function("parameter \"Option<&mut Vec<u8>>\" \"alloc::vec::Vec\"");
     let mir = "fn c::f(_0: t1) -> unit { term t0 = non_null term t1 = core::option::Option<t0> return 0:unit }
         type core::option::Option<t0> { variant() variant(t0) }";
     cannot_export(&optional, mir, "has to be a function's own parameter");
     let callback = function("parameter \"&mut (dyn FnMut(&mut Vec<u8>) + Unconditional)\"");
     let mir = "fn c::f(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:unit }
         type core::object::MutDyn<t0> { variant(non_null, non_null) }";
-    cannot_export(&callback, mir, "in a callback, or to a `Vec`");
+    cannot_export(&callback, mir, "or a `Vec` in a callback");
 
     // Another allocator could have made the block.
-    let other = function("parameter \"Vec<u8>\"");
+    let other = function("parameter \"Vec<u8>\" \"alloc::vec::Vec\"");
     let mir = format!(
         "fn c::f(_0: t3) -> unit {{ {} return 0:unit }} {VEC} type c::Mine {{ variant() }}",
         BYTES.replace("t1 = alloc::alloc::Global", "t1 = c::Mine")
@@ -627,6 +636,11 @@ fn references_to_what_rust_lays_out_itself() {
         "variant(usize, non_null, usize)",
     );
     cannot_export(&other, &mir, "its `Vec` isn't the one that mir2rs knows");
+
+    // A `Vec` of another crate, of which `mirtext` gives no path.
+    let mir = "fn c::f(_0: non_null) -> unit { return 0:unit }";
+    let message = "its `Vec` isn't the library's";
+    cannot_export(&function("parameter \"&mut Vec<u8>\""), mir, message);
 
     // An enum, by reference and in a slice.
     let on_enum = |ty: &str, lines: &str, mir: &str| {

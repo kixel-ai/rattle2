@@ -147,3 +147,18 @@ size:
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
     quest gate python3 -I rattle/moq_wire/bugs.py
+
+# Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
+kuic-base count="2000000":
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- {{ count }}
+
+# Record what kuic itself answers, which `just ci` compares with rattle/kuic_base. Then run `just mir kuic_base`.
+kuic-base-record:
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- record >.tmp/kuic/moq.txt
+    mv .tmp/kuic/moq.txt rattle/kuic_base/moq.txt
+
+# Check that Rattle refuses planted bugs in rattle/kuic_base. `just mir kuic_base` proves it.
+kuic-base-bugs: toolchain
+    quest gate python3 -I rattle/kuic_base/bugs.py

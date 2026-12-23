@@ -11,7 +11,7 @@ import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
 
-**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) are ported too: no bytes from a peer make them panic, read out of bounds or run forever. So are [its authorization decisions](#authorization): a token never grants more than its key's scope.
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) are ported too: no bytes from a peer make them panic, read out of bounds or run forever. So are [kodecs' H.265 and RTMP parsers](#kodecs-parsers), and moq's [authorization decisions](#authorization): a token never grants more than its key's scope.
 
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [102 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [108 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -42,6 +42,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
 | [moq's archive core](#archive-core) gives each stored key one meaning, holds no more than its caps, and writes and reads an archive in an order that shows no wrong end | **Proven** by Rattle, about its MIR and [a model of the store](#archive-core) |
 | That core does the same as moq's own | **Tested**, except for its loader and cuts, [which moq doesn't have yet](#archive-core) |
+| [kodecs' H.265 and RTMP parsers](#kodecs-parsers) never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
+| They read the same as kodecs' own | **Tested**, [as below](#kodecs-parsers) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -986,6 +988,31 @@ As in moq, `authorize` doesn't check the token's root. [A malformed one](rattle/
 
 Not ported: what retention deletes by age, groups that a deleted object tore, the objects that hold a group or are around a time, a late record that turns lost groups into skipped ones, writing an object, and the JSON of `.info` and `end`. No proof says that sorted keys are in the order of their content, so the index checks the order itself.
 
+## kodecs' parsers
+
+Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`b89032a`](https://github.com/moq-dev/kodecs/tree/b89032a7058717ac734cfb72b24da6d4bb192446) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| AMF0 containers nest at most 64 deep, and so does our recursion | **Proven.** How much stack that takes isn't |
+| A peer's unfinished RTMP messages promise at most 64 MiB, on at most 256 chunk streams | **Proven**, as invariants of [`Decoder`](rattle/kodecs_rtmp_wire/src/chunk.rt) |
+| Both read the same as kodecs' own, errors included | **Tested** by [`just kodecs`](parity/kodecs/src): in 45 seconds, 63 million RTMP inputs and a million H.265 streams, both mutated from kodecs' own fixtures and made up |
+| AMF0 that was decoded once reads again without an error, and the distances between pictures fit in 32 bits | **Tested.** If not, it is an error and no panic |
+
+**The Rust is tested** on 488 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
+
+**It sees mistakes.** `just kodecs-bugs` plants 14 bugs, such as AMF0 without its limit, an Exp-Golomb code that shifts out all of its bits, and a chunk of one byte too many. Rattle refuses each for the goal that it breaks. The recorded inputs find all but a read past the end of the input, where a run without proofs finds any byte.
+
+A few things differ from kodecs:
+
+- An H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits.
+- An SPS that comes again always has its PPSs read again, where kodecs compares it first. The result is the same.
+- RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
+- A caller passes in the handshake's random numbers, and a message copies its data.
+- AMF0 is written to the caller's buffer, so an error leaves what came before it there. kodecs then returns nothing.
+- In Rust, the H.265 structs are opaque. All they give is [a trace of every field](rattle/kodecs_h265/src/trace.rt), which is enough to compare them but not to replace kodecs' own.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -1047,7 +1074,7 @@ just slab-bench bench           # time the slabs beside moq's frames, or count i
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just kongest-bugs               # check that Rattle refuses planted bugs in it
-just drift                      # list what changed in moq since we ported it
+just drift                      # list what changed in moq and kodecs since we ported it
 just mir                        # prove what we ship as Rust again, and rewrite their MIR and answers (or name some: just mir moq_wire)
 just wire                       # compare the wire codecs with moq's own crates on random inputs
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
@@ -1060,6 +1087,9 @@ just archive-record             # record moq's answers again, for `just ci` to c
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-bugs                  # check that Rattle refuses planted bugs in moq_auth and its prefixes, and that its interpreter sees them
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
+just kodecs                     # compare the kodecs parsers with kodecs' own crates on random inputs
+just kodecs-record              # record kodecs' answers again, for `just ci` to compare with
+just kodecs-bugs                # check that Rattle refuses planted bugs in the kodecs parsers
 just route                      # compare the route layer with kixel-net and moq-net on random scripts
 just route-bugs                 # check that Rattle refuses planted bugs in the route layer, and that its interpreter sees them
 just model                      # compare what moq-net decides about groups and frames with moq-net on random scripts

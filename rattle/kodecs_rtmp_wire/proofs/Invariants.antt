@@ -1,0 +1,155 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kodecs_rtmp_wire.crate.given use
+    amf0-encode-size-type, amf0-encode_array-given, amf0-encode_array-size-type, amf0-encode_object-given,
+    amf0-encode_object-size-type, amf0-impl-Properties-a-get-given, amf0-impl-Reader-a-elements-given,
+    amf0-impl-Reader-a-elements-size-type, amf0-impl-Reader-a-number-given, amf0-impl-Reader-a-properties-given,
+    amf0-impl-Reader-a-properties-size-type, amf0-impl-Reader-a-value-size-type, amf0-impl-Values-a-decode-given,
+    cases-amf0_encoded-given, cases-decode_chunks-given, cases-handshake-given, cases-put_properties-given,
+    cases-put_properties-size-type, cases-put_value-size-type, cases-put_values-given, cases-put_values-size-type,
+    cases-serializer-given,
+    handshake-digest_at-given, handshake-impl-Handshake-packet1-given, chunk-find-given,
+    chunk-impl-Decoder-read-given, serializer-impl-Encoder-encode-given, sha256-compress-given, sha256-hmac-given,
+    sha256-impl-Sha256-finish-given
+from Rattle.kodecs_rtmp_wire.specs use Poisoned, Sound, turn
+from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌≡◌, ◌^◌
+
+-- ---- AMF0: a container at depth 64 is refused, so each step into one is a step towards 0
+
+abbrev pub amf0-impl-Reader-a-value-size {𝓁} : amf0-impl-Reader-a-value-size-type {𝓁}
+amf0-impl-Reader-a-value-size self depth = 2 * (65 - depth)
+
+abbrev pub amf0-impl-Reader-a-properties-size {𝓁} : amf0-impl-Reader-a-properties-size-type {𝓁}
+amf0-impl-Reader-a-properties-size self depth = 2 * (65 - depth) - 1
+
+abbrev pub amf0-impl-Reader-a-elements-size {𝓁} : amf0-impl-Reader-a-elements-size-type {𝓁}
+amf0-impl-Reader-a-elements-size self depth = 2 * (65 - depth) - 1
+
+abbrev pub amf0-encode-size {𝓁} : amf0-encode-size-type {𝓁}
+amf0-encode-size value depth out = 2 * (65 - depth)
+
+abbrev pub amf0-encode_object-size {𝓁} : amf0-encode_object-size-type {𝓁}
+amf0-encode_object-size properties depth out = 2 * (65 - depth) - 1
+
+abbrev pub amf0-encode_array-size {𝓁} : amf0-encode_array-size-type {𝓁}
+amf0-encode_array-size values depth out = 2 * (65 - depth) - 1
+
+abbrev pub amf0-impl-Reader-a-number {𝓁} : amf0-impl-Reader-a-number-given {𝓁, _}
+amf0-impl-Reader-a-number = record {
+  bytes = λ now. (now.i ≤ now.count) × (now.value < 256 ^ now.i);
+  bytes-measure = λ now. now.count - now.i;
+}
+
+abbrev pub amf0-impl-Reader-a-properties {𝓁} : amf0-impl-Reader-a-properties-given {𝓁, _}
+amf0-impl-Reader-a-properties = record {
+  properties = λ now. length now.self.old.rest.now ≤ length now.args.self.old.rest.now;
+  properties-measure = λ now. length now.self.rest.now;
+}
+
+abbrev pub amf0-impl-Reader-a-elements {𝓁} : amf0-impl-Reader-a-elements-given {𝓁, _}
+amf0-impl-Reader-a-elements = record {
+  elements = λ now.
+    (length now.self.old.rest.now ≤ length now.start.now)
+    × (length now.start.now ≤ length now.args.self.old.rest.now);
+  elements-measure = λ now. now.left;
+}
+
+abbrev pub amf0-impl-Values-a-decode {𝓁} : amf0-impl-Values-a-decode-given {𝓁, _}
+amf0-impl-Values-a-decode = record {
+  values = λ now. now.count + length now.reader.rest.now ≤ length now.bytes.now;
+  values-measure = λ now. length now.reader.rest.now;
+}
+
+abbrev pub amf0-impl-Properties-a-get {𝓁} : amf0-impl-Properties-a-get-given {𝓁, _}
+amf0-impl-Properties-a-get = record { properties = λ _. ⊤; properties-measure = λ now. length now.rest.bytes.now }
+
+abbrev pub amf0-encode_object {𝓁} : amf0-encode_object-given {𝓁, _}
+amf0-encode_object = record { properties = λ _. ⊤; properties-measure = λ now. length now.rest.bytes.now }
+
+abbrev pub amf0-encode_array {𝓁} : amf0-encode_array-given {𝓁, _}
+amf0-encode_array = record { values = λ _. ⊤; values-measure = λ now. now.rest.count }
+
+-- ---- SHA-256
+
+abbrev pub sha256-compress {𝓁} : sha256-compress-given {𝓁, _}
+sha256-compress = record {
+  load = λ now. (now.i ≤ 16) × (length now.words ≡ 64);
+  load-measure = λ now. 16 - now.i;
+  extend = λ now. (16 ≤ now.i) × (length now.words ≡ 64);
+  extend-measure = λ now. 64 - now.i;
+  rounds = λ _. ⊤;
+  rounds-measure = λ now. 64 - now.round;
+}
+
+abbrev pub sha256-impl-Sha256-finish {𝓁} : sha256-impl-Sha256-finish-given {𝓁, _}
+sha256-impl-Sha256-finish = record {
+  loop-hash = λ _. ⊤;
+  loop-byte = λ _. ⊤;
+  words = λ now. length now.digest ≡ 32;
+  words-measure = λ now. 8 - now.i;
+}
+
+abbrev pub sha256-hmac {𝓁} : sha256-hmac-given {𝓁, _}
+sha256-hmac = record { key = λ _. ⊤; key-measure = λ now. 64 - now.i }
+
+-- ---- The handshake
+
+abbrev pub handshake-digest_at {𝓁} : handshake-digest_at-given {𝓁, _}
+handshake-digest_at = record { compare = λ _. ⊤; compare-measure = λ now. 32 - now.i }
+
+abbrev pub handshake-impl-Handshake-packet1 {𝓁} : handshake-impl-Handshake-packet1-given {𝓁, _}
+handshake-impl-Handshake-packet1 = record {
+  random = λ now. (8 ≤ now.at) × (length now.packet ≡ 1536);
+  random-measure = λ now. 1536 - now.at;
+  digest = λ now. length now.packet ≡ 1536;
+  digest-measure = λ now. 32 - now.i;
+}
+
+-- ---- Chunks
+
+abbrev pub chunk-find {𝓁} : chunk-find-given {𝓁, _}
+chunk-find = record { streams = λ _. ⊤; streams-measure = λ now. length now.streams - now.i }
+
+-- Each round reads a header, or it is the first and there was one.
+abbrev pub chunk-impl-Decoder-read {𝓁} : chunk-impl-Decoder-read-given {𝓁, _}
+chunk-impl-Decoder-read = record {
+  chunks = λ now. (now.self.old.stage ≡ Poisoned → ⊥) × Sound now.self.old;
+  chunks-measure = λ now. 2 * (length now.self.input - now.self.start) + turn now.self.stage;
+}
+
+abbrev pub serializer-impl-Encoder-encode {𝓁} : serializer-impl-Encoder-encode-given {𝓁, _}
+serializer-impl-Encoder-encode = record { chunks = λ _. ⊤; chunks-measure = λ now. length now.rest }
+
+-- ---- The cases
+
+abbrev pub cases-put_value-size {𝓁} : cases-put_value-size-type {𝓁}
+cases-put_value-size value depth out = 2 * (65 - depth)
+
+abbrev pub cases-put_values-size {𝓁} : cases-put_values-size-type {𝓁}
+cases-put_values-size values depth out = 2 * (65 - depth) + 1
+
+abbrev pub cases-put_properties-size {𝓁} : cases-put_properties-size-type {𝓁}
+cases-put_properties-size properties depth out = 2 * (65 - depth) + 1
+
+abbrev pub cases-amf0_encoded {𝓁} : cases-amf0_encoded-given {𝓁, _}
+cases-amf0_encoded = record { values = λ _. ⊤; values-measure = λ now. now.rest.count }
+
+abbrev pub cases-put_values {𝓁} : cases-put_values-given {𝓁, _}
+cases-put_values = record { values = λ _. ⊤; values-measure = λ now. now.rest.count }
+
+abbrev pub cases-put_properties {𝓁} : cases-put_properties-given {𝓁, _}
+cases-put_properties = record { properties = λ _. ⊤; properties-measure = λ now. length now.rest.bytes.now }
+
+abbrev pub cases-handshake {𝓁} : cases-handshake-given {𝓁, _}
+cases-handshake = record { pieces = λ _. ⊤; pieces-measure = λ now. length now.pieces.rest.now }
+
+abbrev pub cases-decode_chunks {𝓁} : cases-decode_chunks-given {𝓁, _}
+cases-decode_chunks = record {
+  pieces = λ now. Sound now.decoder;
+  pieces-measure = λ now. length now.pieces.rest.now;
+  messages = λ now. Sound now.decoder;
+}
+
+abbrev pub cases-serializer {𝓁} : cases-serializer-given {𝓁, _}
+cases-serializer = record { steps = λ _. ⊤; steps-measure = λ now. length now.rest; fill = λ _. ⊤ }

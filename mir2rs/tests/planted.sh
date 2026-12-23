@@ -9,17 +9,20 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# name | how the tests are built | file | what is there | what replaces it | what the failure says
+# name | the crates that are tested | how the tests are built | file | what is there | what replaces it | what the failure says
 planted='
-arithmetic|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
-precondition|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
-field-offset|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
-bounds|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
-leak|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+arithmetic|spike boundary|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
+precondition|spike boundary|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+field-offset|spike boundary|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
+bounds|spike boundary|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+leak|spike boundary|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+comb-float|comb|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
+comb-precondition|comb|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+comb-bounds|comb|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 '
 
 plant() {
-	IFS='|' read -r name build file rule mistake message <<<"$1"
+	IFS='|' read -r name crates build file rule mistake message <<<"$1"
 	copy=$work/$name
 	mkdir -p "$copy"
 	git ls-files -z -co --exclude-standard | xargs -0 cp --parents -t "$copy" 2>"$work/$name.missing" || true
@@ -32,8 +35,12 @@ plant() {
 	PY
 	cd "$copy"
 	export CARGO_TARGET_DIR=$copy/target
-	cargo run -q -p mir2rs -- generated/spike/mir2rs.toml generated/boundary/mir2rs.toml
-	arguments=(test --no-fail-fast -p spike -p boundary --test interpreter)
+	configs=() arguments=(test --no-fail-fast --test interpreter)
+	for crate in $crates; do
+		configs+=("generated/$crate/mir2rs.toml")
+		arguments+=(-p "$crate")
+	done
+	cargo run -q -p mir2rs -- "${configs[@]}"
 	if [ "$build" = asan ]; then
 		cargo=mir2rs/tests/asan.sh
 	else

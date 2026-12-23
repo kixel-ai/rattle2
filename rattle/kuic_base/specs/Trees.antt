@@ -1,0 +1,26 @@
+-- The set that keeps its ranges in a tree, as runs that have their last number.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
+from Rattle.kuic_base.specs.Sets use Intervals
+from Rattle.rangemap.specs.Ranges use Bounded, Kept, NonAdjacent, Runs
+from native.Bool use ltb
+from std.Bool use cond, true, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+
+-- The same ranges, with the number after the last in its place.
+abbrev pub halves : Runs (Unit {0}) → Intervals
+halves [] = []
+halves (run ∷ rest) = (run.0, run.1.0 + 1) ∷ halves rest
+
+-- What `rangemap` keeps, and that no range has the last `u64`, since nothing could be after it.
+abbrev pub Tree : Runs (Unit {0}) → Type 0
+Tree runs = Kept runs × NonAdjacent (λ _ _. true) runs × Bounded (2 ^ 64 - 1) runs
+
+-- The ranges that share a number with this one, which isn't empty.
+abbrev pub meeting : (range : ℕ × ℕ) → Intervals → Intervals
+meeting _ [] = []
+meeting range (one ∷ rest) = cond (ltb one.0 range.1 && ltb range.0 one.1) (one ∷ meeting range rest) (meeting range rest)
+
+abbrev pub first_start : Intervals → Option ℕ
+first_start [] = none
+first_start (range ∷ _) = some range.0

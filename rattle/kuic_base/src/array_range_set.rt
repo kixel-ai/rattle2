@@ -1,0 +1,314 @@
+//! A set of packet numbers that needs no heap for up to two ranges, for `kuic`'s acknowledgements.
+//!
+//! `kuic` merges and cuts ranges one at a time, which moves all after them each time. This finds the ranges that change by two
+//! binary searches, and moves the others once.
+
+use crate::store::Store;
+use std::iter::FusedIterator;
+use std::marker::Model;
+use std::ops::Range;
+
+/// Ranges in order. There is a gap between any two.
+#[derive(Drop)]
+pub struct ArrayRangeSet {
+    ranges: Store,
+    ghost apart: { specs.Apart ranges },
+}
+
+impl Model for ArrayRangeSet {
+    ghost Value = { specs.Intervals };
+    ghost ArrayRangeSet = { λ ranges. ranges };
+}
+
+/// How many ranges at the front end before `at`, or also at it.
+#[total]
+fn ending_before(ranges: &[(u64, u64)], at: u64, with: bool) -> usize
+    requires { specs.Apart ranges.now }
+    ensures within { result ≤ length ranges.now }
+    ensures front { specs.All (λ (it : ℕ × ℕ). specs.passes with it.1 at ≡ true) (take result ranges.now) }
+    ensures rest { specs.All (λ (it : ℕ × ℕ). specs.passes with it.1 at ≡ false) (drop result ranges.now) }
+{
+    let mut low = 0;
+    let mut high = ranges.len();
+    'search: while low < high {
+        let middle = low + (high - low) / 2;
+        let end = ranges[middle].1;
+        if end < at || with && end == at {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+/// How many ranges at the front start before `at`, or also at it.
+#[total]
+fn starting_before(ranges: &[(u64, u64)], at: u64, with: bool) -> usize
+    requires { specs.Apart ranges.now }
+    ensures within { result ≤ length ranges.now }
+    ensures front { specs.All (λ (it : ℕ × ℕ). specs.passes with it.0 at ≡ true) (take result ranges.now) }
+    ensures rest { specs.All (λ (it : ℕ × ℕ). specs.passes with it.0 at ≡ false) (drop result ranges.now) }
+{
+    let mut low = 0;
+    let mut high = ranges.len();
+    'search: while low < high {
+        let middle = low + (high - low) / 2;
+        let start = ranges[middle].0;
+        if start < at || with && start == at {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+impl ArrayRangeSet {
+    #[total]
+    pub fn new() -> ArrayRangeSet
+        ensures { result ≡ [] }
+    {
+        ArrayRangeSet { ranges: Store::new() }
+    }
+
+    /// How many ranges there are.
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+        ensures apart { specs.Apart self.now }
+    {
+        self.ranges.as_slice().len()
+    }
+
+    #[total]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.len() == 0
+    }
+
+    #[total]
+    pub fn contains(&self, x: u64) -> bool
+        ensures { result ≡ specs.covers self.now x }
+    {
+        let ranges = self.ranges.as_slice();
+        let at = ending_before(ranges, x, true);
+        at < ranges.len() && ranges[at].0 <= x
+    }
+
+    /// Adds one number, and says whether it is new. The last `u64` is refused, since no range can end after it.
+    #[total]
+    pub fn insert_one(&mut self, x: u64) -> bool
+        ensures {
+            cond (eqb x (2 ^ 64 - 1)) ((result ≡ false) × (self.new ≡ self.old)) (specs.Inserts (x, x + 1) self.old self.new result)
+        }
+        ensures apart { specs.Apart self.new }
+    {
+        let ranges = &mut self.ranges;
+        if x == u64::MAX {
+            return false;
+        }
+        insert(ranges, x, x + 1)
+    }
+
+    /// Adds numbers, and says whether any is new.
+    #[total]
+    pub fn insert(&mut self, x: Range<u64>) -> bool
+        ensures { specs.Inserts (x.start, x.end) self.old self.new result }
+        ensures apart { specs.Apart self.new }
+    {
+        let ranges = &mut self.ranges;
+        let Range { start, end } = x;
+        if end <= start {
+            return false;
+        }
+        insert(ranges, start, end)
+    }
+
+    /// Takes out numbers, and says whether any was there.
+    #[total]
+    pub fn remove(&mut self, x: Range<u64>) -> bool
+        ensures { specs.Removes (x.start, x.end) self.old self.new result }
+        ensures apart { specs.Apart self.new }
+    {
+        let ranges = &mut self.ranges;
+        let Range { start, end } = x;
+        if end <= start {
+            return false;
+        }
+        remove(ranges, start, end)
+    }
+
+    /// Takes out the first range.
+    #[total]
+    pub fn pop_min(&mut self) -> Option<Range<u64>>
+        ensures {
+            elim result [
+                Some it ↦ (self.old ≡ (it.start, it.end) ∷ self.new) × it.start < it.end
+                | None ↦ (self.old ≡ []) × (self.new ≡ [])
+            ]
+        }
+    {
+        let (start, end) = *self.ranges.as_slice().first()?;
+        self.ranges.cut(0, 1);
+        Some(start..end)
+    }
+
+    /// Every range, in order.
+    #[total]
+    pub fn iter(&self) -> Ranges<'_>
+        ensures { result ≡ self.now }
+    {
+        Ranges { ranges: self.ranges.as_slice() }
+    }
+
+    /// The smallest number.
+    #[total]
+    pub fn min(&self) -> Option<u64>
+        ensures { result ≡ specs.first_start self.now }
+    {
+        Some(self.ranges.as_slice().first()?.0)
+    }
+
+    /// The largest number.
+    #[total]
+    pub fn max(&self) -> Option<u64>
+        ensures {
+            elim result [
+                Some it ↦ (specs.covers self.now it ≡ true) × ((key : ℕ) → specs.covers self.now key ≡ true → key ≤ it)
+                | None ↦ self.now ≡ []
+            ]
+        }
+    {
+        let (_, end) = *self.ranges.as_slice().last()?;
+        Some(end - 1)
+    }
+}
+
+/// Ranges, in order.
+#[derive(Copy, Clone)]
+pub struct Ranges<'a> {
+    ranges: &'a [(u64, u64)],
+}
+
+impl<'a> Model for Ranges<'a> {
+    ghost Value = { specs.Intervals };
+    ghost Ranges = { λ ranges. ranges.now };
+}
+
+impl<'a> Iterator for Ranges<'a> {
+    type Item = Range<u64>;
+
+    ghost next_gives = { specs.Lifted (specs.YieldsFirstBy λ it. (it.start, it.end)) };
+    ghost remaining = { specs.from_first λ it. (it.start, it.end) };
+
+    #[total]
+    fn next(&mut self) -> Option<Range<u64>> {
+        let ((start, end), rest) = self.ranges.split_first()?;
+        self.ranges = rest;
+        Some(*start..*end)
+    }
+}
+
+impl<'a> DoubleEndedIterator for Ranges<'a> {
+    ghost next_back_gives = { specs.Lifted (specs.YieldsLastBy λ it. (it.start, it.end)) };
+    ghost remaining_back = { specs.from_last λ it. (it.start, it.end) };
+
+    #[total]
+    fn next_back(&mut self) -> Option<Range<u64>> {
+        let ((start, end), rest) = self.ranges.split_last()?;
+        self.ranges = rest;
+        Some(*start..*end)
+    }
+}
+
+impl<'a> FusedIterator for Ranges<'a> {}
+
+#[total]
+fn insert(ranges: &mut Store, start: u64, end: u64) -> bool
+    requires ordered { start < end }
+    requires apart { specs.Apart ranges.old }
+    ensures { specs.Inserts (start, end) ranges.old ranges.new result × specs.Apart ranges.new }
+{
+    let all = ranges.as_slice();
+    // Those from `low` to `high` share a number with these, or touch them.
+    let low = ending_before(all, start, false);
+    let high = low + starting_before(&all[low..], end, true);
+    if low == high {
+        ranges.insert(low, (start, end));
+        return true;
+    }
+    let (first, first_end) = all[low];
+    let (_, last_end) = all[high - 1];
+    if first <= start && end <= first_end {
+        return false;
+    }
+    ranges.as_mut_slice()[low] = (start.min(first), end.max(last_end));
+    ranges.cut(low + 1, high);
+    true
+}
+
+#[total]
+fn remove(ranges: &mut Store, start: u64, end: u64) -> bool
+    requires ordered { start < end }
+    requires apart { specs.Apart ranges.old }
+    ensures { specs.Removes (start, end) ranges.old ranges.new result × specs.Apart ranges.new }
+{
+    let all = ranges.as_slice();
+    // Those from `low` to `high` share a number with these.
+    let low = ending_before(all, start, true);
+    let high = low + starting_before(&all[low..], end, false);
+    if low == high {
+        return false;
+    }
+    let (first, _) = all[low];
+    let (_, last_end) = all[high - 1];
+    let (mut at, mut high) = (low, high);
+    if first < start {
+        high = place(ranges, at, high, (first, start));
+        at += 1;
+    }
+    if end < last_end {
+        high = place(ranges, at, high, (end, last_end));
+        at += 1;
+    }
+    ranges.cut(at, high);
+    true
+}
+
+/// Puts a range at `at`, in the place of one of those from there to `high` if there are any. Returns where they end now.
+#[total]
+fn place(ranges: &mut Store, at: usize, high: usize, range: (u64, u64)) -> usize
+    requires ordered { at ≤ high }
+    requires within { high ≤ length ranges.old }
+    ensures within { (at < result) × (result ≤ length ranges.new) }
+    ensures front { take (at + 1) ranges.new ≡ take at ranges.old ++ [ range ] }
+    ensures back { drop result ranges.new ≡ drop high ranges.old }
+{
+    if at < high {
+        ranges.as_mut_slice()[at] = range;
+        high
+    } else {
+        ranges.insert(at, range);
+        high + 1
+    }
+}
+
+impl Clone for ArrayRangeSet {
+    ghost is_clone = { specs.Equal };
+
+    #[total]
+    fn clone(&self) -> ArrayRangeSet {
+        ArrayRangeSet { ranges: self.ranges.clone() }
+    }
+}
+
+impl Default for ArrayRangeSet {
+    ghost is_default = { λ it. it ≡ [] };
+
+    #[total]
+    fn default() -> ArrayRangeSet {
+        ArrayRangeSet::new()
+    }
+}

@@ -1,0 +1,17 @@
+//! Priority conversion between the IETF wire and the MoQ model.
+//!
+//! The wire is lower first, so `127 - priority` keeps one urgency with moq-lite's `priority + 128`: the IETF byte is
+//! always `255 -` the lite byte. The unset priority 0 goes out as 127, one step off the draft's usual 128, to keep that.
+
+/// What a priority that isn't on the wire is.
+pub const DEFAULT_WIRE: u8 = 128;
+
+/// The model's priority of a byte on the wire.
+pub const fn from_wire(priority: u8) -> i8 {
+    (127 - priority as i16) as i8
+}
+
+/// The byte on the wire of the model's priority.
+pub const fn to_wire(priority: i8) -> u8 {
+    (127 - priority as i16) as u8
+}

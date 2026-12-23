@@ -1,0 +1,99 @@
+-- The goals of the framing, of GOAWAY, and of what starts a subgroup's stream.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Messages ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_coding.specs use prefixed, varint
+from Rattle.moq_coding.specs.Lemmas.Varints use not_empty, small
+use Rattle.moq_ietf.crate.needs as needs
+from Rattle.moq_ietf.specs.Fields use group_type, on_draft_18, optional
+from Rattle.moq_coding.types use coding-varint-Form as Form
+from Rattle.moq_ietf.types use group-GroupFlags as GroupFlags
+from std.Bool use cond, false, true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use sym, ◌≡◌
+
+-- A stream's type is small enough for either form.
+type_small : (flags : GroupFlags) → group_type flags < 0x80
+type_small flags = grind auto
+-- One that is there is all of the rest.
+optional_is : (form : Form) (value : ℕ) → optional form (some value) ≡ varint form value ++ []
+optional_is form value = sym (append-nil (varint form value))
+
+pub message-decode_length-returns-in_err-size-clause-inverse {𝓁} : needs.message-decode_length-returns-in_err-size-clause-inverse-goal {𝓁}
+message-decode_length-returns-in_err-size-clause-inverse known len rest is fits =
+    let form = known.args.r.old.form in
+    let read = known.varint-size.ensures.inverse len rest (grind_qf (is, known.if-not-varint_length.is)) (small form len omega) in
+    grind auto
+
+pub message-decode_length-returns-clause-inverse {𝓁} : needs.message-decode_length-returns-clause-inverse-goal {𝓁}
+message-decode_length-returns-clause-inverse known len rest is fits =
+    let form = known.args.r.old.form in
+    let read = known.varint-size.ensures.inverse len rest (grind_qf (is, known.if-not-varint_length.is)) (small form len omega) in
+    grind auto
+
+pub group-impl-GroupHeader-encode-returns-clause-fits {𝓁} : needs.group-impl-GroupHeader-encode-returns-clause-fits-goal {𝓁}
+group-impl-GroupHeader-encode-returns-clause-fits known ok priority =
+    let fits = small known.args.w.old.form 0 omega in
+    grind auto
+
+pub group-impl-GroupHeader-decode-returns-in_err-varint-clause-inverse {𝓁} : needs.group-impl-GroupHeader-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
+group-impl-GroupHeader-decode-returns-in_err-varint-clause-inverse known header rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (group_type header.flags) (varint form header.track_alias ++ (varint form header.group_id ++ (cond header.flags.has_subgroup (varint form header.sub_group_id) [] ++ (cond header.flags.has_priority (header.publisher_priority ∷ []) [] ++ rest)))) (grind (is, append_assoc)) (small form (group_type header.flags) (omega (type_small header.flags))) in
+    grind auto
+
+pub group-impl-GroupHeader-decode-returns-in_err-flags-clause-inverse {𝓁} : needs.group-impl-GroupHeader-decode-returns-in_err-flags-clause-inverse-goal {𝓁}
+group-impl-GroupHeader-decode-returns-in_err-flags-clause-inverse known header rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (group_type header.flags) (varint form header.track_alias ++ (varint form header.group_id ++ (cond header.flags.has_subgroup (varint form header.sub_group_id) [] ++ (cond header.flags.has_priority (header.publisher_priority ∷ []) [] ++ rest)))) (grind (is, append_assoc)) (small form (group_type header.flags) (omega (type_small header.flags))) in
+    grind auto
+
+pub group-impl-GroupHeader-decode-returns-in_err-track_alias-clause-inverse {𝓁} : needs.group-impl-GroupHeader-decode-returns-in_err-track_alias-clause-inverse-goal {𝓁}
+group-impl-GroupHeader-decode-returns-in_err-track_alias-clause-inverse known header rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (group_type header.flags) (varint form header.track_alias ++ (varint form header.group_id ++ (cond header.flags.has_subgroup (varint form header.sub_group_id) [] ++ (cond header.flags.has_priority (header.publisher_priority ∷ []) [] ++ rest)))) (grind (is, append_assoc)) (small form (group_type header.flags) (omega (type_small header.flags))) in
+    grind auto
+
+pub group-impl-GroupHeader-decode-returns-in_err-group_id-clause-inverse {𝓁} : needs.group-impl-GroupHeader-decode-returns-in_err-group_id-clause-inverse-goal {𝓁}
+group-impl-GroupHeader-decode-returns-in_err-group_id-clause-inverse known header rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (group_type header.flags) (varint form header.track_alias ++ (varint form header.group_id ++ (cond header.flags.has_subgroup (varint form header.sub_group_id) [] ++ (cond header.flags.has_priority (header.publisher_priority ∷ []) [] ++ rest)))) (grind (is, append_assoc)) (small form (group_type header.flags) (omega (type_small header.flags))) in
+    grind auto
+
+pub group-impl-GroupHeader-decode-returns-in_err-sub_group_id-clause-inverse {𝓁} : needs.group-impl-GroupHeader-decode-returns-in_err-sub_group_id-clause-inverse-goal {𝓁}
+group-impl-GroupHeader-decode-returns-in_err-sub_group_id-clause-inverse known header rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (group_type header.flags) (varint form header.track_alias ++ (varint form header.group_id ++ (cond header.flags.has_subgroup (varint form header.sub_group_id) [] ++ (cond header.flags.has_priority (header.publisher_priority ∷ []) [] ++ rest)))) (grind (is, append_assoc)) (small form (group_type header.flags) (omega (type_small header.flags))) in
+    grind auto
+
+pub group-impl-GroupHeader-decode-returns-in_err-publisher_priority-clause-inverse {𝓁} : needs.group-impl-GroupHeader-decode-returns-in_err-publisher_priority-clause-inverse-goal {𝓁}
+group-impl-GroupHeader-decode-returns-in_err-publisher_priority-clause-inverse known header rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (group_type header.flags) (varint form header.track_alias ++ (varint form header.group_id ++ (cond header.flags.has_subgroup (varint form header.sub_group_id) [] ++ (cond header.flags.has_priority (header.publisher_priority ∷ []) [] ++ rest)))) (grind (is, append_assoc)) (small form (group_type header.flags) (omega (type_small header.flags))) in
+    grind auto
+
+pub group-impl-GroupHeader-decode-returns-clause-inverse {𝓁} : needs.group-impl-GroupHeader-decode-returns-clause-inverse-goal {𝓁}
+group-impl-GroupHeader-decode-returns-clause-inverse known header rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse (group_type header.flags) (varint form header.track_alias ++ (varint form header.group_id ++ (cond header.flags.has_subgroup (varint form header.sub_group_id) [] ++ (cond header.flags.has_priority (header.publisher_priority ∷ []) [] ++ rest)))) (grind (is, append_assoc)) (small form (group_type header.flags) (omega (type_small header.flags))) in
+    grind auto
+
+pub goaway-impl-Message-a-for-GoAway-a-decode_msg-returns-in_err-varint {𝓁} : needs.goaway-impl-Message-a-for-GoAway-a-decode_msg-returns-in_err-varint-goal {𝓁}
+goaway-impl-Message-a-for-GoAway-a-decode_msg-returns-in_err-varint known  = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let uri = known.str-new_session_uri.ensures.inverse msg.new_session_uri
+        (varint form msg.timeout ++ optional form (on_draft_18 known.args.version msg.request_id))
+        (grind_qf (is)) (grind_qf (fits)) in
+    grind (auto, optional_is, not_empty); }
+
+pub goaway-impl-Message-a-for-GoAway-a-decode_msg-returns {𝓁} : needs.goaway-impl-Message-a-for-GoAway-a-decode_msg-returns-goal {𝓁}
+goaway-impl-Message-a-for-GoAway-a-decode_msg-returns known  = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let uri = known.str-new_session_uri.ensures.inverse msg.new_session_uri
+        (varint form msg.timeout ++ optional form (on_draft_18 known.args.version msg.request_id))
+        (grind_qf (is)) (grind_qf (fits)) in
+    grind (auto, optional_is, not_empty); }

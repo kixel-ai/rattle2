@@ -168,7 +168,7 @@ impl Version {
 
     /// Writes the version's code.
     pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
-        ensures form { w.new.form ≡ w.old.form }
+        ensures grew { specs.Grew w }
     {
         w.varint(self.code())
     }

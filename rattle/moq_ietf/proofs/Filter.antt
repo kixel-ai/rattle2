@@ -1,0 +1,249 @@
+-- The goals of the filters.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Filter ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_coding.specs use varint
+from Rattle.moq_coding.specs.Lemmas.Varints use small
+from Rattle.moq_ietf.specs.Fields use location
+use Rattle.moq_ietf.crate.needs as needs
+from Rattle.moq_ietf.types use Absolute, NextObject, Relative, Unfiltered
+from std.List use append_assoc, ◌++◌
+from std.Option use none, some
+from std.Path use ◌∙◌
+
+pub filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-varint-2-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-decode-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-start-2-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-group-2-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-in_err-object-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto
+
+pub filter-impl-Filter-decode_typed-returns-clause-inverse {𝓁} : needs.filter-impl-Filter-decode_typed-returns-clause-inverse-goal {𝓁}
+filter-impl-Filter-decode_typed-returns-clause-inverse known Unfiltered rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 0 (rest) is (small form 0 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-clause-inverse known NextObject rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 5 (rest) is (small form 5 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-clause-inverse known (Relative groups) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 1 (varint form groups ++ rest) (grind (is, append_assoc)) (small form 1 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-clause-inverse known (Absolute start none) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 2 (location form start ++ rest) (grind (is, append_assoc)) (small form 2 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-clause-inverse known (Absolute start (some record { group = group; object = none })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 3 (location form start ++ (varint form (group - start.group) ++ rest)) (grind (is, append_assoc)) (small form 3 omega) in
+    grind auto
+filter-impl-Filter-decode_typed-returns-clause-inverse known (Absolute start (some record { group = group; object = some object })) rest is fits =
+    let form = known.args.r.old.form in
+    let tag = known.varint.ensures.inverse 4 (location form start ++ (varint form (group - start.group) ++ (varint form object ++ rest))) (grind (is, append_assoc)) (small form 4 omega) in
+    grind auto

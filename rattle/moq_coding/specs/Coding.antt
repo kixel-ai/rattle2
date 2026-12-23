@@ -4,16 +4,24 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.moq_coding.specs.Varint use Fits, byte, varint
 from Rattle.moq_coding.types use
+    Draft18, Draft20, Draft22, Draft23, ietf-Version as Version,
     coding-decode-Decoder as Decoder, coding-encode-Encoder as Encoder,
     coding-error-DecodeError as DecodeError, coding-error-EncodeError as EncodeError,
     coding-varint-Form as Form
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleOwnership.References use MutValue, RefValue
 from native.List use length
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
+
+-- Draft-23 differs from those before it.
+abbrev pub is_latest : Version → Bool
+is_latest Draft18 = false
+is_latest Draft20 = false
+is_latest Draft22 = false
+is_latest Draft23 = true
 
 abbrev pub flag : Bool → ℕ
 flag value = cond value 1 0
@@ -64,7 +72,11 @@ GivesBody _ (Err _) _ _ = ⊥
 abbrev pub Wrote : MutValue Encoder → List ℕ → Type 0
 Wrote w bytes = (w.new.buf ≡ w.old.buf ++ bytes) × (w.new.form ≡ w.old.form)
 
--- The same, but if it failed, it may have appended only some of them.
+-- It only appended.
+abbrev pub Grew : MutValue Encoder → Type 0
+Grew w = (w.new.form ≡ w.old.form) × (length w.old.buf ≤ length w.new.buf)
+
+-- It appended these bytes, or if it failed, maybe some others.
 abbrev pub Encoded : MutValue Encoder → Result (Unit {0}) EncodeError → List ℕ → Type 0
 Encoded w (Ok _) bytes = Wrote w bytes
-Encoded w (Err _) _ = w.new.form ≡ w.old.form
+Encoded w (Err _) _ = Grew w

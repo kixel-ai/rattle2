@@ -1,0 +1,66 @@
+//! The moq-transport GOAWAY message.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::{Message, Version};
+
+/// The most bytes in [`GoAway::new_session_uri`].
+const MAX_URI: usize = 8192;
+
+/// GOAWAY (0x10): the peer should move to another session.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct GoAway<'a> {
+    /// Where to connect instead, or empty for the same place.
+    pub new_session_uri: &'a str,
+    /// How many milliseconds there are to move.
+    pub timeout: u64,
+    /// The first request that the sender did not process. Only in draft-18.
+    pub request_id: Option<u64>,
+}
+
+impl fmt::Debug for GoAway<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The new session URI carries whatever credentials the peer needs to dial it.
+        f.debug_struct("GoAway")
+            .field("new_session_uri_len", &self.new_session_uri.len())
+            .field("timeout", &self.timeout)
+            .field("request_id", &self.request_id)
+            .finish()
+    }
+}
+
+impl<'a> Message<'a> for GoAway<'a> {
+    const ID: u64 = 0x10;
+
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.goaway };
+    ghost Keeps = { specs.KeepsGoAway };
+    ghost Carries = { specs.IsGoAway };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        w.string(self.new_session_uri)?;
+        w.varint(self.timeout)?;
+        // Draft-18 (#1559) added the Request ID; draft-22 removed it again (#1623).
+        match self.request_id {
+            Some(request_id) if matches!(version, Version::Draft18) => w.varint(request_id),
+            _ => Ok(()),
+        }
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<GoAway<'a>, DecodeError> {
+        let new_session_uri = r.str()?;
+        // All drafts cap the New Session URI at 8,192 bytes; a longer one is a protocol violation.
+        if new_session_uri.len() > MAX_URI {
+            return Err(DecodeError::InvalidValue);
+        }
+        let timeout = r.varint()?;
+        // The draft puts the Request ID only on the control stream; whichever stream carries it, it is decoded when
+        // present and otherwise ignored.
+        let request_id = if matches!(version, Version::Draft18) && !r.is_empty() { Some(r.varint()?) } else { None };
+        Ok(GoAway { new_session_uri, timeout, request_id })
+    }
+}

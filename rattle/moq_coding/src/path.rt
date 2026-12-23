@@ -75,7 +75,7 @@ pub fn decode_prefixes(r: &mut Decoder<'_>) -> Result<Prefixes, DecodeError>
 
 /// Writes a set of prefixes.
 pub fn encode_prefixes(w: &mut Encoder, prefixes: &Prefixes) -> Result<(), EncodeError>
-    ensures form { w.new.form ≡ w.old.form }
+    ensures grew { specs.Grew w }
 {
     w.varint(prefixes.len() as u64)?;
     for prefix in prefixes.as_slice() {

@@ -1,0 +1,386 @@
+//! Parameters: numbered values, each only there if its sender has something to say.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::object::{Property, Value};
+
+use crate::{Location, Version};
+
+const MAX_PARAMS: usize = 64;
+/// Maximum byte value length in Key-Value-Pairs per spec Section 1.4.3.
+pub const MAX_KVP_VALUE_LEN: usize = 0xffff;
+
+// ---- Setup Parameters (used in CLIENT_SETUP/SERVER_SETUP) ----
+
+/// The options of a SETUP. An even one has a varint, and an odd one bytes.
+pub mod option {
+    pub const PATH: u64 = 1;
+    pub const AUTHORIZATION_TOKEN: u64 = 3;
+    pub const MAX_AUTH_TOKEN_CACHE_SIZE: u64 = 4;
+    pub const AUTHORITY: u64 = 5;
+    pub const IMPLEMENTATION: u64 = 7;
+    /// Added in draft-22.
+    pub const MAX_REQUEST_UPDATES: u64 = 0x08;
+    /// From the MoQ Cluster extension.
+    pub const HOP_ID: u64 = 0x40B54;
+    /// From the MoQ Cluster extension.
+    pub const RELAY_COST: u64 = 0x40B56;
+    /// From the MoQ Solicit extension.
+    pub const SOLICIT: u64 = 0x40B5A;
+    /// From the MoQ Hidden extension.
+    pub const HIDDEN: u64 = 0x40B5C;
+    /// From the MoQ Active Count extension.
+    pub const ACTIVE_COUNT: u64 = 0x40B64;
+    /// DEFLATE-compressed tracks, from the MoQ Flate extension.
+    pub const FLATE: u64 = 0x40B6A;
+}
+
+/// Whether an option may only be there once. Others may repeat, including GREASE.
+fn is_known(id: u64, version: Version) -> bool {
+    match id {
+        option::MAX_REQUEST_UPDATES => !matches!(version, Version::Draft18),
+        option::PATH
+        | option::AUTHORIZATION_TOKEN
+        | option::MAX_AUTH_TOKEN_CACHE_SIZE
+        | option::AUTHORITY
+        | option::IMPLEMENTATION
+        | option::HOP_ID
+        | option::RELAY_COST
+        | option::SOLICIT
+        | option::HIDDEN
+        | option::ACTIVE_COUNT
+        | option::FLATE => true,
+        _ => false,
+    }
+}
+
+/// SETUP parameters, in the order they were set or decoded.
+///
+/// A handful at most, so a linear scan beats hashing, and the encoding is deterministic.
+#[derive(Default, Clone, Drop)]
+pub struct Parameters {
+    pairs: Vec<Property>,
+}
+
+impl fmt::Debug for Parameters {
+    /// Values can carry credentials, so only their lengths.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut list = f.debug_list();
+        for pair in self.pairs.iter() {
+            match &pair.value {
+                Value::Int(value) => list.entry(&(pair.id, *value)),
+                Value::Bytes(value) => list.entry(&(pair.id, value.len())),
+            };
+        }
+        list.finish()
+    }
+}
+
+impl Parameters {
+    /// Reads pairs up to the end of the buffer.
+    pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<Parameters, DecodeError> {
+        let mut params = Parameters::default();
+        // No count: the pairs run to the end of the buffer. The types are delta-encoded; even is a varint value, odd is
+        // length-prefixed bytes.
+        let mut id: u64 = 0;
+        while !r.is_empty() {
+            if params.pairs.len() >= MAX_PARAMS {
+                return Err(DecodeError::TooMany);
+            }
+            let Some(next) = id.checked_add(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+            id = next;
+            // Unknown SETUP options may repeat, including GREASE; their values still have to be well-formed
+            // Key-Value-Pairs (draft-22 section 9.1).
+            let repeats = is_known(id, version) && params.find(id).is_some();
+            let value = if id % 2 == 0 {
+                if repeats {
+                    return Err(DecodeError::Duplicate);
+                }
+                Value::Int(r.varint()?)
+            } else {
+                let value = r.bytes()?;
+                if value.len() > MAX_KVP_VALUE_LEN {
+                    return Err(DecodeError::BoundsExceeded);
+                }
+                if repeats {
+                    return Err(DecodeError::Duplicate);
+                }
+                Value::Bytes(value.to_vec())
+            };
+            params.pairs.push(Property { id, value });
+        }
+        Ok(params)
+    }
+
+    /// Writes the pairs, in ascending order.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        if self.pairs.len() > MAX_PARAMS {
+            return Err(EncodeError::TooMany);
+        }
+        for pair in self.pairs.iter() {
+            if let Value::Bytes(value) = &pair.value {
+                if value.len() > MAX_KVP_VALUE_LEN {
+                    return Err(EncodeError::BoundsExceeded);
+                }
+            }
+        }
+        encode_pairs(w, self.pairs.clone())
+    }
+
+    fn find(&self, id: u64) -> Option<&Value> {
+        for pair in self.pairs.iter() {
+            if pair.id == id {
+                return Some(&pair.value);
+            }
+        }
+        None
+    }
+
+    fn set(&mut self, id: u64, value: Value) {
+        for pair in self.pairs.iter_mut() {
+            if pair.id == id {
+                pair.value = value;
+                return;
+            }
+        }
+        self.pairs.push(Property { id, value });
+    }
+
+    /// The first varint of this option.
+    pub fn get_varint(&self, id: u64) -> Option<u64> {
+        match self.find(id)? {
+            Value::Int(value) => Some(*value),
+            Value::Bytes(_) => None,
+        }
+    }
+
+    /// Replaces the first varint of this option, or adds it.
+    pub fn set_varint(&mut self, id: u64, value: u64) {
+        self.set(id, Value::Int(value));
+    }
+
+    /// The first bytes of this option.
+    pub fn get_bytes(&self, id: u64) -> Option<&[u8]> {
+        match self.find(id)? {
+            Value::Int(_) => None,
+            Value::Bytes(value) => Some(value),
+        }
+    }
+
+    /// Replaces the first bytes of this option, or adds it.
+    pub fn set_bytes(&mut self, id: u64, value: Vec<u8>) {
+        self.set(id, Value::Bytes(value));
+    }
+}
+
+/// Writes pairs in ascending order, with each number as what it adds to the one before. Equal ones keep their order.
+pub fn encode_pairs(w: &mut Encoder, pairs: Vec<Property>) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    let mut sorted = pairs;
+    sorted.sort_by_key(|pair| pair.id);
+    let mut previous: u64 = 0;
+    for pair in sorted.iter() {
+        // They ascend, so there is always one.
+        let Some(delta) = pair.id.checked_sub(previous) else { return Err(EncodeError::InvalidState) };
+        w.varint(delta)?;
+        previous = pair.id;
+        match &pair.value {
+            Value::Int(value) => w.varint(*value)?,
+            Value::Bytes(value) => w.bytes(value)?,
+        }
+    }
+    Ok(())
+}
+
+// ---- Message Parameter Value Encoding ----
+
+/// A value of a parameter in a message.
+pub trait Param {
+    /// Writes the value, without its number.
+    fn param_encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w };
+
+    /// Reads the value.
+    fn param_decode(r: &mut Decoder<'_>, version: Version) -> Result<Self, DecodeError>;
+
+    /// Whether there is anything to write.
+    fn param_present(&self) -> bool {
+        true
+    }
+
+    /// What a parameter is that appears once more, which most can't.
+    fn param_repeat(self, _next: Self) -> Result<Self, DecodeError>
+    where
+        Self: Drop,
+    {
+        Err(DecodeError::Duplicate)
+    }
+}
+
+impl Param for u8 {
+    fn param_encode(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        w.u8(*self);
+        Ok(())
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, _version: Version) -> Result<u8, DecodeError> {
+        r.u8()
+    }
+}
+
+impl Param for bool {
+    fn param_encode(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        w.bool(*self);
+        Ok(())
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, _version: Version) -> Result<bool, DecodeError> {
+        r.bool()
+    }
+}
+
+impl Param for u64 {
+    fn param_encode(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        w.varint(*self)
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, _version: Version) -> Result<u64, DecodeError> {
+        r.varint()
+    }
+}
+
+impl Param for Location {
+    fn param_encode(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        self.encode(w)
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, _version: Version) -> Result<Location, DecodeError> {
+        Location::decode(r)
+    }
+}
+
+impl<T: Param + Drop> Param for Option<T> {
+    fn param_present(&self) -> bool {
+        self.is_some()
+    }
+
+    fn param_repeat(self, next: Option<T>) -> Result<Option<T>, DecodeError> {
+        match (self, next) {
+            (Some(prev), Some(next)) => Ok(Some(prev.param_repeat(next)?)),
+            _ => Err(DecodeError::Duplicate),
+        }
+    }
+
+    fn param_encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        match self {
+            Some(value) => value.param_encode(w, version),
+            None => Ok(()),
+        }
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, version: Version) -> Result<Option<T>, DecodeError> {
+        Ok(Some(T::param_decode(r, version)?))
+    }
+}
+
+impl<T: Param + Drop> Param for Vec<T> {
+    fn param_present(&self) -> bool {
+        !self.is_empty()
+    }
+
+    fn param_encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        // `encode_params!` writes the key once, so only a single instance fits behind it.
+        match self.as_slice() {
+            [value] => value.param_encode(w, version),
+            _ => Err(EncodeError::Unsupported),
+        }
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, version: Version) -> Result<Vec<T>, DecodeError> {
+        Ok(vec![T::param_decode(r, version)?])
+    }
+
+    fn param_repeat(self, next: Vec<T>) -> Result<Vec<T>, DecodeError> {
+        let mut all = self;
+        for value in next {
+            all.push(value);
+        }
+        Ok(all)
+    }
+}
+
+/// Bytes that are passed on as they are.
+#[derive(Clone, Debug, Default, Drop, PartialEq, Eq)]
+pub struct Opaque(pub Vec<u8>);
+
+impl Param for Opaque {
+    fn param_encode(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        w.bytes(&self.0)
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, _version: Version) -> Result<Opaque, DecodeError> {
+        Ok(Opaque(r.bytes()?.to_vec()))
+    }
+}
+
+/// Writes the parameters that are present, whose numbers must ascend: their count, then each after its number.
+macro_rules! encode_params {
+    ($w:expr, $version:expr, $($key:expr => $val:expr),* $(,)?) => {{
+        let mut count: u64 = 0;
+        $(if $crate::Param::param_present(&$val) { count += 1; })*
+        $w.varint(count)?;
+        let mut previous: u64 = 0;
+        $(
+            if $crate::Param::param_present(&$val) {
+                let key: u64 = $key;
+                // moq-net checks the order when it is compiled. This fails if the numbers don't ascend.
+                let Some(delta) = key.checked_sub(previous) else {
+                    return Err(moq_coding::coding::EncodeError::InvalidState);
+                };
+                $w.varint(delta)?;
+                previous = key;
+                $crate::Param::param_encode(&$val, $w, $version)?;
+            }
+        )*
+        let _ = previous;
+    }};
+}
+
+/// Reads the parameters that a message may have, as a variable for each.
+macro_rules! decode_params {
+    ($r:expr, $version:expr, $($key:expr => $name:ident: $ty:ty $(where $gate:expr)?),* $(,)?) => {
+        // Use internal Option wrapper for duplicate detection, then shadow with Default.
+        $(let mut $name: Option<$ty> = None;)*
+        let count = $r.varint()?;
+        if count > 64 {
+            return Err(moq_coding::coding::DecodeError::TooMany);
+        }
+        let mut key: u64 = 0;
+        for _ in 0..count {
+            let Some(next) = key.checked_add($r.varint()?) else {
+                return Err(moq_coding::coding::DecodeError::BoundsExceeded);
+            };
+            key = next;
+            // A false `where` gate falls through to the refusal instead of validating a value the message is not allowed
+            // to carry.
+            $(
+                if key == $key $(&& ($gate))? {
+                    let value = <$ty as $crate::Param>::param_decode($r, $version)?;
+                    $name = Some(match $name.take() {
+                        None => value,
+                        Some(previous) => $crate::Param::param_repeat(previous, value)?,
+                    });
+                    continue;
+                }
+            )*
+            return Err(moq_coding::coding::DecodeError::InvalidValue);
+        }
+        $(let $name: $ty = $name.unwrap_or_default();)*
+    };
+}

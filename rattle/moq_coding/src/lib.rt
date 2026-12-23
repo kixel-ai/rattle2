@@ -27,3 +27,12 @@ pub enum Format {
     /// Each frame's timestamp.
     Times,
 }
+
+/// In which order groups are delivered.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
+pub enum Order {
+    /// The oldest group first.
+    Ascending,
+    /// The newest group first.
+    Descending,
+}

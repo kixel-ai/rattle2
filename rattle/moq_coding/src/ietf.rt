@@ -28,13 +28,17 @@ impl fmt::Display for Version {
 impl Version {
     /// Whether a control message's Message Length is a varint (draft-23 section 9) rather
     /// than the 16-bit length of every earlier draft.
-    pub fn varint_length(self) -> bool {
+    pub fn varint_length(self) -> bool
+        ensures { result ≡ specs.is_latest self }
+    {
         !matches!(self, Self::Draft18 | Self::Draft20 | Self::Draft22)
     }
 
     /// Whether the PAUSED parameter (0x11) replaces FORWARD (0x10), with the opposite sense
     /// and a default of 0, unpaused (draft-23 section 9.19.18).
-    pub fn paused(self) -> bool {
+    pub fn paused(self) -> bool
+        ensures { result ≡ specs.is_latest self }
+    {
         !matches!(self, Self::Draft18 | Self::Draft20 | Self::Draft22)
     }
 
@@ -47,7 +51,9 @@ impl Version {
 
 impl Version {
     /// How this version lays out a varint.
-    pub fn form(self) -> Form {
+    pub fn form(self) -> Form
+        ensures { result ≡ types.LeadingOnes }
+    {
         Form::LeadingOnes
     }
 }

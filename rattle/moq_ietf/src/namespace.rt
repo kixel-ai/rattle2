@@ -1,0 +1,141 @@
+//! Paths as moq-transport's tuples of fields.
+//!
+//! Each segment is one field, without the path's escapes.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::path::{Error, MAX_PARTS, Path};
+
+/// The most bytes in the fields of a namespace, or of a full track name.
+const MAX_BYTES: usize = 4096;
+
+/// A segment's bytes, without the `\` that escape others.
+fn unescape(segment: &str) -> Vec<u8> {
+    let mut field = Vec::with_capacity(segment.len());
+    let mut escaping = false;
+    for &byte in segment.as_bytes() {
+        escaping = byte == b'\\' && !escaping;
+        if !escaping {
+            field.push(byte);
+        }
+    }
+    field
+}
+
+/// The path whose segments are these fields.
+///
+/// Every `\` and `/` in a field is escaped, the only spelling a path accepts, so each field is one path segment and
+/// every path returns from its own tuple unchanged. A namespace whose separators and escapes push its path past
+/// [`MAX_BYTES`] is refused, as, until the previous release is gone, is a field ending in `/` or holding `//`.
+fn from_tuple(fields: &[&str]) -> Result<Path, Error> {
+    let mut path = String::new();
+    let mut is_first = true;
+    for field in fields {
+        if !is_first {
+            path.push('/');
+        }
+        is_first = false;
+        path.push_str(&kixel_net::path::escape(field));
+        if path.len() > MAX_BYTES {
+            return Err(Error::TooLong);
+        }
+    }
+    Path::new(&path)
+}
+
+/// The fields of a path, and how many bytes they have.
+fn fields(namespace: &Path) -> Result<(Vec<Vec<u8>>, usize), EncodeError> {
+    let mut fields = Vec::new();
+    let mut size: usize = 0;
+    for segment in namespace.parts() {
+        let field = unescape(segment);
+        size = size.saturating_add(field.len());
+        fields.push(field);
+    }
+    // Construction bounds a path's segments, so this re-checks them where they reach the wire.
+    if fields.len() > MAX_PARTS {
+        return Err(EncodeError::BoundsExceeded);
+    }
+    Ok((fields, size))
+}
+
+fn write_fields(w: &mut Encoder, fields: &[Vec<u8>]) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    w.varint(fields.len() as u64)?;
+    for field in fields {
+        w.bytes(field)?;
+    }
+    Ok(())
+}
+
+/// Writes a path as a namespace.
+pub fn encode_namespace(w: &mut Encoder, namespace: &Path) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    write_fields(w, &fields(namespace)?.0)
+}
+
+/// Writes a full track name.
+pub fn encode_track(w: &mut Encoder, namespace: &Path, name: &str) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    let (fields, size) = fields(namespace)?;
+    if size.saturating_add(name.len()) > MAX_BYTES {
+        return Err(EncodeError::BoundsExceeded);
+    }
+    write_fields(w, &fields)?;
+    w.string(name)
+}
+
+fn decode_fields(r: &mut Decoder<'_>) -> Result<(Path, usize), DecodeError> {
+    let count = r.varint()?;
+    if count == 0 {
+        return Ok((Path::empty(), 0));
+    }
+    if count > MAX_PARTS as u64 {
+        return Err(DecodeError::BoundsExceeded);
+    }
+    let mut fields: Vec<&str> = Vec::new();
+    let mut size: usize = 0;
+    for _ in 0..count {
+        let field = r.str()?;
+        if field.is_empty() {
+            return Err(DecodeError::InvalidValue);
+        }
+        size = size.saturating_add(field.len());
+        if size > MAX_BYTES {
+            return Err(DecodeError::BoundsExceeded);
+        }
+        fields.push(field);
+    }
+    Ok((from_tuple(&fields)?, size))
+}
+
+/// Reads a namespace as a path.
+pub fn decode_namespace(r: &mut Decoder<'_>) -> Result<Path, DecodeError> {
+    Ok(decode_fields(r)?.0)
+}
+
+/// Reads a full track name.
+pub fn decode_track<'a>(r: &mut Decoder<'a>) -> Result<(Path, &'a str), DecodeError> {
+    let (namespace, size) = decode_fields(r)?;
+    let name = r.str()?;
+    if size.saturating_add(name.len()) > MAX_BYTES {
+        return Err(DecodeError::BoundsExceeded);
+    }
+    Ok((namespace, name))
+}
+
+/// Whether a namespace is reserved, which draft-20 and later answer as one that does not exist.
+pub fn is_reserved(namespace: &Path, version: crate::Version) -> bool {
+    if matches!(version, crate::Version::Draft18) {
+        return false;
+    }
+    // Reserved literals contain no escapes, so the first field compares as written.
+    match namespace.parts().next() {
+        Some(first) => first == "." || first == ".session",
+        None => false,
+    }
+}

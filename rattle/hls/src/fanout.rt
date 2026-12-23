@@ -1,0 +1,315 @@
+//! What every rendition of a broadcast shares, and the locks of one rendition. From moq-hls's `export/renditions.rs` and
+//! `export/rendition.rs`. A name stands for its hash, and a playlist row for its segment number.
+//!
+//! Each lock has a level, and is taken from the highest to the lowest:
+//!
+//! | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
+//! |---|---|---|---|---|---|---|
+//! | set | claim | feed | watcher | lineage | window | metadata |
+
+use crate::rendition::Rendition;
+use std::sync::{Arc, Leveled, Mutex};
+
+/// A segment that a playlist lists.
+#[derive(Clone, Copy)]
+pub struct Row {
+    pub segment: u64,
+    pub discontinuity: u64,
+}
+
+#[derive(Drop)]
+pub struct Window {
+    pub rows: Vec<Row>,
+    pub is_closed: bool,
+    pub failed: Option<u64>,
+}
+
+/// A rendition's playlist window. A replacement keeps its predecessor's.
+#[derive(Drop)]
+pub struct Live {
+    pub window: Mutex<Window, Leveled>,
+    ghost level: { window ≡ specs.at 1 },
+}
+
+impl Live {
+    pub fn new() -> Live {
+        Live { window: Mutex::with_level(Window { rows: Vec::new(), is_closed: false, failed: None }) }
+    }
+
+    /// Lists a row, and drops the oldest ones past `most`.
+    pub fn push(&self, row: Row, most: usize)
+        total_if { 2 < this-call.lock_limit }
+    {
+        let mut window = self.window.lock();
+        if !window.is_closed {
+            window.rows.push(row);
+            if window.rows.len() > most {
+                window.rows.remove(0);
+            }
+        }
+        window.unlock();
+    }
+
+    pub fn clear(&self)
+        total_if { 2 < this-call.lock_limit }
+    {
+        let mut window = self.window.lock();
+        window.rows.clear();
+        window.unlock();
+    }
+
+    pub fn close(&self, failed: Option<u64>)
+        total_if { 2 < this-call.lock_limit }
+    {
+        let mut window = self.window.lock();
+        if !window.is_closed {
+            window.is_closed = true;
+            window.failed = failed;
+        }
+        window.unlock();
+    }
+
+    pub fn is_empty(&self) -> bool
+        total_if { 2 < this-call.lock_limit }
+    {
+        let window = self.window.lock();
+        let is_empty = window.rows.len() == 0;
+        window.unlock();
+        is_empty
+    }
+
+    pub fn write(&self, words: &mut Vec<u64>)
+        total_if { 2 < this-call.lock_limit }
+    {
+        let window = self.window.lock();
+        for row in window.rows.iter() {
+            words.push(row.segment);
+            words.push(row.discontinuity);
+        }
+        words.push(window.is_closed as u64);
+        words.push(window.failed.unwrap_or(u64::MAX));
+        window.unlock();
+    }
+}
+
+/// Who follows a rendition's media, and for whom.
+#[derive(Drop)]
+pub struct Watcher {
+    pub has_media: bool,
+    pub requests: u64,
+    /// When the media is released, once nobody asks for it.
+    pub idle: Option<u64>,
+    pub is_stopped: bool,
+}
+
+/// What the feed reaches of a rendition. It has no way back to the feed, so that dropping one can't lock it.
+#[derive(Drop)]
+pub struct Target {
+    pub key: u64,
+    pub watcher: Mutex<Watcher, Leveled>,
+    /// The windows of the retired renditions that this one replaced, oldest first. moq-hls links each to the one before.
+    pub lineage: Mutex<Vec<Arc<Live>>, Leveled>,
+    pub live: Arc<Live>,
+    ghost watcher_level: { watcher ≡ specs.at 3 },
+    ghost lineage_level: { lineage ≡ specs.at 2 },
+}
+
+impl Target {
+    pub fn new(key: u64, lineage: Vec<Arc<Live>>) -> Target {
+        let watcher = Watcher { has_media: true, requests: 0, idle: None, is_stopped: false };
+        Target {
+            key,
+            watcher: Mutex::with_level(watcher),
+            lineage: Mutex::with_level(lineage),
+            live: Arc::new(Live::new()),
+        }
+    }
+
+    pub fn stop(&self)
+        total_if { 4 < this-call.lock_limit }
+    {
+        let mut watcher = self.watcher.lock();
+        watcher.is_stopped = true;
+        watcher.idle = None;
+        watcher.has_media = false;
+        watcher.unlock();
+    }
+
+    /// Ends the window where it is.
+    fn cut(&self)
+        total_if { 4 < this-call.lock_limit }
+    {
+        self.stop();
+        self.live.close(None);
+    }
+
+    /// Drops what an earlier run of the publisher listed, also through its predecessors.
+    fn restart(&self)
+        total_if { 4 < this-call.lock_limit }
+    {
+        self.live.clear();
+        let mut lineage = self.lineage.lock();
+        lineage.clear();
+        lineage.unlock();
+    }
+}
+
+/// How often one key's timeline broke.
+#[derive(Clone, Copy)]
+pub struct Count {
+    key: u64,
+    sequence: u64,
+}
+
+#[derive(Drop)]
+pub struct Feed {
+    targets: Vec<Arc<Target>>,
+    counts: Vec<Count>,
+    restarts: u64,
+    generation: Option<u64>,
+    failed: Option<u64>,
+    is_cut: bool,
+}
+
+#[derive(Drop)]
+pub struct Fanout {
+    /// How many rows a playlist has. It never changes, so it needs no lock.
+    pub most: usize,
+    pub feed: Mutex<Feed, Leveled>,
+    ghost level: { feed ≡ specs.at 4 },
+}
+
+impl Fanout {
+    pub fn new(most: usize) -> Fanout {
+        let feed = Feed {
+            targets: Vec::new(),
+            counts: Vec::new(),
+            restarts: 0,
+            generation: None,
+            failed: None,
+            is_cut: false,
+        };
+        Fanout { most, feed: Mutex::with_level(feed) }
+    }
+
+    /// Gives a new rendition what its siblings share, and lets go of what it replaces.
+    pub fn register(&self, target: &Arc<Target>, replaced: Option<Arc<Rendition>>)
+        total_if { 5 < this-call.lock_limit }
+    {
+        let mut feed = self.feed.lock();
+        if let Some(code) = feed.failed {
+            target.live.close(Some(code));
+        }
+        // Nobody else has these any more, and nobody can get them but from here.
+        prune(&mut feed.targets);
+        feed.targets.push(target.clone());
+        drop(replaced);
+        feed.unlock();
+    }
+
+    /// The discontinuity of the next row of this key.
+    pub fn stamp(&self, key: u64, is_broken: bool) -> u64
+        total_if { 5 < this-call.lock_limit }
+    {
+        let mut feed = self.feed.lock();
+        let restarts = feed.restarts;
+        let sequence = count(&mut feed.counts, key, restarts, is_broken);
+        feed.unlock();
+        sequence
+    }
+
+    /// Lists every rendition under this generation. Replacing one drops what was listed under it.
+    pub fn set_generation(&self, generation: Option<u64>)
+        total_if { 5 < this-call.lock_limit }
+    {
+        let mut feed = self.feed.lock();
+        if feed.generation != generation && !feed.is_cut {
+            let is_restart = feed.generation.is_some();
+            feed.generation = generation;
+            if is_restart {
+                feed.restarts = feed.restarts.wrapping_add(1);
+                restart_all(&mut feed.counts);
+                for target in feed.targets.iter() {
+                    target.restart();
+                }
+            }
+        }
+        feed.unlock();
+    }
+
+    /// Ends every window, since another publisher replaced this one.
+    pub fn cut(&self)
+        total_if { 5 < this-call.lock_limit }
+    {
+        let mut feed = self.feed.lock();
+        feed.is_cut = true;
+        for target in feed.targets.iter() {
+            target.cut();
+        }
+        feed.unlock();
+    }
+
+    /// Fails every window, so that no playlist reads as finished.
+    pub fn fail(&self, code: u64)
+        total_if { 5 < this-call.lock_limit }
+    {
+        let mut feed = self.feed.lock();
+        if feed.failed.is_none() && !feed.is_cut {
+            feed.failed = Some(code);
+            for target in feed.targets.iter() {
+                target.live.close(Some(code));
+            }
+        }
+        feed.unlock();
+    }
+
+    pub fn write(&self, words: &mut Vec<u64>)
+        total_if { 5 < this-call.lock_limit }
+    {
+        let feed = self.feed.lock();
+        words.push(feed.targets.len() as u64);
+        words.push(feed.restarts);
+        words.push(feed.generation.unwrap_or(u64::MAX));
+        words.push(feed.failed.unwrap_or(u64::MAX));
+        words.push(feed.is_cut as u64);
+        for count in feed.counts.iter() {
+            words.push(count.key);
+            words.push(count.sequence);
+        }
+        feed.unlock();
+    }
+}
+
+fn prune(targets: &mut Vec<Arc<Target>>) {
+    let mut i = 0;
+    'targets: while i < targets.len() {
+        if Arc::strong_count(&targets[i]) == 1 {
+            targets.swap_remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn count(counts: &mut Vec<Count>, key: u64, restarts: u64, is_broken: bool) -> u64 {
+    let mut i = 0;
+    'counts: while i < counts.len() {
+        if counts[i].key == key {
+            let sequence = counts[i].sequence.wrapping_add(is_broken as u64);
+            counts[i].sequence = sequence;
+            return sequence;
+        }
+        i += 1;
+    }
+    let sequence = restarts.wrapping_add(is_broken as u64);
+    counts.push(Count { key, sequence });
+    sequence
+}
+
+fn restart_all(counts: &mut Vec<Count>) {
+    let mut i = 0;
+    'counts: while i < counts.len() {
+        counts[i].sequence = counts[i].sequence.wrapping_add(1);
+        i += 1;
+    }
+}

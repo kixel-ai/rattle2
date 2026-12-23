@@ -66,6 +66,12 @@ on host +recipe:
 wait: toolchain
     quest gate rattle/wait.sh
 
+# Prove rattle/hls with the pinned Rattle, run its two-thread program, and check that planted bugs are refused.
+hls: toolchain
+    quest gate rattle/prove.sh --executable rattle/hls rattle/hls/players
+    rattle/sandbox.sh --offline --proofs bash -euc 'for _ in {1..20}; do /proofs/players; done'
+    quest gate python3 -I rattle/hls/bugs.py
+
 # Compare the translated wait core with kio (sim, bench or counts), or its lock with a weaker one (order).
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}

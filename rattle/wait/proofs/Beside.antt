@@ -1,0 +1,114 @@
+-- `history::beside` does nothing, and learns that two parts of one state compose.
+from RattleGenerated.Prelude use ThisTarget
+mod Beside {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use as_tuple, tuple_in, tuple_parts
+from Rattle.core.specs.Lemmas.Written use with_clause
+from Rattle.core.specs.Threads.Algebra.Owning {𝓁} use algebra_of, element_definition, its_part
+from Rattle.core.specs.Threads.Algebra.Parts use Composition, IsValid, composed, owned_of
+use Rattle.core.types {𝓁} as core_types
+use Rattle.wait.crate.contracts {𝓁} as contracts
+use Rattle.wait.crate.goals {𝓁} as goals
+use Rattle.wait.crate.src
+from Rattle.wait.specs.History use composition
+from Prim.Native.Nat use ℕ
+from RattleAssertions.Algebra {𝓁} use Algebra
+from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌, ◌⊢◌
+from RattleAssertions.Quantifiers use truth
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use, parameter_in, structure_in
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, aggregate, to_values
+from RattleOwnership.Meaning {𝓁} use mean, own
+from RattleOwnership.Model use Model, left_of, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, item
+from RattleOwnership.References use variant
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Values use first_value, other_values
+from RattleSep.Obtaining use learn
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Steps {𝓁} use assigning, returning
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use along, first, forget, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleStatements.Proofs.DataType {𝓁} use parameters_vary
+from RattleStatements.Proofs.Variance {𝓁} use as_equal
+from RattleTypes.Builtin.Owned {𝓁} use data_in
+from RattleTypes.Rules.Algebras {𝓁} use elements_compose, own_element
+from RattleTypes.Rules.Ownership {𝓁} use unpack
+from RattleTyping.Givens {𝓁} use use_among
+from native.Decide use ℕ_discrete
+from std.List use [], ◌∷◌
+use std.Logic.Dec
+from std.Option use none
+from std.Path use refl, sym, ◌≡◌
+
+-- The type's name keeps its impl's composition, as a second parameter.
+abbrev composition_in : (kept : Name) → Composition
+composition_in kept = (core.algebra-Algebra-kept_in Model kept).compose
+
+abbrev composition_of : (arguments : Name) → Composition
+composition_of a = composition_in (parameter_in core_types.algebra-Element-head a 1)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  element_out : {c : Concrete} {a : Name} (m : Model) (v : Value)
+      → Defines core_types.algebra-Element-head.id (λ b. element_definition (composition_of b))
+      → own (item c core_types.algebra-Element-head.id a) m v ⊢ mean (its_part (composition_of a) m)
+  element_out {c} {a} m v it = unpack c m v it a λ _ below.
+      along (λ kept. mean (its_part (composition_in kept) m))
+        (as_equal (parameters_vary core_types.algebra-Element-head below 1))
+
+  -- Parts of one state compose.
+  they_fit : (one other : Model)
+      → mean (its_part composition one) ∗ mean (its_part composition other)
+        ⊢ truth ((owned_of one).name ≡ (owned_of other).name
+          → IsValid (composed composition (owned_of one).part (owned_of other).part))
+  they_fit one other = by_name (ℕ_discrete (owned_of one).name (owned_of other).name)
+    where
+      A : Algebra
+      A = algebra_of composition
+      by_name : Dec ((owned_of one).name ≡ (owned_of other).name)
+          → mean (its_part composition one) ∗ mean (its_part composition other)
+            ⊢ truth ((owned_of one).name ≡ (owned_of other).name
+              → IsValid (composed composition (owned_of one).part (owned_of other).part))
+      by_name (yes is) =
+          mono itself (along (λ name. own_element A name (owned_of other).part) (sym is))
+          ⨾ elements_compose A (owned_of one).name (owned_of one).part (owned_of other).part
+          ⨾ for_each λ fit. give λ _. fit.1
+      by_name (no differ) = forget ⨾ give λ is. absurd (differ is)
+
+  pub history-beside-by_hand : goals.history-beside
+  history-beside-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.history-beside-uses uses in
+      let has = use_among G B.callees goals.history-beside-uses uses in
+      implementing src.history-beside [] (goal_contract contracts.history-beside-contract none B x) K refl refl
+        λ g _ _ _ _. do
+          let it = has core.algebra-Element-ownership refl
+          let Result =
+              ((contracts.history-beside-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
+          let one = left_of g.0.models
+          let other = left_of (right_of g.0.models)
+          let both = variant 0 [ one, other ]
+          fits ← learn [ "pre" ] (
+              first _
+              ⨾ mono (element_out one _ it) (first _ ⨾ element_out other _ it)
+              ⨾ they_fit one other)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          returning refl
+          leaving [ "pre" ] refl (
+              choosing _ both (
+                first _
+                ⨾ data_in ⦃B = G.runtime.builtins⦄
+                    (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                    (aggregate (concrete_of Result) 0
+                      (to_values [ first_value g.0.values, first_value (other_values g.0.values) ]))
+                    refl
+                ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+                ⨾ with_clause λ _. record { same = (refl, refl); fits = fits }))

@@ -8,12 +8,24 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-rattle/sandbox.sh bash -c 'cd /ours && bazel build --nobuild //mirtext @rattle//tests/first_programs/...'
+# shellcheck source=rattle/pin.sh
+source rattle/pin.sh
+programs=$RATTLE_CACHE/src/rattle/tests/first_programs
+if [ $# = 0 ]; then
+	for folder in "$programs"/*/; do set -- "$@" "$(basename "$folder")"; done
+fi
 
-# As in mir.sh, only a pipe leaves the sandbox.
-rattle/sandbox.sh --offline /ours/first_programs/print.sh "$@" | awk -v out="$work" '
-	/^== / { file = $2 ~ /^[a-z_]+$/ ? out "/" $2 ".mir" : ""; next }
-	file { print > file }'
+rattle/sandbox.sh --offline --proofs python3 -I /ours/steps.py mirtext
+for name; do
+	# Some sources are links into the rest of Rattle's checkout, which a proof doesn't see. No link may lead elsewhere.
+	source=$(realpath -e "$programs/$name/src/main.rt")
+	[[ $source = "$RATTLE_CACHE/src/"* ]] || { echo "error: $source is outside of Rattle's checkout" >&2 && exit 1; }
+	mkdir -p "$work/crates/$name/src"
+	cp "$source" "$work/crates/$name/src/main.rt"
+	rattle/prove.sh "$work/crates/$name"
+	# As in mir.sh, only a pipe leaves the sandbox.
+	rattle/sandbox.sh --offline --proofs /proofs/mirtext program "/proofs/$name.mir" "$name::main" >"$work/$name.mir"
+done
 
 cargo build -q -p mir2rs
 cp mir2rs/src/rt.rs "$work/rt.rs"

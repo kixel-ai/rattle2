@@ -35,9 +35,12 @@ fn constructs_without_a_rule() {
     );
     refuses(
         "_2 = intrinsic made_up.u32(_2)",
-        "no translation for `intrinsic made_up`",
+        "no translation for `intrinsic made_up",
     );
-    refuses("_3 = add.wrapping bool _3, _3", "no translation for `add");
+    refuses(
+        "_3 = add.wrapping bool _3, _3",
+        "no translation for the operator `Add(Wrapping)` on `bool`",
+    );
     refuses("_2 = load *(_1: u32)[_0]", "isn't an array");
 }
 

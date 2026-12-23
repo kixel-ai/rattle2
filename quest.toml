@@ -21,6 +21,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
+  "migrate/**",
   "mir2rs/**",
   "python/**",
   "rattle/**",

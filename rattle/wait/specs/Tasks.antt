@@ -1,0 +1,91 @@
+-- What a scheduler knows of each task.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.wait.types use
+    Idle, Queued, Retired, Running, Vacant, Woken, tasks-Slot as Slot, tasks-Stage as Stage
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- An id finds its slot by the remainder, and a slot knows whose it is.
+abbrev pub owned : ℕ → Option Slot → Option Stage
+owned _ none = none
+owned id (some slot) = cond (eqb slot.id id) (some slot.stage) none
+
+abbrev pub stage_at : List Slot → ℕ → Option Stage
+stage_at slots id = owned id (get_elem? slots (id % 2 ^ 32))
+
+abbrev pub IsKnown : List Slot → ℕ → Type 0
+IsKnown slots id = (stage : Stage) × (stage_at slots id ≡ some stage)
+
+-- The slot that was `id`'s is `slot` now.
+abbrev pub Replaced : ℕ → Slot → (old new : List Slot) → Type 0
+Replaced id slot old new =
+    (x : ℕ) → stage_at new x
+      ≡ cond (eqb slot.id x) (some slot.stage) (cond (eqb id x) none (stage_at old x))
+
+abbrev pub times : ℕ → List ℕ → ℕ
+times _ [] = 0
+times id (x ∷ rest) = cond (eqb x id) 1 0 + times id rest
+
+abbrev pub queued : Option Stage → ℕ
+queued (some Queued) = 1
+queued _ = 0
+
+abbrev pub vacant : Option Stage → ℕ
+vacant (some Vacant) = 1
+vacant _ = 0
+
+-- A list has each id of one stage once, and no other id.
+abbrev pub Lists : (Option Stage → ℕ) → List Slot → List ℕ → Type 0
+Lists of_stage slots list = (id : ℕ) → times id list ≡ of_stage (stage_at slots id)
+
+-- A vacant slot has an id left for its next task.
+abbrev pub HaveNext : List Slot → Type 0
+HaveNext slots = (id : ℕ) → stage_at slots id ≡ some Vacant → id < 2 ^ 64 - 2 ^ 32
+
+abbrev pub mapped : (Stage → Stage) → Option Stage → Option Stage
+mapped _ none = none
+mapped f (some stage) = some (f stage)
+
+-- Only the task `id` has moved, if there is one.
+abbrev pub Moved : (Stage → Stage) → ℕ → (old new : List Slot) → Type 0
+Moved f id old new =
+    (x : ℕ) → stage_at new x ≡ cond (eqb id x) (mapped f (stage_at old x)) (stage_at old x)
+
+abbrev pub waking : Stage → Stage
+waking Idle = Queued
+waking Running = Woken
+waking Queued = Queued
+waking Woken = Woken
+waking Vacant = Vacant
+waking Retired = Retired
+
+abbrev pub parking : Stage → Stage
+parking Running = Idle
+parking Woken = Queued
+parking Idle = Idle
+parking Queued = Queued
+parking Vacant = Vacant
+parking Retired = Retired
+
+abbrev pub done : ℕ → Stage
+done id = cond (ltb id (2 ^ 64 - 2 ^ 32)) Vacant Retired
+
+abbrev pub finishing : ℕ → Stage → Stage
+finishing id Running = done id
+finishing id Woken = done id
+finishing _ Idle = Idle
+finishing _ Queued = Queued
+finishing _ Vacant = Vacant
+finishing _ Retired = Retired
+
+-- `id` is a new task's, and is ready. Every other task is as it was, though a slot that was vacant may be gone.
+abbrev pub Spawned : ℕ → (old new : List Slot) → Type 0
+Spawned id old new =
+    (stage_at old id ≡ none)
+    × (stage_at new id ≡ some Queued)
+    × ((x : ℕ) → id ≢ x → (stage_at new x ≡ stage_at old x) ⊎ (stage_at old x ≡ some Vacant))

@@ -69,8 +69,6 @@
                     zip
                     zlib
                   ];
-                # Bazelisk's package has a sha256sum of its own, which would hide coreutils'.
-                extraBuildCommands = "ln -s ${pkgs.bazelisk}/bin/bazelisk $out/usr/bin/bazel";
               }).fhsenv;
           };
           # Miri checks a translation for undefined behavior and leaks. `just miri` uses this shell.
@@ -84,11 +82,16 @@
               })
             ];
           };
-          shell.packages = lib.optionals isLinux [ pkgs.bubblewrap ] ++ [
-            pkgs.python3
-            pkgs.wasmtime
-            rust2.packages.${system}.ffi
-          ];
+          shell.packages =
+            lib.optionals isLinux [
+              pkgs.bubblewrap
+              pkgs.zstd
+            ]
+            ++ [
+              pkgs.python3
+              pkgs.wasmtime
+              rust2.packages.${system}.ffi
+            ];
         };
     };
 }

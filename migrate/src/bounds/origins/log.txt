@@ -1,0 +1,121 @@
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:10:1
+   |
+10 | }
+   | ^
+note: the value is at /crates/fix/src/lib.rt:8:13
+  |
+8 |     let mut it = numbers(a).skip(1);
+  |             ^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:12:29
+   |
+12 |     for _ in other::ones() {}
+   |                             ^
+note: the value is at /crates/fix/src/lib.rt:11:1
+   |
+11 | pub fn elsewhere() {
+   | ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:22:36
+   |
+22 |         self.all(b).next().is_some()
+   |                                    ^
+note: the value is at /crates/fix/src/lib.rt:22:9
+   |
+22 |         self.all(b).next().is_some()
+   |         ^^^^^^^^^^^
+
+error: `{the impl Trait of twos}` doesn't implement `Drop`
+  --> /crates/fix/src/lib.rt:26:5
+   |
+26 |     taken(other::twos())
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:32:1
+   |
+32 | }
+   | ^
+note: the value is at /crates/fix/src/lib.rt:30:13
+   |
+30 |     let mut it = all.into_iter();
+   |             ^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:40:13
+   |
+40 |             return true;
+   |             ^^^^^^^^^^^
+note: the value is at /crates/fix/src/lib.rt:33:1
+   |
+33 | pub fn with_where<I, J>(all: I, more: J) -> bool
+   | ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:42:5
+   |
+42 |     }
+   |     ^
+note: the value is at /crates/fix/src/lib.rt:33:1
+   |
+33 | pub fn with_where<I, J>(all: I, more: J) -> bool
+   | ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:46:19
+   |
+46 |     for _ in all {}
+   |                   ^
+note: the value is at /crates/fix/src/lib.rt:45:1
+   |
+45 | pub fn argument(all: impl IntoIterator<Item = u8>) {
+   | ^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/lib.rt:49:19
+   |
+49 |     for _ in all {}
+   |                   ^
+note: the value is at /crates/fix/src/lib.rt:48:1
+   |
+48 | pub fn iterator<T>(all: impl Iterator<Item = u8>, t: T) -> T {
+   | ^
+
+error: `I::IntoIter` doesn't implement `Drop`
+  --> /crates/fix/src/lib.rt:53:5
+   |
+53 |     taken(all.into_iter())
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: `impl-IntoIterator::IntoIter` doesn't implement `Drop`
+  --> /crates/fix/src/lib.rt:56:5
+   |
+56 |     taken(all.into_iter())
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: `Option<I::Item>` doesn't implement `Drop`, since `I::Item` doesn't implement `Drop`
+  --> /crates/fix/src/lib.rt:59:5
+   |
+59 |     taken(all.next());
+   |     ^^^^^^^^^^^^^^^^^
+
+error: `impl-IntoIterator::IntoIter` doesn't implement `Drop`
+  --> /crates/fix/src/lib.rt:63:5
+   |
+63 |     taken(a.into_iter());
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+  --> /crates/fix/src/other.rt:20:14
+   |
+20 |     let it = a.same();
+   |              ^^^^^^^^
+note: the value is at /crates/fix/src/other.rt:20:9
+   |
+20 |     let it = a.same();
+   |         ^^
+
+found 14 errors

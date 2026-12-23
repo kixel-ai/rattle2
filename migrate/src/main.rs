@@ -12,6 +12,7 @@ mod edit;
 mod files;
 mod layout;
 mod log;
+mod modules;
 mod strip;
 mod view;
 
@@ -21,11 +22,12 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 migrate strip FROM TO [--on CONDITION | --off CONDITION]...
     copies a folder of Rust to a new one, where each .rs file is a .rt file, with its conditions resolved for Rattle's
-    target, and without debug assertions and lints. A CONDITION is a name, like `kani`, or `feature=NAME`
+    target, and without tests, debug assertions and lints. A CONDITION is a name, like `kani`, or `feature=NAME`
 migrate drops FOLDER
     gives each type `#[derive(Drop)]` that needs it
 migrate bounds FOLDER < LOG
-    adds the `Drop` bounds that Rattle asks for in LOG, the output of `rattle/prove.sh`
+    adds the `Drop` bounds that Rattle asks for in LOG, the output of `rattle/prove.sh`, to parameters, their
+    associated types and each `impl Trait`
 migrate casts FOLDER < LOG
     makes each cast that Rattle can't prove exact in LOG say that it truncates, saturates or rounds
 

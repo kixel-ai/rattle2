@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
-# migrate.sh FROM TO [--on CONDITION | --off CONDITION]...
+# migrate.sh FROM TO [--dep CRATE | --on CONDITION | --off CONDITION]...
 #
 # Turns the Rust crate FROM, a folder with a src/, into the new crate TO of native Rattle, as far as that is mechanical:
 # it copies FROM/src, and then gives Rattle's own errors back to `migrate`, until that has nothing more to change. It
 # prints what is left. That may still not compile, and none of it is proven until prove.sh passes.
+#
+# Each --dep is the folder of a crate of native Rattle that FROM uses, such as an earlier TO, after those that it uses
+# itself. They are proven with TO, and stay as they are.
 set -euo pipefail
 
 from=$(realpath -e "$1")
 to=$(realpath -m "$2")
 shift 2
+deps=() conditions=()
+while [ $# -gt 0 ]; do
+	if [ $# = 1 ]; then echo "error: $1 needs a value" >&2 && exit 1; fi
+	case $1 in
+	--dep) deps+=("$(realpath -e "$2")") ;;
+	*) conditions+=("$1" "$2") ;;
+	esac
+	shift 2
+done
 cd "$(dirname "$0")/.."
 
 cargo build -q -p migrate
@@ -16,7 +28,7 @@ migrate() { cargo run -q -p migrate -- "$@"; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-migrate strip "$from/src" "$to/src" "$@"
+migrate strip "$from/src" "$to/src" "${conditions[@]}"
 # It exits with 3 if there is nothing to change.
 migrate drops "$to" || [ $? = 3 ]
 mkdir -p "$to/proofs"
@@ -26,7 +38,7 @@ fi
 
 # Rattle prints only its first errors, and a bound may need another one where it is used. Each turn adds a bound or makes
 # a cast exact, so this ends.
-while ! rattle/prove.sh "$to" >"$work/log" 2>&1; do
+while ! rattle/prove.sh "${deps[@]}" "$to" >"$work/log" 2>&1; do
 	changed=
 	for step in bounds casts; do
 		status=0

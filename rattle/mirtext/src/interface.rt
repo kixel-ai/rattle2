@@ -105,6 +105,20 @@ impl Printer {
                 ItemKind::Enum(it) if is_public => {
                     self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty())?;
                     self.line("    enum");
+                    let mut index = 0;
+                    while let Some(variant) = it.variants().get(index) {
+                        index += 1;
+                        let (form, fields) = match variant.fields() {
+                            Fields::Unit => ("unit", None),
+                            Fields::Tuple(fields) => ("tuple", Some(fields)),
+                            Fields::Named(fields) => ("named", Some(fields)),
+                        };
+                        self.line(&format!("    variant \"{}\" {form}", variant.name().as_str()));
+                        // Up to the next variant, these are its own.
+                        if let Some(fields) = fields {
+                            self.fields(fields)?;
+                        }
+                    }
                     self.type_end(module, it.name().as_str());
                 }
                 ItemKind::Impl(it) => self.implementation(module, it, is_public_module)?,
@@ -230,6 +244,9 @@ impl Printer {
                 if self.checked.has_marker(ty, marker) {
                     lines.push(format!("    {word}"));
                 }
+            }
+            if self.checked.has_owns(ty) {
+                lines.push(String::from("    owns"));
             }
             if let Some(drop) = self.checked.drop_of(ty) {
                 lines.push(format!("    drop \"{drop}\""));

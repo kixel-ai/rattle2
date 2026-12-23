@@ -20,8 +20,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [37 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
-| The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [46 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
@@ -242,17 +242,38 @@ Some of its rules guard against Rust's own undefined behavior:
 |---|---|
 | Integers, floats, `&[u8]`, `&mut [u8]`, `&str`, `Option`, `Result` | The same |
 | `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](rattle/spike/src/main.rt) |
-| A public `Copy` type | A type with private fields, which only proven code can make, such as its `TryFrom` |
-| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused |
-| A public type with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
+| A public `Copy` struct | A type with private fields, which only proven code can make, such as its `TryFrom` |
+| `&[T]` and `&mut [T]` of such a struct | The same, with no copy |
+| A public `enum` | [A Rust enum](#enums-and-buffers) with the same variants, whose data can be anything in this table but a callback or a reference to a type of the crate. One with an invariant is refused |
+| `Vec<u8>`, `&mut Vec<u8>` | [The same](#enums-and-buffers), with no copy |
+| `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused, and so is a callback that takes or gives a type of the crate or a `Vec` |
+| A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
-| `Vec`, `Box`, `Duration` and others of the library | Refused. Give a `&[u8]` from a method instead |
+| Any other `Vec`, `Box`, `Duration` and others of the library | Refused |
 | A generic function or a trait whose laws a proof uses | Refused |
 
 ```rust
 let column = boundary::Column::try_from(5)?; // fails for 8 and above
 boundary::mask(column); // 32, with nothing left to check
 ```
+
+### Enums and buffers
+
+```rust
+let mut out = Vec::with_capacity(100); // Rust's block, which proven code fills or grows
+boundary::encode(Signal::Span { start: 1, len: 2 }, &mut out);
+match boundary::decode(&out)? {
+    Signal::Level(level) => use_it(level),
+    _ => {}
+}
+```
+
+- **An enum has no secrets in Rust**, since anyone can make any of its values. So `mir2rs` refuses one with a `ghost` field, an `Owns` or a destructor of its own, and names it. Put an invariant in a struct, which an enum can hold.
+- **Its value is converted variant by variant**, as Rust lays out an enum in its own way. So there is no slice of an enum and no `&mut` to one, and a `&` only to one that is `Copy`.
+- **A `Vec<u8>` keeps its block.** Rattle's allocator is Rust's here, and both give it the capacity and an alignment of 1, so either side can grow or free what the other made.
+- **A `&mut Vec<u8>` or a `&` to an enum lasts for one call**, in which MIR has a value of its own in its place. A function that could keep one is refused.
+
+Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on 203 inputs, on each target [below](#what-is-tested).
 
 ### Owned types
 
@@ -536,13 +557,29 @@ just migrate path/to/rust path/to/new --off feature=lab
 |---|---|---|
 | The first time | 2.0 to 2.5 s | 5.3 to 6.5 s |
 | After an edit | 2.0 to 2.1 s | 5.2 to 6.0 s |
-| Nothing changed | 0.1 s | 0.3 s |
+| Nothing changed | 0.1 s | 0.4 to 0.6 s |
+
+The times on Ubuntu are from before each run hashed the compiler, which adds 0.1 to 0.2 s.
 
 `just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
 
 **What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict, of its crate or of those named after it.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops lints and debug assertions, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. The rest it leaves to you, and names. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
+
+### Why we don't fork Rattle
+
+We tried a [fork](https://github.com/kixel-ai/rattle/compare/main...perf) with the performance fixes of 13 pull requests that Anthropic hasn't merged. It proved the same crates and gave the same MIR, but took 1 to 9% more CPU time, on a host busy with other work, so some of that may be noise:
+
+| CPU time | Anthropic's | Fork |
+|---|---|---|
+| `spike` | 11.6 s | 12.6 s |
+| `wait` and `race` | 40.1 s | 40.5 s |
+| `paths` | 9.7 s | 10.1 s |
+| `kongest` | 76.2 s | 77.1 s |
+| The standard library | 2139 s | 2187 s |
+
+These are medians of 5 rounds with nothing proven yet, but one run for the standard library. After an edit of the last crate, it took 3 to 5% more. Most of the time goes to AnTT, which none of the 13 changes. So we dropped it, and trust one compiler instead of two. A faster `just prove` has to come from AnTT, or from giving it less to check.
 
 ## Development
 

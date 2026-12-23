@@ -23,7 +23,7 @@ public_type spike::Packet {
 public_fn spike::route {
     parameter "Packet" "spike::Packet"
     parameter "bool"
-    parameter "&mut Vec<Packet>" "spike::Packet"
+    parameter "&mut Vec<Packet>" "alloc::vec::Vec" "spike::Packet"
 }
 public_fn spike::sum {
     parameter "&[u8]"

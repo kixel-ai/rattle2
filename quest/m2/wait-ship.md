@@ -6,7 +6,7 @@ The `mir2rs`-generated Rust crate for `Wait` passes differential Rattle interpre
 
 ## Plan
 
-- Compile [`rattle/wait`](/rattle/wait/src/export.rt)'s `export::Notifier` (which delivers linear `WokenTicket`s to a registered callback), `export::Numbers` (a bounded queue), and `Tasks` via `mir2rs` for 64-bit and `wasm32`, wrapped in a thin safe Rust API exposing `Clone + Eq + Hash` value-type tasks for `klaw::checker()`. `mir2rs` can't yet give safe Rust a type that owns something, so extend it first: [kixel-ai/rattle2#14](https://github.com/kixel-ai/rattle2/issues/14).
+- Compile [`rattle/wait`](/rattle/wait/src/export.rt)'s `Notifier`, `Numbers`, and `Tasks` via `mir2rs` for 64-bit and `wasm32` through a thin concrete `pub` facade in `rattle/wait` (avoiding stored `fn` pointers, `NonZero<usize>`, and generic `Poll<T, W>`, e.g. returning woken IDs and concrete result types), wrapped in a thin safe Rust API exposing `Clone + Eq + Hash` value-type tasks for `klaw::checker()`.
 - Verify differential equivalence against Rattle's interpreter (debug `ub_checks` + release) and run Miri/ASan on small schedules.
 - Run `klaw` state-graph and weak-fairness liveness checks (`leads_to` / `settles`) over multi-task `Wait` schedules and confirm injected wakeup/livelock bugs fail.
 - Benchmark x86-64 and ARM64 (`azure-arm`) instruction and latency counts against `kio`'s current `Relaxed`-atomic channels so the real ARM cost of Rattle's `Acquire`/`Release` model is measured before adoption.
@@ -16,3 +16,7 @@ The `mir2rs`-generated Rust crate for `Wait` passes differential Rattle interpre
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
+
+## Required
+
+- [Export owned Drop types, borrows, and Send/Sync in mir2rs](/quest/m1/mir2rs-owned.md) - safe Rust wrappers, inherent methods, and Rattle-checked `Send`/`Sync` for owned `Wait` facades

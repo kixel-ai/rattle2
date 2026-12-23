@@ -1,0 +1,270 @@
+-- How a line changes when a node goes in at one end, or out.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.moq_data.specs.Chain use Line, ahead
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub is : Option ℕ → ℕ → Bool
+is none _ = false
+is (some x) k = eqb k x
+
+pub is_none : (k : ℕ) → is none k ≡ false
+unfolding is
+is_none _ = refl
+
+pub is_some : (x k : ℕ) → is (some x) k ≡ eqb k x
+unfolding is
+is_some _ _ = refl
+
+ℕ_or : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+ℕ_or = same_or_not
+
+unfoldable pub or_else : Option ℕ → Option ℕ → Option ℕ
+or_else none other = other
+or_else (some x) _ = some x
+
+nothing : {x : ℕ} → none ≡ some x → ⊥
+nothing e = absurd (grind only e)
+
+mod _ {order : ℕ → Option ℕ} {len : ℕ} {prev next : ℕ → Option ℕ} {front back : Option ℕ}
+    (line : Line order len prev next front back) where
+  -- ---- In at the front
+
+  pub shifted : (node : ℕ) → ℕ → Option ℕ
+  shifted node zero = some node
+  shifted _ (suc place) = order place
+
+  pub shifted_first : (node : ℕ) → shifted node 0 ≡ some node
+  unfolding shifted
+  shifted_first _ = refl
+
+  pub shifted_rest : (node place : ℕ) → shifted node (suc place) ≡ order place
+  unfolding shifted
+  shifted_rest _ _ = refl
+
+  pub in_front : (prev' next' : ℕ → Option ℕ) (node : ℕ)
+      → ((place : ℕ) → order place ≢ some node)
+      → ((k : ℕ) → prev' k ≡ cond (is front k) (some node) (cond (eqb k node) none (prev k)))
+      → ((k : ℕ) → next' k ≡ cond (eqb k node) front (next k))
+      → Line (shifted node) (suc len) prev' next' (some node) (or_else back (some node))
+  unfolding is shifted or_else
+  in_front prev' next' node absent prevs nexts = record {
+    filled = filled';
+    ends = ends';
+    once = once';
+    prevs = prevs';
+    nexts = nexts';
+    is_front = refl;
+    is_back = backs len (line.is_back) λ place below. line.filled place below;
+  }
+    where
+      filled' : (place : ℕ) → place < suc len → (i : ℕ) × (shifted node place ≡ some i)
+      filled' zero _ = (node, refl)
+      filled' (suc place) below = line.filled place omega
+      ends' : (place : ℕ) → suc len ≤ place → shifted node place ≡ none
+      ends' zero above = absurd omega
+      ends' (suc place) above = line.ends place omega
+      once' : (one other i : ℕ) → shifted node one ≡ some i → shifted node other ≡ some i → one ≡ other
+      once' zero zero _ _ _ = refl
+      once' zero (suc other) i a b = absurd (absent other (b ∙ sym a))
+      once' (suc one) zero i a b = absurd (absent one (a ∙ sym b))
+      once' (suc one) (suc other) i a b = ap suc (line.once one other i a b)
+      prevs' : (place i : ℕ) → shifted node place ≡ some i → prev' i ≡ ahead (shifted node) place
+      prevs' zero i a = grind_qf only (a, prevs i, line.is_front, absent 0)
+      prevs' (suc zero) i a = grind_qf only (a, prevs i, line.is_front)
+      prevs' (suc (suc place)) i a =
+          grind_qf only (a, prevs i, line.is_front, absent (suc place), line.prevs (suc place) i a, line.once 0 (suc place) i)
+      nexts' : (place i : ℕ) → shifted node place ≡ some i → next' i ≡ shifted node (suc place)
+      nexts' zero i a = grind_qf only (a, nexts i, line.is_front)
+      nexts' (suc place) i a = grind_qf only (a, nexts i, absent place, line.nexts place i a)
+      backs : (n : ℕ) → back ≡ ahead order n
+          → ((place : ℕ) → place < n → (i : ℕ) × (order place ≡ some i))
+          → or_else back (some node) ≡ ahead (shifted node) (suc n)
+      backs zero e _ = ap (λ it. or_else it (some node)) e
+      backs (suc n) e held =
+          let (i, there) = held n omega in
+          ap (λ it. or_else it (some node)) (e ∙ there) ∙ sym there
+
+  last_place : (place i : ℕ) → order place ≡ some i → back ≡ some i → suc place ≡ len
+  last_place place i there is_last = go len (sym line.is_back ∙ is_last)
+    where
+      go : (n : ℕ) → ahead order n ≡ some i → suc place ≡ n
+      go zero e = absurd (nothing e)
+      go (suc n) e = ap suc (line.once place n i there e)
+
+  before_last : (place i : ℕ) → order place ≡ some i → suc place ≡ len → back ≡ some i
+  before_last place i there e = line.is_back ∙ ap (ahead order) (sym e) ∙ there
+
+  is_there : (place i : ℕ) → order place ≡ some i → place < len
+  is_there place i there = by_bool (ltb place len) (λ e. grind only e)
+      λ e. absurd (nothing (sym (line.ends place (grind only e)) ∙ there))
+
+  is_it : (it : Option ℕ) (k : ℕ) → is it k ≡ true → it ≡ some k
+  unfolding is
+  is_it none _ e = absurd (grind only e)
+  is_it (some x) k e = ap some (grind only e)
+
+  isnt_it : (it : Option ℕ) (k : ℕ) → is it k ≡ false → it ≢ some k
+  unfolding is
+  isnt_it none _ _ e = nothing e
+  isnt_it (some x) k e same = absurd (grind only (e, same))
+
+  -- ---- In at the back
+
+  unfoldable pub longer : (node : ℕ) → ℕ → Option ℕ
+  longer node place = cond (eqb place len) (some node) (order place)
+
+  pub in_back : (prev' next' : ℕ → Option ℕ) (node : ℕ)
+      → ((place : ℕ) → order place ≢ some node)
+      → ((k : ℕ) → prev' k ≡ cond (eqb k node) back (prev k))
+      → ((k : ℕ) → next' k ≡ cond (is back k) (some node) (cond (eqb k node) none (next k)))
+      → Line (longer node) (suc len) prev' next' (or_else front (some node)) (some node)
+  unfolding is longer or_else
+  in_back prev' next' node absent prevs nexts = record {
+    filled = λ place below. elim (split place) [
+      | inl e ↦ (node, grind_qf only e)
+      | inr differs ↦ let (i, there) = line.filled place (omega (differs, below)) in (i, grind_qf only (there, differs))
+    ];
+    ends = λ place above. grind_qf only (line.ends place omega, above);
+    once = λ one other i a b. grind_qf only (a, b, absent one, absent other, line.once one other i);
+    prevs = prevs';
+    nexts = nexts';
+    is_front = fronts len λ place below. line.filled place below;
+    is_back = grind_qf;
+  }
+    where
+      not_back : (i : ℕ) → i ≡ node → back ≢ some i
+      not_back i same is_last = go len (sym line.is_back ∙ is_last ∙ ap some same)
+        where
+          go : (n : ℕ) → ahead order n ≡ some node → ⊥
+          go zero e = nothing e
+          go (suc n) e = absent n e
+      split : (place : ℕ) → (place ≡ len) ⊎ (place ≢ len)
+      split place = ℕ_or place len
+      prevs' : (place i : ℕ) → longer node place ≡ some i → prev' i ≡ ahead (longer node) place
+      prevs' zero i a = grind_qf only (a, prevs i, absent 0, line.prevs 0 i, line.is_back)
+      prevs' (suc place) i a =
+          grind_qf only (a, prevs i, absent (suc place), line.prevs (suc place) i, line.is_back, line.ends (suc place))
+      nexts' : (place i : ℕ) → longer node place ≡ some i → next' i ≡ longer node (suc place)
+      nexts' place i a = elim (split place) [
+        | inl e ↦
+          let same : i ≡ node = grind_qf only (e, a) in
+          let not_last : is back i ≡ false = by_bool (is back i)
+            (λ last. absurd (not_back i same (is_it back i last))) λ it. it in
+          grind_qf only (e, same, nexts i, not_last, line.ends (suc place) (omega e))
+        | inr differs ↦
+          let there : order place ≡ some i = grind_qf only (a, differs) in
+          let other : i ≢ node = λ same. absent place (there ∙ ap some same) in
+          by_bool (is back i)
+            (λ e. let len_is = last_place place i there (is_it back i e) in grind_qf only (e, nexts i, len_is))
+            λ e.
+              let len_isnt : suc place ≢ len = λ same. isnt_it back i e (before_last place i there same) in
+              grind_qf only (e, nexts i, other, len_isnt, line.nexts place i there)
+      ]
+      fronts : (n : ℕ)
+          → ((place : ℕ) → place < n → (i : ℕ) × (order place ≡ some i))
+          → or_else front (some node) ≡ longer node 0
+      fronts _ _ = elim (split 0) [
+        | inl e ↦ grind_qf only (e, line.is_front, line.ends 0 (omega e))
+        | inr differs ↦ let (_, there) = line.filled 0 (omega differs) in grind_qf only (differs, line.is_front, there)
+      ]
+
+  -- ---- Out
+
+  unfoldable pub closed : (gap : ℕ) → ℕ → Option ℕ
+  closed gap place = cond (ltb place gap) (order place) (order (suc place))
+
+  -- What comes after a node, and before it, once the node in this gap is out.
+  pub out : (prev' next' : ℕ → Option ℕ) (gap node : ℕ)
+      → order gap ≡ some node
+      → ((k : ℕ) → prev' k ≡ cond (is (next node) k) (prev node) (prev k))
+      → ((k : ℕ) → next' k ≡ cond (is (prev node) k) (next node) (next k))
+      → (front' back' : Option ℕ)
+      → front' ≡ elim (prev node) [ none ↦ next node | some _ ↦ front ]
+      → back' ≡ elim (next node) [ none ↦ prev node | some _ ↦ back ]
+      → Line (closed gap) (len - 1) prev' next' front' back'
+  unfolding closed
+  out prev' next' gap node here prevs nexts front' back' fronts backs = record {
+    filled = λ place below. by_bool (ltb place gap)
+        (λ e. let (i, there) = line.filled place omega in (i, grind_qf only (e, there)))
+        λ e. let (i, there) = line.filled (suc place) omega in (i, grind_qf only (e, there));
+    ends = λ place above. grind_qf only (inside, line.ends place, line.ends (suc place), above);
+    once = λ one other i a b. grind_qf only (a, b, line.once one other i, line.once (suc one) other i,
+        line.once one (suc other) i, line.once (suc one) (suc other) i);
+    prevs = λ place i a. by_bool (ltb place gap)
+        (λ e. below_prev place i (grind only e) (grind_qf only (a, e)))
+        λ e. elim (ℕ_or place gap) [
+          | inl same ↦ subst (λ p. prev' i ≡ ahead (closed gap) p) (sym same) (at_prev i (grind_qf only (a, same)))
+          | inr differs ↦ above_prev place i (grind only (e, differs)) (grind_qf only (a, e))
+        ];
+    nexts = λ place i a. by_bool (ltb place gap)
+        (λ e. below_next place i (grind only e) (grind_qf only (a, e)))
+        λ e. above_next place i (grind only e) (grind_qf only (a, e));
+    is_front = fronts' gap here fronts;
+    is_back = backs' (len - 1) (omega inside);
+  }
+    where
+      inside : gap < len
+      inside = is_there gap node here
+      -- The nodes around the gap.
+      after : next node ≡ order (suc gap)
+      after = line.nexts gap node here
+      behind : prev node ≡ ahead order gap
+      behind = line.prevs gap node here
+      -- Only the node after the gap is after it.
+      not_after : (place i : ℕ) → order place ≡ some i → place ≢ suc gap → is (next node) i ≡ false
+      not_after place i there apart = by_bool (is (next node) i)
+          (λ e. absurd (apart (line.once place (suc gap) i there (sym after ∙ is_it (next node) i e)))) λ e. e
+      ahead_is : (g i : ℕ) → ahead order g ≡ some i → (place : ℕ) → order place ≡ some i → suc place ≡ g
+      ahead_is zero _ e _ _ = absurd (nothing e)
+      ahead_is (suc g) i e place there = ap suc (line.once place g i there e)
+      not_behind : (place i : ℕ) → order place ≡ some i → suc place ≢ gap → is (prev node) i ≡ false
+      not_behind place i there apart = by_bool (is (prev node) i)
+          (λ e. absurd (apart (ahead_is gap i (sym behind ∙ is_it (prev node) i e) place there))) λ e. e
+      yes : (it : Option ℕ) (k : ℕ) → it ≡ some k → is it k ≡ true
+      yes it k e = by_bool (is it k) (λ y. y) λ n. absurd (isnt_it it k n e)
+      ahead_below : (place : ℕ) → place ≤ gap → ahead (closed gap) place ≡ ahead order place
+      ahead_below zero _ = refl
+      ahead_below (suc place) low = grind_qf only low
+      ahead_above : (place : ℕ) → gap < place → ahead (closed gap) place ≡ order place
+      ahead_above zero low = absurd (omega low)
+      ahead_above (suc place) low = grind_qf only low
+      below_prev : (place i : ℕ) → place < gap → order place ≡ some i → prev' i ≡ ahead (closed gap) place
+      below_prev place i low there =
+          grind_qf only (prevs i, not_after place i there omega, line.prevs place i there, ahead_below place omega)
+      at_prev : (i : ℕ) → order (suc gap) ≡ some i → prev' i ≡ ahead (closed gap) gap
+      at_prev i there = grind_qf only (prevs i, yes (next node) i (after ∙ there), behind, ahead_below gap omega)
+      above_prev : (place i : ℕ) → gap < place → order (suc place) ≡ some i → prev' i ≡ ahead (closed gap) place
+      above_prev place i high there =
+          grind_qf only (prevs i, not_after (suc place) i there omega, line.prevs (suc place) i there, ahead_above place high)
+      below_next : (place i : ℕ) → place < gap → order place ≡ some i → next' i ≡ closed gap (suc place)
+      below_next place i low there = elim (ℕ_or (suc place) gap) [
+        | inl e ↦ grind_qf only (e, nexts i, yes (prev node) i (behind ∙ ap (ahead order) (sym e) ∙ there), after)
+        | inr differs ↦ grind_qf only (differs, low, nexts i, not_behind place i there differs, line.nexts place i there)
+      ]
+      above_next : (place i : ℕ) → gap ≤ place → order (suc place) ≡ some i → next' i ≡ closed gap (suc place)
+      above_next place i high there =
+          grind_qf only (high, nexts i, not_behind (suc place) i there omega, line.nexts (suc place) i there)
+      fronts' : (g : ℕ) → order g ≡ some node → front' ≡ elim (prev node) [ none ↦ next node | some _ ↦ front ] → front' ≡ closed gap 0
+      fronts' g _ e = go gap refl
+        where
+          go : (n : ℕ) → n ≡ gap → front' ≡ closed gap 0
+          go zero same = grind_qf only (e, same, behind, after)
+          go (suc n) same =
+              let (i, there) = line.filled n (omega (same, inside)) in
+              grind_qf only (e, same, ap (ahead order) same, behind, there, line.is_front)
+      backs' : (n : ℕ) → suc n ≡ len → back' ≡ ahead (closed gap) n
+      backs' n e = elim (ℕ_or gap n) [
+        | inl same ↦
+          let nothing_after : next node ≡ none = after ∙ line.ends (suc gap) (omega (same, e)) in
+          grind_qf only (backs, nothing_after, behind, ahead_below gap omega, same)
+        | inr differs ↦
+          let (i, there) = line.filled (suc gap) (omega (differs, e, inside)) in
+          let last : back ≡ order n = line.is_back ∙ ap (ahead order) (sym e) in
+          grind_qf only (backs, after, there, last, ahead_above n (omega (differs, e, inside)))
+      ]

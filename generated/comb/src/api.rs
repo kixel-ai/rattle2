@@ -1,6 +1,6 @@
 // Written by mir2rs. Don't edit it.
 #![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
-#![allow(unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
 
 use crate::mir::{self, *};
 use crate::rt;
@@ -37,7 +37,14 @@ pub fn filter_into(a0: &[f32], a1: Comb<'_>, a2: &mut [f32]) -> Result<(), ()> {
 
 /// `comb::Tapset`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[derive(Clone, Copy)]
+#[repr(transparent)]
 pub struct Tapset(mir::T0_Tapset, core::marker::PhantomData<(*mut (),)>);
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl Send for Tapset {}
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl Sync for Tapset {}
 
 impl TryFrom<u8> for Tapset {
     type Error = ();
@@ -57,11 +64,25 @@ impl From<Tapset> for u8 {
 
 /// `comb::Filter`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[derive(Clone, Copy)]
+#[repr(transparent)]
 pub struct Filter(mir::T1_Filter, core::marker::PhantomData<(*mut (),)>);
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl Send for Filter {}
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl Sync for Filter {}
 
 /// `comb::Window`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[derive(Clone, Copy)]
+#[repr(transparent)]
 pub struct Window<'a>(mir::T3_Window, core::marker::PhantomData<(*mut (), fn(&'a ()) -> &'a (),)>);
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl<'a> Send for Window<'a> {}
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl<'a> Sync for Window<'a> {}
 
 impl<'a> TryFrom<&'a [f32]> for Window<'a> {
     type Error = ();
@@ -74,8 +95,22 @@ impl<'a> TryFrom<&'a [f32]> for Window<'a> {
 
 /// `comb::Fade`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[derive(Clone, Copy)]
+#[repr(transparent)]
 pub struct Fade<'a>(mir::T5_Fade, core::marker::PhantomData<(*mut (), fn(&'a ()) -> &'a (),)>);
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl<'a> Send for Fade<'a> {}
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl<'a> Sync for Fade<'a> {}
 
 /// `comb::Comb`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[derive(Clone, Copy)]
+#[repr(transparent)]
 pub struct Comb<'a>(mir::T7_Comb, core::marker::PhantomData<(*mut (), fn(&'a ()) -> &'a (),)>);
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl<'a> Send for Comb<'a> {}
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl<'a> Sync for Comb<'a> {}

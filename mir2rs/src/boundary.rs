@@ -1,7 +1,7 @@
 //! Writes functions that safe Rust can call. It refuses one that asks a caller for more than its types say.
 
 use crate::emit::{Dispatch, Emitter, Purpose, short};
-use crate::interface::{Impl, Interface, Signature};
+use crate::interface::{Impl, Interface, Signature, Written};
 use crate::ops::Scalar;
 use crate::surface::{Callback, Surface};
 use crate::types::{Id, Type};
@@ -18,7 +18,10 @@ const FN_MUT: &str = "#3021f60df3e50959";
 const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
 
 /// What the wrappers' own code uses.
-const TAKEN: [&str; 4] = ["Option", "Result", "TryFrom", "From"];
+const TAKEN: [&str; 14] = [
+    "Option", "Some", "None", "Result", "Ok", "Err", "TryFrom", "From", "Drop", "Send", "Sync",
+    "Copy", "Clone", "Self",
+];
 
 /// A closure that safe Rust passes. Its table's number counts down from the largest.
 pub fn external_number(index: usize) -> u32 {
@@ -32,7 +35,17 @@ impl Emitter<'_, '_> {
         let mut text = String::new();
         let mut names = BTreeSet::new();
         for path in exports {
-            if !names.insert(short(path)) {
+            let owner = self
+                .interface
+                .functions
+                .get(path)
+                .and_then(|it| it.owner.as_ref());
+            // Two types may each have a method of this name.
+            let name = match owner {
+                Some(owner) => format!("{}::{}", owner.ty.paths.concat(), short(path)),
+                None => short(path),
+            };
+            if !names.insert(name) {
                 return Err(format!("two exports are called {}", short(path)));
             }
             text += &self
@@ -81,16 +94,36 @@ impl Emitter<'_, '_> {
             .get(path)
             .ok_or("it isn't a public function of the crate")?;
         check_contract(signature)?;
+        let owner = match &signature.owner {
+            Some(it) => {
+                let surface = Surface::read(&it.ty, None)?;
+                let id = self.target(&surface)?;
+                self.wrap(&surface, id);
+                Some(surface)
+            }
+            None => None,
+        };
         let (own, own_result) = self.signature(path, &[])?;
-        if own.len() != signature.parameters.len() {
+        let receiver_count = usize::from(signature.receiver.is_some());
+        if own.len() != receiver_count + signature.parameters.len() {
             return Err("its MIR has another number of parameters".into());
         }
 
         let mut parameters = Vec::new();
         let mut lines = String::new();
         let mut values = Vec::new();
-        for (index, (text, id)) in signature.parameters.iter().zip(own).enumerate() {
-            let surface = Surface::parse(text)?;
+        if let Some(receiver) = &signature.receiver {
+            let surface = receiver_surface(receiver, owner.as_ref())?;
+            parameters.push(receiver.text.clone());
+            values.push(self.incoming(&surface, own[0], "self")?);
+        }
+        for (index, (written, &id)) in signature
+            .parameters
+            .iter()
+            .zip(&own[receiver_count..])
+            .enumerate()
+        {
+            let surface = Surface::read(written, owner.as_ref())?;
             let name = format!("a{index}");
             if let Surface::Callback(_) = surface {
                 let _ = writeln!(lines, "    let mut {name} = {name};");
@@ -99,7 +132,7 @@ impl Emitter<'_, '_> {
             values.push(self.incoming(&surface, id, &name)?);
         }
         let result = match &signature.result {
-            Some(text) => Surface::parse(text)?,
+            Some(written) => Surface::read(written, owner.as_ref())?,
             None => Surface::Unit,
         };
         // The callback is only there until the function returns.
@@ -110,9 +143,16 @@ impl Emitter<'_, '_> {
         let call = format!("mir::{name}({})", values.join(", "));
         let value = self.outgoing(&result, own_result, &call)?;
         let generics = lifetimes(&signature.lifetimes);
+        let (start, end) = match (&signature.owner, &owner) {
+            (Some(it), Some(surface)) => (
+                format!("impl{} {} {{\n", lifetimes(&it.lifetimes), surface.rust()),
+                "}\n",
+            ),
+            _ => (String::new(), ""),
+        };
         Ok(format!(
-            "/// `{path}`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.\npub fn {}{generics}({}) -> {} {{\n{lines}    \
-             // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n\n",
+            "{start}/// `{path}`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.\npub fn {}{generics}({}) -> {} {{\n{lines}    \
+             // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
             result.rust(),
@@ -123,7 +163,6 @@ impl Emitter<'_, '_> {
         let path = self.path_of(id)?;
         let interface: &Interface = self.interface;
         let shape = &interface.types[&path];
-        let has = |derive: &str| shape.derives.iter().any(|it| it == derive);
         if let Some(it) = shape.generics.first() {
             return Err(format!(
                 "no translation for its generic parameter or bound `{it}`"
@@ -132,13 +171,16 @@ impl Emitter<'_, '_> {
         if let Some(field) = shape.exposed.first() {
             return Err(format!("its invariant mentions its public field `{field}`"));
         }
-        if !has("Copy") {
-            return Err(match has("Drop") {
-                true => "no translation for a type that isn't `Copy`".into(),
-                false => "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`"
-                    .into(),
-            });
-        }
+        let destructor = match (self.is_copy(id)?, &shape.drop) {
+            (true, _) => None,
+            (false, Some(path)) => Some(self.destructor(path)?),
+            (false, None) => {
+                return Err(
+                    "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`"
+                        .into(),
+                );
+            }
+        };
 
         let generics = lifetimes(&shape.lifetimes);
         let mut marker = "*mut ()".to_string();
@@ -146,11 +188,33 @@ impl Emitter<'_, '_> {
             let _ = write!(marker, ", fn(&{it} ()) -> &{it} ()");
         }
         let ty = self.ty(id)?;
-        // Nothing here says whether another thread may have one, or whether a longer lifetime may become shorter.
+        let (derive, field) = match destructor {
+            None => ("#[derive(Clone, Copy)]\n", format!("mir::{ty}")),
+            // Its methods may write through a `&`, which only this lets them. `mir::` types have no destructor.
+            Some(_) => ("", format!("core::cell::UnsafeCell<mir::{ty}>")),
+        };
+        // The marker takes `Send` and `Sync` away, and keeps a longer lifetime from becoming shorter.
         let mut text = format!(
-            "/// `{path}`. Only translated code makes one, so it has the invariant that Rattle proved.\n#[derive(Clone, Copy)]\n\
-             pub struct {name}{generics}(mir::{ty}, core::marker::PhantomData<({marker},)>);\n\n"
+            "/// `{path}`. Only translated code makes one, so it has the invariant that Rattle proved.\n{derive}#[repr(transparent)]\n\
+             pub struct {name}{generics}({field}, core::marker::PhantomData<({marker},)>);\n\n"
         );
+        if let Some(function) = destructor {
+            let _ = write!(
+                text,
+                "impl{generics} Drop for {name}{generics} {{\n    fn drop(&mut self) {{\n        \
+                 // SAFETY: Rattle proved the MIR for each value of the type, and Rust drops one at most once.\n        \
+                 unsafe {{ mir::{function}(self.0.get().cast()) }}\n    }}\n}}\n\n"
+            );
+        }
+        for (marker, is_proved) in [("Send", shape.is_send), ("Sync", shape.is_sync)] {
+            if is_proved {
+                let _ = write!(
+                    text,
+                    "// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.\n\
+                     unsafe impl{generics} {marker} for {name}{generics} {{}}\n\n"
+                );
+            }
+        }
         for (index, it) in interface.impls.iter().enumerate() {
             let mentions = |text: &str| {
                 text.split(|it: char| !it.is_ascii_alphanumeric() && it != '_')
@@ -163,6 +227,17 @@ impl Emitter<'_, '_> {
             }
         }
         Ok(text)
+    }
+
+    /// The function that drops a value and all that it holds.
+    fn destructor(&mut self, path: &str) -> Result<String> {
+        let (parameters, result) = self.signature(path, &[])?;
+        let is_plain = matches!(parameters[..], [it] if *self.types.get(it) == Type::NonNull)
+            && *self.types.get(result) == Type::Unit;
+        if !is_plain {
+            return Err(format!("its destructor {path} takes more than its address"));
+        }
+        self.function(path, &[])
     }
 
     /// `TryFrom` or `From`. Other traits aren't safe Rust's to call, so they don't matter.
@@ -406,6 +481,18 @@ impl Emitter<'_, '_> {
         }
         Ok(text)
     }
+}
+
+/// The type of `self`, `&self` or `&mut self`.
+fn receiver_surface(receiver: &Written, owner: Option<&Surface>) -> Result<Surface> {
+    let text = &receiver.text;
+    let refused = || format!("no translation for its receiver `{text}`");
+    let start = text.strip_suffix("self").ok_or_else(refused)?;
+    let written = Written {
+        text: format!("{start}Self"),
+        paths: receiver.paths.clone(),
+    };
+    Surface::read(&written, owner).map_err(|_| refused())
 }
 
 fn check_contract(signature: &Signature) -> Result<()> {

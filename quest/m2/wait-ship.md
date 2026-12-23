@@ -16,7 +16,3 @@ The `mir2rs`-generated Rust crate for `Wait` passes differential Rattle interpre
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
-
-## Required
-
-- [Export owned Drop types, borrows, and Send/Sync in mir2rs](/quest/m1/mir2rs-owned.md) - safe Rust wrappers, inherent methods, and Rattle-checked `Send`/`Sync` for owned `Wait` facades

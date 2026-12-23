@@ -4,15 +4,40 @@ use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// Each type is the text in the source.
+/// A type as the source writes it, and the paths of the crate's own types in it, in the same order.
+#[derive(Debug)]
+pub struct Written {
+    pub text: String,
+    pub paths: Vec<String>,
+}
+
+impl Written {
+    fn new(text: &str, paths: &[&str]) -> Written {
+        Written {
+            text: text.to_string(),
+            paths: paths.iter().map(|it| it.to_string()).collect(),
+        }
+    }
+}
+
+/// The type whose `impl` a method is in, and that impl's lifetimes.
+#[derive(Debug)]
+pub struct Owner {
+    pub ty: Written,
+    pub lifetimes: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Signature {
     pub is_unsafe: bool,
+    pub owner: Option<Owner>,
+    /// Such as `&mut self`.
+    pub receiver: Option<Written>,
     pub lifetimes: Vec<String>,
     /// Parameters for types, numbers and levels.
     pub generics: Vec<String>,
-    pub parameters: Vec<String>,
-    pub result: Option<String>,
+    pub parameters: Vec<Written>,
+    pub result: Option<Written>,
     /// The keywords of its contract, and `where`.
     pub clauses: Vec<String>,
 }
@@ -24,6 +49,11 @@ pub struct Shape {
     pub derives: Vec<String>,
     /// The public fields that its invariant mentions.
     pub exposed: Vec<String>,
+    /// Rattle's compiler found that it is `Send` and `Sync`, whatever its lifetimes.
+    pub is_send: bool,
+    pub is_sync: bool,
+    /// The function that drops a value and all that it holds.
+    pub drop: Option<String>,
 }
 
 /// An `impl` of a trait for a type.
@@ -115,8 +145,20 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             ["unsafe"] => it.is_unsafe = true,
             ["lifetime", name] => it.lifetimes.push(name.to_string()),
             ["generic", name] => it.generics.push(name.to_string()),
-            ["parameter", ty] => it.parameters.push(ty.to_string()),
-            ["result", ty] => it.result = Some(ty.to_string()),
+            ["on", ty, path] if it.owner.is_none() => {
+                it.owner = Some(Owner {
+                    ty: Written::new(ty, &[path]),
+                    lifetimes: Vec::new(),
+                });
+            }
+            ["on_lifetime", name] if let Some(owner) = &mut it.owner => {
+                owner.lifetimes.push(name.to_string());
+            }
+            ["receiver", ty, paths @ ..] if it.owner.is_some() && it.receiver.is_none() => {
+                it.receiver = Some(Written::new(ty, paths));
+            }
+            ["parameter", ty, paths @ ..] => it.parameters.push(Written::new(ty, paths)),
+            ["result", ty, paths @ ..] => it.result = Some(Written::new(ty, paths)),
             ["clause", keyword] => it.clauses.push(keyword.to_string()),
             _ => return Err(format!("no rule for `{line}` in a function")),
         },
@@ -129,6 +171,9 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             | ["field", _, _, "private", "invariant"]
             | ["ghost", _]
             | ["enum"] => {}
+            ["send"] => it.is_send = true,
+            ["sync"] => it.is_sync = true,
+            ["drop", path] => it.drop = Some(path.to_string()),
             _ => return Err(format!("no rule for `{line}` in a type")),
         },
         _ => return Err(format!("no rule for `{line}`")),

@@ -9,20 +9,25 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# name | the crates that are tested | how the tests are built | file | what is there | what replaces it | what the failure says
+# name | the crates that are tested | their test | how the tests are built | file | what is there | what replaces it | what the failure says
 planted='
-arithmetic|spike boundary|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
-precondition|spike boundary|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
-field-offset|spike boundary|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
-bounds|spike boundary|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
-leak|spike boundary|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
-comb-float|comb|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
-comb-precondition|comb|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
-comb-bounds|comb|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+arithmetic|spike boundary|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
+precondition|spike boundary|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+field-offset|spike boundary|interpreter|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
+bounds|spike boundary|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+leak|spike boundary|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+comb-float|comb|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
+comb-precondition|comb|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+comb-bounds|comb|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
+owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
+owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
+owned-sync|boundary|owned|debug|boundary.rs|("Sync", shape.is_sync)|("Sync", true)|as Rattle has them
+owned-linear|mir2rs|refuse|debug|boundary.rs|match (self.is_copy(id)?, &shape.drop)|match ([self.is_copy(id)?, shape.drop.is_none()].contains(&true), &shape.drop)|pub struct T
 '
 
 plant() {
-	IFS='|' read -r name crates build file rule mistake message <<<"$1"
+	IFS='|' read -r name crates test build file rule mistake message <<<"$1"
 	copy=$work/$name
 	mkdir -p "$copy"
 	git ls-files -z -co --exclude-standard | xargs -0 cp --parents -t "$copy" 2>"$work/$name.missing" || true
@@ -35,12 +40,12 @@ plant() {
 	PY
 	cd "$copy"
 	export CARGO_TARGET_DIR=$copy/target
-	configs=() arguments=(test --no-fail-fast --test interpreter)
+	configs=() arguments=(test --no-fail-fast --test "$test")
 	for crate in $crates; do
-		configs+=("generated/$crate/mir2rs.toml")
+		if [ "$crate" != mir2rs ]; then configs+=("generated/$crate/mir2rs.toml"); fi
 		arguments+=(-p "$crate")
 	done
-	cargo run -q -p mir2rs -- "${configs[@]}"
+	if [ ${#configs[@]} -gt 0 ]; then cargo run -q -p mir2rs -- "${configs[@]}"; fi
 	if [ "$build" = asan ]; then
 		cargo=mir2rs/tests/asan.sh
 	else

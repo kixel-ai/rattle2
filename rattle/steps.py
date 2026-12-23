@@ -364,7 +364,7 @@ def make_stdlib(pool):
 
 def make_mirtext():
     labels = ["codegen", "object"]
-    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "syntax")]
+    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/cli/header:file_header"]
     script = """
         source bootstrap/steps.sh
         for label; do crates "$label"; done | awk '!seen[$0]++' | while read -r crate; do
@@ -377,7 +377,7 @@ def make_mirtext():
         if name == "table_listings":
             rest[0] = str(STDLIB / "listings.rt")
         crates.append(f"{name}={','.join(it for it in rest if it)}")
-    uses = [it.rpartition("/")[2] for it in labels]
+    uses = [re.split("[/:]", it)[-1] for it in labels]
     crates.append(f"mirtext=/ours/mirtext/src/main.rt,core,std,{','.join(uses)}")
     library = ",".join(standard_library(Path("library")))
     rattle("build", PROOFS / "mirtext", "--unproved", "--crate-name", "mirtext", "--library-crates", library, *crates)

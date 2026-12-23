@@ -1,6 +1,7 @@
 //! The types that cross between safe Rust and MIR, and how a value of each does.
 
 use crate::emit::{Emitter, number};
+use crate::interface::Written;
 use crate::ops::{Number, Scalar};
 use crate::syntax::Format;
 use crate::types::{Id, Type};
@@ -30,6 +31,16 @@ pub enum Surface {
     Named {
         name: String,
         lifetimes: Vec<String>,
+        /// The source says `Self`.
+        is_self: bool,
+        /// Where Rattle's compiler found it. MIR also has that, but not behind a reference.
+        path: Option<String>,
+    },
+    /// A reference to a public type of the crate.
+    Reference {
+        lifetime: Option<String>,
+        is_mut: bool,
+        target: Box<Surface>,
     },
     /// `&mut (dyn FnMut(..) -> R + Unconditional + Drop)`, or `&` with `Fn`.
     Callback(Callback),
@@ -76,13 +87,53 @@ fn rust_float(format: Format) -> &'static str {
 }
 
 impl Surface {
+    /// Reads a type in a signature. `Self` is the owner of the `impl` that it is in.
+    pub fn read(written: &Written, owner: Option<&Surface>) -> Result<Surface> {
+        let mut surface = Surface::parse_in(&written.text, owner)?;
+        let mut paths = written.paths.iter();
+        // Nothing needs to know these, since a callback can't have a reference to one.
+        if !matches!(surface, Surface::Callback(_)) {
+            surface.find(&mut paths)?;
+            if let Some(it) = paths.next() {
+                return Err(format!("`{}` doesn't name {it}", written.text));
+            }
+        }
+        Ok(surface)
+    }
+
+    fn find<'a>(&mut self, paths: &mut impl Iterator<Item = &'a String>) -> Result<()> {
+        match self {
+            Surface::Option(inner) | Surface::Reference { target: inner, .. } => inner.find(paths),
+            Surface::Result(ok, err) => {
+                ok.find(paths)?;
+                err.find(paths)
+            }
+            Surface::Named { name, path, .. } => {
+                let found = paths.next();
+                if found.is_none_or(|it| it.rsplit("::").next() != Some(name)) {
+                    return Err(format!(
+                        "`{name}` isn't the name of a public type of the crate"
+                    ));
+                }
+                *path = found.cloned();
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn parse(text: &str) -> Result<Surface> {
+        Surface::parse_in(text, None)
+    }
+
+    fn parse_in(text: &str, owner: Option<&Surface>) -> Result<Surface> {
         let refused = |error| format!("no safe Rust type for `{text}`: {error}");
         let tokens = lex(text).map_err(refused)?;
         let mut parser = Parser {
             tokens,
             at: 0,
             depth: 0,
+            owner,
         };
         let surface = parser.surface().map_err(refused)?;
         match parser.peek() {
@@ -100,7 +151,18 @@ impl Surface {
             Surface::Slice { .. }
             | Surface::Str { .. }
             | Surface::Named { .. }
+            | Surface::Reference { .. }
             | Surface::Callback(_) => true,
+        }
+    }
+
+    /// Whether it leads to a type of the crate, which MIR doesn't name.
+    fn has_reference(&self) -> bool {
+        match self {
+            Surface::Reference { .. } => true,
+            Surface::Option(inner) => inner.has_reference(),
+            Surface::Result(ok, err) => ok.has_reference() || err.has_reference(),
+            _ => false,
         }
     }
 
@@ -120,8 +182,21 @@ impl Surface {
             Surface::Str { lifetime: it } => format!("&{}str", lifetime(it)),
             Surface::Option(inner) => format!("Option<{}>", inner.rust()),
             Surface::Result(ok, err) => format!("Result<{}, {}>", ok.rust(), err.rust()),
-            Surface::Named { name, lifetimes } if lifetimes.is_empty() => name.clone(),
-            Surface::Named { name, lifetimes } => format!("{name}<{}>", lifetimes.join(", ")),
+            Surface::Named { is_self: true, .. } => "Self".into(),
+            Surface::Named {
+                name, lifetimes, ..
+            } => match lifetimes[..] {
+                [] => name.clone(),
+                _ => format!("{name}<{}>", lifetimes.join(", ")),
+            },
+            Surface::Reference {
+                lifetime: it,
+                is_mut,
+                target,
+            } => {
+                let access = if *is_mut { "mut " } else { "" };
+                format!("&{}{access}{}", lifetime(it), target.rust())
+            }
             Surface::Callback(it) => it.rust(),
         }
     }
@@ -129,7 +204,9 @@ impl Surface {
 
 // ---- Reading one
 
-struct Parser {
+struct Parser<'a> {
+    /// What `Self` is.
+    owner: Option<&'a Surface>,
     tokens: Vec<String>,
     at: usize,
     /// How many types this one is in.
@@ -158,7 +235,7 @@ fn lex(text: &str) -> Result<Vec<String>> {
     Ok(tokens)
 }
 
-impl Parser {
+impl Parser<'_> {
     fn peek(&self) -> Option<&str> {
         self.tokens.get(self.at).map(String::as_str)
     }
@@ -231,6 +308,17 @@ impl Parser {
                 self.expect(">")?;
                 Surface::Result(Box::new(ok), Box::new(err))
             }
+            "Self" => match self.owner {
+                Some(Surface::Named {
+                    name, lifetimes, ..
+                }) => Surface::Named {
+                    name: name.clone(),
+                    lifetimes: lifetimes.clone(),
+                    is_self: true,
+                    path: None,
+                },
+                _ => return Err("there is no type for its `Self`".into()),
+            },
             _ if word.starts_with(|it: char| it.is_ascii_alphabetic()) => {
                 let mut lifetimes = Vec::new();
                 if self.take("<") {
@@ -245,6 +333,8 @@ impl Parser {
                 Surface::Named {
                     name: word,
                     lifetimes,
+                    is_self: false,
+                    path: None,
                 }
             }
             _ => return Err(format!("no rule for its `{word}`")),
@@ -275,7 +365,14 @@ impl Parser {
             self.expect(")")?;
             return Ok(callback);
         }
-        Err("no rule for what its reference leads to".into())
+        match self.surface() {
+            Ok(target @ Surface::Named { .. }) => Ok(Surface::Reference {
+                lifetime,
+                is_mut,
+                target: Box::new(target),
+            }),
+            _ => Err("no rule for what its reference leads to".into()),
+        }
     }
 
     fn callback(&mut self, lifetime: Option<String>, is_mut: bool) -> Result<Surface> {
@@ -307,6 +404,13 @@ impl Parser {
             .any(|it| it.starts_with('\'') && *it != "'_")
         {
             return Err("a callback's own types have a named lifetime".into());
+        }
+        if parameters
+            .iter()
+            .chain([&result])
+            .any(Surface::has_reference)
+        {
+            return Err("no rule for a reference to a type of the crate in a callback".into());
         }
         let mut is_unconditional = false;
         while self.take("+") {
@@ -381,10 +485,21 @@ impl Emitter<'_, '_> {
                 }
                 _ => false,
             },
-            (Surface::Named { name, .. }, Type::Named(path, arguments)) => {
+            (
+                Surface::Named {
+                    name, path: known, ..
+                },
+                Type::Named(path, arguments),
+            ) => {
                 arguments.is_empty()
                     && self.interface.types.contains_key(&path)
                     && path.rsplit("::").next() == Some(name)
+                    && known.as_ref().is_none_or(|it| *it == path)
+            }
+            (Surface::Reference { target, .. }, Type::NonNull) => {
+                let own = self.target(target)?;
+                self.check(target, own)?;
+                true
             }
             (Surface::Callback(it), Type::Named(path, _)) => {
                 path == match it.is_mut {
@@ -439,7 +554,21 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { .. } => {
                 self.wrap(surface, id);
-                format!("{place}.0")
+                match self.is_copy(id)? {
+                    true => format!("{place}.0"),
+                    // MIR has the value now, and drops it.
+                    false => {
+                        format!("core::mem::ManuallyDrop::new({place}).0.get().read()")
+                    }
+                }
+            }
+            Surface::Reference { is_mut, target, .. } => {
+                let own = self.target(target)?;
+                self.wrap(target, own);
+                match is_mut {
+                    true => format!("core::ptr::from_mut({place}).cast::<u8>()"),
+                    false => format!("core::ptr::from_ref({place}).cast_mut().cast::<u8>()"),
+                }
             }
             Surface::Callback(callback) => {
                 let table = self.external(callback)?;
@@ -483,10 +612,48 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
+                let value = match self.is_copy(id)? {
+                    true => value.to_string(),
+                    false => format!("core::cell::UnsafeCell::new({value})"),
+                };
                 format!("{name}({value}, core::marker::PhantomData)")
+            }
+            Surface::Reference { is_mut, target, .. } => {
+                let own = self.target(target)?;
+                self.wrap(target, own);
+                let Surface::Named { name, .. } = &**target else {
+                    return Err("a reference has to lead to a type of the crate".into());
+                };
+                match is_mut {
+                    true => format!("&mut *{value}.cast::<{name}>()"),
+                    false => format!("&*{value}.cast::<{name}>()"),
+                }
             }
             Surface::Callback(_) => return Err("a function can't give a callback".into()),
         })
+    }
+
+    /// The type that a reference leads to, which MIR doesn't say.
+    pub fn target(&mut self, target: &Surface) -> Result<Id> {
+        match target {
+            Surface::Named {
+                path: Some(path), ..
+            } => Ok(self.types.intern(Type::Named(path.clone(), Vec::new()))),
+            _ => Err(format!(
+                "no translation for a reference to `{}` in a conversion",
+                target.rust()
+            )),
+        }
+    }
+
+    /// Whether a public type of the crate is `Copy`. If it isn't, its wrapper drops it.
+    pub fn is_copy(&self, id: Id) -> Result<bool> {
+        let shape = match self.types.get(id) {
+            Type::Named(path, _) => self.interface.types.get(path),
+            _ => None,
+        };
+        let shape = shape.ok_or_else(|| format!("{} isn't the crate's", self.types.name(id)))?;
+        Ok(shape.derives.iter().any(|it| it == "Copy"))
     }
 
     /// What a variant of the enum `it` holds, whose type is the enum's generic argument with this index.
@@ -526,7 +693,7 @@ impl Emitter<'_, '_> {
         }
     }
 
-    fn wrap(&mut self, surface: &Surface, id: Id) {
+    pub fn wrap(&mut self, surface: &Surface, id: Id) {
         let Surface::Named { name, .. } = surface else {
             return;
         };

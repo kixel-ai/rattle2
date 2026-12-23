@@ -1,0 +1,290 @@
+//! Types that safe Rust owns and borrows: what each holds decides how it is dropped, and which threads may have it.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Bytes on the heap.
+#[derive(Drop)]
+pub struct Journal {
+    bytes: Vec<u8>,
+}
+
+impl Journal {
+    pub fn new() -> Self {
+        Journal { bytes: Vec::new() }
+    }
+
+    pub fn push(&mut self, byte: u8) {
+        self.bytes.push(byte);
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+
+    pub fn bytes_mut(&mut self) -> &mut [u8] {
+        self.bytes.as_mut_slice()
+    }
+
+    /// Takes the other, and drops what is left of it.
+    pub fn append(&mut self, other: Journal) {
+        self.bytes.extend_from_slice(other.bytes());
+    }
+
+    /// Takes the bytes out, if there are any.
+    pub fn take(&mut self) -> Option<Self> {
+        if self.bytes.is_empty() {
+            return None;
+        }
+        Some(std::mem::replace(self, Journal::new()))
+    }
+
+    pub fn finish(self) -> u64 {
+        hash(self.bytes())
+    }
+
+    pub fn reader(&self) -> Reader<'_> {
+        Reader { rest: self.bytes() }
+    }
+}
+
+pub fn hash(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 7;
+    for it in bytes.iter() {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+/// The first if they are of one length.
+pub fn longer<'a>(left: &'a Journal, right: &'a Journal) -> &'a Journal {
+    if left.bytes().len() < right.bytes().len() { right } else { left }
+}
+
+/// Either may be missing.
+pub fn joined(first: Option<Journal>, second: Option<&Journal>) -> Journal {
+    let mut all = first.unwrap_or_else(|| Journal::new());
+    if let Some(it) = second {
+        all.bytes.extend_from_slice(it.bytes());
+    }
+    all
+}
+
+/// Borrows a journal.
+#[derive(Drop)]
+pub struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    pub fn next(&mut self) -> Option<u8> {
+        let (first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(*first)
+    }
+
+    /// It outlives the reader.
+    pub fn rest(&self) -> &'a [u8] {
+        self.rest
+    }
+}
+
+/// Threads may share it.
+#[derive(Drop)]
+pub struct Vault {
+    amounts: Mutex<Vec<u64>>,
+}
+
+impl Vault {
+    pub fn new() -> Vault {
+        Vault { amounts: Mutex::new(Vec::new()) }
+    }
+
+    /// Gives the total.
+    #[partial]
+    pub fn deposit(&self, amount: u64) -> u64 {
+        let mut amounts = self.amounts.lock();
+        amounts.push(amount);
+        let mut total: u64 = 0;
+        for it in amounts.iter() {
+            total = total.wrapping_add(*it);
+        }
+        total
+    }
+}
+
+/// It changes through a `&`, so only one thread at a time may have it.
+#[derive(Drop)]
+pub struct Counter {
+    count: Cell<u32>,
+}
+
+impl Counter {
+    pub fn new() -> Counter {
+        Counter { count: Cell::new(0) }
+    }
+
+    pub fn add(&self, amount: u32) -> u32 {
+        let count = self.count.get().wrapping_add(amount);
+        self.count.set(count);
+        count
+    }
+}
+
+/// Its count of owners isn't atomic, so it stays on its thread.
+#[derive(Drop)]
+pub struct Shared {
+    count: Rc<Cell<u32>>,
+}
+
+impl Shared {
+    pub fn new() -> Shared {
+        Shared { count: Rc::new(Cell::new(0)) }
+    }
+
+    pub fn again(&self) -> Shared {
+        Shared { count: self.count.clone() }
+    }
+
+    pub fn add(&self, amount: u32) -> u32 {
+        let count = self.count.get().wrapping_add(amount);
+        self.count.set(count);
+        count
+    }
+}
+
+static RETURNED: AtomicU64 = AtomicU64::new(0);
+
+/// It has a destructor of its own, and then a field to drop. It could be `Send`, but isn't.
+pub struct Loan {
+    amount: u64,
+    notes: Vec<u8>,
+}
+
+impl !Send for Loan {}
+
+impl Drop for Loan {
+    fn drop(&mut self) {
+        RETURNED.fetch_add(self.amount, Ordering::Relaxed);
+    }
+}
+
+impl Loan {
+    pub fn new(amount: u64, notes: &[u8]) -> Loan {
+        let mut own = Vec::new();
+        own.extend_from_slice(notes);
+        Loan { amount, notes: own }
+    }
+
+    pub fn notes(&self) -> &[u8] {
+        self.notes.as_slice()
+    }
+}
+
+/// The amounts of all loans that were dropped.
+pub fn returned() -> u64 {
+    RETURNED.load(Ordering::Relaxed)
+}
+
+/// Its fields say nothing of threads, and its `unsafe impl` has a proof.
+#[derive(Clone, Copy)]
+pub struct Address {
+    pointer: *const u8,
+}
+
+unsafe impl Send for Address {}
+
+impl Address {
+    pub fn none() -> Address {
+        Address { pointer: std::ptr::null() }
+    }
+
+    pub fn is_none(&self) -> bool {
+        self.pointer.is_null()
+    }
+}
+
+/// Only one that lives forever is `Send`, which says nothing of the others.
+#[derive(Clone, Copy)]
+pub struct Bound<'a> {
+    pointer: *const u8,
+    of: std::marker::PhantomData<&'a u8>,
+}
+
+unsafe impl Send for Bound<'static> {}
+
+/// It has no `Drop`, so it has to be used, which safe Rust can't promise. `mir2rs` refuses it.
+pub struct Ticket {
+    number: u32,
+}
+
+pub fn ticket(number: u32) -> Ticket {
+    Ticket { number }
+}
+
+pub fn redeem(ticket: Ticket) -> u32 {
+    let Ticket { number } = ticket;
+    number
+}
+
+/// Does what the bytes say to one of each. `tests/safe.rs` does the same from safe Rust, and has to get the same.
+#[partial]
+pub fn owned_cases(bytes: &[u8]) -> u64 {
+    let mut journal = Journal::new();
+    let mut other = Journal::new();
+    let vault = Vault::new();
+    let counter = Counter::new();
+    let mut shared = Shared::new();
+    let before = returned();
+    let mut result: u64 = 0;
+    for it in bytes.iter() {
+        let byte = *it;
+        let found = match byte % 11 {
+            0 => {
+                journal.append(std::mem::replace(&mut other, Journal::new()));
+                0
+            }
+            1 => match journal.take() {
+                Some(taken) => {
+                    let found = taken.bytes().len() as u64;
+                    other = taken;
+                    found
+                }
+                None => 1,
+            },
+            2 => {
+                if let Some(first) = journal.bytes_mut().first_mut() {
+                    *first = byte;
+                }
+                0
+            }
+            3 => hash(longer(&journal, &other).bytes()),
+            4 => {
+                let mut reader = journal.reader();
+                let first = reader.next().map_or(256, |it| it as u64);
+                first.wrapping_add(hash(reader.rest()))
+            }
+            5 => vault.deposit(byte as u64),
+            6 => counter.add(byte as u32) as u64,
+            7 => {
+                shared = shared.again();
+                shared.add(byte as u32) as u64
+            }
+            8 => {
+                let loan = Loan::new(byte as u64, journal.bytes());
+                hash(loan.notes())
+            }
+            9 => joined(other.take(), Some(&journal)).finish(),
+            _ => {
+                other.push(byte);
+                0
+            }
+        };
+        journal.push(byte);
+        result = result.wrapping_mul(31).wrapping_add(found);
+    }
+    let all = joined(Some(journal), None).finish();
+    result.wrapping_mul(31).wrapping_add(all).wrapping_add(returned().wrapping_sub(before))
+}

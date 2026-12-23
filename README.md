@@ -20,8 +20,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, and three more fail `comb`'s |
-| The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling them](generated/boundary/tests/safe.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, and five more fail those of [owned types](#owned-types) |
+| The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
@@ -233,7 +233,9 @@ Some of its rules guard against Rust's own undefined behavior:
 | `requires { ... }` | Refused. Take a type that has the condition as an invariant, such as [`Summable`](rattle/spike/src/main.rt) |
 | A public `Copy` type | A type with private fields, which only proven code can make, such as its `TryFrom` |
 | `&mut (dyn FnMut + Unconditional)`, `&(dyn Fn + Unconditional)` | `&mut dyn FnMut`, `&dyn Fn`. If the callback panics, the process aborts, since Rattle can't unwind. A function that could keep it is refused |
-| A type that has to be dropped, such as `Vec`, or that can't be (`!Drop`) | Refused, for now |
+| A public type with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
+| A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
+| `Vec`, `Box`, `Duration` and others of the library | Refused. Give a `&[u8]` from a method instead |
 | A generic function or a trait whose laws a proof uses | Refused |
 
 ```rust
@@ -241,11 +243,32 @@ let column = boundary::Column::try_from(5)?; // fails for 8 and above
 boundary::mask(column); // 32, with nothing left to check
 ```
 
+### Owned types
+
+`Drop` in Rust calls the destructor that Rattle proved, which also drops what the value holds:
+
+```rust
+let vault = boundary::Vault::new(); // a `Mutex<Vec<u64>>` in Rattle
+std::thread::scope(|scope| {
+    for amount in 0..4 {
+        let vault = &vault;
+        scope.spawn(move || vault.deposit(amount)); // it is `Sync`
+    }
+}); // `vault` is freed at the end of its scope
+```
+
+| Claim | How we know |
+|---|---|
+| A destructor and each method have no undefined behavior, on any value that proven code made | **Proven** by Rattle, about their MIR |
+| Forgetting a value is safe | Rattle's own `forget` is a safe function of any type, so its proofs allow that |
+| A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
+| `mirtext` copies that, and what each reference leads to, from [the compiler's file](rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on 203 inputs, with threads, and for leaks and double frees |
+
 A crate can use another that only its proof needs in Rattle. [`boundary`](generated/boundary/mir2rs.toml) is proven with [`rattle/clock`](rattle/clock), and runs with [`stand-ins`](stand-ins/src/clock.rs), which is `kio`'s clock.
 
 ## What is tested
 
-| | `sum`, `tally` | `boundary` | Rattle's first programs |
+| | `sum`, `tally` | `boundary`, with and without owned types | Rattle's first programs |
 |---|---|---|---|
 | In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 26 |
 | In release | 203 inputs | 203 inputs | 26 |

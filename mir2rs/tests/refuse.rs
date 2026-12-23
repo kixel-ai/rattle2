@@ -184,8 +184,9 @@ fn types_that_safe_rust_cannot_give() {
         dynamic,
         "could be kept after the call",
     );
-    let keeps =
-        function("parameter \"&mut (dyn FnMut(u8) + Unconditional)\"\nresult \"Option<Hook<'_>>\"");
+    let keeps = function(
+        "parameter \"&mut (dyn FnMut(u8) + Unconditional)\"\nresult \"Option<Hook<'_>>\" \"c::Hook\"",
+    );
     cannot_export(&keeps, dynamic, "its result could keep the callback");
 }
 
@@ -193,7 +194,7 @@ fn types_that_safe_rust_cannot_give() {
 fn types_whose_invariant_safe_rust_could_break() {
     let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::T return 0:u32 } type c::T { variant(u32) }";
     let with = |lines: &str| {
-        let takes = function("parameter \"T\"\nresult \"u32\"");
+        let takes = function("parameter \"T\" \"c::T\"\nresult \"u32\"");
         format!("{takes}public_type c::T {{\n{lines}\n}}\n")
     };
     let api = export(
@@ -203,7 +204,7 @@ fn types_whose_invariant_safe_rust_could_break() {
     );
     assert!(api.expect("a plain type").contains("pub struct T(mir::"));
 
-    let takes = function("parameter \"T\"\nresult \"u32\"");
+    let takes = function("parameter \"T\" \"c::T\"\nresult \"u32\"");
     cannot_export(&takes, mir, "`T` in the source is c::T in its MIR");
     cannot_export(
         &with("derive \"Copy\"\nfield \"n\" \"u32\" public invariant"),
@@ -211,7 +212,9 @@ fn types_whose_invariant_safe_rust_could_break() {
         "its invariant mentions its public field `n`",
     );
     cannot_export(&with("field \"n\" \"u32\" private"), mir, "it is linear");
-    cannot_export(&with("derive \"Drop\""), mir, "isn't `Copy`");
+    // Only what the compiler found counts, which has the path of the destructor.
+    cannot_export(&with("derive \"Drop\""), mir, "it is linear");
+    cannot_export(&with("send\nsync"), mir, "it is linear");
     cannot_export(
         &with("generic \"T\"\nderive \"Copy\""),
         mir,
@@ -225,6 +228,174 @@ fn types_whose_invariant_safe_rust_could_break() {
     );
     let missing = with("derive \"Copy\"") + "public_impl c \"From<u32>\" for \"T\"\n";
     cannot_export(&missing, mir, "its MIR has 0 functions for it");
+}
+
+/// A type with a destructor, and a function `c::f` that takes a pointer.
+const OWNED: &str = "fn c::f(_0: non_null) -> non_null { term t0 = c::T return _0 }
+    fn c::drop(_0: non_null) -> unit { return 0:unit }
+    type c::T { variant(u32) }";
+
+fn owned(function_lines: &str, type_lines: &str) -> String {
+    let function = function(function_lines);
+    format!(
+        "{function}public_type c::T {{\n{}\n}}\n",
+        type_lines.trim_end()
+    )
+}
+
+#[test]
+fn owned_types_and_their_markers() {
+    let method =
+        "on \"T\" \"c::T\"\nreceiver \"&mut self\" \"c::T\"\nresult \"&mut Self\" \"c::T\"";
+    let api = |lines: &str| {
+        let text = owned(method, &format!("drop \"c::drop\"\n{lines}"));
+        export(&text, OWNED, "").expect("an owned type")
+    };
+    let plain = api("");
+    for part in [
+        "impl T {",
+        "pub fn f(&mut self) -> &mut Self",
+        "pub struct T(core::cell::UnsafeCell<mir::",
+        "impl Drop for T {",
+        "PhantomData<(*mut (),)>",
+    ] {
+        assert!(plain.contains(part), "{part}: {plain}");
+    }
+    assert!(!plain.contains("unsafe impl"), "{plain}");
+    let sent = api("send");
+    assert!(sent.contains("unsafe impl Send for T {}") && !sent.contains("Sync for"));
+    let synced = api("sync");
+    assert!(synced.contains("unsafe impl Sync for T {}") && !synced.contains("Send for"));
+
+    // Its signature doesn't mention the type.
+    let associated = "on \"T\" \"c::T\"\nparameter \"u32\"\nresult \"u32\"";
+    let mir = IDENTITY.to_string() + OWNED.split_once("return _0 }").expect("its rest").1;
+    let api = export(&owned(associated, "drop \"c::drop\""), &mir, "").expect("a function");
+    assert!(
+        api.contains("pub fn f(a0: u32)") && api.contains("pub struct T("),
+        "{api}"
+    );
+    cannot_export(&owned(associated, "send"), &mir, "it is linear");
+
+    let with = |drop: &str| owned(method, &format!("drop \"{drop}\""));
+    cannot_export(&with("c::missing"), OWNED, "c::missing isn't in the input");
+    cannot_export(&with("c::f"), OWNED, "takes more than its address");
+}
+
+#[test]
+fn methods_and_references_without_a_rule() {
+    let drop = "drop \"c::drop\"";
+    let method = |lines: &str| owned(&format!("on \"T\" \"c::T\"\n{lines}"), drop);
+    for receiver in ["&pin mut self", "self: Box<Self>"] {
+        let text = method(&format!(
+            "receiver \"{receiver}\" \"c::T\"\nresult \"&T\" \"c::T\""
+        ));
+        cannot_export(&text, OWNED, "no translation for its receiver");
+    }
+    let bad = |clause: &str| {
+        method(&format!(
+            "receiver \"&self\" \"c::T\"\nresult \"&T\" \"c::T\"\n{clause}"
+        ))
+    };
+    cannot_export(&bad("clause \"requires\""), OWNED, "it has a `requires`");
+    cannot_export(
+        &bad("generic \"U\""),
+        OWNED,
+        "generic parameter or bound `U`",
+    );
+
+    // MIR has only an address, so where it leads has to come from the compiler.
+    let takes = |ty: &str| owned(&format!("parameter {ty}\nresult \"&T\" \"c::T\""), drop);
+    assert!(export(&takes("\"&T\" \"c::T\""), OWNED, "").is_ok());
+    cannot_export(&takes("\"&T\""), OWNED, "isn't the name of a public type");
+    cannot_export(
+        &takes("\"&T\" \"c::Other\""),
+        OWNED,
+        "isn't the name of a public type",
+    );
+    cannot_export(
+        &takes("\"&T\" \"c::m::T\""),
+        OWNED,
+        "`T` in the source is c::m::T",
+    );
+    cannot_export(
+        &takes("\"&T\" \"c::T\" \"c::T\""),
+        OWNED,
+        "doesn't name c::T",
+    );
+    cannot_export(
+        &takes("\"&Self\" \"c::T\""),
+        OWNED,
+        "no rule for what its reference leads to",
+    );
+    cannot_export(
+        &takes("\"&&T\" \"c::T\""),
+        OWNED,
+        "no rule for what its reference leads to",
+    );
+    cannot_export(
+        &takes("\"T\" \"c::T\""),
+        OWNED,
+        "`T` in the source is non_null",
+    );
+
+    let linear = owned("parameter \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"", "send");
+    cannot_export(&linear, OWNED, "it is linear");
+    let exposed = owned(
+        "parameter \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"",
+        &format!("field \"n\" \"u32\" public invariant\n{drop}"),
+    );
+    cannot_export(
+        &exposed,
+        OWNED,
+        "its invariant mentions its public field `n`",
+    );
+    let converted = owned("parameter \"&T\" \"c::T\"\nresult \"&T\" \"c::T\"", drop)
+        + "public_impl c \"From<&T>\" for \"u32\"\n";
+    cannot_export(&converted, OWNED, "its MIR has 0 functions for it");
+}
+
+#[test]
+fn a_borrow_cannot_carry_a_callback_away() {
+    let dynamic = "fn c::f(_0: non_null, _1: t1) -> non_null { term t0 = unit term t1 = core::object::MutDyn<t0> return _0 }
+        fn c::drop(_0: non_null) -> unit { return 0:unit }
+        type core::object::MutDyn<t0> { variant(non_null, non_null) }
+        type c::T { variant(u32) }";
+    let with = |callback: &str| {
+        let lines = format!(
+            "on \"T\" \"c::T\"\nreceiver \"&self\" \"c::T\"\nparameter \"{callback}\"\nresult \"&T\" \"c::T\""
+        );
+        owned(&lines, "drop \"c::drop\"")
+    };
+    let keeps = with("&mut (dyn FnMut(u8) + Unconditional)");
+    cannot_export(&keeps, dynamic, "its result could keep the callback");
+
+    // MIR doesn't say where that leads, so nothing could check that the closure takes the same.
+    for callback in [
+        "&mut (dyn FnMut(&T) + Unconditional)",
+        "&mut (dyn FnMut(Option<&Self>) + Unconditional)",
+        "&(dyn Fn() -> &T + Unconditional)",
+    ] {
+        cannot_export(
+            &with(callback),
+            dynamic,
+            "no rule for a reference to a type of the crate in a callback",
+        );
+    }
+}
+
+/// `Ticket` has no `Drop` in `rattle/boundary`, and what Rattle's compiler found of it says so.
+#[test]
+fn a_real_linear_type() {
+    let interface = include_str!("../../rattle/boundary/mir/interface.txt");
+    let start = interface.find("public_type boundary::owned::Ticket {");
+    let ticket = &interface[start.expect("the type")..];
+    let ticket = &ticket[..ticket.find("\n}").expect("its end")];
+    let text = function("parameter \"Ticket\" \"c::Ticket\"\nresult \"u32\"")
+        + &ticket.replace("boundary::owned", "c")
+        + "\n}\n";
+    let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::Ticket return 0:u32 } type c::Ticket { variant(u32) }";
+    cannot_export(&text, mir, "it is linear");
 }
 
 #[test]

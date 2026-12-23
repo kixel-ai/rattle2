@@ -1016,6 +1016,1213 @@ fn boundary::reverse_cases(_0: t1) -> u64 {
     return _1
 }
 
+fn boundary::owned::hash(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::iter::Iter<t0>
+    term t3 = non_null
+    term t4 = core::option::Option<t3>
+    term t5 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t6 = impl "core::slice::iter::Iter::impl-Drop"<t0>
+    let _1: u64
+    let _2: u64
+    let _3: t2
+    let _4: non_null
+    let _5: t4
+    let _6: non_null
+    let _7: non_null
+    let _8: u64
+    let _9: u64
+    let _10: u64
+    let _11: u8
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _2 = 7:u64
+    _3 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_0)
+    block {
+        block {
+            with_storage _4: t2 {
+                store *(_4: t2) = _3
+                block {
+                    loop {
+                        _6 = address_of *(_4: t2)
+                        _5 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_6)
+                        _15 = variant_of _5
+                        switch _15 {
+                            1 => {
+                                _7 = extract _5.1.0
+                                _9 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_2, 31:u64)
+                                _11 = load *(_7: u8)
+                                _10 = cast u8 -> u64 _11
+                                _8 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_9, _10)
+                                _2 = _8
+                            }
+                            0 => {
+                                exit 1
+                            }
+                            otherwise => {
+                                unreachable
+                            }
+                        }
+                    }
+                }
+                _12 = address_of *(_4: t2)
+                _16 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_12)
+            }
+            exit 1
+        }
+    }
+    _1 = _2
+    return _1
+}
+
+fn boundary::owned::joined(_0: t1, _1: t3) -> t0 {
+    term t0 = boundary::owned::Journal
+    term t1 = core::option::Option<t0>
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = "boundary::owned::joined::closure-1"
+    term t5 = u8
+    term t6 = core::slice::RefSlice<t5>
+    term t7 = alloc::alloc::Global
+    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t9 = alloc::vec::Vec<t5, t7, t8>
+    term t10 = impl "boundary::owned::joined::closure-1::FnOnce"
+    term t11 = impl "core::ops::impl-Drop-for-T"<t4>
+    term t12 = impl "core::clone::impl-Clone-for-T"<t5>
+    let _2: t0
+    let _3: non_null
+    let _4: t1
+    let _5: t4
+    let _6: t0
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: t6
+    let _11: t6
+    let _12: unit
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    with_storage _3: t0 {
+        _4 = _0
+        _5 = construct t4.0()
+        _6 = call "core::option::impl-Option-T-3::unwrap_or_else"<t0, t4, t10, t11>(_4, _5)
+        store *(_3: t0) = _6
+        block {
+            block {
+                _16 = variant_of _1
+                switch _16 {
+                    1 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _7 = extract _1.1.0
+                _11 = call "boundary::owned::impl-Journal::bytes"(_7)
+                _15 = extract _11.0.1
+                _13 = extract _11.0.0
+                _10 = construct t6.0(_13, _15)
+                _9 = address_of *(_3: t0).0.0
+                _12 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t5, t7, t8, t12>(_9, _10)
+                exit 1
+            }
+        }
+        _2 = load *(_3: t0)
+    }
+    return _2
+}
+
+fn boundary::owned::longer(_0: non_null, _1: non_null) -> non_null {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    let _2: non_null
+    let _3: bool
+    let _4: usize
+    let _5: t1
+    let _6: usize
+    let _7: t1
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _5 = call "boundary::owned::impl-Journal::bytes"(_0)
+    _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_5)
+    _7 = call "boundary::owned::impl-Journal::bytes"(_1)
+    _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_7)
+    _3 = lt usize _4, _6
+    cond _3 {
+        _2 = _1
+    } else {
+        _2 = _0
+    }
+    return _2
+}
+
+fn boundary::owned::owned_cases(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = boundary::owned::Journal
+    term t3 = boundary::owned::Vault
+    term t4 = boundary::owned::Counter
+    term t5 = boundary::owned::Shared
+    term t6 = core::slice::iter::Iter<t0>
+    term t7 = non_null
+    term t8 = core::option::Option<t7>
+    term t9 = core::option::Option<t2>
+    term t10 = core::slice::MutSlice<t0>
+    term t11 = boundary::owned::Reader
+    term t12 = core::option::Option<t0>
+    term t13 = "boundary::owned::owned_cases::closure-1"
+    term t14 = boundary::owned::Loan
+    term t15 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t16 = impl "boundary::owned::Journal::impl-Drop"
+    term t17 = u64
+    term t18 = impl "core::ops::impl-Drop-for-T"<t17>
+    term t19 = impl "boundary::owned::owned_cases::closure-1::FnOnce"
+    term t20 = impl "core::ops::impl-Drop-for-T"<t13>
+    term t21 = impl "boundary::owned::Shared::impl-Drop"
+    term t22 = impl "boundary::owned::impl-Drop-for-Loan"
+    term t23 = impl "core::slice::iter::Iter::impl-Drop"<t0>
+    term t24 = impl "boundary::owned::Counter::impl-Drop"
+    term t25 = impl "boundary::owned::Vault::impl-Drop"
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: u64
+    let _8: u64
+    let _9: u64
+    let _10: t2
+    let _11: t2
+    let _12: t3
+    let _13: t4
+    let _14: t5
+    let _15: t6
+    let _16: non_null
+    let _17: t8
+    let _18: non_null
+    let _19: non_null
+    let _20: u8
+    let _21: u64
+    let _22: u8
+    let _23: u8
+    let _24: non_null
+    let _25: non_null
+    let _26: t2
+    let _27: non_null
+    let _28: t2
+    let _29: unit
+    let _30: t9
+    let _31: non_null
+    let _32: non_null
+    let _33: t2
+    let _34: u64
+    let _35: usize
+    let _36: t1
+    let _37: non_null
+    let _38: t2
+    let _39: t8
+    let _40: t10
+    let _41: non_null
+    let _42: t10
+    let _43: non_null
+    let _44: t1
+    let _45: t1
+    let _46: non_null
+    let _47: non_null
+    let _48: non_null
+    let _49: non_null
+    let _50: u64
+    let _51: non_null
+    let _52: t11
+    let _53: t12
+    let _54: non_null
+    let _55: t13
+    let _56: u64
+    let _57: t1
+    let _58: t1
+    let _59: non_null
+    let _60: non_null
+    let _61: u64
+    let _62: u32
+    let _63: non_null
+    let _64: u32
+    let _65: t5
+    let _66: non_null
+    let _67: u32
+    let _68: non_null
+    let _69: u32
+    let _70: non_null
+    let _71: u64
+    let _72: t1
+    let _73: t1
+    let _74: non_null
+    let _75: t14
+    let _76: t1
+    let _77: t1
+    let _78: non_null
+    let _79: t2
+    let _80: t9
+    let _81: non_null
+    let _82: t8
+    let _83: non_null
+    let _84: non_null
+    let _85: unit
+    let _86: non_null
+    let _87: unit
+    let _88: u64
+    let _89: u64
+    let _90: t2
+    let _91: t9
+    let _92: t8
+    let _93: t2
+    let _94: u64
+    let _95: u64
+    let _96: u64
+    let _97: u64
+    let _98: non_null
+    let _99: non_null
+    let _100: usize
+    let _101: u32
+    let _102: unit
+    let _103: raw_pointer
+    let _104: non_null
+    let _105: non_null
+    with_storage _2: t2 {
+        with_storage _3: t2 {
+            with_storage _4: t3 {
+                with_storage _5: t4 {
+                    with_storage _6: t5 {
+                        _10 = call "boundary::owned::impl-Journal::new"()
+                        store *(_2: t2) = _10
+                        _11 = call "boundary::owned::impl-Journal::new"()
+                        store *(_3: t2) = _11
+                        _12 = call "boundary::owned::impl-Vault::new"()
+                        store *(_4: t3) = _12
+                        _13 = call "boundary::owned::impl-Counter::new"()
+                        store *(_5: t4) = _13
+                        _14 = call "boundary::owned::impl-Shared::new"()
+                        store *(_6: t5) = _14
+                        _7 = call boundary::owned::returned()
+                        _8 = 0:u64
+                        _15 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_0)
+                        block {
+                            block {
+                                with_storage _16: t6 {
+                                    store *(_16: t6) = _15
+                                    block {
+                                        loop {
+                                            _18 = address_of *(_16: t6)
+                                            _17 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_18)
+                                            _101 = variant_of _17
+                                            switch _101 {
+                                                1 => {
+                                                    _19 = extract _17.1.0
+                                                    _20 = load *(_19: u8)
+                                                    _22 = rem.strict u8 _20, 11:u8
+                                                    _23 = _22
+                                                    switch _23 {
+                                                        0 => {
+                                                            _27 = address_of *(_3: t2)
+                                                            _28 = call "boundary::owned::impl-Journal::new"()
+                                                            _26 = call core::mem::replace<t2>(_27, _28)
+                                                            _25 = address_of *(_2: t2)
+                                                            _29 = call "boundary::owned::impl-Journal::append"(_25, _26)
+                                                            _21 = 0:u64
+                                                        }
+                                                        1 => {
+                                                            _31 = address_of *(_2: t2)
+                                                            _30 = call "boundary::owned::impl-Journal::take"(_31)
+                                                            _101 = variant_of _30
+                                                            switch _101 {
+                                                                1 => {
+                                                                    with_storage _32: t2 {
+                                                                        _33 = extract _30.1.0
+                                                                        store *(_32: t2) = _33
+                                                                        _37 = address_of *(_32: t2)
+                                                                        _36 = call "boundary::owned::impl-Journal::bytes"(_37)
+                                                                        _35 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_36)
+                                                                        _34 = cast usize -> u64 _35
+                                                                        _38 = load *(_32: t2)
+                                                                        _98 = address_of *(_3: t2)
+                                                                        _102 = call "boundary::owned::Journal::impl-Drop::drop"(_98)
+                                                                        store *(_3: t2) = _38
+                                                                        _21 = _34
+                                                                    }
+                                                                }
+                                                                0 => {
+                                                                    _21 = 1:u64
+                                                                }
+                                                                otherwise => {
+                                                                    unreachable
+                                                                }
+                                                            }
+                                                        }
+                                                        2 => {
+                                                            block {
+                                                                block {
+                                                                    _41 = address_of *(_2: t2)
+                                                                    _40 = call "boundary::owned::impl-Journal::bytes_mut"(_41)
+                                                                    _100 = extract _40.0.1
+                                                                    _98 = extract _40.0.0
+                                                                    _42 = construct t10.0(_98, _100)
+                                                                    _39 = call "core::slice::ends::impl-MutSlice-a-T::first_mut"<t0>(_42)
+                                                                    _101 = variant_of _39
+                                                                    switch _101 {
+                                                                        1 => {
+                                                                        }
+                                                                        otherwise => {
+                                                                            exit 0
+                                                                        }
+                                                                    }
+                                                                    _43 = extract _39.1.0
+                                                                    store *(_43: u8) = _20
+                                                                    exit 1
+                                                                }
+                                                            }
+                                                            _21 = 0:u64
+                                                        }
+                                                        3 => {
+                                                            _47 = address_of *(_2: t2)
+                                                            _48 = address_of *(_3: t2)
+                                                            _46 = call boundary::owned::longer(_47, _48)
+                                                            _45 = call "boundary::owned::impl-Journal::bytes"(_46)
+                                                            _100 = extract _45.0.1
+                                                            _98 = extract _45.0.0
+                                                            _44 = construct t1.0(_98, _100)
+                                                            _21 = call boundary::owned::hash(_44)
+                                                        }
+                                                        4 => {
+                                                            with_storage _49: t11 {
+                                                                _51 = address_of *(_2: t2)
+                                                                _52 = call "boundary::owned::impl-Journal::reader"(_51)
+                                                                store *(_49: t11) = _52
+                                                                _54 = address_of *(_49: t11)
+                                                                _53 = call "boundary::owned::impl-Reader-a::next"(_54)
+                                                                _55 = construct t13.0()
+                                                                _50 = call "core::option::impl-Option-T-3::map_or"<t0, t17, t13, t18, t19, t20>(_53, 256:u64, _55)
+                                                                _59 = address_of *(_49: t11)
+                                                                _58 = call "boundary::owned::impl-Reader-a::rest"(_59)
+                                                                _100 = extract _58.0.1
+                                                                _98 = extract _58.0.0
+                                                                _57 = construct t1.0(_98, _100)
+                                                                _56 = call boundary::owned::hash(_57)
+                                                                _21 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_50, _56)
+                                                            }
+                                                        }
+                                                        5 => {
+                                                            _60 = address_of *(_4: t3)
+                                                            _61 = cast u8 -> u64 _20
+                                                            _21 = call "boundary::owned::impl-Vault::deposit"(_60, _61)
+                                                        }
+                                                        6 => {
+                                                            _63 = address_of *(_5: t4)
+                                                            _64 = cast u8 -> u32 _20
+                                                            _62 = call "boundary::owned::impl-Counter::add"(_63, _64)
+                                                            _21 = cast u32 -> u64 _62
+                                                        }
+                                                        7 => {
+                                                            _66 = address_of *(_6: t5)
+                                                            _65 = call "boundary::owned::impl-Shared::again"(_66)
+                                                            _98 = address_of *(_6: t5)
+                                                            _102 = call "boundary::owned::Shared::impl-Drop::drop"(_98)
+                                                            store *(_6: t5) = _65
+                                                            _68 = address_of *(_6: t5)
+                                                            _69 = cast u8 -> u32 _20
+                                                            _67 = call "boundary::owned::impl-Shared::add"(_68, _69)
+                                                            _21 = cast u32 -> u64 _67
+                                                        }
+                                                        8 => {
+                                                            with_storage _70: t14 {
+                                                                _71 = cast u8 -> u64 _20
+                                                                _74 = address_of *(_2: t2)
+                                                                _73 = call "boundary::owned::impl-Journal::bytes"(_74)
+                                                                _100 = extract _73.0.1
+                                                                _98 = extract _73.0.0
+                                                                _72 = construct t1.0(_98, _100)
+                                                                _75 = call "boundary::owned::impl-Loan::new"(_71, _72)
+                                                                store *(_70: t14) = _75
+                                                                _78 = address_of *(_70: t14)
+                                                                _77 = call "boundary::owned::impl-Loan::notes"(_78)
+                                                                _100 = extract _77.0.1
+                                                                _98 = extract _77.0.0
+                                                                _76 = construct t1.0(_98, _100)
+                                                                _21 = call boundary::owned::hash(_76)
+                                                                _98 = address_of *(_70: t14)
+                                                                _102 = call "boundary::owned::impl-Drop-for-Loan::drop"(_98)
+                                                            }
+                                                        }
+                                                        9 => {
+                                                            _81 = address_of *(_3: t2)
+                                                            _80 = call "boundary::owned::impl-Journal::take"(_81)
+                                                            _83 = address_of *(_2: t2)
+                                                            _82 = construct t8.1(_83)
+                                                            _79 = call boundary::owned::joined(_80, _82)
+                                                            _21 = call "boundary::owned::impl-Journal::finish"(_79)
+                                                        }
+                                                        otherwise => {
+                                                            _84 = address_of *(_3: t2)
+                                                            _85 = call "boundary::owned::impl-Journal::push"(_84, _20)
+                                                            _21 = 0:u64
+                                                        }
+                                                    }
+                                                    _86 = address_of *(_2: t2)
+                                                    _87 = call "boundary::owned::impl-Journal::push"(_86, _20)
+                                                    _89 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_8, 31:u64)
+                                                    _88 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_89, _21)
+                                                    _8 = _88
+                                                }
+                                                0 => {
+                                                    exit 1
+                                                }
+                                                otherwise => {
+                                                    unreachable
+                                                }
+                                            }
+                                        }
+                                    }
+                                    _98 = address_of *(_16: t6)
+                                    _102 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_98)
+                                }
+                                exit 1
+                            }
+                        }
+                        _93 = load *(_2: t2)
+                        _91 = construct t9.1(_93)
+                        _92 = construct t8.0()
+                        _90 = call boundary::owned::joined(_91, _92)
+                        _9 = call "boundary::owned::impl-Journal::finish"(_90)
+                        _95 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_8, 31:u64)
+                        _94 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_95, _9)
+                        _97 = call boundary::owned::returned()
+                        _96 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_sub"(_97, _7)
+                        _1 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_94, _96)
+                        _98 = address_of *(_6: t5)
+                        _102 = call "boundary::owned::Shared::impl-Drop::drop"(_98)
+                        _98 = address_of *(_5: t4)
+                        _102 = call "boundary::owned::Counter::impl-Drop::drop"(_98)
+                        _98 = address_of *(_4: t3)
+                        _102 = call "boundary::owned::Vault::impl-Drop::drop"(_98)
+                        _98 = address_of *(_3: t2)
+                        _102 = call "boundary::owned::Journal::impl-Drop::drop"(_98)
+                    }
+                }
+            }
+        }
+    }
+    return _1
+}
+
+fn boundary::owned::returned() -> u64 {
+    term t0 = core::sync::atomic::Ordering
+    term t1 = u64
+    term t2 = core::sync::atomic::plain::Atomic<t1>
+    let _0: u64
+    let _1: non_null
+    let _2: non_null
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = static_pointer boundary::owned::RETURNED
+    _1 = address_of *(_2: t2)
+    _3 = construct t0.0()
+    _0 = call "core::sync::atomic::plain::impl-Atomic-u64::load"(_1, _3)
+    return _0
+}
+
+fn "boundary::owned::impl-Address::is_none"(_0: non_null) -> bool {
+    term t0 = boundary::owned::Address
+    term t1 = u8
+    let _1: bool
+    let _2: raw_pointer
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = load *(_0: t0).0.0
+    _1 = call "core::ptr::casts::impl-const-T::is_null"<t1>(_2)
+    return _1
+}
+
+fn "boundary::owned::impl-Address::none"() -> t0 {
+    term t0 = boundary::owned::Address
+    term t1 = u8
+    let _0: t0
+    let _1: raw_pointer
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call core::ptr::null<t1>()
+    _0 = construct t0.0(_1)
+    return _0
+}
+
+fn "boundary::owned::impl-Counter::add"(_0: non_null, _1: u32) -> u32 {
+    term t0 = boundary::owned::Counter
+    term t1 = u32
+    term t2 = core::cell::plain_cell::Cell<t1>
+    term t3 = impl "core::ops::impl-Drop-for-T"<t1>
+    let _2: u32
+    let _3: u32
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: unit
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _5 = address_of *(_0: t0).0.0
+    _4 = call "core::cell::plain_cell::impl-Cell-T-2::get"<t1>(_5)
+    _3 = call "core::num::unsigned::arithmetic::impl-u32::wrapping_add"(_4, _1)
+    _6 = address_of *(_0: t0).0.0
+    _7 = call "core::cell::plain_cell::impl-Cell-T::set"<t1, t3>(_6, _3)
+    _2 = _3
+    return _2
+}
+
+fn "boundary::owned::impl-Counter::new"() -> t0 {
+    term t0 = boundary::owned::Counter
+    term t1 = u32
+    term t2 = core::cell::plain_cell::Cell<t1>
+    let _0: t0
+    let _1: t2
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call "core::cell::plain_cell::impl-Cell-T::new"<t1>(0:u32)
+    _0 = construct t0.0(_1)
+    return _0
+}
+
+fn "boundary::owned::impl-Journal::append"(_0: non_null, _1: t0) -> unit {
+    term t0 = boundary::owned::Journal
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t1, t3, t4>
+    term t6 = impl "core::clone::impl-Clone-for-T"<t1>
+    term t7 = impl "boundary::owned::Journal::impl-Drop"
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: t2
+    let _6: t2
+    let _7: non_null
+    let _8: unit
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    with_storage _2: t0 {
+        store *(_2: t0) = _1
+        _7 = address_of *(_2: t0)
+        _6 = call "boundary::owned::impl-Journal::bytes"(_7)
+        _11 = extract _6.0.1
+        _9 = extract _6.0.0
+        _5 = construct t2.0(_9, _11)
+        _4 = address_of *(_0: t0).0.0
+        _8 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t1, t3, t4, t6>(_4, _5)
+        _9 = address_of *(_2: t0)
+        _13 = call "boundary::owned::Journal::impl-Drop::drop"(_9)
+        return 0:unit
+    }
+}
+
+fn "boundary::owned::impl-Journal::bytes"(_0: non_null) -> t1 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = boundary::owned::Journal
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t0, t3, t4>
+    let _1: t1
+    let _2: t1
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = address_of *(_0: t2).0.0
+    _3 = call "alloc::vec::impl-Vec-T-A::as_slice"<t0, t3, t4>(_4)
+    _7 = extract _3.0.1
+    _5 = extract _3.0.0
+    _2 = construct t1.0(_5, _7)
+    _7 = extract _2.0.1
+    _5 = extract _2.0.0
+    _1 = construct t1.0(_5, _7)
+    return _1
+}
+
+fn "boundary::owned::impl-Journal::bytes_mut"(_0: non_null) -> t1 {
+    term t0 = u8
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = boundary::owned::Journal
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t0, t3, t4>
+    let _1: t1
+    let _2: t1
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = address_of *(_0: t2).0.0
+    _3 = call "alloc::vec::impl-Vec-T-A-2::as_mut_slice"<t0, t3, t4>(_4)
+    _7 = extract _3.0.1
+    _5 = extract _3.0.0
+    _2 = construct t1.0(_5, _7)
+    _7 = extract _2.0.1
+    _5 = extract _2.0.0
+    _1 = construct t1.0(_5, _7)
+    return _1
+}
+
+fn "boundary::owned::impl-Journal::finish"(_0: t0) -> u64 {
+    term t0 = boundary::owned::Journal
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = impl "boundary::owned::Journal::impl-Drop"
+    let _1: non_null
+    let _2: u64
+    let _3: t2
+    let _4: t2
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    with_storage _1: t0 {
+        store *(_1: t0) = _0
+        _5 = address_of *(_1: t0)
+        _4 = call "boundary::owned::impl-Journal::bytes"(_5)
+        _8 = extract _4.0.1
+        _6 = extract _4.0.0
+        _3 = construct t2.0(_6, _8)
+        _2 = call boundary::owned::hash(_3)
+        _6 = address_of *(_1: t0)
+        _10 = call "boundary::owned::Journal::impl-Drop::drop"(_6)
+        return _2
+    }
+}
+
+fn "boundary::owned::impl-Journal::new"() -> t0 {
+    term t0 = boundary::owned::Journal
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    let _0: t0
+    let _1: t4
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call "alloc::vec::impl-Vec-T::new"<t1>()
+    _0 = construct t0.0(_1)
+    return _0
+}
+
+fn "boundary::owned::impl-Journal::push"(_0: non_null, _1: u8) -> unit {
+    term t0 = boundary::owned::Journal
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    let _2: non_null
+    let _3: unit
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = address_of *(_0: t0).0.0
+    _3 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_2, _1)
+    return 0:unit
+}
+
+fn "boundary::owned::impl-Journal::reader"(_0: non_null) -> t0 {
+    term t0 = boundary::owned::Reader
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    let _1: t0
+    let _2: t2
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = call "boundary::owned::impl-Journal::bytes"(_0)
+    _6 = extract _3.0.1
+    _4 = extract _3.0.0
+    _2 = construct t2.0(_4, _6)
+    _1 = construct t0.0(_2)
+    return _1
+}
+
+fn "boundary::owned::impl-Journal::take"(_0: non_null) -> t1 {
+    term t0 = boundary::owned::Journal
+    term t1 = core::option::Option<t0>
+    term t2 = u8
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t2, t3, t4>
+    let _1: t1
+    let _2: bool
+    let _3: non_null
+    let _4: t1
+    let _5: t0
+    let _6: non_null
+    let _7: non_null
+    let _8: t0
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _3 = address_of *(_0: t0).0.0
+    _2 = call "alloc::vec::impl-Vec-T-A::is_empty"<t2, t3, t4>(_3)
+    cond _2 {
+        _4 = construct t1.0()
+        return _4
+    }
+    _8 = call "boundary::owned::impl-Journal::new"()
+    _7 = address_of *(_0: t0)
+    _5 = call core::mem::replace<t0>(_7, _8)
+    _1 = construct t1.1(_5)
+    return _1
+}
+
+fn "boundary::owned::impl-Loan::new"(_0: u64, _1: t2) -> t0 {
+    term t0 = boundary::owned::Loan
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t1, t3, t4>
+    term t6 = impl "core::clone::impl-Clone-for-T"<t1>
+    let _2: t0
+    let _3: non_null
+    let _4: t5
+    let _5: non_null
+    let _6: non_null
+    let _7: t2
+    let _8: unit
+    let _9: t5
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    with_storage _3: t5 {
+        _4 = call "alloc::vec::impl-Vec-T::new"<t1>()
+        store *(_3: t5) = _4
+        _12 = extract _1.0.1
+        _10 = extract _1.0.0
+        _7 = construct t2.0(_10, _12)
+        _6 = address_of *(_3: t5)
+        _8 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t1, t3, t4, t6>(_6, _7)
+        _9 = load *(_3: t5)
+        _2 = construct t0.0(_0, _9)
+    }
+    return _2
+}
+
+fn "boundary::owned::impl-Loan::notes"(_0: non_null) -> t1 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = boundary::owned::Loan
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t0, t3, t4>
+    let _1: t1
+    let _2: t1
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = address_of *(_0: t2).0.1
+    _3 = call "alloc::vec::impl-Vec-T-A::as_slice"<t0, t3, t4>(_4)
+    _7 = extract _3.0.1
+    _5 = extract _3.0.0
+    _2 = construct t1.0(_5, _7)
+    _7 = extract _2.0.1
+    _5 = extract _2.0.0
+    _1 = construct t1.0(_5, _7)
+    return _1
+}
+
+fn "boundary::owned::impl-Reader-a::next"(_0: non_null) -> t1 {
+    term t0 = u8
+    term t1 = core::option::Option<t0>
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t3, t2>
+    term t5 = core::option::Option<t4>
+    term t6 = boundary::owned::Reader
+    let _1: t1
+    let _2: non_null
+    let _3: t2
+    let _4: t4
+    let _5: t5
+    let _6: t2
+    let _7: t4
+    let _8: t1
+    let _9: t2
+    let _10: u8
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _6 = load *(_0: t6).0.0
+    _5 = call "core::slice::ends::impl-RefSlice-a-T::split_first"<t0>(_6)
+    _14 = variant_of _5
+    switch _14 {
+        1 => {
+            _7 = extract _5.1.0
+            _4 = _7
+        }
+        0 => {
+            _8 = construct t1.0()
+            return _8
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _2 = extract _4.0.0
+    _3 = extract _4.0.1
+    _13 = extract _3.0.1
+    _11 = extract _3.0.0
+    _9 = construct t2.0(_11, _13)
+    store *(_0: t6).0.0 = _9
+    _10 = load *(_2: u8)
+    _1 = construct t1.1(_10)
+    return _1
+}
+
+fn "boundary::owned::impl-Reader-a::rest"(_0: non_null) -> t1 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = boundary::owned::Reader
+    let _1: t1
+    let _2: t1
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _5 = load *(_0: t2).0.0.0.1
+    _3 = load *(_0: t2).0.0.0.0
+    _2 = construct t1.0(_3, _5)
+    _5 = extract _2.0.1
+    _3 = extract _2.0.0
+    _1 = construct t1.0(_3, _5)
+    return _1
+}
+
+fn "boundary::owned::impl-Shared::add"(_0: non_null, _1: u32) -> u32 {
+    term t0 = boundary::owned::Shared
+    term t1 = u32
+    term t2 = core::cell::plain_cell::Cell<t1>
+    term t3 = std::rc::Rc<t2>
+    term t4 = impl "std::rc::impl-Deref-for-Rc-T"<t2>
+    term t5 = impl "core::ops::impl-Drop-for-T"<t1>
+    let _2: u32
+    let _3: u32
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: non_null
+    let _11: unit
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _7 = address_of *(_0: t0).0.0
+    _6 = call "std::rc::impl-Deref-for-Rc-T::deref"<t2>(_7)
+    _5 = address_of *(_6: t2)
+    _4 = call "core::cell::plain_cell::impl-Cell-T-2::get"<t1>(_5)
+    _3 = call "core::num::unsigned::arithmetic::impl-u32::wrapping_add"(_4, _1)
+    _10 = address_of *(_0: t0).0.0
+    _9 = call "std::rc::impl-Deref-for-Rc-T::deref"<t2>(_10)
+    _8 = address_of *(_9: t2)
+    _11 = call "core::cell::plain_cell::impl-Cell-T::set"<t1, t5>(_8, _3)
+    _2 = _3
+    return _2
+}
+
+fn "boundary::owned::impl-Shared::again"(_0: non_null) -> t0 {
+    term t0 = boundary::owned::Shared
+    term t1 = u32
+    term t2 = core::cell::plain_cell::Cell<t1>
+    term t3 = std::rc::Rc<t2>
+    term t4 = impl "std::rc::impl-Clone-for-Rc-T"<t2>
+    let _1: t0
+    let _2: t3
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t0).0.0
+    _2 = call "std::rc::impl-Clone-for-Rc-T::clone"<t2>(_3)
+    _1 = construct t0.0(_2)
+    return _1
+}
+
+fn "boundary::owned::impl-Shared::new"() -> t0 {
+    term t0 = boundary::owned::Shared
+    term t1 = u32
+    term t2 = core::cell::plain_cell::Cell<t1>
+    term t3 = std::rc::Rc<t2>
+    let _0: t0
+    let _1: t3
+    let _2: t2
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "core::cell::plain_cell::impl-Cell-T::new"<t1>(0:u32)
+    _1 = call "std::rc::impl-Rc-T::new"<t2>(_2)
+    _0 = construct t0.0(_1)
+    return _0
+}
+
+fn "boundary::owned::impl-Vault::deposit"(_0: non_null, _1: u64) -> u64 {
+    term t0 = u64
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = std::sync::mutex::MutexGuard<t3>
+    term t5 = boundary::owned::Vault
+    term t6 = std::sync::mutex::Unleveled
+    term t7 = std::sync::mutex::Mutex<t3, t6>
+    term t8 = core::slice::iter::Iter<t0>
+    term t9 = core::slice::RefSlice<t0>
+    term t10 = non_null
+    term t11 = core::option::Option<t10>
+    term t12 = impl "std::sync::mutex::impl-DerefMut-for-MutexGuard-T"<t3>
+    term t13 = impl "std::sync::mutex::impl-Deref-for-MutexGuard-T"<t3>
+    term t14 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
+    term t15 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t16 = impl "core::slice::iter::Iter::impl-Drop"<t0>
+    term t17 = impl "std::sync::mutex::impl-Drop-for-MutexGuard-T"<t3>
+    let _2: u64
+    let _3: non_null
+    let _4: u64
+    let _5: non_null
+    let _6: t4
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: unit
+    let _11: t8
+    let _12: t9
+    let _13: non_null
+    let _14: non_null
+    let _15: non_null
+    let _16: non_null
+    let _17: t11
+    let _18: non_null
+    let _19: non_null
+    let _20: u64
+    let _21: u64
+    let _22: u64
+    let _23: non_null
+    let _24: non_null
+    let _25: usize
+    let _26: u32
+    let _27: unit
+    let _28: raw_pointer
+    let _29: non_null
+    let _30: non_null
+    with_storage _3: t4 {
+        _5 = address_of *(_0: t5).0.0
+        _6 = call "std::sync::mutex::impl-Mutex-T::lock"<t3>(_5)
+        store *(_3: t4) = _6
+        _8 = address_of *(_3: t4)
+        _7 = call "std::sync::mutex::impl-DerefMut-for-MutexGuard-T::deref_mut"<t3>(_8)
+        _9 = address_of *(_7: t3)
+        _10 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_9, _1)
+        _4 = 0:u64
+        _14 = address_of *(_3: t4)
+        _13 = call "std::sync::mutex::impl-Deref-for-MutexGuard-T::deref"<t3>(_14)
+        _15 = address_of *(_13: t3)
+        _12 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_15)
+        _11 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_12)
+        block {
+            block {
+                with_storage _16: t8 {
+                    store *(_16: t8) = _11
+                    block {
+                        loop {
+                            _18 = address_of *(_16: t8)
+                            _17 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_18)
+                            _26 = variant_of _17
+                            switch _26 {
+                                1 => {
+                                    _19 = extract _17.1.0
+                                    _21 = _4
+                                    _22 = load *(_19: u64)
+                                    _20 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_21, _22)
+                                    _4 = _20
+                                }
+                                0 => {
+                                    exit 1
+                                }
+                                otherwise => {
+                                    unreachable
+                                }
+                            }
+                        }
+                    }
+                    _23 = address_of *(_16: t8)
+                    _27 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_23)
+                }
+                exit 1
+            }
+        }
+        _2 = _4
+        _23 = address_of *(_3: t4)
+        _27 = call "std::sync::mutex::impl-Drop-for-MutexGuard-T::drop"<t3>(_23)
+    }
+    return _2
+}
+
+fn "boundary::owned::impl-Vault::new"() -> t0 {
+    term t0 = boundary::owned::Vault
+    term t1 = u64
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = std::sync::mutex::Unleveled
+    term t6 = std::sync::mutex::Mutex<t4, t5>
+    let _0: t0
+    let _1: t6
+    let _2: t4
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "alloc::vec::impl-Vec-T::new"<t1>()
+    _1 = call "std::sync::mutex::impl-Mutex-T::new"<t4>(_2)
+    _0 = construct t0.0(_1)
+    return _0
+}
+
 fn "boundary::impl-TryFrom-u32-for-Column::try_from"(_0: u32) -> t2 {
     term t0 = boundary::Column
     term t1 = unit
@@ -1054,6 +2261,143 @@ fn "boundary::impl-From-Column-for-u32::from"(_0: t0) -> u32 {
     let _9: non_null
     _1 = extract _0.0.0
     return _1
+}
+
+fn "boundary::owned::Journal::impl-Drop::drop"(_0: non_null) -> unit {
+    term t0 = boundary::owned::Journal
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t6 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t7 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t5, t3, t6>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t0).0.0
+    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t5, t3, t6>(_1)
+    return 0:unit
+}
+
+fn "boundary::owned::Reader::impl-Drop::drop"(_0: non_null) -> unit {
+    term t0 = boundary::owned::Reader
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
+}
+
+fn "boundary::owned::Vault::impl-Drop::drop"(_0: non_null) -> unit {
+    term t0 = boundary::owned::Vault
+    term t1 = u64
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = std::sync::mutex::Unleveled
+    term t6 = std::sync::mutex::Mutex<t4, t5>
+    term t7 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t8 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t9 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t7, t3, t8>
+    term t10 = impl "std::sync::mutex::impl-Drop-for-Mutex-T-L"<t4, t5, t9>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t0).0.0
+    _5 = call "std::sync::mutex::impl-Drop-for-Mutex-T-L::drop"<t4, t5, t9>(_1)
+    return 0:unit
+}
+
+fn "boundary::owned::Counter::impl-Drop::drop"(_0: non_null) -> unit {
+    term t0 = boundary::owned::Counter
+    term t1 = u32
+    term t2 = core::cell::plain_cell::Cell<t1>
+    term t3 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t4 = impl "core::cell::plain_cell::impl-Drop-for-Cell-T"<t1, t3>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t0).0.0
+    _5 = call "core::cell::plain_cell::impl-Drop-for-Cell-T::drop"<t1, t3>(_1)
+    return 0:unit
+}
+
+fn "boundary::owned::Shared::impl-Drop::drop"(_0: non_null) -> unit {
+    term t0 = boundary::owned::Shared
+    term t1 = u32
+    term t2 = core::cell::plain_cell::Cell<t1>
+    term t3 = std::rc::Rc<t2>
+    term t4 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t5 = impl "core::cell::plain_cell::impl-Drop-for-Cell-T"<t1, t4>
+    term t6 = impl "std::rc::impl-Drop-for-Rc-T"<t2, t5>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t0).0.0
+    _5 = call "std::rc::impl-Drop-for-Rc-T::drop"<t2, t5>(_1)
+    return 0:unit
+}
+
+fn "boundary::owned::impl-Drop-for-Loan::drop"(_0: non_null) -> unit {
+    term t0 = boundary::owned::Loan
+    term t1 = core::sync::atomic::Ordering
+    term t2 = u64
+    term t3 = core::sync::atomic::plain::Atomic<t2>
+    term t4 = u8
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t4, t5, t6>
+    term t8 = impl "core::ops::impl-Drop-for-T"<t4>
+    term t9 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t10 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t4, t5, t8, t6, t9>
+    let _1: non_null
+    let _2: u64
+    let _3: non_null
+    let _4: non_null
+    let _5: u64
+    let _6: t1
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _1 = address_of *(_0: t0)
+    _4 = static_pointer boundary::owned::RETURNED
+    _3 = address_of *(_4: t3)
+    _5 = load *(_1: t0).0.0
+    _6 = construct t1.0()
+    _2 = call "core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add"(_3, _5, _6)
+    _7 = address_of *(_0: t0).0.1
+    _11 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t4, t5, t8, t6, t9>(_7)
+    return 0:unit
 }
 
 fn clock::after(_0: u64, _1: u64) -> u64 {
@@ -2948,6 +4292,697 @@ fn core::iter::iterator::Iterator::fold<t0, t1, t2, t3, t4, t5, t6>(_0: t0, _1: 
             return _5
         }
     }
+}
+
+impl "boundary::owned::joined::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "boundary::owned::joined::closure-1"
+    term t1 = boundary::owned::Journal
+    term t2 = unit
+    term t3 = impl "boundary::owned::joined::closure-1::FnOnce"
+    part t0
+    part t1
+    part t2
+    method "boundary::owned::joined::closure-1::FnOnce::call_once"
+}
+
+fn "core::option::impl-Option-T-3::unwrap_or_else"<t0, t1, t2, t3>(_0: t4, _1: t1) -> t0 {
+    term t4 = core::option::Option<t0>
+    let _2: non_null
+    let _3: t0
+    let _4: t0
+    let _5: t1
+    let _6: bool
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    with_storage _2: t1 {
+        _6 = 0:bool
+        store *(_2: t1) = _1
+        _6 = 1:bool
+        _10 = variant_of _0
+        switch _10 {
+            1 => {
+                _4 = extract _0.1.0
+                _3 = _4
+            }
+            0 => {
+                _5 = load *(_2: t1)
+                _6 = 0:bool
+                _3 = call method t2.#d94be6825ba71cb0.0(_5, 0:unit)
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        cond _6 {
+            _7 = address_of *(_2: t1)
+            _11 = call method t3.#bb6fbcc5043d0a1c.0(_7)
+        }
+        _6 = 0:bool
+        return _3
+    }
+}
+
+impl "boundary::owned::Journal::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = boundary::owned::Journal
+    term t1 = impl "boundary::owned::Journal::impl-Drop"
+    part t0
+    method "boundary::owned::Journal::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+impl "boundary::owned::owned_cases::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "boundary::owned::owned_cases::closure-1"
+    term t1 = u64
+    term t2 = u8
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "boundary::owned::owned_cases::closure-1::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "boundary::owned::owned_cases::closure-1::FnOnce::call_once"
+}
+
+impl "boundary::owned::Shared::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = boundary::owned::Shared
+    term t1 = impl "boundary::owned::Shared::impl-Drop"
+    part t0
+    method "boundary::owned::Shared::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+impl "boundary::owned::impl-Drop-for-Loan" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = boundary::owned::Loan
+    term t1 = impl "boundary::owned::impl-Drop-for-Loan"
+    part t0
+    method "boundary::owned::impl-Drop-for-Loan::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+impl "boundary::owned::Counter::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = boundary::owned::Counter
+    term t1 = impl "boundary::owned::Counter::impl-Drop"
+    part t0
+    method "boundary::owned::Counter::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+impl "boundary::owned::Vault::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = boundary::owned::Vault
+    term t1 = impl "boundary::owned::Vault::impl-Drop"
+    part t0
+    method "boundary::owned::Vault::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
+    let _2: t0
+    let _3: raw_pointer
+    let _4: t0
+    let _5: raw_pointer
+    let _6: unit
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _3 = address_of *(_0: t0)
+    _5 = _3
+    _4 = load *(_5: t0)
+    store *(_3: t0) = _1
+    _6 = 0:unit
+    _2 = _4
+    return _2
+}
+
+fn "core::slice::ends::impl-MutSlice-a-T::first_mut"<t0>(_0: t3) -> t2 {
+    term t1 = non_null
+    term t2 = core::option::Option<t1>
+    term t3 = core::slice::MutSlice<t0>
+    term t4 = core::slice::RefSlice<t0>
+    let _1: t2
+    let _2: bool
+    let _3: usize
+    let _4: t4
+    let _5: t2
+    let _6: non_null
+    let _7: t3
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _10 = extract _0.0.1
+    _8 = extract _0.0.0
+    _4 = construct t4.0(_8, _10)
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_4)
+    _2 = eq usize _3, 0:usize
+    cond _2 {
+        _5 = construct t2.0()
+        return _5
+    }
+    _10 = extract _0.0.1
+    _8 = extract _0.0.0
+    _7 = construct t3.0(_8, _10)
+    _6 = call "core::slice::impl-MutSlice-a-T-3::index_mut"<t0>(_7, 0:usize)
+    _1 = construct t2.1(_6)
+    return _1
+}
+
+static boundary::owned::RETURNED: t1 {
+    term t0 = u64
+    term t1 = core::sync::atomic::plain::Atomic<t0>
+    term t2 = core::cell::UnsafeCell<t0>
+    writable
+    initial construct t1.0(construct t2.0(0:u64))
+}
+
+fn "core::sync::atomic::plain::impl-Atomic-u64::load"(_0: non_null, _1: t0) -> u64 {
+    term t0 = core::sync::atomic::Ordering
+    term t1 = non_null
+    term t2 = raw_pointer
+    term t3 = u64
+    let _2: u64
+    let _3: raw_pointer
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = _0
+    _7 = variant_of _1
+    switch _7 {
+        4 => {
+            _2 = intrinsic atomic_load.seq_cst<u64>(_3)
+        }
+        otherwise => {
+            _2 = intrinsic atomic_load.acquire_release<u64>(_3)
+        }
+    }
+    return _2
+}
+
+fn "core::ptr::casts::impl-const-T::is_null"<t0>(_0: raw_pointer) -> bool {
+    let _1: bool
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "core::ptr::impl-const-T::addr"<t0>(_0)
+    _1 = eq usize _2, 0:usize
+    return _1
+}
+
+fn core::ptr::null<t0>() -> raw_pointer {
+    let _0: raw_pointer
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _0 = 0:raw_pointer
+    return _0
+}
+
+fn "core::cell::plain_cell::impl-Cell-T-2::get"<t0>(_0: non_null) -> t0 {
+    term t1 = core::cell::plain_cell::Cell<t0>
+    term t2 = core::cell::UnsafeCell<t0>
+    let _1: t0
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t1).0.0
+    _2 = _3
+    _1 = load *(_2: t0)
+    return _1
+}
+
+fn "core::num::unsigned::arithmetic::impl-u32::wrapping_add"(_0: u32, _1: u32) -> u32 {
+    term t0 = u32
+    let _2: u32
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = add.wrapping u32 _0, _1
+    return _2
+}
+
+fn "core::cell::plain_cell::impl-Cell-T::set"<t0, t1>(_0: non_null, _1: t0) -> unit {
+    let _2: non_null
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    with_storage _2: t0 {
+        _3 = call "core::cell::plain_cell::impl-Cell-T::replace"<t0>(_0, _1)
+        store *(_2: t0) = _3
+        _4 = address_of *(_2: t0)
+        _8 = call method t1.#bb6fbcc5043d0a1c.0(_4)
+    }
+    return 0:unit
+}
+
+fn "core::cell::plain_cell::impl-Cell-T::new"<t0>(_0: t0) -> t1 {
+    term t1 = core::cell::plain_cell::Cell<t0>
+    term t2 = core::cell::UnsafeCell<t0>
+    let _1: t1
+    let _2: t2
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = construct t2.0(_0)
+    _1 = construct t1.0(_2)
+    return _1
+}
+
+fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
+    let _1: t3
+    let _2: t3
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_0)
+    _6 = extract _3.0.1
+    _4 = extract _3.0.0
+    _2 = construct t3.0(_4, _6)
+    _6 = extract _2.0.1
+    _4 = extract _2.0.0
+    _1 = construct t3.0(_4, _6)
+    return _1
+}
+
+fn "alloc::vec::impl-Vec-T-A-2::as_mut_slice"<t0, t1, t2>(_0: non_null) -> t3 {
+    term t3 = core::slice::MutSlice<t0>
+    term t4 = alloc::vec::Vec<t0, t1, t2>
+    term t5 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2>
+    let _1: t3
+    let _2: t3
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = address_of *(_0: t4)
+    _3 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_4)
+    _7 = extract _3.0.1
+    _5 = extract _3.0.0
+    _2 = construct t3.0(_5, _7)
+    _7 = extract _2.0.1
+    _5 = extract _2.0.0
+    _1 = construct t3.0(_5, _7)
+    return _1
+}
+
+fn "alloc::vec::impl-Vec-T-A::is_empty"<t0, t1, t2>(_0: non_null) -> bool {
+    let _1: bool
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0)
+    _1 = eq usize _2, 0:usize
+    return _1
+}
+
+fn "core::slice::ends::impl-RefSlice-a-T::split_first"<t0>(_0: t2) -> t4 {
+    term t1 = non_null
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = generated_5515cc7a453fbe40<t1, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = generated_5515cc7a453fbe40<t2, t2>
+    let _1: t4
+    let _2: bool
+    let _3: usize
+    let _4: t4
+    let _5: t3
+    let _6: non_null
+    let _7: usize
+    let _8: t2
+    let _9: non_null
+    let _10: t5
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _2 = eq usize _3, 0:usize
+    cond _2 {
+        _4 = construct t4.0()
+        return _4
+    }
+    with_storage _9: t5 {
+        _7 = 0:usize
+        _13 = extract _0.0.1
+        _11 = extract _0.0.0
+        _13 = sub.strict usize _13, _7
+        _13 = sub.strict usize _13, 1:usize
+        _17 = address_of *(_11: t0).further(_7)
+        _6 = address_of *(_17: t0)
+        _10 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0, 1:usize)
+        store *(_9: t5) = _10
+        _13 = load *(_9: t5).0.1.0.1
+        _11 = load *(_9: t5).0.1.0.0
+        _8 = construct t2.0(_11, _13)
+        _5 = construct t3.0(_6, _8)
+        _1 = construct t4.1(_5)
+    }
+    return _1
+}
+
+impl "std::rc::impl-Deref-for-Rc-T"<t0> {
+    trait #278b552639695633
+    term t1 = std::rc::Rc<t0>
+    term t2 = impl "std::rc::impl-Deref-for-Rc-T"<t0>
+    part t1
+    part t0
+    method "std::rc::impl-Deref-for-Rc-T::deref"<t0>
+}
+
+fn "std::rc::impl-Deref-for-Rc-T::deref"<t0>(_0: non_null) -> non_null {
+    term t1 = std::rc::Rc<t0>
+    term t2 = non_null
+    term t3 = std::sync::arc::ArcInner<t0>
+    term t4 = raw_pointer
+    let _1: non_null
+    let _2: raw_pointer
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = load *(_0: t1).0.0
+    _2 = _3
+    _1 = address_of *(_2: t3).0.2
+    return _1
+}
+
+impl "std::rc::impl-Clone-for-Rc-T"<t0> {
+    trait #44d90972256ccd7
+    term t1 = std::rc::Rc<t0>
+    term t2 = impl "std::rc::impl-Clone-for-Rc-T"<t0>
+    part t1
+    method "std::rc::impl-Clone-for-Rc-T::clone"<t0>
+    method core::clone::Clone::clone_in_bulk<t1, t2>
+    method core::clone::Clone::fill_in_bulk<t1, t2>
+}
+
+fn "std::rc::impl-Clone-for-Rc-T::clone"<t0>(_0: non_null) -> t1 {
+    term t1 = std::rc::Rc<t0>
+    term t2 = non_null
+    term t3 = std::sync::arc::ArcInner<t0>
+    term t4 = generated_7f443bcd057b90f4
+    term t5 = raw_pointer
+    let _1: t1
+    let _2: non_null
+    let _3: raw_pointer
+    let _4: usize
+    let _5: bool
+    let _6: usize
+    let _7: t4
+    let _8: usize
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _2 = load *(_0: t1).0.0
+    _3 = _2
+    _4 = load *(_3: t3).0.0
+    _6 = not usize 0:usize
+    _5 = eq usize _4, _6
+    cond _5 {
+        _7 = call alloc::alloc::out_of_memory()
+        unreachable
+    }
+    _8 = add.strict usize _4, 1:usize
+    store *(_3: t3).0.0 = _8
+    _1 = construct t1.0(_2)
+    return _1
+}
+
+fn "std::rc::impl-Rc-T::new"<t0>(_0: t0) -> t1 {
+    term t1 = std::rc::Rc<t0>
+    term t2 = non_null
+    let _1: t1
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call std::sync::arc::with_one_owner<t0>(_0)
+    _1 = construct t1.0(_2)
+    return _1
+}
+
+fn "std::sync::mutex::impl-Mutex-T::new"<t0>(_0: t0) -> t2 {
+    term t1 = std::sync::mutex::Unleveled
+    term t2 = std::sync::mutex::Mutex<t0, t1>
+    term t3 = os::lock::RawLock
+    term t4 = core::cell::UnsafeCell<t3>
+    term t5 = core::cell::UnsafeCell<t0>
+    term t6 = core::cell::UnsafeCell<t1>
+    term t7 = core::marker::PhantomData<t6>
+    let _1: t2
+    let _2: t4
+    let _3: t3
+    let _4: t5
+    let _5: t7
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = call os::lock::unlocked()
+    _2 = call "core::cell::impl-UnsafeCell-T::new"<t3>(_3)
+    _4 = call "core::cell::impl-UnsafeCell-T::new"<t0>(_0)
+    _5 = construct t7.0()
+    _1 = construct t2.0(_2, _4, _5)
+    return _1
+}
+
+impl "std::sync::mutex::impl-Drop-for-Mutex-T-L"<t0, t1, t2> {
+    trait #bb6fbcc5043d0a1c
+    term t3 = std::sync::mutex::Mutex<t0, t1>
+    term t4 = impl "std::sync::mutex::impl-Drop-for-Mutex-T-L"<t0, t1, t2>
+    part t3
+    method "std::sync::mutex::impl-Drop-for-Mutex-T-L::drop"<t0, t1, t2>
+    method core::ops::Drop::drops_nothing<t3, t4>
+}
+
+fn "std::sync::mutex::impl-Drop-for-Mutex-T-L::drop"<t0, t1, t2>(_0: non_null) -> unit {
+    term t3 = std::sync::mutex::Mutex<t0, t1>
+    term t4 = os::lock::RawLock
+    term t5 = core::cell::UnsafeCell<t4>
+    term t6 = core::cell::UnsafeCell<t0>
+    term t7 = impl "os::lock::RawLock::impl-Drop"
+    term t8 = impl "core::cell::UnsafeCell::impl-Drop"<t4, t7>
+    term t9 = impl "core::cell::UnsafeCell::impl-Drop"<t0, t2>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t3).0.0
+    _5 = call "core::cell::UnsafeCell::impl-Drop::drop"<t4, t7>(_1)
+    _1 = address_of *(_0: t3).0.1
+    _5 = call "core::cell::UnsafeCell::impl-Drop::drop"<t0, t2>(_1)
+    return 0:unit
+}
+
+impl "core::cell::plain_cell::impl-Drop-for-Cell-T"<t0, t1> {
+    trait #bb6fbcc5043d0a1c
+    term t2 = core::cell::plain_cell::Cell<t0>
+    term t3 = impl "core::cell::plain_cell::impl-Drop-for-Cell-T"<t0, t1>
+    part t2
+    method "core::cell::plain_cell::impl-Drop-for-Cell-T::drop"<t0, t1>
+    method "core::cell::plain_cell::impl-Drop-for-Cell-T::drops_nothing"<t0, t1>
+}
+
+fn "core::cell::plain_cell::impl-Drop-for-Cell-T::drop"<t0, t1>(_0: non_null) -> unit {
+    term t2 = core::cell::plain_cell::Cell<t0>
+    term t3 = core::cell::UnsafeCell<t0>
+    term t4 = impl "core::cell::UnsafeCell::impl-Drop"<t0, t1>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t2).0.0
+    _5 = call "core::cell::UnsafeCell::impl-Drop::drop"<t0, t1>(_1)
+    return 0:unit
+}
+
+impl "std::rc::impl-Drop-for-Rc-T"<t0, t1> {
+    trait #bb6fbcc5043d0a1c
+    term t2 = std::rc::Rc<t0>
+    term t3 = impl "std::rc::impl-Drop-for-Rc-T"<t0, t1>
+    part t2
+    method "std::rc::impl-Drop-for-Rc-T::drop"<t0, t1>
+    method core::ops::Drop::drops_nothing<t2, t3>
+}
+
+fn "std::rc::impl-Drop-for-Rc-T::drop"<t0, t1>(_0: non_null) -> unit {
+    term t2 = std::rc::Rc<t0>
+    term t3 = non_null
+    term t4 = std::sync::arc::ArcInner<t0>
+    term t5 = std::rc::counts::Observer<t0>
+    term t6 = raw_pointer
+    let _1: non_null
+    let _2: non_null
+    let _3: raw_pointer
+    let _4: usize
+    let _5: bool
+    let _6: usize
+    let _7: raw_pointer
+    let _8: unit
+    let _9: t5
+    let _10: unit
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _1 = address_of *(_0: t2)
+    _2 = load *(_1: t2).0.0
+    _3 = _2
+    _4 = load *(_3: t4).0.0
+    _5 = gt usize _4, 1:usize
+    cond _5 {
+        _6 = sub.strict usize _4, 1:usize
+        store *(_3: t4).0.0 = _6
+        return 0:unit
+    }
+    store *(_3: t4).0.0 = 0:usize
+    _7 = address_of *(_3: t4).0.2
+    _11 = _7
+    _8 = call method t1.#bb6fbcc5043d0a1c.0(_11)
+    _9 = construct t5.0(_2)
+    _10 = call "std::rc::counts::impl-Observer-T::release"<t0>(_9)
+    return 0:unit
+}
+
+fn "core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add"(_0: non_null, _1: u64, _2: t0) -> u64 {
+    term t0 = core::sync::atomic::Ordering
+    term t1 = non_null
+    term t2 = raw_pointer
+    term t3 = u64
+    let _3: u64
+    let _4: raw_pointer
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = _0
+    _8 = variant_of _2
+    switch _8 {
+        4 => {
+            _3 = intrinsic fetch.add.wrapping.seq_cst<u64>(_4, _1)
+        }
+        otherwise => {
+            _3 = intrinsic fetch.add.wrapping.acquire_release<u64>(_4, _1)
+        }
+    }
+    return _3
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_0: u64, _1: u64) -> u64 {
@@ -13517,6 +15552,257 @@ fn "alloc::vec::editing::impl-Vec-T-A::append_clones"<t0, t1, t2, t3>(_0: non_nu
     return 0:unit
 }
 
+fn "boundary::owned::joined::closure-1::FnOnce::call_once"(_0: t1, _1: unit) -> t0 {
+    term t0 = boundary::owned::Journal
+    term t1 = "boundary::owned::joined::closure-1"
+    let _2: t0
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "boundary::owned::impl-Journal::new"()
+    return _2
+}
+
+fn "boundary::owned::owned_cases::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> u64 {
+    term t0 = "boundary::owned::owned_cases::closure-1"
+    term t1 = u8
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: u8
+    let _3: u64
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = extract _1.0.0
+    _3 = cast u8 -> u64 _2
+    return _3
+}
+
+fn "core::slice::impl-MutSlice-a-T-3::index_mut"<t0>(_0: t1, _1: usize) -> non_null {
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = non_null
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = extract _0.0.0
+    _4 = call core::slice::element<t0>(_3, _1)
+    _2 = _4
+    return _2
+}
+
+fn "core::ptr::impl-const-T::addr"<t0>(_0: raw_pointer) -> usize {
+    let _1: usize
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = intrinsic addr(_0)
+    return _1
+}
+
+fn "core::cell::plain_cell::impl-Cell-T::replace"<t0>(_0: non_null, _1: t0) -> t0 {
+    term t1 = core::cell::plain_cell::Cell<t0>
+    term t2 = core::cell::UnsafeCell<t0>
+    let _2: t0
+    let _3: raw_pointer
+    let _4: t0
+    let _5: raw_pointer
+    let _6: raw_pointer
+    let _7: unit
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _5 = address_of *(_0: t1).0.0
+    _3 = _5
+    _6 = _3
+    _4 = load *(_6: t0)
+    store *(_3: t0) = _1
+    _7 = 0:unit
+    _2 = _4
+    return _2
+}
+
+fn core::clone::Clone::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = core::slice::RefSlice<t0>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = 0:bool
+    return _2
+}
+
+fn core::clone::Clone::fill_in_bulk<t0, t1>(_0: t3, _1: non_null) -> bool {
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = 0:bool
+    return _2
+}
+
+fn alloc::alloc::out_of_memory() -> t0 {
+    term t0 = generated_7f443bcd057b90f4
+    let _0: t0
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    abort heap_overflow
+    return _0
+}
+
+fn std::sync::arc::with_one_owner<t0>(_0: t0) -> non_null {
+    term t1 = non_null
+    term t2 = std::sync::arc::ArcInner<t0>
+    term t3 = raw_pointer
+    let _1: non_null
+    let _2: non_null
+    let _3: raw_pointer
+    let _4: t2
+    let _5: unit
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _2 = call alloc::alloc::allocate_one<t2>()
+    _3 = _2
+    _4 = construct t2.0(1:usize, 1:usize, _0)
+    store *(_3: t2) = _4
+    _5 = 0:unit
+    _1 = _2
+    return _1
+}
+
+impl "os::lock::RawLock::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = os::lock::RawLock
+    term t1 = impl "os::lock::RawLock::impl-Drop"
+    part t0
+    method "os::lock::RawLock::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+impl "core::cell::UnsafeCell::impl-Drop"<t0, t1> {
+    trait #bb6fbcc5043d0a1c
+    term t2 = core::cell::UnsafeCell<t0>
+    term t3 = impl "core::cell::UnsafeCell::impl-Drop"<t0, t1>
+    part t2
+    method "core::cell::UnsafeCell::impl-Drop::drop"<t0, t1>
+    method "core::cell::UnsafeCell::impl-Drop::drops_nothing"<t0, t1>
+}
+
+fn "core::cell::UnsafeCell::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    term t2 = core::cell::UnsafeCell<t0>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t2).0.0
+    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
+    return 0:unit
+}
+
+fn "core::cell::plain_cell::impl-Drop-for-Cell-T::drops_nothing"<t0, t1>() -> bool {
+    let _0: bool
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _0 = call method t1.#bb6fbcc5043d0a1c.1()
+    return _0
+}
+
+fn "std::rc::counts::impl-Observer-T::release"<t0>(_0: t1) -> unit {
+    term t1 = std::rc::counts::Observer<t0>
+    term t2 = non_null
+    term t3 = std::sync::arc::ArcInner<t0>
+    term t4 = raw_pointer
+    let _1: non_null
+    let _2: raw_pointer
+    let _3: usize
+    let _4: unit
+    let _5: bool
+    let _6: usize
+    let _7: unit
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _1 = extract _0.0.0
+    _4 = 0:unit
+    _2 = _1
+    _3 = load *(_2: t3).0.1
+    _5 = gt usize _3, 1:usize
+    cond _5 {
+        _6 = sub.strict usize _3, 1:usize
+        store *(_2: t3).0.1 = _6
+        return 0:unit
+    }
+    _7 = call alloc::alloc::deallocate_one<t3>(_1)
+    return 0:unit
+}
+
 static alloc::alloc::LEDGER: t0 {
     term t0 = alloc::alloc::Ledger
     writable
@@ -16462,21 +18748,6 @@ impl "core::cmp::scalars::impl-Ord-for-u32" {
     part t2
     method "core::cmp::scalars::impl-Ord-for-u32::cmp"
     method "core::cmp::scalars::impl-Ord-for-u32::cmp_in_bulk"
-}
-
-fn "core::num::unsigned::arithmetic::impl-u32::wrapping_add"(_0: u32, _1: u32) -> u32 {
-    term t0 = u32
-    let _2: u32
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = add.wrapping u32 _0, _1
-    return _2
 }
 
 fn "core::num::unsigned::arithmetic::impl-u32::wrapping_sub"(_0: u32, _1: u32) -> u32 {
@@ -22842,34 +25113,6 @@ fn "core::sync::atomic::plain::impl-Atomic-u64::new"(_0: u64) -> t1 {
     return _1
 }
 
-fn "core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add"(_0: non_null, _1: u64, _2: t0) -> u64 {
-    term t0 = core::sync::atomic::Ordering
-    term t1 = non_null
-    term t2 = raw_pointer
-    term t3 = u64
-    let _3: u64
-    let _4: raw_pointer
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _4 = _0
-    _8 = variant_of _2
-    switch _8 {
-        4 => {
-            _3 = intrinsic fetch.add.wrapping.seq_cst<u64>(_4, _1)
-        }
-        otherwise => {
-            _3 = intrinsic fetch.add.wrapping.acquire_release<u64>(_4, _1)
-        }
-    }
-    return _3
-}
-
 fn "core::sync::atomic::updates::impl-Atomic-u64-5::fetch_sub"(_0: non_null, _1: u64, _2: t0) -> u64 {
     term t0 = core::sync::atomic::Ordering
     term t1 = u64
@@ -23097,34 +25340,6 @@ fn "core::sync::atomic::updates::impl-Atomic-u64-2::compare_exchange"(_0: non_nu
     }
     _5 = construct t1.1(_7)
     return _5
-}
-
-fn "core::sync::atomic::plain::impl-Atomic-u64::load"(_0: non_null, _1: t0) -> u64 {
-    term t0 = core::sync::atomic::Ordering
-    term t1 = non_null
-    term t2 = raw_pointer
-    term t3 = u64
-    let _2: u64
-    let _3: raw_pointer
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = _0
-    _7 = variant_of _1
-    switch _7 {
-        4 => {
-            _2 = intrinsic atomic_load.seq_cst<u64>(_3)
-        }
-        otherwise => {
-            _2 = intrinsic atomic_load.acquire_release<u64>(_3)
-        }
-    }
-    return _2
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u8::new"(_0: u8) -> t1 {
@@ -23634,26 +25849,6 @@ fn "core::option::impl-Option-T-3::is_none_or"<t0, t1, t2, t3>(_0: t4, _1: t1) -
         _7 = 0:bool
         return _3
     }
-}
-
-fn "core::slice::impl-MutSlice-a-T-3::index_mut"<t0>(_0: t1, _1: usize) -> non_null {
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = non_null
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _3 = extract _0.0.0
-    _4 = call core::slice::element<t0>(_3, _1)
-    _2 = _4
-    return _2
 }
 
 fn alloc::object::free(_0: non_null, _1: non_null) -> unit {
@@ -24905,6 +27100,55 @@ fn "alloc::vec::impl-Vec-T-A::clone_into_spare"<t0, t1, t2, t3>(_0: non_null, _1
     return 0:unit
 }
 
+fn "os::lock::RawLock::impl-Drop::drop"(_0: non_null) -> unit {
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
+}
+
+fn "core::cell::UnsafeCell::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    let _0: bool
+    let _1: bool
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call method t1.#bb6fbcc5043d0a1c.1()
+    return _1
+}
+
+fn alloc::alloc::deallocate_one<t0>(_0: non_null) -> unit {
+    term t1 = non_null
+    term t2 = raw_pointer
+    let _1: raw_pointer
+    let _2: usize
+    let _3: usize
+    let _4: unit
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _1 = _0
+    _2 = size_of t0
+    _3 = align_of t0
+    _4 = call alloc::alloc::deallocate_bytes(_1, _2, _3)
+    return 0:unit
+}
+
 fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
@@ -25406,21 +27650,6 @@ fn alloc::vec::buffer::resize<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, 
     _24 = mul.strict usize _3, _4
     _6 = call method t1.#1f7efd5383b70dbd.3(_0, _1, _23, _24, _5)
     return _6
-}
-
-fn alloc::alloc::out_of_memory() -> t0 {
-    term t0 = generated_7f443bcd057b90f4
-    let _0: t0
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    abort heap_overflow
-    return _0
 }
 
 fn core::str::ends::decode_first(_0: t4) -> t2 {
@@ -29628,30 +31857,6 @@ fn "core::sync::atomic::plain::impl-Atomic-bool::exchange"(_0: non_null, _1: boo
     return _4
 }
 
-impl "core::cell::UnsafeCell::impl-Drop"<t0, t1> {
-    trait #bb6fbcc5043d0a1c
-    term t2 = core::cell::UnsafeCell<t0>
-    term t3 = impl "core::cell::UnsafeCell::impl-Drop"<t0, t1>
-    part t2
-    method "core::cell::UnsafeCell::impl-Drop::drop"<t0, t1>
-    method "core::cell::UnsafeCell::impl-Drop::drops_nothing"<t0, t1>
-}
-
-fn "core::cell::UnsafeCell::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
-    term t2 = core::cell::UnsafeCell<t0>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t2).0.0
-    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
-    return 0:unit
-}
-
 fn "alloc::boxed::impl-Drop-for-Box-T-A::drop"<t0, t1, t2, t3, t4>(_0: non_null) -> unit {
     term t5 = alloc::boxed::Box<t0, t1, t3>
     term t6 = non_null
@@ -29911,29 +32116,6 @@ fn core::iter::counting::first<t0, t1, t2>(_0: non_null) -> t3 {
     _2 = address_of *(_0: t1)
     _1 = call method t2.#a7db76fad2153770.0(_2)
     return _1
-}
-
-fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
-    let _2: t0
-    let _3: raw_pointer
-    let _4: t0
-    let _5: raw_pointer
-    let _6: unit
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _3 = address_of *(_0: t0)
-    _5 = _3
-    _4 = load *(_5: t0)
-    store *(_3: t0) = _1
-    _6 = 0:unit
-    _2 = _4
-    return _2
 }
 
 fn core::iter::hints::thinned(_0: t2, _1: usize, _2: usize) -> t2 {
@@ -33128,21 +35310,6 @@ fn "core::num::bits::impl-u64-3::gather"(_0: t2) -> u64 {
         _2 = truncating_cast u64 -> u64 _27
         return _2
     }
-}
-
-fn "core::cell::UnsafeCell::impl-Drop::drops_nothing"<t0, t1>() -> bool {
-    let _0: bool
-    let _1: bool
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = call method t1.#bb6fbcc5043d0a1c.1()
-    return _1
 }
 
 fn core::slice::views::are_bytes(_0: t1) -> unit {
@@ -50247,6 +52414,90 @@ type "boundary::reverse_cases::closure-1" {
     variant()
 }
 
+type boundary::owned::Journal {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    variant(t3)
+}
+
+type "boundary::owned::joined::closure-1" {
+    variant()
+}
+
+type boundary::owned::Vault {
+    term t0 = u64
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = std::sync::mutex::Unleveled
+    term t5 = std::sync::mutex::Mutex<t3, t4>
+    variant(t5)
+}
+
+type boundary::owned::Counter {
+    term t0 = u32
+    term t1 = core::cell::plain_cell::Cell<t0>
+    variant(t1)
+}
+
+type boundary::owned::Shared {
+    term t0 = u32
+    term t1 = core::cell::plain_cell::Cell<t0>
+    term t2 = std::rc::Rc<t1>
+    variant(t2)
+}
+
+type boundary::owned::Reader {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    variant(t1)
+}
+
+type "boundary::owned::owned_cases::closure-1" {
+    variant()
+}
+
+type boundary::owned::Loan {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    variant(u64, t3)
+}
+
+type core::sync::atomic::Ordering {
+    variant()
+    variant()
+    variant()
+    variant()
+    variant()
+}
+
+type core::sync::atomic::plain::Atomic<t0> {
+    term t1 = core::cell::UnsafeCell<t0>
+    variant(t1)
+}
+
+type boundary::owned::Address {
+    variant(raw_pointer)
+}
+
+type core::cell::plain_cell::Cell<t0> {
+    term t1 = core::cell::UnsafeCell<t0>
+    variant(t1)
+}
+
+type generated_5515cc7a453fbe40<t0, t1> {
+    variant(t0, t1)
+}
+
+type std::rc::Rc<t0> {
+    term t1 = non_null
+    variant(non_null)
+}
+
 type os::lock::RawLock {
     variant(u32, u32, raw_pointer)
 }
@@ -50269,10 +52520,6 @@ type boundary::numbers::Hash {
     variant(u64)
 }
 
-type generated_5515cc7a453fbe40<t0, t1> {
-    variant(t0, t1)
-}
-
 type generated_7f443bcd057b90f4 {
 }
 
@@ -50286,6 +52533,15 @@ type core::iter::counting::Take<t0> {
 
 type "alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1"<t0, t1, t2, t3, t4> {
     variant(t4)
+}
+
+type std::sync::arc::ArcInner<t0> {
+    variant(usize, usize, t0)
+}
+
+type std::rc::counts::Observer<t0> {
+    term t1 = non_null
+    variant(non_null)
 }
 
 type core::alloc::allocator::AllocError {
@@ -50356,19 +52612,6 @@ type "boundary::numbers::i128s::closure-1" {
 type core::simd::mask::Mask<t0, t1> {
     term t2 = simd [t0; t1]
     variant(t2)
-}
-
-type core::sync::atomic::plain::Atomic<t0> {
-    term t1 = core::cell::UnsafeCell<t0>
-    variant(t1)
-}
-
-type core::sync::atomic::Ordering {
-    variant()
-    variant()
-    variant()
-    variant()
-    variant()
 }
 
 type "boundary::impl-Shape-for-Boxes::area::closure-1" {

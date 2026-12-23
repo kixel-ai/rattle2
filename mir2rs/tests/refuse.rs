@@ -44,6 +44,40 @@ fn constructs_without_a_rule() {
         "no translation for the operator `Add(Wrapping)` on `bool`",
     );
     refuses("_2 = load *(_1: u32)[_0]", "isn't an array");
+    // What no crate has gets only a number from `mirtext`.
+    refuses(
+        "_0 = call #7d1(_0)",
+        "no translation for a call of foreign code",
+    );
+    refuses(
+        "_1 = static_pointer #7d1",
+        "no translation for a static of Rattle's runtime",
+    );
+}
+
+/// Only the arm of a `with_witness` can be one that nothing reaches.
+#[test]
+fn a_witness_of_another_trait() {
+    for body in ["call method t1.A::Named.0()", "read_constant t1.A::Named.0"] {
+        let mir = format!(
+            r#"fn f(_0: u32) -> u32 {{ term t0 = u32 term t1 = impl "A::other" _0 = {body} return _0 }}
+            impl "A::other" {{ trait A::Other term t0 = u32 part t0 }}"#
+        );
+        let error = mir2rs::translate(&mir, &["f".to_string()]).expect_err(body);
+        assert!(error.contains("is of another trait"), "{body}: {error}");
+    }
+}
+
+/// Rattle shares one body between all of its types. We would write one for each, and never end.
+#[test]
+fn a_function_that_calls_itself_with_ever_larger_types() {
+    let mir = "
+        fn f(_0: usize) -> usize { term t0 = u8 let _1: usize _1 = call g<t0>(_0) return _1 }
+        fn g<t0>(_0: usize) -> usize { term t1 = A::One<t0> let _1: usize _1 = call g<t1>(_0) return _1 }
+        type A::One<t0> { variant(t0) }";
+    let error = mir2rs::translate(mir, &["f".to_string()]).expect_err("it has no end");
+    let message = "no translation for g, which needs a copy for each of endless types";
+    assert!(error.contains(message), "{error}");
 }
 
 #[test]
@@ -699,6 +733,57 @@ fn references_to_what_rust_lays_out_itself() {
     );
     let mir = format!("fn c::f(_0: t3) -> unit {{ {BYTES} return 0:unit }} {VEC}");
     assert!(export(&other, &mir, "").is_ok());
+    // So could the crate's own `#[global_allocator]`, even one that calls Rattle's heap.
+    let heap = |name: &str, body: &str| {
+        let body = body.replace("HEAP::", "heap::alloc::impl-Allocator-for-Heap::");
+        format!(
+            "{mir} fn \"global::extern-{name}\"(_0: usize, _1: usize) -> unit {{
+                 let _2: unit let _3: non_null let _4: non_null _4 = static_pointer c::HEAP _3 = address_of *(_4: unit) {body}
+             }}"
+        )
+    };
+    for (name, body) in [
+        (
+            "allocate",
+            "_2 = call \"HEAP::allocate\"(_3, _0, _1) return _2",
+        ),
+        (
+            "deallocate",
+            "_2 = call \"HEAP::deallocate\"(_3, _0, _1) return 0:unit",
+        ),
+    ] {
+        assert!(export(&other, &heap(name, body), "").is_ok(), "{body}");
+    }
+    for (name, body) in [
+        ("allocate", "_2 = call c::allocate(_3, _0, _1) return _2"),
+        (
+            "allocate",
+            "_2 = call \"HEAP::allocate\"(_3, 8:usize, _1) return _2",
+        ),
+        (
+            "allocate",
+            "_2 = call \"HEAP::allocate\"(_3, _1, _0) return _2",
+        ),
+        (
+            "allocate",
+            "_0 = add usize _0, 8:usize _2 = call \"HEAP::allocate\"(_3, _0, _1) return _2",
+        ),
+        (
+            "allocate_zeroed",
+            "_2 = call \"HEAP::allocate\"(_3, _0, _1) return _2",
+        ),
+        (
+            "reallocate",
+            "_2 = call c::reallocate(_3, _0, _1) return _2",
+        ),
+        ("reallocate", "_2 = vector other gather return _2"),
+    ] {
+        cannot_export(
+            &other,
+            &heap(name, body),
+            "the crate has a `#[global_allocator]`",
+        );
+    }
     let mir = mir.replace(
         "variant(non_null, usize, usize)",
         "variant(usize, non_null, usize)",

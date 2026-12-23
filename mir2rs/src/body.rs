@@ -1,5 +1,6 @@
 //! Writes a function's body as Rust. `logic/semantics/denotation/src` in Rattle says what each statement does.
 
+use crate::arms;
 use crate::emit::{Dispatch, Emitter, Method, Purpose, number};
 use crate::ops::{self, Scalar};
 use crate::syntax::*;
@@ -433,6 +434,10 @@ impl Body<'_, '_, '_> {
             self.emitter
                 .types
                 .add_terms(&opened.terms, &mut self.environment, 0);
+            if !arms::fits(self.emitter.types, &opened.body, &self.environment) {
+                self.environment.truncate(outer_terms);
+                continue;
+            }
             self.check_terms()?;
             self.add_locals(variables)?;
             self.line(&format!("{id} => {{"));
@@ -784,10 +789,10 @@ impl Body<'_, '_, '_> {
         parameters: &[Id],
         result: Id,
     ) -> Result<(String, Option<String>)> {
-        match callee {
+        Ok(match callee {
             Callee::Function(path, arguments) => {
                 let arguments = self.known(arguments)?;
-                Ok((self.emitter.function(path, &arguments)?, None))
+                (self.emitter.function(path, &arguments)?, None)
             }
             Callee::Method(witness, trait_name, index, more) => {
                 let more = self.known(more)?;
@@ -795,7 +800,7 @@ impl Body<'_, '_, '_> {
                     Witness::Known(witness) => {
                         let types = &mut self.emitter.types;
                         let (path, arguments) = types.method(witness, trait_name, *index, &more)?;
-                        Ok((self.emitter.function(&path, &arguments)?, None))
+                        (self.emitter.function(&path, &arguments)?, None)
                     }
                     Witness::Table(pointer, part) => {
                         let name = self.emitter.dispatch(Dispatch {
@@ -808,7 +813,7 @@ impl Body<'_, '_, '_> {
                                 result,
                             }),
                         });
-                        Ok((name, Some(pointer)))
+                        (name, Some(pointer))
                     }
                 }
             }
@@ -820,12 +825,12 @@ impl Body<'_, '_, '_> {
                 }
                 let result = self.emitter.ty(result)?;
                 let ty = format!("unsafe fn({}) -> {result}", types.join(", "));
-                Ok((
+                (
                     format!("core::mem::transmute::<*mut u8, {ty}>({pointer})"),
                     None,
-                ))
+                )
             }
-        }
+        })
     }
 
     // ---- Values

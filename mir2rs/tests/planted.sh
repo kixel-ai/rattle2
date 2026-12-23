@@ -84,6 +84,10 @@ lane-bounds|wire_simd|interpreter xor_cases|asan|body.rs|"{start}.{method}({coun
 select|kongest|interpreter|debug|body.rs|({condition}, {a}, {b})|({condition}, {b}, {a})|left == right
 wide|boundary kongest|interpreter|armv7|emit.rs|int.bits() == 128|int.bits() == 256|another alignment
 wide-slice|mir2rs|refuse|debug|surface.rs|ends_with("128")|ends_with("256")|it has another alignment
+own-allocator|mir2rs|runs|debug|emit.rs|path.strip_prefix(HEAP)|path.strip_prefix("global::extern-")|a_program_can_have_its_own_allocator
+other-allocator|mir2rs|refuse|debug|surface.rs|if !self.types.has_own_heap() {|if false {|references_to_what_rust_lays_out_itself
+other-trait|mir2rs|runs|debug|arms.rs|!= trait_name => return false|!= trait_name => return true|is of another trait
+long-name|mir2rs|runs|debug|types.rs|const MAX_NAME: usize = 2000|const MAX_NAME: usize = 200_000_000|the names are too long
 owned-linear|mir2rs|refuse|debug|boundary.rs|match (self.is_copy(id)?, &shape.drop)|match ([self.is_copy(id)?, shape.drop.is_none()].contains(&true), &shape.drop)|pub struct T
 '
 
@@ -122,7 +126,8 @@ plant() {
 	fi
 	if ! grep -qF -- "$message" "$work/$name.log"; then
 		echo "$name: the tests failed for another reason"
-		tail -n 40 "$work/$name.log"
+		# The build cache's warnings can be longer than the error.
+		grep -v '^\[WARN \]\|^mbx\[' "$work/$name.log" | tail -n 40
 		return 1
 	fi
 	echo "$name: seen, as '$message'"

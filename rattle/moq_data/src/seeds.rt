@@ -1,0 +1,104 @@
+//! Hash keys that a peer can't guess.
+//!
+//! `RandomState::new()` would ask the system for them, which our Rust can't do, so the caller draws them. There is no
+//! default, which would be a seed that everyone knows.
+//!
+//! Rattle's `HashMap` promises nothing of a hasher with keys: its contracts ask that every hasher of one type gives a key
+//! the same number, which these don't. So a map here has the default hasher, and its keys are [`Tagged`]: that hasher sees
+//! only the tag that the seeded one gave.
+
+use std::borrow::{Borrow, Like, Reference};
+use std::clone::ExactClone;
+use std::collections::{HashKey, HashQuery};
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
+
+/// SipHash-1-3 with the keys of one table.
+#[derive(Clone, Copy, Drop)]
+pub struct SeededState {
+    key0: u64,
+    key1: u64,
+}
+
+impl SeededState {
+    /// The two keys have to be random, and mustn't leave the process.
+    pub fn new(key0: u64, key1: u64) -> SeededState {
+        SeededState { key0, key1 }
+    }
+
+    /// The key's tag, which is all that a table hashes. So whoever can't guess a tag can't fill one bucket.
+    pub fn tag<Q: Hash>(&self, key: Q) -> Tagged<Q>
+        ensures { result.key ≡ key }
+    {
+        let mut hasher = self.build_hasher();
+        key.hash(&mut hasher);
+        Tagged { tag: hasher.finish(), key }
+    }
+}
+
+impl BuildHasher for SeededState {
+    type Hasher = DefaultHasher;
+
+    fn build_hasher(&self) -> DefaultHasher {
+        DefaultHasher::new_with_keys(self.key0, self.key1)
+    }
+}
+
+/// A key, or a reference to one, with its tag. The two are compared together, and only the tag is hashed.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Tagged<K> {
+    pub tag: u64,
+    pub key: K,
+}
+
+impl<K: ExactClone> ExactClone for Tagged<K> {}
+
+impl<K: Eq> Hash for Tagged<K> {
+    ghost hash = { λ it. specs.hash_tag it.tag };
+    ghost respects_eq = { λ x y e. specs.same_tag x.tag y.tag (K-PartialEq.eq x.key y.key && true) e };
+
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.tag);
+    }
+}
+
+impl<R, A: Like<R>> Like<Tagged<R>> for Tagged<A> {
+    ghost longer = { λ it. record { tag = it.tag; key = A-Like.longer it.key } };
+}
+
+impl<R: Reference> Reference for Tagged<R> {
+    type At<'a> = Tagged<R::At<'a>>
+    where
+        Self: 'a;
+
+    fn shorten<'a>(self) -> Tagged<R::At<'a>>
+    where
+        Self: 'a,
+    {
+        Tagged { tag: self.tag, key: self.key.shorten() }
+    }
+}
+
+impl<R: HashQuery + Eq> HashQuery for Tagged<R> {
+    fn eq_at<'a>(self, other: Tagged<R::At<'a>>) -> bool
+    where
+        Self: 'a,
+    {
+        self.tag == other.tag && self.key.eq_at(other.key)
+    }
+}
+
+impl<R: Reference, K: Borrow<R>> Borrow<Tagged<R>> for Tagged<K> {
+    ghost borrowed = { λ it. record { tag = it.tag; key = K-Borrow.borrowed it.key } };
+
+    fn borrow<'a>(&'a self) -> Tagged<R::At<'a>>
+    where
+        Tagged<R>: 'a,
+    {
+        Tagged { tag: self.tag, key: K::borrow(&self.key) }
+    }
+}
+
+impl<R: HashQuery + Eq, K: HashKey<R> + Eq> HashKey<Tagged<R>> for Tagged<K> {
+    ghost keeps_eq = { λ x y. specs.same_eq (K-HashKey.keeps_eq x.key y.key) };
+    ghost keeps_hash = { λ _ _. refl };
+}

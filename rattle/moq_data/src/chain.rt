@@ -1,0 +1,209 @@
+//! An arena of values, linked in one line: the list inside moq-net's `model/ordered.rs`.
+//!
+//! Its nodes are found by their index and linked by it, and the ones that were left are used again. The invariant is that
+//! a node is linked just when it has a value, that each link has one the other way, and that the unused nodes are the
+//! empty ones. So no index leads out of the arena or to an empty node.
+
+use std::marker::Model;
+
+ghost { from native.List use get_elem?, set };
+
+#[derive(Drop)]
+struct Node<T> {
+    item: Option<T>,
+    prev: Option<usize>,
+    next: Option<usize>,
+}
+
+/// The first and the last node in the line.
+#[derive(Clone, Copy, Drop)]
+struct Ends {
+    front: usize,
+    back: usize,
+}
+
+#[derive(Drop)]
+pub struct Chain<T> {
+    nodes: Vec<Node<T>>,
+    /// Nodes with no value, to use next.
+    free: Vec<usize>,
+    ends: Option<Ends>,
+    ghost linked: { specs.Linked (specs.full nodes) nodes ends },
+    ghost spare: { specs.Spare nodes free },
+}
+
+/// A contract sees each node's value by its index.
+impl<T> Model for Chain<T> {
+    ghost Value = { List (Option T) };
+    ghost Chain = { λ nodes _ _. specs.items nodes };
+}
+
+impl<T: Drop> Chain<T> {
+    pub fn new() -> Chain<T>
+        ensures { result ≡ [] }
+    {
+        Chain { nodes: Vec::new(), free: Vec::new(), ends: None }
+    }
+
+    /// The node at the front.
+    pub fn front(&self) -> Option<usize>
+        ensures { elim result [ Some node ↦ specs.IsFull self.now node | None ↦ (node : ℕ) → specs.IsFull self.now node → ⊥ ] }
+    {
+        Some(self.ends?.front)
+    }
+
+    /// The node after this one.
+    pub fn next(&self, node: usize) -> Option<usize>
+        requires full { specs.IsFull self.now node }
+        ensures { elim result [ Some next ↦ specs.IsFull self.now next | None ↦ ⊤ ] }
+    {
+        self.nodes[node].next
+    }
+
+    pub fn get(&self, node: usize) -> &T
+        requires full { specs.IsFull self.now node }
+        ensures { get_elem? self.now node ≡ Some (Some result.now) }
+    {
+        let Some(item) = &self.nodes[node].item else { unreachable!() };
+        item
+    }
+
+    pub fn get_mut(&mut self, node: usize) -> &mut T
+        requires full { specs.IsFull self.old node }
+        ensures { (get_elem? self.old node ≡ Some (Some result.old)) × (self.new ≡ set self.old node (Some result.new)) }
+    {
+        let Some(item) = &mut self.nodes[node].item else { unreachable!() };
+        item
+    }
+
+    /// Puts the value at one end, and gives its node.
+    pub fn put(&mut self, item: T, front: bool) -> usize
+        ensures empty { specs.IsFull self.old result → ⊥ }
+        ensures puts { specs.IsPut self.old result item self.new }
+    {
+        let node = match self.free.pop() {
+            Some(node) => {
+                self.nodes[node].item = Some(item);
+                node
+            }
+            None => {
+                self.nodes.push(Node { item: Some(item), prev: None, next: None });
+                self.nodes.len() - 1
+            }
+        };
+        self.ends = Some(link(&mut self.nodes, self.ends, node, front));
+        node
+    }
+
+    /// Moves the node to one end.
+    pub fn move_to(&mut self, node: usize, front: bool)
+        requires full { specs.IsFull self.old node }
+        ensures { self.new ≡ self.old }
+    {
+        let ends = unlink(&mut self.nodes, self.ends, node);
+        self.ends = Some(link(&mut self.nodes, ends, node, front));
+    }
+
+    /// Takes the value out, and its node out of the line.
+    pub fn take(&mut self, node: usize) -> T
+        requires full { specs.IsFull self.old node }
+        ensures gives { get_elem? self.old node ≡ Some (Some result) }
+        ensures leaves { self.new ≡ set self.old node None }
+    {
+        self.ends = unlink(&mut self.nodes, self.ends, node);
+        self.free.push(node);
+        let Some(item) = self.nodes[node].item.take() else { unreachable!() };
+        item
+    }
+}
+
+/// Links a node in at one end. `now` says which ones are linked.
+fn link<T>(nodes: &mut Vec<Node<T>>, ends: Option<Ends>, node: usize, front: bool) -> Ends
+    requires inside { node < length nodes.old }
+    requires linked { (now : ℕ → Bool) × (now node ≡ false) × specs.Linked now nodes.old ends }
+    ensures linked { specs.LinksOne nodes.old ends node nodes.new (Some result) }
+    ensures same { (specs.items nodes.new ≡ specs.items nodes.old) × (length nodes.new ≡ length nodes.old) }
+{
+    if front { link_front(nodes, ends, node) } else { link_back(nodes, ends, node) }
+}
+
+fn link_front<T>(nodes: &mut Vec<Node<T>>, ends: Option<Ends>, node: usize) -> Ends
+    requires inside { node < length nodes.old }
+    requires linked { (now : ℕ → Bool) × (now node ≡ false) × specs.Linked now nodes.old ends }
+    ensures linked { specs.LinksOne nodes.old ends node nodes.new (Some result) }
+    ensures same { (specs.items nodes.new ≡ specs.items nodes.old) × (length nodes.new ≡ length nodes.old) }
+{
+    set_prev(nodes, node, None);
+    let Some(old) = ends else {
+        set_next(nodes, node, None);
+        return Ends { front: node, back: node };
+    };
+    set_next(nodes, node, Some(old.front));
+    set_prev(nodes, old.front, Some(node));
+    Ends { front: node, back: old.back }
+}
+
+fn link_back<T>(nodes: &mut Vec<Node<T>>, ends: Option<Ends>, node: usize) -> Ends
+    requires inside { node < length nodes.old }
+    requires linked { (now : ℕ → Bool) × (now node ≡ false) × specs.Linked now nodes.old ends }
+    ensures linked { specs.LinksOne nodes.old ends node nodes.new (Some result) }
+    ensures same { (specs.items nodes.new ≡ specs.items nodes.old) × (length nodes.new ≡ length nodes.old) }
+{
+    set_next(nodes, node, None);
+    let Some(old) = ends else {
+        set_prev(nodes, node, None);
+        return Ends { front: node, back: node };
+    };
+    set_prev(nodes, node, Some(old.back));
+    set_next(nodes, old.back, Some(node));
+    Ends { front: old.front, back: node }
+}
+
+fn set_prev<T>(nodes: &mut Vec<Node<T>>, node: usize, prev: Option<usize>)
+    requires { node < length nodes.old }
+    ensures prevs { (k : ℕ) → specs.prev_of nodes.new k ≡ cond (eqb k node) prev (specs.prev_of nodes.old k) }
+    ensures nexts { (k : ℕ) → specs.next_of nodes.new k ≡ specs.next_of nodes.old k }
+    ensures same { (specs.items nodes.new ≡ specs.items nodes.old) × (length nodes.new ≡ length nodes.old) }
+{
+    nodes[node].prev = prev;
+}
+
+fn set_next<T>(nodes: &mut Vec<Node<T>>, node: usize, next: Option<usize>)
+    requires { node < length nodes.old }
+    ensures prevs { (k : ℕ) → specs.prev_of nodes.new k ≡ specs.prev_of nodes.old k }
+    ensures nexts { (k : ℕ) → specs.next_of nodes.new k ≡ cond (eqb k node) next (specs.next_of nodes.old k) }
+    ensures same { (specs.items nodes.new ≡ specs.items nodes.old) × (length nodes.new ≡ length nodes.old) }
+{
+    nodes[node].next = next;
+}
+
+/// Links the nodes around this one to each other.
+fn unlink<T>(nodes: &mut Vec<Node<T>>, ends: Option<Ends>, node: usize) -> Option<Ends>
+    requires linked { (now : ℕ → Bool) × (now node ≡ true) × specs.Linked now nodes.old ends }
+    ensures linked { specs.LeavesOut nodes.old ends node nodes.new result }
+    ensures same { (specs.items nodes.new ≡ specs.items nodes.old) × (length nodes.new ≡ length nodes.old) }
+{
+    let prev = nodes[node].prev;
+    let next = nodes[node].next;
+    if let Some(prev) = prev {
+        set_next(nodes, prev, next);
+    }
+    if let Some(next) = next {
+        set_prev(nodes, next, prev);
+    }
+    let Some(old) = ends else { unreachable!() };
+    ends_without(old, prev, next)
+}
+
+/// The ends once a node that was between these two is out.
+fn ends_without(old: Ends, prev: Option<usize>, next: Option<usize>) -> Option<Ends>
+    ensures front { specs.front_of result ≡ elim prev [ None ↦ next | Some _ ↦ Some old.front ] }
+    ensures back { specs.back_of result ≡ elim next [ None ↦ prev | Some _ ↦ Some old.back ] }
+{
+    match (prev, next) {
+        (None, None) => None,
+        (None, Some(front)) => Some(Ends { front, back: old.back }),
+        (Some(back), None) => Some(Ends { front: old.front, back }),
+        (Some(_), Some(_)) => Some(old),
+    }
+}

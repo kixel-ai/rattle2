@@ -6,7 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kixel_net.crate.given use
     identity-impl-Identity-hex-given, prefix-beneath-given, prefix-next_named-given, prefix-impl-Prefix-rebase-given,
-    path-impl-Path-cut-given, path-impl-Path-relative-given, path-scan-given
+    path-impl-Path-cut-given, path-impl-Path-heads-given, path-impl-Path-relative-given, path-scan-given
 from Rattle.kixel_net.specs.Path use scan, start
 from Rattle.paths.specs use endless, left
 from native.List use length
@@ -22,6 +22,12 @@ abbrev pub path-impl-Path-cut {𝓁} : path-impl-Path-cut-given {𝓁, _}
 path-impl-Path-cut = record {
   loop-at = λ now. (now.at ≤ length now.text.now) × (1 ≤ now.left);
   loop-at-measure = λ now. length now.text.now - now.at;
+}
+
+abbrev pub path-impl-Path-heads {𝓁} : path-impl-Path-heads-given {𝓁, _}
+path-impl-Path-heads = record {
+  bytes = λ now. now.at ≤ length now.text.now;
+  bytes-measure = λ now. length now.text.now - now.at;
 }
 
 abbrev pub path-impl-Path-relative {𝓁} : path-impl-Path-relative-given {𝓁, _}

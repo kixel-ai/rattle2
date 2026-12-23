@@ -1,0 +1,88 @@
+//! What safe Rust can call of the route layer that kixel-net and moq-net run.
+//!
+//! Each function runs a script on one part of it, so a caller sees everything that the part says.
+
+#![total]
+
+mod api;
+mod drain;
+mod hub;
+mod mesh;
+mod moq;
+mod moved;
+mod script;
+mod show;
+mod tree;
+
+/// Bytes that a script gave.
+#[derive(Drop)]
+pub struct Trace {
+    bytes: Vec<u8>,
+}
+
+impl Trace {
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+}
+
+/// Runs the script on `mesh.rt`: relays that exchange routes and claims.
+pub fn mesh(bytes: &[u8]) -> Trace {
+    Trace { bytes: mesh::run(bytes) }
+}
+
+/// Runs the script on `hub.rt`: origins whose sessions share a node.
+pub fn hub(bytes: &[u8]) -> Trace {
+    Trace { bytes: hub::run(bytes) }
+}
+
+/// Runs the script on `drain.rt`: GOAWAY.
+pub fn drain(bytes: &[u8]) -> Trace {
+    Trace { bytes: drain::run(bytes) }
+}
+
+/// Runs the script on `tree.rt`: lookups by prefix.
+pub fn tree(bytes: &[u8]) -> Trace {
+    Trace { bytes: tree::run(bytes) }
+}
+
+/// Runs the script on `moved.rt`: where two sets of regions disagree.
+pub fn moved(bytes: &[u8]) -> Trace {
+    Trace { bytes: moved::run(bytes) }
+}
+
+/// Folds bytes into a hash.
+fn mix(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+pub fn mesh_cases(bytes: &[u8]) -> u64 {
+    mix(mesh(bytes).bytes())
+}
+
+pub fn hub_cases(bytes: &[u8]) -> u64 {
+    mix(hub(bytes).bytes())
+}
+
+pub fn drain_cases(bytes: &[u8]) -> u64 {
+    mix(drain(bytes).bytes())
+}
+
+pub fn tree_cases(bytes: &[u8]) -> u64 {
+    mix(tree(bytes).bytes())
+}
+
+pub fn moved_cases(bytes: &[u8]) -> u64 {
+    mix(moved(bytes).bytes())
+}
+
+fn main() -> u8 {
+    let bytes = [6, 13, 3, 1, 2, 0];
+    let relays = mesh_cases(&bytes) ^ hub_cases(&bytes);
+    let parts = drain_cases(&bytes) ^ tree_cases(&bytes) ^ moved_cases(&bytes);
+    if relays ^ parts == 0 { 1 } else { 0 }
+}

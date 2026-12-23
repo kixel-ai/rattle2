@@ -6,14 +6,10 @@ Port and prove `kuic`'s untrusted wire parsers from [`rattle/KUIC_PORTING.md`](/
 
 ## Plan
 
-- Build on [`rattle/kuic_base`](/quest/m5/kuic-wire-base.md) (`varint`, `coding`, `range_set`), taking borrowed `&[u8]` slices (no `bytes::Buf` or `&mut dyn Buf` generics per `rattle/KUIC_PORTING.md`) and keeping crypto header protection / AEAD behind explicit trait/stand-in contracts.
+- Build on [`rattle/kuic_base`](/rattle/kuic_base) (`varint`, `coding`, `range_set`), taking borrowed `&[u8]` slices (no `bytes::Buf` or `&mut dyn Buf` generics per `rattle/KUIC_PORTING.md`) and keeping crypto header protection / AEAD behind explicit trait/stand-in contracts.
 - Replace handwritten `Eq`/`Ord` impls that owe algebraic proofs (`transport_error::Error`, `ResetToken`) with derived impls or plain methods, keeping constant-time `ResetToken` comparison on the trusted Rust crypto side.
 - Prove `#![never_panics]`, `#[total]` termination on arbitrary peer bytes, and round-trip encode↔decode proofs for core QUIC frames (`ACK`, `STREAM`, `CRYPTO`, `MAX_DATA`, `MAX_STREAM_DATA`, `CONNECTION_CLOSE`) and `TransportParameters`.
 - Plant parser/bounds bugs and confirm Rattle refuses them, translate via `mir2rs` (64-bit, `wasm32`, `armv7`), verify differential parity against `moq`'s `rs/kuic` across randomized/fuzzed packet corpora, and track upstream files in `rattle/moq.tsv`.
-
-## Required
-
-- [Port and prove kuic varint and range_set in native Rattle](/quest/m5/kuic-wire-base.md)
 
 ## Hosts
 

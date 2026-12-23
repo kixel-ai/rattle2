@@ -1,0 +1,210 @@
+//! What Rattle's interpreter and the translation run, to compare them.
+//!
+//! `parity/kuic` compiles this same file as Rust, with `kuic`'s own code behind `api`. So the two run the same steps, and
+//! their answers have to be the same.
+
+use crate::api::{self, ArrayRangeSet, RangeSet, VarInt};
+use std::ops::Range;
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+fn fold_flag(hash: u64, flag: bool) -> u64 {
+    fold(hash, if flag { 1 } else { 0 })
+}
+
+fn fold_number(hash: u64, number: Option<u64>) -> u64 {
+    match number {
+        Some(number) => fold(fold(hash, 1), number),
+        None => fold(hash, 2),
+    }
+}
+
+fn fold_range(hash: u64, range: &Range<u64>) -> u64 {
+    fold(fold(hash, range.start), range.end)
+}
+
+fn fold_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
+    for byte in bytes {
+        hash = fold(hash, *byte as u64);
+    }
+    fold(hash, bytes.len() as u64)
+}
+
+/// Near 0, or near `u64::MAX`.
+fn number(byte: u8) -> u64 {
+    if byte < 224 { (byte % 64) as u64 } else { u64::MAX - (byte % 32) as u64 }
+}
+
+/// Mostly a few numbers, since long ranges soon leave only one. Some are empty, or end before they start.
+fn range(from: u8, to: u8) -> Range<u64> {
+    let start = number(from);
+    let end = if to < 192 { start.saturating_add((to % 6) as u64) } else { number(to) };
+    Range { start, end }
+}
+
+fn ask_tree(mut hash: u64, set: &RangeSet, range: &Range<u64>, at: u64) -> u64 {
+    hash = fold(hash, api::tree_len(set) as u64);
+    hash = fold_flag(hash, set.is_empty());
+    hash = fold_flag(hash, set.contains(at));
+    hash = fold_number(hash, set.min());
+    for it in set.overlapping(0..u64::MAX) {
+        hash = fold_range(hash, &it);
+    }
+    for it in set.overlapping(range.clone()).rev() {
+        hash = fold_range(hash, &it);
+    }
+    let mut both = set.overlapping(range.clone());
+    if let Some(it) = both.next_back() {
+        hash = fold_range(hash, &it);
+    }
+    if let Some(it) = both.next() {
+        hash = fold_range(hash, &it);
+    }
+    hash
+}
+
+fn ask_array(mut hash: u64, set: &ArrayRangeSet, at: u64) -> u64 {
+    hash = fold(hash, set.len() as u64);
+    hash = fold_flag(hash, set.is_empty());
+    hash = fold_flag(hash, set.contains(at));
+    hash = fold_number(hash, api::array_min(set));
+    hash = fold_number(hash, set.max());
+    for it in set.iter() {
+        hash = fold_range(hash, &it);
+    }
+    let mut both = set.iter();
+    if let Some(it) = both.next_back() {
+        hash = fold_range(hash, &it);
+    }
+    for it in both.rev() {
+        hash = fold_range(hash, &it);
+    }
+    hash
+}
+
+/// Changes a tree and an array alike, and asks both everything after each step.
+pub fn sets_cases(bytes: &[u8]) -> u64 {
+    let mut tree = RangeSet::default();
+    let mut array = ArrayRangeSet::default();
+    let mut hash = SEED;
+    let mut rest = bytes;
+    while let Some((step, more)) = rest.split_first_chunk::<4>() {
+        rest = more;
+        let [operation, from, to, at] = *step;
+        let range = range(from, to);
+        let at = number(at);
+        match operation % 32 {
+            0..=15 => {
+                hash = fold_flag(hash, tree.insert(range.clone()));
+                hash = fold_flag(hash, array.insert(range.clone()));
+            }
+            16..=22 => {
+                hash = fold_flag(hash, tree.remove(range.clone()));
+                hash = fold_flag(hash, array.remove(range.clone()));
+            }
+            23..=25 => {
+                hash = fold_flag(hash, tree.insert(at..at.saturating_add(1)));
+                hash = fold_flag(hash, array.insert_one(at));
+            }
+            26 | 27 => {
+                for first in [tree.pop_min(), array.pop_min()] {
+                    hash = match first {
+                        Some(first) => fold_range(hash, &first),
+                        None => fold(hash, 3),
+                    };
+                }
+            }
+            28..=30 => {
+                // A clone has to be a set of its own.
+                let mut trees = tree.clone();
+                let mut arrays = array.clone();
+                hash = fold_flag(hash, trees.remove(range.clone()));
+                hash = fold_flag(hash, arrays.insert(range.clone()));
+                hash = ask_tree(hash, &trees, &range, at);
+                hash = ask_array(hash, &arrays, at);
+            }
+            _ => {
+                hash = fold_flag(hash, tree.remove(0..u64::MAX));
+                hash = fold_flag(hash, array.remove(0..u64::MAX));
+            }
+        }
+        hash = ask_tree(hash, &tree, &range, at);
+        hash = ask_array(hash, &array, at);
+    }
+    hash
+}
+
+/// Everything about one varint.
+fn ask_varint(mut hash: u64, value: VarInt) -> u64 {
+    hash = fold(hash, value.into_inner());
+    hash = fold(hash, api::size(value) as u64);
+    let mut out = Vec::new();
+    api::write_varint(value, &mut out);
+    api::write_var(&mut out, value.into_inner());
+    hash = fold_bytes(hash, &out);
+    let mut rest = &out[..];
+    hash = fold_flag(hash, api::read_varint(&mut rest) == Some(value));
+    hash = fold_number(hash, api::read_var(&mut rest));
+    fold(hash, rest.len() as u64)
+}
+
+/// Reads varints until the bytes end, and then makes more of the bytes as they are.
+pub fn varint_cases(bytes: &[u8]) -> u64 {
+    let mut hash = SEED;
+    let mut rest = bytes;
+    'read: loop {
+        let before = rest.len();
+        match api::read_varint(&mut rest) {
+            Some(value) => hash = ask_varint(hash, value),
+            None => hash = fold(hash, 5),
+        }
+        hash = fold(hash, rest.len() as u64);
+        if rest.len() >= before {
+            break 'read;
+        }
+    }
+    let mut rest = bytes;
+    'make: while let Some((step, more)) = rest.split_first_chunk::<9>() {
+        rest = more;
+        let [shift, word @ ..] = *step;
+        // Each number of bits is as likely, and a few are the ones next to where a form ends.
+        let mut value = u64::from_be_bytes(word) >> (shift % 64) as u32;
+        if shift >= 192 {
+            let bits = match shift % 4 {
+                0 => 6,
+                1 => 14,
+                2 => 30,
+                _ => 62,
+            };
+            value = (1u64 << bits) - 2 + value % 4;
+        }
+        match VarInt::from_u64(value) {
+            Ok(value) => hash = ask_varint(hash, value),
+            Err(_) => hash = fold(hash, 6),
+        }
+        hash = fold_flag(hash, VarInt::try_from(value).is_ok());
+        hash = fold_flag(hash, VarInt::try_from((value as u128) << (shift % 8) as u32).is_ok());
+        hash = fold(hash, u64::from(VarInt::from_u32((value % 0x100000000) as u32)));
+        hash = fold(hash, u64::from(VarInt::from((value % 0x100000000) as u32)));
+        hash = fold(hash, u64::from(VarInt::from((value % 0x10000) as u16)));
+        hash = fold(hash, u64::from(VarInt::from((value % 0x100) as u8)));
+    }
+    fold(fold(hash, VarInt::MAX.into_inner()), VarInt::MAX_SIZE as u64)
+}
+
+/// Reads and writes `kuic`'s other primitives. Before each is a byte that says which.
+pub fn codec_cases(bytes: &[u8]) -> u64 {
+    let mut hash = SEED;
+    let mut out = Vec::new();
+    let mut rest = bytes;
+    'read: while let Some((kind, more)) = rest.split_first() {
+        rest = more;
+        hash = fold_flag(hash, api::again(*kind, &mut rest, &mut out));
+        hash = fold(hash, rest.len() as u64);
+    }
+    fold_bytes(hash, &out)
+}

@@ -8,6 +8,8 @@ pub use paths::{Parts, escape, parts, unescape};
 
 ghost { use Rattle.paths.specs as paths };
 
+use std::borrow::Borrow;
+use std::collections::OrdKey;
 use std::fmt;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -185,17 +187,48 @@ impl Path {
     }
 
     /// Check if this path has the given prefix, respecting path boundaries.
-    pub fn has_prefix(&self, prefix: &Path) -> bool {
+    pub fn has_prefix(&self, prefix: &Path) -> bool
+        ensures { result ≡ specs.within prefix.now.text self.now.text }
+    {
         self.strip(prefix).is_some()
     }
 
+    /// What every path below this one starts with, and no other path does: `a/` for `a`, and nothing for the root.
+    ///
+    /// It sorts right before them, so a map finds them all by one lookup. It is a key to seek and not a path.
+    pub fn floor(&self) -> Path
+        ensures { result.text ≡ specs.floor self.now.text }
+    {
+        if self.is_empty() {
+            return Path::empty();
+        }
+        let mut text = String::with_capacity(self.len().saturating_add(1));
+        text.push_str(self.as_str());
+        text.push('/');
+        Path::copy(&text)
+    }
+
+    /// What sorts right after every path below this one, which isn't the root: `a0` for `a`, since `0` follows `/`.
+    ///
+    /// It is a key to seek and not a path below this one.
+    pub fn ceiling(&self) -> Path {
+        let mut text = String::with_capacity(self.len().saturating_add(1));
+        text.push_str(self.as_str());
+        text.push('0');
+        Path::copy(&text)
+    }
+
     /// The text after `prefix` and its delimiter, if it is a whole-segment prefix.
-    fn strip(&self, prefix: &Path) -> Option<&str> {
+    fn strip(&self, prefix: &Path) -> Option<&str>
+        ensures {
+            elim result [ Some _ ↦ specs.within prefix.now.text self.now.text ≡ true | None ↦ specs.within prefix.now.text self.now.text ≡ false ]
+        }
+    {
         if prefix.is_empty() {
             return Some(self.as_str());
         }
         let rest = self.as_str().strip_prefix(prefix.as_str())?;
-        if rest.is_empty() { Some(rest) } else { rest.strip_prefix('/') }
+        if rest.is_empty() { Some(rest) } else { rest.strip_prefix("/") }
     }
 
     /// The remainder after removing `prefix`, or `None` if it isn't a prefix.
@@ -254,8 +287,39 @@ impl Path {
         parts(self.as_str())
     }
 
+    /// This path and every prefix above it as text, the root first. A map keyed by paths is looked up by each.
+    pub fn heads(&self) -> Vec<&str> {
+        let text = self.as_str();
+        let bytes = text.as_bytes();
+        let mut heads = Vec::new();
+        heads.push("");
+        let mut escaping = false;
+        let mut at = 0;
+        'bytes: while at < bytes.len() {
+            let byte = bytes[at];
+            if byte == b'/' && !escaping {
+                heads.push(&text[..at]);
+            }
+            escaping = byte == b'\\' && !escaping;
+            at += 1;
+        }
+        if !text.is_empty() {
+            heads.push(text);
+        }
+        heads
+    }
+
+    /// This path and every prefix above it, the root first.
+    pub fn ancestors(&self) -> Vec<Path> {
+        let mut ancestors = Vec::new();
+        for head in self.heads() {
+            ancestors.push(Path::copy(head));
+        }
+        ancestors
+    }
+
     /// How many segments the path has.
-    fn depth(&self) -> usize {
+    pub fn depth(&self) -> usize {
         let mut depth: usize = 0;
         for _ in self.parts() {
             depth = depth.saturating_add(1);
@@ -376,6 +440,22 @@ impl Path {
         }
         Relative::new(&rel.join("/")).ok()
     }
+}
+
+/// A map keyed by paths is looked up by a path's text.
+impl<'q> Borrow<&'q str> for Path {
+    ghost borrowed = { λ it. record { now = it.text } };
+
+    fn borrow<'a>(&'a self) -> &'a str
+    where
+        &'q str: 'a,
+    {
+        self.as_str()
+    }
+}
+
+impl<'q> OrdKey<&'q str> for Path {
+    ghost keeps_cmp = { λ x y. specs.then_equal (specs.text_cmp x.text y.text) };
 }
 
 impl fmt::Debug for Path {

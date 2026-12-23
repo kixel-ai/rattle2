@@ -178,7 +178,7 @@ Prove them in this order:
 
 `normalize` and `strip_prefix` disagree in one known case, which [`paths`](paths/README.md#argument-for-all-strings) calls `Remainder`: a final separator leaves an empty part. `authorize` normalizes both sides first, so state theorem 6 over normalized paths.
 
-**A malformed root doesn't always fail closed.** `rooted` refuses it for a set that isn't empty, so `allows` is false, and so does `authorize` from a path above the root. But at the root or beneath it, `authorize` uses `rebase`, which never parses the root: with root `demo/*` and `publish: [""]`, moq's own code refuses the path `""` and grants all of `demo/*`, read literally. `Key::sign` refuses such a root and `Key::verify` doesn't check it. A port must keep that, or check the root first and say that it differs.
+**A malformed root doesn't always fail closed.** `rooted` refuses it for a set that isn't empty, so `allows` is false, and so does `authorize` from a path above the root. But at the root or beneath it, `authorize` uses `rebase`, which never parses the root: with root `demo/*` and `publish: [""]`, moq's own code refuses the path `""` and grants all of `demo/*`, read literally. A key with a scope refuses such a root, through `allows`. Without one, `Key::sign` refuses a stray `\` but not a `*`, and `Key::verify` checks neither. A port must keep that, or check the root first and say that it differs.
 
 ### Leases and the wire
 

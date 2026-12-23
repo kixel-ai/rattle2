@@ -2,7 +2,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Tree ⦃this_target : ThisTarget⦄ where
 
-from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Iterator use YieldsFirst, YieldsFirstBy, YieldsLastBy
 from Rattle.kuic_base.crate.needs use
     range_set-impl-DoubleEndedIterator-for-Overlapping-a-next_back-invariant_of-self-goal,
@@ -14,8 +13,8 @@ from Rattle.kuic_base.crate.needs use
     range_set-insert-returns-then-run-end-goal, range_set-remove-returns-clause-keeps-goal, range_set-remove-returns-goal,
     range_set-remove-returns-then-is_none-goal, range_set-two-invariant_of-result-goal, range_set-two-returns-clause-apart-goal
 from Rattle.kuic_base.specs.Lemmas.Trees use
-    apart_halves, covers_halves, becomes_two, cut_covers, grows, halves_join, halves_meeting, held, lacks, lacks_first, length_halves, made, misses, moved, no_last,
-    pair, popped, put_covers, shares, shrinks, trees
+    apart_halves, becomes_two, cut_covers, grows, halves_meeting, held, lacks, lacks_first, made, misses, moved,
+    no_last, pair, popped, put_covers, shares, shrinks
 from Rattle.kuic_base.specs.Sets use Apart, Inserts, Intervals, Removes, covers, within
 from Rattle.kuic_base.specs.Trees use Tree, halves, meeting
 from Rattle.rangemap.specs.Lemmas.Queries use all_fit, fit_last, overlapping_fit
@@ -24,7 +23,7 @@ from Rattle.rangemap.specs.Ranges use Has, Runs, at
 use Rattle.rangemap.specs.Ranges as runs
 from RattleOwnership.References use RefValue
 from Rattle.std.specs.Collections.BTree use both_now
-from RattleGenerated.Prelude use List, None, Option, Some, [], cond, false, inl, inr, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌^◌
+from RattleGenerated.Prelude use None, Option, Some, [], false, inl, inr, true, ℕ, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌^◌
 from native.Bool use eqb
 from native.List use length
 from std.Bool use not, ◌&&◌

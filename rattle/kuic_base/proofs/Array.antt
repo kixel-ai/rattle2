@@ -15,10 +15,10 @@ from Rattle.kuic_base.specs.Lemmas.Ranges use
     set_front, top
 from Rattle.kuic_base.specs.Sets use All, Apart, Inserts, Intervals, Removes, covers, end_of, passes, some_range, start_of
 from RattleGenerated.Prelude use
-    Bool, Some, [], cond, drop, false, inl, inr, length, ltb, max, min, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    Some, [], drop, false, inl, inr, length, max, min, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
 from native.List use drop-set_of_lt, get_elem?, set, take-append-drop
 from std.List use append-nil, append_assoc
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, subst, sym, ◌∙◌
 
 apart_drop : (list : Intervals) (at : ℕ) → Apart list → Apart (drop at list)
 apart_drop list at apart = (apart_split (take at list) (drop at list) (subst Apart (sym (take-append-drop at list)) apart)).1

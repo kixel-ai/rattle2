@@ -1,20 +1,19 @@
 -- The set in a tree has the same ranges as one in a list would.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
-from Rattle.core.specs.Traits.Iterator use YieldsFirst
 from Rattle.kuic_base.specs.Sets use All, Apart, Inserts, Intervals, Removes, covers, within
 from Rattle.kuic_base.specs.Trees use Tree, halves, meeting
 from Rattle.rangemap.specs.Lemmas.Queries use all_fit, overlapping_none, overlapping_some
-from Rattle.rangemap.specs.Lemmas.Ranges use at_has, at_none, at_some, in_rest, one_has, rest_kept
-from Rattle.rangemap.specs.Queries use AllFit, overlapping
+from Rattle.rangemap.specs.Lemmas.Ranges use at_has, at_none, in_rest, one_has, rest_kept
+from Rattle.rangemap.specs.Queries use overlapping
 use Rattle.rangemap.specs.Ranges as runs
 from Rattle.rangemap.specs.Ranges use Bounded, Has, IsCut, Kept, NonAdjacent, Runs, Same, Sorted, at
 from Rattle.std.specs.Collections.BTree use is_some
 from RattleGenerated.Prelude use max, min
-from native.Bool use leb, ltb
+from native.Bool use ltb
 from native.List use length
-from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

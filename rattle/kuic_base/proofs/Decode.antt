@@ -3,11 +3,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod Decode ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kuic_base.crate.needs use varint-impl-Codec-for-VarInt-decode-returns-goal
-from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_base.specs.Lemmas.Varints use read1, read2, read4, read8, unique
 from Rattle.kuic_base.specs.Varints use ReadsVarint
-from RattleGenerated.Prelude use List, Some, [], inl, inr, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from RattleGenerated.Prelude use List, [], inl, inr, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌
+from std.Path use subst, sym, ◌∙◌
 
 -- What `decode` found, and that it's all there is to find.
 abbrev Found : (old new : List ℕ) (value : ℕ) → Type 0

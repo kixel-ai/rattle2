@@ -73,9 +73,11 @@ pub trait Codec {
             → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
         };
 
-    /// Appends the shortest bytes of the value.
+    /// Appends the shortest bytes that are read as the value.
     fn encode(&self, out: &mut Vec<u8>)
-        ensures { out.new ≡ out.old ++ wire self.now };
+        ensures { out.new ≡ out.old ++ wire self.now }
+        ensures comes_back { Reads (wire self.now) self.now }
+        ensures shortest { (bytes : List ℕ) → Reads bytes self.now → length (wire self.now) ≤ length bytes };
 }
 
 macro_rules! numbers {

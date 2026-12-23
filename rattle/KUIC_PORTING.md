@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements. It ships no port and no proof.**
+**This records compiler and prover measurements.** The first two targets [below](#6-what-to-prove-first), `varint`, `coding` and `range_set`, are since ported and proven, in [`rattle/kuic_base`](kuic_base).
 
 ## Summary
 
@@ -219,8 +219,8 @@ In order. Each takes a peer's bytes or numbers, and is small enough to prove on 
 
 | Target | Open / goals | Prove | Rattle's primitive |
 |---|---:|---|---|
-| **1. `varint`, `coding`** | 3 / 3 | Never panics; decoding what was encoded gives it back; at most 8 bytes are read | `VarInt` with an invariant. `from_be_bytes` in place of casts. |
-| **2. `range_set`** | 6 / 18 | Ranges stay sorted, disjoint and apart; `insert` and `remove` are union and difference; the array and tree versions agree | [`rangemap`](/quest/m3/rangemap.md)'s invariants, which are the same ones. The tree version should be that crate. For the array one, reuse the lemmas over an inline array of `Slot`s that spills to `Slots`. |
+| **1. `varint`, `coding`** ([done](kuic_base)) | 3 / 3 | Never panics; decoding what was encoded gives it back; at most 8 bytes are read | `VarInt` with an invariant. `from_be_bytes` in place of casts. |
+| **2. `range_set`** ([done](kuic_base)) | 6 / 18 | Ranges stay sorted, disjoint and apart; `insert` and `remove` are union and difference; the array and tree versions agree | [`rangemap`](/quest/m3/rangemap.md)'s invariants, which are the same ones. The tree version should be that crate. The array one is an inline array that spills to a `Vec`, as its ranges are plain numbers. |
 | **3. `frame`, `packet`, `transport_parameters`** | 40 / 140 | Never panics on any bytes, always ends, reads only its input; what `scan_*` accepts, the iterators can walk | Borrowed slices, with `#[total]` on each decoder. `chunks` for "the rest of the input". `zlib`'s pattern of checking the slack once suits writing a packet, not parsing. |
 | **4. `assembler`** | 20 / 62 | Bytes come out in order, once, and are those that arrived; memory stays within the granted window; both stores behave alike | `Slots` for the dense store's bytes, which then needn't be zeroed. Its bitmap stays, as code has to ask what has arrived, and is proved to match the full slots. `chunks` for merging runs, `zlib`'s slack loop for copying them. |
 | **5. `send_buffer`** | 9 / 26 | Sent, unsent and acknowledged ranges partition the stream; `get` returns only what is retained; an acknowledgement frees only what it covers | `rangemap` for `acks` and `retransmits`, the slab for segments |

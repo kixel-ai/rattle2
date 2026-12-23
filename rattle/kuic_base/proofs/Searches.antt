@@ -7,7 +7,7 @@ from Rattle.kuic_base.crate.needs use
     array_range_set-ending_before-search-preserved-goal, array_range_set-starting_before-search-preserved-goal
 from Rattle.kuic_base.specs.Lemmas.Ranges use from, upto
 from Rattle.kuic_base.specs.Sets use All, passes
-from RattleGenerated.Prelude use drop, false, take, true, Bool, inl, inr, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use drop, false, take, true, Bool, inl, inr, ℕ, ◌≡◌
 from std.Path use subst, sym
 
 pub array_range_set-ending_before-search-preserved {𝓁} : array_range_set-ending_before-search-preserved-goal {𝓁}

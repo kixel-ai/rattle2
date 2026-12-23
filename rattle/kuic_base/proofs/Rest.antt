@@ -4,7 +4,6 @@ mod Rest ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kuic_base.crate.needs use
     coding-impl-Reader-a-array-returns-goal, store-impl-Store-cut-returns-goal, store-impl-Store-cut-returns-then-start-end-goal
-from Rattle.core.specs.Lemmas.Auto use auto
 from RattleGenerated.Prelude use List, Some, [], drop, inl, inr, length, min, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
 from native.List use
     drop_of_length-le, get_elem?, length-append, length-drop, length-take_of_le, set, take-append-drop, take-take, take_left

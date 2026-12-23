@@ -64,9 +64,10 @@ def refusals(crate):
             print(f"{crate}: {function} is refused, for {goal}")
         else:
             failures.append(f"{function} wasn't refused for {goal}:\n{printed}")
-    return failures + [f"{function} of {crate} has no bug, but was refused for {goals}" for function, goals in refused.items()] + [
-        f"{it} of {crate} fails with no bug" for it in files - {bug[4] for bug in BUGS[crate]}
-    ]
+    # `just prove` checks these without the bugs, so they fail for what they say of a function with one.
+    for it in sorted(files - {bug[4] for bug in BUGS[crate]}):
+        print(f"{crate}: {it} doesn't check either, with these bugs")
+    return failures + [f"{function} of {crate} has no bug, but was refused for {goals}" for function, goals in refused.items()]
 
 
 def interpret(crate, bugs, target):

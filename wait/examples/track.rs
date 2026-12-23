@@ -20,7 +20,8 @@ struct Frames {
 /// What the readers of a track share. A group has a channel of its own, so a frame wakes only that group's readers.
 #[derive(Default)]
 struct Groups {
-    groups: BTreeMap<u64, Arc<Channel<Frames>>>,
+    /// Readers, since they don't keep a group open once its producer has dropped it.
+    groups: BTreeMap<u64, Reader<Frames>>,
 }
 
 struct Track {
@@ -34,10 +35,10 @@ impl Track {
         }
     }
 
-    fn append(&self, sequence: u64) -> Result<Arc<Channel<Frames>>, Closed> {
-        let group = Arc::new(Channel::new(Frames::default()));
+    fn append(&self, sequence: u64) -> Result<Channel<Frames>, Closed> {
+        let group = Channel::new(Frames::default());
         self.groups
-            .write(|it| it.groups.insert(sequence, group.clone()))?;
+            .write(|it| it.groups.insert(sequence, group.reader()))?;
         Ok(group)
     }
 
@@ -60,7 +61,7 @@ impl TrackReader {
         let next = self.next;
         let found = ready!(self.groups.poll(waker, |it| {
             match it.groups.range(next..).next() {
-                Some((sequence, group)) => Poll::Ready((*sequence, group.reader())),
+                Some((sequence, group)) => Poll::Ready((*sequence, group.clone())),
                 None => Poll::Pending,
             }
         }));
@@ -146,4 +147,22 @@ fn main() {
         assert_eq!(read, Ok(sent.clone()));
     }
     println!("3 readers got {} frames each", sent.len());
+}
+
+#[test]
+fn every_reader_gets_every_frame() {
+    main();
+}
+
+#[test]
+fn a_group_dropped_before_its_end_is_an_error() {
+    let track = Track::new();
+    let reader = track.subscribe();
+    let reader = thread::spawn(move || block_on(read_all(reader)));
+    let group = track.append(0).expect("it is open");
+    group
+        .write(|it| it.frames.push(b"frame".to_vec()))
+        .expect("it is open");
+    drop(group);
+    assert_eq!(reader.join().expect("no panic"), Err(Closed));
 }

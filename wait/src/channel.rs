@@ -127,10 +127,7 @@ impl<T> Channel<T> {
 
     /// Another reader, which can see the value as it is.
     pub fn reader(&self) -> Reader<T> {
-        Reader {
-            place: lock(&self.shared.slots).insert(),
-            shared: self.shared.clone(),
-        }
+        Reader::new(&self.shared)
     }
 
     /// Changes the value, and wakes every reader that waits. It fails once closed.
@@ -157,13 +154,26 @@ impl<T> Drop for Channel<T> {
     }
 }
 
-/// Waits for a [`Channel`]'s value.
+/// Waits for a [`Channel`]'s value. It doesn't keep the channel open, and a clone waits by itself.
 pub struct Reader<T> {
     shared: Arc<Shared<T>>,
     place: Place,
 }
 
+impl<T> Clone for Reader<T> {
+    fn clone(&self) -> Self {
+        Reader::new(&self.shared)
+    }
+}
+
 impl<T> Reader<T> {
+    fn new(shared: &Arc<Shared<T>>) -> Self {
+        Reader {
+            place: lock(&shared.slots).insert(),
+            shared: shared.clone(),
+        }
+    }
+
     /// Asks `look` of the value, now and after each change, until it is ready. It is `Err` if `look` is still pending
     /// once the channel is closed.
     pub fn poll<R>(

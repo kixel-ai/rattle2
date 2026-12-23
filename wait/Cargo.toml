@@ -18,3 +18,8 @@ harness = false
 
 [lints]
 workspace = true
+
+# So that `cargo test` runs its tests.
+[[example]]
+name = "track"
+test = true

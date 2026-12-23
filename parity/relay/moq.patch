@@ -1,0 +1,287 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index d53cb40..39c4962 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2075,6 +2075,13 @@ version = "0.3.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+ 
++[[package]]
++name = "fanout"
++version = "0.0.0"
++dependencies = [
++ "mir2rs",
++]
++
+ [[package]]
+ name = "fast_image_resize"
+ version = "6.2.0"
+@@ -4130,6 +4137,14 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "mir2rs"
++version = "0.0.0"
++dependencies = [
++ "serde",
++ "toml 1.2.3+spec-1.1.0",
++]
++
+ [[package]]
+ name = "moka"
+ version = "0.12.16"
+@@ -4631,6 +4646,7 @@ version = "0.22.3"
+ dependencies = [
+  "arrayvec",
+  "bytes",
++ "fanout",
+  "flate2",
+  "futures",
+  "hashbrown 0.17.2",
+@@ -4642,6 +4658,7 @@ dependencies = [
+  "proptest",
+  "rand 0.10.5",
+  "rangemap",
++ "rattle-worker",
+  "serde",
+  "serde_json",
+  "slab",
+@@ -6860,6 +6877,13 @@ version = "1.10.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+ 
++[[package]]
++name = "rattle-worker"
++version = "0.0.0"
++dependencies = [
++ "worker",
++]
++
+ [[package]]
+ name = "raw-window-handle"
+ version = "0.6.2"
+@@ -10548,6 +10572,13 @@ version = "0.57.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+ 
++[[package]]
++name = "worker"
++version = "0.0.0"
++dependencies = [
++ "mir2rs",
++]
++
+ [[package]]
+ name = "workspace-hack"
+ version = "0.1.0"
+diff --git a/rs/moq-net/Cargo.toml b/rs/moq-net/Cargo.toml
+index 7d916d7..6c212c4 100644
+--- a/rs/moq-net/Cargo.toml
++++ b/rs/moq-net/Cargo.toml
+@@ -46,6 +46,8 @@ test-support = ["kixel-net/test-support"]
+ 
+ [dependencies]
+ arrayvec = "0.7"
++rattle-fanout = { package = "fanout", path = "../../../../../generated/fanout" }
++rattle-worker = { path = "../../../../../worker" }
+ bytes = { workspace = true }
+ # zlib-rs, not the default miniz_oxide: miniz_oxide 0.9.1 can return from a sync flush with output
+ # space left but the flush unfinished, silently truncating the frame.
+diff --git a/rs/moq-net/src/lib.rs b/rs/moq-net/src/lib.rs
+index 1ea8a99..b5a21d3 100644
+--- a/rs/moq-net/src/lib.rs
++++ b/rs/moq-net/src/lib.rs
+@@ -154,6 +154,10 @@ mod test_interop;
+ #[cfg(test)]
+ mod test_tracing;
+ mod util;
++/// Spike: what live groups come through.
++pub mod designs {
++	pub use crate::model::track::designs::{Design, configure, enter, taken};
++}
+ mod version;
+ 
+ pub mod clock;
+diff --git a/rs/moq-net/src/model/group.rs b/rs/moq-net/src/model/group.rs
+index 9ad8c28..8856469 100644
+--- a/rs/moq-net/src/model/group.rs
++++ b/rs/moq-net/src/model/group.rs
+@@ -3379,7 +3379,14 @@ impl Producer {
+ 			"the in-flight frame was the last opened"
+ 		);
+ 		self.advance_largest(&state);
++		let grows = state.committed() == 2;
+ 		drop(state);
++		if grows
++			&& track::designs::takes_whole()
++			&& let Some(track) = self.handle.cache.track()
++		{
++			track.read().log_grows(&self.handle);
++		}
+ 
+ 		// With the group lock released (lock order is track then group), settle
+ 		// eviction debt and age idle content out, reusing the tick above.
+@@ -3495,6 +3502,12 @@ impl Producer {
+ 		if original_fin.is_some() {
+ 			self.handle.cache.finish_largest(self.start);
+ 		}
++		// Spike: a log of whole groups takes it now.
++		if track::designs::takes_whole()
++			&& let Some(track) = self.handle.cache.track()
++		{
++			track.read().log_whole(&self.handle);
++		}
+ 		Ok(Finished {
+ 			handle: self.handle.clone(),
+ 		})
+diff --git a/rs/moq-net/src/model/track.rs b/rs/moq-net/src/model/track.rs
+index ce28709..5c9fff6 100644
+--- a/rs/moq-net/src/model/track.rs
++++ b/rs/moq-net/src/model/track.rs
+@@ -1025,7 +1025,9 @@ pub(crate) struct CacheState {
+ 	pins: kept::Pins,
+ 	floor: kept::Floor,
+ 	// Spike: the live groups caught-up readers take without this lock; see [`fast`].
+-	log: std::sync::Mutex<Option<ring::Writer<fast::Landed>>>,
++	log: std::sync::Mutex<Option<designs::Log>>,
++	/// The worker that the last group landed on.
++	fed_by: usize,
+ }
+ 
+ /// The channel's type fixes the backend before the first reader can join. Only handles
+@@ -1124,6 +1126,8 @@ pub(super) use reuse::{Check as ReuseCheck, Recent};
+ )]
+ mod proven;
+ mod ring;
++#[path = "../../../../../../../parity/relay/moq-net/designs.rs"]
++pub(crate) mod designs;
+ mod ring_sync;
+ mod slot;
+ mod spans;
+diff --git a/rs/moq-net/src/model/track/fast.rs b/rs/moq-net/src/model/track/fast.rs
+index ed32409..6563e20 100644
+--- a/rs/moq-net/src/model/track/fast.rs
++++ b/rs/moq-net/src/model/track/fast.rs
+@@ -24,7 +24,7 @@ pub(super) enum Landed {
+ 
+ /// See the module docs.
+ pub(crate) struct Fast {
+-	log: ring::Reader<Landed>,
++	log: designs::Reader,
+ 	taken: Vec<u64>,
+ 	skipped: Vec<ops::Range<u64>>,
+ 	arrivals: usize,
+@@ -61,22 +61,34 @@ impl TrackState {
+ 	/// the next one, so its readers must judge it.
+ 	pub(super) fn log_landed(&mut self, group: &group::Handle, regular: bool) {
+ 		let arrivals = self.data.next_arrival;
++		self.data.fed_by = designs::worker();
+ 		let log = self.data.log.get_mut().unwrap_or_else(PoisonError::into_inner);
+ 		let Some(writer) = log else { return };
+-		if !regular || !writer.is_read() {
++		if !regular || !writer.is_read() || !writer.land(group, arrivals) {
++			*log = None;
++		}
++	}
++
++	/// The writer of `group` finished it.
++	pub(in super::super) fn log_whole(&self, group: &group::Handle) {
++		let mut log = self.data.log.lock().unwrap_or_else(PoisonError::into_inner);
++		if log.as_mut().is_some_and(|it| !it.finish(group)) {
++			*log = None;
++		}
++	}
++
++	/// `group` has a second frame. A log that takes whole groups would keep its readers waiting for the rest.
++	pub(in super::super) fn log_grows(&self, group: &group::Handle) {
++		let mut log = self.data.log.lock().unwrap_or_else(PoisonError::into_inner);
++		if log.as_ref().is_some_and(|it| it.awaits(group.start)) {
+ 			*log = None;
+-			return;
+ 		}
+-		writer.push(Landed::Group {
+-			group: group.clone(),
+-			arrivals,
+-		});
+ 	}
+ 
+ 	/// Log `groups` as skipped.
+ 	pub(super) fn log_skipped(&mut self, groups: ops::Range<u64>) {
+ 		if let Some(writer) = self.data.log.get_mut().unwrap_or_else(PoisonError::into_inner) {
+-			writer.push(Landed::Skipped(groups));
++			writer.skip(groups);
+ 		}
+ 	}
+ 
+@@ -91,6 +103,9 @@ impl Subscriber {
+ 	/// Join the fast path, parking `watch` on what ends it besides the log. `None` unless this
+ 	/// reader follows one route's live edge and has read everything on it.
+ 	pub(crate) fn join_fast(&mut self, watch: &kio::Waiter) -> Option<Fast> {
++		if !designs::is_on() {
++			return None;
++		}
+ 		match &mut self.inner {
+ 			Inner::Plain(cursor) => {
+ 				let caught_up = cursor.filter.window.is_settled()
+@@ -115,7 +130,10 @@ impl Subscriber {
+ 					return None;
+ 				}
+ 				let log = (state.data.log.lock().unwrap_or_else(PoisonError::into_inner))
+-					.get_or_insert_with(ring::Writer::new)
++					.get_or_insert_with(|| {
++						let info = state.info.as_ref().expect("it has groups");
++						designs::Log::new(info, state.cache.pool(), state.data.fed_by)
++					})
+ 					.reader();
+ 				let arrivals = state.data.next_arrival;
+ 				drop(state);
+@@ -154,6 +172,7 @@ impl Subscriber {
+ 				continue;
+ 			}
+ 			fast.arrivals = arrivals;
++			designs::count_taken();
+ 			fast.taken.push(group.start);
+ 			if fast.taken.len() == SETTLE {
+ 				self.settle_fast(fast);
+diff --git a/rs/moq-net/src/model/track/ring_sync.rs b/rs/moq-net/src/model/track/ring_sync.rs
+index c7605e7..96431ce 100644
+--- a/rs/moq-net/src/model/track/ring_sync.rs
++++ b/rs/moq-net/src/model/track/ring_sync.rs
+@@ -7,9 +7,10 @@ pub(super) use std::{
+ 		atomic::{AtomicBool, AtomicUsize, Ordering},
+ 	},
+ 	task::Waker,
+-	thread::ThreadId,
+ };
+ 
++pub(super) type ThreadId = usize;
++
+ pub(super) fn thread_id() -> ThreadId {
+-	std::thread::current().id()
++	super::designs::worker()
+ }
+diff --git a/rs/moq-relay/src/main.rs b/rs/moq-relay/src/main.rs
+index aff404a..048a299 100644
+--- a/rs/moq-relay/src/main.rs
++++ b/rs/moq-relay/src/main.rs
+@@ -16,6 +16,19 @@ async fn main() -> anyhow::Result<()> {
+ 	// embedder gets it by calling one function instead of copying this file.
+ 	// Extra routes and cloned handles go on the returned `Relay`; `run` keeps
+ 	// the listeners and workers.
++	// The design that a benchmark picks, for its number of workers.
++	if let Ok(name) = std::env::var("PARITY_DESIGN") {
++		let workers: usize = std::env::var("PARITY_WORKERS")?.parse()?;
++		let design = moq_net::designs::Design::ALL.into_iter().find(|it| it.name() == name);
++		// Threads that aren't workers may get groups too.
++		moq_net::designs::configure(design.expect("a known design"), workers + 2);
++		std::thread::spawn(|| {
++			loop {
++				std::thread::sleep(std::time::Duration::from_secs(1));
++				eprintln!("taken {}", moq_net::designs::taken());
++			}
++		});
++	}
+ 	let config = Config::load()?;
+ 	if config.handoff.supervise {
+ 		let code = supervise::supervise(&config.handoff).await?;

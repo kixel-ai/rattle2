@@ -52,10 +52,14 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`fanout`](#fanout), a log that many threads read without a lock, tells each reader exactly how many messages it missed, and never gives it one that isn't what the log has there | **Proven** by Rattle, about its MIR, [as below](#fanout) |
 | `fanout` loses no wake, and calls a message missed only if it was evicted | **Tested**, [as below](#fanout) |
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
+| [`worker`](#workers), a relay's state with an engine for each thread and no lock, never panics, loses no reference to its bytes, and counts each group that a reader misses | **Proven** by Rattle, about its MIR, [as below](#workers) |
+| [`rattle-worker`](worker), the queues between those engines, has no data race, and every reader gets the newest group | **Tested**, [as below](#workers) |
 | [`moq_model`](#groups-and-frames), what `moq-net` decides about groups and frames, never panics or overflows, always ends, and stays within its byte budgets | **Proven** by Rattle, about its MIR, [as below](#groups-and-frames) |
 | `moq_model` answers as `moq-net` does | **Tested**, [as below](#groups-and-frames) |
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [as below](#tracks) |
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
+| [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
+| Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
@@ -751,6 +755,86 @@ Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reaso
 - **Time.** At 64 readers the slabs run 0.8 times as many instructions as `segment.rs` in a quarter of the time. We think that is the locked add with which a `Bytes` counts its readers, where a `SliceRef` has a plain one, but this machine has no performance counters to show it.
 - **A full cache.** When its slabs run out it looks at all groups, and then frees a sixteenth of the slabs at once, so that few writes have to. Give it more slabs than `capacity` needs, and it never does.
 
+## Workers
+
+[`rattle/worker`](rattle/worker) asks whether moq needs state that its threads share. Each worker thread owns an [`Engine`](rattle/worker/src/engine.rt), native Rattle behind `&mut self`: the newest groups of each track in a [slab](#slabs), and who reads them. [`rattle-worker`](worker) joins them with two bounded queues between any two workers, in Rust. They carry publishes, subscribes, evictions and hand-overs of a track to another worker. No engine has a lock or an atomic.
+
+Another worker is a reader whose transport is a queue. If that queue is full, nothing waits and nothing is stored for it: its place in the track stays where it is, until newer groups overwrite the ones it still needs. So the oldest groups are dropped first, and counted.
+
+| Claim | How we know |
+|---|---|
+| No panic, no overflow and no index out of bounds in the engine, and each function ends | **Proven** by Rattle, about its MIR, for a 32-bit and a 64-bit `usize` |
+| The engine's [table](rattle/worker/src/shelf.rt) has every `SliceRef` that is out, each once, so none leaks or goes back twice | **Proven** ([`AllOut`](rattle/worker/specs/Lib.antt)) |
+| The table gives a reader the bytes that were put there under that number, whatever else changed | **Proven** for each call of the table. That the engine asks for the right cell is **tested** |
+| Each group from where a reader [starts](rattle/worker/src/cursor.rt) to where it is counts as taken or as lost | **Proven**, as an invariant of the type. That a taken one was sent is **tested** |
+| No path through the engine drops a reader that it took out of a list, or a track that another worker has to hear of | **Proven** by [linear types](rattle/worker/src/owed.rt): a path that forgets one doesn't compile. That it goes to the right list is **tested** |
+| After any hand-overs, evictions and full queues, every reader gets the newest group | **Tested** on 206 inputs, in Rattle's interpreter and in the translation, and on 500,000 random ones without proofs. This is not proven |
+| The queues, the sleep and the wake | **Tested**, and the queue has `unsafe`: by [threads](worker/tests/threads.rs) in ThreadSanitizer and AddressSanitizer, and by one queue between two threads in Miri. ThreadSanitizer sees a race if either `Release` in the queue is `Relaxed` |
+
+Rattle refuses [five planted bugs](rattle/worker/bugs.py), each for its own reason: a leaked piece, a reader that gets another group, a loss that nobody counts, a forgotten reader and a forgotten track. Four more, three of them in hand-overs, are beyond our proofs, and the inputs notice each.
+
+### Against moq
+
+`just worker-bench` publishes `chat` messages of 300 bytes, a group each, to readers of one track, and compares four designs:
+
+- **engines**, one per worker, as above.
+- **moq**, moq-net's `track::Producer` and `Subscriber` [at `34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), which all threads share.
+- **ring**, the least that a shared lock-free ring could cost if each reader takes a `Bytes`, as moq's do.
+- **lent**, the same if a reader only borrows. Neither ring evicts, expires, subscribes or hands over, so a real one costs more.
+
+| Instructions for each message and reader | 1 worker | 4 | 16 |
+|---|---|---|---|
+| engines, 512 readers in all | 348 | 356 | 417 |
+| moq | 15,698 | 15,698 | 15,699 |
+| ring | 82 | 83 | 84 |
+| lent | 44 | 44 | 45 |
+| engines, 64 readers in all | 353 | 415 | 911 |
+| moq | 16,041 | 16,043 | 16,052 |
+| ring | 91 | 93 | 102 |
+| lent | 50 | 52 | 61 |
+
+`swole sim` counts these on one thread, all workers in turn, so moq's locks are never contended here. `just worker-bench` now fetches [a later moq](parity/wire/fetch.sh), with the probes that `just wire` patches into it, and counts 0.6% less for that one. The other three stay the same.
+
+| Time for a message to 2,048 readers | 1 worker | 4 | 16, on 8 cores |
+|---|---|---|---|
+| engines | 31 µs (31 to 31) | 8.6 µs (8.4 to 58) | 17 µs (16 to 63) |
+| moq | 5.5 ms (4.3 to 7.3) | 7.1 ms (6.5 to 9.6) | 7.5 ms (7.3 to 7.7) |
+| ring | 20 µs (20 to 21) | 36 µs (29 to 36) | 36 µs (32 to 41) |
+| lent | 2.7 µs (2.7 to 2.8) | 1.1 µs (1.0 to 1.1) | 13 µs (8.9 to 66) |
+
+This is throughput, with up to 16 messages on their way. It is the median and range of five runs of `swole bench`, which used the 8 fast cores of a Core Ultra 7 270K Plus. Others used the machine too, with a load of 7 to 27, which is where the slowest runs come from.
+
+| Wait of a reader at 50 messages a second, 2,048 readers | 1 worker | 4 | 16 |
+|---|---|---|---|
+| engines, median / 99% / worst | 0.05 / 0.25 / 0.38 ms | 0.03 / 0.25 / 0.29 ms | 0.04 / 0.30 / 0.42 ms |
+| moq | 2.7 / 5.4 / 9.4 ms | 2.6 / 5.6 / 10 ms | 3.0 / 6.5 / 12 ms |
+| ring | 0.03 / 0.24 / 0.31 ms | 0.09 / 0.41 / 0.48 ms | 0.10 / 0.40 / 0.44 ms |
+| lent | 0.02 / 0.04 / 0.05 ms | 0.07 / 0.21 / 0.25 ms | 0.10 / 0.23 / 0.26 ms |
+
+Each is the median of five runs of 50 messages, on all 24 cores. They vary with what else the machine does: in an earlier five runs the medians of the engines were 0.2 ms, and the worst of moq 59 ms. The engines and rings differ by less than that.
+
+| Heap with 2,048 readers | 1 worker | 4 | 16 |
+|---|---|---|---|
+| engines | 0.34 MB | 0.59 MB | 2.3 MB |
+| moq | 19 MB | 19 MB | 19 MB |
+
+**What another worker costs.** For each message that crosses, two copies: into the queue, and out of it into the other worker's slab. After that its readers share one. With the reader there, that is:
+
+| Bytes in a message | 64 | 300 | 1,200 | 16,000 |
+|---|---|---|---|---|
+| Instructions, where a byte copied counts as one | 1,221 | 1,327 | 1,502 | 33,319 |
+
+So 300 bytes cost about 1,000 instructions for each worker, and each of its readers 350. Memory grows with the workers too: each keeps its own copy of a track's newest groups, and 16 workers have 240 queues.
+
+**Is a shared ring needed?** Not for this workload.
+
+- **The engines beat moq's model at every count of workers,** by 18 to 45 times in instructions and more in time. **Most of that isn't the sharding.** One worker shares nothing, and the gap is there already: moq's readers have ranges, expiry, statistics and groups that still grow, and an engine has none of these. Sharding costs instructions, 2% to 20% at 512 readers. What it gives is that time falls with more workers, by 3.6 times on 4, where moq's rises.
+- **A ring could be faster still,** but only if readers borrow from it. If each takes a `Bytes`, all threads write to the same count, and 4 workers are slower than one. A ring that lends has to know when the last reader is done, which `lent` leaves out, and which is the hard part to prove.
+- **It has little left to win.** Taking a whole relay, moq's [ring spike](https://github.com/moq-dev/moq/pull/13201) counts 110,000 to 125,000 instructions for each frame, on Arm. An engine's 350 are 0.3% of that.
+- **A ring would pay** for groups of many kilobytes on many workers, which it doesn't copy, or for tracks with only a few readers on each worker, as with 64 readers on 16.
+
+**Limits.** This is a model, without sockets, QUIC or tokio, and with one track. A group is one frame, and there is no expiry, no priority and no group that still grows. If a track moves twice within a few messages, a reader can lose groups, which it counts. An engine that takes on the rest of moq's features will cost more than 350 instructions.
+
 ## kongest
 
 | Claim | How we know |
@@ -975,7 +1059,7 @@ What differs from `moq-net`:
 | 30 of 1200 B | 64 | 5,211,421 | 906,029 | −83% |
 | 30 of 1200 B | 512 | 43,024,752 | 7,059,807 | −84% |
 
-These don't do the same work. `moq-net` judges a reader by timestamps, and locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. For threads there would be [one engine each](quest/m5/per-worker-engines-spike.md).
+These don't do the same work. `moq-net` judges a reader by timestamps, and locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
 
@@ -1010,6 +1094,46 @@ What stays in Rust, and is trusted: signatures and the check of a token's times,
 What differs from moq's code: a caller passes in the time and the jitter. The jitter is in thousandths, so a delay may be a nanosecond longer. An expiry past the clock's range is `OutOfRange` and not `None`, though a lease never ends by it either. `Scope::authorize` is new.
 
 As in moq, `authorize` doesn't check the token's root. [A malformed one](rattle/AUTH_PORTING.md#prefix-confinement-and-delegation) is read literally at or beneath it.
+
+## Straight to WebAssembly
+
+[`rattle/mir2wasm`](rattle/mir2wasm) is a spike: a compiler from MIR to WebAssembly, written in Rattle itself. It takes `mirtext`'s text and writes a module, without `mir2rs`, `rustc` or LLVM. **Nothing ships it**, and `mir2rs` stays the one backend.
+
+| | How we know |
+|---|---|
+| It never panics and always ends, on any text at all | **Proven** by Rattle, about its MIR, for all but the `main` that reads and writes files |
+| Whatever it writes is a valid module of WebAssembly 1.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](rattle/wasm), against [our own reading](rattle/wasm/specs/Module.antt) of the standard. V8 also takes every module that came of 2,000 damaged programs |
+| The module computes what the MIR says | **Tested.** `spike`, `comb` and [the varints](rattle/varint) of `moq_coding` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do [two small programs](rattle/mir2wasm/tests/small.py) what we worked out by hand. No theorem speaks of what an instruction does |
+| It refuses what it can't translate | **Tested**, on [13 constructs](rattle/mir2wasm/tests/refuse.py), each by its name |
+| `mirtext`, the engines, and that Rattle compiles the compiler as it proved it | Trusted |
+
+[`just mir2wasm-bugs`](rattle/mir2wasm/bugs.py) plants 18 bugs. Rattle refuses 12, such as a LEB128 number that ends early, a size that is off by one and a loop that never ends, and the engines or the compiler also see the 9 of them that our programs reach. The other 6 are in what the instructions compute, such as `<=` for `<`. **Rattle proves the compiler with all 6**, and only the tests see them. Review found two more like that: a reference to an empty value was null, and a function that was inlined in a loop kept its variables from the last turn.
+
+`just mir2wasm-bench`, on a busy host, against `mir2rs`, `rustc` and LLVM for wasm32-wasip1, with one codegen unit, fat LTO and no `wasm-opt`:
+
+| | `mir2wasm` | `opt-level = 3` | `opt-level = "z"` |
+|---|---|---|---|
+| Compiles `comb` | 2.4 ms | 737 ms | 785 ms |
+| Compiles `varint` | 2.5 ms | 881 ms | 701 ms |
+| Size of `comb` | 9,439 bytes | 34,508 | 34,743 |
+| Size of `varint` | 18,305 bytes | 35,086 | 35,101 |
+| `comb` filters 960 samples, in V8 | 3,034 ns | 2,237 ns | 2,548 ns |
+| `varint` reads a number | 21.0 ns | 14.3 ns | 17.5 ns |
+| `varint` writes a number, and hashes the bytes | 26.2 ns | 14.1 ns | 17.2 ns |
+
+- The Rust also has the part of `std` that reports a panic, and checks arithmetic for overflow, as there is no whole proof for 32 bits. Its times include Cargo.
+- `mir2wasm` keeps Rattle's 64-bit `usize`, and only the address of a load or a store has 32 bits. So the MIR has the meaning that was proven, but every pointer takes 8 bytes, and JavaScript passes a `BigInt`.
+- `mir2rs` refuses `spike` for wasm32, so it has only `mir2wasm`'s 1,380 bytes, in 2.6 ms.
+
+These three recipes need Node on the `PATH`, which the dev shell doesn't have. `just mir2wasm` proves it, compiles the three programs again and compares them. `just ci` does none of that, so a change to a program's MIR needs it by hand.
+
+**Is it viable for all of moq?** It could be, but not yet, and it isn't worth it now:
+
+- **Coverage.** Of the plain functions of nine larger crates, at most 120 each, it compiles 110 of 842. Most of the rest stop at closures and other types that `impl` names. After that come `u128`, shifts, `truncating_cast` and saturating arithmetic. Atomics, function pointers and enums with more than one variant in a niche are also missing. None of it needs another design.
+- **Speed.** It is 1.4 to 2 times slower than LLVM's best, as it optimizes nothing but calls that the MIR says to inline.
+- **Trust.** The proof removes `rustc` and LLVM from what has to be trusted to give a *valid* module. A *right* one needs a theorem that ties each instruction to Rattle's semantics of MIR. Until then this swaps a compiler that everyone uses for one that only our tests cover.
+
+So we'd go on only for a small core where the trust in LLVM matters more than speed, and with that theorem first, for straight-line arithmetic.
 
 ## Archive core
 
@@ -1165,6 +1289,8 @@ just fanout                     # prove rattle/fanout, run it, and check that pl
 just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
+just worker-bugs                # check that planted bugs in rattle/worker are noticed
+just worker-bench bench         # time an engine per worker beside moq's shared track (or sim, latency 50 1 2048, heap 2048)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just kongest-bugs               # check that Rattle refuses planted bugs in it
@@ -1213,6 +1339,9 @@ just kuic-wire-bugs             # check that Rattle refuses planted bugs in the 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
+just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
+just mir2wasm-bugs              # check that Rattle or the engines see planted bugs in it
+just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just miri                       # look for undefined behavior and leaks with Miri

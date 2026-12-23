@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.varint.crate.needs as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_coding.specs.Varint use Fits, varint
+from RattleGenerated.Prelude use inl, inr
+from std.Path use sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+pub write_quic-returns-clause-wrote {𝓁} : needs.write_quic-returns-clause-wrote-goal {𝓁}
+unfolding varint
+write_quic-returns-clause-wrote known count is = grind_qf
+
+pub write_quic-returns-clause-fits {𝓁} : needs.write_quic-returns-clause-fits-goal {𝓁}
+unfolding Fits
+write_quic-returns-clause-fits known count is = grind_qf
+
+pub write_leading_ones-returns {𝓁} : needs.write_leading_ones-returns-goal {𝓁}
+unfolding varint
+write_leading_ones-returns known = grind_qf
+
+-- Its two callees say this, each for its form.
+pub write-returns-clause-fits {𝓁} : needs.write-returns-clause-fits-goal {𝓁}
+unfolding Fits
+write-returns-clause-fits known count is = elim known.match-form.branch [
+  | inl way ↦ rw way.in-Quic.is (way.write_quic.ensures.fits count (sym way.value-is ∙ is))
+  | inr way ↦ rw way.in-LeadingOnes.is known.ranges.value
+]

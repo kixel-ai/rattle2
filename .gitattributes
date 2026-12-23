@@ -19,6 +19,8 @@ rattle/moq_mux_core/moq.txt linguist-generated -diff
 rattle/kixel_route/proofs/Vectors.antt linguist-generated
 # Written by `just kuic-base-record`.
 rattle/kuic_base/moq.txt linguist-generated -diff
+# Written by `just mir2wasm`.
+rattle/mir2wasm/modules/** linguist-generated -diff
 # Written by `just kodecs-record`.
 rattle/kodecs_*/kodecs.txt linguist-generated -diff
 # Written by `just kuic-wire-record`.

@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.varint.crate.given use written-given
+from RattleGenerated.Prelude use ◌-◌, ◌≡◌, length
+
+abbrev pub written {𝓁} : written-given {𝓁, _}
+written = record {
+  bytes = λ now. length now.out ≡ 9;
+  bytes-measure = λ now. 9 - now.at;
+}

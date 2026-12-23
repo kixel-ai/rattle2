@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌
+from Rattle.slab.specs use Accounts, content
+from Rattle.slab.types use store-Slab, store-SliceRef
+from Rattle.worker.types use shelf-Cell
+from native.List use get_elem?
+
+-- ---- What the cells have
+
+abbrev pub held : Option store-SliceRef → List store-SliceRef
+held None = []
+held (Some piece) = [ piece ]
+
+abbrev pub owned : shelf-Cell → List store-SliceRef
+owned cell = held cell.piece
+
+abbrev pub pieces_of : List shelf-Cell → List store-SliceRef
+pieces_of [] = []
+pieces_of (cell ∷ rest) = owned cell ++ pieces_of rest
+
+-- These are all pieces that are out, and none was lost. So a slab that no cell reads can be used again, and one that a
+-- cell reads is not.
+abbrev pub Out : List store-Slab → List store-SliceRef → Type 0
+Out slabs = Accounts slabs (λ _. 0)
+
+abbrev pub AllOut : List store-Slab → List shelf-Cell → Type 0
+AllOut slabs cells = Out slabs (pieces_of cells)
+
+-- The number and the bytes of the group in a cell.
+abbrev pub read_piece : List store-Slab → ℕ → Option store-SliceRef → Option (ℕ × List ℕ)
+read_piece _ _ None = None
+read_piece slabs tag (Some piece) = Some (tag, content slabs piece)
+
+abbrev pub read : List store-Slab → shelf-Cell → Option (ℕ × List ℕ)
+read slabs cell = read_piece slabs cell.tag cell.piece
+
+abbrev pub read_at : List store-Slab → Option shelf-Cell → Option (ℕ × List ℕ)
+read_at _ None = None
+read_at slabs (Some cell) = read slabs cell
+
+abbrev pub reads : List store-Slab → List shelf-Cell → ℕ → Option (ℕ × List ℕ)
+reads slabs cells index = read_at slabs (get_elem? cells index)

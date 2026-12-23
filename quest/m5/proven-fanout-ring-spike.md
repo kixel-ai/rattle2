@@ -7,7 +7,7 @@ Find out whether the [proven fanout ring](/README.md#fanout) keeps the instructi
 ## Plan
 
 - Put the ring behind the seam in `moq-relay` that `moq#13201` used for its own, on an unmerged branch of `moq`. A message of the ring is whole, so first settle what a group of many frames becomes.
-- Run that PR's `chat` benchmark in `swole sim` at 1, 4 and 16 workers, against `moq-net` as it is and with one reader for each worker, which was the cheapest in one process. If [per-worker engines](/quest/m5/per-worker-engines-spike.md) are done by then, compare those too.
+- Run that PR's `chat` benchmark in `swole sim` at 1, 4 and 16 workers, against `moq-net` as it is and with one reader for each worker, which was the cheapest in one process. Compare [an engine per worker](/README.md#workers) too.
 - Add the results to the README beside those of `just fanout-bench`, and say which of the designs to pursue.
 
 ## Closes
@@ -16,7 +16,7 @@ Find out whether the [proven fanout ring](/README.md#fanout) keeps the instructi
 
 ## Related
 
-- [Spike one single-owner Rattle engine per worker joined by queues](/quest/m5/per-worker-engines-spike.md)
+- [An engine per worker](/README.md#workers) needed no ring on `chat`. There, a ring whose readers each take a `Bytes` got slower with more workers, and only one that lends its bytes was faster than the engines.
 
 ## Hosts
 

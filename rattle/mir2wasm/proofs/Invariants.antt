@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.mir2wasm.crate.given as given
+from RattleGenerated.Prelude use ⊤, length, ◌+◌, ◌*◌, ◌-◌
+
+-- A type's terms may have types with terms of their own, up to a depth.
+
+abbrev pub types-impl-Types-read_terms-size {𝓁} : given.types-impl-Types-read_terms-size-type {𝓁}
+types-impl-Types-read_terms-size _ _ _ _ depth = 3 * depth + 2
+
+abbrev pub types-impl-Types-read_term-size {𝓁} : given.types-impl-Types-read_term-size-type {𝓁}
+types-impl-Types-read_term-size _ _ _ _ depth = 3 * depth + 1
+
+abbrev pub types-impl-Types-define-size {𝓁} : given.types-impl-Types-define-size-type {𝓁}
+types-impl-Types-define-size _ _ _ _ _ depth = 3 * depth + 3
+
+-- These loops end because something gets smaller.
+
+abbrev pub text-impl-Reader-a-skip_line {𝓁} : given.text-impl-Reader-a-skip_line-given {𝓁, _}
+text-impl-Reader-a-skip_line = record { line = λ _. ⊤; line-measure = λ now. now.len - now.self.at; }
+
+abbrev pub text-impl-Reader-a-next {𝓁} : given.text-impl-Reader-a-next-given {𝓁, _}
+text-impl-Reader-a-next = record {
+  space = λ _. ⊤;
+  space-measure = λ now. now.len - now.start;
+  quoted = λ _. ⊤;
+  quoted-measure = λ now. now.len - now.end;
+  word = λ _. ⊤;
+  word-measure = λ now. now.len - now.end;
+}
+
+abbrev pub compile-write_number {𝓁} : given.compile-write_number-given {𝓁, _}
+compile-write_number = record { digits = λ _. ⊤; digits-measure = λ now. now.rest; reverse = λ _. ⊤; reverse-measure = λ now. length now.digits; }

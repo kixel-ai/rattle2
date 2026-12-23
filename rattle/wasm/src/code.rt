@@ -1,0 +1,91 @@
+//! Instructions and their bytes.
+
+use crate::leb::{write_little_endian, write_signed, write_unsigned};
+use crate::types::align;
+
+/// An instruction, whose number is a local, a function, or how many constructs a jump goes out of.
+#[derive(Clone, Copy)]
+pub enum Instr {
+    Unreachable,
+    /// This and the next two take and give nothing but the condition of an `If`, and go on until their `End`.
+    Block,
+    Loop,
+    If,
+    Else,
+    End,
+    Branch(u32),
+    BranchIf(u32),
+    Return,
+    Call(u32),
+    Drop,
+    LocalGet(u32),
+    LocalSet(u32),
+    GlobalGet,
+    GlobalSet,
+    /// By the byte that the standard has for it. The offset is added to the address, an `i32`.
+    Load(u8, u32),
+    /// The value is on top of the address.
+    Store(u8, u32),
+    ConstI32(i32),
+    ConstI64(i64),
+    ConstF32(u32),
+    ConstF64(u64),
+    /// By the byte that the standard has for it.
+    Numeric(u8),
+}
+
+pub const END: u8 = 0x0b;
+pub const CONST_I32: u8 = 0x41;
+
+/// The type of a block that takes and gives nothing.
+const NOTHING: u8 = 0x40;
+
+pub fn encode(out: &mut Vec<u8>, instr: Instr)
+    ensures { out.new ≡ out.old ++ specs.encode instr }
+{
+    match instr {
+        Instr::Unreachable => out.push(0x00),
+        Instr::Block => out.extend_from_copies(&[0x02, NOTHING]),
+        Instr::Loop => out.extend_from_copies(&[0x03, NOTHING]),
+        Instr::If => out.extend_from_copies(&[0x04, NOTHING]),
+        Instr::Else => out.push(0x05),
+        Instr::End => out.push(END),
+        Instr::Branch(depth) => with_index(out, 0x0c, depth),
+        Instr::BranchIf(depth) => with_index(out, 0x0d, depth),
+        Instr::Return => out.push(0x0f),
+        Instr::Call(function) => with_index(out, 0x10, function),
+        Instr::Drop => out.push(0x1a),
+        Instr::LocalGet(local) => with_index(out, 0x20, local),
+        Instr::LocalSet(local) => with_index(out, 0x21, local),
+        Instr::GlobalGet => with_index(out, 0x23, 0),
+        Instr::GlobalSet => with_index(out, 0x24, 0),
+        Instr::Load(opcode, offset) | Instr::Store(opcode, offset) => {
+            out.push(opcode);
+            with_index(out, align(opcode), offset);
+        }
+        Instr::ConstI32(value) => {
+            out.push(CONST_I32);
+            write_signed(out, value as i64);
+        }
+        Instr::ConstI64(value) => {
+            out.push(0x42);
+            write_signed(out, value);
+        }
+        Instr::ConstF32(bits) => {
+            out.push(0x43);
+            write_little_endian(out, bits as u64, 4);
+        }
+        Instr::ConstF64(bits) => {
+            out.push(0x44);
+            write_little_endian(out, bits, 8);
+        }
+        Instr::Numeric(opcode) => out.push(opcode),
+    }
+}
+
+fn with_index(out: &mut Vec<u8>, opcode: u8, index: u32)
+    ensures { out.new ≡ out.old ++ opcode ∷ specs.unsigned index }
+{
+    out.push(opcode);
+    write_unsigned(out, index as u64);
+}

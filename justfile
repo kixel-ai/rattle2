@@ -49,6 +49,19 @@ mir2rs program:
 first-programs *names: toolchain
     quest gate rattle/first_programs.sh {{ names }}
 
+# Prove rattle/mir2wasm with the pinned Rattle, and rewrite and test the modules that it makes of Rattle's MIR.
+mir2wasm: toolchain
+    quest gate rattle/mir2wasm.sh
+
+# Check that Rattle or the engines see planted bugs in rattle/mir2wasm and the encoder below it.
+mir2wasm-bugs: toolchain
+    quest gate python3 rattle/mir2wasm/bugs.py
+
+# Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
+mir2wasm-bench: toolchain
+    quest gate rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
+    quest gate python3 rattle/mir2wasm/bench/run.py
+
 # Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
 mir2rs-corpus *names: toolchain
     quest gate rattle/corpus.py {{ names }}
@@ -100,6 +113,15 @@ slab-bugs: toolchain
 # Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
+
+# Check that Rattle, or for what it can't prove the cases, notices planted bugs in rattle/worker. `just mir worker` proves it.
+worker-bugs: toolchain
+    quest gate python3 -I rattle/worker/bugs.py
+
+# Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
+worker-bench mode *args:
+    parity/wire/fetch.sh
+    nix develop .#bench --command quest gate parity/worker/bench.sh {{ mode }} {{ args }}
 
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain

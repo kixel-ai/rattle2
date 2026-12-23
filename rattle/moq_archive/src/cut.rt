@@ -1,6 +1,7 @@
-//! When a recorder closes an object and starts the next. Whatever the timestamps of a publisher, it holds at most two
-//! objects of at most `ceiling` bytes for a track: one that is open, and one that is being written. Each frame counts for some
-//! bytes more than its payload, so there are at most that many frames too.
+//! When a recorder closes an object and starts the next. Whatever the timestamps of a publisher, it holds the frames of at most
+//! two objects for a track, each of at most `ceiling` bytes: one that is open, and one that is being written. Each frame counts
+//! for some bytes more than its payload, so there are at most that many frames too. The caller has to bound an object's header
+//! and its skipped runs, which aren't counted.
 
 /// When to cut. Times are in the units of the clock that they're compared by.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
@@ -11,7 +12,7 @@ pub struct Policy {
     pub flush: u64,
     /// The size from which an object needn't wait.
     pub least: u64,
-    /// The largest size of an object.
+    /// The largest size of an object's frames, with their places in its table.
     pub ceiling: u64,
 }
 

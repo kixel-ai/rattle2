@@ -84,7 +84,7 @@ wait-bench mode *args:
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py
 
-# Compare the translated slabs with moq's frame storage (sim, bench, or wasm in wasmtime).
+# Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
 
@@ -96,7 +96,7 @@ rangemap-bugs: toolchain
 comb-bugs: toolchain
     quest gate python3 -I rattle/comb/bugs.py
 
-# Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim, bench, or wasm in wasmtime).
+# Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
 

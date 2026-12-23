@@ -134,6 +134,7 @@ paths = [
   "rattle/h264_transform/src/cases.rt",
   "rattle/wire_simd/mir/**",
   "rattle/wire_simd/src/cases.rt",
+  "stand-ins/**",
 ]
 run = "mir2rs/tests/simd.sh"
 

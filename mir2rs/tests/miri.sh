@@ -11,7 +11,7 @@ cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle
 cargo miri test -p mir2rs --lib --no-run
 tests=("$@")
 if [ $# = 0 ]; then
-	tests=(sum tallies zoo levels operators count_cases crossing_cases deposit_cases digit_cases mask_cases owned_cases remaining_cases reverse_cases)
+	tests=(sum tallies zoo levels operators count_cases crossing_cases deposit_cases digit_cases mask_cases owned_cases remaining_cases reverse_cases vectors)
 	tests+=(an_invariant borrows_cross a_callback_keeps time_stops threads_share)
 	tests+=(owned_values borrows_of_owned a_shared_borrow markers_are)
 	tests+=(crossing_values a_vec_crosses either_side slices_of_a_type a_fieldless)

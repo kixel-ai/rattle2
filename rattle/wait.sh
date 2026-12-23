@@ -3,6 +3,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-# Only the downloads need the network.
-rattle/sandbox.sh bash -c 'cd /ours && bazel build --nobuild //wait //wait:wait_test //wait/race'
-rattle/sandbox.sh --offline /ours/wait/prove.sh
+# Rattle refuses any axiom that isn't listed, and the driver lists none.
+rattle/prove.sh --executable rattle/wait rattle/wait/race
+# Each run has 500 rounds.
+rattle/sandbox.sh --offline --proofs bash -euc 'for _ in {1..20}; do /proofs/race; done'
+rattle/prove.sh --tests rattle/wait
+python3 -I rattle/wait/bugs.py

@@ -12,17 +12,38 @@ ci *args:
 fix:
     quest fmt
 
-# Download the pinned Rattle to ~/.cache/rattle2, or reuse it. `just ci` never needs it.
+# Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. `just ci` needs neither.
 toolchain:
     rattle/toolchain.sh
+
+# Prove crates of Rattle, each a folder. The last one can be a program, whose MIR goes to .tmp/proofs/NAME.mir.
+prove +folders: toolchain
+    quest gate rattle/prove.sh {{ folders }}
+
+# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical.
+migrate from to *conditions: toolchain
+    quest gate rattle/migrate.sh {{ from }} {{ to }} {{ conditions }}
+
+# Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
+mir: toolchain
+    quest gate rattle/mir.sh
+
+# Test `just prove` on crates that hold and crates that don't.
+test-prove: toolchain
+    quest gate rattle/test.sh
 
 # Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
-mir: toolchain
-    quest gate rattle/mir.sh
+# Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
+stdlib:
+    mkdir -p .tmp
+    quest gate rattle/stdlib.sh .tmp/stdlib.tar.zst
+
+# Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
+on host +recipe:
+    rattle/on.sh {{ host }} just {{ recipe }}
 
 # Prove rattle/wait with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
 wait: toolchain
@@ -45,5 +66,4 @@ drift:
 
 # Check the native path contracts and theorems with the pinned Rattle.
 paths: toolchain
-    quest gate rattle/sandbox.sh bash -c 'cd /ours && bazel --batch build --nobuild //paths'
-    quest gate rattle/sandbox.sh --offline bash -c 'cd /ours && bazel --batch build //paths'
+    quest gate rattle/prove.sh rattle/paths

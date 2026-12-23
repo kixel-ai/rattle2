@@ -41,14 +41,9 @@ pub struct Hop {
 }
 
 impl Hop {
-    /// The first hop of `node`, whatever its session. [`Hop::last_of`] is the last.
+    /// The first hop of `node`, whatever its session.
     pub fn first_of(node: NodeName) -> Hop {
         Hop { node, session: 0 }
-    }
-
-    /// The last hop of `node`.
-    pub fn last_of(node: NodeName) -> Hop {
-        Hop { node, session: u64::MAX }
     }
 }
 

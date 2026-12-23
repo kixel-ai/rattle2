@@ -741,7 +741,7 @@ Rattle refuses [five planted bugs](rattle/worker/bugs.py), each for its own reas
 | ring | 91 | 93 | 102 |
 | lent | 50 | 52 | 61 |
 
-`swole sim` counts these on one thread, all workers in turn, so moq's locks are never contended here. `just worker-bench` now counts 0.4% more for moq, for the probes that `just wire` patches into it.
+`swole sim` counts these on one thread, all workers in turn, so moq's locks are never contended here. `just worker-bench` now fetches [a later moq](parity/wire/fetch.sh), with the probes that `just wire` patches into it, and counts 0.6% less for that one. The other three stay the same.
 
 | Time for a message to 2,048 readers | 1 worker | 4 | 16, on 8 cores |
 |---|---|---|---|

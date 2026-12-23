@@ -247,7 +247,7 @@ What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes
 |---|---|---|---|---|
 | [`moq_wire`](#wire-codecs) | 448,794 | 405,458 | 143,192 | 1,079,124 and 273,510 |
 | [`rangemap`](#ranges) | 88,794 | 47,095 | 15,839 | 68,954 and 19,348 |
-| [`wait`](#waiting-in-rust), with a channel | 7,823 | 7,779 | 3,570 | 15,989 and 6,044 |
+| [`wait`](#waiting-in-rust), with a channel | 7,936 | 7,876 | 3,622 | 15,989 and 6,044 |
 | [`slab`](#slabs), its store | 6,647 | 6,508 | 2,965 | 2,909 and 1,280 |
 
 moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be.

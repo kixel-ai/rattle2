@@ -1,0 +1,288 @@
+-- Nodes and their links: what the arena's writes do to a line.
+from RattleGenerated.Prelude use ThisTarget
+mod Arena ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_end, at_front, at_set_other, at_set_same, at_take, has_some, same_elements, same_or_not
+from Rattle.moq_data.crate.proofs.Lines use closed, in_back, in_front, is, is_none, is_some, longer, or_else, out, shifted, shifted_first, shifted_rest
+from Rattle.moq_data.specs.Chain use
+    IsFull, IsLinked, IsPut, IsSpare, LeavesOut, Line, Linked, LinksOne, Spare, back_of, front_of, full, is_there, item_in,
+    items, next_of, prev_of, with_one, without
+from Rattle.moq_data.types use chain-Ends as Ends, chain-Node as Node
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length, length-append, length-take_of_le, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌, map
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {T : Type 0} where
+  pub item_at : (nodes : List (Node T)) (i : ℕ) → get_elem? (items nodes) i ≡ elim (get_elem? nodes i) [ none ↦ none | some node ↦ some node.item ]
+  item_at [] _ = refl
+  item_at (_ ∷ _) zero = refl
+  item_at (_ ∷ nodes) (suc i) = item_at nodes i
+
+  pub items_set : (nodes : List (Node T)) (i : ℕ) (node : Node T) → items (set nodes i node) ≡ set (items nodes) i node.item
+  items_set [] _ _ = refl
+  items_set (_ ∷ _) zero _ = refl
+  items_set (first ∷ nodes) (suc i) node = ap (λ it. first.item ∷ it) (items_set nodes i node)
+
+  pub items_end : (nodes : List (Node T)) (node : Node T) → items (nodes ++ [ node ]) ≡ items nodes ++ [ node.item ]
+  items_end [] _ = refl
+  items_end (first ∷ nodes) node = ap (λ it. first.item ∷ it) (items_end nodes node)
+
+  pub is_full : (nodes : List (Node T)) (i : ℕ) → IsFull (items nodes) i → full nodes i ≡ true
+  is_full nodes i (item, there) = go (get_elem? nodes i) (sym (item_at nodes i) ∙ there)
+    where
+      go : (it : Option (Node T)) → elim it [ none ↦ none | some node ↦ some node.item ] ≡ some (some item)
+          → is_there (item_in it) ≡ true
+      go none e = absurd (grind only e)
+      go (some node) e = grind only e
+
+  pub full_is : (nodes : List (Node T)) (i : ℕ) → full nodes i ≡ true → IsFull (items nodes) i
+  full_is nodes i e = go (get_elem? nodes i) (item_at nodes i) e
+    where
+      go : (it : Option (Node T)) → get_elem? (items nodes) i ≡ elim it [ none ↦ none | some node ↦ some node.item ]
+          → is_there (item_in it) ≡ true → IsFull (items nodes) i
+      go none _ e = absurd (grind only e)
+      go (some node) at e = held node.item at e
+        where
+          held : (it : Option T) → get_elem? (items nodes) i ≡ some it → is_there it ≡ true → IsFull (items nodes) i
+          held none _ e = absurd (grind only e)
+          held (some item) at _ = (item, at)
+
+  -- Which nodes are full is seen from the items alone.
+  pub same_full : (one other : List (Node T)) → items one ≡ items other → (i : ℕ) → full one i ≡ full other i
+  same_full one other same i = by_bool (full one i)
+      (λ e. e ∙ sym (is_full other i (subst (λ it. IsFull it i) same (full_is one i e))))
+      λ e. by_bool (full other i)
+        (λ f. absurd (grind only (e, is_full one i (subst (λ it. IsFull it i) (sym same) (full_is other i f)))))
+        λ f. e ∙ sym f
+
+  pub inside : (nodes : List (Node T)) (i : ℕ) → full nodes i ≡ true → i < length nodes
+  inside nodes i e = go (get_elem? nodes i) refl e
+    where
+      go : (it : Option (Node T)) → get_elem? nodes i ≡ it → is_there (item_in it) ≡ true → i < length nodes
+      go none _ e = absurd (grind only e)
+      go (some _) at _ = at_bound nodes i at
+
+  pub relinked : {now now' : ℕ → Bool} {old new : List (Node T)} {ends : Option Ends}
+      → ((i : ℕ) → now' i ≡ now i) → length old ≤ length new
+      → ((i : ℕ) → prev_of new i ≡ prev_of old i) → ((i : ℕ) → next_of new i ≡ next_of old i)
+      → Linked now old ends → Linked now' new ends
+  relinked nows longer prevs nexts it = record {
+    order = it.order;
+    len = it.len;
+    line = record {
+      filled = it.line.filled;
+      ends = it.line.ends;
+      once = it.line.once;
+      prevs = λ place i there. prevs i ∙ it.line.prevs place i there;
+      nexts = λ place i there. nexts i ∙ it.line.nexts place i there;
+      is_front = it.line.is_front;
+      is_back = it.line.is_back;
+    };
+    placed = λ i e. it.placed i (sym (nows i) ∙ e);
+    linked = λ place i there. let (is_now, below) = it.linked place i there in (nows i ∙ is_now, omega (below, longer));
+  }
+
+  mod _ {old : List (Node T)} {ends : Option Ends} {node : ℕ} {new : List (Node T)} {after : Option Ends}
+      (count : length new ≡ length old) (below : node < length old) where
+    absent : (now : ℕ → Bool) → now node ≡ false → (it : Linked now old ends) → (place : ℕ) → it.order place ≢ some node
+    absent now apart it place there = absurd (grind only (apart, (it.linked place node there).0))
+
+    pub linked_front :
+        ((k : ℕ) → prev_of new k ≡ cond (is (front_of ends) k) (some node) (cond (eqb k node) none (prev_of old k)))
+        → ((k : ℕ) → next_of new k ≡ cond (eqb k node) (front_of ends) (next_of old k))
+        → front_of after ≡ some node → back_of after ≡ or_else (back_of ends) (some node)
+        → LinksOne old ends node new after
+    linked_front prevs nexts front back now apart it = record {
+      order = shifted it.line node;
+      len = suc it.len;
+      line = subst (λ (p : Option ℕ × Option ℕ). Line (shifted it.line node) (suc it.len) (prev_of new) (next_of new) p.0 p.1)
+          (λ i. (sym front i, sym back i))
+          (in_front it.line (prev_of new) (next_of new) node (absent now apart it) prevs nexts);
+      placed = λ i e. elim (same_or_not i node) [
+        | inl same ↦ (0, shifted_first it.line node ∙ ap some (sym same))
+        | inr differs ↦ let (place, there) = it.placed i (grind_qf only (e, differs)) in
+          (suc place, shifted_rest it.line node place ∙ there)
+      ];
+      linked = linked';
+    }
+      where
+        linked' : (place i : ℕ) → shifted it.line node place ≡ some i → (with_one now node i ≡ true) × (i < length new)
+        linked' zero i there = let same : i ≡ node = grind_qf only (shifted_first it.line node, there) in
+            (grind_qf only same, omega (same, count, below))
+        linked' (suc place) i there =
+            let (is_now, low) = it.linked place i (sym (shifted_rest it.line node place) ∙ there) in
+            (grind_qf only is_now, omega (low, count))
+
+    pub linked_back :
+        ((k : ℕ) → prev_of new k ≡ cond (eqb k node) (back_of ends) (prev_of old k))
+        → ((k : ℕ) → next_of new k ≡ cond (is (back_of ends) k) (some node) (cond (eqb k node) none (next_of old k)))
+        → front_of after ≡ or_else (front_of ends) (some node) → back_of after ≡ some node
+        → LinksOne old ends node new after
+    unfolding longer or_else
+    linked_back prevs nexts front back now apart it = record {
+      order = longer it.line node;
+      len = suc it.len;
+      line = subst (λ (p : Option ℕ × Option ℕ). Line (longer it.line node) (suc it.len) (prev_of new) (next_of new) p.0 p.1)
+          (λ i. (sym front i, sym back i))
+          (in_back it.line (prev_of new) (next_of new) node (absent now apart it) prevs nexts);
+      placed = λ i e. elim (same_or_not i node) [
+        | inl same ↦ (it.len, at_len i same)
+        | inr differs ↦ let (place, there) = it.placed i (grind_qf only (e, differs)) in (place, at_other place i there)
+      ];
+      linked = linked';
+    }
+      where
+        at_len : (i : ℕ) → i ≡ node → longer it.line node it.len ≡ some i
+        at_len i same = grind_qf only same
+        at_other : (place i : ℕ) → it.order place ≡ some i → longer it.line node place ≡ some i
+        at_other place i there = grind_qf only (there, it.line.ends place)
+        linked' : (place i : ℕ) → longer it.line node place ≡ some i → (with_one now node i ≡ true) × (i < length new)
+        linked' place i there = elim (same_or_not place it.len) [
+          | inl e ↦ let same : i ≡ node = grind_qf only (e, there) in (grind_qf only same, omega (same, count, below))
+          | inr e ↦ let (is_now, low) = it.linked place i (grind_qf only (e, there)) in
+            (grind_qf only is_now, omega (low, count))
+        ]
+
+  pub left_out : {old : List (Node T)} {ends : Option Ends} {node : ℕ} {new : List (Node T)} {after : Option Ends}
+      → length new ≡ length old
+      → ((k : ℕ) → prev_of new k ≡ cond (is (next_of old node) k) (prev_of old node) (prev_of old k))
+      → ((k : ℕ) → next_of new k ≡ cond (is (prev_of old node) k) (next_of old node) (next_of old k))
+      → front_of after ≡ elim (prev_of old node) [ none ↦ next_of old node | some _ ↦ front_of ends ]
+      → back_of after ≡ elim (next_of old node) [ none ↦ prev_of old node | some _ ↦ back_of ends ]
+      → LeavesOut old ends node new after
+  unfolding closed
+  left_out {old} {ends} {node} {new} {after} count prevs nexts front back now is_in it =
+      go (it.placed node is_in)
+    where
+      go : (gap : ℕ) × (it.order gap ≡ some node) → Linked (without now node) new after
+      go (gap, here) = record {
+        order = closed it.line gap;
+        len = it.len - 1;
+        line = out it.line (prev_of new) (next_of new) gap node here prevs nexts (front_of after) (back_of after) front back;
+        placed = λ i e. let (place, there) = it.placed i (grind_qf only e) in
+            closed_place i (grind_qf only e) place there;
+        linked = linked';
+      }
+        where
+          closed_place : (i : ℕ) → i ≢ node → (place : ℕ) → it.order place ≡ some i
+              → (place : ℕ) × (closed it.line gap place ≡ some i)
+          closed_place i apart zero there = (0, grind_qf only (there, here, apart))
+          closed_place i apart (suc place) there = by_bool (ltb (suc place) gap)
+              (λ low. (suc place, grind_qf only (low, there)))
+              λ high. (place, grind_qf only (high, there, here, apart))
+          linked' : (place i : ℕ) → closed it.line gap place ≡ some i → (without now node i ≡ true) × (i < length new)
+          linked' place i there = by_bool (ltb place gap)
+              (λ low. held place i (grind_qf only (low, there)) λ same. grind only (low, same))
+              λ high. held (suc place) i (grind_qf only (high, there)) λ same. grind only (high, same)
+            where
+              held : (place i : ℕ) → it.order place ≡ some i → place ≢ gap → (without now node i ≡ true) × (i < length new)
+              held place i there apart =
+                  let (is_now, low) = it.linked place i there in
+                  let differs : i ≢ node = λ same. apart (it.line.once place gap i there (here ∙ ap some (sym same))) in
+                  (grind_qf only (is_now, differs), omega (low, count))
+
+  -- ---- One write
+
+  pub set_at : (nodes : List (Node T)) (i k : ℕ) (node : Node T) → i < length nodes
+      → get_elem? (set nodes i node) k ≡ cond (eqb k i) (some node) (get_elem? nodes k)
+  set_at nodes i k node below = elim (same_or_not k i) [
+    | inl same ↦ ap (get_elem? (set nodes i node)) same ∙ at_set_same nodes i node below ∙ grind_qf only same
+    | inr differs ↦ at_set_other nodes i k node differs ∙ grind_qf only differs
+  ]
+
+  -- Setting what is there already changes nothing.
+  pub set_same : {A : Type 0} (list : List A) (i : ℕ) (it : A) → get_elem? list i ≡ some it → set list i it ≡ list
+  set_same [] _ _ _ = refl
+  set_same (_ ∷ rest) zero it e = ap (λ x. x ∷ rest) (grind only e)
+  set_same (x ∷ rest) (suc i) it e = ap (λ l. x ∷ l) (set_same rest i it e)
+
+  pub items_kept : (nodes : List (Node T)) (i : ℕ) (old new : Node T) → get_elem? nodes i ≡ some old → new.item ≡ old.item
+      → items (set nodes i new) ≡ items nodes
+  items_kept nodes i old new there same =
+      items_set nodes i new ∙ set_same (items nodes) i new.item
+        (item_at nodes i ∙ ap (λ it. elim it [ none ↦ none | some node ↦ some node.item ]) there ∙ ap some (sym same))
+
+  -- ---- The nodes to use next
+
+  -- One is taken from the end of the list, and gets a value.
+  pub spare_less : {old new : List (Node T)} (free rest : List ℕ) {node n : ℕ}
+      → length free ≡ suc n → get_elem? free n ≡ some node → rest ≡ take n free
+      → length new ≡ length old → ((i : ℕ) → full new i ≡ with_one (full old) node i)
+      → Spare old free → Spare new rest
+  spare_less {old} {new} free rest {node} {n} len last is count fulls it = record {
+    empty = λ k i there.
+      let there' = still k i there in
+      let (low, hollow) = it.empty k i there'.1 in
+      let apart : i ≢ node = λ same. grind only (it.once k n i there'.1 (last ∙ ap some (sym same)), there'.0) in
+      (omega (low, count), fulls i ∙ grind_qf only (hollow, apart));
+    once = λ a b i x y. it.once a b i (still a i x).1 (still b i y).1;
+    all = λ i low hollow.
+      let both : (i ≢ node) × (full old i ≡ false) = grind_qf only (fulls i, hollow) in
+      let (k, there) = it.all i (omega (low, count)) both.1 in
+      let apart : k ≢ n = λ same. both.0 (grind only (there, last, same)) in
+      (k, ap (λ l. get_elem? l k) is ∙ at_take free n k (omega (at_bound free k there, len, apart)) ∙ there);
+  }
+    where
+      still : (k i : ℕ) → get_elem? rest k ≡ some i → (k < n) × (get_elem? free k ≡ some i)
+      still k i there =
+          let there' : get_elem? (take n free) k ≡ some i = sym (ap (λ l. get_elem? l k) is) ∙ there in
+          let low : k < n = omega (at_bound (take n free) k there', length-take_of_le n free (omega len)) in
+          (low, sym (at_take free n k low) ∙ there')
+
+  -- There is none, and a new one gets the value.
+  pub spare_none : {old new : List (Node T)} (free rest : List ℕ)
+      → length free ≡ 0 → length rest ≤ length free
+      → length new ≡ suc (length old) → ((i : ℕ) → full new i ≡ with_one (full old) (length old) i)
+      → Spare old free → Spare new rest
+  spare_none {old} {new} free rest none_left less count fulls it = record {
+    empty = λ k i there. absurd (omega (at_bound rest k there, none_left, less));
+    once = λ a _ i x _. absurd (omega (at_bound rest a x, none_left, less));
+    all = λ i low hollow.
+      let both : (i ≢ length old) × (full old i ≡ false) = grind_qf only (fulls i, hollow) in
+      let (k, there) = it.all i (omega (low, count, both.0)) both.1 in
+      absurd (omega (at_bound free k there, none_left));
+  }
+
+  -- A node is left empty.
+  pub spare_more : {old new : List (Node T)} (free : List ℕ) {node : ℕ}
+      → node < length old → full old node ≡ true
+      → length new ≡ length old → ((i : ℕ) → full new i ≡ without (full old) node i)
+      → Spare old free → Spare new (free ++ [ node ])
+  spare_more {old} {new} free {node} low was count fulls it = record {
+    empty = λ k i there. elim (split k i there) [
+      | inl held ↦ let (below, hollow) = it.empty k i held.1 in
+        (omega (below, count), fulls i ∙ grind_qf only hollow)
+      | inr last ↦ (omega (low, count, last.1), fulls i ∙ grind_qf only (last.1))
+    ];
+    once = λ a b i x y. elim (split a i x) [
+      | inl one ↦ elim (split b i y) [
+        | inl other ↦ it.once a b i one.1 other.1
+        | inr other ↦ absurd (grind only ((it.empty a i one.1).1, was, other.1))
+      ]
+      | inr one ↦ elim (split b i y) [
+        | inl other ↦ absurd (grind only ((it.empty b i other.1).1, was, one.1))
+        | inr other ↦ one.0 ∙ sym other.0
+      ]
+    ];
+    all = λ i below hollow. elim (same_or_not i node) [
+      | inl same ↦ (length free, at_end free node ∙ ap some (sym same))
+      | inr differs ↦ let (k, there) = it.all i (omega (below, count)) (grind_qf only (fulls i, hollow, differs)) in
+        (k, at_front free [ node ] k (at_bound free k there) ∙ there)
+    ];
+  }
+    where
+      split : (k i : ℕ) → get_elem? (free ++ [ node ]) k ≡ some i
+          → ((k < length free) × (get_elem? free k ≡ some i)) ⊎ ((k ≡ length free) × (i ≡ node))
+      split k i there = by_bool (ltb k (length free))
+          (λ e. let below : k < length free = grind only e in inl (below, sym (at_front free [ node ] k below) ∙ there))
+          λ e.
+            let bound = at_bound (free ++ [ node ]) k there in
+            let above : length free ≤ k = grind only e in
+            let is : k ≡ length free = omega (above, bound, length-append free [ node ]) in
+            inr (is, grind only (at_end free node, there, is))

@@ -1,0 +1,179 @@
+//! The groups that a reader gave up as stale, so that a wider budget can offer them again: moq-net's `model/skipped.rs`.
+
+use crate::budget::Budget;
+use crate::cover::clip;
+use crate::delivered::Delivered;
+use moq_coding::ledger::MAX_RUNS;
+use rangemap::map::RangeMap;
+use rangemap::set::RangeSet;
+use std::ops::Range;
+use std::time::Duration;
+
+/// The groups that were stale and never handed out, with the budget that each was judged under.
+///
+/// Only a wider budget reverses that. There are at most `MAX_RUNS` runs. Past that, the lowest are given up for good:
+/// offering what lies between two of them would also hand out groups a second time.
+#[derive(Drop)]
+pub struct Skipped {
+    runs: RangeMap<Duration>,
+    /// From the first to the last key with a new verdict, for [`Self::forward`].
+    changed: Option<Range<u64>>,
+    /// No run was judged under a narrower budget, so one that isn't wider has nothing to look for.
+    narrowest: Duration,
+    /// The keys whose verdict may be final since [`Self::take_released`], so that a reader settles only these.
+    released: RangeSet,
+}
+
+impl Skipped {
+    pub fn new() -> Skipped {
+        Skipped { runs: RangeMap::new(), changed: None, narrowest: Duration::ZERO, released: RangeSet::new() }
+    }
+
+    /// Gives up the lowest runs above the limit. One change adds at most two runs.
+    fn bound(&mut self) {
+        for _ in MAX_RUNS..self.runs.len() {
+            let Some((run, _)) = self.runs.first_range_value() else { break };
+            self.runs.remove(&run);
+            self.released.insert(&run);
+        }
+    }
+
+    /// The key is stale under this budget. The reserved key never is.
+    pub fn insert(&mut self, key: u64, budget: Duration) {
+        self.insert_run(&(key..key.saturating_add(1)), budget);
+    }
+
+    fn insert_run(&mut self, run: &Range<u64>, budget: Duration) {
+        if run.is_empty() {
+            return;
+        }
+        if self.runs.is_empty() || budget < self.narrowest {
+            self.narrowest = budget;
+        }
+        self.changed = Some(match &self.changed {
+            None => run.start..run.end,
+            Some(old) => old.start.min(run.start)..old.end.max(run.end),
+        });
+        self.runs.insert(run, budget);
+        self.bound();
+    }
+
+    /// Gives the new verdicts of this copy to the reader of the whole track, which outlives it. Another copy may have
+    /// delivered some of them.
+    pub fn forward(&mut self, parent: &mut Skipped, delivered: &Delivered) {
+        let Some(changed) = std::mem::replace(&mut self.changed, None) else { return };
+        for (run, budget) in self.runs.overlapping(&changed) {
+            for gap in delivered.gaps(&clip(&run, &changed)).iter() {
+                parent.insert_run(gap, *budget);
+            }
+        }
+        // That reader settles nothing by key.
+        parent.take_released();
+    }
+
+    /// Forgets the key, which was handed out or is final.
+    pub fn remove(&mut self, key: u64) {
+        if self.runs.contains_key(key) {
+            let one = key..key.saturating_add(1);
+            self.runs.remove(&one);
+            self.bound();
+            self.released.insert(&one);
+        }
+    }
+
+    /// The key's verdict may be final, whether it is skipped or not.
+    pub fn release(&mut self, key: u64) {
+        self.released.insert(&(key..key.saturating_add(1)));
+    }
+
+    /// The keys that were released since the last call. Each may be skipped again by now.
+    pub fn take_released(&mut self) -> RangeSet {
+        std::mem::replace(&mut self.released, RangeSet::new())
+    }
+
+    /// The runs that this budget is wider for, lowest first, and judges them under it. Each stays until its group is handed
+    /// out or given up.
+    pub fn widened(&mut self, budget: &Budget) -> Vec<Range<u64>> {
+        let mut widened = Vec::new();
+        if self.runs.is_empty() || budget.widest() <= self.narrowest {
+            return widened;
+        }
+        let mut wider = Vec::new();
+        for (run, judged) in self.runs.iter() {
+            for (part, now) in budget.runs(&run) {
+                if *judged < now {
+                    wider.push((part, now));
+                }
+            }
+        }
+        for (run, now) in wider {
+            self.runs.insert(&run, now);
+            widened.push(run);
+        }
+        self.bound();
+        let mut narrowest = None;
+        for (_, judged) in self.runs.iter() {
+            narrowest = Some(match narrowest {
+                Some(narrowest) if narrowest <= *judged => narrowest,
+                _ => *judged,
+            });
+        }
+        self.narrowest = narrowest.unwrap_or(Duration::ZERO);
+        widened
+    }
+
+    /// Whether the key is skipped under a budget narrower than this, which would offer it again.
+    pub fn widens(&self, key: u64, budget: Duration) -> bool {
+        match self.runs.get(key) {
+            Some(judged) => *judged < budget,
+            None => false,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    /// The parts of these that aren't skipped, which no wider budget offers again.
+    pub fn gaps(&self, groups: &Range<u64>) -> Vec<Range<u64>> {
+        let mut gaps = Vec::new();
+        for gap in self.runs.gaps(groups) {
+            gaps.push(gap);
+        }
+        gaps
+    }
+
+    /// Where the run that has the key ends. Runs that touch are different ones if their budgets are.
+    pub fn run_end(&self, key: u64) -> Option<u64> {
+        Some(self.runs.get_key_value(key)?.0.end)
+    }
+
+    /// The lowest key from this one on that was skipped.
+    pub fn next_from(&self, key: u64) -> Option<u64> {
+        let (run, _) = self.runs.overlapping(&crate::cover::above(key)).next()?;
+        Some(run.start.max(key))
+    }
+
+    /// How many runs have any of these, up to `limit`.
+    pub fn count_runs_in(&self, groups: &Range<u64>, limit: usize) -> usize {
+        let mut runs = self.runs.overlapping(groups);
+        for count in 0..limit {
+            if runs.next().is_none() {
+                return count;
+            }
+        }
+        limit
+    }
+
+    /// Forgets these, which a fold settled.
+    pub fn forget(&mut self, groups: &Range<u64>) {
+        if !self.runs.is_empty() && !groups.is_empty() {
+            self.runs.remove(groups);
+            self.bound();
+        }
+    }
+
+    pub fn runs(&self) -> usize {
+        self.runs.len()
+    }
+}

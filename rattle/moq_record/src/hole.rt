@@ -1,0 +1,54 @@
+//! Why a group key won't be delivered: moq-net's `model/track/hole.rs`.
+
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Hole {
+    /// The publisher said that it never made the group. This is final.
+    Skip,
+    /// Not delivered, and not known to exist. The group may still be made.
+    Drop,
+    /// Newer groups took its place.
+    Old {
+        /// The budget that it was judged under, which only a wider one reverses. `None` if it had no budget of its own.
+        max_age: Option<Duration>,
+        /// The end, not included, of the groups that the verdict rests on, if it is known.
+        cap: Option<u64>,
+    },
+}
+
+impl Hole {
+    /// A group that is stale under this budget.
+    pub fn stale(budget: Duration) -> Hole {
+        Hole::Old { max_age: Some(budget), cap: None }
+    }
+
+    /// A group that newer ones replaced, with no budget of its own.
+    pub fn superseded() -> Hole {
+        Hole::Old { max_age: None, cap: None }
+    }
+
+    /// The same verdict, judged among the groups below `cap`.
+    pub fn capped(self, cap: Option<u64>) -> Hole {
+        match self {
+            Hole::Old { max_age, cap: _ } => Hole::Old { max_age, cap },
+            other => other,
+        }
+    }
+
+    /// A run that a reader gave up asking for: stale if that is the verdict, or else dropped.
+    pub fn missed(stale: Option<Duration>) -> Hole {
+        match stale {
+            Some(budget) => Hole::stale(budget),
+            None => Hole::Drop,
+        }
+    }
+
+    /// The budget of a stale verdict.
+    pub fn stale_budget(self) -> Option<Duration> {
+        match self {
+            Hole::Old { max_age, .. } => max_age,
+            _ => None,
+        }
+    }
+}

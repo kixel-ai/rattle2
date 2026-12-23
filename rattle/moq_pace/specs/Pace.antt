@@ -1,0 +1,19 @@
+-- How far a writer is ahead of a reader, in bytes.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
+from native.Bool use leb, ltb
+from std.Bool use Bool, ◌&&◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- As a counter of 64 bits has it.
+abbrev pub capped : ℕ → ℕ
+capped n = min n (2 ^ 64 - 1)
+
+abbrev pub is_ahead : (read written front partial window : ℕ) → Bool
+is_ahead read written front partial window =
+    ltb read written && (leb front read && ltb window (capped (written + partial) - read))
+
+-- Either the writer that takes `room` more fills its window and goes no further, or it was past it and takes none.
+abbrev pub IsRoom : (read written partial window room : ℕ) → Type 0
+IsRoom read written partial window room =
+    (capped (written + partial) + room ≡ read + window) ⊎ ((room ≡ 0) × (window < capped (written + partial) - read))

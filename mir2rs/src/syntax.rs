@@ -305,6 +305,8 @@ pub enum Vector {
     ToArray(Operand),
     /// A bit for each lane, from its top bit or its `bool`.
     ToBitmask(Operand),
+    /// Each lane of the second where the first one's top bit is set, or its `bool`, and of the third elsewhere.
+    Select(Operand, Operand, Operand),
 }
 
 #[derive(Debug)]

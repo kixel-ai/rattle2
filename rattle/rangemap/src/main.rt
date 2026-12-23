@@ -1,0 +1,19 @@
+//! The same crate as `lib.rt`, as a program: Rattle gives only a program a verdict, and only a verdict has the MIR that
+//! `mir2rs` translates to `generated/rangemap`.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+#![never_panics]
+
+pub mod cases;
+pub mod export;
+pub mod iter;
+pub mod map;
+pub mod one_sided;
+pub mod runs;
+pub mod set;
+pub mod shape;
+
+fn main() -> u8 {
+    let bytes = [0, 2, 9, 4, 16, 5, 7, 6, 9, 3, 12, 3];
+    if cases::rangemap_cases(&bytes) == cases::before_mut_cases(&bytes) { 1 } else { 0 }
+}

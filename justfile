@@ -33,7 +33,7 @@ test-prove: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove rattle/spike, rattle/boundary, rattle/comb, rattle/wait and rattle/kongest with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
+# Prove rattle/spike, rattle/boundary, rattle/comb, rattle/wait, rattle/rangemap and rattle/kongest with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
 mir: toolchain
     quest gate rattle/mir.sh
 
@@ -69,6 +69,10 @@ wait-bench mode *args:
 # Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
 comb-bugs: toolchain
     quest gate python3 -I rattle/comb/bugs.py
+
+# Check that Rattle refuses planted bugs in rattle/rangemap. `just mir` proves it.
+rangemap-bugs: toolchain
+    quest gate python3 -I rattle/rangemap/bugs.py
 
 # Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
 comb mode:

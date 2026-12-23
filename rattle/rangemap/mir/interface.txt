@@ -1,0 +1,463 @@
+public_fn rangemap::cases::rangemap_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn rangemap::cases::before_mut_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type rangemap::export::Keys {
+    derive "Drop"
+    field "set" "RangeInclusiveSet" private
+    send
+    sync
+    drop "rangemap::export::Keys::impl-Drop::drop"
+}
+public_fn "rangemap::export::impl-Keys::new" {
+    on "Keys" "rangemap::export::Keys"
+    result "Keys" "rangemap::export::Keys"
+}
+public_fn "rangemap::export::impl-Keys::len" {
+    on "Keys" "rangemap::export::Keys"
+    receiver "&self" "rangemap::export::Keys"
+    result "usize"
+}
+public_fn "rangemap::export::impl-Keys::contains" {
+    on "Keys" "rangemap::export::Keys"
+    receiver "&self" "rangemap::export::Keys"
+    parameter "u64"
+    result "bool"
+}
+public_fn "rangemap::export::impl-Keys::overlaps" {
+    on "Keys" "rangemap::export::Keys"
+    receiver "&self" "rangemap::export::Keys"
+    parameter "u64"
+    parameter "u64"
+    result "bool"
+}
+public_fn "rangemap::export::impl-Keys::last_from" {
+    on "Keys" "rangemap::export::Keys"
+    receiver "&self" "rangemap::export::Keys"
+    parameter "u64"
+    result "Option<u64>"
+}
+public_fn "rangemap::export::impl-Keys::missing" {
+    on "Keys" "rangemap::export::Keys"
+    receiver "&self" "rangemap::export::Keys"
+    parameter "u64"
+    parameter "u64"
+    result "Option<u64>"
+}
+public_fn "rangemap::export::impl-Keys::insert" {
+    on "Keys" "rangemap::export::Keys"
+    receiver "&mut self" "rangemap::export::Keys"
+    parameter "u64"
+    parameter "u64"
+}
+public_fn "rangemap::export::impl-Keys::remove" {
+    on "Keys" "rangemap::export::Keys"
+    receiver "&mut self" "rangemap::export::Keys"
+    parameter "u64"
+    parameter "u64"
+}
+public_type rangemap::iter::Iter {
+    lifetime "'a"
+    generic "R"
+    generic "V"
+    field "runs" "btree_map::Range<'a, u64, (u64, V)>" private invariant
+    field "shape" "PhantomData<R>" private
+    ghost "fits"
+}
+public_impl rangemap::iter "Model" for "Iter<'a, R, V>" where
+public_impl rangemap::iter "Iterator" for "Iter<'a, R, V>" where
+public_impl rangemap::iter "DoubleEndedIterator" for "Iter<'a, R, V>" where
+public_impl rangemap::iter "FusedIterator" for "Iter<'a, R, V>" where
+public_type rangemap::iter::Gaps {
+    lifetime "'a"
+    generic "R"
+    generic "V"
+    field "runs" "btree_map::Range<'a, u64, (u64, V)>" private invariant
+    field "left" "Option<(u64, u64)>" private invariant
+    field "shape" "PhantomData<R>" private
+    ghost "searches"
+}
+public_impl rangemap::iter "Model" for "Gaps<'a, R, V>" where
+public_impl rangemap::iter "Iterator" for "Gaps<'a, R, V>" where
+public_impl rangemap::iter "FusedIterator" for "Gaps<'a, R, V>" where
+public_type rangemap::map::Map {
+    generic "R"
+    generic "V"
+    derive "Drop"
+    field "runs" "Runs<V>" private invariant
+    field "shape" "PhantomData<R>" private
+    ghost "kept"
+    ghost "fits"
+}
+public_impl rangemap::map "Model" for "Map<R, V>" where
+public_fn "rangemap::map::impl-Map-R-V::new" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    result "Map<R, V>" "rangemap::map::Map"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::len" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    result "usize"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::is_empty" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    result "bool"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::get" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    parameter "u64"
+    result "Option<&V>"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::get_key_value" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    parameter "u64"
+    result "Option<(R, &V)>"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::contains_key" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::iter" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    result "Iter<'_, R, V>" "rangemap::iter::Iter"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::overlapping" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    parameter "&R"
+    result "Iter<'_, R, V>" "rangemap::iter::Iter"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::overlaps" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    parameter "&R"
+    result "bool"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::gaps" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    parameter "&R"
+    result "Gaps<'_, R, V>" "rangemap::iter::Gaps"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::first_range_value" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    result "Option<(R, &V)>"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V::last_range_value" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&self" "rangemap::map::Map"
+    result "Option<(R, &V)>"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V-2::clear" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&mut self" "rangemap::map::Map"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V-3::insert" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&mut self" "rangemap::map::Map"
+    parameter "&R"
+    parameter "V"
+    clause "ensures"
+}
+public_fn "rangemap::map::impl-Map-R-V-3::remove" {
+    on "Map<R, V>" "rangemap::map::Map"
+    generic "R"
+    generic "V"
+    receiver "&mut self" "rangemap::map::Map"
+    parameter "&R"
+    clause "ensures"
+}
+public_impl rangemap::map "Clone" for "Map<R, V>" where
+public_impl rangemap::map "PartialEq" for "Map<R, V>" where
+public_impl rangemap::map "Eq" for "Map<R, V>" where
+public_impl rangemap::map "Default" for "Map<R, V>" where
+public_impl rangemap::map "Extend<(R, V)>" for "Map<R, V>" where
+public_impl rangemap::map "FromIterator<(R, V)>" for "Map<R, V>" where
+public_fn rangemap::one_sided::at_or_before {
+    lifetime "'a"
+    generic "K"
+    generic "V"
+    parameter "&'a BTreeMap<K, V>"
+    parameter "&K"
+    result "Option<(&'a K, &'a V)>"
+    clause "ensures"
+}
+public_fn rangemap::one_sided::at_or_after {
+    lifetime "'a"
+    generic "K"
+    generic "V"
+    parameter "&'a BTreeMap<K, V>"
+    parameter "&K"
+    result "Option<(&'a K, &'a V)>"
+    clause "ensures"
+}
+public_fn rangemap::one_sided::before_mut {
+    lifetime "'a"
+    generic "K"
+    generic "V"
+    parameter "&'a mut BTreeMap<K, V>"
+    parameter "&K"
+    result "Option<(&'a K, &'a mut V)>"
+}
+public_type rangemap::runs::Runs {
+    generic "V"
+    derive "Drop"
+    field "map" "BTreeMap<u64, (u64, V)>" private invariant
+    ghost "sorted"
+    ghost "disjoint"
+    ghost "bounded"
+    ghost "non_adjacent"
+}
+public_impl rangemap::runs "Model" for "Runs<V>" where
+public_fn "rangemap::runs::impl-Runs-V::new" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    result "Runs<V>" "rangemap::runs::Runs"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V::len" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&self" "rangemap::runs::Runs"
+    result "usize"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V::is_empty" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&self" "rangemap::runs::Runs"
+    result "bool"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V::get" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&self" "rangemap::runs::Runs"
+    parameter "u64"
+    result "Option<(u64, &(u64, V))>"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V::overlapping" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&self" "rangemap::runs::Runs"
+    parameter "u64"
+    parameter "u64"
+    result "btree_map::Range<'_, u64, (u64, V)>"
+    clause "requires"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V::iter" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&self" "rangemap::runs::Runs"
+    result "btree_map::Range<'_, u64, (u64, V)>"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V::nothing" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&self" "rangemap::runs::Runs"
+    result "btree_map::Range<'_, u64, (u64, V)>"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V-2::insert" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&mut self" "rangemap::runs::Runs"
+    parameter "u64"
+    parameter "u64"
+    parameter "V"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V-2::remove" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&mut self" "rangemap::runs::Runs"
+    parameter "u64"
+    parameter "u64"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_impl rangemap::runs "Clone" for "Runs<V>" where
+public_impl rangemap::runs "PartialEq" for "Runs<V>" where
+public_impl rangemap::runs "Eq" for "Runs<V>" where
+public_type rangemap::set::Set {
+    generic "R"
+    derive "Drop"
+    field "map" "Map<R, ()>" private
+}
+public_impl rangemap::set "Model" for "Set<R>" where
+public_fn "rangemap::set::impl-Set-R::new" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    result "Set<R>" "rangemap::set::Set"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::len" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    result "usize"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::is_empty" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    result "bool"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::contains" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::get" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    parameter "u64"
+    result "Option<R>"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::iter" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    result "Ranges<'_, R>" "rangemap::set::Ranges"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::overlapping" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    parameter "&R"
+    result "Ranges<'_, R>" "rangemap::set::Ranges"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::overlaps" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    parameter "&R"
+    result "bool"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::gaps" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    parameter "&R"
+    result "Gaps<'_, R, ()>" "rangemap::iter::Gaps"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::first" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    result "Option<R>"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::last" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&self" "rangemap::set::Set"
+    result "Option<R>"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::clear" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&mut self" "rangemap::set::Set"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::insert" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&mut self" "rangemap::set::Set"
+    parameter "&R"
+    clause "ensures"
+}
+public_fn "rangemap::set::impl-Set-R::remove" {
+    on "Set<R>" "rangemap::set::Set"
+    generic "R"
+    receiver "&mut self" "rangemap::set::Set"
+    parameter "&R"
+    clause "ensures"
+}
+public_type rangemap::set::Ranges {
+    lifetime "'a"
+    generic "R"
+    field "entries" "Iter<'a, R, ()>" private
+}
+public_impl rangemap::set "Model" for "Ranges<'a, R>" where
+public_impl rangemap::set "Iterator" for "Ranges<'a, R>" where
+public_impl rangemap::set "DoubleEndedIterator" for "Ranges<'a, R>" where
+public_impl rangemap::set "FusedIterator" for "Ranges<'a, R>" where
+public_impl rangemap::set "Clone" for "Set<R>" where
+public_impl rangemap::set "PartialEq" for "Set<R>" where
+public_impl rangemap::set "Eq" for "Set<R>" where
+public_impl rangemap::set "Default" for "Set<R>" where
+public_impl rangemap::set "Extend<R>" for "Set<R>" where
+public_impl rangemap::set "FromIterator<R>" for "Set<R>" where
+public_impl rangemap::shape "Shape" for "Range<u64>"
+public_impl rangemap::shape "Shape" for "RangeInclusive<u64>"

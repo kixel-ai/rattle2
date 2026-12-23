@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves the spike, the boundary crate, the comb filter, the wait core and kongest with the pinned Rattle, and rewrites what `just ci` compares: their MIR and
+# Proves the spike, the boundary crate, the comb filter, the wait core, rangemap and kongest with the pinned Rattle, and rewrites what `just ci` compares: their MIR and
 # interfaces, the inputs, the interpreter's answers and our Rust.
 set -euo pipefail
 
@@ -9,10 +9,11 @@ rattle/prove.sh --executable rattle/spike
 rattle/prove.sh --executable rattle/clock rattle/boundary
 rattle/prove.sh --executable rattle/comb
 rattle/prove.sh --executable rattle/wait
+rattle/prove.sh --executable rattle/rangemap
 rattle/prove.sh --executable rattle/kio rattle/rand_pcg rattle/kongest rattle/kongest/facade
 rattle/sandbox.sh --offline --proofs python3 -I /ours/steps.py mirtext
 # Where each crate is in generated/ and in rattle/, and our crates that are translated with it.
-for line in 'spike spike' 'boundary boundary' 'comb comb' 'wait wait' 'kongest kongest/facade kio rand_pcg kongest'; do
+for line in 'spike spike' 'boundary boundary' 'comb comb' 'wait wait' 'rangemap rangemap' 'kongest kongest/facade kio rand_pcg kongest'; do
 	read -r crate folder libraries <<<"$line"
 	out=rattle/$folder/mir
 	mkdir -p "$out"

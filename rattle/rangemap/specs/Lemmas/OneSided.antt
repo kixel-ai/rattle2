@@ -1,0 +1,184 @@
+-- One-sided ranges of a `BTreeMap`: that they aren't backward, and which entry comes first.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, flipped, less_of_at_most, less_then_at_most, same_on_the_right
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.core.specs.Sequences.Slice.Bound use Bound, Excluded, Included, Unbounded
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, reversed
+from Rattle.core.specs.Traits.Iterator use YieldsFirstBy, YieldsLastBy
+from Rattle.rangemap.specs.OneSided use IsAtOrAfter, IsAtOrBefore
+from Rattle.std.specs.Collections.BTree use Ascends, Each, IsValid, both_now, lookup, pick
+from Rattle.std.specs.Collections.KeyRanges use below, end_in, in_range, is_backward, not_below, start_in, tie_as
+from RattleOwnership.References use RefValue
+from native.List use drop, length, take, take-length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- For a `default_tactic`: `range(k..)`, `range(..k)`, `range(..=k)` and their `range_mut` never panic. `auto` proves this
+-- too, wherever we tried.
+mod _ {K : Type 0} (cmp : K → K → Ordering) where
+  pub to_is_forward : (end : Bound K) → is_backward cmp Unbounded end ≡ false
+  to_is_forward _ = refl
+
+  pub from_is_forward : (start : Bound K) → is_backward cmp start Unbounded ≡ false
+  from_is_forward (Included _) = refl
+  from_is_forward (Excluded _) = refl
+  from_is_forward Unbounded = refl
+
+pub ruleset one_sided = (to_is_forward, from_is_forward)
+
+-- ---- Where such a range ends, as a list
+
+mod _ {K V : Type 0} (query : K → Ordering) where
+  pub take_below : (map : List (K × V)) → take (length (below query map)) map ≡ below query map
+  take_below [] = refl
+  take_below (first ∷ rest) = by_place (query first.0) refl (take_below rest)
+    where
+      by_place : (place : Ordering) → query first.0 ≡ place
+          → take (length (below query rest)) rest ≡ below query rest
+          → take (length (below query (first ∷ rest))) (first ∷ rest) ≡ below query (first ∷ rest)
+      by_place Less is later = grind_qf (is, later)
+      by_place Equal is later = grind_qf (is, later)
+      by_place Greater is later = grind_qf (is, later)
+
+  pub drop_below : (map : List (K × V)) → drop (length (below query map)) map ≡ not_below query map
+  drop_below [] = refl
+  drop_below (first ∷ rest) = by_place (query first.0) refl (drop_below rest)
+    where
+      by_place : (place : Ordering) → query first.0 ≡ place
+          → drop (length (below query rest)) rest ≡ not_below query rest
+          → drop (length (below query (first ∷ rest))) (first ∷ rest) ≡ not_below query (first ∷ rest)
+      by_place Less is later = grind_qf (is, later)
+      by_place Equal is later = grind_qf (is, later)
+      by_place Greater is later = grind_qf (is, later)
+
+-- ---- Which entry is at that end
+
+mod _ {K V : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
+  -- What is found among entries that are all above a key is above it too.
+  pub found_above : (low : K) (map : List (K × V)) (k : K) (v : V)
+      → Each (λ (it : K × V). cmp low it.0 ≡ Less) map
+      → lookup (cmp k) map ≡ some v
+      → cmp low k ≡ Less
+  found_above _ [] _ _ _ found = absurd (grind_qf only found)
+  found_above low (first ∷ rest) k v above found =
+      by_place (cmp k first.0) refl (found_above low rest k v above.1)
+    where
+      by_place : (place : Ordering) → cmp k first.0 ≡ place
+          → (lookup (cmp k) rest ≡ some v → cmp low k ≡ Less)
+          → cmp low k ≡ Less
+      by_place Less is _ = absurd (grind_qf only (is, found))
+      by_place Equal is _ = sym (same_on_the_right order low k first.0 is) ∙ above.0
+      by_place Greater is later = later (grind_qf only (is, found))
+
+  mod _ (key : K) where
+    abbrev up_to : K → Ordering
+    up_to = tie_as Greater (cmp key)
+
+    pub none_before : (map : List (K × V)) → Ascends cmp map → below up_to map ≡ [] → IsAtOrBefore cmp key map none
+    none_before [] _ _ k v found = absurd (grind_qf only found)
+    none_before (first ∷ rest) ascends none_left k v found =
+        let less : cmp key first.0 ≡ Less = by_ordering (cmp key first.0) (λ is. is)
+          (λ is. absurd (grind_qf only (is, none_left))) (λ is. absurd (grind_qf only (is, none_left))) in
+        by_ordering (cmp k first.0) (λ is. absurd (grind_qf only (is, found)))
+          (λ is. sym (same_on_the_right order key k first.0 is) ∙ less)
+          (λ is. order.trans key first.0 k less (flipped order is))
+
+    -- An entry above the first one is looked up among the rest.
+    past_first : (first : K × V) (rest : List (K × V)) (k : K)
+        → cmp first.0 k ≡ Less
+        → lookup (cmp k) (first ∷ rest) ≡ lookup (cmp k) rest
+    past_first first rest k less =
+        let greater : cmp k first.0 ≡ Greater = flipped order less in grind_qf only greater
+
+    itself_first : (first : K × V) (rest : List (K × V)) → lookup (cmp first.0) (first ∷ rest) ≡ some first.1
+    itself_first first rest = let same = equals_itself order first.0 in grind_qf only same
+
+    pub last_before : (map : List (K × V)) (before : List (K × V)) (it : K × V)
+        → Ascends cmp map
+        → below up_to map ≡ before ++ [ it ]
+        → IsAtOrBefore cmp key map (some it)
+    last_before [] [] _ _ is = absurd (grind_qf only is)
+    last_before [] (_ ∷ _) _ _ is = absurd (grind_qf only is)
+    last_before (first ∷ rest) [] it ascends is =
+        let at_most : cmp key first.0 ≢ Less = λ less. grind_qf only (is, less) in
+        let parts : (first ≡ it) × (below up_to rest ≡ []) = by_ordering (cmp key first.0) (λ less. absurd (at_most less))
+          (λ equal. grind_qf only (is, equal)) (λ greater. grind_qf only (is, greater)) in
+        let later = none_before rest ascends.1 parts.1 in
+        subst (λ (it : K × V). IsAtOrBefore cmp key (first ∷ rest) (some it)) parts.0
+          (itself_first first rest, at_most, λ k v found above. later k v (sym (past_first first rest k above) ∙ found))
+    last_before (first ∷ rest) (_ ∷ before) it ascends is =
+        let at_most : cmp key first.0 ≢ Less = λ less. grind_qf only (is, less) in
+        let part : below up_to rest ≡ before ++ [ it ] = by_ordering (cmp key first.0) (λ less. absurd (at_most less))
+          (λ equal. grind_qf only (is, equal)) (λ greater. grind_qf only (is, greater)) in
+        let (found, before_key, next) = last_before rest before it ascends.1 part in
+        let above = found_above first.0 rest it.0 it.1 ascends.0 found in
+        (past_first first rest it.0 above ∙ found, before_key,
+          λ k v found above_it. next k v (sym (past_first first rest k (order.trans first.0 it.0 k above above_it)) ∙ found) above_it)
+
+    abbrev start_from : K → Ordering
+    start_from = tie_as Less (cmp key)
+
+    pub none_after : (map : List (K × V)) → not_below start_from map ≡ [] → IsAtOrAfter cmp key map none
+    none_after [] _ k v found = absurd (grind_qf only found)
+    none_after (first ∷ rest) none_left k v found =
+        let greater : cmp key first.0 ≡ Greater = by_ordering (cmp key first.0)
+          (λ is. absurd (grind_qf only (is, none_left))) (λ is. absurd (grind_qf only (is, none_left))) (λ is. is) in
+        let later = none_after rest (grind_qf only (greater, none_left)) in
+        by_ordering (cmp k first.0) (λ is. absurd (grind_qf only (is, found)))
+          (λ is. sym (same_on_the_right order key k first.0 is) ∙ greater)
+          (λ is. later k v (grind_qf only (is, found)))
+
+    pub first_after : (map : List (K × V)) (it : K × V) (after : List (K × V))
+        → Ascends cmp map
+        → not_below start_from map ≡ it ∷ after
+        → IsAtOrAfter cmp key map (some it)
+    first_after [] _ _ _ is = absurd (grind_qf only is)
+    first_after (first ∷ rest) it after ascends is =
+        by_ordering (cmp key first.0) (λ less. here (λ greater. grind_qf only (less, greater)) (grind_qf only (is, less)))
+          (λ equal. here (λ greater. grind_qf only (equal, greater)) (grind_qf only (is, equal)))
+          (λ greater. there greater (first_after rest it after ascends.1 (grind_qf only (is, greater))))
+      where
+        here : cmp key first.0 ≢ Greater → first ≡ it → IsAtOrAfter cmp key (first ∷ rest) (some it)
+        here at_least same = subst (λ (it : K × V). IsAtOrAfter cmp key (first ∷ rest) (some it)) same
+          (itself_first first rest, at_least, λ k v found under.
+            let less : cmp k first.0 ≡ Less = flipped order under in absurd (grind_qf only (less, found)))
+
+        there : cmp key first.0 ≡ Greater
+            → IsAtOrAfter cmp key rest (some it)
+            → IsAtOrAfter cmp key (first ∷ rest) (some it)
+        there greater (found, after_key, next) =
+            (past_first first rest it.0 (found_above first.0 rest it.0 it.1 ascends.0 found) ∙ found, after_key,
+              λ k v found under. by_ordering (cmp k first.0) (λ is. absurd (grind_qf only (is, found)))
+                (λ is. sym (same_on_the_right order key k first.0 is) ∙ greater)
+                (λ is. next k v (grind_qf only (is, found)) under))
+
+    -- ---- In the words of `range`'s contract
+
+    pub range_to : (map : List (K × V)) → in_range cmp map Unbounded (Included key) ≡ below up_to map
+    range_to map = take_below up_to map
+
+    pub range_from : (map : List (K × V)) → in_range cmp map (Included key) Unbounded ≡ not_below start_from map
+    range_from map = ap (drop (length (below start_from map))) (take-length map) ∙ drop_below start_from map
+
+    -- What `range(..=key).next_back()` and `range(key..).next()` give.
+    pub yields_before : (map range : List (K × V)) (it : Option (RefValue K × RefValue V)) (left : List (K × V))
+        → IsValid cmp map
+        → range ≡ in_range cmp map Unbounded (Included key)
+        → YieldsLastBy both_now range it left
+        → IsAtOrBefore cmp key map (elim it [ some it ↦ some (it.0.now, it.1.now) | none ↦ none ])
+    yields_before map _ none _ valid all gives =
+        none_before map valid.ascends (sym (range_to map) ∙ sym all ∙ gives.0)
+    yields_before map _ (some it) left valid all gives =
+        last_before map left (both_now it) valid.ascends (sym (range_to map) ∙ sym all ∙ gives)
+
+    pub yields_after : (map range : List (K × V)) (it : Option (RefValue K × RefValue V)) (left : List (K × V))
+        → IsValid cmp map
+        → range ≡ in_range cmp map (Included key) Unbounded
+        → YieldsFirstBy both_now range it left
+        → IsAtOrAfter cmp key map (elim it [ some it ↦ some (it.0.now, it.1.now) | none ↦ none ])
+    yields_after map _ none _ _ all gives = none_after map (sym (range_from map) ∙ sym all ∙ gives.0)
+    yields_after map _ (some it) left valid all gives =
+        first_after map (both_now it) left valid.ascends (sym (range_from map) ∙ sym all ∙ gives)

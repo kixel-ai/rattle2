@@ -1,0 +1,19 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/rangemap/mir"
+
+# What safe Rust can call.
+exports = [
+  "rangemap::cases::before_mut_cases",
+  "rangemap::cases::rangemap_cases",
+  "rangemap::export::impl-Keys::contains",
+  "rangemap::export::impl-Keys::insert",
+  "rangemap::export::impl-Keys::last_from",
+  "rangemap::export::impl-Keys::len",
+  "rangemap::export::impl-Keys::missing",
+  "rangemap::export::impl-Keys::new",
+  "rangemap::export::impl-Keys::overlaps",
+  "rangemap::export::impl-Keys::remove",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["rangemap::cases::before_mut_cases", "rangemap::cases::rangemap_cases"]

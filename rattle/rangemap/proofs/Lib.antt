@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.rangemap.crate.needs use
+    one_sided-at_or_after-returns-clause-found-goal, one_sided-at_or_before-returns-clause-found-goal
+from Rattle.rangemap.specs.Lemmas.OneSided use one_sided, yields_after, yields_before
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+
+pub mod Queries
+pub mod Runs
+
+pub ruleset default_tactic = (auto, one_sided)
+
+mod _ {𝓁} ⦃the-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub one_sided-at_or_before-returns-clause-found : one_sided-at_or_before-returns-clause-found-goal {𝓁}
+  one_sided-at_or_before-returns-clause-found generics known =
+      yields_before generics.K-Ord.total _ _ _ _ _ known.range.ensures.valid known.range.ensures.all
+        known.next_back.ensures.value.lower
+
+  pub one_sided-at_or_after-returns-clause-found : one_sided-at_or_after-returns-clause-found-goal {𝓁}
+  one_sided-at_or_after-returns-clause-found generics known =
+      yields_after generics.K-Ord.total _ _ _ _ _ known.range.ensures.valid known.range.ensures.all
+        known.next.ensures.value.lower

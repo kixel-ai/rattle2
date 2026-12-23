@@ -1,0 +1,13 @@
+[package]
+name = "rangemap"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+upstream = { package = "rangemap", version = "1.10.0" }
+
+[lints]
+workspace = true

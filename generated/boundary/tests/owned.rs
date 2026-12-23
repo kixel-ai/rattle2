@@ -136,30 +136,40 @@ fn a_shared_borrow_can_change_a_value() {
     assert_eq!(again.add(3), 6);
 }
 
-/// Whether a type has a marker. The method of the type itself comes before the one that each has.
-macro_rules! has {
-    ($Type:ty: $Marker:ident) => {{
-        struct Probe<T>(std::marker::PhantomData<T>);
-        trait Otherwise {
-            fn answer(&self) -> bool {
-                false
-            }
-        }
-        impl<T> Otherwise for Probe<T> {}
-        #[allow(dead_code, reason = "the types without the marker don't use it")]
-        impl<T: $Marker> Probe<T> {
-            fn answer(&self) -> bool {
-                true
-            }
-        }
-        Probe::<$Type>(std::marker::PhantomData).answer()
-    }};
+struct Probe<T>(std::marker::PhantomData<T>);
+
+/// What a type answers if it lacks the marker. Its own method, for those that have it, comes before this one.
+trait Otherwise {
+    fn is_send(&self) -> bool {
+        false
+    }
+
+    fn is_sync(&self) -> bool {
+        false
+    }
+}
+
+impl<T> Otherwise for Probe<T> {}
+
+impl<T: Send> Probe<T> {
+    fn is_send(&self) -> bool {
+        true
+    }
+}
+
+impl<T: Sync> Probe<T> {
+    fn is_sync(&self) -> bool {
+        true
+    }
 }
 
 #[test]
 fn markers_are_what_rattle_found() {
     macro_rules! markers {
-        ($($Type:ty),*) => { [$((stringify!($Type), has!($Type: Send), has!($Type: Sync))),*] };
+        ($($Type:ty),*) => { [$({
+            let probe = Probe::<$Type>(std::marker::PhantomData);
+            (stringify!($Type), probe.is_send(), probe.is_sync())
+        }),*] };
     }
     let found = markers![
         Column,

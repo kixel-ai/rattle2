@@ -16,7 +16,3 @@
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
-
-## Required
-
-- [Export owned Drop types, borrows, and Send/Sync in mir2rs](/quest/m1/mir2rs-owned.md) - safe Rust wrappers, borrows, and inherent methods for owned wire codec types

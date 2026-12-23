@@ -1,0 +1,297 @@
+//! Parked reads, by what can end their wait: moq-net's `model/expiry.rs`.
+//!
+//! So a write or a new group wakes only the reads that it can change something for. Waking all of them for each frame would
+//! cost a backlog of N reads N wakes each time.
+
+use kio::clock::Instant;
+use moq_coding::Timestamp;
+use std::collections::BTreeMap;
+use std::ops::Bound::{Excluded, Included};
+use std::time::Duration;
+
+/// An index of fewer lists isn't worth sweeping.
+const SWEEP_MIN: usize = 16;
+
+/// What the caller knows of its waiters.
+pub trait Waiting<W> {
+    /// Whether the read is still parked. One that returned or was dropped tells nobody.
+    fn is_parked(&self, waiter: &W) -> bool;
+}
+
+/// How many lists an index has when it is next swept, if it has this many now. Twice as many, so the lists that were added
+/// since pay for each sweep.
+fn sweep_at(len: usize) -> usize
+    ensures { len ≤ result }
+{
+    len.saturating_mul(2).max(SWEEP_MIN)
+}
+
+/// Parked reads by a key. A read may leave without a word, so the lists that all reads have left go once there are twice as
+/// many. So N reads cost a time in N, and not in its square.
+#[derive(Drop)]
+#[keyed_by(Ord)]
+struct Swept<K: Ord, W> {
+    lists: BTreeMap<K, Vec<W>>,
+    /// How many lists there are at the next sweep.
+    sweep: usize,
+}
+
+impl<K: Ord + Copy + Drop, W: Drop> Swept<K, W> {
+    fn new() -> Swept<K, W> {
+        Swept { lists: BTreeMap::new(), sweep: 0 }
+    }
+
+    fn park<P: Waiting<W>>(&mut self, key: K, waiter: W, waiting: &P) {
+        if self.lists.len() >= self.sweep {
+            self.sweep(waiting);
+        }
+        push(&mut self.lists, key, waiter);
+    }
+
+    #[cold]
+    fn sweep<P: Waiting<W>>(&mut self, waiting: &P) {
+        let mut left = Vec::new();
+        for (key, waiters) in self.lists.iter() {
+            let mut parked = false;
+            for waiter in waiters.iter() {
+                if waiting.is_parked(waiter) {
+                    parked = true;
+                    break;
+                }
+            }
+            if !parked {
+                left.push(*key);
+            }
+        }
+        for key in left.iter() {
+            self.lists.remove(key);
+        }
+        self.sweep = sweep_at(self.lists.len());
+    }
+
+    /// Lists went. The next sweep comes no later than it would for those that are left, so that reads which left cost what
+    /// there is now, and not what there once was. It never moves up, or many reads that leave could put it off for good.
+    fn drained(&mut self) {
+        self.sweep = self.sweep.min(sweep_at(self.lists.len()));
+    }
+
+    /// Takes the reads up to this key.
+    fn take_to(&mut self, last: &K, woken: &mut Vec<W>) {
+        for _ in 0..self.lists.len() {
+            match self.lists.first_key_value() {
+                Some((key, _)) if *key <= *last => {}
+                _ => break,
+            }
+            if let Some((_, mut list)) = self.lists.pop_first() {
+                woken.append(&mut list);
+            }
+        }
+        self.drained();
+    }
+
+    fn earliest(&self) -> Option<K> {
+        Some(*self.lists.first_key_value()?.0)
+    }
+}
+
+fn push<K: Ord + Drop, W: Drop>(lists: &mut BTreeMap<K, Vec<W>>, key: K, waiter: W) {
+    if let Some(list) = lists.get_mut(&key) {
+        list.push(waiter);
+        return;
+    }
+    let mut list = Vec::new();
+    list.push(waiter);
+    lists.insert(key, list);
+}
+
+/// Takes the reads from `first` on, up to `end`, which is included if `with_end` says so.
+fn take_from<W: Drop>(lists: &mut BTreeMap<u64, Vec<W>>, first: u64, end: u64, with_end: bool, woken: &mut Vec<W>) {
+    if first > end || (first == end && !with_end) {
+        return;
+    }
+    for _ in 0..lists.len() {
+        let to = if with_end { Included(&end) } else { Excluded(&end) };
+        let Some((key, _)) = lists.range((Included(&first), to)).next() else { break };
+        let key = *key;
+        if let Some(mut list) = lists.remove(&key) {
+            woken.append(&mut list);
+        }
+    }
+}
+
+/// The parked reads of one track.
+///
+/// Most reads wait for the newest timestamp to reach a deadline. Only a frame that is written moves that. Others wait for the
+/// wall clock, for a newer group, or for one group to arrive.
+#[derive(Drop)]
+pub struct Wakes<W> {
+    /// By deadline in whole microseconds, so never later than it is.
+    deadlines: Swept<u64, W>,
+    /// By the group that is read, until a group above it lands.
+    landings: BTreeMap<u64, Vec<W>>,
+    /// The same, for a group that is held from another copy of the track. Its own group landing here ends the wait too. This
+    /// copy may never have had it, so being below the oldest group here doesn't.
+    held: Swept<u64, W>,
+    /// By the group that has to arrive.
+    arrivals: Swept<u64, W>,
+    wall: Swept<Instant, W>,
+    /// The earliest wall deadline that the caller was asked to come back at.
+    armed: Option<Instant>,
+    /// The highest group that ever landed, or 0. One that fails later stays the highest.
+    newest: u64,
+}
+
+impl<W: Drop> Wakes<W> {
+    pub fn new() -> Wakes<W> {
+        Wakes {
+            deadlines: Swept::new(),
+            landings: BTreeMap::new(),
+            held: Swept::new(),
+            arrivals: Swept::new(),
+            wall: Swept::new(),
+            armed: None,
+            newest: 0,
+        }
+    }
+
+    /// A frame of this time was written. Gives the reads that it ends.
+    pub fn presented(&mut self, latest: Timestamp) -> Vec<W> {
+        let mut woken = Vec::new();
+        // A bare key is no time.
+        if let Some(at) = presented_micros(latest) {
+            self.deadlines.take_to(&at, &mut woken);
+        }
+        woken
+    }
+
+    /// Waits until the newest timestamp is `budget` after `reach`.
+    pub fn watch_deadline<P: Waiting<W>>(&mut self, reach: Timestamp, budget: Duration, waiter: W, waiting: &P) {
+        if let Some(deadline) = deadline(reach, budget) {
+            self.watch_micros(deadline, waiter, waiting);
+        }
+    }
+
+    /// Waits for a deadline that [`deadline`] gave.
+    pub fn watch_micros<P: Waiting<W>>(&mut self, deadline: u64, waiter: W, waiting: &P) {
+        self.deadlines.park(deadline, waiter, waiting);
+    }
+
+    /// Waits for the wall clock. Says whether this is earlier than what the caller was asked to come back at, which it then
+    /// has to change.
+    pub fn watch_wall<P: Waiting<W>>(&mut self, at: Instant, waiter: W, waiting: &P) -> bool {
+        self.wall.park(at, waiter, waiting);
+        let earlier = match self.armed {
+            Some(armed) => at < armed,
+            None => true,
+        };
+        if earlier {
+            self.armed = Some(at);
+        }
+        earlier
+    }
+
+    /// When the caller has to call [`Self::release_wall`].
+    pub fn armed(&self) -> Option<Instant> {
+        self.armed
+    }
+
+    /// Gives the reads that waited for this time or an earlier one.
+    pub fn release_wall(&mut self, now: Instant) -> Vec<W> {
+        let mut woken = Vec::new();
+        self.wall.take_to(&now, &mut woken);
+        self.armed = self.wall.earliest();
+        woken
+    }
+
+    /// Waits for a group above this one. Says whether one landed already, also if it is gone since.
+    pub fn watch_landing(&mut self, key: u64, waiter: W) -> bool {
+        push(&mut self.landings, key, waiter);
+        self.newest > key
+    }
+
+    /// Waits for this group or one above it, while holding it from another copy.
+    pub fn watch_held<P: Waiting<W>>(&mut self, key: u64, waiter: W, waiting: &P) {
+        self.held.park(key, waiter, waiting);
+    }
+
+    /// Waits until this group is here, or can't come any more.
+    pub fn watch_arrival<P: Waiting<W>>(&mut self, key: u64, waiter: W, waiting: &P) {
+        self.arrivals.park(key, waiter, waiting);
+    }
+
+    /// These groups arrived or can't come any more, both ends included. Gives the reads that waited for one.
+    pub fn arrived(&mut self, first: u64, last: u64) -> Vec<W> {
+        let mut woken = Vec::new();
+        take_from(&mut self.arrivals.lists, first, last, true, &mut woken);
+        self.arrivals.drained();
+        woken
+    }
+
+    /// A group landed. `below` is the next one beneath it, and `oldest` the first one that is still here, below which nothing
+    /// ends a read any more. Gives the reads that have a newer group now.
+    pub fn landed(&mut self, below: Option<u64>, key: u64, oldest: u64) -> Vec<W> {
+        self.newest = self.newest.max(key);
+        // Those reads can't get old any more, so nothing has to wake them.
+        for _ in 0..self.landings.len() {
+            match self.landings.first_key_value() {
+                Some((key, _)) if *key < oldest => {}
+                _ => break,
+            }
+            self.landings.pop_first();
+        }
+        let mut woken = Vec::new();
+        let first = below.unwrap_or(0);
+        take_from(&mut self.landings, first, key, false, &mut woken);
+        take_from(&mut self.held.lists, first, key, true, &mut woken);
+        self.held.drained();
+        woken
+    }
+
+    /// Every budget changed. Gives all reads.
+    pub fn wake_all(&mut self) -> Vec<W> {
+        let mut woken = Vec::new();
+        take_all(&mut self.deadlines, &mut woken);
+        drain(&mut self.landings, &mut woken);
+        take_all(&mut self.held, &mut woken);
+        take_all(&mut self.wall, &mut woken);
+        take_all(&mut self.arrivals, &mut woken);
+        self.armed = None;
+        woken
+    }
+
+    /// How many deadlines there are, and how many on the wall clock, also of reads that left.
+    pub fn indexed(&self) -> (usize, usize) {
+        (self.deadlines.lists.len(), self.wall.lists.len())
+    }
+}
+
+fn drain<K: Ord + Drop, W: Drop>(lists: &mut BTreeMap<K, Vec<W>>, woken: &mut Vec<W>) {
+    for _ in 0..lists.len() {
+        let Some((_, mut list)) = lists.pop_first() else { break };
+        woken.append(&mut list);
+    }
+}
+
+fn take_all<K: Ord + Copy + Drop, W: Drop>(index: &mut Swept<K, W>, woken: &mut Vec<W>) {
+    drain(&mut index.lists, woken);
+    index.sweep = 0;
+}
+
+/// When a group that reaches this time is too old under this budget, in whole microseconds, so never later than it is.
+/// `None` if no timestamp gets there.
+pub fn deadline(reach: Timestamp, budget: Duration) -> Option<u64> {
+    let deadline = presented_micros(reach)?.saturating_add(micros(budget.as_micros()));
+    if deadline == u64::MAX { None } else { Some(deadline) }
+}
+
+/// The time as [`Wakes::presented`] compares it.
+pub fn presented_micros(at: Timestamp) -> Option<u64> {
+    match at.as_micros() {
+        Ok(at) => Some(micros(at)),
+        Err(_) => None,
+    }
+}
+
+fn micros(count: u128) -> u64 {
+    if count > u64::MAX as u128 { u64::MAX } else { count as u64 }
+}

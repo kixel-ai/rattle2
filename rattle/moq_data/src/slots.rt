@@ -70,7 +70,9 @@ impl<T: Drop> Slots<T> {
     }
 
     /// The values and their keys, the oldest first.
-    pub fn iter(&self) -> btree_map::Iter<'_, u64, T> {
+    pub fn iter(&self) -> btree_map::Iter<'_, u64, T>
+        ensures ends { result.len < 2 ^ 64 }
+    {
         self.slots.iter()
     }
 

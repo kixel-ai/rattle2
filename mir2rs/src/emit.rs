@@ -9,17 +9,19 @@ use crate::layout::{Layout, Width};
 use crate::ops::{self, Scalar};
 use crate::surface::{Callback, Wrapped};
 use crate::syntax::{Constant, Inline, Term, Ty};
-use crate::types::{Environment, Held, Id, Result, Type, Types, pick};
+use crate::types::{Environment, HEAP, Held, Id, Result, Type, Types, pick};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
 
-/// Rattle's own symbols for the program's allocator. We give them Rust's.
-const ALLOCATOR: &str = "global::extern-";
-
 /// Whether Rattle's own heap keeps a freed block of this size. It is only a hint, whose contract allows any answer, and
 /// a program with Rust's allocator has none.
 const HAS_KEPT: &str = "heap::alloc::kept::has";
+
+/// What a call or a constant is if its witness is of another trait. That is undefined, so Rattle proved that nothing
+/// gets there. But a `dyn` of several traits is named after their number and shape, so `with_witness` also writes its body
+/// for tables that can't be there, and in those the parts are of other traits.
+pub const NEVER: &str = "rt::abort()";
 
 /// A function with its generic arguments.
 pub type Instance = (String, Vec<Id>);
@@ -213,6 +215,11 @@ impl Emitter<'_, '_> {
         if !self.types.program.functions.contains_key(path) {
             return Err(format!("the function {path} isn't in the input"));
         }
+        if arguments.iter().any(|&it| self.types.nests_too_deeply(it)) {
+            return Err(format!(
+                "no translation for {path}, which needs a copy for each of endless types"
+            ));
+        }
         let key = (path.to_string(), arguments.to_vec());
         let (number, is_new) = self.functions.number(&key);
         if is_new {
@@ -243,7 +250,7 @@ impl Emitter<'_, '_> {
         let program = self.types.program;
         let function = &program.functions[path];
         let environment = self.types.instantiate(&function.generics, arguments, 0)?;
-        if let Some(operation) = path.strip_prefix(ALLOCATOR) {
+        if let Some(operation) = path.strip_prefix(HEAP) {
             return self.allocator_text(name, path, operation);
         }
         if path == HAS_KEPT {
@@ -266,7 +273,12 @@ impl Emitter<'_, '_> {
         for parameter in &parameters {
             words.push(self.types.name(*parameter));
         }
-        let has = |expected: &[&str]| words == expected;
+        // The first is `&self`, which says nothing.
+        let has = |expected: &[&str]| {
+            words
+                .split_first()
+                .is_some_and(|(first, rest)| first == "non_null" && rest == expected)
+        };
         let call = match operation {
             "allocate" if has(&["usize", "usize"]) => "rt::allocate(a, b, false)",
             "allocate_zeroed" if has(&["usize", "usize"]) => "rt::allocate(a, b, true)",
@@ -275,7 +287,7 @@ impl Emitter<'_, '_> {
             }
             "deallocate" if has(&["raw_pointer", "usize", "usize"]) => {
                 return Ok(format!(
-                    "pub unsafe fn {name}(a: *mut u8, b: usize, c: usize) {{\n    rt::deallocate(a, b, c)\n}}\n"
+                    "pub unsafe fn {name}(_: *mut u8, a: *mut u8, b: usize, c: usize) {{\n    rt::deallocate(a, b, c)\n}}\n"
                 ));
             }
             _ => return Err(format!("no translation for the allocator's `{operation}`")),
@@ -294,7 +306,7 @@ impl Emitter<'_, '_> {
         }
         let result = self.ty(result)?;
         let mut parameters = String::new();
-        for (parameter, name) in words.iter().zip(["a", "b", "c", "d"]) {
+        for (parameter, name) in words.iter().zip(["_", "a", "b", "c", "d"]) {
             let ty = if parameter == "usize" {
                 "usize"
             } else {
@@ -376,12 +388,13 @@ impl Emitter<'_, '_> {
                     self.constant_of(witness, &dispatch.trait_name, *index, ty)?
                 }
                 Purpose::Call(method) | Purpose::Pointer(method) => {
-                    let (path, arguments) = self.types.method(
+                    let found = self.types.method(
                         witness,
                         &dispatch.trait_name,
                         method.index,
                         &method.more,
                     )?;
+                    let (path, arguments) = found.ok_or("a table is of another trait")?;
                     let (parameters, result) = self.signature(&path, &arguments)?;
                     if let Purpose::Pointer(_) = dispatch.purpose {
                         let name = self.function(&path, &arguments)?;
@@ -392,7 +405,10 @@ impl Emitter<'_, '_> {
                         if own != asked {
                             // A call with other types would be undefined, so this table never gets here. But Rattle
                             // takes `usize` and `u64` for one type.
-                            if self.name_in_rattle(&own) == self.name_in_rattle(&asked) {
+                            let [own, asked] = [own, asked].map(|it| -> Vec<Id> {
+                                it.into_iter().map(|it| self.types.in_rattle(it)).collect()
+                            });
+                            if own == asked {
                                 return Err(format!(
                                     "no translation for a call of {path} that takes a `usize` for a `u64`"
                                 ));
@@ -430,10 +446,10 @@ impl Emitter<'_, '_> {
     }
 
     /// `is_same` compares tables. That is wrong if two of `Any` are for types that Rattle takes for one.
-    pub fn check_types_differ(&self) -> Result<()> {
+    pub fn check_types_differ(&mut self) -> Result<()> {
         let mut seen = HashMap::new();
-        for &table in self.tables.iter() {
-            if let Some(other) = seen.insert(self.name_in_rattle(&[table]), table) {
+        for table in self.tables.clone() {
+            if let Some(other) = seen.insert(self.types.in_rattle(table), table) {
                 return Err(format!(
                     "no translation for `is_same` with both {} and {}",
                     self.types.name(other),
@@ -442,14 +458,6 @@ impl Emitter<'_, '_> {
             }
         }
         Ok(())
-    }
-
-    fn name_in_rattle(&self, ids: &[Id]) -> String {
-        let names: Vec<String> = ids.iter().map(|&it| self.types.name(it)).collect();
-        names
-            .join(", ")
-            .replace("usize", "u64")
-            .replace("isize", "i64")
     }
 
     /// The value of a witness's constant.
@@ -461,8 +469,9 @@ impl Emitter<'_, '_> {
         ty: Id,
     ) -> Result<String> {
         match self.types.constant(witness, trait_name, index)? {
-            Held::Number(number) => self.word(number),
-            Held::Static(path) => {
+            None => Ok(NEVER.into()),
+            Some(Held::Number(number)) => self.word(number),
+            Some(Held::Static(path)) => {
                 let name = self.static_name(&path)?;
                 Ok(format!("{name}.get().cast::<{}>().read()", self.ty(ty)?))
             }
@@ -478,6 +487,10 @@ impl Emitter<'_, '_> {
 
     pub fn static_name(&mut self, path: &str) -> Result<String> {
         if !self.types.program.statics.contains_key(path) {
+            // An item of Rattle's runtime, such as its arguments, is in no crate, so it has only a number.
+            if path.starts_with('#') {
+                return Err("no translation for a static of Rattle's runtime".into());
+            }
             return Err(format!("the static {path} isn't in the input"));
         }
         let (number, is_new) = self.statics.number(&path.to_string());

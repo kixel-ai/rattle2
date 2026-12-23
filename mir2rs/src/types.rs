@@ -1,14 +1,26 @@
 //! Types and witnesses with nothing generic left. `logic/semantics/language/src/Types.antt` in Rattle has the rules.
 
 use crate::layout::{Layout, Width};
-use crate::syntax::{Format, Generics, ImplConstant, Int, Program, Term, Ty};
+use crate::syntax::{Callee, Format, Generics, ImplConstant, Int, Program, Statement, Term, Ty};
 use std::collections::HashMap;
 use std::rc::Rc;
+
+/// Rattle's own heap, whose place Rust's allocator takes. A program's `global::extern-allocate` and the like call it,
+/// unless the program has another `#[global_allocator]`, which can call it too.
+pub const HEAP: &str = "heap::alloc::impl-Allocator-for-Heap::";
 
 pub type Result<T> = std::result::Result<T, String>;
 
 /// Rattle's default `--max-type-depth`.
 const MAX_DEPTH: usize = 128;
+
+/// How long a name can get before the rest is left out. A type that has another twice has its name twice too, so one of a
+/// few levels can have a name that is too long to write.
+const MAX_NAME: usize = 2000;
+
+/// How deeply a function's generic arguments can nest. Rattle shares one body between all of them, so a function can call
+/// itself with a larger type each time. We write one for each, and would never end.
+const MAX_NESTING: usize = 2 * MAX_DEPTH;
 
 /// A type, a number or a witness. Two are equal only if they are the same one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -47,8 +59,12 @@ pub enum Held {
 pub struct Types<'p> {
     pub program: &'p Program,
     types: Vec<Type>,
+    /// How deeply each of these nests.
+    nesting: Vec<usize>,
     ids: HashMap<Type, Id>,
     environments: HashMap<Id, Rc<Environment>>,
+    /// What `in_rattle` found.
+    same: HashMap<Id, Id>,
     pub(crate) layouts: HashMap<(Id, Width), Rc<Layout>>,
 }
 
@@ -68,8 +84,10 @@ impl<'p> Types<'p> {
         Types {
             program,
             types: Vec::new(),
+            nesting: Vec::new(),
             ids: HashMap::new(),
             environments: HashMap::new(),
+            same: HashMap::new(),
             layouts: HashMap::new(),
         }
     }
@@ -79,44 +97,137 @@ impl<'p> Types<'p> {
             return id;
         }
         let id = Id(self.types.len());
+        let parts = match &ty {
+            Type::Array(inner, _) | Type::Simd(inner, _) | Type::MaybeUninit(inner) => {
+                std::slice::from_ref(inner)
+            }
+            Type::Named(_, arguments) | Type::Witness(_, arguments) => arguments,
+            _ => &[],
+        };
+        let deepest = parts.iter().map(|it| self.nesting[it.0]).max();
+        self.nesting.push(deepest.map_or(0, |it| it + 1));
         self.types.push(ty.clone());
         self.ids.insert(ty, id);
         id
+    }
+
+    pub fn nests_too_deeply(&self, id: Id) -> bool {
+        self.nesting[id.0] > MAX_NESTING
     }
 
     pub fn get(&self, id: Id) -> &Type {
         &self.types[id.0]
     }
 
-    /// As MIR would write it.
+    /// As MIR would write it, for people. Two types can share one, since it ends early if it gets too long.
     pub fn name(&self, id: Id) -> String {
-        match self.get(id) {
-            Type::Unit => "()".into(),
-            Type::Bool => "bool".into(),
-            Type::Usize => "usize".into(),
-            Type::Isize => "isize".into(),
-            Type::RawPointer => "raw_pointer".into(),
-            Type::NonNull => "non_null".into(),
-            Type::Int(int) => int.rust().into(),
-            Type::Float(Format::F32) => "f32".into(),
-            Type::Float(Format::F64) => "f64".into(),
-            Type::MaybeNan(Format::F32) => "maybe_nan_f32".into(),
-            Type::MaybeNan(Format::F64) => "maybe_nan_f64".into(),
-            Type::Array(element, len) => format!("[{}; {len}]", self.name(*element)),
-            Type::Simd(lane, count) => format!("simd [{}; {count}]", self.name(*lane)),
-            Type::MaybeUninit(inner) => format!("maybe_uninit {}", self.name(*inner)),
-            Type::Named(name, arguments) => format!("{name}{}", self.names(arguments)),
-            Type::Const(number) => number.to_string(),
-            Type::Witness(name, arguments) => format!("impl {name}{}", self.names(arguments)),
-        }
+        let mut text = String::new();
+        self.write_name(id, &mut text);
+        text
     }
 
     pub fn names(&self, arguments: &[Id]) -> String {
-        if arguments.is_empty() {
-            return String::new();
+        let mut text = String::new();
+        self.write_names(arguments, &mut text);
+        text
+    }
+
+    fn write_name(&self, id: Id, text: &mut String) {
+        if text.len() > MAX_NAME {
+            if !text.ends_with("..") {
+                *text += "..";
+            }
+            return;
         }
-        let names: Vec<String> = arguments.iter().map(|&it| self.name(it)).collect();
-        format!("<{}>", names.join(", "))
+        match self.get(id) {
+            Type::Unit => *text += "()",
+            Type::Bool => *text += "bool",
+            Type::Usize => *text += "usize",
+            Type::Isize => *text += "isize",
+            Type::RawPointer => *text += "raw_pointer",
+            Type::NonNull => *text += "non_null",
+            Type::Int(int) => *text += int.rust(),
+            Type::Float(Format::F32) => *text += "f32",
+            Type::Float(Format::F64) => *text += "f64",
+            Type::MaybeNan(Format::F32) => *text += "maybe_nan_f32",
+            Type::MaybeNan(Format::F64) => *text += "maybe_nan_f64",
+            Type::Array(element, len) => {
+                *text += "[";
+                self.write_name(*element, text);
+                *text += &format!("; {len}]");
+            }
+            Type::Simd(lane, count) => {
+                *text += "simd [";
+                self.write_name(*lane, text);
+                *text += &format!("; {count}]");
+            }
+            Type::MaybeUninit(inner) => {
+                *text += "maybe_uninit ";
+                self.write_name(*inner, text);
+            }
+            Type::Named(name, arguments) => {
+                *text += name;
+                self.write_names(arguments, text);
+            }
+            Type::Const(number) => *text += &number.to_string(),
+            Type::Witness(name, arguments) => {
+                *text += "impl ";
+                *text += name;
+                self.write_names(arguments, text);
+            }
+        }
+    }
+
+    fn write_names(&self, arguments: &[Id], text: &mut String) {
+        for (index, &it) in arguments.iter().enumerate() {
+            *text += if index == 0 { "<" } else { ", " };
+            self.write_name(it, text);
+            // All of the others would end here too.
+            if text.len() > MAX_NAME {
+                break;
+            }
+        }
+        if !arguments.is_empty() {
+            *text += ">";
+        }
+    }
+
+    /// The same for each two that Rattle takes for one, as it does `usize` and `u64`.
+    pub fn in_rattle(&mut self, id: Id) -> Id {
+        if let Some(&it) = self.same.get(&id) {
+            return it;
+        }
+        let path = |it: String| it.replace("usize", "u64").replace("isize", "i64");
+        let ty = match self.get(id).clone() {
+            Type::Usize => Type::Int(Int::U64),
+            Type::Isize => Type::Int(Int::I64),
+            Type::Array(element, len) => Type::Array(self.in_rattle(element), len),
+            Type::Simd(lane, count) => Type::Simd(self.in_rattle(lane), count),
+            Type::MaybeUninit(inner) => Type::MaybeUninit(self.in_rattle(inner)),
+            Type::Named(name, arguments) => Type::Named(
+                path(name),
+                arguments.iter().map(|&it| self.in_rattle(it)).collect(),
+            ),
+            Type::Witness(name, arguments) => Type::Witness(
+                path(name),
+                arguments.iter().map(|&it| self.in_rattle(it)).collect(),
+            ),
+            ty => ty,
+        };
+        let same = self.intern(ty);
+        self.same.insert(id, same);
+        same
+    }
+
+    /// Whether the program's allocator is Rattle's own heap, for which Rust's allocator stands in.
+    pub fn has_own_heap(&self) -> bool {
+        let is_heap = |statement: &Statement| matches!(statement, Statement::Call(_, Callee::Function(path, _), _) if path.starts_with(HEAP));
+        let functions = &self.program.functions;
+        let body = |name: &str| functions.get(name).and_then(|it| it.body.as_ref().ok());
+        ["allocate", "deallocate"].iter().all(|it| {
+            // A program with neither has no use for one.
+            body(&format!("global::extern-{it}")).is_none_or(|it| it.iter().any(is_heap))
+        })
     }
 
     pub fn resolve(&mut self, ty: Ty, environment: &Environment) -> Result<Id> {
@@ -253,32 +364,41 @@ impl<'p> Types<'p> {
         Ok(&self.implementation(witness, 0)?.0.trait_name)
     }
 
-    /// The function that a method is, with its arguments.
+    /// The function that a method is, with its arguments, or `None` if the witness is of another trait.
     pub fn method(
         &mut self,
         witness: Id,
         trait_name: &str,
         index: usize,
         more: &[Id],
-    ) -> Result<(String, Vec<Id>)> {
+    ) -> Result<Option<(String, Vec<Id>)>> {
         let (it, environment) = self.implementation(witness, 0)?;
         if it.trait_name != trait_name {
-            return Err(format!("{} is of another trait", self.name(witness)));
+            return Ok(None);
         }
         let (name, own) = it
             .methods
             .get(index)
             .ok_or(format!("{} has no method {index}", self.name(witness)))?;
-        Ok((name.clone(), [&pick(&environment, own)?[..], more].concat()))
+        Ok(Some((
+            name.clone(),
+            [&pick(&environment, own)?[..], more].concat(),
+        )))
     }
 
-    pub fn constant(&mut self, witness: Id, trait_name: &str, index: usize) -> Result<Held> {
+    /// `None` is as for `method`.
+    pub fn constant(
+        &mut self,
+        witness: Id,
+        trait_name: &str,
+        index: usize,
+    ) -> Result<Option<Held>> {
         let (it, _) = self.implementation(witness, 0)?;
         let Type::Witness(_, arguments) = self.get(witness).clone() else {
             unreachable!("only a witness has an impl");
         };
         if it.trait_name != trait_name {
-            return Err(format!("{} is of another trait", self.name(witness)));
+            return Ok(None);
         }
         let argument = |parameter: usize| {
             arguments
@@ -288,12 +408,12 @@ impl<'p> Types<'p> {
         };
         match it.constants.get(index) {
             None => Err(format!("{} has no constant {index}", self.name(witness))),
-            Some(ImplConstant::Static(name)) => Ok(Held::Static(name.clone())),
+            Some(ImplConstant::Static(name)) => Ok(Some(Held::Static(name.clone()))),
             Some(ImplConstant::Forwarded(parameter, trait_name, index)) => {
                 self.constant(argument(*parameter)?, trait_name, *index)
             }
             Some(ImplConstant::Parameter(parameter)) => match self.get(argument(*parameter)?) {
-                Type::Const(number) => Ok(Held::Number(*number)),
+                Type::Const(number) => Ok(Some(Held::Number(*number))),
                 _ => Err(format!("t{parameter} isn't a number")),
             },
         }

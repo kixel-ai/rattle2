@@ -1,0 +1,62 @@
+//! Stands in for Rust that works on buffers, as a cipher or a compressor does. `mir2rs` calls the Rust.
+//!
+//! What a proof learns here is only as true as that Rust. Tests compare the two.
+
+/// Every byte counts, and so does its place.
+pub fn checksum(bytes: &[u8]) -> u32 {
+    let mut sum: u32 = 1;
+    for it in bytes.iter() {
+        sum = sum.wrapping_mul(16777619) ^ (*it as u32);
+    }
+    sum
+}
+
+/// Changes each byte by those of the key in turn.
+pub fn mask(key: [u8; 4], bytes: &mut [u8]) {
+    let mut at: usize = 0;
+    for it in bytes.iter_mut() {
+        *it ^= key[at % 4];
+        at = at.wrapping_add(1);
+    }
+}
+
+/// Writes two digits for each byte, and gives how many. If they don't fit it writes nothing, and gives how many do.
+pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize> {
+    let room = out.len() / 2;
+    if bytes.len() > room {
+        return Err(room);
+    }
+    let mut at: usize = 0;
+    for it in bytes.iter() {
+        for digit in [*it / 16, *it % 16] {
+            if let Some(place) = out.get_mut(at) {
+                *place = if digit < 10 { 48 + digit } else { 87 + digit % 16 };
+            }
+            at = at.wrapping_add(1);
+        }
+    }
+    Ok(at)
+}
+
+/// Where the byte is first.
+pub fn find(bytes: &[u8], byte: u8) -> Option<usize> {
+    let mut at: usize = 0;
+    for it in bytes.iter() {
+        if *it == byte {
+            return Some(at);
+        }
+        at = at.wrapping_add(1);
+    }
+    None
+}
+
+/// Takes the zeros off the end, and says if there were any.
+pub fn trimmed(bytes: Vec<u8>) -> (Vec<u8>, bool) {
+    let mut bytes = bytes;
+    let mut is_shorter = false;
+    while let Some(0) = bytes.last().copied() {
+        bytes.pop();
+        is_shorter = true;
+    }
+    (bytes, is_shorter)
+}

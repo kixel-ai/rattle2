@@ -62,6 +62,35 @@ exports = [
   "boundary::owned::impl-Shared::new",
   "boundary::owned::impl-Vault::deposit",
   "boundary::owned::impl-Vault::new",
+  "boundary::values::add_sample",
+  "boundary::values::chosen",
+  "boundary::values::coded",
+  "boundary::values::last_mut",
+  "boundary::values::last_shelf",
+  "boundary::values::piped",
+  "boundary::values::repeat",
+  "boundary::values::samples_number",
+  "boundary::values::scaled",
+  "boundary::values::sent",
+  "boundary::values::sentence",
+  "boundary::values::shelves",
+  "boundary::values::turn",
+  "boundary::values::values_cases",
+  "boundary::values::widest",
+  "boundary::values::words",
+  "boundary::values::impl-Code::gap",
+  "boundary::values::impl-Message::into_parts",
+  "boundary::values::impl-Message::new",
+  "boundary::values::impl-Message::number",
+  "boundary::values::impl-Message::push",
+  "boundary::values::impl-Noisy::amount",
+  "boundary::values::impl-Noisy::new",
+  "boundary::values::impl-Sample::moved",
+  "boundary::values::impl-Sample::new",
+  "boundary::values::impl-Sample::raise",
+  "boundary::values::impl-Shelf::note",
+  "boundary::values::impl-Wide::grow",
+  "boundary::values::impl-Wide::low",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -78,8 +107,10 @@ interpreted = [
   "boundary::reverse_cases",
   "boundary::owned::owned_cases",
   "boundary::crossing::crossing_cases",
+  "boundary::values::values_cases",
 ]
 
-# Rattle proves the crate with its own crate, and Rust runs it with this module. The tests compare the two.
+# Rattle proves the crate with its own crates, and Rust runs it with these modules. The tests compare the two.
 [stand-ins]
 clock = "stand_ins::clock"
+codec = "stand_ins::codec"

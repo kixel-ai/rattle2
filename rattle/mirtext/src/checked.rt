@@ -64,8 +64,8 @@ impl Checked {
         found
     }
 
-    /// The paths of the crate's own types, and of each `Vec` that is the library's, in each parameter of a function and
-    /// in its result, in the order in which the source names them.
+    /// The paths of the crate's own types, and of each `Vec` and `String` that is the library's, in each parameter of a
+    /// function and in its result, in the order in which the source names them.
     pub fn types_of(&self, function: &Item) -> Result<(Vec<String>, String), String> {
         let ItemKind::Function(signature) = function.kind() else {
             return Err(format!("{} isn't a function", function.path().as_str()));
@@ -85,9 +85,13 @@ impl Checked {
     fn names_in(&self, table: &Table, ty: Ty) -> String {
         let mut names = String::new();
         let vec = ItemId::root("alloc").child("vec").child("Vec");
+        let string = ItemId::root("std").child("string").child("String");
         // MIR doesn't say where a `&mut Vec<u8>` leads, and another crate could have a `Vec` too.
         if matches!(table.head_at(ty), Head::Named(id) if id == vec) {
             names.push_str(" \"alloc::vec::Vec\"");
+        }
+        if matches!(table.head_at(ty), Head::Named(id) if id == string) {
+            names.push_str(" \"std::string::String\"");
         }
         if let Head::Named(id) = table.head_at(ty)
             && let Some(item) = self.by_id(id)

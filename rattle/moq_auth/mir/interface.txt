@@ -159,7 +159,7 @@ public_impl moq_auth::error "fmt::Display" for "Error"
 public_fn moq_auth::error::shown {
     generic "T"
     parameter "&T"
-    result "String"
+    result "String" "std::string::String"
 }
 public_type moq_auth::grant::Grant {
     derive "Clone"
@@ -664,7 +664,7 @@ public_type moq_auth::wire::Grants {
 public_fn "moq_auth::wire::impl-Grants::decode" {
     on "Grants" "moq_auth::wire::Grants"
     receiver "self" "moq_auth::wire::Grants"
-    result "Result<(Access, Access), String>" "moq_auth::access::Access" "moq_auth::access::Access"
+    result "Result<(Access, Access), String>" "moq_auth::access::Access" "moq_auth::access::Access" "std::string::String"
     clause "ensures"
     clause "ensures"
 }
@@ -675,13 +675,13 @@ public_fn moq_auth::wire::read {
 }
 public_fn moq_auth::wire::written {
     parameter "&Prefix"
-    result "String"
+    result "String" "std::string::String"
     clause "ensures"
 }
 public_fn moq_auth::wire::link {
     parameter "Option<Link>" "moq_auth::grant::Link"
     parameter "Option<bool>"
-    result "Result<Option<Link>, String>" "moq_auth::grant::Link"
+    result "Result<Option<Link>, String>" "moq_auth::grant::Link" "std::string::String"
     clause "ensures"
     clause "ensures"
     clause "ensures"

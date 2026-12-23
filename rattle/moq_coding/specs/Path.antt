@@ -1,0 +1,30 @@
+-- Paths on the wire, and lists of numbers.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.kixel_net.specs.Path use IsPath, IsShallow
+from Rattle.moq_coding.specs.Lists use Every, each
+from Rattle.moq_coding.specs.Varint use Fits, varint
+from Rattle.moq_coding.types use coding-varint-Form as Form
+from native.Bool use eqb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+unfoldable pub slashes : List ℕ → ℕ
+slashes [] = 0
+slashes (byte ∷ rest) = cond (eqb byte 47) (1 + slashes rest) (slashes rest)
+
+-- The segments, if every `/` separates two.
+abbrev pub wire_depth : List ℕ → ℕ
+wire_depth text = cond (eqb (length text) 0) 0 (1 + slashes text)
+
+-- A path that the wire can carry.
+abbrev pub IsWirePath : List ℕ → Type 0
+IsWirePath text = IsPath text × IsShallow text × (wire_depth text ≤ 32)
+
+-- Numbers after how many there are.
+abbrev pub counted : Form → List ℕ → List ℕ
+counted form values = varint form (length values) ++ each (varint form) values
+
+abbrev pub AllFit : Form → List ℕ → Type 0
+AllFit form = Every (Fits form)

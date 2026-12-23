@@ -1,0 +1,93 @@
+//! The messages of moq-transport, by number.
+
+use moq_coding::Version as Either;
+use moq_coding::coding::{DecodeError, Decoder, Encoder};
+use moq_ietf::{
+    Fetch, FetchHeader, FetchObject, FetchOk, FetchType, GoAway, GroupHeader, Location, Message, Namespace, NamespaceDone,
+    ObjectDatagram, Parameters, Publish, PublishDone, PublishNamespace, PublishNamespaceUpdate, PublishOk, PublishSkipped,
+    RequestError, RequestOk, Subscribe, SubscribeNamespace, SubscribeOk, SubscribeTracks, SubscribeUpdate, TrackStatus,
+    Version, message,
+};
+use moq_lite::handshake::Setup;
+
+use crate::Decoded;
+
+/// The version of this draft.
+pub fn version(draft: u8) -> Option<Version> {
+    match draft {
+        18 => Some(Version::Draft18),
+        20 => Some(Version::Draft20),
+        22 => Some(Version::Draft22),
+        23 => Some(Version::Draft23),
+        _ => None,
+    }
+}
+
+/// Reads a message with its size, and writes it again.
+fn sized<'a, M: Message<'a> + Drop>(bytes: &'a [u8], version: Version) -> Result<Decoded, DecodeError> {
+    let mut r = Decoder::new(bytes, version.form());
+    let msg = message::decode::<M>(&mut r, version)?;
+    let mut w = Encoder::new(Vec::new(), version.form());
+    let written = message::encode(&msg, &mut w, version);
+    Ok(Decoded::new(r.position(), written, w))
+}
+
+/// Reads one that has its own layout, and writes it again.
+macro_rules! own {
+    ($Type:ident, $bytes:ident, $form:expr $(, $version:expr)?) => {{
+        let mut r = Decoder::new($bytes, $form);
+        let msg = $Type::decode(&mut r $(, $version)?)?;
+        let mut w = Encoder::new(Vec::new(), $form);
+        let written = msg.encode(&mut w $(, $version)?);
+        Ok(Decoded::new(r.position(), written, w))
+    }};
+}
+
+/// Reads the message with this number.
+pub fn decode(version: Version, kind: u8, bytes: &[u8]) -> Result<Decoded, DecodeError> {
+    match kind {
+        0 => sized::<GoAway>(bytes, version),
+        1 => sized::<Fetch>(bytes, version),
+        2 => sized::<FetchOk>(bytes, version),
+        3 => own!(FetchHeader, bytes, version.form()),
+        4 => own!(FetchType, bytes, version.form()),
+        5 => sized::<PublishNamespace>(bytes, version),
+        6 => sized::<TrackStatus>(bytes, version),
+        7 => sized::<Publish>(bytes, version),
+        8 => sized::<PublishOk>(bytes, version),
+        9 => sized::<PublishDone>(bytes, version),
+        10 => sized::<PublishSkipped>(bytes, version),
+        11 => sized::<Subscribe>(bytes, version),
+        12 => sized::<SubscribeOk>(bytes, version),
+        13 => sized::<SubscribeUpdate>(bytes, version),
+        14 => sized::<SubscribeNamespace>(bytes, version),
+        15 => sized::<Namespace>(bytes, version),
+        16 => sized::<NamespaceDone>(bytes, version),
+        17 => sized::<RequestOk>(bytes, version),
+        18 => sized::<RequestError>(bytes, version),
+        19 => own!(GroupHeader, bytes, version.form()),
+        20 => {
+            let mut r = Decoder::new(bytes, version.form());
+            let msg = Parameters::decode(&mut r, version)?;
+            let mut w = Encoder::new(Vec::new(), version.form());
+            let written = msg.encode(&mut w);
+            Ok(Decoded::new(r.position(), written, w))
+        }
+        21 => own!(Location, bytes, version.form()),
+        22 => own!(FetchObject, bytes, version.form(), version),
+        23 => sized::<PublishNamespaceUpdate>(bytes, version),
+        24 => own!(ObjectDatagram, bytes, version.form()),
+        25 => sized::<SubscribeTracks>(bytes, version),
+        26 => {
+            let either = Either::Ietf(version);
+            let mut r = Decoder::new(bytes, either.form());
+            let msg = Setup::decode(&mut r, either)?;
+            // A session reads the options right after.
+            Parameters::decode(&mut Decoder::new(msg.parameters, version.form()), version)?;
+            let mut w = Encoder::new(Vec::new(), either.form());
+            let written = msg.encode(&mut w, either);
+            Ok(Decoded::new(r.position(), written, w))
+        }
+        _ => Err(DecodeError::InvalidMessage(kind as u64)),
+    }
+}

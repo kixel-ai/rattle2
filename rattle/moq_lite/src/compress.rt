@@ -1,0 +1,200 @@
+//! Lite-07 announce compression: an ANNOUNCE_START may copy the head of a live announcement's path, naming that base by its
+//! distance back from the stream's next unassigned Announce ID.
+//!
+//! The codec in `announce` stays stateless and carries bases as they travel. The decoder here resolves them against the
+//! stream's live announcements, which the subscriber has to track anyway, and the encoder picks them.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use moq_coding::coding::{Form, varint};
+use moq_coding::path::{MAX_PARTS, wire_depth};
+use moq_coding::{Error, Path, SessionError};
+
+use crate::{PathRef, Version};
+
+const VIOLATION: Error = Error::Session(SessionError::ProtocolViolation);
+
+/// Resolves `path` against the live suffix `base` names, or gives `None` when the result is no path this node can hold. Naming a
+/// head `base` lacks is the sender's own fault.
+fn resolve(base: &Path, path: &PathRef) -> Result<Option<Path>, Error> {
+    let Ok(keep) = usize::try_from(path.keep) else { return Err(VIOLATION) };
+    match base.head_join(keep, &path.rest) {
+        None => Err(VIOLATION),
+        Some(Ok(suffix)) if wire_depth(suffix.as_str()) <= MAX_PARTS => Ok(Some(suffix)),
+        Some(_) => Ok(None),
+    }
+}
+
+/// Resolves the bases on a received announce stream. Only used on versions with announce ids; before lite-06 nothing is ever
+/// referenced, so nothing is recorded.
+#[derive(Clone, Default, Drop)]
+pub struct AnnounceDecoder {
+    next: u64,
+    /// The live announcements by Announce ID, each with its wire suffix, which is all a base can name. One whose path was
+    /// refused has none, and a base names it only to be refused too.
+    live: BTreeMap<u64, Option<Path>>,
+}
+
+impl AnnounceDecoder {
+    /// The announcement that `distance` back from the next one names.
+    fn base(&self, distance: u64) -> Result<&Option<Path>, Error> {
+        let Some(id) = self.next.checked_sub(distance) else { return Err(VIOLATION) };
+        self.live.get(&id).ok_or(VIOLATION)
+    }
+
+    /// An ANNOUNCE_START: assign it the next id, and resolve its suffix, or `None` when that suffix, or the base it names, is no
+    /// path this node can hold.
+    pub fn start(&mut self, suffix: Option<PathRef>) -> Result<Option<Path>, Error> {
+        let suffix = match suffix {
+            None => None,
+            Some(suffix) => {
+                if suffix.base == 0 {
+                    Some(suffix.rest)
+                } else {
+                    match self.base(suffix.base)? {
+                        Some(base) => resolve(base, &suffix)?,
+                        None => None,
+                    }
+                }
+            }
+        };
+        let Some(next) = self.next.checked_add(1) else { return Err(VIOLATION) };
+        self.live.insert(self.next, suffix.clone());
+        self.next = next;
+        Ok(suffix)
+    }
+
+    /// The id the last start assigned.
+    pub fn last(&self) -> u64 {
+        self.next.saturating_sub(1)
+    }
+
+    /// The suffix of the live id an ANNOUNCE_UPDATE names, which stays live. An id whose path was refused has none.
+    pub fn get(&self, id: u64) -> Result<Path, Error> {
+        match self.live.get(&id) {
+            Some(Some(suffix)) => Ok(suffix.clone()),
+            _ => Err(VIOLATION),
+        }
+    }
+
+    /// An ANNOUNCE_END: retire the id, returning its suffix, or `None` if it was refused.
+    pub fn end(&mut self, id: u64) -> Result<Option<Path>, Error> {
+        self.live.remove(&id).ok_or(VIOLATION)
+    }
+}
+
+/// Picks the bases for an outgoing announce stream, and assigns Announce IDs on versions that have them. Only lite-07 keeps the
+/// live set, since nothing earlier can name a base.
+///
+/// A base is used only when it encodes smaller than the literal.
+#[derive(Clone, Drop)]
+pub struct AnnounceEncoder {
+    version: Version,
+    next: u64,
+    live: BTreeMap<u64, Path>,
+    /// The live ids under each head of a live path, so the entry sharing the longest head with a query is found at a cost that
+    /// grows with the query's length rather than with the number of entries.
+    heads: BTreeMap<Path, BTreeSet<u64>>,
+}
+
+/// The heads of `path`, from its first segment to all of it.
+fn heads(path: &Path) -> Vec<Path> {
+    let mut heads = Vec::new();
+    for parts in 1..=MAX_PARTS {
+        match path.head(parts) {
+            Some(head) if !head.is_empty() => heads.push(head),
+            _ => return heads,
+        }
+    }
+    heads
+}
+
+impl AnnounceEncoder {
+    /// Nothing is announced yet.
+    pub fn new(version: Version) -> AnnounceEncoder {
+        AnnounceEncoder { version, next: 0, live: BTreeMap::new(), heads: BTreeMap::new() }
+    }
+
+    /// An ANNOUNCE_START: its id (on versions that assign one) and its wire suffix. It fails once every id was assigned.
+    pub fn start(&mut self, suffix: Path) -> Result<(Option<u64>, PathRef), Error> {
+        if !self.version.has_announce_id() {
+            return Ok((None, PathRef::literal(suffix)));
+        }
+        let id = self.next;
+        let Some(next) = id.checked_add(1) else { return Err(VIOLATION) };
+        self.next = next;
+        if !self.version.has_announce_compression() {
+            return Ok((Some(id), PathRef::literal(suffix)));
+        }
+        // Distances count back from the id this START takes.
+        let path = self.path_ref(&suffix, id);
+        for head in heads(&suffix) {
+            let mut ids = self.heads.remove(&head).unwrap_or_default();
+            ids.insert(id);
+            self.heads.insert(head, ids);
+        }
+        self.live.insert(id, suffix);
+        Ok((Some(id), path))
+    }
+
+    /// An ANNOUNCE_END for a live `id`. It gives whether there was one.
+    pub fn end(&mut self, id: u64) -> bool {
+        if !self.version.has_announce_compression() {
+            return true;
+        }
+        let Some(suffix) = self.live.remove(&id) else { return false };
+        for head in heads(&suffix) {
+            if let Some(mut ids) = self.heads.remove(&head) {
+                ids.remove(&id);
+                if !ids.is_empty() {
+                    self.heads.insert(head, ids);
+                }
+            }
+        }
+        true
+    }
+
+    /// The wire form of `suffix`, sized from its parts so only the winner is built.
+    fn path_ref(&self, suffix: &Path, next: u64) -> PathRef {
+        // How many leading segments the suffix shares with its closest entry, and that entry's id, preferring the newest (the
+        // smallest distance to encode).
+        let mut best = None;
+        let mut keep: usize = 0;
+        for head in heads(suffix) {
+            keep = keep.saturating_add(1);
+            match self.heads.get(&head) {
+                Some(ids) => match ids.last() {
+                    Some(id) => best = Some((keep, *id)),
+                    None => {}
+                },
+                None => {}
+            }
+        }
+        let form = self.version.form();
+        if let Some((keep, id)) = best {
+            // Where the segments after `keep` start.
+            if let Some(rest) = suffix.skip(keep) {
+                let base = next.saturating_sub(id);
+                let size = varint_size(base, form)
+                    .saturating_add(varint_size(keep as u64, form))
+                    .saturating_add(string_size(&rest, form));
+                let literal = varint_size(0, form).saturating_mul(2).saturating_add(string_size(suffix, form));
+                if size < literal {
+                    return PathRef { base, keep: keep as u64, rest };
+                }
+            }
+        }
+        PathRef::literal(suffix.clone())
+    }
+}
+
+/// The bytes `value` takes as a varint in `form`.
+fn varint_size(value: u64, form: Form) -> usize {
+    varint::size(value, form).unwrap_or(varint::HUGE)
+}
+
+/// The bytes `path` takes on the wire: a varint length, then the string.
+fn string_size(path: &Path, form: Form) -> usize {
+    let len = path.len();
+    varint_size(len as u64, form).saturating_add(len)
+}

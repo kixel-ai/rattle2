@@ -1,0 +1,94 @@
+//! `kio::clock`.
+
+use std::time::Duration;
+
+use crate::api::{Instant, Timers, Wall, instant, nanos, unix_nanos, wall};
+use crate::script::{Script, put, put_bool, put_duration, put_option};
+
+fn put_duration_option(out: &mut Vec<u8>, it: Option<Duration>) {
+    put_bool(out, it.is_some());
+    put_duration(out, it.unwrap_or(Duration::ZERO));
+}
+
+fn duration(script: &mut Script<'_>) -> Duration {
+    match script.byte() % 4 {
+        0 => Duration::from_nanos(script.number()),
+        1 => Duration::from_millis(script.number()),
+        2 => Duration::from_secs(script.number()),
+        _ => Duration::MAX,
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut at: Instant = instant(script.number());
+    let mut date: Wall = wall(script.number());
+    let mut timers = Timers::new(at);
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 14 {
+            0 => at = instant(script.number()),
+            1 => date = wall(script.number()),
+            2 => {
+                let other = instant(script.number());
+                put_duration(&mut out, at.duration_since(other));
+                put_duration(&mut out, at.saturating_duration_since(other));
+                put_duration_option(&mut out, at.checked_duration_since(other));
+                put_bool(&mut out, at < other);
+            }
+            3 => {
+                let step = duration(&mut script);
+                put_option(&mut out, at.checked_add(step).map(|it| nanos(it)));
+                put_option(&mut out, at.checked_sub(step).map(|it| nanos(it)));
+                put(&mut out, nanos(at.saturating_add(step)));
+                put(&mut out, nanos(at.saturating_sub(step)));
+            }
+            4 => {
+                let other = wall(script.number());
+                put_duration(&mut out, date.saturating_duration_since(other));
+                put_duration_option(&mut out, date.checked_duration_since(other));
+                put_bool(&mut out, date < other);
+            }
+            5 => {
+                let step = duration(&mut script);
+                put_option(&mut out, date.checked_add(step).map(|it| unix_nanos(it)));
+                put_option(&mut out, date.checked_sub(step).map(|it| unix_nanos(it)));
+                put(&mut out, unix_nanos(date.saturating_add(step)));
+            }
+            6 => {
+                // More than this doesn't fit, which the port requires, and `kio` panics on.
+                let seconds = script.number() % 18_446_744_074;
+                put(&mut out, unix_nanos(Wall::from_unix_secs(seconds)));
+            }
+            7 => timers.set(step / 14, None),
+            8 | 9 => timers.set(step / 14, Some(at)),
+            10 => {
+                let step_by = duration(&mut script);
+                timers.after(step / 14, step_by);
+            }
+            11 => timers.set(
+                step / 14,
+                timers
+                    .now()
+                    .checked_add(Duration::from_nanos(script.number() % 64)),
+            ),
+            // Time never goes back.
+            12 => timers.advance(at.max(timers.now())),
+            _ => timers.advance(
+                timers
+                    .now()
+                    .saturating_add(Duration::from_nanos(script.number() % 32)),
+            ),
+        }
+        put(&mut out, nanos(timers.now()));
+        put_option(&mut out, timers.next().map(|it| nanos(it)));
+        for index in 0..3 {
+            put_bool(&mut out, timers.poll(index));
+            put_option(&mut out, timers.deadline(index).map(|it| nanos(it)));
+        }
+    }
+    timers.finish();
+    out
+}

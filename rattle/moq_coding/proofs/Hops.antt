@@ -1,0 +1,137 @@
+-- The goals of hop chains.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Hops ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_coding.crate.needs as needs
+from Rattle.moq_coding.specs.Hops use Chain, IsHops, among, hop, hop_id, hops, may_join
+from Rattle.moq_coding.specs.Lemmas.Lists use ended, next
+from Rattle.moq_coding.specs.Lemmas.Varints use small
+from Rattle.moq_coding.specs.Lists use Every, Reading, each
+from Rattle.moq_coding.specs.Varint use Fits, varint
+from Rattle.moq_coding.types use LeadingOnes, Quic, coding-varint-Form as Form, hop-Hop as Hop
+from native.List use length, length-append
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub hop-has-returns-then-id-id {𝓁} : needs.hop-has-returns-then-id-id-goal {𝓁}
+unfolding among
+hop-has-returns-then-id-id known = grind auto
+
+pub hop-has-loop-hop-preserved {𝓁} : needs.hop-has-loop-hop-preserved-goal {𝓁}
+unfolding among
+hop-has-loop-hop-preserved known = grind auto
+
+pub hop-has-returns {𝓁} : needs.hop-has-returns-goal {𝓁}
+unfolding among
+hop-has-returns known = grind auto
+
+pub hop-impl-Hops-encode_each-loop-hop-preserved {𝓁} : needs.hop-impl-Hops-encode_each-loop-hop-preserved-goal {𝓁}
+unfolding each
+hop-impl-Hops-encode_each-loop-hop-preserved known = grind (auto, append_assoc)
+
+pub hop-impl-Hops-encode_each-returns-clause-wrote {𝓁} :
+    needs.hop-impl-Hops-encode_each-returns-clause-wrote-goal {𝓁}
+unfolding each
+hop-impl-Hops-encode_each-returns-clause-wrote known = grind (auto, append-nil)
+
+-- What an id that fits is written as.
+kept : (form : Form) (it : Hop) → Fits form it.id → hop_id form it ≡ it.id
+unfolding Fits
+kept Quic it fits = grind auto
+kept LeadingOnes it fits = refl
+
+-- A hop of a chain may join those before it.
+joins : (before done : List Hop) (it : Hop) (more : List Hop)
+    → Chain before (done ++ (it ∷ more)) → may_join it (before ++ done) ≡ true
+unfolding Chain
+joins before [] it more chain = ap (may_join it) (append-nil before) ∙ chain.0
+joins before (first ∷ done) it more chain =
+    ap (may_join it) (sym (append_assoc before [ first ] done)) ∙ joins (before ++ [ first ]) done it more chain.1
+
+pub hop-impl-Hops-decode-returns-in_err-count-clause-inverse {𝓁} :
+    needs.hop-impl-Hops-decode-returns-in_err-count-clause-inverse-goal {𝓁}
+hop-impl-Hops-decode-returns-in_err-count-clause-inverse known chain rest is fits =
+    let form = known.args.r.old.form in
+    let reads = known.varint-count.ensures.inverse (length chain.hops) (each (hop form) chain.hops ++ rest)
+        (is ∙ append_assoc (varint form (length chain.hops)) (each (hop form) chain.hops) rest)
+        (small form _ (omega (fits.0))) in
+    grind_qf
+
+pub hop-impl-Hops-decode-returns-then-count-clause-inverse {𝓁} :
+    needs.hop-impl-Hops-decode-returns-then-count-clause-inverse-goal {𝓁}
+hop-impl-Hops-decode-returns-then-count-clause-inverse known chain rest is fits =
+    let form = known.args.r.old.form in
+    let reads = known.varint-count.ensures.inverse (length chain.hops) (each (hop form) chain.hops ++ rest)
+        (is ∙ append_assoc (varint form (length chain.hops)) (each (hop form) chain.hops) rest)
+        (small form _ (omega (fits.0))) in
+    grind (auto)
+
+-- What a step of the loop reads.
+hop-impl-Hops-decode-step : (form : Form) (all : List Hop) (rest : List ℕ) (done : List Hop) (buf : List ℕ) (count : ℕ)
+    → IsHops form all → Reading (hop form) (λ it. Fits form it.id) all rest done buf count → 1 ≤ count
+    → (it : Hop) × (more : List Hop) × (buf ≡ varint form it.id ++ (each (hop form) more ++ rest)) × Fits form it.id
+      × (may_join it done ≡ true) × (length done < 32)
+      × ((after : List ℕ) → after ≡ each (hop form) more ++ rest
+         → Reading (hop form) (λ it. Fits form it.id) all rest (done ++ [ it ]) after (count - 1))
+hop-impl-Hops-decode-step form all rest done buf count fits reading some_left =
+    let step = next (hop form) (λ it. Fits form it.id) all rest done buf count reading some_left in
+    let it = step.0 in
+    let more = step.1 in
+    let whole = step.4 (each (hop form) more ++ rest) refl in
+    let is : all ≡ done ++ (it ∷ whole.0) = whole.1 ∙ append_assoc done [ it ] whole.0 in
+    (it, more, step.2 ∙ ap (λ id. varint form id ++ (each (hop form) more ++ rest)) (kept form it step.3), step.3,
+     joins [] done it whole.0 (rw is at fits.1), grind (auto, length-append), step.4)
+
+pub hop-impl-Hops-decode-loop-r-init {𝓁} : needs.hop-impl-Hops-decode-loop-r-init-goal {𝓁}
+hop-impl-Hops-decode-loop-r-init known =
+    (grind auto, grind auto, omega, λ all rest is fits.
+      let form = known.args.r.old.form in
+      let reads = known.varint-count.ensures.inverse (length all) (each (hop form) all ++ rest)
+          (is ∙ append_assoc (varint form (length all)) (each (hop form) all) rest)
+          (small form _ (omega (fits.0))) in
+      (all, grind_qf (known.new-chain.ensures.value), reads.1, fits.2, grind_qf (reads.0, known.in_ok-count.is)))
+
+pub hop-impl-Hops-decode-returns-in_err-varint-clause-inverse {𝓁} :
+    needs.hop-impl-Hops-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
+hop-impl-Hops-decode-returns-in_err-varint-clause-inverse known chain rest is fits =
+    let form = known.args.r.old.form in
+    let step = hop-impl-Hops-decode-step form chain.hops rest _ _ _ fits
+        (known.loop-r.invariant.3 chain.hops rest is fits) omega in
+    let reads = known.varint.ensures.inverse step.0.id (each (hop form) step.1 ++ rest) in
+    grind_qf
+
+pub hop-impl-Hops-decode-returns-in_err-push-clause-inverse {𝓁} :
+    needs.hop-impl-Hops-decode-returns-in_err-push-clause-inverse-goal {𝓁}
+hop-impl-Hops-decode-returns-in_err-push-clause-inverse known chain rest is fits =
+    let form = known.args.r.old.form in
+    let step = hop-impl-Hops-decode-step form chain.hops rest _ _ _ fits
+        (known.loop-r.invariant.3 chain.hops rest is fits) omega in
+    let reads = known.varint.ensures.inverse step.0.id (each (hop form) step.1 ++ rest)
+        (grind_qf (step.2)) (grind_qf (step.3)) in
+    let same : known.from_wire.result ≡ step.0 = grind_qf in
+    let joined = known.push.ensures.may in
+    grind_qf
+
+pub hop-impl-Hops-decode-loop-r-preserved {𝓁} : needs.hop-impl-Hops-decode-loop-r-preserved-goal {𝓁}
+hop-impl-Hops-decode-loop-r-preserved known =
+    let form = known.args.r.old.form in
+    (grind auto, grind auto, omega, λ all rest is fits.
+      let step = hop-impl-Hops-decode-step form all rest _ _ _ fits
+          (known.loop-r.invariant.3 all rest is fits) omega in
+      let reads = known.varint.ensures.inverse step.0.id (each (hop form) step.1 ++ rest)
+          (grind_qf (step.2)) (grind_qf (step.3)) in
+      let same : known.from_wire.result ≡ step.0 = grind_qf in
+      let got = step.6 _ (reads.1) in
+      (got.0, grind_qf (got.1, same, known.push.ensures.joined, known.in_ok-push.is), got.2, got.3, omega (got.4)))
+
+pub hop-impl-Hops-decode-returns-clause-inverse {𝓁} : needs.hop-impl-Hops-decode-returns-clause-inverse-goal {𝓁}
+hop-impl-Hops-decode-returns-clause-inverse known chain rest is fits =
+    let form = known.args.r.old.form in
+    let none_left : known.in_ok-count.field-0 - known.loop-r.for-counter ≡ 0 = omega in
+    let last = ended (hop form) (λ it. Fits form it.id) chain.hops rest _ _
+        (rw none_left at known.loop-r.invariant.3 chain.hops rest is fits) in
+    grind_qf

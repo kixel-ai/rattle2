@@ -1,0 +1,237 @@
+//! What safe Rust can call of the wire codecs that moq-net runs.
+//!
+//! A codec reads one message and writes it again, so a caller sees everything that it understood.
+
+#![total]
+
+mod adverts;
+mod announce;
+mod api;
+mod clock;
+mod codes;
+mod ietf;
+mod ledger;
+mod lite;
+mod objects;
+mod options;
+mod paths;
+mod ranges;
+mod requests;
+mod script;
+mod sessions;
+mod times;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// A message that was read, and then written again.
+#[derive(Drop)]
+pub struct Decoded {
+    consumed: usize,
+    /// None if its version can't carry what it read.
+    written: Option<Vec<u8>>,
+}
+
+impl Decoded {
+    fn new(consumed: usize, written: Result<(), EncodeError>, w: Encoder) -> Decoded {
+        let bytes = w.finish();
+        Decoded { consumed, written: if written.is_ok() { Some(bytes) } else { None } }
+    }
+
+    /// How many bytes the message had.
+    pub fn consumed(&self) -> usize {
+        self.consumed
+    }
+
+    /// The bytes that we would send for the same message.
+    pub fn written(&self) -> Option<&[u8]> {
+        match &self.written {
+            Some(bytes) => Some(bytes.as_slice()),
+            None => None,
+        }
+    }
+}
+
+/// Reads a message of moq-lite, whose versions are 1 to 7. `None` if it is malformed, or there is no such message or
+/// version.
+pub fn lite(version: u8, kind: u8, bytes: &[u8]) -> Option<Decoded> {
+    lite::decode(lite::version(version)?, kind, bytes).ok()
+}
+
+/// Reads a message of moq-transport, whose drafts are 18, 20, 22 and 23. `None` if it is malformed, or there is no such
+/// message or draft.
+pub fn ietf(draft: u8, kind: u8, bytes: &[u8]) -> Option<Decoded> {
+    ietf::decode(ietf::version(draft)?, kind, bytes).ok()
+}
+
+/// Bytes that a script or a stream gave.
+#[derive(Drop)]
+pub struct Trace {
+    bytes: Vec<u8>,
+}
+
+impl Trace {
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+}
+
+/// Runs the script on `clock.rt`.
+pub fn clock(bytes: &[u8]) -> Trace {
+    Trace { bytes: clock::run(bytes) }
+}
+
+/// Runs the script on `ledger.rt`.
+pub fn ledger(bytes: &[u8]) -> Trace {
+    Trace { bytes: ledger::run(bytes) }
+}
+
+/// Runs the script on `paths.rt`.
+pub fn paths(bytes: &[u8]) -> Trace {
+    Trace { bytes: paths::run(bytes) }
+}
+
+/// Runs the script on `times.rt`.
+pub fn times(bytes: &[u8]) -> Trace {
+    Trace { bytes: times::run(bytes) }
+}
+
+/// Runs the script on `codes.rt`.
+pub fn codes(bytes: &[u8]) -> Trace {
+    Trace { bytes: codes::run(bytes) }
+}
+
+/// Runs the script on `objects.rt`.
+pub fn objects(bytes: &[u8]) -> Trace {
+    Trace { bytes: objects::run(bytes) }
+}
+
+/// Runs the script on `options.rt`.
+pub fn options(bytes: &[u8]) -> Trace {
+    Trace { bytes: options::run(bytes) }
+}
+
+/// Runs the script on `ranges.rt`.
+pub fn ranges(bytes: &[u8]) -> Trace {
+    Trace { bytes: ranges::run(bytes) }
+}
+
+/// Runs the script on `requests.rt`.
+pub fn requests(bytes: &[u8]) -> Trace {
+    Trace { bytes: requests::run(bytes) }
+}
+
+/// Runs the script on `adverts.rt`.
+pub fn adverts(bytes: &[u8]) -> Trace {
+    Trace { bytes: adverts::run(bytes) }
+}
+
+/// Runs the script on `sessions.rt`.
+pub fn sessions(bytes: &[u8]) -> Trace {
+    Trace { bytes: sessions::run(bytes) }
+}
+
+/// Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events.
+pub fn announces(version: u8, bytes: &[u8]) -> Option<Trace> {
+    Some(Trace { bytes: announce::resolve(lite::version(version)?, bytes) })
+}
+
+/// Folds bytes into a hash.
+fn mix(hash: u64, bytes: &[u8]) -> u64 {
+    let mut hash = hash;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+fn sum(decoded: Option<Decoded>) -> u64 {
+    match decoded {
+        None => 0,
+        Some(it) => mix(it.consumed() as u64, it.written().unwrap_or(&[1])),
+    }
+}
+
+/// What the message in a case gives, as the fuzz targets of moq-net pick it: its version, its kind, and its bytes.
+pub fn lite_cases(bytes: &[u8]) -> u64 {
+    match bytes {
+        [version, kind, rest @ ..] => sum(lite(*version % 7 + 1, *kind % 33, rest)),
+        _ => 0,
+    }
+}
+
+pub fn ietf_cases(bytes: &[u8]) -> u64 {
+    match bytes {
+        [version, kind, rest @ ..] => {
+            let draft = match *version {
+                23 => 23,
+                other => 18 + other % 3 * 2,
+            };
+            sum(ietf(draft, *kind % 27, rest))
+        }
+        _ => 0,
+    }
+}
+
+pub fn clock_cases(bytes: &[u8]) -> u64 {
+    mix(1, clock(bytes).bytes())
+}
+
+pub fn ledger_cases(bytes: &[u8]) -> u64 {
+    mix(1, ledger(bytes).bytes())
+}
+
+pub fn paths_cases(bytes: &[u8]) -> u64 {
+    mix(1, paths(bytes).bytes())
+}
+
+pub fn times_cases(bytes: &[u8]) -> u64 {
+    mix(1, times(bytes).bytes())
+}
+
+pub fn codes_cases(bytes: &[u8]) -> u64 {
+    mix(1, codes(bytes).bytes())
+}
+
+pub fn objects_cases(bytes: &[u8]) -> u64 {
+    mix(1, objects(bytes).bytes())
+}
+
+pub fn options_cases(bytes: &[u8]) -> u64 {
+    mix(1, options(bytes).bytes())
+}
+
+pub fn ranges_cases(bytes: &[u8]) -> u64 {
+    mix(1, ranges(bytes).bytes())
+}
+
+pub fn requests_cases(bytes: &[u8]) -> u64 {
+    mix(1, requests(bytes).bytes())
+}
+
+pub fn adverts_cases(bytes: &[u8]) -> u64 {
+    mix(1, adverts(bytes).bytes())
+}
+
+pub fn sessions_cases(bytes: &[u8]) -> u64 {
+    mix(1, sessions(bytes).bytes())
+}
+
+pub fn announces_cases(bytes: &[u8]) -> u64 {
+    let (version, rest) = match bytes.split_first() {
+        Some((version, rest)) => (*version, rest),
+        None => (0, bytes),
+    };
+    match announces(version, rest) {
+        Some(it) => mix(1, it.bytes()),
+        None => 0,
+    }
+}
+
+fn main() -> u8 {
+    let bytes = [6, 13, 3, 1, 2, 0];
+    let codecs = lite_cases(&bytes) ^ ietf_cases(&bytes) ^ announces_cases(&bytes);
+    let scripts = clock_cases(&bytes) ^ ledger_cases(&bytes) ^ paths_cases(&bytes) ^ times_cases(&bytes);
+    let more = codes_cases(&bytes) ^ objects_cases(&bytes) ^ options_cases(&bytes) ^ ranges_cases(&bytes) ^ requests_cases(&bytes);
+    let last = adverts_cases(&bytes) ^ sessions_cases(&bytes);
+    if codecs ^ scripts ^ more ^ last == 0 { 1 } else { 0 }
+}

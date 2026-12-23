@@ -1,0 +1,72 @@
+//! A stream of announcements, as moq-net's `announce` fuzz target reads it.
+
+use moq_coding::coding::Decoder;
+use moq_coding::{Hop, NodeId};
+use moq_lite::compress::AnnounceDecoder;
+use moq_lite::{AnnounceBroadcast, Version};
+
+use crate::script::{put, put_text};
+
+fn put_hops(out: &mut Vec<u8>, hops: &[Hop]) {
+    put(out, hops.len() as u64);
+    for hop in hops {
+        put(out, hop.id());
+    }
+}
+
+fn put_nodes(out: &mut Vec<u8>, nodes: &[NodeId]) {
+    put(out, nodes.len() as u64);
+    for node in nodes {
+        put(out, node.get());
+    }
+}
+
+/// Reads announcements until one is wrong, or names a base or an id that isn't there.
+pub fn resolve(version: Version, bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut r = Decoder::new(bytes, version.form());
+    let mut decoder = AnnounceDecoder::default();
+    // Every message has bytes.
+    for _ in 0..bytes.len() {
+        let Ok(message) = AnnounceBroadcast::decode(&mut r, version) else { break };
+        match message {
+            AnnounceBroadcast::Active { suffix, hops, cost: _ } => {
+                let Ok(Some(suffix)) = decoder.start(Some(suffix)) else { break };
+                out.push(1);
+                put_text(&mut out, suffix.as_str());
+                put_hops(&mut out, hops.as_slice());
+            }
+            AnnounceBroadcast::Start { suffix, identity: _, claim } => {
+                let Ok(Some(suffix)) = decoder.start(Some(suffix)) else { break };
+                out.push(1);
+                put_text(&mut out, suffix.as_str());
+                put_nodes(&mut out, claim.chain.as_slice());
+            }
+            AnnounceBroadcast::Change { id, claim } => {
+                if decoder.get(id).is_err() {
+                    break;
+                }
+                out.push(2);
+                put(&mut out, id);
+                put_nodes(&mut out, claim.chain.as_slice());
+            }
+            AnnounceBroadcast::Update { id, hops, cost: _ } => {
+                if decoder.get(id).is_err() {
+                    break;
+                }
+                out.push(2);
+                put(&mut out, id);
+                put_hops(&mut out, hops.as_slice());
+            }
+            AnnounceBroadcast::End { id, lost: _ } | AnnounceBroadcast::EndedId { id } => {
+                if decoder.end(id).is_err() {
+                    break;
+                }
+                out.push(3);
+                put(&mut out, id);
+            }
+            _ => {}
+        }
+    }
+    out
+}

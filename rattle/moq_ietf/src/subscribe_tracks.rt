@@ -1,0 +1,121 @@
+//! SUBSCRIBE_TRACKS and the PUBLISH_SKIPPED answering it.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::Path;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::namespace::{decode_namespace, encode_namespace};
+use crate::subscribe::{has_range_filters, include_properties};
+use crate::token::{RequestToken, single};
+use crate::{Fill, Filter, GroupOrder, Message, Opaque, RequestId, Version};
+
+/// SUBSCRIBE_TRACKS (0x51): list every track under a namespace prefix, each answered with a PUBLISH (or a
+/// [`PublishSkipped`]) as it appears.
+///
+/// We send it to list an IETF peer's tracks, and refuse one we receive, so only what our request carries is kept; the rest
+/// is read to validate it and dropped.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeTracks {
+    pub request_id: RequestId,
+    pub prefix: Path,
+    /// FORWARD: absent means 1, which asks each PUBLISH to push its objects at once.
+    pub forward: bool,
+    /// The default group order of each PUBLISH subscription.
+    pub group_order: Option<GroupOrder>,
+    /// INCLUDE_PROPERTIES (draft-22): whether each PUBLISH carries Track Properties.
+    pub properties_wanted: bool,
+    /// The `AUTHORIZATION TOKEN` (0x03) this request presents.
+    pub authorization_token: Option<RequestToken>,
+}
+
+impl<'a> Message<'a> for SubscribeTracks {
+    const ID: u64 = 0x51;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        self.request_id.encode(w)?;
+        encode_namespace(w, &self.prefix)?;
+        let include_properties = include_properties(self.properties_wanted, version);
+        // Absent means 1, so only a paused listing writes it.
+        let forward = if !self.forward && !version.paused() { Some(false) } else { None };
+        let paused = if !self.forward && version.paused() { Some(true) } else { None };
+        // Draft-18 allows only AUTHORIZATION_TOKEN and FORWARD here. Later ones (section 9.18) also list GROUP_ORDER.
+        let group_order = if matches!(version, Version::Draft18) { None } else { self.group_order };
+        encode_params!(w, version,
+            0x03 => self.authorization_token,
+            0x10 => forward,
+            0x11 => paused,
+            0x22 => group_order,
+            0x35 => include_properties,
+        );
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeTracks, DecodeError> {
+        let request_id = RequestId::decode(r)?;
+        let prefix = decode_namespace(r)?;
+        // From draft-20 any parameter a SUBSCRIBE takes is legal here (section 3.6.2 of draft-22); draft-18 allows only
+        // AUTHORIZATION_TOKEN and FORWARD. Those that only make sense on one subscription, such as RENDEZVOUS_TIMEOUT or a
+        // delivery timeout, are read and dropped.
+        let defaults = !matches!(version, Version::Draft18);
+        decode_params!(r, version,
+            0x02 => _object_delivery_timeout: Option<u64> where defaults,
+            0x03 => authorization_token: Vec<RequestToken>,
+            0x04 => _rendezvous_timeout: Option<u64> where defaults,
+            0x06 => _subgroup_delivery_timeout: Option<u64> where defaults,
+            0x10 => forward: Option<bool> where !version.paused(),
+            0x11 => paused: Option<bool> where version.paused(),
+            0x20 => _subscriber_priority: Option<u8> where defaults,
+            0x21 => _filter: Option<Filter> where defaults,
+            0x22 => group_order: Option<GroupOrder> where defaults,
+            // Each PUBLISH starts paused, where a fill opens nothing, even once resumed (draft-22 section 3.4.1), so
+            // FILL_PARAMETERS is read and dropped.
+            0x23 => _fill: Option<Fill> where Filter::is_draft20(version),
+            0x25 => _subgroup_filter: Vec<Opaque> where has_range_filters(version),
+            0x26 => _object_id_filter: Vec<Opaque> where has_range_filters(version),
+            0x27 => _priority_filter: Vec<Opaque> where has_range_filters(version),
+            0x28 => _object_property_filter: Vec<Opaque> where has_range_filters(version),
+            0x29 => _track_property_filter: Vec<Opaque> where has_range_filters(version),
+            0x32 => _new_group: Option<u64> where defaults,
+            0x35 => include_properties: Option<bool> where Filter::is_draft20(version),
+        );
+        // Last, so a malformed field closes the session before a token refusal.
+        let authorization_token = single(authorization_token)?;
+
+        Ok(SubscribeTracks {
+            request_id,
+            prefix,
+            forward: Version::forward_state(forward, paused).unwrap_or(true),
+            group_order,
+            properties_wanted: include_properties.unwrap_or(true),
+            authorization_token,
+        })
+    }
+}
+
+/// PUBLISH_SKIPPED (0x0F): a track under a SUBSCRIBE_TRACKS prefix the publisher will not PUBLISH, sent on that request's
+/// stream. The subscriber may SUBSCRIBE to it instead.
+///
+/// Draft-18 names it PUBLISH_BLOCKED and sends it only when the publisher has run out of streams for PUBLISH; draft-22
+/// renamed it and allows it for any reason.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct PublishSkipped<'a> {
+    /// The track's namespace below the request's prefix.
+    pub suffix: Path,
+    pub track_name: &'a str,
+}
+
+impl<'a> Message<'a> for PublishSkipped<'a> {
+    const ID: u64 = 0x0F;
+
+    fn encode_msg(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        encode_namespace(w, &self.suffix)?;
+        w.string(self.track_name)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, _version: Version) -> Result<PublishSkipped<'a>, DecodeError> {
+        let suffix = decode_namespace(r)?;
+        let track_name = r.str()?;
+        Ok(PublishSkipped { suffix, track_name })
+    }
+}

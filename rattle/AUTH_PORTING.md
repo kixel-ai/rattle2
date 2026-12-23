@@ -203,7 +203,7 @@ We wrote these as contracts on the slice. **`auto` proved each with no help, on 
 | Step | Functions | Needs |
 |---|---:|---|
 | 1. Export `strip_prefix`, `is_segment` and a `Parts` with `Drop` from `paths`, and prove that it ends | | |
-| 2. `Prefix` and `Prefixes`, with theorems 1 to 5 | ~40 | 1. [`moq-wire`](/quest/m2/moq-wire.md) ports `kixel-net`'s prefixes too, so share that crate. |
+| 2. `Prefix` and `Prefixes`, with theorems 1 to 5 | ~40 | 1. [`kixel_net`](/rattle/kixel_net) has `kixel-net`'s prefixes, without those theorems, so share that crate. |
 | 3. `rate`, `tier`, `token_id`, `refusal`, `access` | ~30 | |
 | 4. `claims`, `path` and the decisions of `wire`, with theorems 6 and 7 | ~30 | 2, 3 |
 | 5. `Grant::validate`, the lease's clock and state, with the contracts above | ~40 | 3, and a clock compared with `kio`'s |

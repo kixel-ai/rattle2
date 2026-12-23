@@ -1,0 +1,242 @@
+//! What starts a subgroup's stream.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::Order;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::{Param, Version, priority};
+
+/// The most bytes that an object's extensions have.
+pub const MAX_OBJECT_EXTENSIONS: usize = 0x1_0000;
+
+/// Reads how many bytes an object's extensions have.
+pub fn decode_extensions_length(r: &mut Decoder<'_>) -> Result<usize, DecodeError>
+    ensures took { coding.Took r result }
+    ensures inverse {
+        (len : ℕ) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form len ++ rest → len ≤ 0x10000
+        → coding.Gives r result len rest
+    }
+{
+    let Ok(size) = usize::try_from(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+    if size > MAX_OBJECT_EXTENSIONS {
+        return Err(DecodeError::MessageTooLarge { size, max: MAX_OBJECT_EXTENSIONS });
+    }
+    Ok(size)
+}
+
+/// In which order a subscriber wants the groups.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum GroupOrder {
+    /// As the publisher likes.
+    Any,
+    /// The oldest first.
+    Ascending,
+    /// The newest first.
+    Descending,
+}
+
+impl GroupOrder {
+    /// The model's order.
+    pub fn to_order(self) -> Order {
+        match self {
+            GroupOrder::Ascending => Order::Ascending,
+            GroupOrder::Any | GroupOrder::Descending => Order::Descending,
+        }
+    }
+
+    /// The number on the wire.
+    pub fn code(self) -> u8
+        ensures { result ≡ specs.group_order self }
+    {
+        match self {
+            GroupOrder::Any => 0,
+            GroupOrder::Ascending => 1,
+            GroupOrder::Descending => 2,
+        }
+    }
+
+    /// Writes the order.
+    pub fn encode(self, w: &mut Encoder)
+        ensures wrote { coding.Wrote w [ specs.group_order self ] }
+    {
+        w.u8(self.code());
+    }
+
+    /// Reads the order.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<GroupOrder, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (value : _) (rest : List ℕ) → r.old.buf.now ≡ specs.group_order value ∷ rest
+            → coding.Gives r result value rest
+        }
+    {
+        match r.u8()? {
+            0 => Ok(GroupOrder::Any),
+            1 => Ok(GroupOrder::Ascending),
+            2 => Ok(GroupOrder::Descending),
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+}
+
+impl From<Order> for GroupOrder {
+    fn from(order: Order) -> GroupOrder {
+        match order {
+            Order::Ascending => GroupOrder::Ascending,
+            Order::Descending => GroupOrder::Descending,
+        }
+    }
+}
+
+impl Param for GroupOrder {
+    fn param_encode(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        self.encode(w);
+        Ok(())
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, _version: Version) -> Result<GroupOrder, DecodeError> {
+        match r.u8()? {
+            1 => Ok(GroupOrder::Ascending),
+            2 => Ok(GroupOrder::Descending),
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+}
+
+/// What the type of a subgroup's stream says.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct GroupFlags {
+    /// The group has extensions.
+    pub has_extensions: bool,
+
+    /// There's an explicit subgroup on the wire.
+    pub has_subgroup: bool,
+
+    /// Use the first object ID as the subgroup ID, so only a first object ID of 0 is subgroup 0. Not compatible with
+    /// `has_subgroup`.
+    pub has_subgroup_object: bool,
+
+    /// There's an implicit end marker when the stream is closed.
+    pub has_end: bool,
+
+    /// Whether priority is present in the header. When false, priority inherits from the control message.
+    pub has_priority: bool,
+
+    /// Whether the stream carries the subgroup from its first published object.
+    pub first_object: bool,
+}
+
+/// `value` if the bit is set.
+fn bit(is_set: bool, value: u64) -> u64
+    ensures { result ≡ cond is_set value 0 }
+{
+    if is_set { value } else { 0 }
+}
+
+impl GroupFlags {
+    /// The first type with a priority.
+    pub const START: u64 = 0x10;
+    /// The last type with a priority.
+    pub const END: u64 = 0x1d;
+    /// The first type without a priority.
+    pub const START_NO_PRIORITY: u64 = 0x30;
+    /// The last type without a priority.
+    pub const END_NO_PRIORITY: u64 = 0x3d;
+    /// The bit for [`first_object`](GroupFlags::first_object), since draft-18.
+    pub const FIRST_OBJECT_BIT: u64 = 0x40;
+
+    /// The type of the stream.
+    pub fn encode(self) -> Result<u64, EncodeError>
+        ensures value { (id : ℕ) → result ≡ Ok id → (id ≡ specs.group_type self) × specs.IsFlags self }
+    {
+        if self.has_subgroup && self.has_subgroup_object {
+            return Err(EncodeError::InvalidState);
+        }
+        let base = if self.has_priority { GroupFlags::START } else { GroupFlags::START_NO_PRIORITY };
+        Ok(base
+            + bit(self.has_extensions, 1)
+            + bit(self.has_subgroup_object, 2)
+            + bit(self.has_subgroup, 4)
+            + bit(self.has_end, 8)
+            + bit(self.first_object, GroupFlags::FIRST_OBJECT_BIT))
+    }
+
+    /// Reads the type of a stream.
+    pub fn decode(id: u64) -> Result<GroupFlags, DecodeError>
+        ensures inverse { (flags : _) → id ≡ specs.group_type flags → specs.IsFlags flags → result ≡ Ok flags }
+    {
+        // Bit 0x40 (FIRST_OBJECT) says the stream carries the subgroup from its first published object: it is the only
+        // signal that a subgroup starts partway through.
+        let first_object = id / 0x40 % 2 == 1;
+        let id = if first_object { id - 0x40 } else { id };
+        let (has_priority, flags) = if id >= GroupFlags::START && id <= GroupFlags::END {
+            (true, id - GroupFlags::START)
+        } else if id >= GroupFlags::START_NO_PRIORITY && id <= GroupFlags::END_NO_PRIORITY {
+            (false, id - GroupFlags::START_NO_PRIORITY)
+        } else {
+            return Err(DecodeError::InvalidValue);
+        };
+        let has_subgroup_object = flags / 2 % 2 == 1;
+        let has_subgroup = flags / 4 % 2 == 1;
+        if has_subgroup && has_subgroup_object {
+            return Err(DecodeError::InvalidValue);
+        }
+        Ok(GroupFlags {
+            has_extensions: flags % 2 == 1,
+            has_subgroup,
+            has_subgroup_object,
+            has_end: flags / 8 == 1,
+            has_priority,
+            first_object,
+        })
+    }
+}
+
+/// What starts a subgroup's stream.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct GroupHeader {
+    pub track_alias: u64,
+    pub group_id: u64,
+    pub sub_group_id: u64,
+    pub publisher_priority: u8,
+    pub flags: GroupFlags,
+}
+
+impl GroupHeader {
+    /// Writes the header.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (specs.group_header w.old.form self.now) }
+        ensures fits { result ≡ Ok tt → self.now.flags.has_priority ≡ true → specs.IsGroupHeader w.old.form self.now }
+    {
+        w.varint(self.flags.encode()?)?;
+        w.varint(self.track_alias)?;
+        w.varint(self.group_id)?;
+        if self.flags.has_subgroup {
+            w.varint(self.sub_group_id)?;
+        } else if self.sub_group_id != 0 {
+            return Err(EncodeError::InvalidState);
+        }
+        // Publisher priority (only if has_priority flag is set)
+        if self.flags.has_priority {
+            w.u8(self.publisher_priority);
+        }
+        Ok(())
+    }
+
+    /// Reads the header. A priority that isn't there is [`priority::DEFAULT_WIRE`].
+    pub fn decode(r: &mut Decoder<'_>) -> Result<GroupHeader, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (header : _) (rest : List ℕ) → r.old.buf.now ≡ specs.group_header r.old.form header ++ rest
+            → specs.IsGroupHeader r.old.form header → coding.Gives r result header rest
+        }
+    {
+        let flags = GroupFlags::decode(r.varint()?)?;
+        let track_alias = r.varint()?;
+        let group_id = r.varint()?;
+        let sub_group_id = if flags.has_subgroup { r.varint()? } else { 0 };
+        let publisher_priority = if flags.has_priority { r.u8()? } else { priority::DEFAULT_WIRE };
+        Ok(GroupHeader { track_alias, group_id, sub_group_id, publisher_priority, flags })
+    }
+}

@@ -1,0 +1,135 @@
+//! What every message has: its length before its body.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use crate::Version;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, Prefix, varint};
+
+/// The most bytes that a message's body has, unless the message says otherwise.
+pub const MAX_MESSAGE_SIZE: usize = 0xffff;
+
+/// A message of moq-lite.
+///
+/// `Proven` says in which versions reading what was written gives the same message. By default it is none: such a message is
+/// only proved to be read and written without a panic or a read out of bounds, in a time that is bounded.
+pub trait Message<'a> {
+    /// The most bytes that the body has.
+    const MAX_SIZE: usize = MAX_MESSAGE_SIZE;
+
+    ghost Proven: { specs.Version → Type 0 } = { λ _. ⊥ };
+    /// The body's bytes.
+    ghost wire: { Self → specs.Version → coding.Form → List ℕ } = { λ _ _ _. [] };
+    /// What encoding doesn't check: that the receiver takes the message, and that this version has all of its fields.
+    ghost Keeps: { Self → specs.Version → Type 0 } = { λ _ _. Unit {0} };
+    /// A version can carry this message.
+    ghost Carries: { Self → specs.Version → coding.Form → Type 0 } = { λ _ _ _. ⊥ };
+
+    /// Writes the body.
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+        ensures wrote { Proven version → coding.Encoded w result (wire self.now version w.old.form) }
+        ensures carries { Proven version → Keeps self.now version → result ≡ Ok tt → Carries self.now version w.old.form };
+
+    /// Reads the body, which is all that the decoder has.
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Self, DecodeError>
+        ensures inverse {
+            (msg : Self) → r.old.buf.now ≡ wire msg version r.old.form → Carries msg version r.old.form
+            → coding.Gives r result msg []
+        };
+}
+
+/// Writes the size of a body before it, or drops one that is too big.
+pub fn fill(w: &mut Encoder, prefix: Prefix, max: usize) -> Result<(), EncodeError>
+    requires { prefix.body ≤ length w.old.buf }
+    ensures form { w.new.form ≡ w.old.form }
+    ensures grew { prefix.body ≤ length w.new.buf }
+    ensures wrote {
+        (front body : List ℕ) → w.old.buf ≡ front ++ body → length front ≡ prefix.body → result ≡ Ok tt
+        → (w.new.buf ≡ front ++ coding.prefixed w.old.form body) × coding.Fits w.old.form (length body) × (length body ≤ max)
+    }
+{
+    if w.since(&prefix) > max {
+        w.discard(prefix);
+        return Err(EncodeError::TooLarge);
+    }
+    w.fill(prefix)
+}
+
+/// Reads the size of a body, refusing one past `max`.
+pub fn decode_size(r: &mut Decoder<'_>, max: usize) -> Result<usize, DecodeError>
+    ensures took { coding.Took r result }
+    ensures bounded { (size : _) → result ≡ Ok size → size ≤ max }
+    ensures inverse {
+        (len : ℕ) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form len ++ rest
+        → coding.Fits r.old.form len → len ≤ max → coding.Gives r result len rest
+    }
+{
+    let size = r.varint()?;
+    match usize::try_from(size) {
+        Ok(size) if size <= max => Ok(size),
+        Ok(size) => Err(DecodeError::MessageTooLarge { size, max }),
+        Err(_) => Err(DecodeError::MessageTooLarge { size: varint::HUGE, max }),
+    }
+}
+
+/// Writes a message, after its size.
+pub fn encode<'a, M: Message<'a>>(msg: &M, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+    ensures wrote {
+        M-Message.Proven version → result ≡ Ok tt
+        → (w.new.buf ≡ w.old.buf ++ coding.prefixed w.old.form (M-Message.wire msg.now version w.old.form))
+          × specs.IsBody M-Message.MAX_SIZE w.old.form (M-Message.wire msg.now version w.old.form)
+          × (M-Message.Keeps msg.now version → M-Message.Carries msg.now version w.old.form)
+    }
+{
+    let prefix = w.prefix();
+    match msg.encode_msg(w, version) {
+        Ok(()) => fill(w, prefix, M::MAX_SIZE),
+        Err(err) => {
+            w.discard(prefix);
+            Err(err)
+        }
+    }
+}
+
+/// What a body gave, unless bytes are left.
+pub fn finish<M: Drop>(body: &Decoder<'_>, read: Result<M, DecodeError>) -> Result<M, DecodeError>
+    ensures inverse { (msg : M) → read ≡ Ok msg → body.now.buf.now ≡ [] → result ≡ Ok msg }
+{
+    // The body is complete, so running short inside it is malformed, not a wait for more.
+    match read {
+        Ok(msg) => {
+            if body.is_empty() {
+                Ok(msg)
+            } else {
+                Err(DecodeError::Long)
+            }
+        }
+        Err(err) => Err(err.complete()),
+    }
+}
+
+/// Reads a message, after its size. A body with too many bytes for the message is [`DecodeError::Long`].
+pub fn decode<'a, M: Message<'a> + Drop>(r: &mut Decoder<'a>, version: Version) -> Result<M, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (msg : M) (rest : List ℕ)
+        → r.old.buf.now ≡ coding.prefixed r.old.form (M-Message.wire msg version r.old.form) ++ rest
+        → specs.IsBody M-Message.MAX_SIZE r.old.form (M-Message.wire msg version r.old.form)
+        → M-Message.Carries msg version r.old.form
+        → coding.Gives r result msg rest
+    }
+{
+    let size = decode_size(r, M::MAX_SIZE)?;
+    let mut body = r.sub(size)?;
+    let read = M::decode_msg(&mut body, version);
+    finish(&body, read)
+}
+
+/// Writes a message, after its number and its size.
+pub fn encode_typed<'a, M: Message<'a>>(w: &mut Encoder, kind: u64, msg: &M, version: Version) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    w.varint(kind)?;
+    encode(msg, w, version)
+}

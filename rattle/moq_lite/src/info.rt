@@ -1,0 +1,42 @@
+//! The moq-lite-01 and 02 SESSION_INFO message.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::{Message, Version};
+
+/// SESSION_INFO: what the sender estimates of the connection.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct SessionInfo {
+    /// The bitrate in bits per second, or `None` if unknown.
+    pub bitrate: Option<u64>,
+}
+
+/// A number, where the wire's 0 says that there is none.
+pub fn nonzero(value: u64) -> Option<u64>
+    ensures inverse { (it : Option ℕ) → value ≡ specs.or_zero it → specs.IsSet it → result ≡ it }
+{
+    if value == 0 { None } else { Some(value) }
+}
+
+impl<'a> Message<'a> for SessionInfo {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.session_info };
+    ghost Keeps = { specs.KeepsSessionInfo };
+    ghost Carries = { specs.IsSessionInfo };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(EncodeError::Version);
+        }
+        w.varint(self.bitrate.unwrap_or(0))
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SessionInfo, DecodeError> {
+        if !matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(DecodeError::Version);
+        }
+        Ok(SessionInfo { bitrate: nonzero(r.varint()?) })
+    }
+}

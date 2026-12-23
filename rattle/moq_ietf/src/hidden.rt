@@ -1,0 +1,20 @@
+//! The MoQ Hidden extension (draft-lcurley-moq-hidden-00).
+//!
+//! A namespace with a segment starting with `.` below the prefix a subscription asked for is hidden: it is left out of
+//! discovery unless the subscription opts in, with the HIDDEN parameter on SUBSCRIBE_NAMESPACE. That is only sent to a
+//! peer whose SETUP carried the HIDDEN option.
+
+use crate::{Parameters, option};
+
+/// The parameter on SUBSCRIBE_NAMESPACE that opts in.
+pub const HIDDEN_PARAM: u64 = 0x40B5E;
+
+/// Whether the peer declared the option.
+pub fn from_setup(params: &Parameters) -> bool {
+    params.get_varint(option::HIDDEN).is_some()
+}
+
+/// Declares the option.
+pub fn into_setup(params: &mut Parameters) {
+    params.set_varint(option::HIDDEN, 1);
+}

@@ -1,0 +1,431 @@
+//! Object Properties: what a relay passes on with an object, and what it interprets.
+
+use moq_coding::coding::{Decoder, Encoder};
+use moq_coding::object::{Block, Properties, Property, Value};
+use moq_coding::{Error, SessionError, StreamError};
+
+use crate::Version;
+use crate::group::MAX_OBJECT_EXTENSIONS;
+use crate::parameters::encode_pairs;
+
+/// Draft-22 assigns property 0x06 to SUBGROUP_DELIVERY_TIMEOUT.
+const DELIVERY_TIMEOUT: u64 = 0x06;
+
+/// Whether a version has [`DELIVERY_TIMEOUT`].
+pub fn has_delivery_timeout(version: Version) -> bool {
+    !matches!(version, Version::Draft18)
+}
+
+/// Object status: no object at or past this location in the group exists.
+pub const END_OF_GROUP: u64 = 0x3;
+/// Object status: no object at or past this location exists (every implemented draft).
+pub const END_OF_TRACK: u64 = 0x4;
+
+/// Properties that a relay must not change.
+const IMMUTABLE: u64 = 0x0b;
+/// Object property: how many Group IDs just below this object's never exist.
+const PRIOR_GROUP_ID_GAP: u64 = 0x3c;
+/// Object property: how many Object IDs just below this object's never exist.
+const PRIOR_OBJECT_ID_GAP: u64 = 0x3e;
+/// Object property (draft-lcurley-moq-timestamp): subtracted from `Group ID + Object ID` when consecutive objects share a
+/// decode timestamp (`dts = Group ID + Object ID - tie`).
+pub const TIMESTAMP_TIE: u64 = 0x40B72;
+/// An empty normal object at the declared end of a timed group.
+const GROUP_FIN: u64 = 0x40B74;
+/// Object property: how many bytes a compressed payload has once inflated.
+pub const INFLATED: u64 = 0x40B6E;
+
+/// Compute the wire `(object_id, timestamp_tie)` for a frame at `dts` in group `group_id` following `prior` (the previous
+/// frame's Object ID, if any), per draft-lcurley-moq-timestamp.
+///
+/// `group_id + object_id - tie == dts` unless that sum saturates, and Object IDs in a group strictly increase.
+pub const fn timestamp_object_id(group_id: u64, prior: Option<u64>, dts: u64) -> (u64, u64)
+    ensures ties { group_id + result.0 < 0x10000000000000000 → (dts + result.1 ≡ group_id + result.0) }
+    ensures rises { (before : ℕ) → prior ≡ Some before → before < 0xffffffffffffffff → before < result.0 }
+{
+    let least = match prior {
+        None => 0,
+        Some(prior) => prior.saturating_add(1),
+    };
+    let desired = dts.saturating_sub(group_id);
+    let id = if desired > least { desired } else { least };
+    let tie = group_id.saturating_add(id).saturating_sub(dts);
+    (id, tie)
+}
+
+/// Whether the Object Status `status` is defined, 0 being Normal.
+pub fn status_defined(status: u64) -> bool {
+    matches!(status, 0 | END_OF_GROUP | END_OF_TRACK)
+}
+
+/// An object with a status has no properties.
+pub fn check_status(properties: &Properties) -> Result<(), Error> {
+    if properties.is_empty() { Ok(()) } else { Err(Error::Session(SessionError::ProtocolViolation)) }
+}
+
+/// What an object's properties say.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Decoded {
+    /// What a relay passes on.
+    pub properties: Properties,
+    /// How many Object IDs just below this one never exist.
+    pub gap: Option<u64>,
+    /// How many Group IDs just below this one never exist.
+    pub group_gap: Option<u64>,
+    /// How many bytes the payload has once inflated.
+    pub inflated: Option<u64>,
+    /// What to subtract for the decode timestamp.
+    pub tie: Option<u64>,
+    /// Whether this only says where the group ends.
+    pub group_fin: bool,
+}
+
+/// The most bytes that an object's properties have.
+pub const MAX_BLOCK: usize = MAX_OBJECT_EXTENSIONS;
+
+/// The properties that are there at most once.
+#[derive(Default, Clone, Copy, Drop)]
+struct Known {
+    gap: Option<u64>,
+    group_gap: Option<u64>,
+    inflated: Option<u64>,
+    tie: Option<u64>,
+    group_fin: Option<u64>,
+}
+
+/// Every property of an object.
+#[derive(Drop)]
+struct List {
+    values: Vec<Property>,
+    known: Known,
+    sealed_inflated: Option<u64>,
+    immutable: bool,
+}
+
+fn once(place: &mut Option<u64>, value: u64) -> Result<(), Error> {
+    if place.is_some() {
+        return Err(Error::MalformedTrack);
+    }
+    *place = Some(value);
+    Ok(())
+}
+
+impl Known {
+    fn take(&mut self, id: u64, value: u64) -> Result<(), Error> {
+        match id {
+            PRIOR_OBJECT_ID_GAP => once(&mut self.gap, value),
+            PRIOR_GROUP_ID_GAP => once(&mut self.group_gap, value),
+            INFLATED => once(&mut self.inflated, value),
+            TIMESTAMP_TIE => once(&mut self.tie, value),
+            GROUP_FIN => {
+                if value != 0 {
+                    return Err(Error::MalformedTrack);
+                }
+                once(&mut self.group_fin, value)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Each appears once, inside the Immutable Properties or outside them.
+    fn merge(&mut self, sealed: Known) -> Result<(), Error> {
+        if let Some(value) = sealed.inflated {
+            once(&mut self.inflated, value)?;
+        }
+        if let Some(value) = sealed.gap {
+            once(&mut self.gap, value)?;
+        }
+        if let Some(value) = sealed.group_gap {
+            once(&mut self.group_gap, value)?;
+        }
+        if let Some(value) = sealed.tie {
+            once(&mut self.tie, value)?;
+        }
+        if let Some(value) = sealed.group_fin {
+            once(&mut self.group_fin, value)?;
+        }
+        Ok(())
+    }
+}
+
+/// Reads one property, whose number is after `previous`.
+fn next(r: &mut Decoder<'_>, previous: u64, known: &mut Known) -> Result<Property, Error>
+    ensures took { (it : _) → result ≡ Ok it → length r.new.buf.now < length r.old.buf.now }
+{
+    let Some(id) = previous.checked_add(r.varint()?) else { return Err(Error::MalformedTrack) };
+    if id % 2 == 0 {
+        let value = r.varint()?;
+        known.take(id, value)?;
+        return Ok(Property { id, value: Value::Int(value) });
+    }
+    let bytes = r.bytes()?;
+    if bytes.len() > 0xffff {
+        return Err(Error::MalformedTrack);
+    }
+    Ok(Property { id, value: Value::Bytes(bytes.to_vec()) })
+}
+
+/// The Immutable Properties, which can't hold others.
+fn sealed_list(data: &[u8], version: Version) -> Result<List, Error> {
+    let mut r = Decoder::new(data, version.form());
+    let mut known = Known::default();
+    let mut values = Vec::new();
+    let mut previous = 0;
+    while !r.is_empty() {
+        let property = next(&mut r, previous, &mut known)?;
+        if property.id == IMMUTABLE {
+            return Err(Error::MalformedTrack);
+        }
+        previous = property.id;
+        values.push(property);
+    }
+    Ok(List { values, known, sealed_inflated: None, immutable: false })
+}
+
+fn list(data: &[u8], version: Version) -> Result<List, Error> {
+    let mut r = Decoder::new(data, version.form());
+    let mut known = Known::default();
+    let mut values = Vec::new();
+    let mut previous = 0;
+    let mut immutable = false;
+    let mut sealed_inflated = None;
+    while !r.is_empty() {
+        let property = next(&mut r, previous, &mut known)?;
+        if let Value::Bytes(bytes) = &property.value {
+            if property.id == IMMUTABLE {
+                if immutable {
+                    return Err(Error::MalformedTrack);
+                }
+                immutable = true;
+                let Ok(sealed) = sealed_list(bytes, version) else { return Err(Error::MalformedTrack) };
+                sealed_inflated = sealed.known.inflated;
+                known.merge(sealed.known)?;
+            }
+        }
+        previous = property.id;
+        values.push(property);
+    }
+    Ok(List { values, known, sealed_inflated, immutable })
+}
+
+fn serialize(values: Vec<Property>, version: Version) -> Result<Vec<u8>, Error> {
+    let mut w = Encoder::new(Vec::new(), version.form());
+    encode_pairs(&mut w, values)?;
+    Ok(w.finish())
+}
+
+/// All but the properties with this number.
+fn without(values: Vec<Property>, id: u64) -> Vec<Property> {
+    let mut kept = Vec::with_capacity(values.len());
+    for property in values {
+        if property.id != id {
+            kept.push(property);
+        }
+    }
+    kept
+}
+
+fn int(id: u64, value: u64) -> Property {
+    Property { id, value: Value::Int(value) }
+}
+
+/// The Object ID and the properties of the empty object that says where a timed group ends.
+pub fn group_fin(
+    start: u64,
+    prior: Option<u64>,
+    end: u64,
+    version: Version,
+    gap: Option<u64>,
+) -> Result<(u64, Properties), Error> {
+    let (id, tie) = timestamp_object_id(start, prior, end);
+    let mut values = Vec::with_capacity(3);
+    if let Some(gap) = gap {
+        values.push(int(PRIOR_GROUP_ID_GAP, gap));
+    }
+    if tie > 0 {
+        values.push(int(TIMESTAMP_TIE, tie));
+    }
+    values.push(int(GROUP_FIN, 0));
+    Ok((id, Properties { block: block(values, version)? }))
+}
+
+/// The properties that this side adds to an object.
+pub fn own_properties(group_gap: Option<u64>, tie: Option<u64>, version: Version) -> Result<Vec<u8>, Error> {
+    let mut values = Vec::with_capacity(2);
+    if let Some(gap) = group_gap {
+        values.push(int(PRIOR_GROUP_ID_GAP, gap));
+    }
+    match tie {
+        Some(tie) if tie > 0 => values.push(int(TIMESTAMP_TIE, tie)),
+        _ => {}
+    }
+    serialize(values, version)
+}
+
+/// These properties as they are on the wire.
+pub fn block(values: Vec<Property>, version: Version) -> Result<Option<Block>, Error> {
+    if values.is_empty() {
+        return Ok(None);
+    }
+    let mut immutable = false;
+    for property in values.iter() {
+        immutable |= property.id == IMMUTABLE;
+    }
+    Ok(Some(Block { bytes: serialize(values, version)?, immutable }))
+}
+
+/// What [`check`] finds.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Checked {
+    /// What to subtract for the decode timestamp, if this only says where the group ends.
+    pub fin_tie: Option<u64>,
+    /// Whether some of the properties must not change.
+    pub immutable: bool,
+    /// How many Object IDs just below this one never exist.
+    pub gap: Option<u64>,
+}
+
+/// Checks properties that another relay passed on.
+pub fn check(bytes: &[u8], version: Version) -> Result<Checked, Error> {
+    if bytes.is_empty() || bytes.len() > MAX_BLOCK {
+        return Err(Error::MalformedTrack);
+    }
+    // They are in ascending order, since each number is written as what it adds.
+    let parsed = list(bytes, version)?;
+    let fin_tie = match parsed.known.group_fin {
+        Some(_) => Some(parsed.known.tie.unwrap_or(0)),
+        None => None,
+    };
+    Ok(Checked { fin_tie, immutable: parsed.immutable, gap: parsed.known.gap })
+}
+
+fn is_too_big(len: usize) -> Result<(), Error> {
+    if len > MAX_BLOCK { Err(Error::Stream(StreamError::NotSupported)) } else { Ok(()) }
+}
+
+/// Says how many bytes the payload has once inflated, or that it isn't compressed.
+pub fn compression(data: Vec<u8>, version: Version, inflated: Option<u64>) -> Result<Vec<u8>, Error> {
+    if data.is_empty() && inflated.is_none() {
+        return Ok(data);
+    }
+    let List { values, sealed_inflated, .. } = list(&data, version)?;
+    if let Some(sealed) = sealed_inflated {
+        return if inflated == Some(sealed) {
+            serialize(values, version)
+        } else {
+            Err(Error::Stream(StreamError::NotSupported))
+        };
+    }
+    let mut values = without(values, INFLATED);
+    if let Some(size) = inflated {
+        values.push(int(INFLATED, size));
+    }
+    let out = serialize(values, version)?;
+    is_too_big(out.len())?;
+    Ok(out)
+}
+
+/// An object says how many bytes it inflates to exactly if its track is compressed.
+pub fn check_inflated(size: Option<u64>, compressed: bool) -> Result<Option<u64>, Error> {
+    if size.is_some() == compressed { Ok(size) } else { Err(Error::MalformedTrack) }
+}
+
+/// The properties in a block.
+pub fn values(block: &Block, version: Version) -> Result<Vec<Property>, Error> {
+    let List { values, .. } = list(&block.bytes, version)?;
+    Ok(values)
+}
+
+/// Reads an object's properties.
+pub fn read(data: &[u8], version: Version) -> Result<Decoded, Error> {
+    decode(data, version, true)
+}
+
+/// Reads the properties of an object that no payload follows.
+pub fn unframed(data: &[u8], version: Version) -> Result<Properties, Error> {
+    let Decoded { properties, inflated, .. } = decode(data, version, false)?;
+    if inflated.is_some() { Err(Error::MalformedTrack) } else { Ok(properties) }
+}
+
+fn decode(data: &[u8], version: Version, framed: bool) -> Result<Decoded, Error> {
+    let List { values, known, .. } = list(data, version)?;
+    let values = if framed { without(values, INFLATED) } else { values };
+    let properties = Properties { block: block(values, version)? };
+    is_too_big(properties.heap())?;
+    Ok(Decoded {
+        properties,
+        gap: known.gap,
+        group_gap: known.group_gap,
+        inflated: known.inflated,
+        tie: known.tie,
+        group_fin: known.group_fin.is_some(),
+    })
+}
+
+/// The bytes to send for an object's properties, which came from a peer of version `source`.
+pub fn write(properties: &Properties, source: Option<Version>, version: Version) -> Result<Vec<u8>, Error> {
+    let Some(block) = &properties.block else { return Ok(Vec::new()) };
+    let Some(source) = source else { return Err(Error::MalformedTrack) };
+    // Between draft-18 and draft-22, forwarding 0x06 would give it a different meaning. A mutable one is dropped; a sealed
+    // one is refused.
+    if has_delivery_timeout(source) == has_delivery_timeout(version) {
+        // The common case: the block is already what this draft would send.
+        return Ok(block.bytes.clone());
+    }
+    let values = values(block, source)?;
+    if sealed_key(&values, source, DELIVERY_TIMEOUT)? {
+        return Err(Error::Stream(StreamError::NotSupported));
+    }
+    // Another draft's varints can be wider, so a block re-encoded for it may not fit: refused, as the receiver would
+    // refuse it.
+    let out = serialize(without(values, DELIVERY_TIMEOUT), version)?;
+    is_too_big(out.len())?;
+    Ok(out)
+}
+
+/// The same, with another timestamp tie if `tie` has one, and no gap before the object.
+pub fn write_with_tie(
+    properties: &Properties,
+    source: Option<Version>,
+    version: Version,
+    tie: Option<Option<u64>>,
+) -> Result<Vec<u8>, Error> {
+    let Some(tie) = tie else { return write(properties, source, version) };
+    let Some(block) = &properties.block else { return own_properties(None, tie, version) };
+    let Some(source) = source else { return Err(Error::MalformedTrack) };
+    let mut values = values(block, source)?;
+    if has_delivery_timeout(source) != has_delivery_timeout(version) {
+        if sealed_key(&values, source, DELIVERY_TIMEOUT)? {
+            return Err(Error::Stream(StreamError::NotSupported));
+        }
+        values = without(values, DELIVERY_TIMEOUT);
+    }
+    if sealed_key(&values, source, TIMESTAMP_TIE)? || sealed_key(&values, source, PRIOR_OBJECT_ID_GAP)? {
+        return Err(Error::Stream(StreamError::NotSupported));
+    }
+    let mut values = without(without(values, TIMESTAMP_TIE), PRIOR_OBJECT_ID_GAP);
+    match tie {
+        Some(tie) if tie > 0 => values.push(int(TIMESTAMP_TIE, tie)),
+        _ => {}
+    }
+    let out = serialize(values, version)?;
+    is_too_big(out.len())?;
+    Ok(out)
+}
+
+/// Whether the Immutable Properties have this one.
+fn sealed_key(values: &[Property], version: Version, id: u64) -> Result<bool, Error> {
+    for property in values {
+        if property.id == IMMUTABLE {
+            let Value::Bytes(bytes) = &property.value else { return Err(Error::MalformedTrack) };
+            let List { values: sealed, .. } = sealed_list(bytes, version)?;
+            for property in sealed.iter() {
+                if property.id == id {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}

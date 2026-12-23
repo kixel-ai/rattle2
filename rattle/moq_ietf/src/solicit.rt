@@ -1,0 +1,20 @@
+//! The MoQ Solicit extension (draft-lcurley-moq-solicit-00).
+//!
+//! It lets an endpoint declare, via the SOLICIT Setup Option, that advertisements to it must be solicited first.
+//! Declaring nothing means "no requirement, tell me unasked", which is what every peer that has never heard of this
+//! extension implicitly says.
+
+use crate::{Parameters, option};
+
+/// Whether the peer's advertisements must be solicited, if it said.
+pub fn from_setup(params: &Parameters) -> Option<bool> {
+    match params.get_varint(option::SOLICIT) {
+        Some(value) => Some(value != 0),
+        None => None,
+    }
+}
+
+/// Declares that advertisements must be solicited.
+pub fn into_setup(params: &mut Parameters) {
+    params.set_varint(option::SOLICIT, 1);
+}

@@ -20,17 +20,13 @@ A plain Rust crate, `snek/`, in this workspace. It stays here until a second rep
 - **Results are types**: `trial`, `proven` (Rattle's MIR only), `tested` (with its target) and `stale`. Only a verdict that finished makes `proven`. Unknown keys, crates and targets are errors.
 - **Cache**: `~/.cache/snek/`, addressed by content and written only by the host. A key has the compiler, the standard library, `snek`'s proof steps, the options and all files read. An entry is checked against its hash when read, and appears whole or not at all.
 - **Sandbox**: keeps today's policy, but gets its inputs read-only and returns outputs through a pipe. AnTT's own `.cache` is never shared, and never used for a verdict.
-- **Keep [the faster driver's](/quest/m7/steps-fast-loop.md) gains**: early cutoff, scheduling by contract, parallel jobs and trials. If it hasn't landed, build them here.
+- **Keep the gains of [`steps.py`](/rattle/steps.py)**: early cutoff, scheduling by contract, parallel jobs and trials. [`test.sh`](/rattle/test.sh) checks them.
 - Until [`snek.toml`](/quest/m7/snek-manifest.md) exists, read the dependencies from [`crates.sh`](/rattle/crates.sh), in one place that quest can replace. Add no temporary format.
 - `just ci` tests the core and the parser without Rattle, with simulated steps that finish in any order or fail. By hand on x86-64 Linux: prove `moq_wire`, then again in a second worktree, which runs no proof step and gives the same bytes. A planted false contract, a corrupt entry and a failed theorem below a finished crate each leave nothing `proven`.
 - Decided 2026-12-23: ✅ build snek in rattle2 as an LLM-first CLI (rejected: adopt hiss/maraca, steps.py-only patch, drop).
 - Decided 2026-12-23: ✅ pure Rust CLI for bootstrapping with clean sans-IO boundary for future native-Rattle migration (rejected: writing snek's core in Rattle up front).
 - Decided 2026-12-23: ✅ local cross-worktree cache first, defer cross-host until write-trust is settled (rejected: cross-host day one, per-worktree only).
 - Decided 2026-12-23: ✅ call mbx + cargo + swole + quest directly (rejected: depend on kixel-ai/rust2 vango). Borrow `vango`'s `explain` and replayed verdicts as ideas.
-
-## Related
-
-- [Speed up today's proof driver](/quest/m7/steps-fast-loop.md) - the same gains, sooner
 
 ## Hosts
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Plants one bug at a time in a copy of `comb`, and checks that Rattle refuses each for its own reason."""
 
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from shutil import copytree
 
 OURS = Path(__file__).resolve().parent
+RATTLE = OURS.parent
+sys.path.insert(0, str(RATTLE))
+
+from mutants import check_all, prove  # noqa: E402
 
 # name: what to replace, by what, and what Rattle has to say when it refuses it.
 BUGS = {
@@ -50,29 +52,26 @@ BUGS = {
 }
 
 
-def main():
+def check(folder, say, name, old, new, reasons):
+    """What is wrong with this bug, if anything."""
     failures = []
-    with tempfile.TemporaryDirectory() as root:
-        for name, (old, new, reasons) in BUGS.items():
-            # The folder gives the crate its name.
-            crate = Path(root) / name / "comb"
-            for part in ["src", "proofs"]:
-                copytree(OURS / part, crate / part)
-            source = crate / "src/main.rt"
-            text = source.read_text()
-            if text.count(old) != 1:
-                sys.exit(f"main.rt doesn't have this exactly once, so update bugs.py:\n{old}")
-            source.write_text(text.replace(old, new))
-            proved = subprocess.run([OURS.parent / "prove.sh", crate], capture_output=True, text=True)
-            printed = proved.stdout + proved.stderr
-            if proved.returncode == 0:
-                failures.append(f"{name} was proved")
-            elif not all(it in printed for it in reasons):
-                failures.append(f"{name} was refused for another reason:\n{printed}")
-            else:
-                print(f"{name}: refused, with", *reasons, sep="\n    ")
-    if failures:
-        sys.exit("\n".join(failures))
+    # The folder gives the crate its name.
+    crate = folder / "comb"
+    for part in ["src", "proofs"]:
+        copytree(OURS / part, crate / part)
+    source = crate / "src/main.rt"
+    text = source.read_text()
+    if text.count(old) != 1:
+        sys.exit(f"main.rt doesn't have this exactly once, so update bugs.py:\n{old}")
+    source.write_text(text.replace(old, new))
+    is_proved, printed = prove(folder, crate)
+    if is_proved:
+        failures.append(f"{name} was proved")
+    elif not all(it in printed for it in reasons):
+        failures.append(f"{name} was refused for another reason:\n{printed}")
+    else:
+        say(f"{name}: refused, with", *reasons, sep="\n    ")
+    return failures
 
 
-main()
+check_all(check, [(name, *bug) for name, bug in BUGS.items()])

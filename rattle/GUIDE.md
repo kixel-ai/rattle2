@@ -9,7 +9,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 1. **Write the contract and the plainest version.** That is your oracle.
 2. **Run, test and time it unproved.** `just prove --unproved path/to/bin` writes `.tmp/proofs/NAME-unproved`, which runs by `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. Such a build checks no index and no overflow, so a wrong one is undefined behavior and not a panic: assert each `requires` that you plan.
 3. **Write the fast version under the same contract,** and compare the two.
-4. **Prove once the code's shape holds still,** since each edit renames goals. `just prove path/to/dep path/to/crate`, dependencies first.
+4. **Prove once the code's shape holds still,** since each edit renames goals. Try a function in seconds with `just check path/to/dep path/to/crate --only PREFIX`, which proves nothing, and then `just prove path/to/dep path/to/crate`, dependencies first.
 5. **Plant bugs, and see each refused.** A weak contract proves too. [`comb/bugs.py`](comb/bugs.py) and [`wait/bugs.py`](wait/bugs.py) show how.
 
 **Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:

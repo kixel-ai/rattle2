@@ -5,14 +5,16 @@ Rattle proves a function from the contracts of those that it calls, and not from
 planted together, and each has to break a goal of its own function."""
 
 import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
 OURS = RATTLE / "moq_archive"
-BELOW = ["kio", "paths", "kixel_net", "moq_coding", "rangemap"]
+sys.path.insert(0, str(RATTLE))
+
+from mutants import check_all, prove  # noqa: E402
+
+BELOW = [RATTLE / it for it in ("kio", "paths", "kixel_net", "moq_coding", "rangemap")]
 
 # name: the function, a file, what to replace, by what, and what Rattle has to say of it when it refuses it.
 BUGS = {
@@ -200,10 +202,10 @@ COLLISION = [
 COLLIDES = ["lemmas/Keys.antt", "the goal fails, where it asks for `⊥`, at `b` = `46`"]
 
 
-def refused(root, name, edits):
+def refused(folder, edits):
     """What Rattle prints about the crate with these edits, or nothing if it proves it."""
     # The folder gives the crate its name.
-    crate = Path(root) / name / "moq_archive"
+    crate = folder / "moq_archive"
     for part in ["src", "specs", "lemmas", "proofs"]:
         shutil.copytree(OURS / part, crate / part)
     # A library is enough: the program only adds what the tests run.
@@ -213,9 +215,8 @@ def refused(root, name, edits):
         if text.count(old) != 1:
             sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
         (crate / file).write_text(text.replace(old, new))
-    command = [RATTLE / "prove.sh", *(RATTLE / it for it in BELOW), crate]
-    proved = subprocess.run(command, capture_output=True, text=True)
-    return None if proved.returncode == 0 else proved.stdout + proved.stderr
+    is_proved, printed = prove(folder, *BELOW, crate)
+    return None if is_proved else printed
 
 
 def is_refused(printed, function, messages):
@@ -224,8 +225,28 @@ def is_refused(printed, function, messages):
     return any(all(it in error for it in whose + messages) for error in printed.split("\nerror: "))
 
 
-def main():
+def check(folder, say, batch):
+    """What is wrong with these bugs, or with none, or with the collision, if anything."""
+    if batch == "collision":
+        printed = refused(folder, COLLISION) or ""
+        if not is_refused(printed, "", COLLIDES):
+            return [f"a_track_called_skips wasn't refused, or for another reason:\n{printed}"]
+        say("a_track_called_skips: refused, with", *COLLIDES, sep="\n    ")
+        return []
+    printed = refused(folder, [BUGS[it][1:4] for it in batch]) or ""
+    if not batch:
+        return [f"the crate without a bug was refused:\n{printed}"] if printed else []
     failures = []
+    for name in batch:
+        function, *_, messages = BUGS[name]
+        if is_refused(printed, function, messages):
+            say(f"{name}: {function} is refused, with", *messages, sep="\n    ")
+        else:
+            failures.append(f"{name} wasn't refused, or for another reason:\n{printed}")
+    return failures
+
+
+def main():
     batches = []
     for name, (function, *_) in BUGS.items():
         for batch in batches:
@@ -234,24 +255,7 @@ def main():
                 break
         else:
             batches.append([name])
-    with tempfile.TemporaryDirectory() as root:
-        if printed := refused(root, "none", []):
-            failures.append(f"the crate without a bug was refused:\n{printed}")
-        for at, batch in enumerate(batches):
-            printed = refused(root, f"batch{at}", [BUGS[it][1:4] for it in batch]) or ""
-            for name in batch:
-                function, *_, messages = BUGS[name]
-                if is_refused(printed, function, messages):
-                    print(f"{name}: {function} is refused, with", *messages, sep="\n    ")
-                else:
-                    failures.append(f"{name} wasn't refused, or for another reason:\n{printed}")
-        printed = refused(root, "collision", COLLISION) or ""
-        if is_refused(printed, "", COLLIDES):
-            print("a_track_called_skips: refused, with", *COLLIDES, sep="\n    ")
-        else:
-            failures.append(f"a_track_called_skips wasn't refused, or for another reason:\n{printed}")
-    if failures:
-        sys.exit("\n".join(failures))
+    check_all(check, [([],), *((batch,) for batch in batches), ("collision",)], BELOW)
 
 
 main()

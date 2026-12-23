@@ -20,6 +20,10 @@ toolchain:
 prove +folders: toolchain
     quest gate rattle/prove.sh {{ folders }}
 
+# Look for open goals in the last of these crates of Rattle, in seconds. `--only PREFIX` picks its functions. It is a trial, and proves nothing.
+check +words: toolchain
+    quest gate rattle/prove.sh --trial {{ words }}
+
 # Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}

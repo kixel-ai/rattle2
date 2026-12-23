@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// A type as the source writes it, and the paths of the crate's own types in it, in the same order.
+/// A type as the source writes it, and the paths of the crate's own types and of `Vec` in it, in the same order.
 #[derive(Debug)]
 pub struct Written {
     pub text: String,
@@ -42,8 +42,30 @@ pub struct Signature {
     pub clauses: Vec<String>,
 }
 
+/// How the source writes a variant's fields.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Form {
+    Unit,
+    Tuple,
+    Named,
+}
+
+#[derive(Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub form: Form,
+    /// The name and the type of each.
+    pub fields: Vec<(String, String)>,
+    /// Its ghost fields, each of which is an invariant.
+    pub ghosts: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Shape {
+    /// `None` for a struct.
+    pub variants: Option<Vec<Variant>>,
+    /// The crate says itself what the type's values are.
+    pub has_owns: bool,
     pub lifetimes: Vec<String>,
     pub generics: Vec<String>,
     pub derives: Vec<String>,
@@ -166,11 +188,37 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             ["lifetime", name] => it.lifetimes.push(name.to_string()),
             ["generic", name] => it.generics.push(name.to_string()),
             ["derive", name] => it.derives.push(name.to_string()),
+            ["enum"] if it.variants.is_none() => it.variants = Some(Vec::new()),
+            ["variant", name, form] if let Some(variants) = &mut it.variants => {
+                variants.push(Variant {
+                    name: name.to_string(),
+                    form: match *form {
+                        "unit" => Form::Unit,
+                        "tuple" => Form::Tuple,
+                        "named" => Form::Named,
+                        _ => return Err(format!("no rule for a variant that is `{form}`")),
+                    },
+                    fields: Vec::new(),
+                    ghosts: Vec::new(),
+                });
+            }
+            // An enum's fields are as public as it is.
+            ["field", name, ty, "public" | "private"]
+            | ["field", name, ty, "public" | "private", "invariant"]
+                if let Some(variants) = &mut it.variants =>
+            {
+                let variant = variants.last_mut().ok_or("a field is in no variant")?;
+                variant.fields.push((name.to_string(), ty.to_string()));
+            }
+            ["ghost", name] if let Some(variants) = &mut it.variants => {
+                let variant = variants.last_mut().ok_or("a ghost is in no variant")?;
+                variant.ghosts.push(name.to_string());
+            }
+            ["owns"] => it.has_owns = true,
             ["field", name, _, "public", "invariant"] => it.exposed.push(name.to_string()),
             ["field", _, _, "public" | "private"]
             | ["field", _, _, "private", "invariant"]
-            | ["ghost", _]
-            | ["enum"] => {}
+            | ["ghost", _] => {}
             ["send"] => it.is_send = true,
             ["sync"] => it.is_sync = true,
             ["drop", path] => it.drop = Some(path.to_string()),

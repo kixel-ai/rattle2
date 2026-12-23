@@ -61,6 +61,13 @@ public_type wait::state::WaitKey {
     derive "Clone"
     derive "Copy"
     enum
+    variant "Closed" unit
+    variant "VersionGt" tuple
+    field "0" "u64" private
+    variant "AtLeast" tuple
+    field "0" "u64" private
+    variant "RoomFor" tuple
+    field "0" "u64" private
     send
     sync
 }
@@ -123,7 +130,7 @@ public_fn "wait::ticket::impl-WokenTicket::deliver" {
 }
 public_fn wait::ticket::deliver_all {
     generic "D"
-    parameter "Vec<WokenTicket>" "wait::ticket::WokenTicket"
+    parameter "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
     parameter "&mut D"
     clause "ensures"
     clause "total_if"
@@ -134,6 +141,10 @@ public_type wait::table::Poll {
     generic "W"
     derive "Drop"
     enum
+    variant "Ready" tuple
+    field "0" "T" private
+    variant "Pending" tuple
+    field "0" "W" private
 }
 public_type wait::table::Wait {
     derive "Drop"
@@ -150,6 +161,8 @@ public_type wait::table::Registered {
     derive "Clone"
     derive "Copy"
     enum
+    variant "AlreadyMet" unit
+    variant "Waiting" unit
     send
     sync
 }
@@ -198,7 +211,7 @@ public_fn "wait::table::impl-WaitTable::change" {
     on "WaitTable" "wait::table::WaitTable"
     receiver "&mut self" "wait::table::WaitTable"
     parameter "State" "wait::state::State"
-    result "Vec<WokenTicket>" "wait::ticket::WokenTicket"
+    result "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
     clause "ensures"
     clause "ensures"
     clause "ensures"
@@ -236,7 +249,7 @@ public_fn "wait::table::impl-WaitTable::copy" {
 public_fn "wait::table::impl-WaitTable::write" {
     on "WaitTable" "wait::table::WaitTable"
     receiver "&self" "wait::table::WaitTable"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
 }
 public_fn "wait::table::impl-WaitTable::cancel" {
     on "WaitTable" "wait::table::WaitTable"
@@ -256,6 +269,8 @@ public_type wait::signal::Refused {
     derive "Clone"
     derive "Copy"
     enum
+    variant "Closed" unit
+    variant "Exhausted" unit
     send
     sync
 }
@@ -297,7 +312,7 @@ public_fn "wait::signal::impl-Signal::copy" {
 public_fn "wait::signal::impl-Signal::write" {
     on "Signal" "wait::signal::Signal"
     receiver "&self" "wait::signal::Signal"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }
@@ -382,7 +397,7 @@ public_fn "wait::queue::impl-Queue-u64::copy" {
 public_fn "wait::queue::impl-Queue-u64::write" {
     on "Queue<u64>" "wait::queue::Queue"
     receiver "&self" "wait::queue::Queue"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }
@@ -485,6 +500,12 @@ public_type wait::tasks::Stage {
     derive "Clone"
     derive "Copy"
     enum
+    variant "Idle" unit
+    variant "Queued" unit
+    variant "Running" unit
+    variant "Woken" unit
+    variant "Vacant" unit
+    variant "Retired" unit
     send
     sync
 }
@@ -508,7 +529,7 @@ public_fn "wait::tasks::impl-Tasks::copy" {
 public_fn "wait::tasks::impl-Tasks::write" {
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
-    parameter "&mut Vec<u64>"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }

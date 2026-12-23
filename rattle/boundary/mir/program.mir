@@ -1016,6 +1016,1556 @@ fn boundary::reverse_cases(_0: t1) -> u64 {
     return _1
 }
 
+fn boundary::crossing::after(_0: t1, _1: usize) -> t1 {
+    term t0 = boundary::crossing::Acked
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = const 0
+    term t3 = [t0; t2]
+    term t4 = generated_5515cc7a453fbe40<t1, t1>
+    let _2: t1
+    let _3: t1
+    let _4: bool
+    let _5: usize
+    let _6: t1
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: non_null
+    let _11: t4
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _4 = gt usize _1, _5
+    cond _4 {
+        _9 = static_pointer "boundary::crossing::after::promoted-0"
+        _8 = address_of *(_9: t3)
+        _7 = address_of *(_8: t3)
+        _14 = const_value t2
+        _6 = construct t1.0(_7, _14)
+        return _6
+    }
+    with_storage _10: t4 {
+        _11 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0, _1)
+        store *(_10: t4) = _11
+        _14 = load *(_10: t4).0.1.0.1
+        _12 = load *(_10: t4).0.1.0.0
+        _3 = construct t1.0(_12, _14)
+    }
+    _14 = extract _3.0.1
+    _12 = extract _3.0.0
+    _2 = construct t1.0(_12, _14)
+    return _2
+}
+
+fn boundary::crossing::after_mut(_0: t1, _1: usize) -> t1 {
+    term t0 = boundary::crossing::Acked
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = generated_5515cc7a453fbe40<t1, t1>
+    let _2: t1
+    let _3: t1
+    let _4: bool
+    let _5: usize
+    let _6: t2
+    let _7: t1
+    let _8: non_null
+    let _9: t1
+    let _10: t3
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _13 = extract _0.0.1
+    _11 = extract _0.0.0
+    _6 = construct t2.0(_11, _13)
+    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_6)
+    _4 = gt usize _1, _5
+    cond _4 {
+        _7 = call core::slice::views::empty_mut<t0>()
+        return _7
+    }
+    with_storage _8: t3 {
+        _13 = extract _0.0.1
+        _11 = extract _0.0.0
+        _9 = construct t1.0(_11, _13)
+        _10 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_9, _1)
+        store *(_8: t3) = _10
+        _13 = load *(_8: t3).0.1.0.1
+        _11 = load *(_8: t3).0.1.0.0
+        _3 = construct t1.0(_11, _13)
+    }
+    _13 = extract _3.0.1
+    _11 = extract _3.0.0
+    _2 = construct t1.0(_11, _13)
+    return _2
+}
+
+fn boundary::crossing::crossing_cases(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t0, t2, t3>
+    term t5 = boundary::crossing::Acked
+    term t6 = alloc::vec::Vec<t5, t2, t3>
+    term t7 = boundary::crossing::Event
+    term t8 = non_null
+    term t9 = generated_5515cc7a453fbe40<t8, t1>
+    term t10 = core::option::Option<t9>
+    term t11 = boundary::crossing::Signal
+    term t12 = boundary::crossing::Refused
+    term t13 = core::result::Result<t11, t12>
+    term t14 = core::option::Option<t5>
+    term t15 = core::slice::RefSlice<t5>
+    term t16 = core::slice::MutSlice<t5>
+    term t17 = core::option::Option<t4>
+    term t18 = boundary::crossing::Part
+    term t19 = core::str::RefStr
+    term t20 = boundary::crossing::Only
+    term t21 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t5, t2, t3>
+    term t22 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t5, t2, t3>
+    term t23 = impl "boundary::crossing::Event::impl-Drop"
+    term t24 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t25 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t26 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t2, t24, t3, t25>
+    term t27 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t2, t3>
+    term t28 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t29 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t5, t2, t28, t3, t25>
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: u64
+    let _6: t1
+    let _7: t4
+    let _8: t6
+    let _9: t7
+    let _10: non_null
+    let _11: non_null
+    let _12: t1
+    let _13: t10
+    let _14: u8
+    let _15: u64
+    let _16: u8
+    let _17: u8
+    let _18: non_null
+    let _19: t1
+    let _20: t13
+    let _21: non_null
+    let _22: t11
+    let _23: t11
+    let _24: non_null
+    let _25: unit
+    let _26: non_null
+    let _27: t14
+    let _28: u64
+    let _29: t1
+    let _30: u16
+    let _31: u16
+    let _32: t5
+    let _33: non_null
+    let _34: unit
+    let _35: t15
+    let _36: non_null
+    let _37: non_null
+    let _38: t16
+    let _39: non_null
+    let _40: non_null
+    let _41: unit
+    let _42: t15
+    let _43: non_null
+    let _44: non_null
+    let _45: t15
+    let _46: t15
+    let _47: t15
+    let _48: non_null
+    let _49: non_null
+    let _50: usize
+    let _51: u8
+    let _52: u8
+    let _53: t16
+    let _54: t16
+    let _55: non_null
+    let _56: non_null
+    let _57: usize
+    let _58: u8
+    let _59: u8
+    let _60: t16
+    let _61: unit
+    let _62: t15
+    let _63: non_null
+    let _64: non_null
+    let _65: t7
+    let _66: t7
+    let _67: non_null
+    let _68: t7
+    let _69: t7
+    let _70: non_null
+    let _71: t7
+    let _72: t4
+    let _73: non_null
+    let _74: t4
+    let _75: t4
+    let _76: t4
+    let _77: non_null
+    let _78: t4
+    let _79: t1
+    let _80: t1
+    let _81: non_null
+    let _82: non_null
+    let _83: t17
+    let _84: non_null
+    let _85: usize
+    let _86: u8
+    let _87: non_null
+    let _88: t4
+    let _89: u64
+    let _90: u64
+    let _91: t1
+    let _92: non_null
+    let _93: non_null
+    let _94: u64
+    let _95: t1
+    let _96: non_null
+    let _97: non_null
+    let _98: t18
+    let _99: t1
+    let _100: t15
+    let _101: non_null
+    let _102: non_null
+    let _103: t1
+    let _104: t1
+    let _105: t19
+    let _106: u64
+    let _107: t1
+    let _108: t1
+    let _109: t15
+    let _110: t15
+    let _111: u8
+    let _112: u32
+    let _113: t20
+    let _114: t20
+    let _115: u32
+    let _116: u64
+    let _117: u64
+    let _118: t1
+    let _119: u64
+    let _120: u64
+    let _121: u64
+    let _122: non_null
+    let _123: unit
+    let _124: u64
+    let _125: u64
+    let _126: t1
+    let _127: u64
+    let _128: u64
+    let _129: u64
+    let _130: u64
+    let _131: t1
+    let _132: non_null
+    let _133: non_null
+    let _134: t7
+    let _135: non_null
+    let _136: non_null
+    let _137: usize
+    let _138: u32
+    let _139: unit
+    let _140: raw_pointer
+    let _141: non_null
+    let _142: non_null
+    with_storage _2: t4 {
+        with_storage _3: t6 {
+            with_storage _4: t7 {
+                _7 = call "alloc::vec::impl-Vec-T::new"<t0>()
+                store *(_2: t4) = _7
+                _8 = call "alloc::vec::impl-Vec-T::new"<t5>()
+                store *(_3: t6) = _8
+                _9 = construct t7.0()
+                store *(_4: t7) = _9
+                _5 = 0:u64
+                _6 = _0
+                block {
+                    loop {
+                        block {
+                            block {
+                                with_storage _10: t10 {
+                                    _13 = call "core::slice::ends::impl-RefSlice-a-T::split_first"<t0>(_6)
+                                    store *(_10: t10) = _13
+                                    _138 = variant_at *(_10: t10)
+                                    switch _138 {
+                                        1 => {
+                                        }
+                                        otherwise => {
+                                            exit 0
+                                        }
+                                    }
+                                    _11 = load *(_10: t10).1.0.0.0
+                                    _12 = load *(_10: t10).1.0.0.1
+                                    _14 = load *(_11: u8)
+                                    _16 = rem.strict u8 _14, 11:u8
+                                    _17 = _16
+                                    switch _17 {
+                                        0 => {
+                                            with_storage _18: t13 {
+                                                _137 = extract _12.0.1
+                                                _135 = extract _12.0.0
+                                                _19 = construct t1.0(_135, _137)
+                                                _20 = call boundary::crossing::decode(_19)
+                                                store *(_18: t13) = _20
+                                                _138 = variant_at *(_18: t13)
+                                                switch _138 {
+                                                    0 => {
+                                                        with_storage _21: t11 {
+                                                            _22 = load *(_18: t13).0.0
+                                                            store *(_21: t11) = _22
+                                                            _23 = load *(_21: t11)
+                                                            _24 = address_of *(_2: t4)
+                                                            _25 = call boundary::crossing::encode(_23, _24)
+                                                            _26 = address_of *(_21: t11)
+                                                            _15 = call boundary::crossing::signal_number(_26)
+                                                        }
+                                                    }
+                                                    1 => {
+                                                        _138 = variant_at *(_18: t13).1.0
+                                                        switch _138 {
+                                                            0 => {
+                                                                _15 = 3:u64
+                                                            }
+                                                            1 => {
+                                                                _15 = 7:u64
+                                                            }
+                                                            otherwise => {
+                                                                unreachable
+                                                            }
+                                                        }
+                                                    }
+                                                    otherwise => {
+                                                        unreachable
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        1 => {
+                                            _137 = extract _12.0.1
+                                            _135 = extract _12.0.0
+                                            _29 = construct t1.0(_135, _137)
+                                            _28 = call boundary::number(_29, 0:usize)
+                                            _31 = cast u8 -> u16 _14
+                                            _30 = call "core::num::unsigned::arithmetic::impl-u16::wrapping_mul"(_31, 8:u16)
+                                            _27 = call "boundary::crossing::impl-Acked::new"(_28, _30)
+                                            _138 = variant_of _27
+                                            switch _138 {
+                                                1 => {
+                                                    _32 = extract _27.1.0
+                                                    _33 = address_of *(_3: t6)
+                                                    _34 = call "alloc::vec::impl-Vec-T-A::push"<t5, t2, t3>(_33, _32)
+                                                    _36 = address_of *(_3: t6)
+                                                    _37 = address_of *(_36: t6)
+                                                    _35 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t5, t2, t3>(_37)
+                                                    _15 = call boundary::crossing::acks_number(_35)
+                                                }
+                                                0 => {
+                                                    _15 = 1:u64
+                                                }
+                                                otherwise => {
+                                                    unreachable
+                                                }
+                                            }
+                                        }
+                                        2 => {
+                                            _39 = address_of *(_3: t6)
+                                            _40 = address_of *(_39: t6)
+                                            _38 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t5, t2, t3>(_40)
+                                            _41 = call boundary::crossing::halve(_38)
+                                            _43 = address_of *(_3: t6)
+                                            _44 = address_of *(_43: t6)
+                                            _42 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t5, t2, t3>(_44)
+                                            _15 = call boundary::crossing::acks_number(_42)
+                                        }
+                                        3 => {
+                                            _48 = address_of *(_3: t6)
+                                            _49 = address_of *(_48: t6)
+                                            _47 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t5, t2, t3>(_49)
+                                            _52 = div.strict u8 _14, 11:u8
+                                            _51 = rem.strict u8 _52, 4:u8
+                                            _50 = cast u8 -> usize _51
+                                            _46 = call boundary::crossing::after(_47, _50)
+                                            _137 = extract _46.0.1
+                                            _135 = extract _46.0.0
+                                            _45 = construct t15.0(_135, _137)
+                                            _15 = call boundary::crossing::acks_number(_45)
+                                        }
+                                        4 => {
+                                            _55 = address_of *(_3: t6)
+                                            _56 = address_of *(_55: t6)
+                                            _54 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t5, t2, t3>(_56)
+                                            _59 = div.strict u8 _14, 11:u8
+                                            _58 = rem.strict u8 _59, 4:u8
+                                            _57 = cast u8 -> usize _58
+                                            _53 = call boundary::crossing::after_mut(_54, _57)
+                                            _137 = extract _53.0.1
+                                            _135 = extract _53.0.0
+                                            _60 = construct t16.0(_135, _137)
+                                            _61 = call boundary::crossing::halve(_60)
+                                            _63 = address_of *(_3: t6)
+                                            _64 = address_of *(_63: t6)
+                                            _62 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t5, t2, t3>(_64)
+                                            _15 = call boundary::crossing::acks_number(_62)
+                                        }
+                                        5 => {
+                                            _67 = address_of *(_4: t7)
+                                            _68 = construct t7.0()
+                                            _66 = call core::mem::replace<t7>(_67, _68)
+                                            _65 = call boundary::crossing::turned(_66)
+                                            _135 = address_of *(_4: t7)
+                                            _139 = call "boundary::crossing::Event::impl-Drop::drop"(_135)
+                                            store *(_4: t7) = _65
+                                            _15 = 0:u64
+                                        }
+                                        6 => {
+                                            _70 = address_of *(_4: t7)
+                                            _73 = address_of *(_2: t4)
+                                            _74 = call "alloc::vec::impl-Vec-T::new"<t0>()
+                                            _72 = call core::mem::replace<t4>(_73, _74)
+                                            _71 = construct t7.1(_72)
+                                            _69 = call core::mem::replace<t7>(_70, _71)
+                                            _15 = call boundary::crossing::weight(_69)
+                                        }
+                                        7 => {
+                                            _77 = address_of *(_2: t4)
+                                            _78 = call "alloc::vec::impl-Vec-T::new"<t0>()
+                                            _76 = call core::mem::replace<t4>(_77, _78)
+                                            _137 = extract _12.0.1
+                                            _135 = extract _12.0.0
+                                            _79 = construct t1.0(_135, _137)
+                                            _75 = call boundary::crossing::extended(_76, _79)
+                                            _135 = address_of *(_2: t4)
+                                            _139 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t2, t24, t3, t25>(_135)
+                                            store *(_2: t4) = _75
+                                            _81 = address_of *(_2: t4)
+                                            _82 = address_of *(_81: t4)
+                                            _80 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t2, t3>(_82)
+                                            _15 = call boundary::owned::hash(_80)
+                                        }
+                                        8 => {
+                                            _84 = address_of *(_2: t4)
+                                            _86 = div.strict u8 _14, 11:u8
+                                            _85 = cast u8 -> usize _86
+                                            _83 = call boundary::crossing::cut(_84, _85)
+                                            _138 = variant_of _83
+                                            switch _138 {
+                                                1 => {
+                                                    with_storage _87: t4 {
+                                                        _88 = extract _83.1.0
+                                                        store *(_87: t4) = _88
+                                                        _92 = address_of *(_2: t4)
+                                                        _93 = address_of *(_92: t4)
+                                                        _91 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t2, t3>(_93)
+                                                        _90 = call boundary::owned::hash(_91)
+                                                        _89 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_90, 31:u64)
+                                                        _96 = address_of *(_87: t4)
+                                                        _97 = address_of *(_96: t4)
+                                                        _95 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t2, t3>(_97)
+                                                        _94 = call boundary::owned::hash(_95)
+                                                        _15 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_89, _94)
+                                                        _135 = address_of *(_87: t4)
+                                                        _139 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t2, t24, t3, t25>(_135)
+                                                    }
+                                                }
+                                                0 => {
+                                                    _15 = 2:u64
+                                                }
+                                                otherwise => {
+                                                    unreachable
+                                                }
+                                            }
+                                        }
+                                        9 => {
+                                            _137 = extract _12.0.1
+                                            _135 = extract _12.0.0
+                                            _99 = construct t1.0(_135, _137)
+                                            _101 = address_of *(_3: t6)
+                                            _102 = address_of *(_101: t6)
+                                            _100 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t5, t2, t3>(_102)
+                                            _98 = call boundary::crossing::part(_99, _100)
+                                            _138 = variant_of _98
+                                            switch _138 {
+                                                0 => {
+                                                    _103 = extract _98.0.0
+                                                    _137 = extract _103.0.1
+                                                    _135 = extract _103.0.0
+                                                    _104 = construct t1.0(_135, _137)
+                                                    _15 = call boundary::owned::hash(_104)
+                                                }
+                                                1 => {
+                                                    _105 = extract _98.1.0
+                                                    _108 = call "core::str::impl-RefStr-a::as_bytes"(_105)
+                                                    _137 = extract _108.0.1
+                                                    _135 = extract _108.0.0
+                                                    _107 = construct t1.0(_135, _137)
+                                                    _106 = call boundary::owned::hash(_107)
+                                                    _15 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_106, 1:u64)
+                                                }
+                                                2 => {
+                                                    _109 = extract _98.2.0
+                                                    _137 = extract _109.0.1
+                                                    _135 = extract _109.0.0
+                                                    _110 = construct t15.0(_135, _137)
+                                                    _15 = call boundary::crossing::acks_number(_110)
+                                                }
+                                                otherwise => {
+                                                    unreachable
+                                                }
+                                            }
+                                        }
+                                        otherwise => {
+                                            _137 = extract _12.0.1
+                                            _135 = extract _12.0.0
+                                            _118 = construct t1.0(_135, _137)
+                                            _117 = call boundary::number(_118, 0:usize)
+                                            _116 = rem.strict u64 _117, 4294967296:u64
+                                            _115 = cast u64 -> u32 _116
+                                            _114 = construct t20.0(_14, _115)
+                                            _113 = call boundary::crossing::swapped(_114)
+                                            _111 = extract _113.0.0
+                                            _112 = extract _113.0.1
+                                            _120 = cast u8 -> u64 _111
+                                            _119 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_120, 257:u64)
+                                            _121 = cast u32 -> u64 _112
+                                            _15 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_119, _121)
+                                        }
+                                    }
+                                    _122 = address_of *(_2: t4)
+                                    _123 = call "alloc::vec::impl-Vec-T-A::push"<t0, t2, t3>(_122, _14)
+                                    _125 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_5, 31:u64)
+                                    _124 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_125, _15)
+                                    _5 = _124
+                                    _137 = extract _12.0.1
+                                    _135 = extract _12.0.0
+                                    _126 = construct t1.0(_135, _137)
+                                    _6 = _126
+                                }
+                                exit 1
+                            }
+                            exit 2
+                        }
+                    }
+                }
+                _128 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_5, 31:u64)
+                _134 = load *(_4: t7)
+                _129 = call boundary::crossing::weight(_134)
+                _127 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_128, _129)
+                _132 = address_of *(_2: t4)
+                _133 = address_of *(_132: t4)
+                _131 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t2, t3>(_133)
+                _130 = call boundary::owned::hash(_131)
+                _1 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_127, _130)
+                _135 = address_of *(_3: t6)
+                _139 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t5, t2, t28, t3, t25>(_135)
+                _135 = address_of *(_2: t4)
+                _139 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t2, t24, t3, t25>(_135)
+            }
+        }
+    }
+    return _1
+}
+
+fn boundary::crossing::cut(_0: non_null, _1: usize) -> t4 {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = core::slice::RefSlice<t0>
+    term t6 = generated_5515cc7a453fbe40<t5, t5>
+    term t7 = impl "core::clone::impl-Clone-for-T"<t0>
+    term t8 = impl "core::ops::impl-Drop-for-T"<t0>
+    let _2: t4
+    let _3: non_null
+    let _4: bool
+    let _5: usize
+    let _6: non_null
+    let _7: t4
+    let _8: t3
+    let _9: non_null
+    let _10: non_null
+    let _11: t5
+    let _12: non_null
+    let _13: t5
+    let _14: non_null
+    let _15: unit
+    let _16: t6
+    let _17: non_null
+    let _18: unit
+    let _19: non_null
+    let _20: unit
+    let _21: t3
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    with_storage _3: t3 {
+        _6 = address_of *(_0: t3)
+        _5 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_6)
+        _4 = gt usize _1, _5
+        cond _4 {
+            _7 = construct t4.0()
+            return _7
+        }
+        _8 = call "alloc::vec::impl-Vec-T::new"<t0>()
+        store *(_3: t3) = _8
+        with_storage _12: t6 {
+            _14 = address_of *(_0: t3)
+            _13 = call "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_14)
+            _16 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_13, _1)
+            store *(_12: t6) = _16
+            _24 = load *(_12: t6).0.1.0.1
+            _22 = load *(_12: t6).0.1.0.0
+            _11 = construct t5.0(_22, _24)
+            _10 = address_of *(_3: t3)
+            _15 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t0, t1, t2, t7>(_10, _11)
+        }
+        _17 = address_of *(_0: t3)
+        _18 = call "alloc::vec::impl-Vec-T-A-2::truncate"<t0, t1, t2, t8>(_17, _1)
+        _19 = address_of *(_0: t3)
+        _20 = call "alloc::vec::editing::impl-Vec-T-A::shrink_to_fit"<t0, t1, t2>(_19)
+        _21 = load *(_3: t3)
+        _2 = construct t4.1(_21)
+    }
+    return _2
+}
+
+fn boundary::crossing::decode(_0: t4) -> t2 {
+    term t0 = boundary::crossing::Signal
+    term t1 = boundary::crossing::Refused
+    term t2 = core::result::Result<t0, t1>
+    term t3 = u8
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = non_null
+    term t6 = generated_5515cc7a453fbe40<t5, t4>
+    term t7 = core::option::Option<t6>
+    term t8 = boundary::Column
+    term t9 = unit
+    term t10 = core::result::Result<t8, t9>
+    term t11 = core::option::Option<t8>
+    term t12 = impl "boundary::impl-TryFrom-u32-for-Column"
+    term t13 = impl "core::ops::impl-Drop-for-T"<t9>
+    let _1: t2
+    let _2: non_null
+    let _3: t4
+    let _4: u64
+    let _5: non_null
+    let _6: t7
+    let _7: t2
+    let _8: t1
+    let _9: t4
+    let _10: t0
+    let _11: u8
+    let _12: u8
+    let _13: u8
+    let _14: u32
+    let _15: u64
+    let _16: u16
+    let _17: u64
+    let _18: t10
+    let _19: u32
+    let _20: u64
+    let _21: t8
+    let _22: t2
+    let _23: t1
+    let _24: t11
+    let _25: t10
+    let _26: u32
+    let _27: u64
+    let _28: bool
+    let _29: u64
+    let _30: u128
+    let _31: u128
+    let _32: u128
+    let _33: t2
+    let _34: t1
+    let _35: non_null
+    let _36: non_null
+    let _37: usize
+    let _38: u32
+    let _39: unit
+    let _40: raw_pointer
+    let _41: non_null
+    let _42: non_null
+    block {
+        block {
+            with_storage _5: t7 {
+                _6 = call "core::slice::ends::impl-RefSlice-a-T::split_first"<t3>(_0)
+                store *(_5: t7) = _6
+                _38 = variant_at *(_5: t7)
+                switch _38 {
+                    1 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _2 = load *(_5: t7).1.0.0.0
+                _3 = load *(_5: t7).1.0.0.1
+            }
+            exit 1
+        }
+        _8 = construct t1.0()
+        _7 = construct t2.1(_8)
+        return _7
+    }
+    _37 = extract _3.0.1
+    _35 = extract _3.0.0
+    _9 = construct t4.0(_35, _37)
+    _4 = call boundary::number(_9, 0:usize)
+    _13 = load *(_2: u8)
+    _11 = rem.strict u8 _13, 8:u8
+    _12 = _11
+    switch _12 {
+        0 => {
+            _10 = construct t0.0()
+        }
+        1 => {
+            _15 = rem.strict u64 _4, 4294967296:u64
+            _14 = cast u64 -> u32 _15
+            _10 = construct t0.1(_14)
+        }
+        2 => {
+            _17 = rem.strict u64 _4, 65536:u64
+            _16 = cast u64 -> u16 _17
+            _10 = construct t0.2(_4, _16)
+        }
+        3 => {
+            _20 = rem.strict u64 _4, 8:u64
+            _19 = cast u64 -> u32 _20
+            _18 = call "boundary::impl-TryFrom-u32-for-Column::try_from"(_19)
+            _38 = variant_of _18
+            switch _38 {
+                0 => {
+                    _21 = extract _18.0.0
+                    _10 = construct t0.3(_21)
+                }
+                1 => {
+                    _23 = construct t1.1()
+                    _22 = construct t2.1(_23)
+                    return _22
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+        }
+        4 => {
+            _27 = rem.strict u64 _4, 16:u64
+            _26 = cast u64 -> u32 _27
+            _25 = call "boundary::impl-TryFrom-u32-for-Column::try_from"(_26)
+            _24 = call "core::result::impl-Result-T-E::ok"<t8, t9, t13>(_25)
+            _29 = rem.strict u64 _4, 2:u64
+            _28 = eq u64 _29, 0:u64
+            _10 = construct t0.4(_24, _28)
+        }
+        5 => {
+            _31 = cast u64 -> u128 _4
+            _32 = 18446744073709551629:u128
+            _30 = call "core::num::unsigned::arithmetic::impl-u128::wrapping_mul"(_31, _32)
+            _10 = construct t0.5(_30)
+        }
+        otherwise => {
+            _34 = construct t1.1()
+            _33 = construct t2.1(_34)
+            return _33
+        }
+    }
+    _1 = construct t2.0(_10)
+    return _1
+}
+
+fn boundary::crossing::encode(_0: t0, _1: non_null) -> unit {
+    term t0 = boundary::crossing::Signal
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = core::slice::RefSlice<t1>
+    term t6 = const 4
+    term t7 = [t1; t6]
+    term t8 = const 8
+    term t9 = [t1; t8]
+    term t10 = const 2
+    term t11 = [t1; t10]
+    term t12 = boundary::Column
+    term t13 = core::option::Option<t12>
+    term t14 = "boundary::crossing::encode::closure-1"
+    term t15 = const 16
+    term t16 = [t1; t15]
+    term t17 = impl "core::clone::impl-Clone-for-T"<t1>
+    term t18 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t19 = impl "boundary::crossing::encode::closure-1::FnOnce"
+    term t20 = impl "core::ops::impl-Drop-for-T"<t14>
+    let _2: non_null
+    let _3: unit
+    let _4: u32
+    let _5: non_null
+    let _6: unit
+    let _7: non_null
+    let _8: non_null
+    let _9: t5
+    let _10: non_null
+    let _11: non_null
+    let _12: non_null
+    let _13: unit
+    let _14: t7
+    let _15: u64
+    let _16: u16
+    let _17: non_null
+    let _18: unit
+    let _19: non_null
+    let _20: non_null
+    let _21: t5
+    let _22: non_null
+    let _23: non_null
+    let _24: non_null
+    let _25: unit
+    let _26: t9
+    let _27: non_null
+    let _28: non_null
+    let _29: t5
+    let _30: non_null
+    let _31: non_null
+    let _32: non_null
+    let _33: unit
+    let _34: t11
+    let _35: t12
+    let _36: non_null
+    let _37: unit
+    let _38: non_null
+    let _39: non_null
+    let _40: u8
+    let _41: unit
+    let _42: t13
+    let _43: bool
+    let _44: non_null
+    let _45: unit
+    let _46: non_null
+    let _47: non_null
+    let _48: u8
+    let _49: t13
+    let _50: t14
+    let _51: unit
+    let _52: non_null
+    let _53: non_null
+    let _54: u8
+    let _55: unit
+    let _56: u128
+    let _57: non_null
+    let _58: unit
+    let _59: non_null
+    let _60: non_null
+    let _61: t5
+    let _62: non_null
+    let _63: non_null
+    let _64: non_null
+    let _65: unit
+    let _66: t16
+    let _67: non_null
+    let _68: non_null
+    let _69: usize
+    let _70: u32
+    let _71: unit
+    let _72: raw_pointer
+    let _73: non_null
+    let _74: non_null
+    _70 = variant_of _0
+    switch _70 {
+        0 => {
+            _2 = address_of *(_1: t4)
+            _3 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_2, 0:u8)
+        }
+        1 => {
+            _4 = extract _0.1.0
+            _5 = address_of *(_1: t4)
+            _6 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_5, 1:u8)
+            with_storage _12: t7 {
+                _14 = call "core::num::bits::impl-u32-3::to_le_bytes"(_4)
+                store *(_12: t7) = _14
+                _11 = address_of *(_12: t7)
+                _10 = address_of *(_11: t7)
+                _69 = const_value t6
+                _9 = construct t5.0(_10, _69)
+                _8 = address_of *(_1: t4)
+                _13 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t1, t2, t3, t17>(_8, _9)
+            }
+        }
+        2 => {
+            _15 = extract _0.2.0
+            _16 = extract _0.2.1
+            _17 = address_of *(_1: t4)
+            _18 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_17, 2:u8)
+            with_storage _24: t9 {
+                _26 = call "core::num::bits::impl-u64-3::to_le_bytes"(_15)
+                store *(_24: t9) = _26
+                _23 = address_of *(_24: t9)
+                _22 = address_of *(_23: t9)
+                _69 = const_value t8
+                _21 = construct t5.0(_22, _69)
+                _20 = address_of *(_1: t4)
+                _25 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t1, t2, t3, t17>(_20, _21)
+            }
+            with_storage _32: t11 {
+                _34 = call "core::num::bits::impl-u16-3::to_le_bytes"(_16)
+                store *(_32: t11) = _34
+                _31 = address_of *(_32: t11)
+                _30 = address_of *(_31: t11)
+                _69 = const_value t10
+                _29 = construct t5.0(_30, _69)
+                _28 = address_of *(_1: t4)
+                _33 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t1, t2, t3, t17>(_28, _29)
+            }
+        }
+        3 => {
+            _35 = extract _0.3.0
+            _36 = address_of *(_1: t4)
+            _37 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_36, 3:u8)
+            _40 = call boundary::mask(_35)
+            _39 = address_of *(_1: t4)
+            _41 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_39, _40)
+        }
+        4 => {
+            _42 = extract _0.4.0
+            _43 = extract _0.4.1
+            _44 = address_of *(_1: t4)
+            _45 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_44, 4:u8)
+            _49 = _42
+            _50 = construct t14.0()
+            _48 = call "core::option::impl-Option-T-3::map_or"<t12, t1, t14, t18, t19, t20>(_49, 0:u8, _50)
+            _47 = address_of *(_1: t4)
+            _51 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_47, _48)
+            _54 = cast bool -> u8 _43
+            _53 = address_of *(_1: t4)
+            _55 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_53, _54)
+        }
+        5 => {
+            _56 = extract _0.5.0
+            _57 = address_of *(_1: t4)
+            _58 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_57, 5:u8)
+            with_storage _64: t16 {
+                _66 = call "core::num::wide::impl-u128::to_le_bytes"(_56)
+                store *(_64: t16) = _66
+                _63 = address_of *(_64: t16)
+                _62 = address_of *(_63: t16)
+                _69 = const_value t15
+                _61 = construct t5.0(_62, _69)
+                _60 = address_of *(_1: t4)
+                _65 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t1, t2, t3, t17>(_60, _61)
+            }
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return 0:unit
+}
+
+fn boundary::crossing::extended(_0: t3, _1: t4) -> t3 {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = impl "core::clone::impl-Clone-for-T"<t0>
+    let _2: t3
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: t4
+    let _7: unit
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    with_storage _3: t3 {
+        store *(_3: t3) = _0
+        _10 = extract _1.0.1
+        _8 = extract _1.0.0
+        _6 = construct t4.0(_8, _10)
+        _5 = address_of *(_3: t3)
+        _7 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t0, t1, t2, t5>(_5, _6)
+        _2 = load *(_3: t3)
+    }
+    return _2
+}
+
+fn boundary::crossing::halve(_0: t1) -> unit {
+    term t0 = boundary::crossing::Acked
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::iter::IterMut<t0>
+    term t3 = non_null
+    term t4 = core::option::Option<t3>
+    term t5 = impl "core::slice::iter::impl-Iterator-for-IterMut-a-T"<t0>
+    term t6 = impl "core::slice::iter::impl-Drop-for-IterMut-a-T"<t0>
+    let _1: t2
+    let _2: t1
+    let _3: non_null
+    let _4: t4
+    let _5: non_null
+    let _6: non_null
+    let _7: t0
+    let _8: u64
+    let _9: u64
+    let _10: u16
+    let _11: u16
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _14 = extract _0.0.1
+    _12 = extract _0.0.0
+    _2 = construct t1.0(_12, _14)
+    _1 = call "core::slice::iter::impl-MutSlice-a-T::iter_mut"<t0>(_2)
+    block {
+        block {
+            with_storage _3: t2 {
+                store *(_3: t2) = _1
+                block {
+                    loop {
+                        _5 = address_of *(_3: t2)
+                        _4 = call "core::slice::iter::impl-Iterator-for-IterMut-a-T::next"<t0>(_5)
+                        _15 = variant_of _4
+                        switch _15 {
+                            1 => {
+                                _6 = extract _4.1.0
+                                _9 = load *(_6: t0).0.0
+                                _8 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_9, 1:u64)
+                                _11 = load *(_6: t0).0.1
+                                _10 = div.strict u16 _11, 2:u16
+                                _7 = construct t0.0(_8, _10)
+                                store *(_6: t0) = _7
+                            }
+                            0 => {
+                                exit 1
+                            }
+                            otherwise => {
+                                unreachable
+                            }
+                        }
+                    }
+                }
+                _12 = address_of *(_3: t2)
+                _16 = call "core::slice::iter::impl-Drop-for-IterMut-a-T::drop"<t0>(_12)
+            }
+            exit 1
+        }
+    }
+    return 0:unit
+}
+
+fn boundary::crossing::part(_0: t2, _1: t4) -> t0 {
+    term t0 = boundary::crossing::Part
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = boundary::crossing::Acked
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = core::str::RefStr
+    term t6 = core::str::utf8::Utf8Error
+    term t7 = core::result::Result<t5, t6>
+    let _2: t0
+    let _3: bool
+    let _4: t0
+    let _5: t4
+    let _6: t7
+    let _7: t2
+    let _8: t5
+    let _9: t2
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    _3 = call "core::slice::ends::impl-RefSlice-a-T::is_empty"<t1>(_0)
+    cond _3 {
+        _12 = extract _1.0.1
+        _10 = extract _1.0.0
+        _5 = construct t4.0(_10, _12)
+        _4 = construct t0.2(_5)
+        return _4
+    }
+    _12 = extract _0.0.1
+    _10 = extract _0.0.0
+    _7 = construct t2.0(_10, _12)
+    _6 = call core::str::utf8::from_utf8(_7)
+    _13 = variant_of _6
+    switch _13 {
+        0 => {
+            _8 = extract _6.0.0
+            _2 = construct t0.1(_8)
+        }
+        1 => {
+            _12 = extract _0.0.1
+            _10 = extract _0.0.0
+            _9 = construct t2.0(_10, _12)
+            _2 = construct t0.0(_9)
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _2
+}
+
+fn boundary::crossing::swapped(_0: t0) -> t0 {
+    term t0 = boundary::crossing::Only
+    let _1: t0
+    let _2: u8
+    let _3: u32
+    let _4: u8
+    let _5: u32
+    let _6: u32
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _2 = extract _0.0.0
+    _3 = extract _0.0.1
+    _5 = rem.strict u32 _3, 256:u32
+    _4 = cast u32 -> u8 _5
+    _6 = cast u8 -> u32 _2
+    _1 = construct t0.0(_4, _6)
+    return _1
+}
+
+fn boundary::crossing::turned(_0: t0) -> t0 {
+    term t0 = boundary::crossing::Event
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = boundary::crossing::Signal
+    term t6 = boundary::owned::Journal
+    term t7 = boundary::crossing::Refused
+    term t8 = core::result::Result<t5, t7>
+    term t9 = core::slice::RefSlice<t1>
+    term t10 = core::slice::iter::Iter<t1>
+    term t11 = non_null
+    term t12 = core::option::Option<t11>
+    term t13 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t1, t2, t3>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t15 = impl "core::ops::impl-Drop-for-T"<t7>
+    term t16 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t1>
+    term t17 = impl "core::slice::iter::Iter::impl-Drop"<t1>
+    term t18 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t19 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t20 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t18, t3, t19>
+    term t21 = impl "core::clone::impl-Clone-for-T"<t1>
+    term t22 = impl "boundary::owned::Journal::impl-Drop"
+    term t23 = impl "boundary::crossing::Event::impl-Drop"
+    let _1: non_null
+    let _2: t0
+    let _3: non_null
+    let _4: t4
+    let _5: t5
+    let _6: non_null
+    let _7: t8
+    let _8: t9
+    let _9: non_null
+    let _10: non_null
+    let _11: t5
+    let _12: t6
+    let _13: t10
+    let _14: t9
+    let _15: non_null
+    let _16: non_null
+    let _17: t12
+    let _18: non_null
+    let _19: non_null
+    let _20: non_null
+    let _21: non_null
+    let _22: u8
+    let _23: unit
+    let _24: t6
+    let _25: non_null
+    let _26: t5
+    let _27: t6
+    let _28: non_null
+    let _29: t4
+    let _30: t5
+    let _31: non_null
+    let _32: unit
+    let _33: non_null
+    let _34: non_null
+    let _35: t9
+    let _36: t9
+    let _37: non_null
+    let _38: unit
+    let _39: t4
+    let _40: bool
+    let _41: non_null
+    let _42: non_null
+    let _43: usize
+    let _44: u32
+    let _45: unit
+    let _46: raw_pointer
+    let _47: non_null
+    let _48: non_null
+    with_storage _1: t0 {
+        _40 = 0:bool
+        store *(_1: t0) = _0
+        _40 = 1:bool
+        _44 = variant_at *(_1: t0)
+        switch _44 {
+            0 => {
+                _2 = construct t0.0()
+            }
+            1 => {
+                with_storage _3: t4 {
+                    _40 = 0:bool
+                    _4 = load *(_1: t0).1.0
+                    store *(_3: t4) = _4
+                    with_storage _6: t6 {
+                        _9 = address_of *(_3: t4)
+                        _10 = address_of *(_9: t4)
+                        _8 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t1, t2, t3>(_10)
+                        _7 = call boundary::crossing::decode(_8)
+                        _11 = construct t5.0()
+                        _5 = call "core::result::impl-Result-T-E::unwrap_or"<t5, t7, t14, t15>(_7, _11)
+                        _12 = call "boundary::owned::impl-Journal::new"()
+                        store *(_6: t6) = _12
+                        _15 = address_of *(_3: t4)
+                        _14 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t1, t2, t3>(_15)
+                        _13 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t1>(_14)
+                        block {
+                            block {
+                                with_storage _16: t10 {
+                                    store *(_16: t10) = _13
+                                    block {
+                                        loop {
+                                            _18 = address_of *(_16: t10)
+                                            _17 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t1>(_18)
+                                            _44 = variant_of _17
+                                            switch _44 {
+                                                1 => {
+                                                    _19 = extract _17.1.0
+                                                    _22 = load *(_19: u8)
+                                                    _21 = address_of *(_6: t6)
+                                                    _23 = call "boundary::owned::impl-Journal::push"(_21, _22)
+                                                }
+                                                0 => {
+                                                    exit 1
+                                                }
+                                                otherwise => {
+                                                    unreachable
+                                                }
+                                            }
+                                        }
+                                    }
+                                    _41 = address_of *(_16: t10)
+                                    _45 = call "core::slice::iter::Iter::impl-Drop::drop"<t1>(_41)
+                                }
+                                exit 1
+                            }
+                        }
+                        _24 = load *(_6: t6)
+                        _2 = construct t0.2(_24, _5)
+                    }
+                    _41 = address_of *(_3: t4)
+                    _45 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t18, t3, t19>(_41)
+                }
+            }
+            2 => {
+                with_storage _25: t6 {
+                    _40 = 0:bool
+                    _27 = load *(_1: t0).2.0
+                    store *(_25: t6) = _27
+                    _26 = load *(_1: t0).2.1
+                    with_storage _28: t4 {
+                        _29 = call "alloc::vec::impl-Vec-T::new"<t1>()
+                        store *(_28: t4) = _29
+                        _30 = _26
+                        _31 = address_of *(_28: t4)
+                        _32 = call boundary::crossing::encode(_30, _31)
+                        _37 = address_of *(_25: t6)
+                        _36 = call "boundary::owned::impl-Journal::bytes"(_37)
+                        _43 = extract _36.0.1
+                        _41 = extract _36.0.0
+                        _35 = construct t9.0(_41, _43)
+                        _34 = address_of *(_28: t4)
+                        _38 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t1, t2, t3, t21>(_34, _35)
+                        _39 = load *(_28: t4)
+                        _2 = construct t0.1(_39)
+                    }
+                    _41 = address_of *(_25: t6)
+                    _45 = call "boundary::owned::Journal::impl-Drop::drop"(_41)
+                }
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        cond _40 {
+            _41 = address_of *(_1: t0)
+            _45 = call "boundary::crossing::Event::impl-Drop::drop"(_41)
+        }
+        _40 = 0:bool
+        return _2
+    }
+}
+
+fn boundary::crossing::unused(_0: t1) -> u64 {
+    term t0 = boundary::crossing::Acked
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::iter::Iter<t0>
+    term t3 = non_null
+    term t4 = core::option::Option<t3>
+    term t5 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t6 = impl "core::slice::iter::Iter::impl-Drop"<t0>
+    let _1: u64
+    let _2: u64
+    let _3: t2
+    let _4: non_null
+    let _5: t4
+    let _6: non_null
+    let _7: non_null
+    let _8: u64
+    let _9: u64
+    let _10: u64
+    let _11: u16
+    let _12: u16
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    _2 = 0:u64
+    _3 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_0)
+    block {
+        block {
+            with_storage _4: t2 {
+                store *(_4: t2) = _3
+                block {
+                    loop {
+                        _6 = address_of *(_4: t2)
+                        _5 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_6)
+                        _16 = variant_of _5
+                        switch _16 {
+                            1 => {
+                                _7 = extract _5.1.0
+                                _9 = _2
+                                _12 = load *(_7: t0).0.1
+                                _11 = sub.strict u16 1500:u16, _12
+                                _10 = cast u16 -> u64 _11
+                                _8 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_9, _10)
+                                _2 = _8
+                            }
+                            0 => {
+                                exit 1
+                            }
+                            otherwise => {
+                                unreachable
+                            }
+                        }
+                    }
+                }
+                _13 = address_of *(_4: t2)
+                _17 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_13)
+            }
+            exit 1
+        }
+    }
+    _1 = _2
+    return _1
+}
+
+fn boundary::crossing::weight(_0: t0) -> u64 {
+    term t0 = boundary::crossing::Event
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = core::slice::RefSlice<t1>
+    term t6 = boundary::owned::Journal
+    term t7 = boundary::crossing::Signal
+    term t8 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t1, t2, t3>
+    term t9 = impl "boundary::crossing::Event::impl-Drop"
+    let _1: non_null
+    let _2: u64
+    let _3: non_null
+    let _4: non_null
+    let _5: t5
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: u64
+    let _10: t5
+    let _11: t5
+    let _12: u64
+    let _13: usize
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    with_storage _1: t0 {
+        store *(_1: t0) = _0
+        _3 = address_of *(_1: t0)
+        _17 = variant_at *(_3: t0)
+        switch _17 {
+            0 => {
+                _2 = 1:u64
+            }
+            1 => {
+                _4 = address_of *(_3: t0).1.0
+                _6 = address_of *(_4: t4)
+                _5 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t1, t2, t3>(_6)
+                _2 = call boundary::owned::hash(_5)
+            }
+            2 => {
+                _7 = address_of *(_3: t0).2.0
+                _8 = address_of *(_3: t0).2.1
+                _11 = call "boundary::owned::impl-Journal::bytes"(_7)
+                _16 = extract _11.0.1
+                _14 = extract _11.0.0
+                _10 = construct t5.0(_14, _16)
+                _9 = call boundary::owned::hash(_10)
+                _13 = call "boundary::crossing::impl-Signal::size"(_8)
+                _12 = cast usize -> u64 _13
+                _2 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_9, _12)
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _14 = address_of *(_1: t0)
+        _18 = call "boundary::crossing::Event::impl-Drop::drop"(_14)
+        return _2
+    }
+}
+
+fn "boundary::crossing::impl-Acked::new"(_0: u64, _1: u16) -> t1 {
+    term t0 = boundary::crossing::Acked
+    term t1 = core::option::Option<t0>
+    let _2: t1
+    let _3: bool
+    let _4: t0
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = le u16 _1, 1500:u16
+    cond _3 {
+        _4 = construct t0.0(_0, _1)
+        _2 = construct t1.1(_4)
+    } else {
+        _2 = construct t1.0()
+    }
+    return _2
+}
+
+fn "boundary::crossing::impl-Acked::packet"(_0: non_null) -> u64 {
+    term t0 = boundary::crossing::Acked
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0).0.0
+    return _1
+}
+
+fn "boundary::crossing::impl-Acked::size"(_0: non_null) -> u16 {
+    term t0 = boundary::crossing::Acked
+    let _1: u16
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0).0.1
+    return _1
+}
+
+fn "boundary::crossing::impl-Signal::size"(_0: non_null) -> usize {
+    term t0 = boundary::crossing::Signal
+    let _1: usize
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _5 = variant_at *(_0: t0)
+    switch _5 {
+        0 => {
+            _1 = 1:usize
+        }
+        1 => {
+            _1 = 5:usize
+        }
+        2 => {
+            _1 = 11:usize
+        }
+        3 => {
+            _1 = 2:usize
+        }
+        4 => {
+            _1 = 3:usize
+        }
+        5 => {
+            _1 = 17:usize
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _1
+}
+
 fn boundary::owned::hash(_0: t1) -> u64 {
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
@@ -2261,6 +3811,84 @@ fn "boundary::impl-From-Column-for-u32::from"(_0: t0) -> u32 {
     let _9: non_null
     _1 = extract _0.0.0
     return _1
+}
+
+fn "boundary::crossing::Event::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = boundary::crossing::Event
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = boundary::owned::Journal
+    term t6 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t7 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t8 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t6, t3, t7>
+    term t9 = impl "boundary::owned::Journal::impl-Drop"
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _4 = variant_at *(_0: t0)
+    switch _4 {
+        0 => {
+            return 0:unit
+        }
+        1 => {
+            _1 = address_of *(_0: t0).1.0
+            _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t6, t3, t7>(_1)
+            return 0:unit
+        }
+        2 => {
+            _1 = address_of *(_0: t0).2.0
+            _5 = call "boundary::owned::Journal::impl-Drop::drop"(_1)
+            return 0:unit
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+}
+
+fn "boundary::crossing::impl-Drop-for-Loud::drop"(_0: non_null) -> unit {
+    term t0 = boundary::crossing::Loud
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t6 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t7 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t5, t3, t6>
+    let _1: non_null
+    let _2: u64
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _1 = address_of *(_0: t0)
+    _2 = call boundary::deposit(0:u64)
+    _6 = variant_at *(_0: t0)
+    switch _6 {
+        0 => {
+            return 0:unit
+        }
+        1 => {
+            _3 = address_of *(_0: t0).1.0
+            _7 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t5, t3, t6>(_3)
+            return 0:unit
+        }
+        otherwise => {
+            unreachable
+        }
+    }
 }
 
 fn "boundary::owned::Journal::impl-Drop::drop"(_0: non_null) -> unit {
@@ -4324,6 +5952,1055 @@ fn core::iter::iterator::Iterator::fold<t0, t1, t2, t3, t4, t5, t6>(_0: t0, _1: 
     }
 }
 
+static "boundary::crossing::after::promoted-0": t2 {
+    term t0 = boundary::crossing::Acked
+    term t1 = const 0
+    term t2 = [t0; t1]
+    initial construct t2.0()
+}
+
+fn "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = generated_5515cc7a453fbe40<t1, t1>
+    term t3 = non_null
+    let _2: t2
+    let _3: non_null
+    let _4: usize
+    let _5: non_null
+    let _6: t1
+    let _7: t1
+    let _8: t1
+    let _9: t1
+    let _10: non_null
+    let _11: usize
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _3 = extract _0.0.0
+    _4 = extract _0.0.1
+    _5 = call core::slice::element<t0>(_3, _1)
+    _7 = construct t1.0(_3, _1)
+    _14 = extract _7.0.1
+    _12 = extract _7.0.0
+    _6 = construct t1.0(_12, _14)
+    _10 = _5
+    _11 = sub.strict usize _4, _1
+    _9 = construct t1.0(_10, _11)
+    _14 = extract _9.0.1
+    _12 = extract _9.0.0
+    _8 = construct t1.0(_12, _14)
+    _2 = construct t2.0(_6, _8)
+    return _2
+}
+
+fn core::slice::views::empty_mut<t0>() -> t1 {
+    hint inline
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = non_null
+    term t3 = const 0
+    term t4 = [t0; t3]
+    term t5 = raw_pointer
+    let _0: t1
+    let _1: t1
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: usize
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _3 = 0:raw_pointer
+    _4 = align_of t4
+    _2 = intrinsic with_addr(_3, _4)
+    _6 = _2
+    _5 = construct t1.0(_6, 0:usize)
+    _9 = extract _5.0.1
+    _7 = extract _5.0.0
+    _1 = construct t1.0(_7, _9)
+    _9 = extract _1.0.1
+    _7 = extract _1.0.0
+    _0 = construct t1.0(_7, _9)
+    return _0
+}
+
+fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = generated_5515cc7a453fbe40<t1, t1>
+    term t3 = non_null
+    let _2: t2
+    let _3: non_null
+    let _4: usize
+    let _5: non_null
+    let _6: t1
+    let _7: t1
+    let _8: t1
+    let _9: t1
+    let _10: non_null
+    let _11: usize
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _3 = extract _0.0.0
+    _4 = extract _0.0.1
+    _5 = call core::slice::element<t0>(_3, _1)
+    _7 = construct t1.0(_3, _1)
+    _14 = extract _7.0.1
+    _12 = extract _7.0.0
+    _6 = construct t1.0(_12, _14)
+    _10 = _5
+    _11 = sub.strict usize _4, _1
+    _9 = construct t1.0(_10, _11)
+    _14 = extract _9.0.1
+    _12 = extract _9.0.0
+    _8 = construct t1.0(_12, _14)
+    _2 = construct t2.0(_6, _8)
+    return _2
+}
+
+impl "boundary::crossing::Event::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = boundary::crossing::Event
+    term t1 = impl "boundary::crossing::Event::impl-Drop"
+    part t0
+    method "boundary::crossing::Event::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+fn "core::slice::ends::impl-RefSlice-a-T::split_first"<t0>(_0: t2) -> t4 {
+    term t1 = non_null
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = generated_5515cc7a453fbe40<t1, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = generated_5515cc7a453fbe40<t2, t2>
+    let _1: t4
+    let _2: bool
+    let _3: usize
+    let _4: t4
+    let _5: t3
+    let _6: non_null
+    let _7: usize
+    let _8: t2
+    let _9: non_null
+    let _10: t5
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _2 = eq usize _3, 0:usize
+    cond _2 {
+        _4 = construct t4.0()
+        return _4
+    }
+    with_storage _9: t5 {
+        _7 = 0:usize
+        _13 = extract _0.0.1
+        _11 = extract _0.0.0
+        _13 = sub.strict usize _13, _7
+        _13 = sub.strict usize _13, 1:usize
+        _17 = address_of *(_11: t0).further(_7)
+        _6 = address_of *(_17: t0)
+        _10 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0, 1:usize)
+        store *(_9: t5) = _10
+        _13 = load *(_9: t5).0.1.0.1
+        _11 = load *(_9: t5).0.1.0.0
+        _8 = construct t2.0(_11, _13)
+        _5 = construct t3.0(_6, _8)
+        _1 = construct t4.1(_5)
+    }
+    return _1
+}
+
+fn boundary::crossing::signal_number(_0: non_null) -> u64 {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = boundary::crossing::Signal
+    term t5 = core::slice::RefSlice<t0>
+    term t6 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
+    term t7 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t8 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t9 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t7, t2, t8>
+    let _1: u64
+    let _2: non_null
+    let _3: t3
+    let _4: t4
+    let _5: non_null
+    let _6: unit
+    let _7: u64
+    let _8: u64
+    let _9: t5
+    let _10: non_null
+    let _11: non_null
+    let _12: u64
+    let _13: usize
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    with_storage _2: t3 {
+        _3 = call "alloc::vec::impl-Vec-T::new"<t0>()
+        store *(_2: t3) = _3
+        _4 = load *(_0: t4)
+        _5 = address_of *(_2: t3)
+        _6 = call boundary::crossing::encode(_4, _5)
+        _10 = address_of *(_2: t3)
+        _11 = address_of *(_10: t3)
+        _9 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_11)
+        _8 = call boundary::owned::hash(_9)
+        _7 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_8, 31:u64)
+        _13 = call "boundary::crossing::impl-Signal::size"(_0)
+        _12 = cast usize -> u64 _13
+        _1 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_7, _12)
+        _14 = address_of *(_2: t3)
+        _18 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t7, t2, t8>(_14)
+    }
+    return _1
+}
+
+fn "core::num::unsigned::arithmetic::impl-u16::wrapping_mul"(_0: u16, _1: u16) -> u16 {
+    hint inline
+    term t0 = u16
+    let _2: u16
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = mul.wrapping u16 _0, _1
+    return _2
+}
+
+fn boundary::crossing::acks_number(_0: t1) -> u64 {
+    term t0 = boundary::crossing::Acked
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::iter::Iter<t0>
+    term t3 = non_null
+    term t4 = core::option::Option<t3>
+    term t5 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t6 = impl "core::slice::iter::Iter::impl-Drop"<t0>
+    let _1: u64
+    let _2: u64
+    let _3: t1
+    let _4: t2
+    let _5: non_null
+    let _6: t4
+    let _7: non_null
+    let _8: non_null
+    let _9: u64
+    let _10: u64
+    let _11: u64
+    let _12: u64
+    let _13: u64
+    let _14: u16
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    _17 = extract _0.0.1
+    _15 = extract _0.0.0
+    _3 = construct t1.0(_15, _17)
+    _2 = call boundary::crossing::unused(_3)
+    _4 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_0)
+    block {
+        block {
+            with_storage _5: t2 {
+                store *(_5: t2) = _4
+                block {
+                    loop {
+                        _7 = address_of *(_5: t2)
+                        _6 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_7)
+                        _18 = variant_of _6
+                        switch _18 {
+                            1 => {
+                                _8 = extract _6.1.0
+                                _10 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_2, 31:u64)
+                                _12 = call "boundary::crossing::impl-Acked::packet"(_8)
+                                _14 = call "boundary::crossing::impl-Acked::size"(_8)
+                                _13 = cast u16 -> u64 _14
+                                _11 = bit_xor u64 _12, _13
+                                _9 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_10, _11)
+                                _2 = _9
+                            }
+                            0 => {
+                                exit 1
+                            }
+                            otherwise => {
+                                unreachable
+                            }
+                        }
+                    }
+                }
+                _15 = address_of *(_5: t2)
+                _19 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_15)
+            }
+            exit 1
+        }
+    }
+    _1 = _2
+    return _1
+}
+
+fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
+    hint inline
+    let _2: t0
+    let _3: raw_pointer
+    let _4: t0
+    let _5: raw_pointer
+    let _6: unit
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _3 = address_of *(_0: t0)
+    _5 = _3
+    _4 = load *(_5: t0)
+    store *(_3: t0) = _1
+    _6 = 0:unit
+    _2 = _4
+    return _2
+}
+
+fn "core::str::impl-RefStr-a::as_bytes"(_0: t2) -> t1 {
+    hint inline
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::str::RefStr
+    let _1: non_null
+    let _2: t1
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    with_storage _1: t2 {
+        store *(_1: t2) = _0
+        _6 = load *(_1: t2).0.0.0.1
+        _4 = load *(_1: t2).0.0.0.0
+        _3 = construct t1.0(_4, _6)
+        _6 = extract _3.0.1
+        _4 = extract _3.0.0
+        _2 = construct t1.0(_4, _6)
+        return _2
+    }
+}
+
+fn "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0: non_null) -> usize {
+    hint inline
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = alloc::vec::Header<t0>
+    let _1: usize
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t3)
+    _2 = _3
+    _1 = load *(_2: t4).0.2
+    return _1
+}
+
+fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
+    let _1: t3
+    let _2: t3
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_0)
+    _6 = extract _3.0.1
+    _4 = extract _3.0.0
+    _2 = construct t3.0(_4, _6)
+    _6 = extract _2.0.1
+    _4 = extract _2.0.0
+    _1 = construct t3.0(_4, _6)
+    return _1
+}
+
+fn "alloc::vec::impl-Vec-T-A-2::truncate"<t0, t1, t2, t3>(_0: non_null, _1: usize) -> unit {
+    term t4 = non_null
+    term t5 = alloc::vec::Vec<t0, t1, t2>
+    term t6 = alloc::vec::Header<t0>
+    let _2: raw_pointer
+    let _3: bool
+    let _4: usize
+    let _5: non_null
+    let _6: usize
+    let _7: raw_pointer
+    let _8: bool
+    let _9: bool
+    let _10: bool
+    let _11: bool
+    let _12: raw_pointer
+    let _13: unit
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _7 = address_of *(_0: t5)
+    _2 = _7
+    _3 = call method t3.#bb6fbcc5043d0a1c.1()
+    _9 = eq usize _1, 0:usize
+    _8 = bit_and bool _3, _9
+    cond _8 {
+        store *(_2: t6).0.2 = _1
+        return 0:unit
+    }
+    _4 = load *(_2: t6).0.2
+    _10 = le usize _4, _1
+    cond _10 {
+        return 0:unit
+    }
+    store *(_2: t6).0.2 = _1
+    cond _3 {
+        return 0:unit
+    }
+    _5 = load *(_2: t6).0.0
+    _6 = _1
+    block {
+        loop {
+            _11 = ne usize _6, _4
+            cond _11 {
+                _12 = call alloc::vec::slot<t0>(_5, _6)
+                _14 = _12
+                _13 = call method t3.#bb6fbcc5043d0a1c.0(_14)
+                _6 = add.strict usize _6, 1:usize
+            } else {
+                exit 1
+            }
+        }
+    }
+    return 0:unit
+}
+
+fn "alloc::vec::editing::impl-Vec-T-A::shrink_to_fit"<t0, t1, t2>(_0: non_null) -> unit {
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = unit
+    term t5 = core::alloc::allocator::AllocError
+    term t6 = core::result::Result<t4, t5>
+    let _1: usize
+    let _2: non_null
+    let _3: bool
+    let _4: usize
+    let _5: non_null
+    let _6: t6
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _2 = address_of *(_0: t3)
+    _1 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_2)
+    _5 = address_of *(_0: t3)
+    _4 = call "alloc::vec::impl-Vec-T-A::capacity"<t0, t1, t2>(_5)
+    _3 = lt usize _1, _4
+    cond _3 {
+        _7 = address_of *(_0: t3)
+        _6 = call "alloc::vec::impl-Vec-T-A::set_capacity"<t0, t1, t2>(_7, _1)
+    }
+    return 0:unit
+}
+
+fn "core::result::impl-Result-T-E::ok"<t0, t1, t2>(_0: t4) -> t3 {
+    hint inline
+    term t3 = core::option::Option<t0>
+    term t4 = core::result::Result<t0, t1>
+    let _1: non_null
+    let _2: t3
+    let _3: t0
+    let _4: bool
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    with_storage _1: t4 {
+        _4 = 0:bool
+        store *(_1: t4) = _0
+        _8 = variant_at *(_1: t4)
+        switch _8 {
+            0 => {
+                _3 = load *(_1: t4).0.0
+                _2 = construct t3.1(_3)
+            }
+            1 => {
+                _4 = 1:bool
+                _2 = construct t3.0()
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        cond _4 {
+            _5 = address_of *(_1: t4).1.0
+            _9 = call method t2.#bb6fbcc5043d0a1c.0(_5)
+        }
+        _4 = 0:bool
+        return _2
+    }
+}
+
+fn "core::num::unsigned::arithmetic::impl-u128::wrapping_mul"(_0: u128, _1: u128) -> u128 {
+    hint inline
+    term t0 = u128
+    let _2: u128
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = mul.wrapping u128 _0, _1
+    return _2
+}
+
+impl "boundary::crossing::encode::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "boundary::crossing::encode::closure-1"
+    term t1 = u8
+    term t2 = boundary::Column
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "boundary::crossing::encode::closure-1::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "boundary::crossing::encode::closure-1::FnOnce::call_once"
+}
+
+fn "core::num::bits::impl-u32-3::to_le_bytes"(_0: u32) -> t2 {
+    hint inline
+    term t0 = u8
+    term t1 = const 4
+    term t2 = [t0; t1]
+    let _1: t2
+    let _2: non_null
+    let _3: t2
+    let _4: bool
+    let _5: u16
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    with_storage _2: t2 {
+        _3 = intrinsic repeat<t2>(0:u8)
+        store *(_2: t2) = _3
+        _6 = address_of *(_2: t2)
+        _5 = call core::slice::loading::store_u32(_6, _0)
+        _4 = eq u16 _5, 1:u16
+        cond _4 {
+            _1 = load *(_2: t2)
+        } else {
+            _1 = call "core::num::bits::impl-u32::scatter"(_0)
+        }
+    }
+    return _1
+}
+
+fn "core::num::bits::impl-u64-3::to_le_bytes"(_0: u64) -> t2 {
+    hint inline
+    term t0 = u8
+    term t1 = const 8
+    term t2 = [t0; t1]
+    let _1: t2
+    let _2: non_null
+    let _3: t2
+    let _4: bool
+    let _5: u16
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    with_storage _2: t2 {
+        _3 = intrinsic repeat<t2>(0:u8)
+        store *(_2: t2) = _3
+        _6 = address_of *(_2: t2)
+        _5 = call core::slice::loading::store_u64(_6, _0)
+        _4 = eq u16 _5, 1:u16
+        cond _4 {
+            _1 = load *(_2: t2)
+        } else {
+            _1 = call "core::num::bits::impl-u64::scatter"(_0)
+        }
+    }
+    return _1
+}
+
+fn "core::num::bits::impl-u16-3::to_le_bytes"(_0: u16) -> t2 {
+    hint inline
+    term t0 = u8
+    term t1 = const 2
+    term t2 = [t0; t1]
+    let _1: t2
+    let _2: non_null
+    let _3: t2
+    let _4: bool
+    let _5: u16
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    with_storage _2: t2 {
+        _3 = intrinsic repeat<t2>(0:u8)
+        store *(_2: t2) = _3
+        _6 = address_of *(_2: t2)
+        _5 = call core::slice::loading::store_u16(_6, _0)
+        _4 = eq u16 _5, 1:u16
+        cond _4 {
+            _1 = load *(_2: t2)
+        } else {
+            _1 = call "core::num::bits::impl-u16::scatter"(_0)
+        }
+    }
+    return _1
+}
+
+fn "core::num::wide::impl-u128::to_le_bytes"(_0: u128) -> t2 {
+    hint inline
+    term t0 = u8
+    term t1 = const 16
+    term t2 = [t0; t1]
+    term t3 = u64
+    term t4 = generated_5515cc7a453fbe40<t3, t3>
+    term t5 = const 8
+    term t6 = [t0; t5]
+    let _1: t2
+    let _2: u64
+    let _3: u64
+    let _4: u8
+    let _5: u8
+    let _6: u8
+    let _7: u8
+    let _8: u8
+    let _9: u8
+    let _10: u8
+    let _11: u8
+    let _12: u8
+    let _13: u8
+    let _14: u8
+    let _15: u8
+    let _16: u8
+    let _17: u8
+    let _18: u8
+    let _19: u8
+    let _20: t4
+    let _21: non_null
+    let _22: usize
+    let _23: usize
+    let _24: usize
+    let _25: usize
+    let _26: usize
+    let _27: usize
+    let _28: usize
+    let _29: usize
+    let _30: usize
+    let _31: usize
+    let _32: usize
+    let _33: usize
+    let _34: usize
+    let _35: usize
+    let _36: usize
+    let _37: usize
+    let _38: t6
+    let _39: non_null
+    let _40: usize
+    let _41: usize
+    let _42: usize
+    let _43: usize
+    let _44: usize
+    let _45: usize
+    let _46: usize
+    let _47: usize
+    let _48: usize
+    let _49: usize
+    let _50: usize
+    let _51: usize
+    let _52: usize
+    let _53: usize
+    let _54: usize
+    let _55: usize
+    let _56: t6
+    let _57: non_null
+    let _58: non_null
+    let _59: usize
+    let _60: u32
+    let _61: unit
+    let _62: raw_pointer
+    let _63: non_null
+    let _64: non_null
+    _20 = call "core::num::wide::impl-u128::halves"(_0)
+    _2 = extract _20.0.0
+    _3 = extract _20.0.1
+    with_storage _21: t6 {
+        _38 = call "core::num::bits::impl-u64-3::to_le_bytes"(_3)
+        store *(_21: t6) = _38
+        _22 = 0:usize
+        _23 = 1:usize
+        _24 = 2:usize
+        _25 = 3:usize
+        _26 = 4:usize
+        _27 = 5:usize
+        _28 = 6:usize
+        _29 = 7:usize
+        _30 = 0:usize
+        _63 = address_of *(_21: t6)[_30]
+        _4 = load *(_63: u8)
+        _31 = 1:usize
+        _63 = address_of *(_21: t6)[_31]
+        _5 = load *(_63: u8)
+        _32 = 2:usize
+        _63 = address_of *(_21: t6)[_32]
+        _6 = load *(_63: u8)
+        _33 = 3:usize
+        _63 = address_of *(_21: t6)[_33]
+        _7 = load *(_63: u8)
+        _34 = 4:usize
+        _63 = address_of *(_21: t6)[_34]
+        _8 = load *(_63: u8)
+        _35 = 5:usize
+        _63 = address_of *(_21: t6)[_35]
+        _9 = load *(_63: u8)
+        _36 = 6:usize
+        _63 = address_of *(_21: t6)[_36]
+        _10 = load *(_63: u8)
+        _37 = 7:usize
+        _63 = address_of *(_21: t6)[_37]
+        _11 = load *(_63: u8)
+    }
+    with_storage _39: t6 {
+        _56 = call "core::num::bits::impl-u64-3::to_le_bytes"(_2)
+        store *(_39: t6) = _56
+        _40 = 0:usize
+        _41 = 1:usize
+        _42 = 2:usize
+        _43 = 3:usize
+        _44 = 4:usize
+        _45 = 5:usize
+        _46 = 6:usize
+        _47 = 7:usize
+        _48 = 0:usize
+        _63 = address_of *(_39: t6)[_48]
+        _12 = load *(_63: u8)
+        _49 = 1:usize
+        _63 = address_of *(_39: t6)[_49]
+        _13 = load *(_63: u8)
+        _50 = 2:usize
+        _63 = address_of *(_39: t6)[_50]
+        _14 = load *(_63: u8)
+        _51 = 3:usize
+        _63 = address_of *(_39: t6)[_51]
+        _15 = load *(_63: u8)
+        _52 = 4:usize
+        _63 = address_of *(_39: t6)[_52]
+        _16 = load *(_63: u8)
+        _53 = 5:usize
+        _63 = address_of *(_39: t6)[_53]
+        _17 = load *(_63: u8)
+        _54 = 6:usize
+        _63 = address_of *(_39: t6)[_54]
+        _18 = load *(_63: u8)
+        _55 = 7:usize
+        _63 = address_of *(_39: t6)[_55]
+        _19 = load *(_63: u8)
+    }
+    _1 = construct t2.0(_4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19)
+    return _1
+}
+
+impl "core::slice::iter::impl-Iterator-for-IterMut-a-T"<t0> {
+    trait #a7db76fad2153770
+    term t1 = core::slice::iter::IterMut<t0>
+    term t2 = non_null
+    term t3 = impl "core::slice::iter::impl-Iterator-for-IterMut-a-T"<t0>
+    part t1
+    part t2
+    method "core::slice::iter::impl-Iterator-for-IterMut-a-T::next"<t0>
+    method "core::slice::iter::impl-Iterator-for-IterMut-a-T::size_hint"<t0>
+    method "core::slice::iter::impl-Iterator-for-IterMut-a-T::nth"<t0>
+    method "core::slice::iter::impl-Iterator-for-IterMut-a-T::count"<t0>
+    method core::iter::iterator::Iterator::last<t1, t3>
+}
+
+impl "core::slice::iter::impl-Drop-for-IterMut-a-T"<t0> {
+    trait #bb6fbcc5043d0a1c
+    term t1 = core::slice::iter::IterMut<t0>
+    term t2 = impl "core::slice::iter::impl-Drop-for-IterMut-a-T"<t0>
+    part t1
+    method "core::slice::iter::impl-Drop-for-IterMut-a-T::drop"<t0>
+    method core::ops::Drop::drops_nothing<t1, t2>
+}
+
+fn "core::slice::iter::impl-MutSlice-a-T::iter_mut"<t0>(_0: t2) -> t1 {
+    term t1 = core::slice::iter::IterMut<t0>
+    term t2 = core::slice::MutSlice<t0>
+    term t3 = core::slice::RefSlice<t0>
+    let _1: t1
+    let _2: usize
+    let _3: t3
+    let _4: t2
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _3 = construct t3.0(_5, _7)
+    _2 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_3)
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _4 = construct t2.0(_5, _7)
+    _1 = construct t1.0(_4, _2)
+    return _1
+}
+
+fn "core::slice::iter::impl-Iterator-for-IterMut-a-T::next"<t0>(_0: non_null) -> t2 {
+    hint inline
+    term t1 = non_null
+    term t2 = core::option::Option<t1>
+    term t3 = core::slice::MutSlice<t0>
+    term t4 = core::slice::iter::IterMut<t0>
+    term t5 = core::slice::RefSlice<t0>
+    term t6 = generated_5515cc7a453fbe40<t1, t3>
+    let _1: t2
+    let _2: t3
+    let _3: usize
+    let _4: non_null
+    let _5: t3
+    let _6: non_null
+    let _7: t3
+    let _8: t3
+    let _9: t5
+    let _10: bool
+    let _11: t2
+    let _12: t6
+    let _13: t3
+    let _14: t3
+    let _15: usize
+    let _16: non_null
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
+    _6 = address_of *(_0: t4).0.0
+    _7 = call core::slice::views::empty_mut<t0>()
+    _19 = extract _7.0.1
+    _17 = extract _7.0.0
+    _8 = construct t3.0(_17, _19)
+    _2 = call core::mem::replace<t3>(_6, _8)
+    _19 = extract _2.0.1
+    _17 = extract _2.0.0
+    _9 = construct t5.0(_17, _19)
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_9)
+    _10 = eq usize _3, 0:usize
+    cond _10 {
+        _11 = construct t2.0()
+        return _11
+    }
+    _19 = extract _2.0.1
+    _17 = extract _2.0.0
+    _13 = construct t3.0(_17, _19)
+    _12 = call core::slice::patterns::split_first_mut<t0>(_13)
+    _4 = extract _12.0.0
+    _5 = extract _12.0.1
+    _19 = extract _5.0.1
+    _17 = extract _5.0.0
+    _14 = construct t3.0(_17, _19)
+    store *(_0: t4).0.0 = _14
+    _15 = sub.strict usize _3, 1:usize
+    store *(_0: t4).0.1 = _15
+    _16 = address_of *(_4: t0)
+    _1 = construct t2.1(_16)
+    return _1
+}
+
+fn "core::slice::iter::impl-Drop-for-IterMut-a-T::drop"<t0>(_0: non_null) -> unit {
+    hint inline
+    term t1 = core::slice::iter::IterMut<t0>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
+}
+
+fn "core::slice::ends::impl-RefSlice-a-T::is_empty"<t0>(_0: t1) -> bool {
+    hint inline
+    term t1 = core::slice::RefSlice<t0>
+    let _1: bool
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _1 = eq usize _2, 0:usize
+    return _1
+}
+
+impl "boundary::owned::Journal::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = boundary::owned::Journal
+    term t1 = impl "boundary::owned::Journal::impl-Drop"
+    part t0
+    method "boundary::owned::Journal::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+fn "core::result::impl-Result-T-E::unwrap_or"<t0, t1, t2, t3>(_0: t4, _1: t0) -> t0 {
+    hint inline
+    term t4 = core::result::Result<t0, t1>
+    term t5 = impl "core::result::Result::impl-Drop"<t0, t1, t2, t3>
+    let _2: non_null
+    let _3: non_null
+    let _4: t0
+    let _5: t0
+    let _6: bool
+    let _7: bool
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    with_storage _2: t4 {
+        with_storage _3: t0 {
+            _6 = 0:bool
+            _7 = 0:bool
+            store *(_2: t4) = _0
+            _7 = 1:bool
+            store *(_3: t0) = _1
+            _6 = 1:bool
+            _11 = variant_at *(_2: t4)
+            switch _11 {
+                0 => {
+                    _7 = 0:bool
+                    _5 = load *(_2: t4).0.0
+                    _4 = _5
+                }
+                1 => {
+                    _4 = load *(_3: t0)
+                    _6 = 0:bool
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            cond _6 {
+                _8 = address_of *(_3: t0)
+                _12 = call method t2.#bb6fbcc5043d0a1c.0(_8)
+            }
+            _6 = 0:bool
+            cond _7 {
+                _8 = address_of *(_2: t4)
+                _12 = call "core::result::Result::impl-Drop::drop"<t0, t1, t2, t3>(_8)
+            }
+            _7 = 0:bool
+            return _4
+        }
+    }
+}
+
 impl "boundary::owned::joined::closure-1::FnOnce" {
     trait #d94be6825ba71cb0
     term t0 = "boundary::owned::joined::closure-1"
@@ -4380,15 +7057,6 @@ fn "core::option::impl-Option-T-3::unwrap_or_else"<t0, t1, t2, t3>(_0: t4, _1: t
     }
 }
 
-impl "boundary::owned::Journal::impl-Drop" {
-    trait #bb6fbcc5043d0a1c
-    term t0 = boundary::owned::Journal
-    term t1 = impl "boundary::owned::Journal::impl-Drop"
-    part t0
-    method "boundary::owned::Journal::impl-Drop::drop"
-    method core::ops::Drop::drops_nothing<t0, t1>
-}
-
 impl "boundary::owned::owned_cases::closure-1::FnOnce" {
     trait #d94be6825ba71cb0
     term t0 = "boundary::owned::owned_cases::closure-1"
@@ -4436,30 +7104,6 @@ impl "boundary::owned::Vault::impl-Drop" {
     part t0
     method "boundary::owned::Vault::impl-Drop::drop"
     method core::ops::Drop::drops_nothing<t0, t1>
-}
-
-fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
-    hint inline
-    let _2: t0
-    let _3: raw_pointer
-    let _4: t0
-    let _5: raw_pointer
-    let _6: unit
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _3 = address_of *(_0: t0)
-    _5 = _3
-    _4 = load *(_5: t0)
-    store *(_3: t0) = _1
-    _6 = 0:unit
-    _2 = _4
-    return _2
 }
 
 fn "core::slice::ends::impl-MutSlice-a-T::first_mut"<t0>(_0: t3) -> t2 {
@@ -4646,31 +7290,6 @@ fn "core::cell::plain_cell::impl-Cell-T::new"<t0>(_0: t0) -> t1 {
     return _1
 }
 
-fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
-    hint inline
-    term t3 = core::slice::RefSlice<t0>
-    term t4 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
-    let _1: t3
-    let _2: t3
-    let _3: t3
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_0)
-    _6 = extract _3.0.1
-    _4 = extract _3.0.0
-    _2 = construct t3.0(_4, _6)
-    _6 = extract _2.0.1
-    _4 = extract _2.0.0
-    _1 = construct t3.0(_4, _6)
-    return _1
-}
-
 fn "alloc::vec::impl-Vec-T-A-2::as_mut_slice"<t0, t1, t2>(_0: non_null) -> t3 {
     hint inline
     term t3 = core::slice::MutSlice<t0>
@@ -4713,55 +7332,6 @@ fn "alloc::vec::impl-Vec-T-A::is_empty"<t0, t1, t2>(_0: non_null) -> bool {
     let _10: non_null
     _2 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0)
     _1 = eq usize _2, 0:usize
-    return _1
-}
-
-fn "core::slice::ends::impl-RefSlice-a-T::split_first"<t0>(_0: t2) -> t4 {
-    term t1 = non_null
-    term t2 = core::slice::RefSlice<t0>
-    term t3 = generated_5515cc7a453fbe40<t1, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = generated_5515cc7a453fbe40<t2, t2>
-    let _1: t4
-    let _2: bool
-    let _3: usize
-    let _4: t4
-    let _5: t3
-    let _6: non_null
-    let _7: usize
-    let _8: t2
-    let _9: non_null
-    let _10: t5
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
-    _2 = eq usize _3, 0:usize
-    cond _2 {
-        _4 = construct t4.0()
-        return _4
-    }
-    with_storage _9: t5 {
-        _7 = 0:usize
-        _13 = extract _0.0.1
-        _11 = extract _0.0.0
-        _13 = sub.strict usize _13, _7
-        _13 = sub.strict usize _13, 1:usize
-        _17 = address_of *(_11: t0).further(_7)
-        _6 = address_of *(_17: t0)
-        _10 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0, 1:usize)
-        store *(_9: t5) = _10
-        _13 = load *(_9: t5).0.1.0.1
-        _11 = load *(_9: t5).0.1.0.0
-        _8 = construct t2.0(_11, _13)
-        _5 = construct t3.0(_6, _8)
-        _1 = construct t4.1(_5)
-    }
     return _1
 }
 
@@ -14576,27 +17146,6 @@ fn "core::object::impl-MutDyn-a-D::from_parts"<t0>(_0: non_null, _1: non_null) -
     return _2
 }
 
-fn "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0: non_null) -> usize {
-    hint inline
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = alloc::vec::Header<t0>
-    let _1: usize
-    let _2: raw_pointer
-    let _3: raw_pointer
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = address_of *(_0: t3)
-    _2 = _3
-    _1 = load *(_2: t4).0.2
-    return _1
-}
-
 fn "alloc::vec::impl-Vec-T-A::remove_last"<t0, t1, t2>(_0: non_null) -> t0 {
     hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
@@ -14630,66 +17179,6 @@ fn "alloc::vec::impl-Vec-T-A::remove_last"<t0, t1, t2>(_0: non_null) -> t0 {
     _6 = _7
     _1 = load *(_6: t0)
     return _1
-}
-
-fn "alloc::vec::impl-Vec-T-A-2::truncate"<t0, t1, t2, t3>(_0: non_null, _1: usize) -> unit {
-    term t4 = non_null
-    term t5 = alloc::vec::Vec<t0, t1, t2>
-    term t6 = alloc::vec::Header<t0>
-    let _2: raw_pointer
-    let _3: bool
-    let _4: usize
-    let _5: non_null
-    let _6: usize
-    let _7: raw_pointer
-    let _8: bool
-    let _9: bool
-    let _10: bool
-    let _11: bool
-    let _12: raw_pointer
-    let _13: unit
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
-    let _20: non_null
-    let _21: non_null
-    _7 = address_of *(_0: t5)
-    _2 = _7
-    _3 = call method t3.#bb6fbcc5043d0a1c.1()
-    _9 = eq usize _1, 0:usize
-    _8 = bit_and bool _3, _9
-    cond _8 {
-        store *(_2: t6).0.2 = _1
-        return 0:unit
-    }
-    _4 = load *(_2: t6).0.2
-    _10 = le usize _4, _1
-    cond _10 {
-        return 0:unit
-    }
-    store *(_2: t6).0.2 = _1
-    cond _3 {
-        return 0:unit
-    }
-    _5 = load *(_2: t6).0.0
-    _6 = _1
-    block {
-        loop {
-            _11 = ne usize _6, _4
-            cond _11 {
-                _12 = call alloc::vec::slot<t0>(_5, _6)
-                _14 = _12
-                _13 = call method t3.#bb6fbcc5043d0a1c.0(_14)
-                _6 = add.strict usize _6, 1:usize
-            } else {
-                exit 1
-            }
-        }
-    }
-    return 0:unit
 }
 
 fn "core::object::impl-RefDyn-a-D::from_parts"<t0>(_0: non_null, _1: non_null) -> t1 {
@@ -15141,46 +17630,6 @@ fn core::str::scanning::skip_ascii(_0: t1, _1: usize) -> usize {
         }
     }
     _2 = _5
-    return _2
-}
-
-fn "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0: t1, _1: usize) -> t2 {
-    hint inline
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = generated_5515cc7a453fbe40<t1, t1>
-    term t3 = non_null
-    let _2: t2
-    let _3: non_null
-    let _4: usize
-    let _5: non_null
-    let _6: t1
-    let _7: t1
-    let _8: t1
-    let _9: t1
-    let _10: non_null
-    let _11: usize
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _3 = extract _0.0.0
-    _4 = extract _0.0.1
-    _5 = call core::slice::element<t0>(_3, _1)
-    _7 = construct t1.0(_3, _1)
-    _14 = extract _7.0.1
-    _12 = extract _7.0.0
-    _6 = construct t1.0(_12, _14)
-    _10 = _5
-    _11 = sub.strict usize _4, _1
-    _9 = construct t1.0(_10, _11)
-    _14 = extract _9.0.1
-    _12 = extract _9.0.0
-    _8 = construct t1.0(_12, _14)
-    _2 = construct t2.0(_6, _8)
     return _2
 }
 
@@ -15643,6 +18092,579 @@ fn "alloc::vec::editing::impl-Vec-T-A::append_clones"<t0, t1, t2, t3>(_0: non_nu
     _4 = address_of *(_0: t5)
     _6 = call "alloc::vec::impl-Vec-T-A::clone_into_spare"<t0, t1, t2, t3>(_4, _5, _2)
     return 0:unit
+}
+
+fn core::slice::element<t0>(_0: non_null, _1: usize) -> non_null {
+    hint inline
+    term t1 = non_null
+    term t2 = raw_pointer
+    let _2: non_null
+    let _3: raw_pointer
+    let _4: usize
+    let _5: usize
+    let _6: usize
+    let _7: usize
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _3 = _0
+    _5 = intrinsic addr(_3)
+    _7 = size_of t0
+    _6 = mul.strict usize _1, _7
+    _4 = add.strict usize _5, _6
+    _8 = intrinsic with_addr(_3, _4)
+    _2 = _8
+    return _2
+}
+
+fn "alloc::vec::impl-Vec-T-A::capacity"<t0, t1, t2>(_0: non_null) -> usize {
+    hint inline
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = alloc::vec::Header<t0>
+    let _1: usize
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t3)
+    _2 = _3
+    _1 = load *(_2: t4).0.1
+    return _1
+}
+
+fn "alloc::vec::impl-Vec-T-A::set_capacity"<t0, t1, t2>(_0: non_null, _1: usize) -> t5 {
+    hint inline
+    term t3 = unit
+    term t4 = core::alloc::allocator::AllocError
+    term t5 = core::result::Result<t3, t4>
+    term t6 = alloc::vec::Vec<t0, t1, t2>
+    term t7 = non_null
+    term t8 = core::result::Result<t7, t4>
+    term t9 = alloc::vec::Header<t0>
+    let _2: t5
+    let _3: raw_pointer
+    let _4: raw_pointer
+    let _5: t8
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: usize
+    let _9: non_null
+    let _10: non_null
+    let _11: t4
+    let _12: t5
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    _4 = address_of *(_0: t6)
+    _3 = _4
+    _6 = address_of *(_0: t6).0.1
+    _7 = load *(_3: t9).0.0
+    _8 = load *(_3: t9).0.1
+    _5 = call alloc::vec::buffer::reallocate_at<t0, t1, t2>(_6, _7, _8, _1)
+    _16 = variant_of _5
+    switch _16 {
+        0 => {
+            _9 = extract _5.0.0
+            _10 = _9
+            store *(_3: t9).0.0 = _10
+        }
+        1 => {
+            _11 = extract _5.1.0
+            _12 = construct t5.1(_11)
+            return _12
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    store *(_3: t9).0.1 = _1
+    _2 = construct t5.0(0:unit)
+    return _2
+}
+
+fn "boundary::crossing::encode::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> u8 {
+    term t0 = "boundary::crossing::encode::closure-1"
+    term t1 = boundary::Column
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: t1
+    let _3: u8
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = extract _1.0.0
+    _3 = call boundary::mask(_2)
+    return _3
+}
+
+fn core::slice::loading::store_u32(_0: non_null, _1: u32) -> u16 {
+    hint inline_always
+    term t0 = u8
+    term t1 = const 2
+    term t2 = [t0; t1]
+    term t3 = non_null
+    term t4 = raw_pointer
+    term t5 = u32
+    term t6 = u16
+    let _2: u16
+    let _3: raw_pointer
+    let _4: unit
+    let _5: t2
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = _0
+    store *(_3: u32).unaligned = _1
+    _4 = 0:unit
+    _5 = construct t2.0(1:u8, 0:u8)
+    _2 = intrinsic transmute<t2, u16>(_5)
+    return _2
+}
+
+fn "core::num::bits::impl-u32::scatter"(_0: u32) -> t2 {
+    hint inline_never cold
+    term t0 = u8
+    term t1 = const 4
+    term t2 = [t0; t1]
+    term t3 = u32
+    let _1: t2
+    let _2: u8
+    let _3: u8
+    let _4: u32
+    let _5: u8
+    let _6: u32
+    let _7: u8
+    let _8: u32
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _2 = truncating_cast u32 -> u8 _0
+    _4 = shr.strict u32 _0, 8:i32
+    _3 = truncating_cast u32 -> u8 _4
+    _6 = shr.strict u32 _0, 16:i32
+    _5 = truncating_cast u32 -> u8 _6
+    _8 = shr.strict u32 _0, 24:i32
+    _7 = truncating_cast u32 -> u8 _8
+    _1 = construct t2.0(_2, _3, _5, _7)
+    return _1
+}
+
+fn core::slice::loading::store_u64(_0: non_null, _1: u64) -> u16 {
+    hint inline_always
+    term t0 = u8
+    term t1 = const 2
+    term t2 = [t0; t1]
+    term t3 = non_null
+    term t4 = raw_pointer
+    term t5 = u64
+    term t6 = u16
+    let _2: u16
+    let _3: raw_pointer
+    let _4: unit
+    let _5: t2
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = _0
+    store *(_3: u64).unaligned = _1
+    _4 = 0:unit
+    _5 = construct t2.0(1:u8, 0:u8)
+    _2 = intrinsic transmute<t2, u16>(_5)
+    return _2
+}
+
+fn "core::num::bits::impl-u64::scatter"(_0: u64) -> t2 {
+    hint inline_never cold
+    term t0 = u8
+    term t1 = const 8
+    term t2 = [t0; t1]
+    term t3 = u64
+    let _1: t2
+    let _2: u8
+    let _3: u8
+    let _4: u64
+    let _5: u8
+    let _6: u64
+    let _7: u8
+    let _8: u64
+    let _9: u8
+    let _10: u64
+    let _11: u8
+    let _12: u64
+    let _13: u8
+    let _14: u64
+    let _15: u8
+    let _16: u64
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
+    _2 = truncating_cast u64 -> u8 _0
+    _4 = shr.strict u64 _0, 8:i32
+    _3 = truncating_cast u64 -> u8 _4
+    _6 = shr.strict u64 _0, 16:i32
+    _5 = truncating_cast u64 -> u8 _6
+    _8 = shr.strict u64 _0, 24:i32
+    _7 = truncating_cast u64 -> u8 _8
+    _10 = shr.strict u64 _0, 32:i32
+    _9 = truncating_cast u64 -> u8 _10
+    _12 = shr.strict u64 _0, 40:i32
+    _11 = truncating_cast u64 -> u8 _12
+    _14 = shr.strict u64 _0, 48:i32
+    _13 = truncating_cast u64 -> u8 _14
+    _16 = shr.strict u64 _0, 56:i32
+    _15 = truncating_cast u64 -> u8 _16
+    _1 = construct t2.0(_2, _3, _5, _7, _9, _11, _13, _15)
+    return _1
+}
+
+fn core::slice::loading::store_u16(_0: non_null, _1: u16) -> u16 {
+    hint inline_always
+    term t0 = u8
+    term t1 = const 2
+    term t2 = [t0; t1]
+    term t3 = non_null
+    term t4 = raw_pointer
+    term t5 = u16
+    let _2: u16
+    let _3: raw_pointer
+    let _4: unit
+    let _5: t2
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = _0
+    store *(_3: u16).unaligned = _1
+    _4 = 0:unit
+    _5 = construct t2.0(1:u8, 0:u8)
+    _2 = intrinsic transmute<t2, u16>(_5)
+    return _2
+}
+
+fn "core::num::bits::impl-u16::scatter"(_0: u16) -> t2 {
+    hint inline_never cold
+    term t0 = u8
+    term t1 = const 2
+    term t2 = [t0; t1]
+    term t3 = u16
+    let _1: t2
+    let _2: u8
+    let _3: u8
+    let _4: u16
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = truncating_cast u16 -> u8 _0
+    _4 = shr.strict u16 _0, 8:i32
+    _3 = truncating_cast u16 -> u8 _4
+    _1 = construct t2.0(_2, _3)
+    return _1
+}
+
+fn "core::num::wide::impl-u128::halves"(_0: u128) -> t1 {
+    hint inline
+    term t0 = u64
+    term t1 = generated_5515cc7a453fbe40<t0, t0>
+    term t2 = u128
+    let _1: t1
+    let _2: u64
+    let _3: u128
+    let _4: u64
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = shr.strict u128 _0, 64:i32
+    _2 = truncating_cast u128 -> u64 _3
+    _4 = truncating_cast u128 -> u64 _0
+    _1 = construct t1.0(_2, _4)
+    return _1
+}
+
+fn "core::slice::iter::impl-Iterator-for-IterMut-a-T::size_hint"<t0>(_0: non_null) -> t3 {
+    term t1 = usize
+    term t2 = core::option::Option<t1>
+    term t3 = generated_5515cc7a453fbe40<t1, t2>
+    term t4 = core::slice::iter::IterMut<t0>
+    let _1: t3
+    let _2: usize
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = load *(_0: t4).0.1
+    _3 = construct t2.1(_2)
+    _1 = construct t3.0(_2, _3)
+    return _1
+}
+
+fn "core::slice::iter::impl-Iterator-for-IterMut-a-T::nth"<t0, t1>(_0: non_null, _1: usize) -> t3 {
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = core::slice::iter::IterMut<t0>
+    term t5 = impl "core::slice::iter::impl-Iterator-for-IterMut-a-T"<t0>
+    let _2: t3
+    let _3: non_null
+    let _4: unit
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = address_of *(_0: t4)
+    _4 = call "core::slice::iter::impl-IterMut-a-T::pass_front"<t0>(_3, _1)
+    _5 = address_of *(_0: t4)
+    _2 = call "core::slice::iter::impl-Iterator-for-IterMut-a-T::next"<t0>(_5)
+    return _2
+}
+
+fn "core::slice::iter::impl-Iterator-for-IterMut-a-T::count"<t0, t1, t2>(_0: t3) -> usize {
+    term t3 = core::slice::iter::IterMut<t0>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = core::slice::MutSlice<t0>
+    let _1: usize
+    let _2: t4
+    let _3: t5
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = call "core::slice::iter::impl-IterMut-a-T::into_slice"<t0>(_0)
+    _6 = extract _3.0.1
+    _4 = extract _3.0.0
+    _2 = construct t4.0(_4, _6)
+    _1 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_2)
+    return _1
+}
+
+fn core::iter::iterator::Iterator::last<t0, t1, t2, t3>(_0: t0) -> t5 {
+    term t4 = part t1.1
+    term t5 = core::option::Option<t4>
+    let _1: non_null
+    let _2: t5
+    let _3: non_null
+    let _4: t5
+    let _5: non_null
+    let _6: t4
+    let _7: t5
+    let _8: t5
+    let _9: non_null
+    let _10: t4
+    let _11: t4
+    let _12: t4
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    with_storage _1: t0 {
+        store *(_1: t0) = _0
+        with_storage _3: t4 {
+            _5 = address_of *(_1: t0)
+            _4 = call method t1.#a7db76fad2153770.0(_5)
+            _16 = variant_of _4
+            switch _16 {
+                1 => {
+                    _6 = extract _4.1.0
+                    store *(_3: t4) = _6
+                }
+                0 => {
+                    _7 = construct t5.0()
+                    _13 = address_of *(_1: t0)
+                    _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
+                    return _7
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            block {
+                loop {
+                    block {
+                        block {
+                            _9 = address_of *(_1: t0)
+                            _8 = call method t1.#a7db76fad2153770.0(_9)
+                            _16 = variant_of _8
+                            switch _16 {
+                                1 => {
+                                }
+                                otherwise => {
+                                    exit 0
+                                }
+                            }
+                            _10 = extract _8.1.0
+                            _11 = _10
+                            _13 = address_of *(_3: t4)
+                            _17 = call method t3.#bb6fbcc5043d0a1c.0(_13)
+                            store *(_3: t4) = _11
+                            exit 1
+                        }
+                        exit 2
+                    }
+                }
+            }
+            _12 = load *(_3: t4)
+            _2 = construct t5.1(_12)
+        }
+        _13 = address_of *(_1: t0)
+        _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
+        return _2
+    }
+}
+
+fn core::slice::patterns::split_first_mut<t0>(_0: t2) -> t3 {
+    hint inline
+    term t1 = non_null
+    term t2 = core::slice::MutSlice<t0>
+    term t3 = generated_5515cc7a453fbe40<t1, t2>
+    term t4 = raw_pointer
+    let _1: t3
+    let _2: non_null
+    let _3: usize
+    let _4: raw_pointer
+    let _5: non_null
+    let _6: t2
+    let _7: raw_pointer
+    let _8: usize
+    let _9: usize
+    let _10: usize
+    let _11: non_null
+    let _12: usize
+    let _13: non_null
+    let _14: t2
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    _2 = extract _0.0.0
+    _3 = extract _0.0.1
+    _4 = _2
+    _9 = intrinsic addr(_4)
+    _10 = size_of t0
+    _8 = add.strict usize _9, _10
+    _7 = intrinsic with_addr(_4, _8)
+    _5 = _7
+    _11 = _5
+    _12 = sub.strict usize _3, 1:usize
+    _6 = construct t2.0(_11, _12)
+    _13 = _4
+    _17 = extract _6.0.1
+    _15 = extract _6.0.0
+    _14 = construct t2.0(_15, _17)
+    _1 = construct t3.0(_13, _14)
+    return _1
+}
+
+impl "core::result::Result::impl-Drop"<t0, t1, t2, t3> {
+    trait #bb6fbcc5043d0a1c
+    term t4 = core::result::Result<t0, t1>
+    term t5 = impl "core::result::Result::impl-Drop"<t0, t1, t2, t3>
+    part t4
+    method "core::result::Result::impl-Drop::drop"<t0, t1, t2, t3>
+    method "core::result::Result::impl-Drop::drops_nothing"<t0, t1, t2, t3>
+}
+
+fn "core::result::Result::impl-Drop::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
+    term t4 = core::result::Result<t0, t1>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _4 = variant_at *(_0: t4)
+    switch _4 {
+        0 => {
+            _1 = address_of *(_0: t4).0.0
+            _5 = call method t2.#bb6fbcc5043d0a1c.0(_1)
+            return 0:unit
+        }
+        1 => {
+            _1 = address_of *(_0: t4).1.0
+            _5 = call method t3.#bb6fbcc5043d0a1c.0(_1)
+            return 0:unit
+        }
+        otherwise => {
+            unreachable
+        }
+    }
 }
 
 fn "boundary::owned::joined::closure-1::FnOnce::call_once"(_0: t1, _1: unit) -> t0 {
@@ -16813,46 +19835,6 @@ fn "core::char::impl-char::to_digit"(_0: u32, _1: u32) -> t1 {
         }
         return _3
     }
-}
-
-fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
-    hint inline
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = generated_5515cc7a453fbe40<t1, t1>
-    term t3 = non_null
-    let _2: t2
-    let _3: non_null
-    let _4: usize
-    let _5: non_null
-    let _6: t1
-    let _7: t1
-    let _8: t1
-    let _9: t1
-    let _10: non_null
-    let _11: usize
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _3 = extract _0.0.0
-    _4 = extract _0.0.1
-    _5 = call core::slice::element<t0>(_3, _1)
-    _7 = construct t1.0(_3, _1)
-    _14 = extract _7.0.1
-    _12 = extract _7.0.0
-    _6 = construct t1.0(_12, _14)
-    _10 = _5
-    _11 = sub.strict usize _4, _1
-    _9 = construct t1.0(_10, _11)
-    _14 = extract _9.0.1
-    _12 = extract _9.0.0
-    _8 = construct t1.0(_12, _14)
-    _2 = construct t2.0(_6, _8)
-    return _2
 }
 
 fn core::mem::swap<t0>(_0: non_null, _1: non_null) -> unit {
@@ -18370,22 +21352,6 @@ fn "core::num::unsigned::arithmetic::impl-u16::wrapping_sub"(_0: u16, _1: u16) -
     let _9: non_null
     let _10: non_null
     _2 = sub.wrapping u16 _0, _1
-    return _2
-}
-
-fn "core::num::unsigned::arithmetic::impl-u16::wrapping_mul"(_0: u16, _1: u16) -> u16 {
-    hint inline
-    term t0 = u16
-    let _2: u16
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = mul.wrapping u16 _0, _1
     return _2
 }
 
@@ -20055,22 +23021,6 @@ fn "core::num::unsigned::arithmetic::impl-u128::wrapping_sub"(_0: u128, _1: u128
     let _9: non_null
     let _10: non_null
     _2 = sub.wrapping u128 _0, _1
-    return _2
-}
-
-fn "core::num::unsigned::arithmetic::impl-u128::wrapping_mul"(_0: u128, _1: u128) -> u128 {
-    hint inline
-    term t0 = u128
-    let _2: u128
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = mul.wrapping u128 _0, _1
     return _2
 }
 
@@ -24892,158 +27842,6 @@ impl "core::simd::mask::impl-MaskLanes-N-for-i32"<t0> {
     method "core::simd::mask::impl-MaskLanes-N-for-i32::to_bitmask"<t0>
 }
 
-fn "core::num::wide::impl-u128::to_le_bytes"(_0: u128) -> t2 {
-    hint inline
-    term t0 = u8
-    term t1 = const 16
-    term t2 = [t0; t1]
-    term t3 = u64
-    term t4 = generated_5515cc7a453fbe40<t3, t3>
-    term t5 = const 8
-    term t6 = [t0; t5]
-    let _1: t2
-    let _2: u64
-    let _3: u64
-    let _4: u8
-    let _5: u8
-    let _6: u8
-    let _7: u8
-    let _8: u8
-    let _9: u8
-    let _10: u8
-    let _11: u8
-    let _12: u8
-    let _13: u8
-    let _14: u8
-    let _15: u8
-    let _16: u8
-    let _17: u8
-    let _18: u8
-    let _19: u8
-    let _20: t4
-    let _21: non_null
-    let _22: usize
-    let _23: usize
-    let _24: usize
-    let _25: usize
-    let _26: usize
-    let _27: usize
-    let _28: usize
-    let _29: usize
-    let _30: usize
-    let _31: usize
-    let _32: usize
-    let _33: usize
-    let _34: usize
-    let _35: usize
-    let _36: usize
-    let _37: usize
-    let _38: t6
-    let _39: non_null
-    let _40: usize
-    let _41: usize
-    let _42: usize
-    let _43: usize
-    let _44: usize
-    let _45: usize
-    let _46: usize
-    let _47: usize
-    let _48: usize
-    let _49: usize
-    let _50: usize
-    let _51: usize
-    let _52: usize
-    let _53: usize
-    let _54: usize
-    let _55: usize
-    let _56: t6
-    let _57: non_null
-    let _58: non_null
-    let _59: usize
-    let _60: u32
-    let _61: unit
-    let _62: raw_pointer
-    let _63: non_null
-    let _64: non_null
-    _20 = call "core::num::wide::impl-u128::halves"(_0)
-    _2 = extract _20.0.0
-    _3 = extract _20.0.1
-    with_storage _21: t6 {
-        _38 = call "core::num::bits::impl-u64-3::to_le_bytes"(_3)
-        store *(_21: t6) = _38
-        _22 = 0:usize
-        _23 = 1:usize
-        _24 = 2:usize
-        _25 = 3:usize
-        _26 = 4:usize
-        _27 = 5:usize
-        _28 = 6:usize
-        _29 = 7:usize
-        _30 = 0:usize
-        _63 = address_of *(_21: t6)[_30]
-        _4 = load *(_63: u8)
-        _31 = 1:usize
-        _63 = address_of *(_21: t6)[_31]
-        _5 = load *(_63: u8)
-        _32 = 2:usize
-        _63 = address_of *(_21: t6)[_32]
-        _6 = load *(_63: u8)
-        _33 = 3:usize
-        _63 = address_of *(_21: t6)[_33]
-        _7 = load *(_63: u8)
-        _34 = 4:usize
-        _63 = address_of *(_21: t6)[_34]
-        _8 = load *(_63: u8)
-        _35 = 5:usize
-        _63 = address_of *(_21: t6)[_35]
-        _9 = load *(_63: u8)
-        _36 = 6:usize
-        _63 = address_of *(_21: t6)[_36]
-        _10 = load *(_63: u8)
-        _37 = 7:usize
-        _63 = address_of *(_21: t6)[_37]
-        _11 = load *(_63: u8)
-    }
-    with_storage _39: t6 {
-        _56 = call "core::num::bits::impl-u64-3::to_le_bytes"(_2)
-        store *(_39: t6) = _56
-        _40 = 0:usize
-        _41 = 1:usize
-        _42 = 2:usize
-        _43 = 3:usize
-        _44 = 4:usize
-        _45 = 5:usize
-        _46 = 6:usize
-        _47 = 7:usize
-        _48 = 0:usize
-        _63 = address_of *(_39: t6)[_48]
-        _12 = load *(_63: u8)
-        _49 = 1:usize
-        _63 = address_of *(_39: t6)[_49]
-        _13 = load *(_63: u8)
-        _50 = 2:usize
-        _63 = address_of *(_39: t6)[_50]
-        _14 = load *(_63: u8)
-        _51 = 3:usize
-        _63 = address_of *(_39: t6)[_51]
-        _15 = load *(_63: u8)
-        _52 = 4:usize
-        _63 = address_of *(_39: t6)[_52]
-        _16 = load *(_63: u8)
-        _53 = 5:usize
-        _63 = address_of *(_39: t6)[_53]
-        _17 = load *(_63: u8)
-        _54 = 6:usize
-        _63 = address_of *(_39: t6)[_54]
-        _18 = load *(_63: u8)
-        _55 = 7:usize
-        _63 = address_of *(_39: t6)[_55]
-        _19 = load *(_63: u8)
-    }
-    _1 = construct t2.0(_4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19)
-    return _1
-}
-
 fn "core::simd::vector::impl-Simd-T-N::from_array"<t0, t1, t2>(_0: t4) -> t3 {
     hint inline
     term t3 = simd [t0; t1]
@@ -26683,35 +29481,6 @@ fn core::str::scanning::is_ascii_word(_0: t1, _1: usize) -> bool {
     return _2
 }
 
-fn core::slice::element<t0>(_0: non_null, _1: usize) -> non_null {
-    hint inline
-    term t1 = non_null
-    term t2 = raw_pointer
-    let _2: non_null
-    let _3: raw_pointer
-    let _4: usize
-    let _5: usize
-    let _6: usize
-    let _7: usize
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _3 = _0
-    _5 = intrinsic addr(_3)
-    _7 = size_of t0
-    _6 = mul.strict usize _1, _7
-    _4 = add.strict usize _5, _6
-    _8 = intrinsic with_addr(_3, _4)
-    _2 = _8
-    return _2
-}
-
 fn core::str::utf8::byte_at(_0: t1, _1: usize) -> u32 {
     hint inline
     term t0 = u8
@@ -27199,84 +29968,6 @@ fn core::iter::iterator::Iterator::count<t0, t1, t2, t3>(_0: t0) -> usize {
     }
 }
 
-fn core::iter::iterator::Iterator::last<t0, t1, t2, t3>(_0: t0) -> t5 {
-    term t4 = part t1.1
-    term t5 = core::option::Option<t4>
-    let _1: non_null
-    let _2: t5
-    let _3: non_null
-    let _4: t5
-    let _5: non_null
-    let _6: t4
-    let _7: t5
-    let _8: t5
-    let _9: non_null
-    let _10: t4
-    let _11: t4
-    let _12: t4
-    let _13: non_null
-    let _14: non_null
-    let _15: usize
-    let _16: u32
-    let _17: unit
-    let _18: raw_pointer
-    let _19: non_null
-    let _20: non_null
-    with_storage _1: t0 {
-        store *(_1: t0) = _0
-        with_storage _3: t4 {
-            _5 = address_of *(_1: t0)
-            _4 = call method t1.#a7db76fad2153770.0(_5)
-            _16 = variant_of _4
-            switch _16 {
-                1 => {
-                    _6 = extract _4.1.0
-                    store *(_3: t4) = _6
-                }
-                0 => {
-                    _7 = construct t5.0()
-                    _13 = address_of *(_1: t0)
-                    _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
-                    return _7
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            block {
-                loop {
-                    block {
-                        block {
-                            _9 = address_of *(_1: t0)
-                            _8 = call method t1.#a7db76fad2153770.0(_9)
-                            _16 = variant_of _8
-                            switch _16 {
-                                1 => {
-                                }
-                                otherwise => {
-                                    exit 0
-                                }
-                            }
-                            _10 = extract _8.1.0
-                            _11 = _10
-                            _13 = address_of *(_3: t4)
-                            _17 = call method t3.#bb6fbcc5043d0a1c.0(_13)
-                            store *(_3: t4) = _11
-                            exit 1
-                        }
-                        exit 2
-                    }
-                }
-            }
-            _12 = load *(_3: t4)
-            _2 = construct t5.1(_12)
-        }
-        _13 = address_of *(_1: t0)
-        _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
-        return _2
-    }
-}
-
 fn "core::iter::counting::impl-Iterator-for-Take-I::size_hint"<t0, t1, t2>(_0: non_null) -> t5 {
     term t3 = usize
     term t4 = core::option::Option<t3>
@@ -27478,42 +30169,6 @@ fn "alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce::cal
     }
 }
 
-fn core::slice::views::empty_mut<t0>() -> t1 {
-    hint inline
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = non_null
-    term t3 = const 0
-    term t4 = [t0; t3]
-    term t5 = raw_pointer
-    let _0: t1
-    let _1: t1
-    let _2: raw_pointer
-    let _3: raw_pointer
-    let _4: usize
-    let _5: t1
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _3 = 0:raw_pointer
-    _4 = align_of t4
-    _2 = intrinsic with_addr(_3, _4)
-    _6 = _2
-    _5 = construct t1.0(_6, 0:usize)
-    _9 = extract _5.0.1
-    _7 = extract _5.0.0
-    _1 = construct t1.0(_7, _9)
-    _9 = extract _1.0.1
-    _7 = extract _1.0.0
-    _0 = construct t1.0(_7, _9)
-    return _0
-}
-
 fn core::slice::views::empty<t0>() -> t1 {
     hint inline
     term t1 = core::slice::RefSlice<t0>
@@ -27616,6 +30271,141 @@ fn "alloc::vec::impl-Vec-T-A::clone_into_spare"<t0, t1, t2, t3>(_0: non_null, _1
     _17 = add.strict usize _5, _2
     store *(_3: t7).0.2 = _17
     return 0:unit
+}
+
+fn alloc::vec::buffer::reallocate_at<t0, t1, t2>(_0: raw_pointer, _1: non_null, _2: usize, _3: usize) -> t5 {
+    hint inline
+    term t3 = non_null
+    term t4 = core::alloc::allocator::AllocError
+    term t5 = core::result::Result<t3, t4>
+    let _4: t5
+    let _5: non_null
+    let _6: t5
+    let _7: raw_pointer
+    let _8: t1
+    let _9: non_null
+    let _10: unit
+    let _11: t1
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    with_storage _5: t1 {
+        _7 = _0
+        _8 = load *(_7: t1)
+        store *(_5: t1) = _8
+        _9 = address_of *(_5: t1)
+        _6 = call alloc::vec::buffer::reallocate<t0, t1, t2>(_9, _1, _2, _3)
+        _11 = load *(_5: t1)
+        store *(_0: t1) = _11
+        _10 = 0:unit
+        _4 = _6
+    }
+    return _4
+}
+
+fn "core::slice::iter::impl-IterMut-a-T::pass_front"<t0>(_0: non_null, _1: usize) -> unit {
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::iter::IterMut<t0>
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = generated_5515cc7a453fbe40<t1, t1>
+    let _2: t1
+    let _3: usize
+    let _4: t1
+    let _5: t1
+    let _6: non_null
+    let _7: t1
+    let _8: t1
+    let _9: t3
+    let _10: bool
+    let _11: t4
+    let _12: t1
+    let _13: t1
+    let _14: usize
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    store *(_0: t2).0.1 = 0:usize
+    _6 = address_of *(_0: t2).0.0
+    _7 = call core::slice::views::empty_mut<t0>()
+    _17 = extract _7.0.1
+    _15 = extract _7.0.0
+    _8 = construct t1.0(_15, _17)
+    _2 = call core::mem::replace<t1>(_6, _8)
+    _17 = extract _2.0.1
+    _15 = extract _2.0.0
+    _9 = construct t3.0(_15, _17)
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_9)
+    _10 = le usize _3, _1
+    cond _10 {
+        return 0:unit
+    }
+    _17 = extract _2.0.1
+    _15 = extract _2.0.0
+    _12 = construct t1.0(_15, _17)
+    _11 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_12, _1)
+    _4 = extract _11.0.0
+    _5 = extract _11.0.1
+    _17 = extract _5.0.1
+    _15 = extract _5.0.0
+    _13 = construct t1.0(_15, _17)
+    store *(_0: t2).0.0 = _13
+    _14 = sub.strict usize _3, _1
+    store *(_0: t2).0.1 = _14
+    return 0:unit
+}
+
+fn "core::slice::iter::impl-IterMut-a-T::into_slice"<t0>(_0: t2) -> t1 {
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = core::slice::iter::IterMut<t0>
+    let _1: t1
+    let _2: t1
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = extract _0.0.0
+    _6 = extract _3.0.1
+    _4 = extract _3.0.0
+    _2 = construct t1.0(_4, _6)
+    _6 = extract _2.0.1
+    _4 = extract _2.0.0
+    _1 = construct t1.0(_4, _6)
+    return _1
+}
+
+fn "core::result::Result::impl-Drop::drops_nothing"<t0, t1, t2, t3>() -> bool {
+    hint inline
+    let _0: bool
+    let _1: bool
+    let _2: bool
+    let _3: bool
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _1 = call method t2.#bb6fbcc5043d0a1c.1()
+    _2 = call method t3.#bb6fbcc5043d0a1c.1()
+    _3 = bit_and bool _1, _2
+    return _3
 }
 
 fn "os::lock::RawLock::impl-Drop::drop"(_0: non_null) -> unit {
@@ -28267,34 +31057,6 @@ fn core::str::utf8::is_continuation(_0: u8) -> bool {
     _2 = shr.strict u8 _0, 6:i32
     _1 = eq u8 _2, 2:u8
     return _1
-}
-
-fn "core::str::impl-RefStr-a::as_bytes"(_0: t2) -> t1 {
-    hint inline
-    term t0 = u8
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = core::str::RefStr
-    let _1: non_null
-    let _2: t1
-    let _3: t1
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    with_storage _1: t2 {
-        store *(_1: t2) = _0
-        _6 = load *(_1: t2).0.0.0.1
-        _4 = load *(_1: t2).0.0.0.0
-        _3 = construct t1.0(_4, _6)
-        _6 = extract _3.0.1
-        _4 = extract _3.0.0
-        _2 = construct t1.0(_4, _6)
-        return _2
-    }
 }
 
 fn "core::str::ends::impl-RefStr-a::last_and_rest"(_0: t1) -> t2 {
@@ -32185,64 +34947,6 @@ fn "core::simd::mask::impl-MaskLanes-N-for-i32::to_bitmask"<t0>(_0: t2) -> u64 {
     return _1
 }
 
-fn "core::num::wide::impl-u128::halves"(_0: u128) -> t1 {
-    hint inline
-    term t0 = u64
-    term t1 = generated_5515cc7a453fbe40<t0, t0>
-    term t2 = u128
-    let _1: t1
-    let _2: u64
-    let _3: u128
-    let _4: u64
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _3 = shr.strict u128 _0, 64:i32
-    _2 = truncating_cast u128 -> u64 _3
-    _4 = truncating_cast u128 -> u64 _0
-    _1 = construct t1.0(_2, _4)
-    return _1
-}
-
-fn "core::num::bits::impl-u64-3::to_le_bytes"(_0: u64) -> t2 {
-    hint inline
-    term t0 = u8
-    term t1 = const 8
-    term t2 = [t0; t1]
-    let _1: t2
-    let _2: non_null
-    let _3: t2
-    let _4: bool
-    let _5: u16
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    with_storage _2: t2 {
-        _3 = intrinsic repeat<t2>(0:u8)
-        store *(_2: t2) = _3
-        _6 = address_of *(_2: t2)
-        _5 = call core::slice::loading::store_u64(_6, _0)
-        _4 = eq u16 _5, 1:u16
-        cond _4 {
-            _1 = load *(_2: t2)
-        } else {
-            _1 = call "core::num::bits::impl-u64::scatter"(_0)
-        }
-    }
-    return _1
-}
-
 fn "core::num::bits::impl-u64-3::from_le_bytes"(_0: t2) -> u64 {
     hint inline
     term t0 = u8
@@ -33178,6 +35882,69 @@ fn alloc::vec::clone_at<t0, t1>(_0: t2, _1: usize) -> t0 {
     _3 = address_of *(_11: t0)
     _2 = call method t1.#44d90972256ccd7.0(_3)
     return _2
+}
+
+fn alloc::vec::buffer::reallocate<t0, t1, t2>(_0: non_null, _1: non_null, _2: usize, _3: usize) -> t5 {
+    hint inline
+    term t3 = non_null
+    term t4 = core::alloc::allocator::AllocError
+    term t5 = core::result::Result<t3, t4>
+    term t6 = raw_pointer
+    term t7 = core::result::Result<t6, t4>
+    term t8 = u8
+    let _4: t5
+    let _5: usize
+    let _6: usize
+    let _7: bool
+    let _8: usize
+    let _9: unit
+    let _10: t5
+    let _11: non_null
+    let _12: raw_pointer
+    let _13: raw_pointer
+    let _14: t7
+    let _15: raw_pointer
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: t4
+    let _19: non_null
+    let _20: non_null
+    let _21: usize
+    let _22: u32
+    let _23: unit
+    let _24: raw_pointer
+    let _25: non_null
+    let _26: non_null
+    _7 = eq usize _3, 0:usize
+    cond _7 {
+        _9 = call alloc::vec::buffer::deallocate_in<t0, t1, t2>(_0, _1, _2)
+        _8 = call alloc::vec::buffer::dangling_address<t0>()
+        _13 = 0:raw_pointer
+        _12 = intrinsic with_addr(_13, _8)
+        _11 = _12
+        _10 = construct t5.0(_11)
+        return _10
+    }
+    _5 = size_of t0
+    _6 = align_of t0
+    _15 = _1
+    _14 = call alloc::vec::buffer::resize<t1, t2>(_0, _15, _2, _3, _5, _6)
+    _22 = variant_of _14
+    switch _22 {
+        0 => {
+            _16 = extract _14.0.0
+            _17 = _16
+            _4 = construct t5.0(_17)
+        }
+        1 => {
+            _18 = extract _14.1.0
+            _4 = construct t5.1(_18)
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _4
 }
 
 impl "heap::alloc::impl-Allocator-for-Heap" {
@@ -35774,84 +38541,6 @@ impl "core::simd::mask::impl-sealed-Sealed-for-i32" {
     term t0 = i32
     term t1 = impl "core::simd::mask::impl-sealed-Sealed-for-i32"
     part t0
-}
-
-fn core::slice::loading::store_u64(_0: non_null, _1: u64) -> u16 {
-    hint inline_always
-    term t0 = u8
-    term t1 = const 2
-    term t2 = [t0; t1]
-    term t3 = non_null
-    term t4 = raw_pointer
-    term t5 = u64
-    term t6 = u16
-    let _2: u16
-    let _3: raw_pointer
-    let _4: unit
-    let _5: t2
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    _3 = _0
-    store *(_3: u64).unaligned = _1
-    _4 = 0:unit
-    _5 = construct t2.0(1:u8, 0:u8)
-    _2 = intrinsic transmute<t2, u16>(_5)
-    return _2
-}
-
-fn "core::num::bits::impl-u64::scatter"(_0: u64) -> t2 {
-    hint inline_never cold
-    term t0 = u8
-    term t1 = const 8
-    term t2 = [t0; t1]
-    term t3 = u64
-    let _1: t2
-    let _2: u8
-    let _3: u8
-    let _4: u64
-    let _5: u8
-    let _6: u64
-    let _7: u8
-    let _8: u64
-    let _9: u8
-    let _10: u64
-    let _11: u8
-    let _12: u64
-    let _13: u8
-    let _14: u64
-    let _15: u8
-    let _16: u64
-    let _17: non_null
-    let _18: non_null
-    let _19: usize
-    let _20: u32
-    let _21: unit
-    let _22: raw_pointer
-    let _23: non_null
-    let _24: non_null
-    _2 = truncating_cast u64 -> u8 _0
-    _4 = shr.strict u64 _0, 8:i32
-    _3 = truncating_cast u64 -> u8 _4
-    _6 = shr.strict u64 _0, 16:i32
-    _5 = truncating_cast u64 -> u8 _6
-    _8 = shr.strict u64 _0, 24:i32
-    _7 = truncating_cast u64 -> u8 _8
-    _10 = shr.strict u64 _0, 32:i32
-    _9 = truncating_cast u64 -> u8 _10
-    _12 = shr.strict u64 _0, 40:i32
-    _11 = truncating_cast u64 -> u8 _12
-    _14 = shr.strict u64 _0, 48:i32
-    _13 = truncating_cast u64 -> u8 _14
-    _16 = shr.strict u64 _0, 56:i32
-    _15 = truncating_cast u64 -> u8 _16
-    _1 = construct t2.0(_2, _3, _5, _7, _9, _11, _13, _15)
-    return _1
 }
 
 fn core::slice::loading::join_u64(_0: t5) -> t2 {
@@ -53347,6 +56036,68 @@ type "boundary::reverse_cases::closure-1" {
     variant()
 }
 
+type boundary::crossing::Acked {
+    variant(u64, u16)
+}
+
+type generated_5515cc7a453fbe40<t0, t1> {
+    variant(t0, t1)
+}
+
+type boundary::crossing::Event {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = boundary::owned::Journal
+    term t5 = boundary::crossing::Signal
+    variant()
+    variant(t3)
+    variant(t4, t5)
+}
+
+type boundary::crossing::Signal {
+    term t0 = boundary::Column
+    term t1 = core::option::Option<t0>
+    variant()
+    variant(u32)
+    variant(u64, u16)
+    variant(t0)
+    variant(t1, bool)
+    variant(u128)
+}
+
+type boundary::crossing::Refused {
+    variant()
+    variant()
+    discriminants [3, 7]
+}
+
+type boundary::crossing::Part {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::str::RefStr
+    term t3 = boundary::crossing::Acked
+    term t4 = core::slice::RefSlice<t3>
+    variant(t1)
+    variant(t2)
+    variant(t4)
+}
+
+type boundary::crossing::Only {
+    variant(u8, u32)
+    order [1, 0]
+}
+
+type "boundary::crossing::encode::closure-1" {
+    variant()
+}
+
+type core::slice::iter::IterMut<t0> {
+    term t1 = core::slice::MutSlice<t0>
+    variant(t1, usize)
+}
+
 type boundary::owned::Journal {
     term t0 = u8
     term t1 = alloc::alloc::Global
@@ -53422,13 +56173,18 @@ type core::cell::plain_cell::Cell<t0> {
     variant(t1)
 }
 
-type generated_5515cc7a453fbe40<t0, t1> {
-    variant(t0, t1)
-}
-
 type std::rc::Rc<t0> {
     term t1 = non_null
     variant(non_null)
+}
+
+type boundary::crossing::Loud {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    variant()
+    variant(t3)
 }
 
 type os::lock::RawLock {
@@ -53468,6 +56224,10 @@ type "alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1"<t0, t1, t
     variant(t4)
 }
 
+type core::alloc::allocator::AllocError {
+    variant()
+}
+
 type std::sync::arc::ArcInner<t0> {
     variant(usize, usize, t0)
 }
@@ -53475,10 +56235,6 @@ type std::sync::arc::ArcInner<t0> {
 type std::rc::counts::Observer<t0> {
     term t1 = non_null
     variant(non_null)
-}
-
-type core::alloc::allocator::AllocError {
-    variant()
 }
 
 type alloc::alloc::Ledger {

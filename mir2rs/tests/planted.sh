@@ -41,6 +41,15 @@ owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
 owned-sync|boundary|owned|debug|boundary.rs|("Sync", shape.is_sync)|("Sync", true)|as Rattle has them
+enum-variant|boundary|crossing|debug|boundary.rs|{index} => {name}::{},", whole(outgoing)|{} => {name}::{},", index ^ 1, whole(outgoing)|unreachable_unchecked
+enum-field|boundary|crossing a_vec_crosses|debug|surface.rs|number(narrow.offsets[variant][field], wide.offsets[variant][field])|number(narrow.offsets[variant][0], wide.offsets[variant][0])|misaligned pointer
+enum-invariant|mir2rs|refuse|debug|boundary.rs|variant.ghosts.first()|variant.ghosts.get(1)|real_types_that_safe_rust_cannot_have
+enum-drop|mir2rs|refuse|debug|boundary.rs|if *it == format!("{path}::impl-Drop::drop")|if !it.is_empty()|real_types_that_safe_rust_cannot_have
+slice-length|boundary|crossing|asan|surface.rs|(it.f0.cast::<{element}>(), it.f1)|(it.f0.cast::<{element}>(), it.f1 + 1)|buffer-overflow
+vec-order|boundary|crossing a_vec_crosses|debug|surface.rs|f1: capacity, f2: len|f1: len, f2: capacity|unsafe precondition
+vec-twice|boundary|crossing|asan|rt.rs|core::mem::ManuallyDrop::new(bytes)|bytes|heap-use-after-free
+vec-lost|boundary|crossing|asan|boundary.rs|back: Some(format!("*{place} = {back}; "))|back: None|LeakSanitizer
+vec-kept|mir2rs|refuse|debug|boundary.rs|if !before.is_empty() {|if false {|references_to_what_rust_lays_out_itself
 initialized|mir2rs|runs|debug|body.rs|left.intersection(&right)|left.union(&right)|only_a_local_that_may_be_read_early
 tag-alignment|mir2rs|runs|debug|emit.rs|(start % size == 0 && layout.align >= size)|start % size == 0|misaligned pointer
 place-alignment|mir2rs|runs|debug|body.rs|place.pointer, !place.is_unaligned|place.pointer, true|misaligned pointer

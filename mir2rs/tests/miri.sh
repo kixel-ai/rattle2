@@ -10,9 +10,10 @@ unset RUSTC_WRAPPER
 cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire --no-run
 tests=("$@")
 if [ $# = 0 ]; then
-	tests=(sum tallies zoo levels operators count_cases deposit_cases digit_cases mask_cases owned_cases remaining_cases reverse_cases)
+	tests=(sum tallies zoo levels operators count_cases crossing_cases deposit_cases digit_cases mask_cases owned_cases remaining_cases reverse_cases)
 	tests+=(an_invariant borrows_cross a_callback_keeps time_stops threads_share)
 	tests+=(owned_values borrows_of_owned a_shared_borrow markers_are)
+	tests+=(crossing_values a_vec_crosses either_side slices_of_a_type a_fieldless)
 	tests+=(comb_cases matches_kodecs_on_audio matches_kodecs_on_noise matches_kodecs_on_any_floats)
 	tests+=(kongest_cases)
 	tests+=(rangemap_cases before_mut_cases upstream_agrees)

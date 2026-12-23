@@ -1,7 +1,8 @@
 //! Types with a destructor, as safe Rust owns, borrows and shares them.
 
 use boundary::{
-    Address, Column, Counter, Journal, Loan, Reader, Shared, Vault, hash, joined, longer, returned,
+    Acked, Address, Column, Counter, Event, Journal, Loan, Part, Reader, Shared, Vault, hash,
+    joined, longer, returned,
 };
 use std::thread;
 
@@ -179,7 +180,10 @@ fn markers_are_what_rattle_found() {
         Counter,
         Shared,
         Loan,
-        Address
+        Address,
+        Acked,
+        Event,
+        Part<'static>
     ];
     let expected = [
         ("Column", true, true),
@@ -190,6 +194,9 @@ fn markers_are_what_rattle_found() {
         ("Shared", false, false),
         ("Loan", false, true),
         ("Address", true, false),
+        ("Acked", true, true),
+        ("Event", true, true),
+        ("Part<'static>", true, true),
     ];
     assert_eq!(
         found, expected,

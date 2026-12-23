@@ -1,0 +1,337 @@
+//! A stream's bytes from when they are written until the peer has them, and which of them to send next.
+
+use crate::pieces::Pieces;
+use kuic_base::range_set::RangeSet;
+use kuic_base::varint::VarInt;
+use std::ops::Range;
+
+ghost { from native.List use get_elem? };
+
+/// A stream has fewer bytes than this (RFC 9000, section 4.5).
+const MOST: u64 = 1 << 62;
+
+const SLAB: u32 = 4096;
+
+/// The bytes from `acked` up to `offset`. All before `unsent` were sent once at least.
+#[derive(Drop)]
+pub struct SendBuffer {
+    pieces: Pieces,
+    /// The peer has everything before this, and not this one.
+    acked: u64,
+    unsent: u64,
+    offset: u64,
+    /// What it has after that.
+    acks: RangeSet,
+    /// What was sent and is lost.
+    retransmits: RangeSet,
+    ghost whole: { specs.Tiles acked offset pieces },
+    ghost ordered: { acked ≤ unsent × unsent ≤ offset × offset < types.send_buffer-MOST },
+    ghost ahead: { (x : ℕ) → specs.covers acks x ≡ true → acked < x × x < unsent },
+    ghost lost: { (x : ℕ) → specs.covers retransmits x ≡ true → acked ≤ x × x < unsent × specs.covers acks x ≡ false },
+}
+
+/// What a STREAM frame carries, and whether it says how long that is. It doesn't if it fills the rest of the packet.
+#[derive(Clone, Copy)]
+pub struct Frame {
+    pub start: u64,
+    pub end: u64,
+    pub encode_length: bool,
+}
+
+#[total]
+fn size(value: u64) -> usize
+    ensures { result ≡ specs.varint_size value }
+{
+    match VarInt::from_u64(value) {
+        Ok(value) => value.size(),
+        Err(_) => VarInt::MAX_SIZE,
+    }
+}
+
+/// As much of a range as fits in `space` bytes with the frame's offset and length.
+#[total]
+fn fit(start: u64, end: u64, space: usize) -> Frame
+    requires { start ≤ end × end < types.send_buffer-MOST }
+    ensures { (result.start ≡ start) × (start ≤ result.end) × (result.end ≤ end) }
+    ensures fits { 16 ≤ space → specs.frame_size result ≤ space }
+    ensures moves { 17 ≤ space → start < end → start < result.end }
+{
+    // An offset of 0 takes no room.
+    let mut room = if start == 0 { space } else { space.saturating_sub(size(start)) } as u64;
+    let len = end - start;
+    let encode_length = len < room;
+    if encode_length {
+        // The length takes no more bytes than all of the range's would, so only a range that is a few bytes short of
+        // filling the packet splits.
+        room = room.saturating_sub(size(len) as u64);
+    }
+    Frame { start, end: start + room.min(len), encode_length }
+}
+
+impl SendBuffer {
+    #[total]
+    pub fn new() -> SendBuffer
+        ensures { (result.acked ≡ 0) × (result.unsent ≡ 0) × (result.offset ≡ 0) }
+    {
+        SendBuffer {
+            pieces: Pieces::new(SLAB, u32::MAX),
+            acked: 0,
+            unsent: 0,
+            offset: 0,
+            acks: RangeSet::new(),
+            retransmits: RangeSet::new(),
+        }
+    }
+
+    /// Puts bytes at the end of the stream, and returns how many of them. It takes all, unless the stream would have
+    /// 2^62 or the store 2^32 slabs.
+    #[total]
+    pub fn write(&mut self, bytes: &[u8]) -> usize
+        ensures count { result ≤ length bytes.now }
+        ensures offset { self.new.offset ≡ self.old.offset + result }
+        ensures bytes {
+            (o : ℕ) → specs.look self.new.pieces o
+                ≡ specs.or_else (specs.look self.old.pieces o) (specs.byte_at self.old.offset (take result bytes.now) o)
+        }
+        ensures same { specs.SameAcks self.old self.new × (self.new.unsent ≡ self.old.unsent) × (self.new.retransmits ≡ self.old.retransmits) }
+    {
+        let mut rest = bytes;
+        let mut done = 0;
+        'write: while !rest.is_empty() {
+            if rest.len() as u64 >= MOST - self.offset {
+                return done;
+            }
+            let count = push(&mut self.pieces, self.offset, rest);
+            if count == 0 {
+                return done;
+            }
+            rest = rest.split_at(count).1;
+            self.offset += count as u64;
+            done += count;
+        }
+        done
+    }
+
+    /// The peer has these. Whatever wasn't sent or was cut off is ignored.
+    #[total]
+    pub fn ack(&mut self, range: Range<u64>)
+        ensures {
+            (o : ℕ) → specs.is_acked self.new o ≡ specs.is_acked self.old o || (specs.within (range.start, range.end) o && ltb o self.old.unsent)
+        }
+        ensures lost {
+            (o : ℕ) → specs.covers self.new.retransmits o ≡ not (specs.within (range.start, range.end) o) && specs.covers self.old.retransmits o
+        }
+        ensures bytes { (o : ℕ) → specs.look self.new.pieces o ≡ cond (ltb o self.new.acked) None (specs.look self.old.pieces o) }
+        ensures same { (self.new.unsent ≡ self.old.unsent) × (self.new.offset ≡ self.old.offset) }
+    {
+        let start = range.start.max(self.acked);
+        let end = range.end.min(self.unsent);
+        if end <= start {
+            return;
+        }
+        self.retransmits.remove(start..end);
+        if start == self.acked && self.acks.is_empty() {
+            self.acked = end;
+        } else {
+            // First of all together, as this one may join others to a longer front.
+            self.acks.insert(start..end);
+            if self.acks.min() != Some(self.acked) {
+                return;
+            }
+            let Some(front) = self.acks.pop_min() else { return };
+            self.acked = front.end;
+        }
+        self.pieces.skip(self.acked);
+    }
+
+    /// What to send next in `space` bytes, which have to be 16 at least: what was lost, and then what is new. It counts as
+    /// sent from now on.
+    #[total]
+    pub fn poll_transmit(&mut self, space: usize) -> Frame
+        ensures { (result.start ≤ result.end) × (result.end ≤ self.new.unsent) }
+        ensures due {
+            (o : ℕ) → specs.within (result.start, result.end) o ≡ true
+            → specs.covers self.old.retransmits o ≡ true ⊎ self.old.unsent ≤ o
+        }
+        ensures fits { 16 ≤ space → specs.frame_size result ≤ space }
+        ensures moves { 17 ≤ space → specs.has_unsent self.old ≡ true → result.start < result.end }
+        ensures lost {
+            (o : ℕ) → specs.covers self.new.retransmits o ≡ not (specs.within (result.start, result.end) o) && specs.covers self.old.retransmits o
+        }
+        ensures sent { self.new.unsent ≡ max self.old.unsent result.end }
+        ensures same { specs.SameAcks self.old self.new × (self.new.offset ≡ self.old.offset) × (self.new.pieces ≡ self.old.pieces) }
+    {
+        if let Some(range) = self.retransmits.pop_min() {
+            let frame = fit(range.start, range.end, space);
+            self.retransmits.insert(frame.end..range.end);
+            return frame;
+        }
+        let frame = fit(self.unsent, self.offset, space);
+        self.unsent = frame.end;
+        frame
+    }
+
+    /// Whether any of these isn't in the front that the peer has.
+    #[total]
+    pub fn unacked(&self, range: Range<u64>) -> bool
+        ensures { result ≡ ltb (max range.start self.now.acked) (min range.end self.now.offset) }
+    {
+        range.start.max(self.acked) < range.end.min(self.offset)
+    }
+
+    /// What `poll_transmit` would give for these if they were lost, without that they count as lost.
+    #[total]
+    pub fn duplicate(&self, range: Range<u64>, space: usize) -> Option<Frame>
+        ensures {
+            elim result [
+                | Some frame ↦ (frame.start ≡ max range.start self.now.acked) × (frame.start ≤ frame.end)
+                    × (frame.end ≤ min range.end self.now.offset) × (16 ≤ space → specs.frame_size frame ≤ space)
+                | None ↦ min range.end self.now.offset ≤ max range.start self.now.acked
+            ]
+        }
+    {
+        let start = range.start.max(self.acked);
+        let end = range.end.min(self.offset);
+        if end <= start {
+            return None;
+        }
+        Some(fit(start, end, space))
+    }
+
+    /// The bytes from `start` on, up to `end` or as far as they are in one piece. Empty only if there are none, as
+    /// `start` was cut off or the peer has it.
+    #[total]
+    pub fn get(&self, start: u64, end: u64) -> &[u8]
+        ensures bytes { (i : ℕ) → i < length result.now → get_elem? result.now i ≡ specs.look self.now.pieces (start + i) }
+        ensures within { length result.now ≤ end - start }
+        ensures some { self.now.acked ≤ start → start < min end self.now.offset → 0 < length result.now }
+    {
+        if start < self.acked || start >= end.min(self.offset) {
+            return &[];
+        }
+        let index = self.pieces.find(start);
+        let Some((first, stop)) = self.pieces.span(index) else { return &[] };
+        let bytes = self.pieces.bytes(index).split_at((start - first) as usize).1;
+        bytes.split_at((stop.min(end) - start) as usize).0
+    }
+
+    /// Forgets the bytes at `end` or later. The stream then ends there.
+    #[total]
+    pub fn truncate(&mut self, end: u64)
+        ensures offset { self.new.offset ≡ min end self.old.offset }
+        ensures sent { self.new.unsent ≡ min end self.old.unsent }
+        ensures acked { self.new.acked ≡ min end self.old.acked }
+        ensures bytes { (o : ℕ) → specs.look self.new.pieces o ≡ cond (ltb o end) (specs.look self.old.pieces o) None }
+        ensures acks { (o : ℕ) → specs.covers self.new.acks o ≡ ltb o end && specs.covers self.old.acks o }
+        ensures lost { (o : ℕ) → specs.covers self.new.retransmits o ≡ ltb o end && specs.covers self.old.retransmits o }
+    {
+        if end >= self.offset {
+            return;
+        }
+        self.pieces.cut(end);
+        self.offset = end;
+        self.unsent = self.unsent.min(end);
+        self.acked = self.acked.min(end);
+        self.acks.remove(end..u64::MAX);
+        self.retransmits.remove(end..u64::MAX);
+    }
+
+    /// Sends these again, but for what the peer has. Whatever wasn't sent or was cut off is ignored.
+    #[total]
+    pub fn retransmit(&mut self, range: Range<u64>)
+        ensures {
+            (o : ℕ) → specs.covers self.new.retransmits o
+                ≡ specs.covers self.old.retransmits o
+                    || (specs.within (range.start, range.end) o && ltb o self.old.unsent && not (specs.is_acked self.old o))
+        }
+        ensures same {
+            specs.SameAcks self.old self.new × (self.new.unsent ≡ self.old.unsent) × (self.new.offset ≡ self.old.offset)
+                × (self.new.pieces ≡ self.old.pieces)
+        }
+    {
+        let start = range.start.max(self.acked);
+        let end = range.end.min(self.unsent);
+        if end <= start {
+            return;
+        }
+        self.retransmits.insert(start..end);
+        'acked: for acked in self.acks.overlapping(start..end) {
+            self.retransmits.remove(acked);
+        }
+    }
+
+    /// Where the next write begins.
+    #[total]
+    pub fn offset(&self) -> u64
+        ensures { result ≡ self.now.offset }
+    {
+        self.offset
+    }
+
+    /// How far the stream was sent.
+    #[total]
+    pub fn sent(&self) -> u64
+        ensures { result ≡ self.now.unsent }
+    {
+        self.unsent
+    }
+
+    /// The peer has everything before this.
+    #[total]
+    pub fn acked(&self) -> u64
+        ensures { result ≡ self.now.acked }
+    {
+        self.acked
+    }
+
+    /// Whether the peer has it all.
+    #[total]
+    pub fn is_fully_acked(&self) -> bool
+        ensures { result ≡ eqb self.now.acked self.now.offset }
+    {
+        self.acked == self.offset
+    }
+
+    /// Whether `poll_transmit` has anything.
+    #[total]
+    pub fn has_unsent_data(&self) -> bool
+        ensures { result ≡ specs.has_unsent self.now }
+    {
+        self.unsent != self.offset || !self.retransmits.is_empty()
+    }
+
+    /// How many bytes it keeps.
+    #[total]
+    pub fn buffered(&self) -> u64
+        ensures { (result ≡ self.now.offset - self.now.acked) × (result ≡ specs.total self.now.pieces) }
+    {
+        self.offset - self.acked
+    }
+
+    /// What the peer has after `acked`, of these.
+    #[total]
+    pub fn acks(&self) -> &RangeSet
+        ensures { result.now ≡ self.now.acks }
+    {
+        &self.acks
+    }
+
+    /// Bytes on the heap for payload.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        self.pieces.allocated()
+    }
+}
+
+/// Puts bytes after the last piece, or in it. Returns how many of them.
+#[total]
+fn push(pieces: &mut Pieces, offset: u64, bytes: &[u8]) -> usize {
+    let len = pieces.len();
+    if len > 0 {
+        let count = pieces.extend(len - 1, bytes);
+        if count > 0 {
+            return count;
+        }
+    }
+    pieces.insert(len, offset, bytes)
+}

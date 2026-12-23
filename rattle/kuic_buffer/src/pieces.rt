@@ -1,0 +1,197 @@
+//! Stretches of a stream's bytes, each in one piece of a slab. What they are is a list of an offset and bytes: only this
+//! file knows of slabs.
+
+use slab::store::{SliceRef, StreamSlab};
+use std::collections::VecDeque;
+use std::marker::Model;
+
+ghost { from native.List use get_elem?, set };
+
+#[derive(Drop)]
+struct Chunk {
+    offset: u64,
+    piece: SliceRef,
+}
+
+impl Chunk {
+    #[total]
+    fn end(&self) -> u64
+        requires { self.now.offset + self.now.piece.len < 2 ^ 64 }
+        ensures { result ≡ self.now.offset + self.now.piece.len }
+    {
+        self.offset + self.piece.len() as u64
+    }
+}
+
+#[derive(Drop)]
+pub(crate) struct Pieces {
+    slab: StreamSlab,
+    chunks: VecDeque<Chunk>,
+    /// Every piece that is out is here, so a slab that has none is used again.
+    ghost out: { specs.Accounts slab.slabs (λ _. 0) (specs.pieces_of chunks) },
+    ghost sized: { specs.Sized slab.slabs chunks },
+    ghost fit: { specs.Fit (specs.spans_of slab.slabs chunks) },
+}
+
+impl Model for Pieces {
+    ghost Value = { specs.Spans };
+    ghost Pieces = { λ slab chunks. specs.spans_of slab.slabs chunks };
+}
+
+impl Pieces {
+    /// Slabs of `size` bytes, of which at most `limit` have bytes that are still needed.
+    #[total]
+    pub fn new(size: u32, limit: u32) -> Pieces
+        ensures { result ≡ [] }
+    {
+        Pieces { slab: StreamSlab::new(size, limit), chunks: VecDeque::new() }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.chunks.len()
+    }
+
+    /// Bytes on the heap for payload.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        self.slab.allocated()
+    }
+
+    /// From where to where the one at this index goes.
+    #[total]
+    pub fn span(&self, index: usize) -> Option<(u64, u64)>
+        ensures {
+            elim result [
+                | Some it ↦ (span : specs.Span) × (get_elem? self.now index ≡ Some span) × (it.0 ≡ span.0) × (it.1 ≡ specs.end_of span)
+                    × (it.1 < 2 ^ 64)
+                | None ↦ length self.now ≤ index
+            ]
+        }
+    {
+        let chunk = self.chunks.get(index)?;
+        Some((chunk.offset, chunk.end()))
+    }
+
+    #[total]
+    pub fn bytes(&self, index: usize) -> &[u8]
+        ensures { (span : specs.Span) → get_elem? self.now index ≡ Some span → result.now ≡ span.1 }
+    {
+        let Some(chunk) = self.chunks.get(index) else { return &[] };
+        self.slab.get(&chunk.piece).unwrap_or(&[])
+    }
+
+    /// The first that ends after `offset`, by a binary search.
+    #[total]
+    pub fn find(&self, offset: u64) -> usize
+        requires { specs.Ordered 0 self.now }
+        ensures within { result ≤ length self.now }
+        ensures before { specs.last_end 0 (take result self.now) ≤ offset }
+        ensures after { (span : specs.Span) → get_elem? self.now result ≡ Some span → offset < specs.end_of span }
+    {
+        let mut high = self.chunks.len();
+        // Most of what comes is after all others.
+        if let Some(last) = self.chunks.back() {
+            if last.end() <= offset {
+                return high;
+            }
+        }
+        let mut low = 0;
+        'search: while low < high {
+            let middle = low + (high - low) / 2;
+            if self.chunks[middle].end() <= offset {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    }
+
+    /// Puts as much of the front of `bytes` as fits in one slab before the one at `index`. Returns how much that is: 0
+    /// only if there is no slab left, or no byte.
+    #[total]
+    pub fn insert(&mut self, index: usize, offset: u64, bytes: &[u8]) -> usize
+        requires within { index ≤ length self.old }
+        requires fits { offset + length bytes.now < 2 ^ 64 }
+        ensures count { result ≤ length bytes.now }
+        ensures {
+            self.new ≡ cond (eqb result 0) self.old (take index self.old ++ ((offset, take result bytes.now) ∷ drop index self.old))
+        }
+    {
+        if bytes.is_empty() {
+            return 0;
+        }
+        let Some(piece) = self.slab.append(bytes) else { return 0 };
+        let count = piece.len() as usize;
+        self.chunks.insert(index, Chunk { offset, piece });
+        count
+    }
+
+    /// Puts as much of the front of `bytes` as fits right behind the one at `index`, in the same slab. Returns how much.
+    #[total]
+    pub fn extend(&mut self, index: usize, bytes: &[u8]) -> usize
+        requires { (span : specs.Span) → get_elem? self.old index ≡ Some span → specs.end_of span + length bytes.now < 2 ^ 64 }
+        ensures count { result ≤ length bytes.now }
+        ensures {
+            elim (get_elem? self.old index) [
+                | Some span ↦ self.new ≡ set self.old index (span.0, span.1 ++ take result bytes.now)
+                | None ↦ self.new ≡ self.old × result ≡ 0
+            ]
+        }
+    {
+        let Some(chunk) = self.chunks.get_mut(index) else { return 0 };
+        self.slab.extend(&mut chunk.piece, bytes) as usize
+    }
+
+    /// Forgets all bytes before `to`.
+    #[total]
+    pub fn skip(&mut self, to: u64)
+        ensures { self.new ≡ specs.skip to self.old }
+    {
+        'skip: while let Some(first) = self.chunks.front_mut() {
+            if first.end() > to {
+                if first.offset < to {
+                    self.slab.advance(&mut first.piece, (to - first.offset) as u32);
+                    first.offset = to;
+                }
+                return;
+            }
+            if let Some(chunk) = self.chunks.pop_front() {
+                let Chunk { offset: _, piece } = chunk;
+                self.slab.release(piece);
+            }
+        }
+        // A stream that waits for more has no memory.
+        self.slab.trim();
+    }
+
+    /// Forgets all bytes at `end` or later, and returns how many those were.
+    #[total]
+    pub fn cut(&mut self, end: u64) -> u64
+        requires ordered { specs.Ordered 0 self.old }
+        ensures { self.new ≡ specs.cut end self.old }
+        ensures count { specs.total self.new + result ≡ specs.total self.old }
+    {
+        let mut count = 0;
+        'cut: while let Some(last) = self.chunks.back_mut() {
+            if last.end() <= end {
+                return count;
+            }
+            if last.offset < end {
+                count += last.end() - end;
+                last.piece.truncate((end - last.offset) as u32);
+                return count;
+            }
+            if let Some(chunk) = self.chunks.pop_back() {
+                let Chunk { offset: _, piece } = chunk;
+                count += piece.len() as u64;
+                self.slab.release(piece);
+            }
+        }
+        self.slab.trim();
+        count
+    }
+}

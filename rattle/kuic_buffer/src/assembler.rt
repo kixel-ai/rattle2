@@ -1,0 +1,337 @@
+//! Puts a stream's bytes in order, as they come from a peer: in any order, more than once, and with gaps.
+
+use crate::pieces::Pieces;
+use std::collections::VecDeque;
+
+/// More pieces than this go into one window instead, so that a peer's gaps can't cost more than its bytes.
+pub const MAX_PIECES: usize = 2048;
+
+const SMALLEST_SLAB: u64 = 4096;
+const LARGEST_SLAB: u64 = 1 << 20;
+
+/// The bytes of a stream that came and weren't read yet. A byte that comes again is ignored.
+///
+/// They are in pieces, or all in one window. It moves to the window when gaps make too many pieces or keep too many
+/// slabs, and back once all is read.
+#[derive(Drop)]
+pub struct Assembler {
+    /// How far past what was read a byte can be.
+    window: u64,
+    read: u64,
+    buffered: u64,
+    pieces: Pieces,
+    /// The offsets from `read` on, each with its byte if that came. It takes two bytes for each.
+    cells: VecDeque<Option<u8>>,
+    ghost ordered: { specs.Ordered read pieces },
+    ghost one: { cells ≡ [] ⊎ pieces ≡ [] },
+    ghost exact: { buffered ≡ specs.total pieces + specs.filled cells },
+    ghost inside: { specs.last_end read pieces ≤ read + window × length cells ≤ window },
+    ghost few: { length pieces ≤ types.assembler-MAX_PIECES },
+    ghost fits: { read + length cells < 2 ^ 64 },
+}
+
+#[total]
+fn slabs(window: u64) -> Pieces
+    ensures { result ≡ [] }
+{
+    // With all pieces full, they hold the window four times.
+    let size = (window / 512).clamp(SMALLEST_SLAB, LARGEST_SLAB);
+    Pieces::new(size as u32, u32::try_from(window / size * 2 + 8).unwrap_or(u32::MAX))
+}
+
+impl Assembler {
+    /// For a stream whose peer may send at most `window` bytes more than were read.
+    #[total]
+    pub fn new(window: u64) -> Assembler
+        ensures { (o : ℕ) → specs.stored result o ≡ None }
+        ensures read { (result.read ≡ 0) × (result.window ≡ window) }
+    {
+        Assembler { window, read: 0, buffered: 0, pieces: slabs(window), cells: VecDeque::new() }
+    }
+
+    /// Keeps the bytes that are new. False, and nothing changes, if the last is beyond the window.
+    #[total]
+    pub fn insert(&mut self, offset: u64, bytes: &[u8]) -> bool
+        ensures {
+            cond result
+                ((o : ℕ) → specs.stored self.new o ≡ specs.or_else (specs.stored self.old o) (specs.arrives self.old.read offset bytes.now o))
+                (self.new ≡ self.old)
+        }
+        ensures refuses { result ≡ false → self.old.read + self.old.window < offset + length bytes.now ⊎ 2 ^ 64 ≤ offset + length bytes.now }
+        ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) }
+    {
+        let Some(end) = offset.checked_add(bytes.len() as u64) else { return false };
+        if end <= self.read || bytes.is_empty() {
+            return true;
+        }
+        if end - self.read > self.window {
+            return false;
+        }
+        let (mut offset, mut bytes) = (offset, bytes);
+        if offset < self.read {
+            bytes = bytes.split_at((self.read - offset) as usize).1;
+            offset = self.read;
+        }
+        if self.cells.is_empty() {
+            if place(&mut self.pieces, &mut self.buffered, offset, bytes) && self.pieces.len() <= MAX_PIECES {
+                return true;
+            }
+            self.cells = spread(&self.pieces, self.read);
+            self.pieces = slabs(self.window);
+        }
+        write(&mut self.cells, &mut self.buffered, offset - self.read, bytes);
+        true
+    }
+
+    /// Takes the next bytes, at most `max`, and fewer if they are in two pieces. `None` if the next one didn't come yet.
+    #[total]
+    pub fn read(&mut self, max: usize) -> Option<Vec<u8>>
+        ensures {
+            elim result [
+                | Some bytes ↦ specs.Reads (specs.stored self.old) (specs.stored self.new) self.old.read self.new.read bytes
+                    × (length bytes ≤ max) × (0 < max → 0 < length bytes)
+                | None ↦ (self.new ≡ self.old) × (specs.stored self.old self.old.read ≡ None)
+            ]
+        }
+        ensures window { self.new.window ≡ self.old.window }
+    {
+        if !self.cells.is_empty() {
+            return self.read_cells(max);
+        }
+        let (start, _) = self.pieces.span(0)?;
+        if start > self.read {
+            return None;
+        }
+        let bytes = self.pieces.bytes(0);
+        let count = bytes.len().min(max);
+        let mut out = Vec::with_capacity(count);
+        out.extend_from_slice(bytes.split_at(count).0);
+        self.read += count as u64;
+        self.buffered -= count as u64;
+        self.pieces.skip(self.read);
+        Some(out)
+    }
+
+    #[total]
+    fn read_cells(&mut self, max: usize) -> Option<Vec<u8>>
+        requires { 0 < length self.old.cells }
+        ensures {
+            elim result [
+                | Some bytes ↦ specs.Reads (specs.stored self.old) (specs.stored self.new) self.old.read self.new.read bytes
+                    × (length bytes ≤ max) × (0 < max → 0 < length bytes)
+                | None ↦ (self.new ≡ self.old) × (specs.stored self.old self.old.read ≡ None)
+            ]
+        }
+        ensures window { self.new.window ≡ self.old.window }
+    {
+        let Some(Some(_)) = self.cells.front() else { return None };
+        let out = take(&mut self.cells, max);
+        self.read += out.len() as u64;
+        self.buffered -= out.len() as u64;
+        if self.cells.is_empty() {
+            // Its memory goes too.
+            self.cells = VecDeque::new();
+        }
+        Some(out)
+    }
+
+    /// How many bytes were read.
+    #[total]
+    pub fn bytes_read(&self) -> u64
+        ensures { result ≡ self.now.read }
+    {
+        self.read
+    }
+
+    /// How many bytes came and weren't read yet, each once.
+    #[total]
+    pub fn buffered(&self) -> u64
+        ensures { result ≡ specs.counted (specs.stored self.now) self.now.read self.now.window }
+        ensures bounded { result ≤ self.now.window }
+    {
+        self.buffered
+    }
+
+    /// Bytes on the heap for payload.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        self.pieces.allocated().saturating_add((self.cells.capacity() as u64).saturating_mul(2))
+    }
+
+    /// How many bytes before `end` weren't read yet, whether they came or not.
+    #[total]
+    pub fn unread_before(&self, end: u64) -> u64
+        ensures { result ≡ end - self.now.read }
+    {
+        end.saturating_sub(self.read)
+    }
+
+    /// Whether every byte up to `end` that wasn't read is there.
+    #[total]
+    pub fn is_contiguous_to(&self, end: u64) -> bool
+        ensures yes { result ≡ true → (o : ℕ) → self.now.read ≤ o → o < end → specs.stored self.now o ≢ None }
+        ensures no { result ≡ false → (o : ℕ) × (self.now.read ≤ o) × (o < end) × (specs.stored self.now o ≡ None) }
+    {
+        let mut cursor = self.read;
+        if !self.cells.is_empty() {
+            'cells: while cursor < end {
+                let Some(Some(_)) = self.cells.get((cursor - self.read) as usize) else { return false };
+                cursor += 1;
+            }
+            return true;
+        }
+        let mut index = 0;
+        'pieces: while cursor < end {
+            let Some((start, stop)) = self.pieces.span(index) else { return false };
+            if start > cursor {
+                return false;
+            }
+            cursor = stop;
+            index += 1;
+        }
+        true
+    }
+
+    /// Forgets the bytes at `end` or later.
+    #[total]
+    pub fn truncate(&mut self, end: u64)
+        ensures { (o : ℕ) → specs.stored self.new o ≡ cond (ltb o end) (specs.stored self.old o) None }
+        ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) }
+    {
+        self.buffered -= self.pieces.cut(end);
+        if self.cells.is_empty() {
+            return;
+        }
+        let keep = end.saturating_sub(self.read);
+        'cells: while self.cells.len() as u64 > keep {
+            if let Some(Some(_)) = self.cells.pop_back() {
+                self.buffered -= 1;
+            }
+        }
+        if self.cells.is_empty() {
+            self.cells = VecDeque::new();
+        }
+    }
+
+    /// Forgets all bytes.
+    #[total]
+    pub fn clear(&mut self)
+        ensures { (o : ℕ) → specs.stored self.new o ≡ None }
+        ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) }
+    {
+        self.buffered = 0;
+        self.pieces = slabs(self.window);
+        self.cells = VecDeque::new();
+    }
+}
+
+/// Puts the bytes that are new between the pieces. False if the slabs have no more room, and then only some are.
+#[total]
+fn place(pieces: &mut Pieces, buffered: &mut u64, offset: u64, bytes: &[u8]) -> bool
+    requires fits { offset + length bytes.now < 2 ^ 64 }
+    requires ordered { specs.Ordered 0 pieces.old }
+    requires exact { buffered.old ≡ specs.total pieces.old × buffered.old ≤ 2 ^ 64 }
+    ensures ordered { (from_ : ℕ) → specs.Ordered from_ pieces.old → from_ ≤ offset → specs.Ordered from_ pieces.new }
+    ensures exact { buffered.new ≡ specs.total pieces.new }
+    ensures inside { specs.last_end 0 pieces.new ≤ max (specs.last_end 0 pieces.old) (offset + length bytes.now) }
+    ensures some {
+        (o : ℕ) → (specs.look pieces.new o ≡ specs.look pieces.old o)
+            ⊎ (specs.look pieces.new o ≡ specs.or_else (specs.look pieces.old o) (specs.byte_at offset bytes.now o))
+    }
+    ensures all {
+        result ≡ true → (o : ℕ) → specs.look pieces.new o ≡ specs.or_else (specs.look pieces.old o) (specs.byte_at offset bytes.now o)
+    }
+{
+    let (mut at, mut rest) = (offset, bytes);
+    'gaps: while !rest.is_empty() {
+        let index = pieces.find(at);
+        let mut room = rest.len();
+        if let Some((start, end)) = pieces.span(index) {
+            if start <= at {
+                // These came before.
+                let known = end.saturating_sub(at).min(room as u64);
+                rest = rest.split_at(known as usize).1;
+                at += known;
+                continue;
+            }
+            room = (start - at).min(room as u64) as usize;
+        }
+        let gap = rest.split_at(room).0;
+        let count = put(pieces, index, at, gap);
+        if count == 0 {
+            return false;
+        }
+        rest = rest.split_at(count).1;
+        at += count as u64;
+        *buffered += count as u64;
+    }
+    true
+}
+
+/// Puts bytes into a gap, right behind the piece before it if they fit there. Returns how many of them.
+#[total]
+fn put(pieces: &mut Pieces, index: usize, offset: u64, bytes: &[u8]) -> usize {
+    if index > 0 {
+        if let Some((_, end)) = pieces.span(index - 1) {
+            if end == offset {
+                let count = pieces.extend(index - 1, bytes);
+                if count > 0 {
+                    return count;
+                }
+            }
+        }
+    }
+    pieces.insert(index, offset, bytes)
+}
+
+/// The pieces in one window that starts at `read`.
+#[total]
+fn spread(pieces: &Pieces, read: u64) -> VecDeque<Option<u8>>
+    requires { specs.Ordered read pieces.now }
+    ensures { result ≡ specs.cells_of read pieces.now }
+{
+    let mut cells = VecDeque::new();
+    'pieces: for index in 0..pieces.len() {
+        let Some((start, _)) = pieces.span(index) else { return cells };
+        'gap: while (cells.len() as u64) < start - read {
+            cells.push_back(None);
+        }
+        'bytes: for byte in pieces.bytes(index) {
+            cells.push_back(Some(*byte));
+        }
+    }
+    cells
+}
+
+/// Puts the bytes into cells that have none, and adds as many cells as that needs.
+#[total]
+fn write(cells: &mut VecDeque<Option<u8>>, buffered: &mut u64, start: u64, bytes: &[u8]) {
+    'gap: while (cells.len() as u64) < start {
+        cells.push_back(None);
+    }
+    let mut at = start as usize;
+    'bytes: for byte in bytes {
+        if at < cells.len() {
+            if cells[at].is_none() {
+                cells[at] = Some(*byte);
+                *buffered += 1;
+            }
+        } else {
+            cells.push_back(Some(*byte));
+            *buffered += 1;
+        }
+        at += 1;
+    }
+}
+
+/// Takes the bytes up to the first cell that has none, but at most `max`.
+#[total]
+fn take(cells: &mut VecDeque<Option<u8>>, max: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    'cells: while out.len() < max {
+        let Some(Some(byte)) = cells.front() else { return out };
+        out.push(*byte);
+        cells.pop_front();
+    }
+    out
+}

@@ -1,0 +1,69 @@
+//! What `script.rt` calls, by names that `parity/kuic/src/buffers.rs` has too, for `kuic`'s own code.
+
+pub use crate::assembler::Assembler;
+pub use crate::send_buffer::SendBuffer;
+use std::ops::Range;
+
+pub const WINDOW: u64 = 1 << 16;
+
+pub fn assembler() -> Assembler {
+    Assembler::new(WINDOW)
+}
+
+pub fn insert(it: &mut Assembler, offset: u64, bytes: &[u8]) {
+    it.insert(offset, bytes);
+}
+
+/// The next piece, however long that is, but at most `max`.
+pub fn read(it: &mut Assembler, max: usize) -> Option<Vec<u8>> {
+    it.read(max)
+}
+
+pub fn send_buffer() -> SendBuffer {
+    SendBuffer::new()
+}
+
+pub fn write(it: &mut SendBuffer, bytes: &[u8]) {
+    it.write(bytes);
+}
+
+pub fn ack(it: &mut SendBuffer, start: u64, end: u64) {
+    it.ack(start..end);
+}
+
+pub fn retransmit(it: &mut SendBuffer, start: u64, end: u64) {
+    it.retransmit(start..end);
+}
+
+pub fn poll_transmit(it: &mut SendBuffer, max: usize) -> (Range<u64>, bool) {
+    let frame = it.poll_transmit(max);
+    (frame.start..frame.end, frame.encode_length)
+}
+
+pub fn duplicate(it: &SendBuffer, start: u64, end: u64, max: usize) -> Option<(Range<u64>, bool)> {
+    let frame = it.duplicate(start..end, max)?;
+    Some((frame.start..frame.end, frame.encode_length))
+}
+
+/// All bytes of a range that it has.
+pub fn get(it: &SendBuffer, start: u64, end: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut at = start;
+    'pieces: loop {
+        let bytes = it.get(at, end);
+        if bytes.is_empty() {
+            return out;
+        }
+        out.extend_from_slice(bytes);
+        at = at.saturating_add(bytes.len() as u64);
+    }
+}
+
+/// The ranges that the peer has after the front.
+pub fn acks(it: &SendBuffer) -> Vec<Range<u64>> {
+    let mut out = Vec::new();
+    for range in it.acks().overlapping(0..u64::MAX) {
+        out.push(range);
+    }
+    out
+}

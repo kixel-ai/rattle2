@@ -1,0 +1,183 @@
+//! What Rattle's interpreter and the translation run, to compare them.
+//!
+//! `parity/kuic` compiles this same file as Rust, with `kuic`'s own code behind `buffers`. So the two run the same steps,
+//! and their answers have to be the same.
+
+use crate::buffers::{self, SendBuffer};
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+fn fold_flag(hash: u64, flag: bool) -> u64 {
+    fold(hash, if flag { 1 } else { 0 })
+}
+
+fn fold_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
+    for byte in bytes {
+        hash = fold(hash, *byte as u64);
+    }
+    hash
+}
+
+/// The byte that a stream has at an offset. A peer that sends another one for the same offset breaks QUIC, and then the two
+/// may keep different ones.
+fn byte(offset: u64) -> u8 {
+    ((offset % 251) ^ (offset / 256 % 256)) as u8
+}
+
+fn stream(start: u64, len: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    for offset in start..start + len {
+        out.push(byte(offset));
+    }
+    out
+}
+
+/// Mostly a few, and sometimes more than a slab has.
+fn length(byte: u8) -> u64 {
+    if byte < 200 { (byte % 24) as u64 } else { (byte - 190) as u64 * 90 }
+}
+
+/// Puts frames of a stream together, and reads it. Where a read stops between two pieces is up to each, so it reads on.
+pub fn assembler_cases(bytes: &[u8]) -> u64 {
+    let mut it = buffers::assembler();
+    let mut hash = SEED;
+    let mut rest = bytes;
+    while let Some((step, more)) = rest.split_first_chunk::<4>() {
+        rest = more;
+        let [operation, a, b, c] = *step;
+        let read = it.bytes_read();
+        let near = read + (a % 64) as u64;
+        match operation % 32 {
+            0..=13 => {
+                // Some start before what was read.
+                let offset = near.saturating_sub((b % 32) as u64);
+                buffers::insert(&mut it, offset, &stream(offset, length(c)));
+            }
+            14..=16 => {
+                let offset = read + a as u64 * 200 + b as u64 % 8;
+                buffers::insert(&mut it, offset, &stream(offset, length(c)));
+            }
+            17..=24 => {
+                let mut left = length(b) as usize;
+                'read: while left > 0 {
+                    let Some(chunk) = buffers::read(&mut it, left) else {
+                        hash = fold(hash, 7);
+                        break 'read;
+                    };
+                    hash = fold_bytes(hash, &chunk);
+                    left = left.saturating_sub(chunk.len());
+                }
+            }
+            25 => it.truncate(near),
+            26 => it.truncate(read + a as u64 * 200),
+            27 => {
+                if b < 32 {
+                    it.clear();
+                }
+            }
+            28..=30 => {
+                // Gaps between single bytes.
+                for index in 0..(b % 32) as u64 {
+                    let offset = near + index * (2 + (c % 3) as u64);
+                    buffers::insert(&mut it, offset, &stream(offset, 1));
+                }
+            }
+            _ => {
+                // So many that both leave their pieces for a window.
+                if b < 24 {
+                    for index in 0..2100 {
+                        let offset = near + index * 2;
+                        buffers::insert(&mut it, offset, &stream(offset, 1));
+                    }
+                }
+            }
+        }
+        hash = fold(hash, it.bytes_read());
+        hash = fold(hash, it.unread_before(near));
+        // For an end that was read, `kuic` has two answers: its pieces say no if a gap follows, and its window yes. It never
+        // asks that.
+        for end in [near, read + c as u64] {
+            if it.bytes_read() < end {
+                hash = fold_flag(hash, it.is_contiguous_to(end));
+            }
+        }
+    }
+    'rest: while let Some(chunk) = buffers::read(&mut it, 1000) {
+        hash = fold_bytes(hash, &chunk);
+    }
+    fold(hash, it.bytes_read())
+}
+
+/// A part of what was sent.
+fn part(it: &SendBuffer, a: u8, b: u8) -> (u64, u64) {
+    let from = it.acked().saturating_sub(4);
+    let sent = it.sent();
+    let start = (from + (a % 64) as u64).min(sent);
+    (start, (start + length(b)).min(sent))
+}
+
+/// Writes a stream, sends it, and gets it acknowledged or lost.
+pub fn send_buffer_cases(bytes: &[u8]) -> u64 {
+    let mut it = buffers::send_buffer();
+    let mut hash = SEED;
+    let mut rest = bytes;
+    while let Some((step, more)) = rest.split_first_chunk::<4>() {
+        rest = more;
+        let [operation, a, b, c] = *step;
+        let (start, end) = part(&it, a, b);
+        let max = 16 + c as usize * if a < 224 { 1 } else { 16 };
+        match operation % 32 {
+            0..=6 => {
+                let offset = it.offset();
+                buffers::write(&mut it, &stream(offset, length(b)));
+            }
+            7..=14 => {
+                let (range, encode_length) = buffers::poll_transmit(&mut it, max);
+                hash = fold(fold(hash, range.start), range.end);
+                hash = fold_flag(hash, encode_length);
+                if it.acked() <= range.start {
+                    hash = fold_bytes(hash, &buffers::get(&it, range.start, range.end));
+                }
+            }
+            15..=22 => buffers::ack(&mut it, start, end),
+            23..=28 => buffers::retransmit(&mut it, start, end),
+            29 => {
+                if c < 64 {
+                    it.truncate(it.offset().saturating_sub(length(b)));
+                }
+            }
+            30 => {
+                // More than one packet, so that offsets take two bytes and four.
+                for _ in 0..c {
+                    let offset = it.offset();
+                    buffers::write(&mut it, &stream(offset, 80));
+                    buffers::poll_transmit(&mut it, 100);
+                    let sent = it.sent();
+                    buffers::ack(&mut it, 0, offset.min(sent));
+                }
+            }
+            _ => buffers::ack(&mut it, 0, end),
+        }
+        match buffers::duplicate(&it, start, end, max) {
+            Some((range, encode_length)) => {
+                hash = fold(fold(hash, range.start), range.end);
+                hash = fold_flag(hash, encode_length);
+            }
+            None => hash = fold(hash, 3),
+        }
+        hash = fold_flag(hash, it.unacked(start..end));
+        hash = fold(fold(hash, it.acked()), it.sent());
+        hash = fold(hash, it.offset());
+        hash = fold_flag(hash, it.is_fully_acked());
+        hash = fold_flag(hash, it.has_unsent_data());
+        for range in buffers::acks(&it) {
+            hash = fold(fold(hash, range.start), range.end);
+        }
+    }
+    let (acked, offset) = (it.acked(), it.offset());
+    fold_bytes(hash, &buffers::get(&it, acked, offset))
+}

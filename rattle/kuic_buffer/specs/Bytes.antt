@@ -1,0 +1,62 @@
+-- A stream's bytes by their offsets. A span is an offset, and the bytes from there on.
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, length, take, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌++◌, ◌^◌
+from native.Bool use leb, ltb
+from native.List use get_elem?
+
+abbrev pub Span : Type 0
+Span = ℕ × List ℕ
+
+abbrev pub Spans : Type 0
+Spans = List Span
+
+abbrev pub end_of : Span → ℕ
+end_of span = span.0 + length span.1
+
+-- Two sources of a byte, of which the first wins.
+abbrev pub or_else : Option ℕ → Option ℕ → Option ℕ
+or_else (Some byte) _ = Some byte
+or_else None other = other
+
+-- The byte that these have at an offset of the stream, if the first of them is at `start`.
+abbrev pub byte_at : (start : ℕ) → List ℕ → (at : ℕ) → Option ℕ
+byte_at start bytes at = cond (ltb at start) None (get_elem? bytes (at - start))
+
+abbrev pub look : Spans → ℕ → Option ℕ
+look [] _ = None
+look (span ∷ rest) at = or_else (byte_at span.0 span.1 at) (look rest at)
+
+-- In order, none empty, and no two with the same offset. The first is at `from` or later.
+abbrev pub Ordered : ℕ → Spans → Type 0
+Ordered _ [] = ⊤
+Ordered from_ (span ∷ rest) = (from_ ≤ span.0) × (0 < length span.1) × Ordered (end_of span) rest
+
+-- Where the last ends, or `from` if there is none.
+abbrev pub last_end : ℕ → Spans → ℕ
+last_end from_ [] = from_
+last_end _ (span ∷ rest) = last_end (end_of span) rest
+
+-- The same with no gap, from `from` up to `end`.
+abbrev pub Tiles : (from_ end : ℕ) → Spans → Type 0
+Tiles from_ end [] = from_ ≡ end
+Tiles from_ end (span ∷ rest) = (span.0 ≡ from_) × (0 < length span.1) × Tiles (end_of span) end rest
+
+abbrev pub total : Spans → ℕ
+total [] = 0
+total (span ∷ rest) = length span.1 + total rest
+
+abbrev pub Fit : Spans → Type 0
+Fit [] = ⊤
+Fit (span ∷ rest) = (end_of span < 2 ^ 64) × Fit rest
+
+-- Only what is before `end`.
+abbrev pub cut : (end : ℕ) → Spans → Spans
+cut _ [] = []
+cut end (span ∷ rest) =
+    cond (leb end span.0) [] (cond (ltb end (end_of span)) [ (span.0, take (end - span.0) span.1) ] (span ∷ cut end rest))
+
+-- Only what is at `to` or later.
+abbrev pub skip : (to : ℕ) → Spans → Spans
+skip _ [] = []
+skip to (span ∷ rest) =
+    cond (leb (end_of span) to) (skip to rest) (cond (leb to span.0) (span ∷ rest) ((to, drop (to - span.0) span.1) ∷ rest))

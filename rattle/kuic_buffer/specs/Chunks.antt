@@ -1,0 +1,19 @@
+-- What the pieces of slabs read, as spans.
+from Rattle.kuic_buffer.specs.Bytes use Spans
+from Rattle.kuic_buffer.types use pieces-Chunk
+from Rattle.slab.specs use content
+from Rattle.slab.types use store-Slab, store-SliceRef
+from RattleGenerated.Prelude use List, [], length, ⊤, ◌≡◌, ◌∷◌
+
+abbrev pub pieces_of : List pieces-Chunk → List store-SliceRef
+pieces_of [] = []
+pieces_of (chunk ∷ rest) = chunk.piece ∷ pieces_of rest
+
+abbrev pub spans_of : List store-Slab → List pieces-Chunk → Spans
+spans_of _ [] = []
+spans_of slabs (chunk ∷ rest) = (chunk.offset, content slabs chunk.piece) ∷ spans_of slabs rest
+
+-- A piece reads as many bytes as it says.
+abbrev pub Sized : List store-Slab → List pieces-Chunk → Type 0
+Sized _ [] = ⊤
+Sized slabs (chunk ∷ rest) = (length (content slabs chunk.piece) ≡ chunk.piece.len) × Sized slabs rest

@@ -7,6 +7,8 @@ from Rattle.slab.crate.needs use
     store-impl-Slab-write-returns-clause-bytes-goal,
     store-impl-StreamSlab-append-write-requires-goal,
     store-impl-StreamSlab-append-returns-goal,
+    store-impl-StreamSlab-append-returns-clause-len-goal,
+    store-impl-StreamSlab-advance-returns-else-get-goal,
     store-impl-StreamSlab-append_whole-write-requires-goal,
     store-impl-StreamSlab-append_whole-returns-goal,
     store-impl-StreamSlab-extend-returns-else-get_mut-clause-keeps-goal,
@@ -109,6 +111,13 @@ store-impl-StreamSlab-append-write-requires known =
 pub store-impl-StreamSlab-append-returns {𝓁} : store-impl-StreamSlab-append-returns-goal {𝓁}
 store-impl-StreamSlab-append-returns known =
     (follows_then _ _ _ [ known.write.result ] known.writable-slab.ensures.keeps known.write.ensures.keeps, known.write.ensures.bytes)
+
+pub store-impl-StreamSlab-append-returns-clause-len {𝓁} : store-impl-StreamSlab-append-returns-clause-len-goal {𝓁}
+store-impl-StreamSlab-append-returns-clause-len known piece is =
+    let same : known.write.result ≡ piece = grind_qf only is in
+    let ready = known.writable-slab.ensures.ready _ known.in_ok-slab.is in
+    subst (λ (it : store-SliceRef). it.len ≤ length known.args.bytes.now × (0 < length known.args.bytes.now → 0 < it.len)) same
+      (known.write.ensures.len, λ some. omega (known.write.ensures.enough 1 ready (omega some)))
 
 pub store-impl-StreamSlab-append_whole-write-requires {𝓁} : store-impl-StreamSlab-append_whole-write-requires-goal {𝓁}
 store-impl-StreamSlab-append_whole-write-requires known =
@@ -213,6 +222,13 @@ store-impl-StreamSlab-get-returns-in_err-slab known =
     λ held.
       let gone = subst (Gets _ _) known.in_err-slab.is known.get-slab.ensures.value in
       gone (at_bound known.deref.result.now _ (ap (λ l. get_elem? l known.args.piece.now.slab) known.deref.ensures.value ∙ held.1))
+
+pub store-impl-StreamSlab-advance-returns-else-get {𝓁} : store-impl-StreamSlab-advance-returns-else-get-goal {𝓁}
+store-impl-StreamSlab-advance-returns-else-get known =
+    λ held.
+      let gone = subst (Gets _ _) known.in-None.is known.get-slab.ensures.value in
+      absurd (gone (at_bound known.deref.result.now _
+        (ap (λ l. get_elem? l known.args.piece.old.slab) known.deref.ensures.value ∙ held.1)))
 
 pub store-impl-StreamSlab-slice-returns-then-readers-eq0-clause-keeps {𝓁} : store-impl-StreamSlab-slice-returns-then-readers-eq0-clause-keeps-goal {𝓁}
 store-impl-StreamSlab-slice-returns-then-readers-eq0-clause-keeps known =

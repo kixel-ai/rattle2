@@ -678,7 +678,7 @@ The pacer takes fewer, as nothing in it checks for overflow. BBR3's `on_ack` tak
 
 ## Wire codecs
 
-moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
+moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
 
 | Claim | How we know |
 |---|---|
@@ -763,9 +763,9 @@ Agda has no unavailable claims, so nothing here speaks of those. Its down links 
 
 **The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
-**It sees mistakes.** `just route-bugs` plants 33 bugs. Rattle refuses 28, such as offering a route to a relay that is on it, or taking one that leads through this one. The other five, such as a router that never says which session closed, are proven all the same, and the recorded scripts find each. They miss nine of the 28, such as a path at the longest length, moving to a route that is no better than the one in use, and offering a route back to the neighbour that it came from. Two more aren't run: a loop with no end, and one that only drops what a function asks of its caller.
+**It sees mistakes.** `just route-bugs` plants 38 bugs. Rattle refuses 29, such as offering a route to a relay that is on it, or taking one that leads through this one. The other nine, such as a router that never says which session closed or forgets that it is leaving one, are proven all the same, and the recorded scripts find each. They miss nine of the 29, such as a path at the longest length, moving to a route that is no better than the one in use, and offering a route back to the neighbour that it came from. Two more aren't run: a loop with no end, and one that only drops what a function asks of its caller.
 
-`kixel-net` has since added leaving a session for another, which this [doesn't have](quest/m5/kixel-relay-leave.md).
+**Leaving a session** for another to the same peer ranks its routes last at both ends, and names neither node as draining to the rest of the mesh. That the routes over a session marked as being left rank as draining, those it gives and those it is offered, is **proven**, as part of the router's steps above. That leaving marks the session, says so at once and names no node is **tested**, by those scripts and four of the bugs.
 
 ## Groups and frames
 

@@ -1,7 +1,7 @@
 """Bugs for `rattle/bugs.py` to plant below `moq_route`."""
 
 # How many of the recorded scripts the interpreter runs, or it runs out of steps.
-CASES = {"mesh": 120, "hub": 40, "drain": 6}
+CASES = {"mesh": 120, "hub": 50, "drain": 6}
 
 # crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal, or
 # the file whose proof of it fails), and whose recorded inputs show it, if any do.
@@ -75,8 +75,10 @@ BUGS = {
         ("routes.rt", "let pick = least(usable, current);", "let pick = least(usable, None);",
          "routes-impl-Router-reselect", "proofs/Steps.antt", None),
         # Offers a route back over the session that it came on.
-        ("routes.rt", "        if best.via == peer {\n            return None;\n        }\n", "",
+        ("routes.rt", "            if best.via == peer {\n                return None;\n            }\n", "",
          "routes-impl-Router-offer_for", "returns", None),
+        # Leaves a neighbour without telling it, so the neighbour's readers stay.
+        ("peer.rt", "        if self.leaving {", "        if false {", "peer-impl-Peer-offered", "returns", "mesh"),
         # Picks the worst route.
         ("table.rt", "Some((_, best)) => key < *best,", "Some((_, best)) => key > *best,",
          "table-least", "proofs/Steps.antt", "mesh"),
@@ -101,10 +103,18 @@ UNSEEN = [
     # Forgets the routes heard on a session that closed only once another route changes.
     ("kixel_relay", "sessions.rt", "        self.reselect_all(touched);\n        self.refresh();\n    }\n\n    /// `peer` sent GOAWAY",
      "        self.refresh();\n    }\n\n    /// `peer` sent GOAWAY", "mesh"),
+    # Forgets that it is leaving a neighbour, so the routes through it keep their rank.
+    ("kixel_relay", "sessions.rt", "state.leaving = true;", "state.leaving = false;", "mesh"),
+    # Names a neighbour as draining to every relay when only the session to it is left.
+    ("kixel_node", "node.rt", "self.router.leave(key);", "self.router.goaway(key);", "hub"),
+    # Leaves a session without demoting it.
+    ("kixel_node", "goaway.rt", "self.leaving || self.sent.is_some()", "self.sent.is_some()", "drain"),
     # Sends coalesced claims as of no revision, so the peer drops them for the ones it has.
     ("kixel_node", "outbox.rt", "let floor = origin.floor.take().unwrap_or(0);", "let floor = 0;", "hub"),
     # Coalesces what a session that is hardly behind has yet to read.
     ("kixel_node", "outbox.rt", "pub const RAW: usize = 64;", "pub const RAW: usize = 0;", "hub"),
+    # Sends another relay a GOAWAY when only the session to it is left.
+    ("moq_net", "goaway.rt", "if relay {", "if !relay {", "moved"),
     # Accepts a second GOAWAY.
     ("kixel_node", "goaway.rt", "return Err(Error::Duplicate);", "self.sent = None;", "drain"),
 ]

@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use kixel_net::{Prefix, Prefixes};
+use kixel_node::goaway::Drain;
 use kixel_route::Error;
 use moq_net::route::RouteClose;
 
@@ -29,6 +30,21 @@ pub fn close(error: u8) -> u8 {
         RouteClose::Unasked => 3,
         RouteClose::Other => 4,
     }
+}
+
+/// Leaves a session, to a relay or not, again and again: whether each is refused, whether it is sent, and whether the peer
+/// is sent a GOAWAY.
+pub fn leave(relay: bool) -> Vec<bool> {
+    let mut drain = Drain::new(true);
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        said.push(drain.is_sent());
+        said.push(moq_net::goaway::leave(&mut drain, relay).is_err());
+        said.push(drain.is_sent());
+        said.push(drain.is_going_away());
+        said.push(drain.triggered().is_some());
+    }
+    said
 }
 
 /// The members of one reduced set that the other lacks.

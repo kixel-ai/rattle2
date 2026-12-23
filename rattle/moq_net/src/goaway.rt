@@ -1,6 +1,6 @@
-//! GOAWAY's errors as moq-net's own.
+//! What moq-net adds to GOAWAY: its own errors, and how a session is left.
 
-use kixel_node::goaway::Error as Refused;
+use kixel_node::goaway::{Drain, Error as Refused, Goaway};
 use moq_coding::Error;
 
 /// The session's error for a GOAWAY that was refused.
@@ -9,5 +9,19 @@ pub fn error(refused: Refused) -> Error {
         Refused::Closed => Error::Closed,
         Refused::Duplicate => Error::Duplicate,
         Refused::ProtocolViolation => Error::ProtocolViolation,
+    }
+}
+
+/// Leave the session for another to the same peer. `relay` is whether the session links two relays: this side declared a
+/// Node ID, and the peer did or has yet to say. A GOAWAY would name this whole node as draining to the mesh, so it is sent
+/// only to any other peer, which has no other way to learn of it.
+pub fn leave(drain: &mut Drain, relay: bool) -> Result<(), Error> {
+    if relay {
+        drain.leave();
+        return Ok(());
+    }
+    match drain.send(Goaway::new()) {
+        Ok(()) => Ok(()),
+        Err(refused) => Err(error(refused)),
     }
 }

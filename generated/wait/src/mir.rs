@@ -1,12 +1,14 @@
 // Written by mir2rs. Don't edit it.
 #![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
-#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
 #![allow(clippy::undocumented_unsafe_blocks)]
 
 use crate::rt;
 
-#[cfg(not(all(target_endian = "little", any(target_pointer_width = "64", target_arch = "wasm32"))))]
-compile_error!("mir2rs translates for little-endian targets with 64 bits, and for wasm32");
+#[cfg(not(all(target_endian = "little", any(target_pointer_width = "64", target_arch = "wasm32", target_arch = "arm"))))]
+compile_error!("mir2rs translates for little-endian targets with 64 bits, and for wasm32 and arm");
+
+const _: () = { rt::check_layout::<u64>(8, 8); rt::check_layout::<f64>(8, 8); };
 
 /// `core::object::MutDyn<()>`
 #[derive(Clone, Copy)]
@@ -150,7 +152,7 @@ const _: () = { rt::check_layout::<T1_Notifier>(rt::pick(72, 80), 8); assert!(co
 /// `wait::state::WaitKey`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T16_WaitKey(rt::Blob<{ 8 }, { 2 }>);
+pub struct T16_WaitKey(rt::Blob<{ 8 }, { 2 }, false>);
 const _: () = { rt::check_layout::<T16_WaitKey>(16, 8); };
 
 impl T16_WaitKey {
@@ -158,7 +160,7 @@ impl T16_WaitKey {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 8, 0);
+        rt::put_tag(start, 0, 8, 0, true);
         it
     }
 
@@ -166,7 +168,7 @@ impl T16_WaitKey {
     pub const unsafe fn v1(f0: u64) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1, true);
         it
     }
 
@@ -174,7 +176,7 @@ impl T16_WaitKey {
     pub const unsafe fn v2(f0: u64) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 2);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 2, true);
         it
     }
 
@@ -182,7 +184,7 @@ impl T16_WaitKey {
     pub const unsafe fn v3(f0: u64) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 3);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 3, true);
         it
     }
 
@@ -190,15 +192,15 @@ impl T16_WaitKey {
 
 impl rt::Enum for T16_WaitKey {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 8) { 0 => 0, 1 => 1, 2 => 2, 3 => 3, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 8, false) { 0 => 0, 1 => 1, 2 => 2, 3 => 3, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, 1 => 1, 2 => 2, 3 => 3, _ => rt::unreachable() } }
     }
 }
 
 /// `core::option::Option<wait::state::State>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T17_Option(rt::Blob<{ 8 }, { 4 }>);
+pub struct T17_Option(rt::Blob<{ 8 }, { 4 }, false>);
 const _: () = { rt::check_layout::<T17_Option>(32, 8); };
 
 impl T17_Option {
@@ -206,7 +208,7 @@ impl T17_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 24, 1, 2);
+        rt::put_tag(start, 24, 1, 2, true);
         it
     }
 
@@ -222,15 +224,15 @@ impl T17_Option {
 
 impl rt::Enum for T17_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 24, 1) { 2 => 0, _ => 1 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 24, 1, is_aligned) { 2 => 0, _ => 1 }
     }
 }
 
 /// `core::option::Option<u64>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T18_Option(rt::Blob<{ 8 }, { 2 }>);
+pub struct T18_Option(rt::Blob<{ 8 }, { 2 }, false>);
 const _: () = { rt::check_layout::<T18_Option>(16, 8); };
 
 impl T18_Option {
@@ -238,7 +240,7 @@ impl T18_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 8, 0);
+        rt::put_tag(start, 0, 8, 0, true);
         it
     }
 
@@ -246,7 +248,7 @@ impl T18_Option {
     pub const unsafe fn v1(f0: u64) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1, true);
         it
     }
 
@@ -254,8 +256,8 @@ impl T18_Option {
 
 impl rt::Enum for T18_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 8) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 8, false) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
     }
 }
 
@@ -352,7 +354,7 @@ const _: () = { rt::check_layout::<T22_Numbers>(rt::pick(96, 120), 8); assert!(c
 /// `core::option::Option<wait::export::Numbers>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T29_Option(rt::Blob<{ 8 }, { rt::pick(13, 16) }>);
+pub struct T29_Option(rt::Blob<{ 8 }, { rt::pick(13, 16) }, true>);
 const _: () = { rt::check_layout::<T29_Option>(rt::pick(104, 128), 8); };
 
 impl T29_Option {
@@ -360,7 +362,7 @@ impl T29_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 8, 0);
+        rt::put_tag(start, 0, 8, 0, true);
         it
     }
 
@@ -368,7 +370,7 @@ impl T29_Option {
     pub const unsafe fn v1(f0: T22_Numbers) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1, true);
         it
     }
 
@@ -376,15 +378,15 @@ impl T29_Option {
 
 impl rt::Enum for T29_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 8) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 8, false) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
     }
 }
 
 /// `core::option::Option<core::option::Option<u64>>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T30_Option(rt::Blob<{ 8 }, { 2 }>);
+pub struct T30_Option(rt::Blob<{ 8 }, { 2 }, false>);
 const _: () = { rt::check_layout::<T30_Option>(16, 8); };
 
 impl T30_Option {
@@ -392,7 +394,7 @@ impl T30_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 8, 2);
+        rt::put_tag(start, 0, 8, 2, true);
         it
     }
 
@@ -408,15 +410,15 @@ impl T30_Option {
 
 impl rt::Enum for T30_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 8) { 2 => 0, _ => 1 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 8, false) { 2 => 0, _ => 1 } } else { match rt::tag(start, 0, 8, is_aligned) { 2 => 0, _ => 1 } }
     }
 }
 
 /// `core::result::Result<(), ()>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T32_Result(rt::Blob<{ 1 }, { 1 }>);
+pub struct T32_Result(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T32_Result>(1, 1); };
 
 impl T32_Result {
@@ -424,7 +426,7 @@ impl T32_Result {
     pub const unsafe fn v0(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 0);
+        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -432,7 +434,7 @@ impl T32_Result {
     pub const unsafe fn v1(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1);
+        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -440,15 +442,15 @@ impl T32_Result {
 
 impl rt::Enum for T32_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() }
     }
 }
 
 /// `core::option::Option<core::result::Result<(), ()>>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T31_Option(rt::Blob<{ 1 }, { 1 }>);
+pub struct T31_Option(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T31_Option>(1, 1); };
 
 impl T31_Option {
@@ -456,7 +458,7 @@ impl T31_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 2);
+        rt::put_tag(start, 0, 1, 2, true);
         it
     }
 
@@ -472,8 +474,8 @@ impl T31_Option {
 
 impl rt::Enum for T31_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 2 => 0, _ => 1 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 2 => 0, _ => 1 }
     }
 }
 
@@ -587,7 +589,7 @@ const _: () = { rt::check_layout::<T44_Wait>(24, 8); assert!(core::mem::offset_o
 /// `wait::table::Poll<wait::state::State, wait::table::Wait>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T43_Poll(rt::Blob<{ 8 }, { 4 }>);
+pub struct T43_Poll(rt::Blob<{ 8 }, { 4 }, false>);
 const _: () = { rt::check_layout::<T43_Poll>(32, 8); };
 
 impl T43_Poll {
@@ -603,7 +605,7 @@ impl T43_Poll {
     pub const unsafe fn v1(f0: T44_Wait) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 0, f0); rt::put_tag(start, 24, 1, 2);
+        rt::put(start, 0, f0); rt::put_tag(start, 24, 1, 2, true);
         it
     }
 
@@ -611,15 +613,15 @@ impl T43_Poll {
 
 impl rt::Enum for T43_Poll {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 24, 1) { 2 => 1, _ => 0 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 24, 1, is_aligned) { 2 => 1, _ => 0 }
     }
 }
 
 /// `wait::signal::Refused`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T47_Refused(rt::Blob<{ 1 }, { 1 }>);
+pub struct T47_Refused(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T47_Refused>(1, 1); };
 
 impl T47_Refused {
@@ -627,7 +629,7 @@ impl T47_Refused {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 0);
+        rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -635,7 +637,7 @@ impl T47_Refused {
     pub const unsafe fn v1() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 1);
+        rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -643,15 +645,15 @@ impl T47_Refused {
 
 impl rt::Enum for T47_Refused {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() }
     }
 }
 
 /// `core::result::Result<u64, wait::signal::Refused>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T46_Result(rt::Blob<{ 8 }, { 2 }>);
+pub struct T46_Result(rt::Blob<{ 8 }, { 2 }, false>);
 const _: () = { rt::check_layout::<T46_Result>(16, 8); };
 
 impl T46_Result {
@@ -659,7 +661,7 @@ impl T46_Result {
     pub const unsafe fn v0(f0: u64) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 1, 0);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -667,7 +669,7 @@ impl T46_Result {
     pub const unsafe fn v1(f0: T47_Refused) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1);
+        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -675,15 +677,15 @@ impl T46_Result {
 
 impl rt::Enum for T46_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() }
     }
 }
 
 /// `wait::table::Registered`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T48_Registered(rt::Blob<{ 1 }, { 1 }>);
+pub struct T48_Registered(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T48_Registered>(1, 1); };
 
 impl T48_Registered {
@@ -691,7 +693,7 @@ impl T48_Registered {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 0);
+        rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -699,7 +701,7 @@ impl T48_Registered {
     pub const unsafe fn v1() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 1);
+        rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -707,8 +709,8 @@ impl T48_Registered {
 
 impl rt::Enum for T48_Registered {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() }
     }
 }
 
@@ -731,7 +733,7 @@ const _: () = { rt::check_layout::<T49_NonZero>(rt::pick(4, 8), rt::pick(4, 8));
 /// `core::option::Option<core::num::nonzero::NonZero<usize, impl core::num::nonzero::impl-Integer-for-usize>>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T51_Option(rt::Blob<{ rt::pick(4, 8) }, { 1 }>);
+pub struct T51_Option(rt::Blob<{ rt::pick(4, 8) }, { 1 }, false>);
 const _: () = { rt::check_layout::<T51_Option>(rt::pick(4, 8), rt::pick(4, 8)); };
 
 impl T51_Option {
@@ -739,7 +741,7 @@ impl T51_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0); } else { rt::put_tag(start, 0, 8, 0); }
+        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0, true); } else { rt::put_tag(start, 0, 8, 0, true); }
         it
     }
 
@@ -755,15 +757,15 @@ impl T51_Option {
 
 impl rt::Enum for T51_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4) { 0 => 0, _ => 1 } } else { match rt::tag(start, 0, 8) { 0 => 0, _ => 1 } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4, is_aligned) { 0 => 0, _ => 1 } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, _ => 1 } }
     }
 }
 
 /// `wait::table::Poll<core::option::Option<u64>, wait::table::Wait>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T52_Poll(rt::Blob<{ 8 }, { 4 }>);
+pub struct T52_Poll(rt::Blob<{ 8 }, { 4 }, false>);
 const _: () = { rt::check_layout::<T52_Poll>(32, 8); };
 
 impl T52_Poll {
@@ -771,7 +773,7 @@ impl T52_Poll {
     pub const unsafe fn v0(f0: T18_Option) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 0);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 0, true);
         it
     }
 
@@ -779,7 +781,7 @@ impl T52_Poll {
     pub const unsafe fn v1(f0: T44_Wait) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1, true);
         it
     }
 
@@ -787,8 +789,8 @@ impl T52_Poll {
 
 impl rt::Enum for T52_Poll {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 8) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 8, false) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
     }
 }
 
@@ -802,7 +804,7 @@ const _: () = { rt::check_layout::<T55_Closed>(0, 1); };
 /// `core::result::Result<(), wait::queue::Closed>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T54_Result(rt::Blob<{ 1 }, { 1 }>);
+pub struct T54_Result(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T54_Result>(1, 1); };
 
 impl T54_Result {
@@ -810,7 +812,7 @@ impl T54_Result {
     pub const unsafe fn v0(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 0);
+        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -818,7 +820,7 @@ impl T54_Result {
     pub const unsafe fn v1(f0: T55_Closed) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1);
+        rt::put(start, 1, f0); rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -826,15 +828,15 @@ impl T54_Result {
 
 impl rt::Enum for T54_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() }
     }
 }
 
 /// `wait::table::Poll<core::result::Result<(), wait::queue::Closed>, wait::table::Wait>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T53_Poll(rt::Blob<{ 8 }, { 3 }>);
+pub struct T53_Poll(rt::Blob<{ 8 }, { 3 }, false>);
 const _: () = { rt::check_layout::<T53_Poll>(24, 8); };
 
 impl T53_Poll {
@@ -842,7 +844,7 @@ impl T53_Poll {
     pub const unsafe fn v0(f0: T54_Result) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 0, f0); rt::put_tag(start, 8, 8, 18446744073709551615);
+        rt::put(start, 0, f0); rt::put_tag(start, 8, 8, 18446744073709551615, true);
         it
     }
 
@@ -858,8 +860,8 @@ impl T53_Poll {
 
 impl rt::Enum for T53_Poll {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 8, 8) { 18446744073709551615 => 0, _ => 1 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 8, 8, false) { 18446744073709551615 => 0, _ => 1 } } else { match rt::tag(start, 8, 8, is_aligned) { 18446744073709551615 => 0, _ => 1 } }
     }
 }
 
@@ -885,7 +887,7 @@ const _: () = { rt::check_layout::<T57_closure_1>(rt::pick(12, 24), rt::pick(4, 
 /// `core::option::Option<non_null>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T58_Option(rt::Blob<{ rt::pick(4, 8) }, { 1 }>);
+pub struct T58_Option(rt::Blob<{ rt::pick(4, 8) }, { 1 }, true>);
 const _: () = { rt::check_layout::<T58_Option>(rt::pick(4, 8), rt::pick(4, 8)); };
 
 impl T58_Option {
@@ -893,7 +895,7 @@ impl T58_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0); } else { rt::put_tag(start, 0, 8, 0); }
+        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0, true); } else { rt::put_tag(start, 0, 8, 0, true); }
         it
     }
 
@@ -909,8 +911,8 @@ impl T58_Option {
 
 impl rt::Enum for T58_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4) { 0 => 0, _ => 1 } } else { match rt::tag(start, 0, 8) { 0 => 0, _ => 1 } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4, is_aligned) { 0 => 0, _ => 1 } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, _ => 1 } }
     }
 }
 
@@ -945,7 +947,7 @@ const _: () = { rt::check_layout::<T60_Vec>(rt::pick(12, 24), rt::pick(4, 8)); a
 /// `wait::table::Poll<(), wait::table::Wait>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T62_Poll(rt::Blob<{ 8 }, { 3 }>);
+pub struct T62_Poll(rt::Blob<{ 8 }, { 3 }, false>);
 const _: () = { rt::check_layout::<T62_Poll>(24, 8); };
 
 impl T62_Poll {
@@ -953,7 +955,7 @@ impl T62_Poll {
     pub const unsafe fn v0(f0: ()) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 0, f0); rt::put_tag(start, 8, 8, 18446744073709551615);
+        rt::put(start, 0, f0); rt::put_tag(start, 8, 8, 18446744073709551615, true);
         it
     }
 
@@ -969,8 +971,8 @@ impl T62_Poll {
 
 impl rt::Enum for T62_Poll {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 8, 8) { 18446744073709551615 => 0, _ => 1 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 8, 8, false) { 18446744073709551615 => 0, _ => 1 } } else { match rt::tag(start, 8, 8, is_aligned) { 18446744073709551615 => 0, _ => 1 } }
     }
 }
 
@@ -1040,7 +1042,7 @@ const _: () = { rt::check_layout::<T68_Iter>(rt::pick(12, 24), rt::pick(4, 8)); 
 /// `wait::tasks::Stage`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T70_Stage(rt::Blob<{ 1 }, { 1 }>);
+pub struct T70_Stage(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T70_Stage>(1, 1); };
 
 impl T70_Stage {
@@ -1048,7 +1050,7 @@ impl T70_Stage {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 0);
+        rt::put_tag(start, 0, 1, 0, true);
         it
     }
 
@@ -1056,7 +1058,7 @@ impl T70_Stage {
     pub const unsafe fn v1() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 1);
+        rt::put_tag(start, 0, 1, 1, true);
         it
     }
 
@@ -1064,7 +1066,7 @@ impl T70_Stage {
     pub const unsafe fn v2() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 2);
+        rt::put_tag(start, 0, 1, 2, true);
         it
     }
 
@@ -1072,7 +1074,7 @@ impl T70_Stage {
     pub const unsafe fn v3() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 3);
+        rt::put_tag(start, 0, 1, 3, true);
         it
     }
 
@@ -1080,7 +1082,7 @@ impl T70_Stage {
     pub const unsafe fn v4() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 4);
+        rt::put_tag(start, 0, 1, 4, true);
         it
     }
 
@@ -1088,7 +1090,7 @@ impl T70_Stage {
     pub const unsafe fn v5() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 5);
+        rt::put_tag(start, 0, 1, 5, true);
         it
     }
 
@@ -1096,8 +1098,8 @@ impl T70_Stage {
 
 impl rt::Enum for T70_Stage {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 5, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 5, _ => rt::unreachable() }
     }
 }
 
@@ -1128,7 +1130,7 @@ const _: () = { rt::check_layout::<T73_MutSlice>(rt::pick(8, 16), rt::pick(4, 8)
 /// `core::option::Option<wait::ticket::WokenTicket>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T74_Option(rt::Blob<{ 8 }, { 2 }>);
+pub struct T74_Option(rt::Blob<{ 8 }, { 2 }, false>);
 const _: () = { rt::check_layout::<T74_Option>(16, 8); };
 
 impl T74_Option {
@@ -1136,7 +1138,7 @@ impl T74_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 8, 0);
+        rt::put_tag(start, 0, 8, 0, true);
         it
     }
 
@@ -1144,7 +1146,7 @@ impl T74_Option {
     pub const unsafe fn v1(f0: T72_WokenTicket) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1);
+        rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1, true);
         it
     }
 
@@ -1152,8 +1154,8 @@ impl T74_Option {
 
 impl rt::Enum for T74_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 8) { 0 => 0, 1 => 1, _ => rt::unreachable() }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 8, false) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
     }
 }
 
@@ -1205,7 +1207,7 @@ const _: () = { rt::check_layout::<T79_generated_5515cc7a453fbe40>(rt::pick(20, 
 /// `core::option::Option<wait::tasks::Stage>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T80_Option(rt::Blob<{ 1 }, { 1 }>);
+pub struct T80_Option(rt::Blob<{ 1 }, { 1 }, false>);
 const _: () = { rt::check_layout::<T80_Option>(1, 1); };
 
 impl T80_Option {
@@ -1213,7 +1215,7 @@ impl T80_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        rt::put_tag(start, 0, 1, 255);
+        rt::put_tag(start, 0, 1, 255, true);
         it
     }
 
@@ -1229,8 +1231,8 @@ impl T80_Option {
 
 impl rt::Enum for T80_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        match rt::tag(start, 0, 1) { 255 => 0, _ => 1 }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        match rt::tag(start, 0, 1, is_aligned) { 255 => 0, _ => 1 }
     }
 }
 
@@ -1315,7 +1317,7 @@ const _: () = { rt::check_layout::<T90_AllocError>(0, 1); };
 /// `core::result::Result<non_null, core::alloc::allocator::AllocError>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T89_Result(rt::Blob<{ rt::pick(4, 8) }, { 1 }>);
+pub struct T89_Result(rt::Blob<{ rt::pick(4, 8) }, { 1 }, true>);
 const _: () = { rt::check_layout::<T89_Result>(rt::pick(4, 8), rt::pick(4, 8)); };
 
 impl T89_Result {
@@ -1331,7 +1333,7 @@ impl T89_Result {
     pub const unsafe fn v1(f0: T90_AllocError) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put(start, 0, f0); rt::put_tag(start, 0, 4, 0); } else { rt::put(start, 0, f0); rt::put_tag(start, 0, 8, 0); }
+        if size_of::<usize>() == 4 { rt::put(start, 0, f0); rt::put_tag(start, 0, 4, 0, true); } else { rt::put(start, 0, f0); rt::put_tag(start, 0, 8, 0, true); }
         it
     }
 
@@ -1339,15 +1341,15 @@ impl T89_Result {
 
 impl rt::Enum for T89_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4) { 0 => 1, _ => 0 } } else { match rt::tag(start, 0, 8) { 0 => 1, _ => 0 } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4, is_aligned) { 0 => 1, _ => 0 } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 1, _ => 0 } }
     }
 }
 
 /// `generated_7f443bcd057b90f4`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T91_generated_7f443bcd057b90f4(rt::Blob<{ 1 }, { 0 }>);
+pub struct T91_generated_7f443bcd057b90f4(rt::Blob<{ 1 }, { 0 }, false>);
 const _: () = { rt::check_layout::<T91_generated_7f443bcd057b90f4>(0, 1); };
 
 impl T91_generated_7f443bcd057b90f4 {
@@ -1355,7 +1357,7 @@ impl T91_generated_7f443bcd057b90f4 {
 
 impl rt::Enum for T91_generated_7f443bcd057b90f4 {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
         rt::unreachable()
     }
 }
@@ -1424,14 +1426,14 @@ const _: () = { rt::check_layout::<T98_MutSlice>(rt::pick(8, 16), rt::pick(4, 8)
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct T99_Slot {
-    pub f0: rt::Blob<{ 8 }, { 1 }>,
+    pub f0: rt::Blob<{ 8 }, { 1 }, false>,
 }
 const _: () = { rt::check_layout::<T99_Slot>(8, 8); assert!(core::mem::offset_of!(T99_Slot, f0) == 0); };
 
 /// `core::result::Result<raw_pointer, core::alloc::allocator::AllocError>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T100_Result(rt::Blob<{ rt::pick(4, 8) }, { 2 }>);
+pub struct T100_Result(rt::Blob<{ rt::pick(4, 8) }, { 2 }, true>);
 const _: () = { rt::check_layout::<T100_Result>(rt::pick(8, 16), rt::pick(4, 8)); };
 
 impl T100_Result {
@@ -1439,7 +1441,7 @@ impl T100_Result {
     pub const unsafe fn v0(f0: *mut u8) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put(start, 4, f0); rt::put_tag(start, 0, 4, 0); } else { rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 0); }
+        if size_of::<usize>() == 4 { rt::put(start, 4, f0); rt::put_tag(start, 0, 4, 0, true); } else { rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 0, true); }
         it
     }
 
@@ -1447,7 +1449,7 @@ impl T100_Result {
     pub const unsafe fn v1(f0: T90_AllocError) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put(start, 4, f0); rt::put_tag(start, 0, 4, 1); } else { rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1); }
+        if size_of::<usize>() == 4 { rt::put(start, 4, f0); rt::put_tag(start, 0, 4, 1, true); } else { rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1, true); }
         it
     }
 
@@ -1455,8 +1457,8 @@ impl T100_Result {
 
 impl rt::Enum for T100_Result {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
     }
 }
 
@@ -1506,7 +1508,7 @@ const _: () = { rt::check_layout::<T105_generated_f8fa5e1c5000811a>(rt::pick(12,
 /// `core::option::Option<usize>`
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct T106_Option(rt::Blob<{ rt::pick(4, 8) }, { 2 }>);
+pub struct T106_Option(rt::Blob<{ rt::pick(4, 8) }, { 2 }, false>);
 const _: () = { rt::check_layout::<T106_Option>(rt::pick(8, 16), rt::pick(4, 8)); };
 
 impl T106_Option {
@@ -1514,7 +1516,7 @@ impl T106_Option {
     pub const unsafe fn v0() -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0); } else { rt::put_tag(start, 0, 8, 0); }
+        if size_of::<usize>() == 4 { rt::put_tag(start, 0, 4, 0, true); } else { rt::put_tag(start, 0, 8, 0, true); }
         it
     }
 
@@ -1522,7 +1524,7 @@ impl T106_Option {
     pub const unsafe fn v1(f0: usize) -> Self {
         let mut it = rt::uninit::<Self>();
         let start = (&raw mut it).cast::<u8>();
-        if size_of::<usize>() == 4 { rt::put(start, 4, f0); rt::put_tag(start, 0, 4, 1); } else { rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1); }
+        if size_of::<usize>() == 4 { rt::put(start, 4, f0); rt::put_tag(start, 0, 4, 1, true); } else { rt::put(start, 8, f0); rt::put_tag(start, 0, 8, 1, true); }
         it
     }
 
@@ -1530,8 +1532,8 @@ impl T106_Option {
 
 impl rt::Enum for T106_Option {
     #[inline(always)]
-    unsafe fn variant(start: *const u8) -> u32 {
-        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
+    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {
+        if size_of::<usize>() == 4 { match rt::tag(start, 0, 4, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } } else { match rt::tag(start, 0, 8, is_aligned) { 0 => 0, 1 => 1, _ => rt::unreachable() } }
     }
 }
 
@@ -1539,7 +1541,7 @@ impl rt::Enum for T106_Option {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct T107_Slot {
-    pub f0: rt::Blob<{ 8 }, { 2 }>,
+    pub f0: rt::Blob<{ 8 }, { 2 }, false>,
 }
 const _: () = { rt::check_layout::<T107_Slot>(16, 8); assert!(core::mem::offset_of!(T107_Slot, f0) == 0); };
 
@@ -1555,7 +1557,7 @@ const _: () = { rt::check_layout::<T108_generated_f8fa5e1c5000811a>(rt::pick(12,
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct T109_Slot {
-    pub f0: rt::Blob<{ 8 }, { 3 }>,
+    pub f0: rt::Blob<{ 8 }, { 3 }, false>,
 }
 const _: () = { rt::check_layout::<T109_Slot>(24, 8); assert!(core::mem::offset_of!(T109_Slot, f0) == 0); };
 
@@ -1680,8 +1682,8 @@ const _: () = { rt::check_layout::<T122_generated_5515cc7a453fbe40>(rt::pick(16,
 
 /// `wait::export::impl-Notifier::cancel`
 pub unsafe fn f0_cancel(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: ();
     _2 = _0;
     _3 = f36_cancel(_2, _1);
     return ();
@@ -1689,14 +1691,14 @@ pub unsafe fn f0_cancel(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `wait::export::impl-Notifier::close`
 pub unsafe fn f1_close(mut _0: *mut u8, mut _1: T0_MutDyn) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T0_MutDyn = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: T42_Waking = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T0_MutDyn;
+    let mut _6: ();
+    let mut _7: T42_Waking;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T42_Waking>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -1714,9 +1716,9 @@ pub unsafe fn f1_close(mut _0: *mut u8, mut _1: T0_MutDyn) -> () {
 
 /// `wait::export::impl-Notifier::copy`
 pub unsafe fn f2_copy(mut _0: *mut u8) -> T1_Notifier {
-    let mut _1: T1_Notifier = rt::zeroed();
-    let mut _2: T2_Signal = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: T1_Notifier;
+    let mut _2: T2_Signal;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = f38_copy(_3);
     _1 = T1_Notifier { f0: _2 };
@@ -1725,8 +1727,8 @@ pub unsafe fn f2_copy(mut _0: *mut u8) -> T1_Notifier {
 
 /// `wait::export::impl-Notifier::new`
 pub unsafe fn f3_new() -> T1_Notifier {
-    let mut _0: T1_Notifier = rt::zeroed();
-    let mut _1: T2_Signal = rt::zeroed();
+    let mut _0: T1_Notifier;
+    let mut _1: T2_Signal;
     _1 = f39_new();
     _0 = T1_Notifier { f0: _1 };
     return _0;
@@ -1734,21 +1736,21 @@ pub unsafe fn f3_new() -> T1_Notifier {
 
 /// `wait::export::impl-Notifier::poll`
 pub unsafe fn f4_poll(mut _0: *mut u8, mut _1: T16_WaitKey) -> T17_Option {
-    let mut _2: T17_Option = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T43_Poll = rt::zeroed();
-    let mut _6: T8_State = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _10: u32 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
+    let mut _2: T17_Option;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T43_Poll;
+    let mut _6: T8_State;
+    let mut _7: *mut u8;
+    let mut _10: u32;
+    let mut _11: ();
     {
         let mut storage = core::mem::MaybeUninit::<T43_Poll>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
         _4 = _0;
         _5 = f40_poll(_4, _1);
         _3.cast::<T43_Poll>().write(_5);
-        _10 = <T43_Poll as rt::Enum>::variant(_3);
+        _10 = <T43_Poll as rt::Enum>::variant(_3, true);
         match _10 as u32 {
             0 => {
                 _6 = _3.cast::<T8_State>().read();
@@ -1769,15 +1771,15 @@ pub unsafe fn f4_poll(mut _0: *mut u8, mut _1: T16_WaitKey) -> T17_Option {
 
 /// `wait::export::impl-Notifier::publish`
 pub unsafe fn f5_publish(mut _0: *mut u8, mut _1: T0_MutDyn) -> T18_Option {
-    let mut _2: T18_Option = rt::zeroed();
-    let mut _3: T46_Result = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T0_MutDyn = rt::zeroed();
-    let mut _8: T42_Waking = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _2: T18_Option;
+    let mut _3: T46_Result;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T0_MutDyn;
+    let mut _8: T42_Waking;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T42_Waking>::uninit();
         _6 = (&raw mut storage).cast::<u8>();
@@ -1796,9 +1798,9 @@ pub unsafe fn f5_publish(mut _0: *mut u8, mut _1: T0_MutDyn) -> T18_Option {
 
 /// `wait::export::impl-Notifier::register`
 pub unsafe fn f6_register(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) -> bool {
-    let mut _3: bool = rt::zeroed();
-    let mut _4: T48_Registered = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
+    let mut _3: bool;
+    let mut _4: T48_Registered;
+    let mut _5: *mut u8;
     _5 = _0;
     _4 = f44_wait_for(_5, _1, _2);
     _3 = f45_is_waiting(_4);
@@ -1807,13 +1809,13 @@ pub unsafe fn f6_register(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) -> 
 
 /// `wait::export::impl-Notifier::snapshot`
 pub unsafe fn f7_snapshot(mut _0: *mut u8) -> T19_Snapshot {
-    let mut _1: T19_Snapshot = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: T20_Vec = rt::zeroed();
+    let mut _1: T19_Snapshot;
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: ();
+    let mut _7: T20_Vec;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -1830,8 +1832,8 @@ pub unsafe fn f7_snapshot(mut _0: *mut u8) -> T19_Snapshot {
 
 /// `wait::export::impl-Numbers::cancel`
 pub unsafe fn f8_cancel(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: ();
     _2 = _0;
     _3 = f48_cancel(_2, _1);
     return ();
@@ -1839,14 +1841,14 @@ pub unsafe fn f8_cancel(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `wait::export::impl-Numbers::close`
 pub unsafe fn f9_close(mut _0: *mut u8, mut _1: T0_MutDyn) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T0_MutDyn = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: T42_Waking = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T0_MutDyn;
+    let mut _6: ();
+    let mut _7: T42_Waking;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T42_Waking>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -1864,9 +1866,9 @@ pub unsafe fn f9_close(mut _0: *mut u8, mut _1: T0_MutDyn) -> () {
 
 /// `wait::export::impl-Numbers::copy`
 pub unsafe fn f10_copy(mut _0: *mut u8) -> T22_Numbers {
-    let mut _1: T22_Numbers = rt::zeroed();
-    let mut _2: T23_Queue = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: T22_Numbers;
+    let mut _2: T23_Queue;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = f50_copy(_3);
     _1 = T22_Numbers { f0: _2 };
@@ -1875,12 +1877,12 @@ pub unsafe fn f10_copy(mut _0: *mut u8) -> T22_Numbers {
 
 /// `wait::export::impl-Numbers::new`
 pub unsafe fn f11_new(mut _0: usize) -> T29_Option {
-    let mut _1: T29_Option = rt::zeroed();
-    let mut _2: T51_Option = rt::zeroed();
-    let mut _3: T49_NonZero = rt::zeroed();
-    let mut _4: T22_Numbers = rt::zeroed();
-    let mut _5: T23_Queue = rt::zeroed();
-    let mut _9: u32 = rt::zeroed();
+    let mut _1: T29_Option;
+    let mut _2: T51_Option;
+    let mut _3: T49_NonZero;
+    let mut _4: T22_Numbers;
+    let mut _5: T23_Queue;
+    let mut _9: u32;
     _2 = f51_new(_0);
     _9 = rt::Enum::variant_of(&_2);
     match _9 as u32 {
@@ -1902,19 +1904,19 @@ pub unsafe fn f11_new(mut _0: usize) -> T29_Option {
 
 /// `wait::export::impl-Numbers::poll_pop`
 pub unsafe fn f12_poll_pop(mut _0: *mut u8, mut _1: T0_MutDyn) -> T30_Option {
-    let mut _2: T30_Option = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T0_MutDyn = rt::zeroed();
-    let mut _8: T42_Waking = rt::zeroed();
-    let mut _9: T52_Poll = rt::zeroed();
-    let mut _10: T18_Option = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: u32 = rt::zeroed();
-    let mut _15: () = rt::zeroed();
+    let mut _2: T30_Option;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T0_MutDyn;
+    let mut _8: T42_Waking;
+    let mut _9: T52_Poll;
+    let mut _10: T18_Option;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _14: u32;
+    let mut _15: ();
     {
         let mut storage = core::mem::MaybeUninit::<T52_Poll>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -1930,7 +1932,7 @@ pub unsafe fn f12_poll_pop(mut _0: *mut u8, mut _1: T0_MutDyn) -> T30_Option {
             _5 = _6;
             _9 = f53_poll_pop(_4, _5);
             _3.cast::<T52_Poll>().write(_9);
-            _14 = <T52_Poll as rt::Enum>::variant(_3);
+            _14 = <T52_Poll as rt::Enum>::variant(_3, true);
             match _14 as u32 {
                 0 => {
                     _10 = _3.wrapping_add(8).cast::<T18_Option>().read();
@@ -1952,23 +1954,23 @@ pub unsafe fn f12_poll_pop(mut _0: *mut u8, mut _1: T0_MutDyn) -> T30_Option {
 
 /// `wait::export::impl-Numbers::poll_push`
 pub unsafe fn f13_poll_push(mut _0: *mut u8, mut _1: u64, mut _2: T0_MutDyn) -> T31_Option {
-    let mut _3: T31_Option = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T18_Option = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: T0_MutDyn = rt::zeroed();
-    let mut _12: T42_Waking = rt::zeroed();
-    let mut _13: T53_Poll = rt::zeroed();
-    let mut _14: T32_Result = rt::zeroed();
-    let mut _15: T32_Result = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _19: u32 = rt::zeroed();
-    let mut _20: () = rt::zeroed();
+    let mut _3: T31_Option;
+    let mut _4: *mut u8;
+    let mut _5: T18_Option;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: T0_MutDyn;
+    let mut _12: T42_Waking;
+    let mut _13: T53_Poll;
+    let mut _14: T32_Result;
+    let mut _15: T32_Result;
+    let mut _16: *mut u8;
+    let mut _17: *mut u8;
+    let mut _19: u32;
+    let mut _20: ();
     {
         let mut storage = core::mem::MaybeUninit::<T18_Option>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -1990,10 +1992,10 @@ pub unsafe fn f13_poll_push(mut _0: *mut u8, mut _1: u64, mut _2: T0_MutDyn) -> 
                 _9 = _10;
                 _13 = f55_poll_push(_7, _8, _9);
                 _6.cast::<T53_Poll>().write(_13);
-                _19 = <T53_Poll as rt::Enum>::variant(_6);
+                _19 = <T53_Poll as rt::Enum>::variant(_6, true);
                 match _19 as u32 {
                     0 => {
-                        _19 = <T54_Result as rt::Enum>::variant(_6);
+                        _19 = <T54_Result as rt::Enum>::variant(_6, true);
                         match _19 as u32 {
                             0 => {
                                 _14 = T32_Result::v0(());
@@ -2025,9 +2027,9 @@ pub unsafe fn f13_poll_push(mut _0: *mut u8, mut _1: u64, mut _2: T0_MutDyn) -> 
 
 /// `wait::export::impl-Numbers::register`
 pub unsafe fn f14_register(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) -> bool {
-    let mut _3: bool = rt::zeroed();
-    let mut _4: T48_Registered = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
+    let mut _3: bool;
+    let mut _4: T48_Registered;
+    let mut _5: *mut u8;
     _5 = _0;
     _4 = f57_wait_for(_5, _1, _2);
     _3 = f45_is_waiting(_4);
@@ -2036,13 +2038,13 @@ pub unsafe fn f14_register(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) ->
 
 /// `wait::export::impl-Numbers::snapshot`
 pub unsafe fn f15_snapshot(mut _0: *mut u8) -> T19_Snapshot {
-    let mut _1: T19_Snapshot = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: T20_Vec = rt::zeroed();
+    let mut _1: T19_Snapshot;
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: ();
+    let mut _7: T20_Vec;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -2059,9 +2061,9 @@ pub unsafe fn f15_snapshot(mut _0: *mut u8) -> T19_Snapshot {
 
 /// `wait::export::impl-Scheduler::copy`
 pub unsafe fn f16_copy(mut _0: *mut u8) -> T33_Scheduler {
-    let mut _1: T33_Scheduler = rt::zeroed();
-    let mut _2: T34_Tasks = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: T33_Scheduler;
+    let mut _2: T34_Tasks;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = f59_copy(_3);
     _1 = T33_Scheduler { f0: _2 };
@@ -2070,8 +2072,8 @@ pub unsafe fn f16_copy(mut _0: *mut u8) -> T33_Scheduler {
 
 /// `wait::export::impl-Scheduler::finish`
 pub unsafe fn f17_finish(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: ();
     _2 = _0;
     _3 = f60_finish(_2, _1);
     return ();
@@ -2079,8 +2081,8 @@ pub unsafe fn f17_finish(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `wait::export::impl-Scheduler::new`
 pub unsafe fn f18_new() -> T33_Scheduler {
-    let mut _0: T33_Scheduler = rt::zeroed();
-    let mut _1: T34_Tasks = rt::zeroed();
+    let mut _0: T33_Scheduler;
+    let mut _1: T34_Tasks;
     _1 = f61_new();
     _0 = T33_Scheduler { f0: _1 };
     return _0;
@@ -2088,8 +2090,8 @@ pub unsafe fn f18_new() -> T33_Scheduler {
 
 /// `wait::export::impl-Scheduler::next`
 pub unsafe fn f19_next(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: *mut u8;
     _2 = _0;
     _1 = f62_next(_2);
     return _1;
@@ -2097,8 +2099,8 @@ pub unsafe fn f19_next(mut _0: *mut u8) -> T18_Option {
 
 /// `wait::export::impl-Scheduler::park`
 pub unsafe fn f20_park(mut _0: *mut u8, mut _1: u64) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = f63_park(_3, _1);
     return _2;
@@ -2106,13 +2108,13 @@ pub unsafe fn f20_park(mut _0: *mut u8, mut _1: u64) -> bool {
 
 /// `wait::export::impl-Scheduler::snapshot`
 pub unsafe fn f21_snapshot(mut _0: *mut u8) -> T19_Snapshot {
-    let mut _1: T19_Snapshot = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: T20_Vec = rt::zeroed();
+    let mut _1: T19_Snapshot;
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: ();
+    let mut _7: T20_Vec;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -2129,8 +2131,8 @@ pub unsafe fn f21_snapshot(mut _0: *mut u8) -> T19_Snapshot {
 
 /// `wait::export::impl-Scheduler::spawn`
 pub unsafe fn f22_spawn(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: *mut u8;
     _2 = _0;
     _1 = f65_spawn(_2);
     return _1;
@@ -2138,8 +2140,8 @@ pub unsafe fn f22_spawn(mut _0: *mut u8) -> T18_Option {
 
 /// `wait::export::impl-Scheduler::wake`
 pub unsafe fn f23_wake(mut _0: *mut u8, mut _1: u64) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = f66_wake(_3, _1);
     return _2;
@@ -2147,12 +2149,12 @@ pub unsafe fn f23_wake(mut _0: *mut u8, mut _1: u64) -> bool {
 
 /// `wait::export::impl-Snapshot::words`
 pub unsafe fn f24_words(mut _0: *mut u8) -> T40_RefSlice {
-    let mut _1: T40_RefSlice = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: T40_RefSlice = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _1: T40_RefSlice;
+    let mut _2: T40_RefSlice;
+    let mut _3: T40_RefSlice;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _7: usize;
     _4 = _0;
     _3 = f67_as_slice(_4);
     _7 = _3.f1;
@@ -2166,176 +2168,176 @@ pub unsafe fn f24_words(mut _0: *mut u8) -> T40_RefSlice {
 
 /// `wait::state::impl-State::is_closed`
 pub unsafe fn f25_is_closed(mut _0: *mut u8) -> bool {
-    let mut _1: bool = rt::zeroed();
+    let mut _1: bool;
     _1 = _0.wrapping_add(24).cast::<bool>().read();
     return _1;
 }
 
 /// `wait::state::impl-State::version`
 pub unsafe fn f26_version(mut _0: *mut u8) -> u64 {
-    let mut _1: u64 = rt::zeroed();
+    let mut _1: u64;
     _1 = _0.cast::<u64>().read();
     return _1;
 }
 
 /// `wait::state::impl-WaitKey::at_least`
 pub unsafe fn f27_at_least(mut _0: u64) -> T16_WaitKey {
-    let mut _1: T16_WaitKey = rt::zeroed();
+    let mut _1: T16_WaitKey;
     _1 = T16_WaitKey::v2(_0);
     return _1;
 }
 
 /// `wait::state::impl-WaitKey::closed`
 pub unsafe fn f28_closed() -> T16_WaitKey {
-    let mut _0: T16_WaitKey = rt::zeroed();
+    let mut _0: T16_WaitKey;
     _0 = T16_WaitKey::v0();
     return _0;
 }
 
 /// `wait::state::impl-WaitKey::room_for`
 pub unsafe fn f29_room_for(mut _0: u64) -> T16_WaitKey {
-    let mut _1: T16_WaitKey = rt::zeroed();
+    let mut _1: T16_WaitKey;
     _1 = T16_WaitKey::v3(_0);
     return _1;
 }
 
 /// `wait::state::impl-WaitKey::version_gt`
 pub unsafe fn f30_version_gt(mut _0: u64) -> T16_WaitKey {
-    let mut _1: T16_WaitKey = rt::zeroed();
+    let mut _1: T16_WaitKey;
     _1 = T16_WaitKey::v1(_0);
     return _1;
 }
 
 /// `wait::cases::wait_cases`
 pub unsafe fn f31_wait_cases(mut _0: T41_RefSlice) -> u64 {
-    let mut _1: u64 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: T1_Notifier = rt::zeroed();
-    let mut _7: T29_Option = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: T22_Numbers = rt::zeroed();
-    let mut _12: T33_Scheduler = rt::zeroed();
-    let mut _13: T56_Iter = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: T58_Option = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: u64 = rt::zeroed();
-    let mut _19: *mut u8 = rt::zeroed();
-    let mut _20: *mut u8 = rt::zeroed();
-    let mut _21: u64 = rt::zeroed();
-    let mut _22: u8 = rt::zeroed();
-    let mut _23: u8 = rt::zeroed();
-    let mut _24: *mut u8 = rt::zeroed();
-    let mut _25: *mut u8 = rt::zeroed();
-    let mut _26: *mut u8 = rt::zeroed();
-    let mut _27: T57_closure_1 = rt::zeroed();
-    let mut _28: u8 = rt::zeroed();
-    let mut _29: u8 = rt::zeroed();
-    let mut _30: u8 = rt::zeroed();
-    let mut _31: u8 = rt::zeroed();
-    let mut _32: T17_Option = rt::zeroed();
-    let mut _33: *mut u8 = rt::zeroed();
-    let mut _34: T16_WaitKey = rt::zeroed();
-    let mut _35: *mut u8 = rt::zeroed();
-    let mut _36: T8_State = rt::zeroed();
-    let mut _37: u64 = rt::zeroed();
-    let mut _38: u64 = rt::zeroed();
-    let mut _39: *mut u8 = rt::zeroed();
-    let mut _40: u64 = rt::zeroed();
-    let mut _41: bool = rt::zeroed();
-    let mut _42: *mut u8 = rt::zeroed();
-    let mut _43: bool = rt::zeroed();
-    let mut _44: *mut u8 = rt::zeroed();
-    let mut _45: T16_WaitKey = rt::zeroed();
-    let mut _46: T18_Option = rt::zeroed();
-    let mut _47: *mut u8 = rt::zeroed();
-    let mut _48: T0_MutDyn = rt::zeroed();
-    let mut _49: *mut u8 = rt::zeroed();
-    let mut _50: *mut u8 = rt::zeroed();
-    let mut _51: *mut u8 = rt::zeroed();
-    let mut _52: *mut u8 = rt::zeroed();
-    let mut _53: () = rt::zeroed();
-    let mut _55: bool = rt::zeroed();
-    let mut _56: *mut u8 = rt::zeroed();
-    let mut _57: T0_MutDyn = rt::zeroed();
-    let mut _58: *mut u8 = rt::zeroed();
-    let mut _59: *mut u8 = rt::zeroed();
-    let mut _60: *mut u8 = rt::zeroed();
-    let mut _61: () = rt::zeroed();
-    let mut _62: *mut u8 = rt::zeroed();
-    let mut _63: *mut u8 = rt::zeroed();
-    let mut _64: T0_MutDyn = rt::zeroed();
-    let mut _65: *mut u8 = rt::zeroed();
-    let mut _66: *mut u8 = rt::zeroed();
-    let mut _67: *mut u8 = rt::zeroed();
-    let mut _68: T30_Option = rt::zeroed();
-    let mut _69: u64 = rt::zeroed();
-    let mut _70: bool = rt::zeroed();
-    let mut _71: *mut u8 = rt::zeroed();
-    let mut _72: T16_WaitKey = rt::zeroed();
-    let mut _73: T18_Option = rt::zeroed();
-    let mut _74: *mut u8 = rt::zeroed();
-    let mut _75: bool = rt::zeroed();
-    let mut _76: *mut u8 = rt::zeroed();
-    let mut _77: u64 = rt::zeroed();
-    let mut _78: *mut u8 = rt::zeroed();
-    let mut _79: u64 = rt::zeroed();
-    let mut _80: u64 = rt::zeroed();
-    let mut _81: u64 = rt::zeroed();
-    let mut _82: u64 = rt::zeroed();
-    let mut _83: () = rt::zeroed();
-    let mut _84: *mut u8 = rt::zeroed();
-    let mut _85: *mut u8 = rt::zeroed();
-    let mut _86: T0_MutDyn = rt::zeroed();
-    let mut _87: *mut u8 = rt::zeroed();
-    let mut _88: *mut u8 = rt::zeroed();
-    let mut _89: *mut u8 = rt::zeroed();
-    let mut _90: T31_Option = rt::zeroed();
-    let mut _92: bool = rt::zeroed();
-    let mut _93: *mut u8 = rt::zeroed();
-    let mut _94: T0_MutDyn = rt::zeroed();
-    let mut _95: *mut u8 = rt::zeroed();
-    let mut _96: *mut u8 = rt::zeroed();
-    let mut _97: *mut u8 = rt::zeroed();
-    let mut _98: () = rt::zeroed();
-    let mut _99: T18_Option = rt::zeroed();
-    let mut _100: *mut u8 = rt::zeroed();
-    let mut _101: T1_Notifier = rt::zeroed();
-    let mut _102: *mut u8 = rt::zeroed();
-    let mut _103: T22_Numbers = rt::zeroed();
-    let mut _104: *mut u8 = rt::zeroed();
-    let mut _105: T33_Scheduler = rt::zeroed();
-    let mut _106: *mut u8 = rt::zeroed();
-    let mut _107: u64 = rt::zeroed();
-    let mut _108: u64 = rt::zeroed();
-    let mut _109: u64 = rt::zeroed();
-    let mut _110: u64 = rt::zeroed();
-    let mut _111: u64 = rt::zeroed();
-    let mut _112: *mut u8 = rt::zeroed();
-    let mut _113: *mut u8 = rt::zeroed();
-    let mut _114: *mut u8 = rt::zeroed();
-    let mut _115: T19_Snapshot = rt::zeroed();
-    let mut _116: u64 = rt::zeroed();
-    let mut _117: u64 = rt::zeroed();
-    let mut _118: *mut u8 = rt::zeroed();
-    let mut _119: *mut u8 = rt::zeroed();
-    let mut _120: *mut u8 = rt::zeroed();
-    let mut _121: T19_Snapshot = rt::zeroed();
-    let mut _122: u64 = rt::zeroed();
-    let mut _123: u64 = rt::zeroed();
-    let mut _124: *mut u8 = rt::zeroed();
-    let mut _125: *mut u8 = rt::zeroed();
-    let mut _126: *mut u8 = rt::zeroed();
-    let mut _127: T19_Snapshot = rt::zeroed();
-    let mut _128: *mut u8 = rt::zeroed();
-    let mut _131: u32 = rt::zeroed();
-    let mut _132: () = rt::zeroed();
+    let mut _1: u64;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: u64;
+    let mut _6: T1_Notifier;
+    let mut _7: T29_Option;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _11: T22_Numbers;
+    let mut _12: T33_Scheduler;
+    let mut _13: T56_Iter;
+    let mut _14: *mut u8;
+    let mut _15: T58_Option;
+    let mut _16: *mut u8;
+    let mut _17: *mut u8;
+    let mut _18: u64;
+    let mut _19: *mut u8;
+    let mut _20: *mut u8;
+    let mut _21: u64;
+    let mut _22: u8;
+    let mut _23: u8;
+    let mut _24: *mut u8;
+    let mut _25: *mut u8;
+    let mut _26: *mut u8;
+    let mut _27: T57_closure_1;
+    let mut _28: u8;
+    let mut _29: u8;
+    let mut _30: u8;
+    let mut _31: u8;
+    let mut _32: T17_Option;
+    let mut _33: *mut u8;
+    let mut _34: T16_WaitKey;
+    let mut _35: *mut u8;
+    let mut _36: T8_State;
+    let mut _37: u64;
+    let mut _38: u64;
+    let mut _39: *mut u8;
+    let mut _40: u64;
+    let mut _41: bool;
+    let mut _42: *mut u8;
+    let mut _43: bool;
+    let mut _44: *mut u8;
+    let mut _45: T16_WaitKey;
+    let mut _46: T18_Option;
+    let mut _47: *mut u8;
+    let mut _48: T0_MutDyn;
+    let mut _49: *mut u8;
+    let mut _50: *mut u8;
+    let mut _51: *mut u8;
+    let mut _52: *mut u8;
+    let mut _53: ();
+    let mut _55: bool;
+    let mut _56: *mut u8;
+    let mut _57: T0_MutDyn;
+    let mut _58: *mut u8;
+    let mut _59: *mut u8;
+    let mut _60: *mut u8;
+    let mut _61: ();
+    let mut _62: *mut u8;
+    let mut _63: *mut u8;
+    let mut _64: T0_MutDyn;
+    let mut _65: *mut u8;
+    let mut _66: *mut u8;
+    let mut _67: *mut u8;
+    let mut _68: T30_Option;
+    let mut _69: u64;
+    let mut _70: bool;
+    let mut _71: *mut u8;
+    let mut _72: T16_WaitKey;
+    let mut _73: T18_Option;
+    let mut _74: *mut u8;
+    let mut _75: bool;
+    let mut _76: *mut u8;
+    let mut _77: u64;
+    let mut _78: *mut u8;
+    let mut _79: u64;
+    let mut _80: u64;
+    let mut _81: u64;
+    let mut _82: u64;
+    let mut _83: ();
+    let mut _84: *mut u8;
+    let mut _85: *mut u8;
+    let mut _86: T0_MutDyn;
+    let mut _87: *mut u8;
+    let mut _88: *mut u8;
+    let mut _89: *mut u8;
+    let mut _90: T31_Option;
+    let mut _92: bool;
+    let mut _93: *mut u8;
+    let mut _94: T0_MutDyn;
+    let mut _95: *mut u8;
+    let mut _96: *mut u8;
+    let mut _97: *mut u8;
+    let mut _98: ();
+    let mut _99: T18_Option;
+    let mut _100: *mut u8;
+    let mut _101: T1_Notifier;
+    let mut _102: *mut u8;
+    let mut _103: T22_Numbers;
+    let mut _104: *mut u8;
+    let mut _105: T33_Scheduler;
+    let mut _106: *mut u8;
+    let mut _107: u64;
+    let mut _108: u64;
+    let mut _109: u64;
+    let mut _110: u64;
+    let mut _111: u64;
+    let mut _112: *mut u8;
+    let mut _113: *mut u8;
+    let mut _114: *mut u8;
+    let mut _115: T19_Snapshot;
+    let mut _116: u64;
+    let mut _117: u64;
+    let mut _118: *mut u8;
+    let mut _119: *mut u8;
+    let mut _120: *mut u8;
+    let mut _121: T19_Snapshot;
+    let mut _122: u64;
+    let mut _123: u64;
+    let mut _124: *mut u8;
+    let mut _125: *mut u8;
+    let mut _126: *mut u8;
+    let mut _127: T19_Snapshot;
+    let mut _128: *mut u8;
+    let mut _131: u32;
+    let mut _132: ();
     {
         let mut storage = core::mem::MaybeUninit::<T1_Notifier>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -2497,10 +2499,10 @@ pub unsafe fn f31_wait_cases(mut _0: T41_RefSlice) -> u64 {
                                                                         _64 = f73_from_sized(_65, _67);
                                                                         _68 = f12_poll_pop(_63, _64);
                                                                         _62.cast::<T30_Option>().write(_68);
-                                                                        _131 = <T30_Option as rt::Enum>::variant(_62);
+                                                                        _131 = <T30_Option as rt::Enum>::variant(_62, true);
                                                                         match _131 as u32 {
                                                                             1 => {
-                                                                                _131 = <T18_Option as rt::Enum>::variant(_62);
+                                                                                _131 = <T18_Option as rt::Enum>::variant(_62, true);
                                                                                 match _131 as u32 {
                                                                                     1 => {
                                                                                         _69 = _62.wrapping_add(8).cast::<u64>().read();
@@ -2580,10 +2582,10 @@ pub unsafe fn f31_wait_cases(mut _0: T41_RefSlice) -> u64 {
                                                                         _86 = f73_from_sized(_87, _89);
                                                                         _90 = f13_poll_push(_85, _18, _86);
                                                                         _84.cast::<T31_Option>().write(_90);
-                                                                        _131 = <T31_Option as rt::Enum>::variant(_84);
+                                                                        _131 = <T31_Option as rt::Enum>::variant(_84, true);
                                                                         match _131 as u32 {
                                                                             1 => {
-                                                                                _131 = <T32_Result as rt::Enum>::variant(_84);
+                                                                                _131 = <T32_Result as rt::Enum>::variant(_84, true);
                                                                                 match _131 as u32 {
                                                                                     0 => {
                                                                                         _21 = 0u64;
@@ -2728,36 +2730,40 @@ pub unsafe fn f31_wait_cases(mut _0: T41_RefSlice) -> u64 {
 }
 
 /// `wait::export::Notifier::impl-Drop::drop`
+#[inline]
 pub unsafe fn f32_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f78_drop(_1);
     return ();
 }
 
 /// `wait::export::Snapshot::impl-Drop::drop`
+#[inline]
 pub unsafe fn f33_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f79_drop(_1);
     return ();
 }
 
 /// `wait::export::Numbers::impl-Drop::drop`
+#[inline]
 pub unsafe fn f34_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f80_drop(_1);
     return ();
 }
 
 /// `wait::export::Scheduler::impl-Drop::drop`
+#[inline]
 pub unsafe fn f35_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f81_drop(_1);
     return ();
@@ -2765,15 +2771,15 @@ pub unsafe fn f35_drop(mut _0: *mut u8) -> () {
 
 /// `wait::signal::impl-Source-for-Signal::cancel`
 pub unsafe fn f36_cancel(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T59_MutexGuard = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: () = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: T59_MutexGuard = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T59_MutexGuard;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: ();
+    let mut _9: ();
+    let mut _10: T59_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T59_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -2792,26 +2798,26 @@ pub unsafe fn f36_cancel(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `wait::signal::impl-Signal::close<wait::export::Waking, impl wait::export::impl-Dispatch-for-Waking>`
 pub unsafe fn f37_close(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T8_State = rt::zeroed();
-    let mut _4: T60_Vec = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T59_MutexGuard = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: T8_State = rt::zeroed();
-    let mut _15: u64 = rt::zeroed();
-    let mut _16: u64 = rt::zeroed();
-    let mut _17: u64 = rt::zeroed();
-    let mut _18: () = rt::zeroed();
-    let mut _19: T59_MutexGuard = rt::zeroed();
-    let mut _20: T60_Vec = rt::zeroed();
-    let mut _21: *mut u8 = rt::zeroed();
-    let mut _22: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T8_State;
+    let mut _4: T60_Vec;
+    let mut _5: *mut u8;
+    let mut _6: T59_MutexGuard;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: T8_State;
+    let mut _15: u64;
+    let mut _16: u64;
+    let mut _17: u64;
+    let mut _18: ();
+    let mut _19: T59_MutexGuard;
+    let mut _20: T60_Vec;
+    let mut _21: *mut u8;
+    let mut _22: ();
     {
         let mut storage = core::mem::MaybeUninit::<T59_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -2841,17 +2847,17 @@ pub unsafe fn f37_close(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `wait::signal::impl-Signal::copy`
 pub unsafe fn f38_copy(mut _0: *mut u8) -> T2_Signal {
-    let mut _1: T2_Signal = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T7_WaitTable = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T59_MutexGuard = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: T59_MutexGuard = rt::zeroed();
-    let mut _11: T3_Mutex = rt::zeroed();
+    let mut _1: T2_Signal;
+    let mut _2: *mut u8;
+    let mut _3: T7_WaitTable;
+    let mut _4: *mut u8;
+    let mut _5: T59_MutexGuard;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: T59_MutexGuard;
+    let mut _11: T3_Mutex;
     {
         let mut storage = core::mem::MaybeUninit::<T59_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -2872,10 +2878,10 @@ pub unsafe fn f38_copy(mut _0: *mut u8) -> T2_Signal {
 
 /// `wait::signal::impl-Signal::new`
 pub unsafe fn f39_new() -> T2_Signal {
-    let mut _0: T2_Signal = rt::zeroed();
-    let mut _1: T3_Mutex = rt::zeroed();
-    let mut _2: T7_WaitTable = rt::zeroed();
-    let mut _3: T8_State = rt::zeroed();
+    let mut _0: T2_Signal;
+    let mut _1: T3_Mutex;
+    let mut _2: T7_WaitTable;
+    let mut _3: T8_State;
     _3 = T8_State { f0: 0u64, f1: 0u64, f2: 0u64, f3: false };
     _2 = f92_new(_3);
     _1 = f91_with_level(_2);
@@ -2885,26 +2891,26 @@ pub unsafe fn f39_new() -> T2_Signal {
 
 /// `wait::signal::impl-Signal::poll`
 pub unsafe fn f40_poll(mut _0: *mut u8, mut _1: T16_WaitKey) -> T43_Poll {
-    let mut _2: T43_Poll = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T8_State = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T59_MutexGuard = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: T62_Poll = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _16: T59_MutexGuard = rt::zeroed();
-    let mut _17: T44_Wait = rt::zeroed();
-    let mut _18: bool = rt::zeroed();
-    let mut _19: *mut u8 = rt::zeroed();
-    let mut _22: u32 = rt::zeroed();
-    let mut _23: () = rt::zeroed();
+    let mut _2: T43_Poll;
+    let mut _3: *mut u8;
+    let mut _4: T8_State;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T59_MutexGuard;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: T62_Poll;
+    let mut _15: ();
+    let mut _16: T59_MutexGuard;
+    let mut _17: T44_Wait;
+    let mut _18: bool;
+    let mut _19: *mut u8;
+    let mut _22: u32;
+    let mut _23: ();
     {
         let mut storage = core::mem::MaybeUninit::<T59_MutexGuard>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -2927,7 +2933,7 @@ pub unsafe fn f40_poll(mut _0: *mut u8, mut _1: T16_WaitKey) -> T43_Poll {
             _18 = true;
             _16 = _3.cast::<T59_MutexGuard>().read();
             _15 = f85_unlock(_16);
-            _22 = <T62_Poll as rt::Enum>::variant(_5);
+            _22 = <T62_Poll as rt::Enum>::variant(_5, true);
             match _22 as u32 {
                 0 => {
                     _2 = T43_Poll::v0(_4);
@@ -2952,11 +2958,12 @@ pub unsafe fn f40_poll(mut _0: *mut u8, mut _1: T16_WaitKey) -> T43_Poll {
 }
 
 /// `wait::table::Poll::impl-Drop::drop<wait::state::State, wait::table::Wait, impl core::ops::impl-Drop-for-T<wait::state::State>, impl wait::table::Wait::impl-Drop>`
+#[inline]
 pub unsafe fn f41_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _4: u32 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    _4 = <T43_Poll as rt::Enum>::variant(_0);
+    let mut _1: *mut u8;
+    let mut _4: u32;
+    let mut _5: ();
+    _4 = <T43_Poll as rt::Enum>::variant(_0, true);
     match _4 as u32 {
         0 => {
             _1 = _0;
@@ -2977,40 +2984,40 @@ pub unsafe fn f41_drop(mut _0: *mut u8) -> () {
 
 /// `wait::signal::impl-Signal::publish<wait::export::Waking, impl wait::export::impl-Dispatch-for-Waking>`
 pub unsafe fn f42_publish(mut _0: *mut u8, mut _1: *mut u8) -> T46_Result {
-    let mut _2: T46_Result = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T8_State = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: T60_Vec = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T59_MutexGuard = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: bool = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T59_MutexGuard = rt::zeroed();
-    let mut _15: T46_Result = rt::zeroed();
-    let mut _16: T47_Refused = rt::zeroed();
-    let mut _17: bool = rt::zeroed();
-    let mut _18: u64 = rt::zeroed();
-    let mut _19: () = rt::zeroed();
-    let mut _20: T59_MutexGuard = rt::zeroed();
-    let mut _21: T46_Result = rt::zeroed();
-    let mut _22: T47_Refused = rt::zeroed();
-    let mut _23: u64 = rt::zeroed();
-    let mut _24: *mut u8 = rt::zeroed();
-    let mut _25: *mut u8 = rt::zeroed();
-    let mut _27: *mut u8 = rt::zeroed();
-    let mut _28: T8_State = rt::zeroed();
-    let mut _29: u64 = rt::zeroed();
-    let mut _30: u64 = rt::zeroed();
-    let mut _31: bool = rt::zeroed();
-    let mut _32: () = rt::zeroed();
-    let mut _33: T59_MutexGuard = rt::zeroed();
-    let mut _34: T60_Vec = rt::zeroed();
-    let mut _35: *mut u8 = rt::zeroed();
-    let mut _36: () = rt::zeroed();
+    let mut _2: T46_Result;
+    let mut _3: *mut u8;
+    let mut _4: T8_State;
+    let mut _5: u64;
+    let mut _6: T60_Vec;
+    let mut _7: *mut u8;
+    let mut _8: T59_MutexGuard;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _12: bool;
+    let mut _13: ();
+    let mut _14: T59_MutexGuard;
+    let mut _15: T46_Result;
+    let mut _16: T47_Refused;
+    let mut _17: bool;
+    let mut _18: u64;
+    let mut _19: ();
+    let mut _20: T59_MutexGuard;
+    let mut _21: T46_Result;
+    let mut _22: T47_Refused;
+    let mut _23: u64;
+    let mut _24: *mut u8;
+    let mut _25: *mut u8;
+    let mut _27: *mut u8;
+    let mut _28: T8_State;
+    let mut _29: u64;
+    let mut _30: u64;
+    let mut _31: bool;
+    let mut _32: ();
+    let mut _33: T59_MutexGuard;
+    let mut _34: T60_Vec;
+    let mut _35: *mut u8;
+    let mut _36: ();
     {
         let mut storage = core::mem::MaybeUninit::<T59_MutexGuard>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -3059,20 +3066,21 @@ pub unsafe fn f42_publish(mut _0: *mut u8, mut _1: *mut u8) -> T46_Result {
 }
 
 /// `core::result::impl-Result-T-E::ok<u64, wait::signal::Refused, impl core::ops::impl-Drop-for-T<wait::signal::Refused>>`
+#[inline]
 pub unsafe fn f43_ok(mut _0: T46_Result) -> T18_Option {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T18_Option = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _8: u32 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T18_Option;
+    let mut _3: u64;
+    let mut _4: bool;
+    let mut _5: *mut u8;
+    let mut _8: u32;
+    let mut _9: ();
     {
         let mut storage = core::mem::MaybeUninit::<T46_Result>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
         _4 = false;
         _1.cast::<T46_Result>().write(_0);
-        _8 = <T46_Result as rt::Enum>::variant(_1);
+        _8 = <T46_Result as rt::Enum>::variant(_1, true);
         match _8 as u32 {
             0 => {
                 _3 = _1.wrapping_add(8).cast::<u64>().read();
@@ -3098,16 +3106,16 @@ pub unsafe fn f43_ok(mut _0: T46_Result) -> T18_Option {
 
 /// `wait::signal::impl-Signal::wait_for`
 pub unsafe fn f44_wait_for(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) -> T48_Registered {
-    let mut _3: T48_Registered = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T48_Registered = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T59_MutexGuard = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: T59_MutexGuard = rt::zeroed();
+    let mut _3: T48_Registered;
+    let mut _4: *mut u8;
+    let mut _5: T48_Registered;
+    let mut _6: *mut u8;
+    let mut _7: T59_MutexGuard;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: ();
+    let mut _12: T59_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T59_MutexGuard>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -3127,8 +3135,8 @@ pub unsafe fn f44_wait_for(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) ->
 
 /// `wait::export::is_waiting`
 pub unsafe fn f45_is_waiting(mut _0: T48_Registered) -> bool {
-    let mut _1: bool = rt::zeroed();
-    let mut _5: u32 = rt::zeroed();
+    let mut _1: bool;
+    let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
     match _5 as u32 {
         1 => {
@@ -3145,14 +3153,15 @@ pub unsafe fn f45_is_waiting(mut _0: T48_Registered) -> bool {
 }
 
 /// `alloc::vec::impl-Vec-T::new<u64>`
+#[inline]
 pub unsafe fn f46_new() -> T20_Vec {
-    let mut _0: T20_Vec = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T21_Header = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
+    let mut _0: T20_Vec;
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T21_Header;
+    let mut _6: T11_Global;
     _1 = f99_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
@@ -3165,16 +3174,16 @@ pub unsafe fn f46_new() -> T20_Vec {
 
 /// `wait::signal::impl-Signal::write`
 pub unsafe fn f47_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T59_MutexGuard = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T59_MutexGuard = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T59_MutexGuard;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: ();
+    let mut _11: T59_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T59_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3194,15 +3203,15 @@ pub unsafe fn f47_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `wait::queue::impl-Source-for-Queue-T::cancel<u64, impl core::ops::impl-Drop-for-T<u64>>`
 pub unsafe fn f48_cancel(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T63_MutexGuard = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: () = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: T63_MutexGuard = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T63_MutexGuard;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: ();
+    let mut _9: ();
+    let mut _10: T63_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T63_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3221,25 +3230,25 @@ pub unsafe fn f48_cancel(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `wait::queue::impl-Queue-T::close<u64, impl core::ops::impl-Drop-for-T<u64>, wait::export::Waking, impl wait::export::impl-Dispatch-for-Waking>`
 pub unsafe fn f49_close(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T8_State = rt::zeroed();
-    let mut _5: T60_Vec = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T63_MutexGuard = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: T8_State = rt::zeroed();
-    let mut _14: u64 = rt::zeroed();
-    let mut _15: u64 = rt::zeroed();
-    let mut _16: u64 = rt::zeroed();
-    let mut _17: () = rt::zeroed();
-    let mut _18: T63_MutexGuard = rt::zeroed();
-    let mut _19: T60_Vec = rt::zeroed();
-    let mut _20: *mut u8 = rt::zeroed();
-    let mut _21: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T8_State;
+    let mut _5: T60_Vec;
+    let mut _6: *mut u8;
+    let mut _7: T63_MutexGuard;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: T8_State;
+    let mut _14: u64;
+    let mut _15: u64;
+    let mut _16: u64;
+    let mut _17: ();
+    let mut _18: T63_MutexGuard;
+    let mut _19: T60_Vec;
+    let mut _20: *mut u8;
+    let mut _21: ();
     {
         let mut storage = core::mem::MaybeUninit::<T63_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3268,25 +3277,25 @@ pub unsafe fn f49_close(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `wait::queue::impl-Queue-u64::copy`
 pub unsafe fn f50_copy(mut _0: *mut u8) -> T23_Queue {
-    let mut _1: T23_Queue = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T26_Queued = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T63_MutexGuard = rt::zeroed();
-    let mut _6: T7_WaitTable = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T27_VecDeque = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _17: () = rt::zeroed();
-    let mut _18: T63_MutexGuard = rt::zeroed();
-    let mut _19: T24_Mutex = rt::zeroed();
+    let mut _1: T23_Queue;
+    let mut _2: *mut u8;
+    let mut _3: T26_Queued;
+    let mut _4: *mut u8;
+    let mut _5: T63_MutexGuard;
+    let mut _6: T7_WaitTable;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T27_VecDeque;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: *mut u8;
+    let mut _15: *mut u8;
+    let mut _16: usize;
+    let mut _17: ();
+    let mut _18: T63_MutexGuard;
+    let mut _19: T24_Mutex;
     {
         let mut storage = core::mem::MaybeUninit::<T63_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3314,11 +3323,12 @@ pub unsafe fn f50_copy(mut _0: *mut u8) -> T23_Queue {
 }
 
 /// `core::num::nonzero::impl-NonZero-T::new<usize, impl core::num::nonzero::impl-Integer-for-usize>`
+#[inline]
 pub unsafe fn f51_new(mut _0: usize) -> T51_Option {
-    let mut _1: T51_Option = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: T49_NonZero = rt::zeroed();
-    let mut _5: T50_InnerUsize = rt::zeroed();
+    let mut _1: T51_Option;
+    let mut _3: bool;
+    let mut _4: T49_NonZero;
+    let mut _5: T50_InnerUsize;
     _3 = f107_is_zero(_0);
     if _3 {
         _1 = T51_Option::v0();
@@ -3332,10 +3342,10 @@ pub unsafe fn f51_new(mut _0: usize) -> T51_Option {
 
 /// `wait::queue::impl-Queue-T::new<u64, impl core::ops::impl-Drop-for-T<u64>>`
 pub unsafe fn f52_new(mut _0: T49_NonZero) -> T23_Queue {
-    let mut _1: T23_Queue = rt::zeroed();
-    let mut _2: T24_Mutex = rt::zeroed();
-    let mut _3: T26_Queued = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
+    let mut _1: T23_Queue;
+    let mut _2: T24_Mutex;
+    let mut _3: T26_Queued;
+    let mut _4: usize;
     _4 = f109_get(_0);
     _3 = f110_new(_4);
     _2 = f106_with_level(_3);
@@ -3345,38 +3355,38 @@ pub unsafe fn f52_new(mut _0: T49_NonZero) -> T23_Queue {
 
 /// `wait::queue::impl-Queue-T::poll_pop<u64, impl core::ops::impl-Drop-for-T<u64>, wait::export::Waking, impl wait::export::impl-Dispatch-for-Waking>`
 pub unsafe fn f53_poll_pop(mut _0: *mut u8, mut _1: *mut u8) -> T52_Poll {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T63_MutexGuard = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T62_Poll = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: T16_WaitKey = rt::zeroed();
-    let mut _13: T44_Wait = rt::zeroed();
-    let mut _14: () = rt::zeroed();
-    let mut _15: T63_MutexGuard = rt::zeroed();
-    let mut _16: T52_Poll = rt::zeroed();
-    let mut _17: T18_Option = rt::zeroed();
-    let mut _18: T60_Vec = rt::zeroed();
-    let mut _19: bool = rt::zeroed();
-    let mut _20: T8_State = rt::zeroed();
-    let mut _21: *mut u8 = rt::zeroed();
-    let mut _22: u64 = rt::zeroed();
-    let mut _23: () = rt::zeroed();
-    let mut _24: T63_MutexGuard = rt::zeroed();
-    let mut _25: T52_Poll = rt::zeroed();
-    let mut _26: T18_Option = rt::zeroed();
-    let mut _27: T64_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _28: *mut u8 = rt::zeroed();
-    let mut _29: () = rt::zeroed();
-    let mut _30: T63_MutexGuard = rt::zeroed();
-    let mut _31: T60_Vec = rt::zeroed();
-    let mut _32: *mut u8 = rt::zeroed();
-    let mut _33: () = rt::zeroed();
-    let mut _34: T52_Poll = rt::zeroed();
-    let mut _38: u32 = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: T63_MutexGuard;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: T62_Poll;
+    let mut _11: *mut u8;
+    let mut _12: T16_WaitKey;
+    let mut _13: T44_Wait;
+    let mut _14: ();
+    let mut _15: T63_MutexGuard;
+    let mut _16: T52_Poll;
+    let mut _17: T18_Option;
+    let mut _18: T60_Vec;
+    let mut _19: bool;
+    let mut _20: T8_State;
+    let mut _21: *mut u8;
+    let mut _22: u64;
+    let mut _23: ();
+    let mut _24: T63_MutexGuard;
+    let mut _25: T52_Poll;
+    let mut _26: T18_Option;
+    let mut _27: T64_generated_5515cc7a453fbe40;
+    let mut _28: *mut u8;
+    let mut _29: ();
+    let mut _30: T63_MutexGuard;
+    let mut _31: T60_Vec;
+    let mut _32: *mut u8;
+    let mut _33: ();
+    let mut _34: T52_Poll;
+    let mut _38: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T63_MutexGuard>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -3431,11 +3441,12 @@ pub unsafe fn f53_poll_pop(mut _0: *mut u8, mut _1: *mut u8) -> T52_Poll {
 }
 
 /// `wait::table::Poll::impl-Drop::drop<core::option::Option<u64>, wait::table::Wait, impl core::option::Option::impl-Drop<u64, impl core::ops::impl-Drop-for-T<u64>>, impl wait::table::Wait::impl-Drop>`
+#[inline]
 pub unsafe fn f54_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _4: u32 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    _4 = <T52_Poll as rt::Enum>::variant(_0);
+    let mut _1: *mut u8;
+    let mut _4: u32;
+    let mut _5: ();
+    _4 = <T52_Poll as rt::Enum>::variant(_0, true);
     match _4 as u32 {
         0 => {
             _1 = _0.wrapping_add(8);
@@ -3456,44 +3467,44 @@ pub unsafe fn f54_drop(mut _0: *mut u8) -> () {
 
 /// `wait::queue::impl-Queue-T::poll_push<u64, impl core::ops::impl-Drop-for-T<u64>, wait::export::Waking, impl wait::export::impl-Dispatch-for-Waking>`
 pub unsafe fn f55_poll_push(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8) -> T53_Poll {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T63_MutexGuard = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T62_Poll = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: T16_WaitKey = rt::zeroed();
-    let mut _14: T44_Wait = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _16: T63_MutexGuard = rt::zeroed();
-    let mut _17: T53_Poll = rt::zeroed();
-    let mut _18: u64 = rt::zeroed();
-    let mut _19: T60_Vec = rt::zeroed();
-    let mut _20: bool = rt::zeroed();
-    let mut _21: T8_State = rt::zeroed();
-    let mut _22: *mut u8 = rt::zeroed();
-    let mut _23: () = rt::zeroed();
-    let mut _24: T63_MutexGuard = rt::zeroed();
-    let mut _25: T53_Poll = rt::zeroed();
-    let mut _26: T54_Result = rt::zeroed();
-    let mut _27: T55_Closed = rt::zeroed();
-    let mut _28: T18_Option = rt::zeroed();
-    let mut _29: *mut u8 = rt::zeroed();
-    let mut _30: () = rt::zeroed();
-    let mut _31: T63_MutexGuard = rt::zeroed();
-    let mut _32: T53_Poll = rt::zeroed();
-    let mut _33: T54_Result = rt::zeroed();
-    let mut _34: *mut u8 = rt::zeroed();
-    let mut _35: () = rt::zeroed();
-    let mut _36: T63_MutexGuard = rt::zeroed();
-    let mut _37: T60_Vec = rt::zeroed();
-    let mut _38: *mut u8 = rt::zeroed();
-    let mut _39: () = rt::zeroed();
-    let mut _40: T53_Poll = rt::zeroed();
-    let mut _41: T54_Result = rt::zeroed();
-    let mut _45: u32 = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T63_MutexGuard;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T62_Poll;
+    let mut _12: *mut u8;
+    let mut _13: T16_WaitKey;
+    let mut _14: T44_Wait;
+    let mut _15: ();
+    let mut _16: T63_MutexGuard;
+    let mut _17: T53_Poll;
+    let mut _18: u64;
+    let mut _19: T60_Vec;
+    let mut _20: bool;
+    let mut _21: T8_State;
+    let mut _22: *mut u8;
+    let mut _23: ();
+    let mut _24: T63_MutexGuard;
+    let mut _25: T53_Poll;
+    let mut _26: T54_Result;
+    let mut _27: T55_Closed;
+    let mut _28: T18_Option;
+    let mut _29: *mut u8;
+    let mut _30: ();
+    let mut _31: T63_MutexGuard;
+    let mut _32: T53_Poll;
+    let mut _33: T54_Result;
+    let mut _34: *mut u8;
+    let mut _35: ();
+    let mut _36: T63_MutexGuard;
+    let mut _37: T60_Vec;
+    let mut _38: *mut u8;
+    let mut _39: ();
+    let mut _40: T53_Poll;
+    let mut _41: T54_Result;
+    let mut _45: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T63_MutexGuard>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -3568,11 +3579,12 @@ pub unsafe fn f55_poll_push(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8) -
 }
 
 /// `wait::table::Poll::impl-Drop::drop<core::result::Result<(), wait::queue::Closed>, wait::table::Wait, impl core::result::Result::impl-Drop<(), wait::queue::Closed, impl core::ops::impl-Drop-for-T<()>, impl core::ops::impl-Drop-for-T<wait::queue::Closed>>, impl wait::table::Wait::impl-Drop>`
+#[inline]
 pub unsafe fn f56_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _4: u32 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    _4 = <T53_Poll as rt::Enum>::variant(_0);
+    let mut _1: *mut u8;
+    let mut _4: u32;
+    let mut _5: ();
+    _4 = <T53_Poll as rt::Enum>::variant(_0, true);
     match _4 as u32 {
         0 => {
             _1 = _0;
@@ -3593,16 +3605,16 @@ pub unsafe fn f56_drop(mut _0: *mut u8) -> () {
 
 /// `wait::queue::impl-Queue-T-2::wait_for<u64, impl core::ops::impl-Drop-for-T<u64>>`
 pub unsafe fn f57_wait_for(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) -> T48_Registered {
-    let mut _3: T48_Registered = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T48_Registered = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T63_MutexGuard = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: T63_MutexGuard = rt::zeroed();
+    let mut _3: T48_Registered;
+    let mut _4: *mut u8;
+    let mut _5: T48_Registered;
+    let mut _6: *mut u8;
+    let mut _7: T63_MutexGuard;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: ();
+    let mut _12: T63_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T63_MutexGuard>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -3622,30 +3634,30 @@ pub unsafe fn f57_wait_for(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) ->
 
 /// `wait::queue::impl-Queue-u64::write`
 pub unsafe fn f58_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T63_MutexGuard = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: T65_Iter = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: T58_Option = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _19: *mut u8 = rt::zeroed();
-    let mut _20: u64 = rt::zeroed();
-    let mut _21: () = rt::zeroed();
-    let mut _22: () = rt::zeroed();
-    let mut _23: T63_MutexGuard = rt::zeroed();
-    let mut _24: *mut u8 = rt::zeroed();
-    let mut _27: u32 = rt::zeroed();
-    let mut _28: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T63_MutexGuard;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: T65_Iter;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: *mut u8;
+    let mut _15: T58_Option;
+    let mut _16: *mut u8;
+    let mut _17: *mut u8;
+    let mut _19: *mut u8;
+    let mut _20: u64;
+    let mut _21: ();
+    let mut _22: ();
+    let mut _23: T63_MutexGuard;
+    let mut _24: *mut u8;
+    let mut _27: u32;
+    let mut _28: ();
     {
         let mut storage = core::mem::MaybeUninit::<T63_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3702,26 +3714,26 @@ pub unsafe fn f58_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `wait::tasks::impl-Tasks::copy`
 pub unsafe fn f59_copy(mut _0: *mut u8) -> T34_Tasks {
-    let mut _1: T34_Tasks = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T37_Board = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T67_MutexGuard = rt::zeroed();
-    let mut _6: T38_Vec = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T27_VecDeque = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: T20_Vec = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: () = rt::zeroed();
-    let mut _19: T67_MutexGuard = rt::zeroed();
-    let mut _20: T35_Mutex = rt::zeroed();
+    let mut _1: T34_Tasks;
+    let mut _2: *mut u8;
+    let mut _3: T37_Board;
+    let mut _4: *mut u8;
+    let mut _5: T67_MutexGuard;
+    let mut _6: T38_Vec;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T27_VecDeque;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: T20_Vec;
+    let mut _15: *mut u8;
+    let mut _16: *mut u8;
+    let mut _17: *mut u8;
+    let mut _18: ();
+    let mut _19: T67_MutexGuard;
+    let mut _20: T35_Mutex;
     {
         let mut storage = core::mem::MaybeUninit::<T67_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3751,15 +3763,15 @@ pub unsafe fn f59_copy(mut _0: *mut u8) -> T34_Tasks {
 
 /// `wait::tasks::impl-Tasks::finish`
 pub unsafe fn f60_finish(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T67_MutexGuard = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: () = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: T67_MutexGuard = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T67_MutexGuard;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: ();
+    let mut _9: ();
+    let mut _10: T67_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T67_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3778,9 +3790,9 @@ pub unsafe fn f60_finish(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `wait::tasks::impl-Tasks::new`
 pub unsafe fn f61_new() -> T34_Tasks {
-    let mut _0: T34_Tasks = rt::zeroed();
-    let mut _1: T35_Mutex = rt::zeroed();
-    let mut _2: T37_Board = rt::zeroed();
+    let mut _0: T34_Tasks;
+    let mut _1: T35_Mutex;
+    let mut _2: T37_Board;
     _2 = f128_new();
     _1 = f125_with_level(_2);
     _0 = T34_Tasks { f0: _1 };
@@ -3789,16 +3801,16 @@ pub unsafe fn f61_new() -> T34_Tasks {
 
 /// `wait::tasks::impl-Tasks::next`
 pub unsafe fn f62_next(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T18_Option = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T67_MutexGuard = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: T67_MutexGuard = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: *mut u8;
+    let mut _3: T18_Option;
+    let mut _4: *mut u8;
+    let mut _5: T67_MutexGuard;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: T67_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T67_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -3818,16 +3830,16 @@ pub unsafe fn f62_next(mut _0: *mut u8) -> T18_Option {
 
 /// `wait::tasks::impl-Tasks::park`
 pub unsafe fn f63_park(mut _0: *mut u8, mut _1: u64) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T67_MutexGuard = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T67_MutexGuard = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: *mut u8;
+    let mut _4: bool;
+    let mut _5: *mut u8;
+    let mut _6: T67_MutexGuard;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T67_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T67_MutexGuard>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -3847,67 +3859,67 @@ pub unsafe fn f63_park(mut _0: *mut u8, mut _1: u64) -> bool {
 
 /// `wait::tasks::impl-Tasks::write`
 pub unsafe fn f64_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T67_MutexGuard = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: u64 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: T68_Iter = rt::zeroed();
-    let mut _14: T69_RefSlice = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _19: T58_Option = rt::zeroed();
-    let mut _20: *mut u8 = rt::zeroed();
-    let mut _21: *mut u8 = rt::zeroed();
-    let mut _23: *mut u8 = rt::zeroed();
-    let mut _24: u64 = rt::zeroed();
-    let mut _25: () = rt::zeroed();
-    let mut _27: *mut u8 = rt::zeroed();
-    let mut _28: u64 = rt::zeroed();
-    let mut _29: () = rt::zeroed();
-    let mut _30: T70_Stage = rt::zeroed();
-    let mut _32: *mut u8 = rt::zeroed();
-    let mut _33: u64 = rt::zeroed();
-    let mut _34: usize = rt::zeroed();
-    let mut _35: *mut u8 = rt::zeroed();
-    let mut _36: *mut u8 = rt::zeroed();
-    let mut _37: *mut u8 = rt::zeroed();
-    let mut _38: () = rt::zeroed();
-    let mut _39: T65_Iter = rt::zeroed();
-    let mut _40: *mut u8 = rt::zeroed();
-    let mut _41: *mut u8 = rt::zeroed();
-    let mut _42: *mut u8 = rt::zeroed();
-    let mut _43: *mut u8 = rt::zeroed();
-    let mut _44: T58_Option = rt::zeroed();
-    let mut _45: *mut u8 = rt::zeroed();
-    let mut _46: *mut u8 = rt::zeroed();
-    let mut _48: *mut u8 = rt::zeroed();
-    let mut _49: u64 = rt::zeroed();
-    let mut _50: () = rt::zeroed();
-    let mut _51: T66_Iter = rt::zeroed();
-    let mut _52: T40_RefSlice = rt::zeroed();
-    let mut _53: *mut u8 = rt::zeroed();
-    let mut _54: *mut u8 = rt::zeroed();
-    let mut _55: *mut u8 = rt::zeroed();
-    let mut _56: *mut u8 = rt::zeroed();
-    let mut _57: T58_Option = rt::zeroed();
-    let mut _58: *mut u8 = rt::zeroed();
-    let mut _59: *mut u8 = rt::zeroed();
-    let mut _61: *mut u8 = rt::zeroed();
-    let mut _62: u64 = rt::zeroed();
-    let mut _63: () = rt::zeroed();
-    let mut _64: () = rt::zeroed();
-    let mut _65: T67_MutexGuard = rt::zeroed();
-    let mut _66: *mut u8 = rt::zeroed();
-    let mut _69: u32 = rt::zeroed();
-    let mut _70: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T67_MutexGuard;
+    let mut _6: *mut u8;
+    let mut _7: u64;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _12: ();
+    let mut _13: T68_Iter;
+    let mut _14: T69_RefSlice;
+    let mut _15: *mut u8;
+    let mut _16: *mut u8;
+    let mut _17: *mut u8;
+    let mut _18: *mut u8;
+    let mut _19: T58_Option;
+    let mut _20: *mut u8;
+    let mut _21: *mut u8;
+    let mut _23: *mut u8;
+    let mut _24: u64;
+    let mut _25: ();
+    let mut _27: *mut u8;
+    let mut _28: u64;
+    let mut _29: ();
+    let mut _30: T70_Stage;
+    let mut _32: *mut u8;
+    let mut _33: u64;
+    let mut _34: usize;
+    let mut _35: *mut u8;
+    let mut _36: *mut u8;
+    let mut _37: *mut u8;
+    let mut _38: ();
+    let mut _39: T65_Iter;
+    let mut _40: *mut u8;
+    let mut _41: *mut u8;
+    let mut _42: *mut u8;
+    let mut _43: *mut u8;
+    let mut _44: T58_Option;
+    let mut _45: *mut u8;
+    let mut _46: *mut u8;
+    let mut _48: *mut u8;
+    let mut _49: u64;
+    let mut _50: ();
+    let mut _51: T66_Iter;
+    let mut _52: T40_RefSlice;
+    let mut _53: *mut u8;
+    let mut _54: *mut u8;
+    let mut _55: *mut u8;
+    let mut _56: *mut u8;
+    let mut _57: T58_Option;
+    let mut _58: *mut u8;
+    let mut _59: *mut u8;
+    let mut _61: *mut u8;
+    let mut _62: u64;
+    let mut _63: ();
+    let mut _64: ();
+    let mut _65: T67_MutexGuard;
+    let mut _66: *mut u8;
+    let mut _69: u32;
+    let mut _70: ();
     {
         let mut storage = core::mem::MaybeUninit::<T67_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -4053,16 +4065,16 @@ pub unsafe fn f64_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `wait::tasks::impl-Tasks::spawn`
 pub unsafe fn f65_spawn(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T18_Option = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T67_MutexGuard = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: T67_MutexGuard = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: *mut u8;
+    let mut _3: T18_Option;
+    let mut _4: *mut u8;
+    let mut _5: T67_MutexGuard;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: T67_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T67_MutexGuard>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -4082,16 +4094,16 @@ pub unsafe fn f65_spawn(mut _0: *mut u8) -> T18_Option {
 
 /// `wait::tasks::impl-Tasks::wake`
 pub unsafe fn f66_wake(mut _0: *mut u8, mut _1: u64) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T67_MutexGuard = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T67_MutexGuard = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: *mut u8;
+    let mut _4: bool;
+    let mut _5: *mut u8;
+    let mut _6: T67_MutexGuard;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T67_MutexGuard;
     {
         let mut storage = core::mem::MaybeUninit::<T67_MutexGuard>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -4110,12 +4122,13 @@ pub unsafe fn f66_wake(mut _0: *mut u8, mut _1: u64) -> bool {
 }
 
 /// `alloc::vec::impl-Vec-T-A::as_slice<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f67_as_slice(mut _0: *mut u8) -> T40_RefSlice {
-    let mut _1: T40_RefSlice = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: T40_RefSlice = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
+    let mut _1: T40_RefSlice;
+    let mut _2: T40_RefSlice;
+    let mut _3: T40_RefSlice;
+    let mut _4: *mut u8;
+    let mut _6: usize;
     _3 = f138_deref(_0);
     _6 = _3.f1;
     _4 = _3.f0;
@@ -4127,18 +4140,19 @@ pub unsafe fn f67_as_slice(mut _0: *mut u8) -> T40_RefSlice {
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<u8>`
+#[inline]
 pub unsafe fn f68_len(mut _0: T41_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `core::slice::iter::impl-RefSlice-a-T::iter<u8>`
 pub unsafe fn f69_iter(mut _0: T41_RefSlice) -> T56_Iter {
-    let mut _1: T56_Iter = rt::zeroed();
-    let mut _2: T41_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _1: T56_Iter;
+    let mut _2: T41_RefSlice;
+    let mut _3: *mut u8;
+    let mut _5: usize;
     _5 = _0.f1;
     _3 = _0.f0;
     _2 = T41_RefSlice { f0: _3, f1: _5 };
@@ -4148,18 +4162,18 @@ pub unsafe fn f69_iter(mut _0: T41_RefSlice) -> T56_Iter {
 
 /// `core::slice::iter::impl-Iterator-for-Iter-a-T::next<u8>`
 pub unsafe fn f70_next(mut _0: *mut u8) -> T58_Option {
-    let mut _1: T58_Option = rt::zeroed();
-    let mut _2: T41_RefSlice = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T58_Option = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
+    let mut _1: T58_Option;
+    let mut _2: T41_RefSlice;
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: T58_Option;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
+    let mut _16: *mut u8;
     _2 = _0.cast::<T41_RefSlice>().read();
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = _2.f1;
@@ -4183,12 +4197,12 @@ pub unsafe fn f70_next(mut _0: *mut u8) -> T58_Option {
 
 /// `wait::cases::key`
 pub unsafe fn f71_key(mut _0: u64) -> T16_WaitKey {
-    let mut _1: T16_WaitKey = rt::zeroed();
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: u64 = rt::zeroed();
+    let mut _1: T16_WaitKey;
+    let mut _2: u64;
+    let mut _3: u64;
+    let mut _4: u64;
+    let mut _5: u64;
+    let mut _6: u64;
     _2 = rt::Int::rem(_0, 4u64);
     _3 = _2;
     match _3 as u64 {
@@ -4212,22 +4226,24 @@ pub unsafe fn f71_key(mut _0: u64) -> T16_WaitKey {
 }
 
 /// `core::num::unsigned::arithmetic::impl-u64::wrapping_mul`
+#[inline]
 pub unsafe fn f72_wrapping_mul(mut _0: u64, mut _1: u64) -> u64 {
-    let mut _2: u64 = rt::zeroed();
+    let mut _2: u64;
     _2 = _0.wrapping_mul(_1);
     return _2;
 }
 
 /// `core::object::impl-FromSized-a-mut-T-for-MutDyn-a-D::from_sized<wait::cases::wait_cases::closure-1<non_null, non_null, non_null>, ()>`
+#[inline]
 pub unsafe fn f73_from_sized(mut _0: *mut u8, mut _1: *mut u8) -> T0_MutDyn {
-    let mut _2: T0_MutDyn = rt::zeroed();
-    let mut _3: T0_MutDyn = rt::zeroed();
-    let mut _4: T0_MutDyn = rt::zeroed();
-    let mut _5: T0_MutDyn = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
+    let mut _2: T0_MutDyn;
+    let mut _3: T0_MutDyn;
+    let mut _4: T0_MutDyn;
+    let mut _5: T0_MutDyn;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
     _6 = _0;
     _7 = _1;
     _5 = T0_MutDyn { f0: _6, f1: _7 };
@@ -4244,22 +4260,23 @@ pub unsafe fn f73_from_sized(mut _0: *mut u8, mut _1: *mut u8) -> T0_MutDyn {
 }
 
 /// `core::option::impl-Option-T-2::unwrap_or<u64, impl core::ops::impl-Drop-for-T<u64>>`
+#[inline]
 pub unsafe fn f74_unwrap_or(mut _0: T18_Option, mut _1: u64) -> u64 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _10: u32 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: u64;
+    let mut _4: u64;
+    let mut _5: ();
+    let mut _6: bool;
+    let mut _7: *mut u8;
+    let mut _10: u32;
+    let mut _11: ();
     {
         let mut storage = core::mem::MaybeUninit::<T18_Option>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
         _6 = false;
         _2.cast::<T18_Option>().write(_0);
         _6 = true;
-        _10 = <T18_Option as rt::Enum>::variant(_2);
+        _10 = <T18_Option as rt::Enum>::variant(_2, true);
         match _10 as u32 {
             1 => {
                 _6 = false;
@@ -4286,8 +4303,8 @@ pub unsafe fn f74_unwrap_or(mut _0: T18_Option, mut _1: u64) -> u64 {
 
 /// `wait::cases::fold`
 pub unsafe fn f75_fold(mut _0: u64, mut _1: u64) -> u64 {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: u64;
     _3 = _0 ^ _1;
     _2 = f72_wrapping_mul(_3, 1099511628211u64);
     return _2;
@@ -4295,10 +4312,10 @@ pub unsafe fn f75_fold(mut _0: u64, mut _1: u64) -> u64 {
 
 /// `wait::cases::fold_all`
 pub unsafe fn f76_fold_all(mut _0: u64, mut _1: *mut u8) -> u64 {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: T66_Iter = rt::zeroed();
-    let mut _4: T40_RefSlice = rt::zeroed();
-    let mut _5: T71_closure_1 = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: T66_Iter;
+    let mut _4: T40_RefSlice;
+    let mut _5: T71_closure_1;
     _4 = f24_words(_1);
     _3 = f139_iter(_4);
     _5 = T71_closure_1 {  };
@@ -4307,14 +4324,16 @@ pub unsafe fn f76_fold_all(mut _0: u64, mut _1: *mut u8) -> u64 {
 }
 
 /// `core::slice::iter::Iter::impl-Drop::drop<u8>`
+#[inline]
 pub unsafe fn f77_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `wait::signal::Signal::impl-Drop::drop`
+#[inline]
 pub unsafe fn f78_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f146_drop(_1);
     return ();
@@ -4322,22 +4341,22 @@ pub unsafe fn f78_drop(mut _0: *mut u8) -> () {
 
 /// `alloc::vec::impl-Drop-for-Vec-T-A::drop<u64, alloc::alloc::Global, impl core::ops::impl-Drop-for-T<u64>, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<alloc::alloc::Global>>`
 pub unsafe fn f79_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T21_Header = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T11_Global = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _19: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T21_Header;
+    let mut _3: *mut u8;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T11_Global;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
+    let mut _15: *mut u8;
+    let mut _19: ();
     _1 = _0;
     _3 = _1;
     _4 = f147_truncate(_3, 0usize);
@@ -4363,18 +4382,20 @@ pub unsafe fn f79_drop(mut _0: *mut u8) -> () {
 }
 
 /// `wait::queue::Queue::impl-Drop::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
+#[inline]
 pub unsafe fn f80_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f150_drop(_1);
     return ();
 }
 
 /// `wait::tasks::Tasks::impl-Drop::drop`
+#[inline]
 pub unsafe fn f81_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f151_drop(_1);
     return ();
@@ -4382,13 +4403,13 @@ pub unsafe fn f81_drop(mut _0: *mut u8) -> () {
 
 /// `std::sync::mutex::impl-Mutex-T-Leveled::lock<wait::table::WaitTable>`
 pub unsafe fn f82_lock(mut _0: *mut u8) -> T59_MutexGuard {
-    let mut _1: T59_MutexGuard = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
+    let mut _1: T59_MutexGuard;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
     _3 = _0;
     _2 = _3;
     _4 = f152_acquire(_2);
@@ -4401,17 +4422,17 @@ pub unsafe fn f82_lock(mut _0: *mut u8) -> T59_MutexGuard {
 
 /// `std::sync::mutex::impl-DerefMut-for-MutexGuard-T::deref_mut<wait::table::WaitTable>`
 pub unsafe fn f83_deref_mut(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    _2 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    _2 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _1 = _2;
     return _1;
 }
 
 /// `wait::table::impl-WaitTable::cancel`
 pub unsafe fn f84_cancel(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: ();
     _2 = _0.wrapping_add(40);
     _3 = f153_remove(_2, _1);
     return ();
@@ -4419,9 +4440,9 @@ pub unsafe fn f84_cancel(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `std::sync::mutex::impl-MutexGuard-T::unlock<wait::table::WaitTable>`
 pub unsafe fn f85_unlock(mut _0: T59_MutexGuard) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: () = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: ();
+    let mut _3: ();
     _1 = _0.f0;
     _2 = ();
     _3 = f154_release(_1);
@@ -4430,31 +4451,31 @@ pub unsafe fn f85_unlock(mut _0: T59_MutexGuard) -> () {
 
 /// `std::sync::mutex::impl-Deref-for-MutexGuard-T::deref<wait::table::WaitTable>`
 pub unsafe fn f86_deref(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    _2 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    _2 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _1 = _2;
     return _1;
 }
 
 /// `wait::table::impl-WaitTable::state`
 pub unsafe fn f87_state(mut _0: *mut u8) -> T8_State {
-    let mut _1: T8_State = rt::zeroed();
+    let mut _1: T8_State;
     _1 = _0.wrapping_add(8).cast::<T8_State>().read();
     return _1;
 }
 
 /// `wait::table::impl-WaitTable::change`
 pub unsafe fn f88_change(mut _0: *mut u8, mut _1: T8_State) -> T60_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T60_Vec = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: T8_State = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: () = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T60_Vec;
+    let mut _4: u64;
+    let mut _5: u64;
+    let mut _6: T8_State;
+    let mut _7: *mut u8;
+    let mut _8: ();
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T8_State>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -4476,19 +4497,19 @@ pub unsafe fn f88_change(mut _0: *mut u8, mut _1: T8_State) -> T60_Vec {
 
 /// `wait::ticket::deliver_all<wait::export::Waking, impl wait::export::impl-Dispatch-for-Waking>`
 pub unsafe fn f89_deliver_all(mut _0: T60_Vec, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T73_MutSlice = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: T74_Option = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T72_WokenTicket = rt::zeroed();
-    let mut _9: T72_WokenTicket = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: T60_Vec = rt::zeroed();
-    let mut _17: u32 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T73_MutSlice;
+    let mut _4: *mut u8;
+    let mut _5: ();
+    let mut _6: T74_Option;
+    let mut _7: *mut u8;
+    let mut _8: T72_WokenTicket;
+    let mut _9: T72_WokenTicket;
+    let mut _10: *mut u8;
+    let mut _11: ();
+    let mut _12: ();
+    let mut _13: T60_Vec;
+    let mut _17: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T60_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -4528,14 +4549,14 @@ pub unsafe fn f89_deliver_all(mut _0: T60_Vec, mut _1: *mut u8) -> () {
 
 /// `wait::table::impl-WaitTable::copy`
 pub unsafe fn f90_copy(mut _0: *mut u8) -> T7_WaitTable {
-    let mut _1: T7_WaitTable = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T8_State = rt::zeroed();
-    let mut _4: T7_WaitTable = rt::zeroed();
-    let mut _5: T9_Vec = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
+    let mut _1: T7_WaitTable;
+    let mut _2: *mut u8;
+    let mut _3: T8_State;
+    let mut _4: T7_WaitTable;
+    let mut _5: T9_Vec;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _11: ();
     {
         let mut storage = core::mem::MaybeUninit::<T7_WaitTable>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -4554,11 +4575,11 @@ pub unsafe fn f90_copy(mut _0: *mut u8) -> T7_WaitTable {
 
 /// `std::sync::mutex::impl-Mutex-T-Leveled::with_level<wait::table::WaitTable>`
 pub unsafe fn f91_with_level(mut _0: T7_WaitTable) -> T3_Mutex {
-    let mut _1: T3_Mutex = rt::zeroed();
-    let mut _2: T4_UnsafeCell = rt::zeroed();
-    let mut _3: T5_RawLock = rt::zeroed();
-    let mut _4: T6_UnsafeCell = rt::zeroed();
-    let mut _5: T15_PhantomData = rt::zeroed();
+    let mut _1: T3_Mutex;
+    let mut _2: T4_UnsafeCell;
+    let mut _3: T5_RawLock;
+    let mut _4: T6_UnsafeCell;
+    let mut _5: T15_PhantomData;
     _3 = f165_unlocked();
     _2 = f166_new(_3);
     _4 = f167_new(_0);
@@ -4569,10 +4590,10 @@ pub unsafe fn f91_with_level(mut _0: T7_WaitTable) -> T3_Mutex {
 
 /// `wait::table::impl-WaitTable::new`
 pub unsafe fn f92_new(mut _0: T8_State) -> T7_WaitTable {
-    let mut _1: T7_WaitTable = rt::zeroed();
-    let mut _2: T8_State = rt::zeroed();
-    let mut _3: T9_Vec = rt::zeroed();
-    let mut _4: T12_Ledger = rt::zeroed();
+    let mut _1: T7_WaitTable;
+    let mut _2: T8_State;
+    let mut _3: T9_Vec;
+    let mut _4: T12_Ledger;
     _2 = _0;
     _3 = f168_new();
     _4 = f169_new();
@@ -4582,16 +4603,16 @@ pub unsafe fn f92_new(mut _0: T8_State) -> T7_WaitTable {
 
 /// `wait::table::impl-WaitTable::poll`
 pub unsafe fn f93_poll(mut _0: *mut u8, mut _1: T16_WaitKey) -> T62_Poll {
-    let mut _2: T62_Poll = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: T16_WaitKey = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T62_Poll = rt::zeroed();
-    let mut _7: T44_Wait = rt::zeroed();
-    let mut _8: u64 = rt::zeroed();
-    let mut _9: T16_WaitKey = rt::zeroed();
-    let mut _10: T45_Seen = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
+    let mut _2: T62_Poll;
+    let mut _3: bool;
+    let mut _4: T16_WaitKey;
+    let mut _5: *mut u8;
+    let mut _6: T62_Poll;
+    let mut _7: T44_Wait;
+    let mut _8: u64;
+    let mut _9: T16_WaitKey;
+    let mut _10: T45_Seen;
+    let mut _11: *mut u8;
     _4 = _1;
     _5 = _0.wrapping_add(8);
     _3 = f170_eval(_4, _5);
@@ -4609,11 +4630,12 @@ pub unsafe fn f93_poll(mut _0: *mut u8, mut _1: T16_WaitKey) -> T62_Poll {
 }
 
 /// `wait::table::Poll::impl-Drop::drop<(), wait::table::Wait, impl core::ops::impl-Drop-for-T<()>, impl wait::table::Wait::impl-Drop>`
+#[inline]
 pub unsafe fn f94_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _4: u32 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    _4 = <T62_Poll as rt::Enum>::variant(_0);
+    let mut _1: *mut u8;
+    let mut _4: u32;
+    let mut _5: ();
+    _4 = <T62_Poll as rt::Enum>::variant(_0, true);
     match _4 as u32 {
         0 => {
             _1 = _0;
@@ -4633,32 +4655,35 @@ pub unsafe fn f94_drop(mut _0: *mut u8) -> () {
 }
 
 /// `core::ops::impl-Drop-for-T::drop<wait::state::State>`
+#[inline]
 pub unsafe fn f95_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `wait::table::Wait::impl-Drop::drop`
+#[inline]
 pub unsafe fn f96_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0.wrapping_add(24);
     _5 = f173_drop(_1);
     return ();
 }
 
 /// `core::ops::impl-Drop-for-T::drop<wait::signal::Refused>`
+#[inline]
 pub unsafe fn f97_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `wait::table::impl-WaitTable::wait_for`
 pub unsafe fn f98_wait_for(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) -> T48_Registered {
-    let mut _3: T48_Registered = rt::zeroed();
-    let mut _4: T62_Poll = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T44_Wait = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _11: u32 = rt::zeroed();
+    let mut _3: T48_Registered;
+    let mut _4: T62_Poll;
+    let mut _5: *mut u8;
+    let mut _6: T44_Wait;
+    let mut _7: *mut u8;
+    let mut _11: u32;
     _5 = _0;
     _4 = f93_poll(_5, _2);
     _11 = rt::Enum::variant_of(&_4);
@@ -4679,10 +4704,11 @@ pub unsafe fn f98_wait_for(mut _0: *mut u8, mut _1: u64, mut _2: T16_WaitKey) ->
 }
 
 /// `alloc::vec::buffer::dangling_address<u64>`
+#[inline]
 pub unsafe fn f99_dangling_address() -> usize {
-    let mut _0: usize = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
+    let mut _0: usize;
+    let mut _1: usize;
+    let mut _2: bool;
     _1 = align_of::<u64>();
     _2 = _1 < 16usize;
     if _2 {
@@ -4695,45 +4721,45 @@ pub unsafe fn f99_dangling_address() -> usize {
 
 /// `wait::table::impl-WaitTable::write`
 pub unsafe fn f100_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: u64 = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: u64 = rt::zeroed();
-    let mut _19: usize = rt::zeroed();
-    let mut _20: *mut u8 = rt::zeroed();
-    let mut _21: () = rt::zeroed();
-    let mut _22: T75_Iter = rt::zeroed();
-    let mut _23: T76_RefSlice = rt::zeroed();
-    let mut _24: *mut u8 = rt::zeroed();
-    let mut _25: *mut u8 = rt::zeroed();
-    let mut _26: T58_Option = rt::zeroed();
-    let mut _27: *mut u8 = rt::zeroed();
-    let mut _28: *mut u8 = rt::zeroed();
-    let mut _29: u64 = rt::zeroed();
-    let mut _30: u64 = rt::zeroed();
-    let mut _31: T77_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _32: T16_WaitKey = rt::zeroed();
-    let mut _34: *mut u8 = rt::zeroed();
-    let mut _35: u64 = rt::zeroed();
-    let mut _36: () = rt::zeroed();
-    let mut _37: *mut u8 = rt::zeroed();
-    let mut _38: () = rt::zeroed();
-    let mut _39: *mut u8 = rt::zeroed();
-    let mut _40: () = rt::zeroed();
-    let mut _41: *mut u8 = rt::zeroed();
-    let mut _44: u32 = rt::zeroed();
-    let mut _45: () = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: u64;
+    let mut _4: u64;
+    let mut _5: bool;
+    let mut _6: *mut u8;
+    let mut _7: ();
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: *mut u8;
+    let mut _11: ();
+    let mut _13: *mut u8;
+    let mut _14: u64;
+    let mut _15: ();
+    let mut _17: *mut u8;
+    let mut _18: u64;
+    let mut _19: usize;
+    let mut _20: *mut u8;
+    let mut _21: ();
+    let mut _22: T75_Iter;
+    let mut _23: T76_RefSlice;
+    let mut _24: *mut u8;
+    let mut _25: *mut u8;
+    let mut _26: T58_Option;
+    let mut _27: *mut u8;
+    let mut _28: *mut u8;
+    let mut _29: u64;
+    let mut _30: u64;
+    let mut _31: T77_generated_5515cc7a453fbe40;
+    let mut _32: T16_WaitKey;
+    let mut _34: *mut u8;
+    let mut _35: u64;
+    let mut _36: ();
+    let mut _37: *mut u8;
+    let mut _38: ();
+    let mut _39: *mut u8;
+    let mut _40: ();
+    let mut _41: *mut u8;
+    let mut _44: u32;
+    let mut _45: ();
     _2 = _0.wrapping_add(8).cast::<u64>().read();
     _3 = _0.wrapping_add(16).cast::<u64>().read();
     _4 = _0.wrapping_add(24).cast::<u64>().read();
@@ -4801,13 +4827,13 @@ pub unsafe fn f100_write(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `std::sync::mutex::impl-Mutex-T-Leveled::lock<wait::queue::Queued<u64>>`
 pub unsafe fn f101_lock(mut _0: *mut u8) -> T63_MutexGuard {
-    let mut _1: T63_MutexGuard = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
+    let mut _1: T63_MutexGuard;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
     _3 = _0;
     _2 = _3;
     _4 = f152_acquire(_2);
@@ -4820,18 +4846,18 @@ pub unsafe fn f101_lock(mut _0: *mut u8) -> T63_MutexGuard {
 
 /// `std::sync::mutex::impl-DerefMut-for-MutexGuard-T::deref_mut<wait::queue::Queued<u64>>`
 pub unsafe fn f102_deref_mut(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    _2 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    _2 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _1 = _2;
     return _1;
 }
 
 /// `std::sync::mutex::impl-MutexGuard-T::unlock<wait::queue::Queued<u64>>`
 pub unsafe fn f103_unlock(mut _0: T63_MutexGuard) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: () = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: ();
+    let mut _3: ();
     _1 = _0.f0;
     _2 = ();
     _3 = f154_release(_1);
@@ -4840,31 +4866,31 @@ pub unsafe fn f103_unlock(mut _0: T63_MutexGuard) -> () {
 
 /// `std::sync::mutex::impl-Deref-for-MutexGuard-T::deref<wait::queue::Queued<u64>>`
 pub unsafe fn f104_deref(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    _2 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    _2 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _1 = _2;
     return _1;
 }
 
 /// `std::collections::vec_deque::impl-Clone-for-VecDeque-T::clone<u64, impl core::clone::impl-Clone-for-T<u64>>`
 pub unsafe fn f105_clone(mut _0: *mut u8) -> T27_VecDeque {
-    let mut _1: T27_VecDeque = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: T40_RefSlice = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T78_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: T20_Vec = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T40_RefSlice = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: T40_RefSlice = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _16: T20_Vec = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _19: usize = rt::zeroed();
+    let mut _1: T27_VecDeque;
+    let mut _2: T40_RefSlice;
+    let mut _3: T40_RefSlice;
+    let mut _4: *mut u8;
+    let mut _5: T78_generated_5515cc7a453fbe40;
+    let mut _6: usize;
+    let mut _7: T20_Vec;
+    let mut _9: *mut u8;
+    let mut _10: T40_RefSlice;
+    let mut _11: ();
+    let mut _13: *mut u8;
+    let mut _14: T40_RefSlice;
+    let mut _15: ();
+    let mut _16: T20_Vec;
+    let mut _17: *mut u8;
+    let mut _19: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -4892,11 +4918,11 @@ pub unsafe fn f105_clone(mut _0: *mut u8) -> T27_VecDeque {
 
 /// `std::sync::mutex::impl-Mutex-T-Leveled::with_level<wait::queue::Queued<u64>>`
 pub unsafe fn f106_with_level(mut _0: T26_Queued) -> T24_Mutex {
-    let mut _1: T24_Mutex = rt::zeroed();
-    let mut _2: T4_UnsafeCell = rt::zeroed();
-    let mut _3: T5_RawLock = rt::zeroed();
-    let mut _4: T25_UnsafeCell = rt::zeroed();
-    let mut _5: T15_PhantomData = rt::zeroed();
+    let mut _1: T24_Mutex;
+    let mut _2: T4_UnsafeCell;
+    let mut _3: T5_RawLock;
+    let mut _4: T25_UnsafeCell;
+    let mut _5: T15_PhantomData;
     _3 = f165_unlocked();
     _2 = f166_new(_3);
     _4 = f185_new(_0);
@@ -4906,23 +4932,26 @@ pub unsafe fn f106_with_level(mut _0: T26_Queued) -> T24_Mutex {
 }
 
 /// `core::num::nonzero::impl-Integer-for-usize::is_zero`
+#[inline]
 pub unsafe fn f107_is_zero(mut _0: usize) -> bool {
-    let mut _1: bool = rt::zeroed();
+    let mut _1: bool;
     _1 = _0 == 0usize;
     return _1;
 }
 
 /// `core::num::nonzero::impl-Integer-for-usize::wrap`
+#[inline]
 pub unsafe fn f108_wrap(mut _0: usize) -> T50_InnerUsize {
-    let mut _1: T50_InnerUsize = rt::zeroed();
+    let mut _1: T50_InnerUsize;
     _1 = f186_of(_0);
     return _1;
 }
 
 /// `core::num::nonzero::impl-NonZero-T::get<usize, impl core::num::nonzero::impl-Integer-for-usize>`
+#[inline]
 pub unsafe fn f109_get(mut _0: T49_NonZero) -> usize {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: T50_InnerUsize = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: T50_InnerUsize;
     _2 = _0.f0;
     _1 = f187_unwrap(_2);
     return _1;
@@ -4930,11 +4959,11 @@ pub unsafe fn f109_get(mut _0: T49_NonZero) -> usize {
 
 /// `wait::queue::impl-Queued-T::new<u64>`
 pub unsafe fn f110_new(mut _0: usize) -> T26_Queued {
-    let mut _1: T26_Queued = rt::zeroed();
-    let mut _2: T8_State = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
-    let mut _4: T7_WaitTable = rt::zeroed();
-    let mut _5: T27_VecDeque = rt::zeroed();
+    let mut _1: T26_Queued;
+    let mut _2: T8_State;
+    let mut _3: u64;
+    let mut _4: T7_WaitTable;
+    let mut _5: T27_VecDeque;
     _3 = _0 as u64;
     _2 = T8_State { f0: 0u64, f1: 0u64, f2: _3, f3: false };
     _4 = f92_new(_2);
@@ -4945,21 +4974,21 @@ pub unsafe fn f110_new(mut _0: usize) -> T26_Queued {
 
 /// `wait::queue::impl-Queued-T::pop<u64>`
 pub unsafe fn f111_pop(mut _0: *mut u8) -> T64_generated_5515cc7a453fbe40 {
-    let mut _1: T64_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _2: T8_State = rt::zeroed();
-    let mut _3: T18_Option = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T18_Option = rt::zeroed();
-    let mut _7: T60_Vec = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T8_State = rt::zeroed();
-    let mut _11: u64 = rt::zeroed();
-    let mut _12: u64 = rt::zeroed();
-    let mut _13: u64 = rt::zeroed();
-    let mut _14: u64 = rt::zeroed();
-    let mut _15: u64 = rt::zeroed();
-    let mut _16: bool = rt::zeroed();
+    let mut _1: T64_generated_5515cc7a453fbe40;
+    let mut _2: T8_State;
+    let mut _3: T18_Option;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: T18_Option;
+    let mut _7: T60_Vec;
+    let mut _9: *mut u8;
+    let mut _10: T8_State;
+    let mut _11: u64;
+    let mut _12: u64;
+    let mut _13: u64;
+    let mut _14: u64;
+    let mut _15: u64;
+    let mut _16: bool;
     _4 = _0;
     _2 = f87_state(_4);
     _5 = _0.wrapping_add(rt::pick(56, 64));
@@ -4979,11 +5008,12 @@ pub unsafe fn f111_pop(mut _0: *mut u8) -> T64_generated_5515cc7a453fbe40 {
 }
 
 /// `core::option::Option::impl-Drop::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
+#[inline]
 pub unsafe fn f112_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _4: u32 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    _4 = <T18_Option as rt::Enum>::variant(_0);
+    let mut _1: *mut u8;
+    let mut _4: u32;
+    let mut _5: ();
+    _4 = <T18_Option as rt::Enum>::variant(_0, true);
     match _4 as u32 {
         0 => {
             return ();
@@ -5001,10 +5031,11 @@ pub unsafe fn f112_drop(mut _0: *mut u8) -> () {
 }
 
 /// `core::option::impl-Option-T::take<u64>`
+#[inline]
 pub unsafe fn f113_take(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T18_Option = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _3: *mut u8;
+    let mut _4: T18_Option;
     _4 = T18_Option::v0();
     _3 = _0;
     _1 = f191_replace(_3, _4);
@@ -5013,19 +5044,19 @@ pub unsafe fn f113_take(mut _0: *mut u8) -> T18_Option {
 
 /// `wait::queue::impl-Queued-T::push<u64>`
 pub unsafe fn f114_push(mut _0: *mut u8, mut _1: u64) -> T60_Vec {
-    let mut _2: T60_Vec = rt::zeroed();
-    let mut _3: T8_State = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T8_State = rt::zeroed();
-    let mut _10: u64 = rt::zeroed();
-    let mut _11: u64 = rt::zeroed();
-    let mut _12: u64 = rt::zeroed();
-    let mut _13: u64 = rt::zeroed();
-    let mut _14: u64 = rt::zeroed();
-    let mut _15: bool = rt::zeroed();
+    let mut _2: T60_Vec;
+    let mut _3: T8_State;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: ();
+    let mut _8: *mut u8;
+    let mut _9: T8_State;
+    let mut _10: u64;
+    let mut _11: u64;
+    let mut _12: u64;
+    let mut _13: u64;
+    let mut _14: u64;
+    let mut _15: bool;
     _4 = _0;
     _3 = f87_state(_4);
     _5 = _0.wrapping_add(rt::pick(56, 64));
@@ -5043,11 +5074,12 @@ pub unsafe fn f114_push(mut _0: *mut u8, mut _1: u64) -> T60_Vec {
 }
 
 /// `core::result::Result::impl-Drop::drop<(), wait::queue::Closed, impl core::ops::impl-Drop-for-T<()>, impl core::ops::impl-Drop-for-T<wait::queue::Closed>>`
+#[inline]
 pub unsafe fn f115_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _4: u32 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    _4 = <T54_Result as rt::Enum>::variant(_0);
+    let mut _1: *mut u8;
+    let mut _4: u32;
+    let mut _5: ();
+    _4 = <T54_Result as rt::Enum>::variant(_0, true);
     match _4 as u32 {
         0 => {
             _1 = _0.wrapping_add(1);
@@ -5067,17 +5099,18 @@ pub unsafe fn f115_drop(mut _0: *mut u8) -> () {
 }
 
 /// `std::collections::vec_deque::iter::impl-VecDeque-T::iter<u64>`
+#[inline]
 pub unsafe fn f116_iter(mut _0: *mut u8) -> T65_Iter {
-    let mut _1: T65_Iter = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: T40_RefSlice = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T78_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: T79_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _9: T66_Iter = rt::zeroed();
-    let mut _10: T66_Iter = rt::zeroed();
+    let mut _1: T65_Iter;
+    let mut _2: T40_RefSlice;
+    let mut _3: T40_RefSlice;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: T78_generated_5515cc7a453fbe40;
+    let mut _7: usize;
+    let mut _8: T79_generated_5515cc7a453fbe40;
+    let mut _9: T66_Iter;
+    let mut _10: T66_Iter;
     {
         let mut storage = core::mem::MaybeUninit::<T79_generated_5515cc7a453fbe40>::uninit();
         _5 = (&raw mut storage).cast::<u8>();
@@ -5096,13 +5129,14 @@ pub unsafe fn f116_iter(mut _0: *mut u8) -> T65_Iter {
 }
 
 /// `std::collections::vec_deque::iter::impl-Iterator-for-Iter-a-T::next<u64>`
+#[inline]
 pub unsafe fn f117_next(mut _0: *mut u8) -> T58_Option {
-    let mut _1: T58_Option = rt::zeroed();
-    let mut _2: T58_Option = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _9: u32 = rt::zeroed();
+    let mut _1: T58_Option;
+    let mut _2: T58_Option;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _9: u32;
     _3 = _0;
     _2 = f140_next(_3);
     _9 = rt::Enum::variant_of(&_2);
@@ -5123,21 +5157,22 @@ pub unsafe fn f117_next(mut _0: *mut u8) -> T58_Option {
 }
 
 /// `alloc::vec::impl-Vec-T-A::push<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f118_push(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: () = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: ();
+    let mut _15: usize;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -5147,12 +5182,12 @@ pub unsafe fn f118_push(mut _0: *mut u8, mut _1: u64) -> () {
         _8 = size_of::<u64>();
         _7 = f194_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
-        _11 = _2.cast::<*mut u8>().read();
+        _11 = rt::non_null(_2.cast::<*mut u8>().read());
         _9 = f195_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
-    _13 = _2.cast::<*mut u8>().read();
+    _13 = rt::non_null(_2.cast::<*mut u8>().read());
     _12 = f196_slot(_13, _4);
     _12.cast::<u64>().write(_1);
     _14 = ();
@@ -5162,9 +5197,10 @@ pub unsafe fn f118_push(mut _0: *mut u8, mut _1: u64) -> () {
 }
 
 /// `std::collections::vec_deque::iter::Iter::impl-Drop::drop<u64>`
+#[inline]
 pub unsafe fn f119_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f141_drop(_1);
     _1 = _0.wrapping_add(rt::pick(12, 24));
@@ -5174,13 +5210,13 @@ pub unsafe fn f119_drop(mut _0: *mut u8) -> () {
 
 /// `std::sync::mutex::impl-Mutex-T-Leveled::lock<wait::tasks::Board>`
 pub unsafe fn f120_lock(mut _0: *mut u8) -> T67_MutexGuard {
-    let mut _1: T67_MutexGuard = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
+    let mut _1: T67_MutexGuard;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
     _3 = _0;
     _2 = _3;
     _4 = f152_acquire(_2);
@@ -5193,27 +5229,27 @@ pub unsafe fn f120_lock(mut _0: *mut u8) -> T67_MutexGuard {
 
 /// `std::sync::mutex::impl-Deref-for-MutexGuard-T::deref<wait::tasks::Board>`
 pub unsafe fn f121_deref(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    _2 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    _2 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _1 = _2;
     return _1;
 }
 
 /// `alloc::vec::impl-Clone-for-Vec-T-A::clone<wait::tasks::Slot, alloc::alloc::Global, impl wait::tasks::Slot::impl-Clone, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f122_clone(mut _0: *mut u8) -> T38_Vec {
-    let mut _1: T38_Vec = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T11_Global = rt::zeroed();
-    let mut _6: T38_Vec = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T69_RefSlice = rt::zeroed();
-    let mut _10: T69_RefSlice = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _1: T38_Vec;
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: T11_Global;
+    let mut _6: T38_Vec;
+    let mut _8: *mut u8;
+    let mut _9: T69_RefSlice;
+    let mut _10: T69_RefSlice;
+    let mut _11: ();
+    let mut _12: *mut u8;
+    let mut _14: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T38_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -5235,18 +5271,18 @@ pub unsafe fn f122_clone(mut _0: *mut u8) -> T38_Vec {
 
 /// `alloc::vec::impl-Clone-for-Vec-T-A::clone<u64, alloc::alloc::Global, impl core::clone::impl-Clone-for-T<u64>, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f123_clone(mut _0: *mut u8) -> T20_Vec {
-    let mut _1: T20_Vec = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T11_Global = rt::zeroed();
-    let mut _6: T20_Vec = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T40_RefSlice = rt::zeroed();
-    let mut _10: T40_RefSlice = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _1: T20_Vec;
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: T11_Global;
+    let mut _6: T20_Vec;
+    let mut _8: *mut u8;
+    let mut _9: T40_RefSlice;
+    let mut _10: T40_RefSlice;
+    let mut _11: ();
+    let mut _12: *mut u8;
+    let mut _14: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -5268,9 +5304,9 @@ pub unsafe fn f123_clone(mut _0: *mut u8) -> T20_Vec {
 
 /// `std::sync::mutex::impl-MutexGuard-T::unlock<wait::tasks::Board>`
 pub unsafe fn f124_unlock(mut _0: T67_MutexGuard) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: () = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: ();
+    let mut _3: ();
     _1 = _0.f0;
     _2 = ();
     _3 = f154_release(_1);
@@ -5279,11 +5315,11 @@ pub unsafe fn f124_unlock(mut _0: T67_MutexGuard) -> () {
 
 /// `std::sync::mutex::impl-Mutex-T-Leveled::with_level<wait::tasks::Board>`
 pub unsafe fn f125_with_level(mut _0: T37_Board) -> T35_Mutex {
-    let mut _1: T35_Mutex = rt::zeroed();
-    let mut _2: T4_UnsafeCell = rt::zeroed();
-    let mut _3: T5_RawLock = rt::zeroed();
-    let mut _4: T36_UnsafeCell = rt::zeroed();
-    let mut _5: T15_PhantomData = rt::zeroed();
+    let mut _1: T35_Mutex;
+    let mut _2: T4_UnsafeCell;
+    let mut _3: T5_RawLock;
+    let mut _4: T36_UnsafeCell;
+    let mut _5: T15_PhantomData;
     _3 = f165_unlocked();
     _2 = f166_new(_3);
     _4 = f203_new(_0);
@@ -5294,30 +5330,30 @@ pub unsafe fn f125_with_level(mut _0: T37_Board) -> T35_Mutex {
 
 /// `std::sync::mutex::impl-DerefMut-for-MutexGuard-T::deref_mut<wait::tasks::Board>`
 pub unsafe fn f126_deref_mut(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    _2 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    _2 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _1 = _2;
     return _1;
 }
 
 /// `wait::tasks::impl-Board::finish`
 pub unsafe fn f127_finish(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T80_Option = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T81_Slot = rt::zeroed();
-    let mut _8: T70_Stage = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: T81_Slot = rt::zeroed();
-    let mut _12: T70_Stage = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _19: u32 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T80_Option;
+    let mut _5: bool;
+    let mut _6: *mut u8;
+    let mut _7: T81_Slot;
+    let mut _8: T70_Stage;
+    let mut _9: ();
+    let mut _10: *mut u8;
+    let mut _11: T81_Slot;
+    let mut _12: T70_Stage;
+    let mut _13: ();
+    let mut _14: *mut u8;
+    let mut _15: ();
+    let mut _19: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T80_Option>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -5326,7 +5362,7 @@ pub unsafe fn f127_finish(mut _0: *mut u8, mut _1: u64) -> () {
         _2.cast::<T80_Option>().write(_4);
         'b0: {
             'b1: {
-                _19 = <T80_Option as rt::Enum>::variant(_2);
+                _19 = <T80_Option as rt::Enum>::variant(_2, true);
                 match _19 as u32 {
                     1 => {
                     }
@@ -5336,7 +5372,7 @@ pub unsafe fn f127_finish(mut _0: *mut u8, mut _1: u64) -> () {
                 }
                 'b2: {
                     'b3: {
-                        _19 = <T70_Stage as rt::Enum>::variant(_2);
+                        _19 = <T70_Stage as rt::Enum>::variant(_2, true);
                         match _19 as u32 {
                             2 => {
                             }
@@ -5347,7 +5383,7 @@ pub unsafe fn f127_finish(mut _0: *mut u8, mut _1: u64) -> () {
                         break 'b2;
                     }
                     'b4: {
-                        _19 = <T70_Stage as rt::Enum>::variant(_2);
+                        _19 = <T70_Stage as rt::Enum>::variant(_2, true);
                         match _19 as u32 {
                             3 => {
                             }
@@ -5384,10 +5420,10 @@ pub unsafe fn f127_finish(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `wait::tasks::impl-Board::new`
 pub unsafe fn f128_new() -> T37_Board {
-    let mut _0: T37_Board = rt::zeroed();
-    let mut _1: T38_Vec = rt::zeroed();
-    let mut _2: T27_VecDeque = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
+    let mut _0: T37_Board;
+    let mut _1: T38_Vec;
+    let mut _2: T27_VecDeque;
+    let mut _3: T20_Vec;
     _1 = f206_new();
     _2 = f188_new();
     _3 = f46_new();
@@ -5397,17 +5433,17 @@ pub unsafe fn f128_new() -> T37_Board {
 
 /// `wait::tasks::impl-Board::next`
 pub unsafe fn f129_next(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: T18_Option = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: T18_Option = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T81_Slot = rt::zeroed();
-    let mut _9: T70_Stage = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _14: u32 = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: u64;
+    let mut _3: T18_Option;
+    let mut _4: *mut u8;
+    let mut _5: u64;
+    let mut _6: T18_Option;
+    let mut _7: *mut u8;
+    let mut _8: T81_Slot;
+    let mut _9: T70_Stage;
+    let mut _10: ();
+    let mut _14: u32;
     _4 = _0.wrapping_add(rt::pick(12, 24));
     _3 = f189_pop_front(_4);
     _14 = rt::Enum::variant_of(&_3);
@@ -5434,20 +5470,20 @@ pub unsafe fn f129_next(mut _0: *mut u8) -> T18_Option {
 
 /// `wait::tasks::impl-Board::park`
 pub unsafe fn f130_park(mut _0: *mut u8, mut _1: u64) -> bool {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T80_Option = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T81_Slot = rt::zeroed();
-    let mut _8: T70_Stage = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: T81_Slot = rt::zeroed();
-    let mut _12: T70_Stage = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _19: u32 = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T80_Option;
+    let mut _6: *mut u8;
+    let mut _7: T81_Slot;
+    let mut _8: T70_Stage;
+    let mut _9: ();
+    let mut _10: *mut u8;
+    let mut _11: T81_Slot;
+    let mut _12: T70_Stage;
+    let mut _13: ();
+    let mut _14: *mut u8;
+    let mut _15: ();
+    let mut _19: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T80_Option>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -5455,10 +5491,10 @@ pub unsafe fn f130_park(mut _0: *mut u8, mut _1: u64) -> bool {
         _5 = f204_stage_of(_4, _1);
         _3.cast::<T80_Option>().write(_5);
         'b0: {
-            _19 = <T80_Option as rt::Enum>::variant(_3);
+            _19 = <T80_Option as rt::Enum>::variant(_3, true);
             match _19 as u32 {
                 1 => {
-                    _19 = <T70_Stage as rt::Enum>::variant(_3);
+                    _19 = <T70_Stage as rt::Enum>::variant(_3, true);
                     match _19 as u32 {
                         2 => {
                             'b1: {
@@ -5496,10 +5532,11 @@ pub unsafe fn f130_park(mut _0: *mut u8, mut _1: u64) -> bool {
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::len<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f131_len(mut _0: *mut u8) -> usize {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = _3;
     _1 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -5507,21 +5544,22 @@ pub unsafe fn f131_len(mut _0: *mut u8) -> usize {
 }
 
 /// `alloc::vec::impl-DerefSlice-for-Vec-T-A::deref<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f132_deref(mut _0: *mut u8) -> T69_RefSlice {
-    let mut _1: T69_RefSlice = rt::zeroed();
-    let mut _2: T69_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T69_RefSlice = rt::zeroed();
-    let mut _6: T69_RefSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T69_RefSlice;
+    let mut _2: T69_RefSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T69_RefSlice;
+    let mut _6: T69_RefSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f207_from_raw_parts(_7, _9);
@@ -5539,10 +5577,10 @@ pub unsafe fn f132_deref(mut _0: *mut u8) -> T69_RefSlice {
 
 /// `core::slice::iter::impl-RefSlice-a-T::iter<wait::tasks::Slot>`
 pub unsafe fn f133_iter(mut _0: T69_RefSlice) -> T68_Iter {
-    let mut _1: T68_Iter = rt::zeroed();
-    let mut _2: T69_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _1: T68_Iter;
+    let mut _2: T69_RefSlice;
+    let mut _3: *mut u8;
+    let mut _5: usize;
     _5 = _0.f1;
     _3 = _0.f0;
     _2 = T69_RefSlice { f0: _3, f1: _5 };
@@ -5552,18 +5590,18 @@ pub unsafe fn f133_iter(mut _0: T69_RefSlice) -> T68_Iter {
 
 /// `core::slice::iter::impl-Iterator-for-Iter-a-T::next<wait::tasks::Slot>`
 pub unsafe fn f134_next(mut _0: *mut u8) -> T58_Option {
-    let mut _1: T58_Option = rt::zeroed();
-    let mut _2: T69_RefSlice = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T58_Option = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
+    let mut _1: T58_Option;
+    let mut _2: T69_RefSlice;
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: T58_Option;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
+    let mut _16: *mut u8;
     _2 = _0.cast::<T69_RefSlice>().read();
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = _2.f1;
@@ -5587,8 +5625,8 @@ pub unsafe fn f134_next(mut _0: *mut u8) -> T58_Option {
 
 /// `wait::tasks::impl-Stage::word`
 pub unsafe fn f135_word(mut _0: T70_Stage) -> u64 {
-    let mut _1: u64 = rt::zeroed();
-    let mut _5: u32 = rt::zeroed();
+    let mut _1: u64;
+    let mut _5: u32;
     _5 = rt::Enum::variant_of(&_0);
     match _5 as u32 {
         0 => {
@@ -5617,33 +5655,36 @@ pub unsafe fn f135_word(mut _0: T70_Stage) -> u64 {
 }
 
 /// `core::slice::iter::Iter::impl-Drop::drop<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f136_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `std::collections::vec_deque::impl-VecDeque-T::len<u64>`
+#[inline]
 pub unsafe fn f137_len(mut _0: *mut u8) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
     return _1;
 }
 
 /// `alloc::vec::impl-DerefSlice-for-Vec-T-A::deref<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f138_deref(mut _0: *mut u8) -> T40_RefSlice {
-    let mut _1: T40_RefSlice = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T40_RefSlice = rt::zeroed();
-    let mut _6: T40_RefSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T40_RefSlice;
+    let mut _2: T40_RefSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T40_RefSlice;
+    let mut _6: T40_RefSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f208_from_raw_parts(_7, _9);
@@ -5661,10 +5702,10 @@ pub unsafe fn f138_deref(mut _0: *mut u8) -> T40_RefSlice {
 
 /// `core::slice::iter::impl-RefSlice-a-T::iter<u64>`
 pub unsafe fn f139_iter(mut _0: T40_RefSlice) -> T66_Iter {
-    let mut _1: T66_Iter = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _1: T66_Iter;
+    let mut _2: T40_RefSlice;
+    let mut _3: *mut u8;
+    let mut _5: usize;
     _5 = _0.f1;
     _3 = _0.f0;
     _2 = T40_RefSlice { f0: _3, f1: _5 };
@@ -5674,18 +5715,18 @@ pub unsafe fn f139_iter(mut _0: T40_RefSlice) -> T66_Iter {
 
 /// `core::slice::iter::impl-Iterator-for-Iter-a-T::next<u64>`
 pub unsafe fn f140_next(mut _0: *mut u8) -> T58_Option {
-    let mut _1: T58_Option = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T58_Option = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
+    let mut _1: T58_Option;
+    let mut _2: T40_RefSlice;
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: T58_Option;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
+    let mut _16: *mut u8;
     _2 = _0.cast::<T40_RefSlice>().read();
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = _2.f1;
@@ -5708,36 +5749,37 @@ pub unsafe fn f140_next(mut _0: *mut u8) -> T58_Option {
 }
 
 /// `core::slice::iter::Iter::impl-Drop::drop<u64>`
+#[inline]
 pub unsafe fn f141_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `wait::tasks::impl-Board::spawn`
 pub unsafe fn f142_spawn(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: T18_Option = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: u64 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T81_Slot = rt::zeroed();
-    let mut _9: T70_Stage = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: T18_Option = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: bool = rt::zeroed();
-    let mut _17: T18_Option = rt::zeroed();
-    let mut _19: *mut u8 = rt::zeroed();
-    let mut _20: T81_Slot = rt::zeroed();
-    let mut _21: T70_Stage = rt::zeroed();
-    let mut _22: () = rt::zeroed();
-    let mut _23: *mut u8 = rt::zeroed();
-    let mut _24: () = rt::zeroed();
-    let mut _28: u32 = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: u64;
+    let mut _3: T18_Option;
+    let mut _4: *mut u8;
+    let mut _5: u64;
+    let mut _6: u64;
+    let mut _7: *mut u8;
+    let mut _8: T81_Slot;
+    let mut _9: T70_Stage;
+    let mut _10: ();
+    let mut _11: *mut u8;
+    let mut _12: ();
+    let mut _13: T18_Option;
+    let mut _14: usize;
+    let mut _15: *mut u8;
+    let mut _16: bool;
+    let mut _17: T18_Option;
+    let mut _19: *mut u8;
+    let mut _20: T81_Slot;
+    let mut _21: T70_Stage;
+    let mut _22: ();
+    let mut _23: *mut u8;
+    let mut _24: ();
+    let mut _28: u32;
     'b0: {
         'b1: {
             _4 = _0.wrapping_add(rt::pick(28, 56));
@@ -5782,20 +5824,20 @@ pub unsafe fn f142_spawn(mut _0: *mut u8) -> T18_Option {
 
 /// `wait::tasks::impl-Board::wake`
 pub unsafe fn f143_wake(mut _0: *mut u8, mut _1: u64) -> bool {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T80_Option = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T81_Slot = rt::zeroed();
-    let mut _8: T70_Stage = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: T81_Slot = rt::zeroed();
-    let mut _14: T70_Stage = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _19: u32 = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T80_Option;
+    let mut _6: *mut u8;
+    let mut _7: T81_Slot;
+    let mut _8: T70_Stage;
+    let mut _9: ();
+    let mut _10: *mut u8;
+    let mut _11: ();
+    let mut _12: *mut u8;
+    let mut _13: T81_Slot;
+    let mut _14: T70_Stage;
+    let mut _15: ();
+    let mut _19: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T80_Option>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -5803,10 +5845,10 @@ pub unsafe fn f143_wake(mut _0: *mut u8, mut _1: u64) -> bool {
         _5 = f204_stage_of(_4, _1);
         _3.cast::<T80_Option>().write(_5);
         'b0: {
-            _19 = <T80_Option as rt::Enum>::variant(_3);
+            _19 = <T80_Option as rt::Enum>::variant(_3, true);
             match _19 as u32 {
                 1 => {
-                    _19 = <T70_Stage as rt::Enum>::variant(_3);
+                    _19 = <T70_Stage as rt::Enum>::variant(_3, true);
                     match _19 as u32 {
                         0 => {
                             'b1: {
@@ -5844,10 +5886,11 @@ pub unsafe fn f143_wake(mut _0: *mut u8, mut _1: u64) -> bool {
 }
 
 /// `core::mem::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
+#[inline]
 pub unsafe fn f144_drop(mut _0: u64) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    let mut _6: ();
     {
         let mut storage = core::mem::MaybeUninit::<u64>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -5861,19 +5904,19 @@ pub unsafe fn f144_drop(mut _0: u64) -> () {
 
 /// `core::iter::iterator::Iterator::fold<core::slice::iter::Iter<u64>, impl core::slice::iter::impl-Iterator-for-Iter-a-T<u64>, u64, wait::cases::fold_all::closure-1, impl core::slice::iter::Iter::impl-Drop<u64>, impl wait::cases::fold_all::closure-1::FnMut, impl core::ops::impl-Drop-for-T<wait::cases::fold_all::closure-1>>`
 pub unsafe fn f145_fold(mut _0: T66_Iter, mut _1: u64, mut _2: T71_closure_1) -> u64 {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: u64 = rt::zeroed();
-    let mut _7: T58_Option = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: u64 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: T82_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _16: u32 = rt::zeroed();
-    let mut _17: () = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: u64;
+    let mut _6: u64;
+    let mut _7: T58_Option;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: u64;
+    let mut _11: *mut u8;
+    let mut _12: T82_generated_5515cc7a453fbe40;
+    let mut _13: *mut u8;
+    let mut _16: u32;
+    let mut _17: ();
     {
         let mut storage = core::mem::MaybeUninit::<T66_Iter>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -5921,8 +5964,8 @@ pub unsafe fn f145_fold(mut _0: T66_Iter, mut _1: u64, mut _2: T71_closure_1) ->
 
 /// `std::sync::mutex::impl-Drop-for-Mutex-T-L::drop<wait::table::WaitTable, std::sync::mutex::Leveled, impl wait::table::WaitTable::impl-Drop>`
 pub unsafe fn f146_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f213_drop(_1);
     _1 = _0.wrapping_add(16);
@@ -5932,19 +5975,19 @@ pub unsafe fn f146_drop(mut _0: *mut u8) -> () {
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<u64>>`
 pub unsafe fn f147_truncate(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: bool = rt::zeroed();
-    let mut _11: bool = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: bool;
+    let mut _9: bool;
+    let mut _10: bool;
+    let mut _11: bool;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
     _3 = f215_drops_nothing();
@@ -5963,7 +6006,7 @@ pub unsafe fn f147_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     if _3 {
         return ();
     }
-    _5 = _2.cast::<*mut u8>().read();
+    _5 = rt::non_null(_2.cast::<*mut u8>().read());
     _6 = _1;
     'b0: {
         'l1: loop {
@@ -5983,12 +6026,12 @@ pub unsafe fn f147_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 
 /// `alloc::vec::buffer::deallocate_in<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f148_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: () = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: ();
     _4 = _2 == 0usize;
     if _4 {
         return ();
@@ -6002,14 +6045,15 @@ pub unsafe fn f148_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
 }
 
 /// `core::ops::impl-Drop-for-T::drop<alloc::alloc::Global>`
+#[inline]
 pub unsafe fn f149_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `std::sync::mutex::impl-Drop-for-Mutex-T-L::drop<wait::queue::Queued<u64>, std::sync::mutex::Leveled, impl wait::queue::Queued::impl-Drop<u64, impl core::ops::impl-Drop-for-T<u64>>>`
 pub unsafe fn f150_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f213_drop(_1);
     _1 = _0.wrapping_add(16);
@@ -6019,8 +6063,8 @@ pub unsafe fn f150_drop(mut _0: *mut u8) -> () {
 
 /// `std::sync::mutex::impl-Drop-for-Mutex-T-L::drop<wait::tasks::Board, std::sync::mutex::Leveled, impl wait::tasks::Board::impl-Drop>`
 pub unsafe fn f151_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f213_drop(_1);
     _1 = _0.wrapping_add(rt::pick(12, 16));
@@ -6030,10 +6074,10 @@ pub unsafe fn f151_drop(mut _0: *mut u8) -> () {
 
 /// `os::lock::acquire`
 pub unsafe fn f152_acquire(mut _0: *mut u8) -> () {
-    let mut _1: bool = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: () = rt::zeroed();
+    let mut _1: bool;
+    let mut _2: bool;
+    let mut _3: *mut u8;
+    let mut _4: ();
     _3 = _0;
     _2 = f219_try_lock(_3);
     _1 = !_2;
@@ -6045,27 +6089,27 @@ pub unsafe fn f152_acquire(mut _0: *mut u8) -> () {
 
 /// `wait::table::remove`
 pub unsafe fn f153_remove(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: usize = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T83_Waiter = rt::zeroed();
-    let mut _9: T76_RefSlice = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: bool = rt::zeroed();
-    let mut _13: u64 = rt::zeroed();
-    let mut _14: T83_Waiter = rt::zeroed();
-    let mut _15: T84_MutSlice = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _19: () = rt::zeroed();
-    let mut _20: *mut u8 = rt::zeroed();
-    let mut _22: usize = rt::zeroed();
-    let mut _26: *mut u8 = rt::zeroed();
+    let mut _2: usize;
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: T83_Waiter;
+    let mut _9: T76_RefSlice;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: bool;
+    let mut _13: u64;
+    let mut _14: T83_Waiter;
+    let mut _15: T84_MutSlice;
+    let mut _16: *mut u8;
+    let mut _17: usize;
+    let mut _18: *mut u8;
+    let mut _19: ();
+    let mut _20: *mut u8;
+    let mut _22: usize;
+    let mut _26: *mut u8;
     _2 = 0usize;
     _3 = 0usize;
     'b0: {
@@ -6112,34 +6156,35 @@ pub unsafe fn f153_remove(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `os::lock::release`
 pub unsafe fn f154_release(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: ();
     _1 = _0;
     _2 = f223_give(_1);
     return ();
 }
 
 /// `core::num::unsigned::arithmetic::impl-u64::saturating_add`
+#[inline]
 pub unsafe fn f155_saturating_add(mut _0: u64, mut _1: u64) -> u64 {
-    let mut _2: u64 = rt::zeroed();
+    let mut _2: u64;
     _2 = _0.saturating_add(_1);
     return _2;
 }
 
 /// `wait::history::impl-Ledger::append`
 pub unsafe fn f156_append(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T13_Element = rt::zeroed();
-    let mut _3: T13_Element = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T13_Element = rt::zeroed();
-    let mut _9: T85_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _10: T13_Element = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _15: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T13_Element;
+    let mut _3: T13_Element;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: ();
+    let mut _7: *mut u8;
+    let mut _8: T13_Element;
+    let mut _9: T85_generated_5515cc7a453fbe40;
+    let mut _10: T13_Element;
+    let mut _11: *mut u8;
+    let mut _15: ();
     {
         let mut storage = core::mem::MaybeUninit::<T13_Element>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -6168,34 +6213,34 @@ pub unsafe fn f156_append(mut _0: *mut u8) -> () {
 
 /// `wait::table::take_woken`
 pub unsafe fn f157_take_woken(mut _0: *mut u8, mut _1: *mut u8) -> T60_Vec {
-    let mut _2: T60_Vec = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T60_Vec = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: T83_Waiter = rt::zeroed();
-    let mut _12: T76_RefSlice = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: bool = rt::zeroed();
-    let mut _16: T16_WaitKey = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _19: T72_WokenTicket = rt::zeroed();
-    let mut _20: () = rt::zeroed();
-    let mut _21: u64 = rt::zeroed();
-    let mut _22: T83_Waiter = rt::zeroed();
-    let mut _23: T84_MutSlice = rt::zeroed();
-    let mut _24: *mut u8 = rt::zeroed();
-    let mut _25: usize = rt::zeroed();
-    let mut _26: *mut u8 = rt::zeroed();
-    let mut _27: () = rt::zeroed();
-    let mut _28: *mut u8 = rt::zeroed();
-    let mut _30: usize = rt::zeroed();
-    let mut _34: *mut u8 = rt::zeroed();
+    let mut _2: T60_Vec;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T60_Vec;
+    let mut _7: bool;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _11: T83_Waiter;
+    let mut _12: T76_RefSlice;
+    let mut _13: *mut u8;
+    let mut _14: usize;
+    let mut _15: bool;
+    let mut _16: T16_WaitKey;
+    let mut _18: *mut u8;
+    let mut _19: T72_WokenTicket;
+    let mut _20: ();
+    let mut _21: u64;
+    let mut _22: T83_Waiter;
+    let mut _23: T84_MutSlice;
+    let mut _24: *mut u8;
+    let mut _25: usize;
+    let mut _26: *mut u8;
+    let mut _27: ();
+    let mut _28: *mut u8;
+    let mut _30: usize;
+    let mut _34: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T60_Vec>::uninit();
         _3 = (&raw mut storage).cast::<u8>();
@@ -6253,21 +6298,22 @@ pub unsafe fn f157_take_woken(mut _0: *mut u8, mut _1: *mut u8) -> T60_Vec {
 }
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f158_deref_mut(mut _0: *mut u8) -> T73_MutSlice {
-    let mut _1: T73_MutSlice = rt::zeroed();
-    let mut _2: T73_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T73_MutSlice = rt::zeroed();
-    let mut _6: T73_MutSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T73_MutSlice;
+    let mut _2: T73_MutSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T73_MutSlice;
+    let mut _6: T73_MutSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f231_from_raw_parts_mut(_7, _9);
@@ -6285,12 +6331,12 @@ pub unsafe fn f158_deref_mut(mut _0: *mut u8) -> T73_MutSlice {
 
 /// `core::slice::edit::impl-MutSlice-a-T::reverse<wait::ticket::WokenTicket>`
 pub unsafe fn f159_reverse(mut _0: T73_MutSlice) -> () {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: T86_RefSlice = rt::zeroed();
-    let mut _3: T73_MutSlice = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: T86_RefSlice;
+    let mut _3: T73_MutSlice;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _7: usize;
     _7 = _0.f1;
     _5 = _0.f0;
     _2 = T86_RefSlice { f0: _5, f1: _7 };
@@ -6303,14 +6349,15 @@ pub unsafe fn f159_reverse(mut _0: T73_MutSlice) -> () {
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::pop<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f160_pop(mut _0: *mut u8) -> T74_Option {
-    let mut _1: T74_Option = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T74_Option = rt::zeroed();
-    let mut _6: T72_WokenTicket = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
+    let mut _1: T74_Option;
+    let mut _2: bool;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: T74_Option;
+    let mut _6: T72_WokenTicket;
+    let mut _7: *mut u8;
     _4 = _0;
     _3 = f234_len(_4);
     _2 = _3 == 0usize;
@@ -6326,10 +6373,10 @@ pub unsafe fn f160_pop(mut _0: *mut u8) -> T74_Option {
 
 /// `wait::ticket::impl-WokenTicket::deliver<wait::export::Waking, impl wait::export::impl-Dispatch-for-Waking>`
 pub unsafe fn f161_deliver(mut _0: T72_WokenTicket, mut _1: *mut u8) -> () {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: T72_WokenTicket = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: T72_WokenTicket;
+    let mut _4: *mut u8;
+    let mut _5: ();
     _3 = _0;
     _2 = _3.f0;
     _4 = _1;
@@ -6339,19 +6386,19 @@ pub unsafe fn f161_deliver(mut _0: T72_WokenTicket, mut _1: *mut u8) -> () {
 
 /// `alloc::vec::impl-Vec-T-A::destroy_empty<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<alloc::alloc::Global>>`
 pub unsafe fn f162_destroy_empty(mut _0: T60_Vec) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T61_Header = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T11_Global = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: T60_Vec = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _16: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T61_Header;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T11_Global;
+    let mut _6: ();
+    let mut _7: T60_Vec;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _16: ();
     {
         let mut storage = core::mem::MaybeUninit::<T60_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -6379,18 +6426,18 @@ pub unsafe fn f162_destroy_empty(mut _0: T60_Vec) -> () {
 
 /// `alloc::vec::impl-Clone-for-Vec-T-A::clone<wait::table::Waiter, alloc::alloc::Global, impl wait::table::Waiter::impl-Clone, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f163_clone(mut _0: *mut u8) -> T9_Vec {
-    let mut _1: T9_Vec = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T11_Global = rt::zeroed();
-    let mut _6: T9_Vec = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T76_RefSlice = rt::zeroed();
-    let mut _10: T76_RefSlice = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _1: T9_Vec;
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: T11_Global;
+    let mut _6: T9_Vec;
+    let mut _8: *mut u8;
+    let mut _9: T76_RefSlice;
+    let mut _10: T76_RefSlice;
+    let mut _11: ();
+    let mut _12: *mut u8;
+    let mut _14: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T9_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -6412,22 +6459,22 @@ pub unsafe fn f163_clone(mut _0: *mut u8) -> T9_Vec {
 
 /// `alloc::vec::impl-Drop-for-Vec-T-A::drop<wait::table::Waiter, alloc::alloc::Global, impl core::ops::impl-Drop-for-T<wait::table::Waiter>, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<alloc::alloc::Global>>`
 pub unsafe fn f164_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T10_Header = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T11_Global = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _19: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T10_Header;
+    let mut _3: *mut u8;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T11_Global;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
+    let mut _15: *mut u8;
+    let mut _19: ();
     _1 = _0;
     _3 = _1;
     _4 = f222_truncate(_3, 0usize);
@@ -6454,36 +6501,39 @@ pub unsafe fn f164_drop(mut _0: *mut u8) -> () {
 
 /// `os::lock::unlocked`
 pub unsafe fn f165_unlocked() -> T5_RawLock {
-    let mut _0: T5_RawLock = rt::zeroed();
-    let mut _1: *mut u8 = rt::zeroed();
+    let mut _0: T5_RawLock;
+    let mut _1: *mut u8;
     _1 = core::ptr::without_provenance_mut::<u8>(0usize);
     _0 = T5_RawLock { f0: 0u32, f1: 0u32, f2: _1 };
     return _0;
 }
 
 /// `core::cell::impl-UnsafeCell-T::new<os::lock::RawLock>`
+#[inline]
 pub unsafe fn f166_new(mut _0: T5_RawLock) -> T4_UnsafeCell {
-    let mut _1: T4_UnsafeCell = rt::zeroed();
+    let mut _1: T4_UnsafeCell;
     _1 = T4_UnsafeCell { f0: _0 };
     return _1;
 }
 
 /// `core::cell::impl-UnsafeCell-T::new<wait::table::WaitTable>`
+#[inline]
 pub unsafe fn f167_new(mut _0: T7_WaitTable) -> T6_UnsafeCell {
-    let mut _1: T6_UnsafeCell = rt::zeroed();
+    let mut _1: T6_UnsafeCell;
     _1 = T6_UnsafeCell { f0: _0 };
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T::new<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f168_new() -> T9_Vec {
-    let mut _0: T9_Vec = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T10_Header = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
+    let mut _0: T9_Vec;
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T10_Header;
+    let mut _6: T11_Global;
     _1 = f242_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
@@ -6496,8 +6546,8 @@ pub unsafe fn f168_new() -> T9_Vec {
 
 /// `wait::history::impl-Ledger::new`
 pub unsafe fn f169_new() -> T12_Ledger {
-    let mut _0: T12_Ledger = rt::zeroed();
-    let mut _1: T13_Element = rt::zeroed();
+    let mut _0: T12_Ledger;
+    let mut _1: T13_Element;
     _1 = f224_new();
     _0 = T12_Ledger { f0: _1 };
     return _0;
@@ -6505,16 +6555,16 @@ pub unsafe fn f169_new() -> T12_Ledger {
 
 /// `wait::state::impl-WaitKey::eval`
 pub unsafe fn f170_eval(mut _0: T16_WaitKey, mut _1: *mut u8) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: u64 = rt::zeroed();
-    let mut _7: u64 = rt::zeroed();
-    let mut _8: u64 = rt::zeroed();
-    let mut _9: u64 = rt::zeroed();
-    let mut _10: u64 = rt::zeroed();
-    let mut _14: u32 = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: bool;
+    let mut _4: bool;
+    let mut _5: u64;
+    let mut _6: u64;
+    let mut _7: u64;
+    let mut _8: u64;
+    let mut _9: u64;
+    let mut _10: u64;
+    let mut _14: u32;
     'b0: {
         'b1: {
             'b2: {
@@ -6565,19 +6615,19 @@ pub unsafe fn f170_eval(mut _0: T16_WaitKey, mut _1: *mut u8) -> bool {
 
 /// `wait::history::impl-Ledger::witness`
 pub unsafe fn f171_witness(mut _0: *mut u8) -> T45_Seen {
-    let mut _1: T45_Seen = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T13_Element = rt::zeroed();
-    let mut _4: T13_Element = rt::zeroed();
-    let mut _5: T13_Element = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: () = rt::zeroed();
-    let mut _9: T85_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _10: T13_Element = rt::zeroed();
-    let mut _11: T13_Element = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _16: () = rt::zeroed();
+    let mut _1: T45_Seen;
+    let mut _2: *mut u8;
+    let mut _3: T13_Element;
+    let mut _4: T13_Element;
+    let mut _5: T13_Element;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: ();
+    let mut _9: T85_generated_5515cc7a453fbe40;
+    let mut _10: T13_Element;
+    let mut _11: T13_Element;
+    let mut _12: *mut u8;
+    let mut _16: ();
     {
         let mut storage = core::mem::MaybeUninit::<T13_Element>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -6600,14 +6650,16 @@ pub unsafe fn f171_witness(mut _0: *mut u8) -> T45_Seen {
 }
 
 /// `core::ops::impl-Drop-for-T::drop<()>`
+#[inline]
 pub unsafe fn f172_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `wait::history::Seen::impl-Drop::drop`
+#[inline]
 pub unsafe fn f173_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f227_drop(_1);
     return ();
@@ -6615,22 +6667,22 @@ pub unsafe fn f173_drop(mut _0: *mut u8) -> () {
 
 /// `wait::table::impl-WaitTable::register`
 pub unsafe fn f174_register(mut _0: *mut u8, mut _1: u64, mut _2: T44_Wait) -> T48_Registered {
-    let mut _3: T48_Registered = rt::zeroed();
-    let mut _4: T16_WaitKey = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T45_Seen = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: bool = rt::zeroed();
-    let mut _12: T16_WaitKey = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: T48_Registered = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: T83_Waiter = rt::zeroed();
-    let mut _18: () = rt::zeroed();
-    let mut _19: *mut u8 = rt::zeroed();
-    let mut _23: () = rt::zeroed();
+    let mut _3: T48_Registered;
+    let mut _4: T16_WaitKey;
+    let mut _5: *mut u8;
+    let mut _6: T45_Seen;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: bool;
+    let mut _12: T16_WaitKey;
+    let mut _13: *mut u8;
+    let mut _14: T48_Registered;
+    let mut _16: *mut u8;
+    let mut _17: T83_Waiter;
+    let mut _18: ();
+    let mut _19: *mut u8;
+    let mut _23: ();
     {
         let mut storage = core::mem::MaybeUninit::<T45_Seen>::uninit();
         _5 = (&raw mut storage).cast::<u8>();
@@ -6660,10 +6712,11 @@ pub unsafe fn f174_register(mut _0: *mut u8, mut _1: u64, mut _2: T44_Wait) -> T
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::len<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f175_len(mut _0: *mut u8) -> usize {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = _3;
     _1 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -6671,21 +6724,22 @@ pub unsafe fn f175_len(mut _0: *mut u8) -> usize {
 }
 
 /// `alloc::vec::impl-DerefSlice-for-Vec-T-A::deref<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f176_deref(mut _0: *mut u8) -> T76_RefSlice {
-    let mut _1: T76_RefSlice = rt::zeroed();
-    let mut _2: T76_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T76_RefSlice = rt::zeroed();
-    let mut _6: T76_RefSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T76_RefSlice;
+    let mut _2: T76_RefSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T76_RefSlice;
+    let mut _6: T76_RefSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f245_from_raw_parts(_7, _9);
@@ -6703,10 +6757,10 @@ pub unsafe fn f176_deref(mut _0: *mut u8) -> T76_RefSlice {
 
 /// `core::slice::iter::impl-RefSlice-a-T::iter<wait::table::Waiter>`
 pub unsafe fn f177_iter(mut _0: T76_RefSlice) -> T75_Iter {
-    let mut _1: T75_Iter = rt::zeroed();
-    let mut _2: T76_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _1: T75_Iter;
+    let mut _2: T76_RefSlice;
+    let mut _3: *mut u8;
+    let mut _5: usize;
     _5 = _0.f1;
     _3 = _0.f0;
     _2 = T76_RefSlice { f0: _3, f1: _5 };
@@ -6716,18 +6770,18 @@ pub unsafe fn f177_iter(mut _0: T76_RefSlice) -> T75_Iter {
 
 /// `core::slice::iter::impl-Iterator-for-Iter-a-T::next<wait::table::Waiter>`
 pub unsafe fn f178_next(mut _0: *mut u8) -> T58_Option {
-    let mut _1: T58_Option = rt::zeroed();
-    let mut _2: T76_RefSlice = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T58_Option = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
+    let mut _1: T58_Option;
+    let mut _2: T76_RefSlice;
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: T58_Option;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
+    let mut _16: *mut u8;
     _2 = _0.cast::<T76_RefSlice>().read();
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = _2.f1;
@@ -6751,11 +6805,11 @@ pub unsafe fn f178_next(mut _0: *mut u8) -> T58_Option {
 
 /// `wait::state::impl-WaitKey::words`
 pub unsafe fn f179_words(mut _0: T16_WaitKey) -> T77_generated_5515cc7a453fbe40 {
-    let mut _1: T77_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _8: u32 = rt::zeroed();
+    let mut _1: T77_generated_5515cc7a453fbe40;
+    let mut _2: u64;
+    let mut _3: u64;
+    let mut _4: u64;
+    let mut _8: u32;
     _8 = rt::Enum::variant_of(&_0);
     match _8 as u32 {
         0 => {
@@ -6781,20 +6835,22 @@ pub unsafe fn f179_words(mut _0: T16_WaitKey) -> T77_generated_5515cc7a453fbe40 
 }
 
 /// `core::slice::iter::Iter::impl-Drop::drop<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f180_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `std::collections::vec_deque::impl-VecDeque-T::as_slices<u64>`
+#[inline]
 pub unsafe fn f181_as_slices(mut _0: *mut u8) -> T78_generated_5515cc7a453fbe40 {
-    let mut _1: T78_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _2: T87_RefSlice = rt::zeroed();
-    let mut _3: T87_RefSlice = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _1: T78_generated_5515cc7a453fbe40;
+    let mut _2: T87_RefSlice;
+    let mut _3: T87_RefSlice;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _4 = _0;
     _3 = f246_as_slice(_4);
     _9 = _3.f1;
@@ -6807,11 +6863,12 @@ pub unsafe fn f181_as_slices(mut _0: *mut u8) -> T78_generated_5515cc7a453fbe40 
 }
 
 /// `alloc::vec::impl-Vec-T::with_capacity<u64>`
+#[inline]
 pub unsafe fn f182_with_capacity(mut _0: usize) -> T20_Vec {
-    let mut _1: T20_Vec = rt::zeroed();
-    let mut _2: T21_Header = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T11_Global = rt::zeroed();
+    let mut _1: T20_Vec;
+    let mut _2: T21_Header;
+    let mut _3: *mut u8;
+    let mut _4: T11_Global;
     _3 = f248_allocate(_0);
     _2 = T21_Header { f0: _3, f1: _0, f2: 0usize };
     _4 = T11_Global {  };
@@ -6821,15 +6878,15 @@ pub unsafe fn f182_with_capacity(mut _0: usize) -> T20_Vec {
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>>`
 pub unsafe fn f183_extend_from_slice(mut _0: *mut u8, mut _1: T40_RefSlice) -> () {
-    let mut _2: bool = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T88_closure_1 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T40_RefSlice = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _4: *mut u8;
+    let mut _5: T88_closure_1;
+    let mut _6: ();
+    let mut _8: *mut u8;
+    let mut _9: T40_RefSlice;
+    let mut _10: ();
+    let mut _11: *mut u8;
+    let mut _13: usize;
     _2 = f249_clones_in_bulk();
     if _2 {
         _5 = T88_closure_1 { f0: _1 };
@@ -6847,12 +6904,12 @@ pub unsafe fn f183_extend_from_slice(mut _0: *mut u8, mut _1: T40_RefSlice) -> (
 
 /// `std::collections::vec_deque::from_vec<u64>`
 pub unsafe fn f184_from_vec(mut _0: T20_Vec) -> T27_VecDeque {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T27_VecDeque = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T28_Slots = rt::zeroed();
-    let mut _6: T20_Vec = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T27_VecDeque;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: T28_Slots;
+    let mut _6: T20_Vec;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -6868,49 +6925,54 @@ pub unsafe fn f184_from_vec(mut _0: T20_Vec) -> T27_VecDeque {
 }
 
 /// `core::cell::impl-UnsafeCell-T::new<wait::queue::Queued<u64>>`
+#[inline]
 pub unsafe fn f185_new(mut _0: T26_Queued) -> T25_UnsafeCell {
-    let mut _1: T25_UnsafeCell = rt::zeroed();
+    let mut _1: T25_UnsafeCell;
     _1 = T25_UnsafeCell { f0: _0 };
     return _1;
 }
 
 /// `core::num::nonzero::impl-InnerUsize::of`
+#[inline]
 pub unsafe fn f186_of(mut _0: usize) -> T50_InnerUsize {
-    let mut _1: T50_InnerUsize = rt::zeroed();
+    let mut _1: T50_InnerUsize;
     _1 = T50_InnerUsize { f0: _0 };
     return _1;
 }
 
 /// `core::num::nonzero::impl-Integer-for-usize::unwrap`
+#[inline]
 pub unsafe fn f187_unwrap(mut _0: T50_InnerUsize) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = f253_number(_0);
     return _1;
 }
 
 /// `std::collections::vec_deque::impl-VecDeque-T::new<u64>`
+#[inline]
 pub unsafe fn f188_new() -> T27_VecDeque {
-    let mut _0: T27_VecDeque = rt::zeroed();
-    let mut _1: T28_Slots = rt::zeroed();
+    let mut _0: T27_VecDeque;
+    let mut _1: T28_Slots;
     _1 = f254_new();
     _0 = T27_VecDeque { f0: _1, f1: 0usize, f2: 0usize };
     return _0;
 }
 
 /// `std::collections::vec_deque::impl-VecDeque-T::pop_front<u64>`
+#[inline]
 pub unsafe fn f189_pop_front(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: usize = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T18_Option = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: u64 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: usize;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: T18_Option;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _11: u64;
+    let mut _12: *mut u8;
     _4 = _0.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
     _3 = _4 == 0usize;
     if _3 {
@@ -6932,17 +6994,19 @@ pub unsafe fn f189_pop_front(mut _0: *mut u8) -> T18_Option {
 }
 
 /// `core::ops::impl-Drop-for-T::drop<u64>`
+#[inline]
 pub unsafe fn f190_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::mem::replace<core::option::Option<u64>>`
+#[inline]
 pub unsafe fn f191_replace(mut _0: *mut u8, mut _1: T18_Option) -> T18_Option {
-    let mut _2: T18_Option = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T18_Option = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
+    let mut _2: T18_Option;
+    let mut _3: *mut u8;
+    let mut _4: T18_Option;
+    let mut _5: *mut u8;
+    let mut _6: ();
     _3 = _0;
     _5 = _3;
     _4 = _5.cast::<T18_Option>().read();
@@ -6953,20 +7017,21 @@ pub unsafe fn f191_replace(mut _0: *mut u8, mut _1: T18_Option) -> T18_Option {
 }
 
 /// `std::collections::vec_deque::impl-VecDeque-T::push_back<u64>`
+#[inline]
 pub unsafe fn f192_push_back(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: usize = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: () = rt::zeroed();
+    let mut _2: usize;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: ();
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: usize;
+    let mut _13: *mut u8;
+    let mut _14: ();
     _3 = _0;
     _4 = _0.wrapping_add(rt::pick(8, 16));
     _5 = _0.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
@@ -6985,15 +7050,17 @@ pub unsafe fn f192_push_back(mut _0: *mut u8, mut _1: u64) -> () {
 }
 
 /// `core::ops::impl-Drop-for-T::drop<wait::queue::Closed>`
+#[inline]
 pub unsafe fn f193_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `alloc::vec::buffer::doubled`
+#[inline]
 pub unsafe fn f194_doubled(mut _0: usize, mut _1: usize) -> usize {
-    let mut _2: usize = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
+    let mut _2: usize;
+    let mut _3: usize;
+    let mut _4: usize;
     _3 = rt::Int::mul(2usize, _0);
     _4 = f261_least_capacity(_1);
     _2 = f262_max(_3, _4);
@@ -7001,18 +7068,19 @@ pub unsafe fn f194_doubled(mut _0: usize, mut _1: usize) -> usize {
 }
 
 /// `alloc::vec::buffer::grow_to<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f195_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T11_Global = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T11_Global;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
     _5 = size_of::<u64>();
     _6 = align_of::<u64>();
     {
@@ -7033,13 +7101,14 @@ pub unsafe fn f195_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 }
 
 /// `alloc::vec::slot<u64>`
+#[inline]
 pub unsafe fn f196_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<u64>();
@@ -7050,23 +7119,24 @@ pub unsafe fn f196_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `alloc::vec::impl-Vec-T-A::allocator<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f197_allocator(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
     _1 = _0.wrapping_add(rt::pick(12, 24));
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A::with_capacity_in<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f198_with_capacity_in(mut _0: usize, mut _1: T11_Global) -> T38_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T38_Vec = rt::zeroed();
-    let mut _4: T89_Result = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T39_Header = rt::zeroed();
-    let mut _8: T11_Global = rt::zeroed();
-    let mut _9: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _13: u32 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T38_Vec;
+    let mut _4: T89_Result;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T39_Header;
+    let mut _8: T11_Global;
+    let mut _9: T91_generated_7f443bcd057b90f4;
+    let mut _13: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T11_Global>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -7096,15 +7166,15 @@ pub unsafe fn f198_with_capacity_in(mut _0: usize, mut _1: T11_Global) -> T38_Ve
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone>`
 pub unsafe fn f199_extend_from_slice(mut _0: *mut u8, mut _1: T69_RefSlice) -> () {
-    let mut _2: bool = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T92_closure_1 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T69_RefSlice = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _4: *mut u8;
+    let mut _5: T92_closure_1;
+    let mut _6: ();
+    let mut _8: *mut u8;
+    let mut _9: T69_RefSlice;
+    let mut _10: ();
+    let mut _11: *mut u8;
+    let mut _13: usize;
     _2 = f266_clones_in_bulk();
     if _2 {
         _5 = T92_closure_1 { f0: _1 };
@@ -7121,10 +7191,11 @@ pub unsafe fn f199_extend_from_slice(mut _0: *mut u8, mut _1: T69_RefSlice) -> (
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::len<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f200_len(mut _0: *mut u8) -> usize {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = _3;
     _1 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -7132,23 +7203,24 @@ pub unsafe fn f200_len(mut _0: *mut u8) -> usize {
 }
 
 /// `alloc::vec::impl-Vec-T-A::allocator<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f201_allocator(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
     _1 = _0.wrapping_add(rt::pick(12, 24));
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A::with_capacity_in<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f202_with_capacity_in(mut _0: usize, mut _1: T11_Global) -> T20_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: T89_Result = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T21_Header = rt::zeroed();
-    let mut _8: T11_Global = rt::zeroed();
-    let mut _9: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _13: u32 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: T89_Result;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T21_Header;
+    let mut _8: T11_Global;
+    let mut _9: T91_generated_7f443bcd057b90f4;
+    let mut _13: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T11_Global>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -7177,30 +7249,31 @@ pub unsafe fn f202_with_capacity_in(mut _0: usize, mut _1: T11_Global) -> T20_Ve
 }
 
 /// `core::cell::impl-UnsafeCell-T::new<wait::tasks::Board>`
+#[inline]
 pub unsafe fn f203_new(mut _0: T37_Board) -> T36_UnsafeCell {
-    let mut _1: T36_UnsafeCell = rt::zeroed();
+    let mut _1: T36_UnsafeCell;
     _1 = T36_UnsafeCell { f0: _0 };
     return _1;
 }
 
 /// `wait::tasks::stage_of`
 pub unsafe fn f204_stage_of(mut _0: *mut u8, mut _1: u64) -> T80_Option {
-    let mut _2: T80_Option = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: T81_Slot = rt::zeroed();
-    let mut _8: T69_RefSlice = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: bool = rt::zeroed();
-    let mut _12: u64 = rt::zeroed();
-    let mut _13: T80_Option = rt::zeroed();
-    let mut _14: T70_Stage = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _21: *mut u8 = rt::zeroed();
+    let mut _2: T80_Option;
+    let mut _3: usize;
+    let mut _4: u64;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: T81_Slot;
+    let mut _8: T69_RefSlice;
+    let mut _9: *mut u8;
+    let mut _10: usize;
+    let mut _11: bool;
+    let mut _12: u64;
+    let mut _13: T80_Option;
+    let mut _14: T70_Stage;
+    let mut _15: *mut u8;
+    let mut _17: usize;
+    let mut _21: *mut u8;
     _4 = rt::Int::rem(_1, 4294967296u64);
     _3 = rt::exact!(_4, u64, usize);
     _6 = f131_len(_0);
@@ -7229,14 +7302,14 @@ pub unsafe fn f204_stage_of(mut _0: *mut u8, mut _1: u64) -> T80_Option {
 
 /// `wait::tasks::replace`
 pub unsafe fn f205_replace(mut _0: *mut u8, mut _1: u64, mut _2: T81_Slot) -> () {
-    let mut _3: T81_Slot = rt::zeroed();
-    let mut _4: T93_MutSlice = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: u64 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _3: T81_Slot;
+    let mut _4: T93_MutSlice;
+    let mut _5: *mut u8;
+    let mut _6: usize;
+    let mut _7: u64;
+    let mut _8: *mut u8;
+    let mut _10: usize;
+    let mut _14: *mut u8;
     _3 = _2;
     _5 = _0;
     _4 = f270_deref_mut(_5);
@@ -7252,14 +7325,15 @@ pub unsafe fn f205_replace(mut _0: *mut u8, mut _1: u64, mut _2: T81_Slot) -> ()
 }
 
 /// `alloc::vec::impl-Vec-T::new<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f206_new() -> T38_Vec {
-    let mut _0: T38_Vec = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T39_Header = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
+    let mut _0: T38_Vec;
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T39_Header;
+    let mut _6: T11_Global;
     _1 = f271_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
@@ -7271,13 +7345,14 @@ pub unsafe fn f206_new() -> T38_Vec {
 }
 
 /// `core::slice::from_raw_parts<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f207_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T69_RefSlice {
-    let mut _2: T69_RefSlice = rt::zeroed();
-    let mut _3: T69_RefSlice = rt::zeroed();
-    let mut _4: T69_RefSlice = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: T69_RefSlice;
+    let mut _3: T69_RefSlice;
+    let mut _4: T69_RefSlice;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _5 = _0;
     _4 = T69_RefSlice { f0: _5, f1: _1 };
     _8 = _4.f1;
@@ -7290,13 +7365,14 @@ pub unsafe fn f207_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T69_RefSlic
 }
 
 /// `core::slice::from_raw_parts<u64>`
+#[inline]
 pub unsafe fn f208_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T40_RefSlice {
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: T40_RefSlice = rt::zeroed();
-    let mut _4: T40_RefSlice = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: T40_RefSlice;
+    let mut _3: T40_RefSlice;
+    let mut _4: T40_RefSlice;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _5 = _0;
     _4 = T40_RefSlice { f0: _5, f1: _1 };
     _8 = _4.f1;
@@ -7309,14 +7385,15 @@ pub unsafe fn f208_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T40_RefSlic
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::pop<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f209_pop(mut _0: *mut u8) -> T18_Option {
-    let mut _1: T18_Option = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T18_Option = rt::zeroed();
-    let mut _6: u64 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
+    let mut _1: T18_Option;
+    let mut _2: bool;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: T18_Option;
+    let mut _6: u64;
+    let mut _7: *mut u8;
     _4 = _0;
     _3 = f200_len(_4);
     _2 = _3 == 0usize;
@@ -7331,21 +7408,22 @@ pub unsafe fn f209_pop(mut _0: *mut u8) -> T18_Option {
 }
 
 /// `alloc::vec::impl-Vec-T-A::push<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f210_push(mut _0: *mut u8, mut _1: T81_Slot) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: () = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: ();
+    let mut _15: usize;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -7355,12 +7433,12 @@ pub unsafe fn f210_push(mut _0: *mut u8, mut _1: T81_Slot) -> () {
         _8 = size_of::<T81_Slot>();
         _7 = f194_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
-        _11 = _2.cast::<*mut u8>().read();
+        _11 = rt::non_null(_2.cast::<*mut u8>().read());
         _9 = f273_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
-    _13 = _2.cast::<*mut u8>().read();
+    _13 = rt::non_null(_2.cast::<*mut u8>().read());
     _12 = f274_slot(_13, _4);
     _12.cast::<T81_Slot>().write(_1);
     _14 = ();
@@ -7371,10 +7449,10 @@ pub unsafe fn f210_push(mut _0: *mut u8, mut _1: T81_Slot) -> () {
 
 /// `wait::cases::fold_all::closure-1::FnMut::call_mut`
 pub unsafe fn f211_call_mut(mut _0: *mut u8, mut _1: T82_generated_5515cc7a453fbe40) -> u64 {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: *mut u8;
+    let mut _4: u64;
+    let mut _5: u64;
     _2 = _1.f0;
     _3 = _1.f1;
     _5 = _3.cast::<u64>().read();
@@ -7383,40 +7461,45 @@ pub unsafe fn f211_call_mut(mut _0: *mut u8, mut _1: T82_generated_5515cc7a453fb
 }
 
 /// `core::ops::impl-Drop-for-T::drop<wait::cases::fold_all::closure-1>`
+#[inline]
 pub unsafe fn f212_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::cell::UnsafeCell::impl-Drop::drop<os::lock::RawLock, impl os::lock::RawLock::impl-Drop>`
+#[inline]
 pub unsafe fn f213_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f275_drop(_1);
     return ();
 }
 
 /// `core::cell::UnsafeCell::impl-Drop::drop<wait::table::WaitTable, impl wait::table::WaitTable::impl-Drop>`
+#[inline]
 pub unsafe fn f214_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f276_drop(_1);
     return ();
 }
 
 /// `core::ops::impl-Drop-for-T::drops_nothing<u64>`
+#[inline]
 pub unsafe fn f215_drops_nothing() -> bool {
-    let mut _0: bool = rt::zeroed();
+    let mut _0: bool;
     _0 = true;
     return _0;
 }
 
 /// `alloc::alloc::impl-Allocator-for-Global::deallocate`
+#[inline]
 pub unsafe fn f216_deallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> () {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: ();
     _5 = S0_LEDGER.get();
     _4 = _5;
     _6 = f277_give_back(_1, _2, _3);
@@ -7424,18 +7507,20 @@ pub unsafe fn f216_deallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, m
 }
 
 /// `core::cell::UnsafeCell::impl-Drop::drop<wait::queue::Queued<u64>, impl wait::queue::Queued::impl-Drop<u64, impl core::ops::impl-Drop-for-T<u64>>>`
+#[inline]
 pub unsafe fn f217_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f278_drop(_1);
     return ();
 }
 
 /// `core::cell::UnsafeCell::impl-Drop::drop<wait::tasks::Board, impl wait::tasks::Board::impl-Drop>`
+#[inline]
 pub unsafe fn f218_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f279_drop(_1);
     return ();
@@ -7443,8 +7528,8 @@ pub unsafe fn f218_drop(mut _0: *mut u8) -> () {
 
 /// `os::lock::word::try_lock`
 pub unsafe fn f219_try_lock(mut _0: *mut u8) -> bool {
-    let mut _1: bool = rt::zeroed();
-    let mut _2: u32 = rt::zeroed();
+    let mut _1: bool;
+    let mut _2: u32;
     _2 = rt::old(core::sync::atomic::AtomicU32::from_ptr(_0.cast()).compare_exchange(0u32, 1u32, core::sync::atomic::Ordering::AcqRel, core::sync::atomic::Ordering::Acquire));
     _1 = _2 == 0u32;
     return _1;
@@ -7452,20 +7537,20 @@ pub unsafe fn f219_try_lock(mut _0: *mut u8) -> bool {
 
 /// `os::lock::contend`
 pub unsafe fn f220_contend(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: [u32; 2] = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: () = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: () = rt::zeroed();
-    let mut _15: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: bool;
+    let mut _8: bool;
+    let mut _9: [u32; 2];
+    let mut _10: *mut u8;
+    let mut _11: ();
+    let mut _12: ();
+    let mut _13: ();
+    let mut _14: ();
+    let mut _15: ();
     {
         let mut storage = core::mem::MaybeUninit::<[u32; 2]>::uninit();
         _5 = (&raw mut storage).cast::<u8>();
@@ -7494,21 +7579,22 @@ pub unsafe fn f220_contend(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f221_deref_mut(mut _0: *mut u8) -> T84_MutSlice {
-    let mut _1: T84_MutSlice = rt::zeroed();
-    let mut _2: T84_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T84_MutSlice = rt::zeroed();
-    let mut _6: T84_MutSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T84_MutSlice;
+    let mut _2: T84_MutSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T84_MutSlice;
+    let mut _6: T84_MutSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f286_from_raw_parts_mut(_7, _9);
@@ -7526,19 +7612,19 @@ pub unsafe fn f221_deref_mut(mut _0: *mut u8) -> T84_MutSlice {
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<wait::table::Waiter>>`
 pub unsafe fn f222_truncate(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: bool = rt::zeroed();
-    let mut _11: bool = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: bool;
+    let mut _9: bool;
+    let mut _10: bool;
+    let mut _11: bool;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
     _3 = f287_drops_nothing();
@@ -7557,7 +7643,7 @@ pub unsafe fn f222_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     if _3 {
         return ();
     }
-    _5 = _2.cast::<*mut u8>().read();
+    _5 = rt::non_null(_2.cast::<*mut u8>().read());
     _6 = _1;
     'b0: {
         'l1: loop {
@@ -7577,13 +7663,13 @@ pub unsafe fn f222_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 
 /// `os::lock::word::give`
 pub unsafe fn f223_give(mut _0: *mut u8) -> () {
-    let mut _1: bool = rt::zeroed();
-    let mut _2: u32 = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: u32 = rt::zeroed();
-    let mut _5: u32 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
+    let mut _1: bool;
+    let mut _2: u32;
+    let mut _3: bool;
+    let mut _4: u32;
+    let mut _5: u32;
+    let mut _6: *mut u8;
+    let mut _7: ();
     _2 = rt::old(core::sync::atomic::AtomicU32::from_ptr(_0.cast()).compare_exchange(1u32, 0u32, core::sync::atomic::Ordering::AcqRel, core::sync::atomic::Ordering::Acquire));
     _1 = _2 == 1u32;
     if _1 {
@@ -7600,9 +7686,10 @@ pub unsafe fn f223_give(mut _0: *mut u8) -> () {
 }
 
 /// `core::algebra::impl-Element-A::new<wait::history::Appends, impl wait::history::impl-Algebra-for-Appends>`
+#[inline]
 pub unsafe fn f224_new() -> T13_Element {
-    let mut _0: T13_Element = rt::zeroed();
-    let mut _1: T14_PhantomData = rt::zeroed();
+    let mut _0: T13_Element;
+    let mut _1: T14_PhantomData;
     _1 = T14_PhantomData {  };
     _0 = T13_Element { f0: _1 };
     return _0;
@@ -7610,14 +7697,14 @@ pub unsafe fn f224_new() -> T13_Element {
 
 /// `core::mem::swap<core::algebra::Element<wait::history::Appends, impl wait::history::impl-Algebra-for-Appends>>`
 pub unsafe fn f225_swap(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: ();
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: ();
     _2 = _0;
     _3 = _1;
     _4 = size_of::<T13_Element>();
@@ -7633,11 +7720,12 @@ pub unsafe fn f225_swap(mut _0: *mut u8, mut _1: *mut u8) -> () {
 }
 
 /// `core::algebra::impl-Element-A::split<wait::history::Appends, impl wait::history::impl-Algebra-for-Appends>`
+#[inline]
 pub unsafe fn f226_split(mut _0: T13_Element) -> T85_generated_5515cc7a453fbe40 {
-    let mut _1: T85_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _2: T13_Element = rt::zeroed();
-    let mut _3: T13_Element = rt::zeroed();
-    let mut _4: T14_PhantomData = rt::zeroed();
+    let mut _1: T85_generated_5515cc7a453fbe40;
+    let mut _2: T13_Element;
+    let mut _3: T13_Element;
+    let mut _4: T14_PhantomData;
     _2 = _0;
     _4 = T14_PhantomData {  };
     _3 = T13_Element { f0: _4 };
@@ -7646,19 +7734,21 @@ pub unsafe fn f226_split(mut _0: T13_Element) -> T85_generated_5515cc7a453fbe40 
 }
 
 /// `core::algebra::Element::impl-Drop::drop<wait::history::Appends, impl wait::history::impl-Algebra-for-Appends>`
+#[inline]
 pub unsafe fn f227_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `alloc::vec::impl-Vec-T::new<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f228_new() -> T60_Vec {
-    let mut _0: T60_Vec = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T61_Header = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
+    let mut _0: T60_Vec;
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T61_Header;
+    let mut _6: T11_Global;
     _1 = f292_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
@@ -7671,27 +7761,28 @@ pub unsafe fn f228_new() -> T60_Vec {
 
 /// `wait::ticket::impl-WokenTicket::new`
 pub unsafe fn f229_new(mut _0: u64) -> T72_WokenTicket {
-    let mut _1: T72_WokenTicket = rt::zeroed();
+    let mut _1: T72_WokenTicket;
     _1 = T72_WokenTicket { f0: _0 };
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A::push<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f230_push(mut _0: *mut u8, mut _1: T72_WokenTicket) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: () = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: ();
+    let mut _15: usize;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -7701,12 +7792,12 @@ pub unsafe fn f230_push(mut _0: *mut u8, mut _1: T72_WokenTicket) -> () {
         _8 = size_of::<T72_WokenTicket>();
         _7 = f194_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
-        _11 = _2.cast::<*mut u8>().read();
+        _11 = rt::non_null(_2.cast::<*mut u8>().read());
         _9 = f293_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
-    _13 = _2.cast::<*mut u8>().read();
+    _13 = rt::non_null(_2.cast::<*mut u8>().read());
     _12 = f294_slot(_13, _4);
     _12.cast::<T72_WokenTicket>().write(_1);
     _14 = ();
@@ -7716,14 +7807,15 @@ pub unsafe fn f230_push(mut _0: *mut u8, mut _1: T72_WokenTicket) -> () {
 }
 
 /// `core::slice::from_raw_parts_mut<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f231_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T73_MutSlice {
-    let mut _2: T73_MutSlice = rt::zeroed();
-    let mut _3: T73_MutSlice = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T73_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: T73_MutSlice;
+    let mut _3: T73_MutSlice;
+    let mut _4: usize;
+    let mut _5: T73_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _4 = size_of::<[T72_WokenTicket; 0]>();
     _6 = _0;
     _5 = T73_MutSlice { f0: _6, f1: _1 };
@@ -7737,31 +7829,33 @@ pub unsafe fn f231_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T73_Mut
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f232_len(mut _0: T86_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `core::slice::edit::impl-MutSlice-a-T::swap_ends<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f233_swap_ends(mut _0: T73_MutSlice, mut _1: usize) -> () {
-    let mut _2: usize = rt::zeroed();
-    let mut _3: T73_MutSlice = rt::zeroed();
-    let mut _4: T73_MutSlice = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T94_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _8: T73_MutSlice = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: bool = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: () = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _19: usize = rt::zeroed();
-    let mut _23: *mut u8 = rt::zeroed();
+    let mut _2: usize;
+    let mut _3: T73_MutSlice;
+    let mut _4: T73_MutSlice;
+    let mut _5: usize;
+    let mut _6: T94_generated_5515cc7a453fbe40;
+    let mut _8: T73_MutSlice;
+    let mut _9: usize;
+    let mut _10: bool;
+    let mut _11: *mut u8;
+    let mut _12: usize;
+    let mut _13: *mut u8;
+    let mut _14: usize;
+    let mut _15: usize;
+    let mut _16: ();
+    let mut _17: *mut u8;
+    let mut _19: usize;
+    let mut _23: *mut u8;
     _2 = rt::Int::div(_1, 2usize);
     _9 = rt::Int::sub(_1, _2);
     _19 = _0.f1;
@@ -7801,10 +7895,11 @@ pub unsafe fn f233_swap_ends(mut _0: T73_MutSlice, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::impl-Vec-T-A-2::len<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f234_len(mut _0: *mut u8) -> usize {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
     _3 = _0;
     _2 = _3;
     _1 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -7812,22 +7907,23 @@ pub unsafe fn f234_len(mut _0: *mut u8) -> usize {
 }
 
 /// `alloc::vec::impl-Vec-T-A::remove_last<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f235_remove_last(mut _0: *mut u8) -> T72_WokenTicket {
-    let mut _1: T72_WokenTicket = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _1: T72_WokenTicket;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = rt::Int::sub(_4, 1usize);
     _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_5);
-    _8 = _2.cast::<*mut u8>().read();
+    _8 = rt::non_null(_2.cast::<*mut u8>().read());
     _9 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _7 = f294_slot(_8, _9);
     _6 = _7;
@@ -7837,13 +7933,13 @@ pub unsafe fn f235_remove_last(mut _0: *mut u8) -> T72_WokenTicket {
 
 /// `wait::export::impl-Dispatch-for-Waking::wake`
 pub unsafe fn f236_wake(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: T0_MutDyn = rt::zeroed();
-    let mut _3: T95_generated_f8fa5e1c5000811a = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    _6 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
-    _5 = _0.cast::<*mut u8>().read();
+    let mut _2: T0_MutDyn;
+    let mut _3: T95_generated_f8fa5e1c5000811a;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    _6 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
+    _5 = rt::non_null(_0.cast::<*mut u8>().read());
     _2 = T0_MutDyn { f0: _5, f1: _6 };
     _3 = T95_generated_f8fa5e1c5000811a { f0: _1 };
     _5 = _2.f0;
@@ -7854,12 +7950,12 @@ pub unsafe fn f236_wake(mut _0: *mut u8, mut _1: u64) -> () {
 
 /// `alloc::vec::buffer::deallocate_in<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f237_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: () = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: ();
     _4 = _2 == 0usize;
     if _4 {
         return ();
@@ -7873,23 +7969,24 @@ pub unsafe fn f237_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
 }
 
 /// `alloc::vec::impl-Vec-T-A::allocator<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f238_allocator(mut _0: *mut u8) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
     _1 = _0.wrapping_add(rt::pick(12, 24));
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A::with_capacity_in<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f239_with_capacity_in(mut _0: usize, mut _1: T11_Global) -> T9_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T9_Vec = rt::zeroed();
-    let mut _4: T89_Result = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T10_Header = rt::zeroed();
-    let mut _8: T11_Global = rt::zeroed();
-    let mut _9: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _13: u32 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T9_Vec;
+    let mut _4: T89_Result;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T10_Header;
+    let mut _8: T11_Global;
+    let mut _9: T91_generated_7f443bcd057b90f4;
+    let mut _13: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T11_Global>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -7919,15 +8016,15 @@ pub unsafe fn f239_with_capacity_in(mut _0: usize, mut _1: T11_Global) -> T9_Vec
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone>`
 pub unsafe fn f240_extend_from_slice(mut _0: *mut u8, mut _1: T76_RefSlice) -> () {
-    let mut _2: bool = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T96_closure_1 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T76_RefSlice = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _4: *mut u8;
+    let mut _5: T96_closure_1;
+    let mut _6: ();
+    let mut _8: *mut u8;
+    let mut _9: T76_RefSlice;
+    let mut _10: ();
+    let mut _11: *mut u8;
+    let mut _13: usize;
     _2 = f298_clones_in_bulk();
     if _2 {
         _5 = T96_closure_1 { f0: _1 };
@@ -7945,12 +8042,12 @@ pub unsafe fn f240_extend_from_slice(mut _0: *mut u8, mut _1: T76_RefSlice) -> (
 
 /// `alloc::vec::buffer::deallocate_in<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f241_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: () = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: ();
     _4 = _2 == 0usize;
     if _4 {
         return ();
@@ -7964,10 +8061,11 @@ pub unsafe fn f241_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
 }
 
 /// `alloc::vec::buffer::dangling_address<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f242_dangling_address() -> usize {
-    let mut _0: usize = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
+    let mut _0: usize;
+    let mut _1: usize;
+    let mut _2: bool;
     _1 = align_of::<T83_Waiter>();
     _2 = _1 < 16usize;
     if _2 {
@@ -7980,25 +8078,25 @@ pub unsafe fn f242_dangling_address() -> usize {
 
 /// `wait::history::impl-Ledger::compare`
 pub unsafe fn f243_compare(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T13_Element = rt::zeroed();
-    let mut _5: T13_Element = rt::zeroed();
-    let mut _6: T13_Element = rt::zeroed();
-    let mut _7: T13_Element = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T85_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _15: T13_Element = rt::zeroed();
-    let mut _16: T13_Element = rt::zeroed();
-    let mut _17: T13_Element = rt::zeroed();
-    let mut _18: T13_Element = rt::zeroed();
-    let mut _19: *mut u8 = rt::zeroed();
-    let mut _23: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: T13_Element;
+    let mut _5: T13_Element;
+    let mut _6: T13_Element;
+    let mut _7: T13_Element;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T85_generated_5515cc7a453fbe40;
+    let mut _15: T13_Element;
+    let mut _16: T13_Element;
+    let mut _17: T13_Element;
+    let mut _18: T13_Element;
+    let mut _19: *mut u8;
+    let mut _23: ();
     {
         let mut storage = core::mem::MaybeUninit::<T13_Element>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -8034,21 +8132,22 @@ pub unsafe fn f243_compare(mut _0: *mut u8, mut _1: *mut u8) -> () {
 }
 
 /// `alloc::vec::impl-Vec-T-A::push<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f244_push(mut _0: *mut u8, mut _1: T83_Waiter) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: () = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: ();
+    let mut _15: usize;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -8058,12 +8157,12 @@ pub unsafe fn f244_push(mut _0: *mut u8, mut _1: T83_Waiter) -> () {
         _8 = size_of::<T83_Waiter>();
         _7 = f194_doubled(_4, _8);
         _10 = _0.wrapping_add(rt::pick(12, 24));
-        _11 = _2.cast::<*mut u8>().read();
+        _11 = rt::non_null(_2.cast::<*mut u8>().read());
         _9 = f302_grow_to(_10, _11, _4, _7);
         _2.cast::<*mut u8>().write(_9);
         _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
     }
-    _13 = _2.cast::<*mut u8>().read();
+    _13 = rt::non_null(_2.cast::<*mut u8>().read());
     _12 = f288_slot(_13, _4);
     _12.cast::<T83_Waiter>().write(_1);
     _14 = ();
@@ -8073,13 +8172,14 @@ pub unsafe fn f244_push(mut _0: *mut u8, mut _1: T83_Waiter) -> () {
 }
 
 /// `core::slice::from_raw_parts<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f245_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T76_RefSlice {
-    let mut _2: T76_RefSlice = rt::zeroed();
-    let mut _3: T76_RefSlice = rt::zeroed();
-    let mut _4: T76_RefSlice = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: T76_RefSlice;
+    let mut _3: T76_RefSlice;
+    let mut _4: T76_RefSlice;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _5 = _0;
     _4 = T76_RefSlice { f0: _5, f1: _1 };
     _8 = _4.f1;
@@ -8092,17 +8192,18 @@ pub unsafe fn f245_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T76_RefSlic
 }
 
 /// `alloc::vec::block::impl-Slots-T::as_slice<u64>`
+#[inline]
 pub unsafe fn f246_as_slice(mut _0: *mut u8) -> T87_RefSlice {
-    let mut _1: T87_RefSlice = rt::zeroed();
-    let mut _2: T87_RefSlice = rt::zeroed();
-    let mut _3: T87_RefSlice = rt::zeroed();
-    let mut _4: T87_RefSlice = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    _6 = _0.cast::<*mut u8>().read();
+    let mut _1: T87_RefSlice;
+    let mut _2: T87_RefSlice;
+    let mut _3: T87_RefSlice;
+    let mut _4: T87_RefSlice;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _10: usize;
+    _6 = rt::non_null(_0.cast::<*mut u8>().read());
     _5 = _6;
     _7 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _4 = f303_from_raw_parts(_5, _7);
@@ -8119,27 +8220,28 @@ pub unsafe fn f246_as_slice(mut _0: *mut u8) -> T87_RefSlice {
 }
 
 /// `std::collections::vec_deque::ring::halves<u64>`
+#[inline]
 pub unsafe fn f247_halves(mut _0: T87_RefSlice, mut _1: usize, mut _2: usize) -> T78_generated_5515cc7a453fbe40 {
-    let mut _3: T78_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _4: T87_RefSlice = rt::zeroed();
-    let mut _5: T87_RefSlice = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: T40_RefSlice = rt::zeroed();
-    let mut _8: T40_RefSlice = rt::zeroed();
-    let mut _9: T97_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: T87_RefSlice = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: T97_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _14: T87_RefSlice = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: T87_RefSlice = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: T97_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _19: T40_RefSlice = rt::zeroed();
-    let mut _20: T40_RefSlice = rt::zeroed();
-    let mut _21: *mut u8 = rt::zeroed();
-    let mut _23: usize = rt::zeroed();
+    let mut _3: T78_generated_5515cc7a453fbe40;
+    let mut _4: T87_RefSlice;
+    let mut _5: T87_RefSlice;
+    let mut _6: usize;
+    let mut _7: T40_RefSlice;
+    let mut _8: T40_RefSlice;
+    let mut _9: T97_generated_5515cc7a453fbe40;
+    let mut _10: usize;
+    let mut _11: T87_RefSlice;
+    let mut _12: *mut u8;
+    let mut _13: T97_generated_5515cc7a453fbe40;
+    let mut _14: T87_RefSlice;
+    let mut _15: *mut u8;
+    let mut _16: T87_RefSlice;
+    let mut _17: usize;
+    let mut _18: T97_generated_5515cc7a453fbe40;
+    let mut _19: T40_RefSlice;
+    let mut _20: T40_RefSlice;
+    let mut _21: *mut u8;
+    let mut _23: usize;
     _9 = f304_split_at(_0, _1);
     _4 = _9.f0;
     _5 = _9.f1;
@@ -8151,7 +8253,7 @@ pub unsafe fn f247_halves(mut _0: T87_RefSlice, mut _1: usize, mut _2: usize) ->
         _13 = f304_split_at(_5, _6);
         _12.cast::<T97_generated_5515cc7a453fbe40>().write(_13);
         _23 = _12.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-        _21 = _12.cast::<*mut u8>().read();
+        _21 = rt::non_null(_12.cast::<*mut u8>().read());
         _11 = T87_RefSlice { f0: _21, f1: _23 };
         _7 = f307_values(_11);
     }
@@ -8163,7 +8265,7 @@ pub unsafe fn f247_halves(mut _0: T87_RefSlice, mut _1: usize, mut _2: usize) ->
         _18 = f304_split_at(_16, _17);
         _15.cast::<T97_generated_5515cc7a453fbe40>().write(_18);
         _23 = _15.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-        _21 = _15.cast::<*mut u8>().read();
+        _21 = rt::non_null(_15.cast::<*mut u8>().read());
         _14 = T87_RefSlice { f0: _21, f1: _23 };
         _8 = f307_values(_14);
     }
@@ -8179,10 +8281,10 @@ pub unsafe fn f247_halves(mut _0: T87_RefSlice, mut _1: usize, mut _2: usize) ->
 
 /// `alloc::alloc::allocate<u64>`
 pub unsafe fn f248_allocate(mut _0: usize) -> *mut u8 {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: usize;
     _3 = f308_checked_size(_0);
     _4 = align_of::<u64>();
     _2 = f309_allocate_bytes(_3, _4);
@@ -8191,14 +8293,15 @@ pub unsafe fn f248_allocate(mut _0: usize) -> *mut u8 {
 }
 
 /// `core::slice::slots::clones_in_bulk<u64, impl core::clone::impl-Clone-for-T<u64>>`
+#[inline]
 pub unsafe fn f249_clones_in_bulk() -> bool {
-    let mut _0: bool = rt::zeroed();
-    let mut _1: T98_MutSlice = rt::zeroed();
-    let mut _3: T98_MutSlice = rt::zeroed();
-    let mut _4: T40_RefSlice = rt::zeroed();
-    let mut _5: T40_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _0: bool;
+    let mut _1: T98_MutSlice;
+    let mut _3: T98_MutSlice;
+    let mut _4: T40_RefSlice;
+    let mut _5: T40_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _1 = f310_empty_mut();
     _5 = f311_empty();
     _8 = _5.f1;
@@ -8212,13 +8315,14 @@ pub unsafe fn f249_clones_in_bulk() -> bool {
 }
 
 /// `alloc::vec::gap::replace_with<alloc::vec::Vec<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>, core::slice::RefSlice<u64>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>>>`
+#[inline]
 pub unsafe fn f250_replace_with(mut _0: *mut u8, mut _1: T88_closure_1) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: T88_closure_1 = rt::zeroed();
-    let mut _5: T20_Vec = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: T88_closure_1;
+    let mut _5: T20_Vec;
+    let mut _6: *mut u8;
+    let mut _7: ();
     _2 = _0;
     _4 = _1;
     _6 = _2;
@@ -8230,13 +8334,14 @@ pub unsafe fn f250_replace_with(mut _0: *mut u8, mut _1: T88_closure_1) -> () {
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::append_clones<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>>`
+#[inline]
 pub unsafe fn f251_append_clones(mut _0: *mut u8, mut _1: T40_RefSlice) -> () {
-    let mut _2: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T40_RefSlice = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: usize;
+    let mut _4: *mut u8;
+    let mut _5: T40_RefSlice;
+    let mut _6: ();
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _2 = f314_len(_1);
     _9 = _1.f1;
     _7 = _1.f0;
@@ -8248,19 +8353,19 @@ pub unsafe fn f251_append_clones(mut _0: *mut u8, mut _1: T40_RefSlice) -> () {
 
 /// `alloc::vec::block::impl-Slots-T::from_vec<u64>`
 pub unsafe fn f252_from_vec(mut _0: T20_Vec) -> T28_Slots {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T28_Slots = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: T20_Vec = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T28_Slots;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: ();
+    let mut _6: T20_Vec;
+    let mut _7: usize;
+    let mut _8: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
         _1.cast::<T20_Vec>().write(_0);
-        _3 = _1.cast::<*mut u8>().read();
+        _3 = rt::non_null(_1.cast::<*mut u8>().read());
         _4 = _1.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
         _6 = _1.cast::<T20_Vec>().read();
         _5 = ();
@@ -8273,19 +8378,21 @@ pub unsafe fn f252_from_vec(mut _0: T20_Vec) -> T28_Slots {
 }
 
 /// `core::num::nonzero::impl-InnerUsize::number`
+#[inline]
 pub unsafe fn f253_number(mut _0: T50_InnerUsize) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f0;
     return _1;
 }
 
 /// `alloc::vec::block::impl-Slots-T-2::new<u64>`
+#[inline]
 pub unsafe fn f254_new() -> T28_Slots {
-    let mut _0: T28_Slots = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
+    let mut _0: T28_Slots;
+    let mut _1: usize;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
     _1 = f99_dangling_address();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _3 = _4.with_addr(_1);
@@ -8295,17 +8402,19 @@ pub unsafe fn f254_new() -> T28_Slots {
 }
 
 /// `alloc::vec::block::impl-Slots-T-2::capacity<u64>`
+#[inline]
 pub unsafe fn f255_capacity(mut _0: *mut u8) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     return _1;
 }
 
 /// `std::collections::vec_deque::ring::next`
+#[inline]
 pub unsafe fn f256_next(mut _0: usize, mut _1: usize) -> usize {
-    let mut _2: usize = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
+    let mut _2: usize;
+    let mut _3: usize;
+    let mut _4: bool;
     _3 = rt::Int::add(_1, 1usize);
     _4 = _3 == _0;
     if _4 {
@@ -8317,15 +8426,16 @@ pub unsafe fn f256_next(mut _0: usize, mut _1: usize) -> usize {
 }
 
 /// `alloc::vec::block::impl-Slots-T-2::take<u64>`
+#[inline]
 pub unsafe fn f257_take(mut _0: *mut u8, mut _1: usize) -> u64 {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: T98_MutSlice = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: T98_MutSlice;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
+    let mut _13: *mut u8;
     _4 = _0;
     _3 = f316_as_mut_slice(_4);
     _5 = _1;
@@ -8340,18 +8450,19 @@ pub unsafe fn f257_take(mut _0: *mut u8, mut _1: usize) -> u64 {
 }
 
 /// `std::collections::vec_deque::capacity::make_room<u64>`
+#[inline]
 pub unsafe fn f258_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> () {
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T28_Slots = rt::zeroed();
-    let mut _9: T28_Slots = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: T28_Slots = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _18: () = rt::zeroed();
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: T28_Slots;
+    let mut _9: T28_Slots;
+    let mut _11: *mut u8;
+    let mut _12: T28_Slots;
+    let mut _13: usize;
+    let mut _14: *mut u8;
+    let mut _18: ();
     _7 = _0;
     _6 = f255_capacity(_7);
     _5 = rt::Int::sub(_6, _2);
@@ -8371,10 +8482,11 @@ pub unsafe fn f258_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mu
 }
 
 /// `std::collections::vec_deque::ring::position`
+#[inline]
 pub unsafe fn f259_position(mut _0: usize, mut _1: usize, mut _2: usize) -> usize {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
     _4 = rt::Int::sub(_0, _1);
     _5 = _2 < _4;
     if _5 {
@@ -8386,15 +8498,16 @@ pub unsafe fn f259_position(mut _0: usize, mut _1: usize, mut _2: usize) -> usiz
 }
 
 /// `alloc::vec::block::impl-Slots-T::put<u64>`
+#[inline]
 pub unsafe fn f260_put(mut _0: *mut u8, mut _1: usize, mut _2: u64) -> () {
-    let mut _3: T98_MutSlice = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _3: T98_MutSlice;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: ();
+    let mut _8: *mut u8;
+    let mut _10: usize;
+    let mut _14: *mut u8;
     _4 = _0;
     _3 = f316_as_mut_slice(_4);
     _5 = _1;
@@ -8409,10 +8522,11 @@ pub unsafe fn f260_put(mut _0: *mut u8, mut _1: usize, mut _2: u64) -> () {
 }
 
 /// `alloc::vec::buffer::least_capacity`
+#[inline]
 pub unsafe fn f261_least_capacity(mut _0: usize) -> usize {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: bool;
+    let mut _3: bool;
     _2 = _0 == 1usize;
     if _2 {
         _1 = 8usize;
@@ -8428,19 +8542,21 @@ pub unsafe fn f261_least_capacity(mut _0: usize) -> usize {
 }
 
 /// `core::cmp::impl-usize::max`
+#[inline]
 pub unsafe fn f262_max(mut _0: usize, mut _1: usize) -> usize {
-    let mut _2: usize = rt::zeroed();
+    let mut _2: usize;
     _2 = Ord::max(_0, _1);
     return _2;
 }
 
 /// `alloc::vec::buffer::resize_or_abort<alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline(never)]
 pub unsafe fn f263_resize_or_abort(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> *mut u8 {
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T100_Result = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _13: u32 = rt::zeroed();
+    let mut _6: *mut u8;
+    let mut _7: T100_Result;
+    let mut _8: *mut u8;
+    let mut _9: T91_generated_7f443bcd057b90f4;
+    let mut _13: u32;
     _7 = f322_resize(_0, _1, _2, _3, _4, _5);
     _13 = rt::Enum::variant_of(&_7);
     match _13 as u32 {
@@ -8461,25 +8577,25 @@ pub unsafe fn f263_resize_or_abort(mut _0: *mut u8, mut _1: *mut u8, mut _2: usi
 
 /// `alloc::vec::buffer::allocate_in<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f264_allocate_in(mut _0: *mut u8, mut _1: usize) -> T89_Result {
-    let mut _2: T89_Result = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T89_Result = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: T89_Result = rt::zeroed();
-    let mut _12: T90_AllocError = rt::zeroed();
-    let mut _13: T100_Result = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _19: T90_AllocError = rt::zeroed();
-    let mut _23: u32 = rt::zeroed();
+    let mut _2: T89_Result;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: T89_Result;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: bool;
+    let mut _10: usize;
+    let mut _11: T89_Result;
+    let mut _12: T90_AllocError;
+    let mut _13: T100_Result;
+    let mut _14: usize;
+    let mut _15: usize;
+    let mut _16: usize;
+    let mut _17: *mut u8;
+    let mut _18: *mut u8;
+    let mut _19: T90_AllocError;
+    let mut _23: u32;
     _3 = _1 == 0usize;
     if _3 {
         _4 = f271_dangling_address();
@@ -8519,21 +8635,23 @@ pub unsafe fn f264_allocate_in(mut _0: *mut u8, mut _1: usize) -> T89_Result {
 }
 
 /// `alloc::alloc::out_of_memory`
+#[inline(never)]
 pub unsafe fn f265_out_of_memory() -> T91_generated_7f443bcd057b90f4 {
-    let mut _0: T91_generated_7f443bcd057b90f4 = rt::zeroed();
+    let mut _0: T91_generated_7f443bcd057b90f4;
     rt::abort();
     return _0;
 }
 
 /// `core::slice::slots::clones_in_bulk<wait::tasks::Slot, impl wait::tasks::Slot::impl-Clone>`
+#[inline]
 pub unsafe fn f266_clones_in_bulk() -> bool {
-    let mut _0: bool = rt::zeroed();
-    let mut _1: T101_MutSlice = rt::zeroed();
-    let mut _3: T101_MutSlice = rt::zeroed();
-    let mut _4: T69_RefSlice = rt::zeroed();
-    let mut _5: T69_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _0: bool;
+    let mut _1: T101_MutSlice;
+    let mut _3: T101_MutSlice;
+    let mut _4: T69_RefSlice;
+    let mut _5: T69_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _1 = f325_empty_mut();
     _5 = f326_empty();
     _8 = _5.f1;
@@ -8547,13 +8665,14 @@ pub unsafe fn f266_clones_in_bulk() -> bool {
 }
 
 /// `alloc::vec::gap::replace_with<alloc::vec::Vec<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone, core::slice::RefSlice<wait::tasks::Slot>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone>>`
+#[inline]
 pub unsafe fn f267_replace_with(mut _0: *mut u8, mut _1: T92_closure_1) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T38_Vec = rt::zeroed();
-    let mut _4: T92_closure_1 = rt::zeroed();
-    let mut _5: T38_Vec = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T38_Vec;
+    let mut _4: T92_closure_1;
+    let mut _5: T38_Vec;
+    let mut _6: *mut u8;
+    let mut _7: ();
     _2 = _0;
     _4 = _1;
     _6 = _2;
@@ -8565,13 +8684,14 @@ pub unsafe fn f267_replace_with(mut _0: *mut u8, mut _1: T92_closure_1) -> () {
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::append_clones<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone>`
+#[inline]
 pub unsafe fn f268_append_clones(mut _0: *mut u8, mut _1: T69_RefSlice) -> () {
-    let mut _2: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T69_RefSlice = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: usize;
+    let mut _4: *mut u8;
+    let mut _5: T69_RefSlice;
+    let mut _6: ();
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _2 = f329_len(_1);
     _9 = _1.f1;
     _7 = _1.f0;
@@ -8583,25 +8703,25 @@ pub unsafe fn f268_append_clones(mut _0: *mut u8, mut _1: T69_RefSlice) -> () {
 
 /// `alloc::vec::buffer::allocate_in<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f269_allocate_in(mut _0: *mut u8, mut _1: usize) -> T89_Result {
-    let mut _2: T89_Result = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T89_Result = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: T89_Result = rt::zeroed();
-    let mut _12: T90_AllocError = rt::zeroed();
-    let mut _13: T100_Result = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _19: T90_AllocError = rt::zeroed();
-    let mut _23: u32 = rt::zeroed();
+    let mut _2: T89_Result;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: T89_Result;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: bool;
+    let mut _10: usize;
+    let mut _11: T89_Result;
+    let mut _12: T90_AllocError;
+    let mut _13: T100_Result;
+    let mut _14: usize;
+    let mut _15: usize;
+    let mut _16: usize;
+    let mut _17: *mut u8;
+    let mut _18: *mut u8;
+    let mut _19: T90_AllocError;
+    let mut _23: u32;
     _3 = _1 == 0usize;
     if _3 {
         _4 = f99_dangling_address();
@@ -8641,21 +8761,22 @@ pub unsafe fn f269_allocate_in(mut _0: *mut u8, mut _1: usize) -> T89_Result {
 }
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f270_deref_mut(mut _0: *mut u8) -> T93_MutSlice {
-    let mut _1: T93_MutSlice = rt::zeroed();
-    let mut _2: T93_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T93_MutSlice = rt::zeroed();
-    let mut _6: T93_MutSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T93_MutSlice;
+    let mut _2: T93_MutSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T93_MutSlice;
+    let mut _6: T93_MutSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f332_from_raw_parts_mut(_7, _9);
@@ -8672,10 +8793,11 @@ pub unsafe fn f270_deref_mut(mut _0: *mut u8) -> T93_MutSlice {
 }
 
 /// `alloc::vec::buffer::dangling_address<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f271_dangling_address() -> usize {
-    let mut _0: usize = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
+    let mut _0: usize;
+    let mut _1: usize;
+    let mut _2: bool;
     _1 = align_of::<T81_Slot>();
     _2 = _1 < 16usize;
     if _2 {
@@ -8687,22 +8809,23 @@ pub unsafe fn f271_dangling_address() -> usize {
 }
 
 /// `alloc::vec::impl-Vec-T-A::remove_last<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f272_remove_last(mut _0: *mut u8) -> u64 {
-    let mut _1: u64 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _1: u64;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _5 = rt::Int::sub(_4, 1usize);
     _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().write(_5);
-    _8 = _2.cast::<*mut u8>().read();
+    _8 = rt::non_null(_2.cast::<*mut u8>().read());
     _9 = _2.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _7 = f196_slot(_8, _9);
     _6 = _7;
@@ -8711,18 +8834,19 @@ pub unsafe fn f272_remove_last(mut _0: *mut u8) -> u64 {
 }
 
 /// `alloc::vec::buffer::grow_to<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f273_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T11_Global = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T11_Global;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
     _5 = size_of::<T81_Slot>();
     _6 = align_of::<T81_Slot>();
     {
@@ -8743,13 +8867,14 @@ pub unsafe fn f273_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 }
 
 /// `alloc::vec::slot<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f274_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<T81_Slot>();
@@ -8760,14 +8885,16 @@ pub unsafe fn f274_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `os::lock::RawLock::impl-Drop::drop`
+#[inline]
 pub unsafe fn f275_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `wait::table::WaitTable::impl-Drop::drop`
+#[inline]
 pub unsafe fn f276_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0.wrapping_add(40);
     _5 = f164_drop(_1);
     _1 = _0.wrapping_add(rt::pick(52, 64));
@@ -8779,9 +8906,10 @@ pub unsafe fn f276_drop(mut _0: *mut u8) -> () {
 pub static S0_LEDGER: rt::Static<T102_Ledger> = rt::Static::new(unsafe { T102_Ledger { f0: 0u8 } });
 
 /// `alloc::alloc::give_back`
+#[inline]
 pub unsafe fn f277_give_back(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
-    let mut _3: bool = rt::zeroed();
-    let mut _4: () = rt::zeroed();
+    let mut _3: bool;
+    let mut _4: ();
     _3 = _1 == 0usize;
     if _3 {
         return ();
@@ -8791,9 +8919,10 @@ pub unsafe fn f277_give_back(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> (
 }
 
 /// `wait::queue::Queued::impl-Drop::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
+#[inline]
 pub unsafe fn f278_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f276_drop(_1);
     _1 = _0.wrapping_add(rt::pick(56, 64));
@@ -8802,9 +8931,10 @@ pub unsafe fn f278_drop(mut _0: *mut u8) -> () {
 }
 
 /// `wait::tasks::Board::impl-Drop::drop`
+#[inline]
 pub unsafe fn f279_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f336_drop(_1);
     _1 = _0.wrapping_add(rt::pick(12, 24));
@@ -8816,16 +8946,16 @@ pub unsafe fn f279_drop(mut _0: *mut u8) -> () {
 
 /// `os::lock::word::barge`
 pub unsafe fn f280_barge(mut _0: *mut u8, mut _1: usize) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: u32 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: ();
+    let mut _7: bool;
+    let mut _8: bool;
+    let mut _9: bool;
+    let mut _10: u32;
+    let mut _11: *mut u8;
     'b0: {
         'l1: loop {
             _3 = _1 != 0usize;
@@ -8876,22 +9006,22 @@ pub unsafe fn f280_barge(mut _0: *mut u8, mut _1: usize) -> bool {
 
 /// `os::lock::word::stand_by`
 pub unsafe fn f281_stand_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> bool {
-    let mut _3: bool = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
-    let mut _7: u32 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: u32 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: bool = rt::zeroed();
-    let mut _15: bool = rt::zeroed();
-    let mut _16: bool = rt::zeroed();
-    let mut _17: u32 = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
+    let mut _3: bool;
+    let mut _4: bool;
+    let mut _5: bool;
+    let mut _6: bool;
+    let mut _7: u32;
+    let mut _8: *mut u8;
+    let mut _9: bool;
+    let mut _10: u32;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: bool;
+    let mut _15: bool;
+    let mut _16: bool;
+    let mut _17: u32;
+    let mut _18: *mut u8;
     'b0: {
         'l1: loop {
             _4 = _2 != 0usize;
@@ -8942,18 +9072,18 @@ pub unsafe fn f281_stand_by(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> 
 
 /// `os::lock::queue::enqueue`
 pub unsafe fn f282_enqueue(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: ();
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: ();
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _13: ();
     _1.cast::<u32>().write(0u32);
     _3 = ();
     _2 = core::sync::atomic::AtomicPtr::<u8>::from_ptr(_0.cast()).swap(_1, core::sync::atomic::Ordering::AcqRel);
@@ -8975,7 +9105,7 @@ pub unsafe fn f282_enqueue(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `os::lock::word::demand`
 pub unsafe fn f283_demand(mut _0: *mut u8) -> () {
-    let mut _1: bool = rt::zeroed();
+    let mut _1: bool;
     'b0: {
         'l1: loop {
             _1 = f339_attempt(_0, 4u32);
@@ -8989,21 +9119,21 @@ pub unsafe fn f283_demand(mut _0: *mut u8) -> () {
 
 /// `os::lock::queue::dequeue`
 pub unsafe fn f284_dequeue(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: () = rt::zeroed();
-    let mut _15: () = rt::zeroed();
-    let mut _16: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: usize;
+    let mut _13: *mut u8;
+    let mut _14: ();
+    let mut _15: ();
+    let mut _16: ();
     _4 = core::ptr::without_provenance_mut::<u8>(0usize);
     _2 = rt::old(core::sync::atomic::AtomicPtr::<u8>::from_ptr(_0.cast()).compare_exchange(_1, _4, core::sync::atomic::Ordering::AcqRel, core::sync::atomic::Ordering::Acquire));
     _7 = _2;
@@ -9028,9 +9158,9 @@ pub unsafe fn f284_dequeue(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `os::lock::word::claim`
 pub unsafe fn f285_claim(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: () = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: bool;
+    let mut _4: ();
     'b0: {
         'l1: loop {
             _2 = _1 != 0usize;
@@ -9050,14 +9180,15 @@ pub unsafe fn f285_claim(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `core::slice::from_raw_parts_mut<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f286_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T84_MutSlice {
-    let mut _2: T84_MutSlice = rt::zeroed();
-    let mut _3: T84_MutSlice = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T84_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: T84_MutSlice;
+    let mut _3: T84_MutSlice;
+    let mut _4: usize;
+    let mut _5: T84_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _4 = size_of::<[T83_Waiter; 0]>();
     _6 = _0;
     _5 = T84_MutSlice { f0: _6, f1: _1 };
@@ -9071,20 +9202,22 @@ pub unsafe fn f286_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T84_Mut
 }
 
 /// `core::ops::impl-Drop-for-T::drops_nothing<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f287_drops_nothing() -> bool {
-    let mut _0: bool = rt::zeroed();
+    let mut _0: bool;
     _0 = true;
     return _0;
 }
 
 /// `alloc::vec::slot<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f288_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<T83_Waiter>();
@@ -9095,18 +9228,19 @@ pub unsafe fn f288_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `core::ops::impl-Drop-for-T::drop<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f289_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::mem::swapping::swap_values<core::algebra::Element<wait::history::Appends, impl wait::history::impl-Algebra-for-Appends>>`
 pub unsafe fn f290_swap_values(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: T13_Element = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T13_Element = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: () = rt::zeroed();
+    let mut _2: T13_Element;
+    let mut _3: *mut u8;
+    let mut _4: T13_Element;
+    let mut _5: *mut u8;
+    let mut _6: ();
+    let mut _7: ();
     _3 = _0;
     _2 = _3.cast::<T13_Element>().read();
     _5 = _1;
@@ -9120,72 +9254,72 @@ pub unsafe fn f290_swap_values(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `core::mem::swapping::swap_bytes`
 pub unsafe fn f291_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: rt::Blob<{ 1 }, { 64 }> = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: *mut u8 = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _19: usize = rt::zeroed();
-    let mut _20: usize = rt::zeroed();
-    let mut _21: *mut u8 = rt::zeroed();
-    let mut _22: *mut u8 = rt::zeroed();
-    let mut _23: rt::Blob<{ 1 }, { 64 }> = rt::zeroed();
-    let mut _24: *mut u8 = rt::zeroed();
-    let mut _25: () = rt::zeroed();
-    let mut _26: () = rt::zeroed();
-    let mut _27: bool = rt::zeroed();
-    let mut _28: usize = rt::zeroed();
-    let mut _29: *mut u8 = rt::zeroed();
-    let mut _30: *mut u8 = rt::zeroed();
-    let mut _31: rt::Blob<{ 1 }, { 8 }> = rt::zeroed();
-    let mut _32: *mut u8 = rt::zeroed();
-    let mut _33: *mut u8 = rt::zeroed();
-    let mut _34: usize = rt::zeroed();
-    let mut _35: usize = rt::zeroed();
-    let mut _36: *mut u8 = rt::zeroed();
-    let mut _37: *mut u8 = rt::zeroed();
-    let mut _38: *mut u8 = rt::zeroed();
-    let mut _39: usize = rt::zeroed();
-    let mut _40: usize = rt::zeroed();
-    let mut _41: *mut u8 = rt::zeroed();
-    let mut _42: *mut u8 = rt::zeroed();
-    let mut _43: rt::Blob<{ 1 }, { 8 }> = rt::zeroed();
-    let mut _44: *mut u8 = rt::zeroed();
-    let mut _45: () = rt::zeroed();
-    let mut _46: () = rt::zeroed();
-    let mut _47: bool = rt::zeroed();
-    let mut _48: usize = rt::zeroed();
-    let mut _49: *mut u8 = rt::zeroed();
-    let mut _50: *mut u8 = rt::zeroed();
-    let mut _51: rt::Blob<{ 1 }, { 1 }> = rt::zeroed();
-    let mut _52: *mut u8 = rt::zeroed();
-    let mut _53: *mut u8 = rt::zeroed();
-    let mut _54: usize = rt::zeroed();
-    let mut _55: usize = rt::zeroed();
-    let mut _56: *mut u8 = rt::zeroed();
-    let mut _57: *mut u8 = rt::zeroed();
-    let mut _58: *mut u8 = rt::zeroed();
-    let mut _59: usize = rt::zeroed();
-    let mut _60: usize = rt::zeroed();
-    let mut _61: *mut u8 = rt::zeroed();
-    let mut _62: *mut u8 = rt::zeroed();
-    let mut _63: rt::Blob<{ 1 }, { 1 }> = rt::zeroed();
-    let mut _64: *mut u8 = rt::zeroed();
-    let mut _65: () = rt::zeroed();
-    let mut _66: () = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: bool;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
+    let mut _11: rt::Blob<{ 1 }, { 64 }, false>;
+    let mut _12: *mut u8;
+    let mut _13: *mut u8;
+    let mut _14: usize;
+    let mut _15: usize;
+    let mut _16: *mut u8;
+    let mut _17: *mut u8;
+    let mut _18: *mut u8;
+    let mut _19: usize;
+    let mut _20: usize;
+    let mut _21: *mut u8;
+    let mut _22: *mut u8;
+    let mut _23: rt::Blob<{ 1 }, { 64 }, false>;
+    let mut _24: *mut u8;
+    let mut _25: ();
+    let mut _26: ();
+    let mut _27: bool;
+    let mut _28: usize;
+    let mut _29: *mut u8;
+    let mut _30: *mut u8;
+    let mut _31: rt::Blob<{ 1 }, { 8 }, false>;
+    let mut _32: *mut u8;
+    let mut _33: *mut u8;
+    let mut _34: usize;
+    let mut _35: usize;
+    let mut _36: *mut u8;
+    let mut _37: *mut u8;
+    let mut _38: *mut u8;
+    let mut _39: usize;
+    let mut _40: usize;
+    let mut _41: *mut u8;
+    let mut _42: *mut u8;
+    let mut _43: rt::Blob<{ 1 }, { 8 }, false>;
+    let mut _44: *mut u8;
+    let mut _45: ();
+    let mut _46: ();
+    let mut _47: bool;
+    let mut _48: usize;
+    let mut _49: *mut u8;
+    let mut _50: *mut u8;
+    let mut _51: rt::Blob<{ 1 }, { 1 }, false>;
+    let mut _52: *mut u8;
+    let mut _53: *mut u8;
+    let mut _54: usize;
+    let mut _55: usize;
+    let mut _56: *mut u8;
+    let mut _57: *mut u8;
+    let mut _58: *mut u8;
+    let mut _59: usize;
+    let mut _60: usize;
+    let mut _61: *mut u8;
+    let mut _62: *mut u8;
+    let mut _63: rt::Blob<{ 1 }, { 1 }, false>;
+    let mut _64: *mut u8;
+    let mut _65: ();
+    let mut _66: ();
     _3 = 0usize;
-    _4 = size_of::<rt::Blob<{ 1 }, { 64 }>>();
+    _4 = size_of::<rt::Blob<{ 1 }, { 64 }, false>>();
     'b0: {
         'l1: loop {
             _8 = rt::Int::sub(_2, _3);
@@ -9204,12 +9338,12 @@ pub unsafe fn f291_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -
                 _17 = _18.with_addr(_19);
                 _10 = _17;
                 _22 = _9;
-                _11 = _22.cast::<rt::Blob<{ 1 }, { 64 }>>().read();
+                _11 = _22.cast::<rt::Blob<{ 1 }, { 64 }, false>>().read();
                 _24 = _10;
-                _23 = _24.cast::<rt::Blob<{ 1 }, { 64 }>>().read();
-                _9.cast::<rt::Blob<{ 1 }, { 64 }>>().write(_23);
+                _23 = _24.cast::<rt::Blob<{ 1 }, { 64 }, false>>().read();
+                _9.cast::<rt::Blob<{ 1 }, { 64 }, false>>().write(_23);
                 _25 = ();
-                _10.cast::<rt::Blob<{ 1 }, { 64 }>>().write(_11);
+                _10.cast::<rt::Blob<{ 1 }, { 64 }, false>>().write(_11);
                 _26 = ();
                 _3 = rt::Int::add(_3, _4);
             } else {
@@ -9217,7 +9351,7 @@ pub unsafe fn f291_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -
             }
         }
     }
-    _5 = size_of::<rt::Blob<{ 1 }, { 8 }>>();
+    _5 = size_of::<rt::Blob<{ 1 }, { 8 }, false>>();
     'b2: {
         'l3: loop {
             _28 = rt::Int::sub(_2, _3);
@@ -9236,12 +9370,12 @@ pub unsafe fn f291_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -
                 _37 = _38.with_addr(_39);
                 _30 = _37;
                 _42 = _29;
-                _31 = _42.cast::<rt::Blob<{ 1 }, { 8 }>>().read();
+                _31 = _42.cast::<rt::Blob<{ 1 }, { 8 }, false>>().read();
                 _44 = _30;
-                _43 = _44.cast::<rt::Blob<{ 1 }, { 8 }>>().read();
-                _29.cast::<rt::Blob<{ 1 }, { 8 }>>().write(_43);
+                _43 = _44.cast::<rt::Blob<{ 1 }, { 8 }, false>>().read();
+                _29.cast::<rt::Blob<{ 1 }, { 8 }, false>>().write(_43);
                 _45 = ();
-                _30.cast::<rt::Blob<{ 1 }, { 8 }>>().write(_31);
+                _30.cast::<rt::Blob<{ 1 }, { 8 }, false>>().write(_31);
                 _46 = ();
                 _3 = rt::Int::add(_3, _5);
             } else {
@@ -9249,7 +9383,7 @@ pub unsafe fn f291_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -
             }
         }
     }
-    _6 = size_of::<rt::Blob<{ 1 }, { 1 }>>();
+    _6 = size_of::<rt::Blob<{ 1 }, { 1 }, false>>();
     'b4: {
         'l5: loop {
             _48 = rt::Int::sub(_2, _3);
@@ -9268,12 +9402,12 @@ pub unsafe fn f291_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -
                 _57 = _58.with_addr(_59);
                 _50 = _57;
                 _62 = _49;
-                _51 = _62.cast::<rt::Blob<{ 1 }, { 1 }>>().read();
+                _51 = _62.cast::<rt::Blob<{ 1 }, { 1 }, false>>().read();
                 _64 = _50;
-                _63 = _64.cast::<rt::Blob<{ 1 }, { 1 }>>().read();
-                _49.cast::<rt::Blob<{ 1 }, { 1 }>>().write(_63);
+                _63 = _64.cast::<rt::Blob<{ 1 }, { 1 }, false>>().read();
+                _49.cast::<rt::Blob<{ 1 }, { 1 }, false>>().write(_63);
                 _65 = ();
-                _50.cast::<rt::Blob<{ 1 }, { 1 }>>().write(_51);
+                _50.cast::<rt::Blob<{ 1 }, { 1 }, false>>().write(_51);
                 _66 = ();
                 _3 = rt::Int::add(_3, _6);
             } else {
@@ -9285,10 +9419,11 @@ pub unsafe fn f291_swap_bytes(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -
 }
 
 /// `alloc::vec::buffer::dangling_address<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f292_dangling_address() -> usize {
-    let mut _0: usize = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
+    let mut _0: usize;
+    let mut _1: usize;
+    let mut _2: bool;
     _1 = align_of::<T72_WokenTicket>();
     _2 = _1 < 16usize;
     if _2 {
@@ -9300,18 +9435,19 @@ pub unsafe fn f292_dangling_address() -> usize {
 }
 
 /// `alloc::vec::buffer::grow_to<wait::ticket::WokenTicket, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f293_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T11_Global = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T11_Global;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
     _5 = size_of::<T72_WokenTicket>();
     _6 = align_of::<T72_WokenTicket>();
     {
@@ -9332,13 +9468,14 @@ pub unsafe fn f293_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 }
 
 /// `alloc::vec::slot<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f294_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<T72_WokenTicket>();
@@ -9349,19 +9486,20 @@ pub unsafe fn f294_slot(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `core::slice::impl-MutSlice-a-T::split_at_mut<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f295_split_at_mut(mut _0: T73_MutSlice, mut _1: usize) -> T94_generated_5515cc7a453fbe40 {
-    let mut _2: T94_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T73_MutSlice = rt::zeroed();
-    let mut _7: T73_MutSlice = rt::zeroed();
-    let mut _8: T73_MutSlice = rt::zeroed();
-    let mut _9: T73_MutSlice = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _2: T94_generated_5515cc7a453fbe40;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: T73_MutSlice;
+    let mut _7: T73_MutSlice;
+    let mut _8: T73_MutSlice;
+    let mut _9: T73_MutSlice;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
     _5 = f340_element(_3, _1);
@@ -9381,14 +9519,14 @@ pub unsafe fn f295_split_at_mut(mut _0: T73_MutSlice, mut _1: usize) -> T94_gene
 
 /// `core::mem::swap<wait::ticket::WokenTicket>`
 pub unsafe fn f296_swap(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: ();
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: ();
     _2 = _0;
     _3 = _1;
     _4 = size_of::<T72_WokenTicket>();
@@ -9414,25 +9552,25 @@ pub unsafe fn dyn0(table: *mut u8, a0: *mut u8, a1: T95_generated_f8fa5e1c500081
 
 /// `alloc::vec::buffer::allocate_in<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f297_allocate_in(mut _0: *mut u8, mut _1: usize) -> T89_Result {
-    let mut _2: T89_Result = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T89_Result = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: T89_Result = rt::zeroed();
-    let mut _12: T90_AllocError = rt::zeroed();
-    let mut _13: T100_Result = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _19: T90_AllocError = rt::zeroed();
-    let mut _23: u32 = rt::zeroed();
+    let mut _2: T89_Result;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: T89_Result;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: bool;
+    let mut _10: usize;
+    let mut _11: T89_Result;
+    let mut _12: T90_AllocError;
+    let mut _13: T100_Result;
+    let mut _14: usize;
+    let mut _15: usize;
+    let mut _16: usize;
+    let mut _17: *mut u8;
+    let mut _18: *mut u8;
+    let mut _19: T90_AllocError;
+    let mut _23: u32;
     _3 = _1 == 0usize;
     if _3 {
         _4 = f242_dangling_address();
@@ -9472,14 +9610,15 @@ pub unsafe fn f297_allocate_in(mut _0: *mut u8, mut _1: usize) -> T89_Result {
 }
 
 /// `core::slice::slots::clones_in_bulk<wait::table::Waiter, impl wait::table::Waiter::impl-Clone>`
+#[inline]
 pub unsafe fn f298_clones_in_bulk() -> bool {
-    let mut _0: bool = rt::zeroed();
-    let mut _1: T103_MutSlice = rt::zeroed();
-    let mut _3: T103_MutSlice = rt::zeroed();
-    let mut _4: T76_RefSlice = rt::zeroed();
-    let mut _5: T76_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _0: bool;
+    let mut _1: T103_MutSlice;
+    let mut _3: T103_MutSlice;
+    let mut _4: T76_RefSlice;
+    let mut _5: T76_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _1 = f344_empty_mut();
     _5 = f345_empty();
     _8 = _5.f1;
@@ -9493,13 +9632,14 @@ pub unsafe fn f298_clones_in_bulk() -> bool {
 }
 
 /// `alloc::vec::gap::replace_with<alloc::vec::Vec<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone, core::slice::RefSlice<wait::table::Waiter>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone>>`
+#[inline]
 pub unsafe fn f299_replace_with(mut _0: *mut u8, mut _1: T96_closure_1) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T9_Vec = rt::zeroed();
-    let mut _4: T96_closure_1 = rt::zeroed();
-    let mut _5: T9_Vec = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T9_Vec;
+    let mut _4: T96_closure_1;
+    let mut _5: T9_Vec;
+    let mut _6: *mut u8;
+    let mut _7: ();
     _2 = _0;
     _4 = _1;
     _6 = _2;
@@ -9511,13 +9651,14 @@ pub unsafe fn f299_replace_with(mut _0: *mut u8, mut _1: T96_closure_1) -> () {
 }
 
 /// `alloc::vec::editing::impl-Vec-T-A::append_clones<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone>`
+#[inline]
 pub unsafe fn f300_append_clones(mut _0: *mut u8, mut _1: T76_RefSlice) -> () {
-    let mut _2: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T76_RefSlice = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: usize;
+    let mut _4: *mut u8;
+    let mut _5: T76_RefSlice;
+    let mut _6: ();
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _2 = f348_len(_1);
     _9 = _1.f1;
     _7 = _1.f0;
@@ -9529,24 +9670,25 @@ pub unsafe fn f300_append_clones(mut _0: *mut u8, mut _1: T76_RefSlice) -> () {
 
 /// `wait::history::beside`
 pub unsafe fn f301_beside(mut _0: T13_Element, mut _1: T13_Element) -> T85_generated_5515cc7a453fbe40 {
-    let mut _2: T85_generated_5515cc7a453fbe40 = rt::zeroed();
+    let mut _2: T85_generated_5515cc7a453fbe40;
     _2 = T85_generated_5515cc7a453fbe40 { f0: _0, f1: _1 };
     return _2;
 }
 
 /// `alloc::vec::buffer::grow_to<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f302_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T11_Global = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T11_Global;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
     _5 = size_of::<T83_Waiter>();
     _6 = align_of::<T83_Waiter>();
     {
@@ -9567,13 +9709,14 @@ pub unsafe fn f302_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 }
 
 /// `core::slice::from_raw_parts<core::slot::Slot<u64>>`
+#[inline]
 pub unsafe fn f303_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T87_RefSlice {
-    let mut _2: T87_RefSlice = rt::zeroed();
-    let mut _3: T87_RefSlice = rt::zeroed();
-    let mut _4: T87_RefSlice = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: T87_RefSlice;
+    let mut _3: T87_RefSlice;
+    let mut _4: T87_RefSlice;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _5 = _0;
     _4 = T87_RefSlice { f0: _5, f1: _1 };
     _8 = _4.f1;
@@ -9586,19 +9729,20 @@ pub unsafe fn f303_from_raw_parts(mut _0: *mut u8, mut _1: usize) -> T87_RefSlic
 }
 
 /// `core::slice::impl-RefSlice-a-T::split_at<core::slot::Slot<u64>>`
+#[inline]
 pub unsafe fn f304_split_at(mut _0: T87_RefSlice, mut _1: usize) -> T97_generated_5515cc7a453fbe40 {
-    let mut _2: T97_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T87_RefSlice = rt::zeroed();
-    let mut _7: T87_RefSlice = rt::zeroed();
-    let mut _8: T87_RefSlice = rt::zeroed();
-    let mut _9: T87_RefSlice = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _2: T97_generated_5515cc7a453fbe40;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: T87_RefSlice;
+    let mut _7: T87_RefSlice;
+    let mut _8: T87_RefSlice;
+    let mut _9: T87_RefSlice;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
     _5 = f350_element(_3, _1);
@@ -9617,16 +9761,18 @@ pub unsafe fn f304_split_at(mut _0: T87_RefSlice, mut _1: usize) -> T97_generate
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<core::slot::Slot<u64>>`
+#[inline]
 pub unsafe fn f305_len(mut _0: T87_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `std::collections::vec_deque::ring::least`
+#[inline]
 pub unsafe fn f306_least(mut _0: usize, mut _1: usize) -> usize {
-    let mut _2: usize = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
+    let mut _2: usize;
+    let mut _3: bool;
     _3 = _0 < _1;
     if _3 {
         _2 = _0;
@@ -9637,16 +9783,17 @@ pub unsafe fn f306_least(mut _0: usize, mut _1: usize) -> usize {
 }
 
 /// `core::slice::slots::values<u64>`
+#[inline]
 pub unsafe fn f307_values(mut _0: T87_RefSlice) -> T40_RefSlice {
-    let mut _1: T40_RefSlice = rt::zeroed();
-    let mut _2: T40_RefSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T40_RefSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
+    let mut _1: T40_RefSlice;
+    let mut _2: T40_RefSlice;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T40_RefSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _10: usize;
     _3 = _0.f0;
     _4 = _0.f1;
     _5 = size_of::<T99_Slot>();
@@ -9663,11 +9810,11 @@ pub unsafe fn f307_values(mut _0: T87_RefSlice) -> T40_RefSlice {
 
 /// `alloc::alloc::checked_size<u64>`
 pub unsafe fn f308_checked_size(mut _0: usize) -> usize {
-    let mut _1: usize = rt::zeroed();
-    let mut _2: bool = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _1: usize;
+    let mut _2: bool;
+    let mut _3: usize;
+    let mut _4: T91_generated_7f443bcd057b90f4;
+    let mut _5: usize;
     _3 = f331_max_count();
     _2 = _0 > _3;
     if _2 {
@@ -9680,14 +9827,15 @@ pub unsafe fn f308_checked_size(mut _0: usize) -> usize {
 }
 
 /// `alloc::alloc::allocate_bytes`
+#[inline]
 pub unsafe fn f309_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T100_Result = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _11: u32 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T100_Result;
+    let mut _6: *mut u8;
+    let mut _7: T91_generated_7f443bcd057b90f4;
+    let mut _11: u32;
     _4 = S0_LEDGER.get();
     _3 = _4;
     _5 = f351_take(_0, _1);
@@ -9709,16 +9857,17 @@ pub unsafe fn f309_allocate_bytes(mut _0: usize, mut _1: usize) -> *mut u8 {
 }
 
 /// `core::slice::views::empty_mut<core::slot::Slot<u64>>`
+#[inline]
 pub unsafe fn f310_empty_mut() -> T98_MutSlice {
-    let mut _0: T98_MutSlice = rt::zeroed();
-    let mut _1: T98_MutSlice = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T98_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _0: T98_MutSlice;
+    let mut _1: T98_MutSlice;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: T98_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _3 = core::ptr::without_provenance_mut::<u8>(0usize);
     _4 = align_of::<[T99_Slot; 0]>();
     _2 = _3.with_addr(_4);
@@ -9734,12 +9883,13 @@ pub unsafe fn f310_empty_mut() -> T98_MutSlice {
 }
 
 /// `core::slice::views::empty<u64>`
+#[inline]
 pub unsafe fn f311_empty() -> T40_RefSlice {
-    let mut _0: T40_RefSlice = rt::zeroed();
-    let mut _1: T40_RefSlice = rt::zeroed();
-    let mut _2: T104_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _0: T40_RefSlice;
+    let mut _1: T40_RefSlice;
+    let mut _2: T104_MutSlice;
+    let mut _3: *mut u8;
+    let mut _5: usize;
     _2 = f352_empty_mut();
     _5 = _2.f1;
     _3 = _2.f0;
@@ -9751,12 +9901,13 @@ pub unsafe fn f311_empty() -> T40_RefSlice {
 }
 
 /// `core::clone::impl-Clone-for-T::clone_in_bulk<u64>`
+#[inline]
 pub unsafe fn f312_clone_in_bulk(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _4: T98_MutSlice = rt::zeroed();
-    let mut _5: T40_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _4: T98_MutSlice;
+    let mut _5: T40_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _8 = _1.f1;
     _6 = _1.f0;
     _5 = T40_RefSlice { f0: _6, f1: _8 };
@@ -9768,10 +9919,11 @@ pub unsafe fn f312_clone_in_bulk(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> 
 }
 
 /// `alloc::vec::gap::apply<alloc::vec::Vec<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>, core::slice::RefSlice<u64>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>>>`
+#[inline]
 pub unsafe fn f313_apply(mut _0: T88_closure_1, mut _1: T20_Vec) -> T20_Vec {
-    let mut _2: T20_Vec = rt::zeroed();
-    let mut _3: T88_closure_1 = rt::zeroed();
-    let mut _4: T105_generated_f8fa5e1c5000811a = rt::zeroed();
+    let mut _2: T20_Vec;
+    let mut _3: T88_closure_1;
+    let mut _4: T105_generated_f8fa5e1c5000811a;
     _3 = _0;
     _4 = T105_generated_f8fa5e1c5000811a { f0: _1 };
     _2 = f354_call_once(_3, _4);
@@ -9779,37 +9931,38 @@ pub unsafe fn f313_apply(mut _0: T88_closure_1, mut _1: T20_Vec) -> T20_Vec {
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<u64>`
+#[inline]
 pub unsafe fn f314_len(mut _0: T40_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A::clone_into_spare<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>>`
 pub unsafe fn f315_clone_into_spare(mut _0: *mut u8, mut _1: T40_RefSlice, mut _2: usize) -> () {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: bool = rt::zeroed();
-    let mut _11: u64 = rt::zeroed();
-    let mut _12: T40_RefSlice = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: () = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _20: usize = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: bool;
+    let mut _11: u64;
+    let mut _12: T40_RefSlice;
+    let mut _13: *mut u8;
+    let mut _14: *mut u8;
+    let mut _15: usize;
+    let mut _16: ();
+    let mut _17: usize;
+    let mut _18: *mut u8;
+    let mut _20: usize;
     _4 = _0;
     _3 = _4;
     _8 = _0.wrapping_add(rt::pick(12, 24));
     _9 = f355_make_room(_3, _8, _2);
     _5 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = _3.cast::<*mut u8>().read();
+    _6 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = 0usize;
     'b0: {
         'l1: loop {
@@ -9836,19 +9989,20 @@ pub unsafe fn f315_clone_into_spare(mut _0: *mut u8, mut _1: T40_RefSlice, mut _
 }
 
 /// `alloc::vec::block::impl-Slots-T-2::as_mut_slice<u64>`
+#[inline]
 pub unsafe fn f316_as_mut_slice(mut _0: *mut u8) -> T98_MutSlice {
-    let mut _1: T98_MutSlice = rt::zeroed();
-    let mut _2: T98_MutSlice = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: T98_MutSlice = rt::zeroed();
-    let mut _5: T98_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
+    let mut _1: T98_MutSlice;
+    let mut _2: T98_MutSlice;
+    let mut _3: usize;
+    let mut _4: T98_MutSlice;
+    let mut _5: T98_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _11: usize;
     _3 = size_of::<[T99_Slot; 0]>();
-    _7 = _0.cast::<*mut u8>().read();
+    _7 = rt::non_null(_0.cast::<*mut u8>().read());
     _6 = _7;
     _8 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _5 = f357_from_raw_parts_mut(_6, _8);
@@ -9865,21 +10019,23 @@ pub unsafe fn f316_as_mut_slice(mut _0: *mut u8) -> T98_MutSlice {
 }
 
 /// `core::slot::impl-Slot-T-2::take<u64>`
+#[inline]
 pub unsafe fn f317_take(mut _0: *mut u8) -> u64 {
-    let mut _1: u64 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
+    let mut _1: u64;
+    let mut _2: *mut u8;
     _2 = _0;
     _1 = _2.cast::<u64>().read();
     return _1;
 }
 
 /// `core::mem::replace<alloc::vec::block::Slots<u64>>`
+#[inline]
 pub unsafe fn f318_replace(mut _0: *mut u8, mut _1: T28_Slots) -> T28_Slots {
-    let mut _2: T28_Slots = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T28_Slots = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
+    let mut _2: T28_Slots;
+    let mut _3: *mut u8;
+    let mut _4: T28_Slots;
+    let mut _5: *mut u8;
+    let mut _6: ();
     _3 = _0;
     _5 = _3;
     _4 = _5.cast::<T28_Slots>().read();
@@ -9890,21 +10046,22 @@ pub unsafe fn f318_replace(mut _0: *mut u8, mut _1: T28_Slots) -> T28_Slots {
 }
 
 /// `std::collections::vec_deque::capacity::grown<u64>`
+#[inline(never)]
 pub unsafe fn f319_grown(mut _0: T28_Slots, mut _1: usize, mut _2: usize, mut _3: usize) -> T28_Slots {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T28_Slots = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: T28_Slots = rt::zeroed();
-    let mut _8: T106_Option = rt::zeroed();
-    let mut _9: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
-    let mut _14: T28_Slots = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: () = rt::zeroed();
-    let mut _20: u32 = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: T28_Slots;
+    let mut _6: usize;
+    let mut _7: T28_Slots;
+    let mut _8: T106_Option;
+    let mut _9: T91_generated_7f443bcd057b90f4;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _13: usize;
+    let mut _14: T28_Slots;
+    let mut _15: *mut u8;
+    let mut _16: ();
+    let mut _20: u32;
     {
         let mut storage = core::mem::MaybeUninit::<T28_Slots>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -9942,13 +10099,13 @@ pub unsafe fn f319_grown(mut _0: T28_Slots, mut _1: usize, mut _2: usize, mut _3
 
 /// `alloc::vec::block::impl-Drop-for-Slots-T::drop<u64>`
 pub unsafe fn f320_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    let mut _3: ();
+    let mut _4: *mut u8;
+    let mut _5: usize;
     _1 = _0;
-    _4 = _1.cast::<*mut u8>().read();
+    _4 = rt::non_null(_1.cast::<*mut u8>().read());
     _2 = _4;
     _5 = _1.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _3 = f363_deallocate_if_any(_2, _5);
@@ -9956,9 +10113,10 @@ pub unsafe fn f320_drop(mut _0: *mut u8) -> () {
 }
 
 /// `core::slot::impl-Slot-T::put<u64>`
+#[inline]
 pub unsafe fn f321_put(mut _0: *mut u8, mut _1: u64) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: ();
     _2 = _0;
     _2.cast::<u64>().write(_1);
     _3 = ();
@@ -9966,26 +10124,27 @@ pub unsafe fn f321_put(mut _0: *mut u8, mut _1: u64) -> () {
 }
 
 /// `alloc::vec::buffer::resize<alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline(never)]
 pub unsafe fn f322_resize(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize, mut _5: usize) -> T100_Result {
-    let mut _6: T100_Result = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: bool = rt::zeroed();
-    let mut _13: T100_Result = rt::zeroed();
-    let mut _14: T90_AllocError = rt::zeroed();
-    let mut _15: bool = rt::zeroed();
-    let mut _16: bool = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: T100_Result = rt::zeroed();
-    let mut _19: T90_AllocError = rt::zeroed();
-    let mut _20: bool = rt::zeroed();
-    let mut _21: T100_Result = rt::zeroed();
-    let mut _22: usize = rt::zeroed();
-    let mut _23: usize = rt::zeroed();
-    let mut _24: usize = rt::zeroed();
+    let mut _6: T100_Result;
+    let mut _7: bool;
+    let mut _8: bool;
+    let mut _9: bool;
+    let mut _10: usize;
+    let mut _11: usize;
+    let mut _12: bool;
+    let mut _13: T100_Result;
+    let mut _14: T90_AllocError;
+    let mut _15: bool;
+    let mut _16: bool;
+    let mut _17: usize;
+    let mut _18: T100_Result;
+    let mut _19: T90_AllocError;
+    let mut _20: bool;
+    let mut _21: T100_Result;
+    let mut _22: usize;
+    let mut _23: usize;
+    let mut _24: usize;
     _8 = _3 > 32768usize;
     _9 = _4 > 32768usize;
     _7 = _8 | _9;
@@ -10022,12 +10181,13 @@ pub unsafe fn f322_resize(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _
 }
 
 /// `alloc::alloc::max_count<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f323_max_count() -> usize {
-    let mut _0: usize = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: usize = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
+    let mut _0: usize;
+    let mut _1: usize;
+    let mut _2: usize;
+    let mut _3: usize;
+    let mut _4: bool;
     _3 = !0usize;
     _1 = rt::Int::shr(_3, 1i32 as u64);
     _2 = size_of::<T81_Slot>();
@@ -10041,10 +10201,11 @@ pub unsafe fn f323_max_count() -> usize {
 }
 
 /// `alloc::alloc::impl-Allocator-for-Global::allocate`
+#[inline]
 pub unsafe fn f324_allocate(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T100_Result {
-    let mut _3: T100_Result = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
+    let mut _3: T100_Result;
+    let mut _4: *mut u8;
+    let mut _5: *mut u8;
     _5 = S0_LEDGER.get();
     _4 = _5;
     _3 = f351_take(_1, _2);
@@ -10052,16 +10213,17 @@ pub unsafe fn f324_allocate(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> T1
 }
 
 /// `core::slice::views::empty_mut<core::slot::Slot<wait::tasks::Slot>>`
+#[inline]
 pub unsafe fn f325_empty_mut() -> T101_MutSlice {
-    let mut _0: T101_MutSlice = rt::zeroed();
-    let mut _1: T101_MutSlice = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T101_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _0: T101_MutSlice;
+    let mut _1: T101_MutSlice;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: T101_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _3 = core::ptr::without_provenance_mut::<u8>(0usize);
     _4 = align_of::<[T107_Slot; 0]>();
     _2 = _3.with_addr(_4);
@@ -10077,12 +10239,13 @@ pub unsafe fn f325_empty_mut() -> T101_MutSlice {
 }
 
 /// `core::slice::views::empty<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f326_empty() -> T69_RefSlice {
-    let mut _0: T69_RefSlice = rt::zeroed();
-    let mut _1: T69_RefSlice = rt::zeroed();
-    let mut _2: T93_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _0: T69_RefSlice;
+    let mut _1: T69_RefSlice;
+    let mut _2: T93_MutSlice;
+    let mut _3: *mut u8;
+    let mut _5: usize;
     _2 = f365_empty_mut();
     _5 = _2.f1;
     _3 = _2.f0;
@@ -10094,17 +10257,19 @@ pub unsafe fn f326_empty() -> T69_RefSlice {
 }
 
 /// `wait::tasks::Slot::impl-Clone::clone_in_bulk`
+#[inline]
 pub unsafe fn f327_clone_in_bulk(mut _0: T101_MutSlice, mut _1: T69_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
+    let mut _2: bool;
     _2 = f366_copy_in_bulk(_0, _1);
     return _2;
 }
 
 /// `alloc::vec::gap::apply<alloc::vec::Vec<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone, core::slice::RefSlice<wait::tasks::Slot>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone>>`
+#[inline]
 pub unsafe fn f328_apply(mut _0: T92_closure_1, mut _1: T38_Vec) -> T38_Vec {
-    let mut _2: T38_Vec = rt::zeroed();
-    let mut _3: T92_closure_1 = rt::zeroed();
-    let mut _4: T108_generated_f8fa5e1c5000811a = rt::zeroed();
+    let mut _2: T38_Vec;
+    let mut _3: T92_closure_1;
+    let mut _4: T108_generated_f8fa5e1c5000811a;
     _3 = _0;
     _4 = T108_generated_f8fa5e1c5000811a { f0: _1 };
     _2 = f367_call_once(_3, _4);
@@ -10112,37 +10277,38 @@ pub unsafe fn f328_apply(mut _0: T92_closure_1, mut _1: T38_Vec) -> T38_Vec {
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f329_len(mut _0: T69_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A::clone_into_spare<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone>`
 pub unsafe fn f330_clone_into_spare(mut _0: *mut u8, mut _1: T69_RefSlice, mut _2: usize) -> () {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: bool = rt::zeroed();
-    let mut _11: T81_Slot = rt::zeroed();
-    let mut _12: T69_RefSlice = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: () = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _20: usize = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: bool;
+    let mut _11: T81_Slot;
+    let mut _12: T69_RefSlice;
+    let mut _13: *mut u8;
+    let mut _14: *mut u8;
+    let mut _15: usize;
+    let mut _16: ();
+    let mut _17: usize;
+    let mut _18: *mut u8;
+    let mut _20: usize;
     _4 = _0;
     _3 = _4;
     _8 = _0.wrapping_add(rt::pick(12, 24));
     _9 = f368_make_room(_3, _8, _2);
     _5 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = _3.cast::<*mut u8>().read();
+    _6 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = 0usize;
     'b0: {
         'l1: loop {
@@ -10169,12 +10335,13 @@ pub unsafe fn f330_clone_into_spare(mut _0: *mut u8, mut _1: T69_RefSlice, mut _
 }
 
 /// `alloc::alloc::max_count<u64>`
+#[inline]
 pub unsafe fn f331_max_count() -> usize {
-    let mut _0: usize = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: usize = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
+    let mut _0: usize;
+    let mut _1: usize;
+    let mut _2: usize;
+    let mut _3: usize;
+    let mut _4: bool;
     _3 = !0usize;
     _1 = rt::Int::shr(_3, 1i32 as u64);
     _2 = size_of::<u64>();
@@ -10188,14 +10355,15 @@ pub unsafe fn f331_max_count() -> usize {
 }
 
 /// `core::slice::from_raw_parts_mut<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f332_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T93_MutSlice {
-    let mut _2: T93_MutSlice = rt::zeroed();
-    let mut _3: T93_MutSlice = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T93_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: T93_MutSlice;
+    let mut _3: T93_MutSlice;
+    let mut _4: usize;
+    let mut _5: T93_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _4 = size_of::<[T81_Slot; 0]>();
     _6 = _0;
     _5 = T93_MutSlice { f0: _6, f1: _1 };
@@ -10209,26 +10377,28 @@ pub unsafe fn f332_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T93_Mut
 }
 
 /// `wait::history::Ledger::impl-Drop::drop`
+#[inline]
 pub unsafe fn f333_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _5: ();
     _1 = _0;
     _5 = f227_drop(_1);
     return ();
 }
 
 /// `global::extern-deallocate`
+#[inline(always)]
 pub unsafe fn f334_extern_deallocate(a: *mut u8, b: usize, c: usize) {
     rt::deallocate(a, b, c)
 }
 
 /// `std::collections::vec_deque::impl-Drop-for-VecDeque-T::drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
 pub unsafe fn f335_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _8: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: *mut u8;
+    let mut _3: ();
+    let mut _4: *mut u8;
+    let mut _8: ();
     _1 = _0;
     _2 = _1;
     _3 = f370_clear(_2);
@@ -10239,22 +10409,22 @@ pub unsafe fn f335_drop(mut _0: *mut u8) -> () {
 
 /// `alloc::vec::impl-Drop-for-Vec-T-A::drop<wait::tasks::Slot, alloc::alloc::Global, impl core::ops::impl-Drop-for-T<wait::tasks::Slot>, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<alloc::alloc::Global>>`
 pub unsafe fn f336_drop(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T39_Header = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: () = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T11_Global = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _19: () = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T39_Header;
+    let mut _3: *mut u8;
+    let mut _4: ();
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T11_Global;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
+    let mut _15: *mut u8;
+    let mut _19: ();
     _1 = _0;
     _3 = _1;
     _4 = f371_truncate(_3, 0usize);
@@ -10281,11 +10451,11 @@ pub unsafe fn f336_drop(mut _0: *mut u8) -> () {
 
 /// `os::lock::queue::wait_for`
 pub unsafe fn f337_wait_for(mut _0: *mut u8) -> () {
-    let mut _1: bool = rt::zeroed();
-    let mut _2: u32 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _1: bool;
+    let mut _2: u32;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: ();
     'b0: {
         'l1: loop {
             _3 = _0;
@@ -10304,9 +10474,9 @@ pub unsafe fn f337_wait_for(mut _0: *mut u8) -> () {
 
 /// `os::lock::queue::signal`
 pub unsafe fn f338_signal(mut _0: *mut u8) -> () {
-    let mut _1: () = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _1: ();
+    let mut _2: *mut u8;
+    let mut _3: ();
     _1 = core::sync::atomic::AtomicU32::from_ptr(_0.cast()).store(1u32, core::sync::atomic::Ordering::Release);
     _2 = _0;
     _3 = rt::wake(_2);
@@ -10315,14 +10485,14 @@ pub unsafe fn f338_signal(mut _0: *mut u8) -> () {
 
 /// `os::lock::word::attempt`
 pub unsafe fn f339_attempt(mut _0: *mut u8, mut _1: u32) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: u32 = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
-    let mut _7: u32 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: u32;
+    let mut _4: bool;
+    let mut _5: bool;
+    let mut _6: bool;
+    let mut _7: u32;
+    let mut _8: *mut u8;
+    let mut _9: ();
     _3 = core::sync::atomic::AtomicU32::from_ptr(_0.cast()).swap(_1, core::sync::atomic::Ordering::AcqRel);
     _5 = _3 == 0u32;
     _6 = _3 == 3u32;
@@ -10338,14 +10508,15 @@ pub unsafe fn f339_attempt(mut _0: *mut u8, mut _1: u32) -> bool {
 }
 
 /// `core::slice::element<wait::ticket::WokenTicket>`
+#[inline]
 pub unsafe fn f340_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: *mut u8;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<T72_WokenTicket>();
@@ -10358,12 +10529,12 @@ pub unsafe fn f340_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 
 /// `core::mem::swapping::swap_values<wait::ticket::WokenTicket>`
 pub unsafe fn f341_swap_values(mut _0: *mut u8, mut _1: *mut u8) -> () {
-    let mut _2: T72_WokenTicket = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: T72_WokenTicket = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: () = rt::zeroed();
-    let mut _7: () = rt::zeroed();
+    let mut _2: T72_WokenTicket;
+    let mut _3: *mut u8;
+    let mut _4: T72_WokenTicket;
+    let mut _5: *mut u8;
+    let mut _6: ();
+    let mut _7: ();
     _3 = _0;
     _2 = _3.cast::<T72_WokenTicket>().read();
     _5 = _1;
@@ -10377,47 +10548,48 @@ pub unsafe fn f341_swap_values(mut _0: *mut u8, mut _1: *mut u8) -> () {
 
 /// `wait::cases::wait_cases::closure-1::FnMut::call_mut`
 pub unsafe fn f342_call_mut(mut _0: *mut u8, mut _1: T95_generated_f8fa5e1c5000811a) -> () {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: u64 = rt::zeroed();
-    let mut _4: u64 = rt::zeroed();
-    let mut _5: u64 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: () = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: u64 = rt::zeroed();
-    let mut _11: u64 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: u64;
+    let mut _4: u64;
+    let mut _5: u64;
+    let mut _6: *mut u8;
+    let mut _7: ();
+    let mut _8: bool;
+    let mut _9: *mut u8;
+    let mut _10: u64;
+    let mut _11: u64;
+    let mut _12: *mut u8;
     _2 = _1.f0;
-    _12 = _0.cast::<*mut u8>().read();
+    _12 = rt::non_null(_0.cast::<*mut u8>().read());
     _4 = _12.cast::<u64>().read();
     _5 = f373_wrapping_add(_2, 1u64);
     _3 = f75_fold(_4, _5);
-    _12 = _0.cast::<*mut u8>().read();
+    _12 = rt::non_null(_0.cast::<*mut u8>().read());
     _12.cast::<u64>().write(_3);
-    _12 = _0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read();
+    _12 = rt::non_null(_0.wrapping_add(rt::pick(4, 8)).cast::<*mut u8>().read());
     _6 = _12;
     _7 = f8_cancel(_6, _2);
-    _12 = _0.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read();
+    _12 = rt::non_null(_0.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
     _9 = _12;
     _8 = f23_wake(_9, _2);
     if _8 {
-        _12 = _0.cast::<*mut u8>().read();
+        _12 = rt::non_null(_0.cast::<*mut u8>().read());
         _11 = _12.cast::<u64>().read();
         _10 = f75_fold(_11, 1u64);
-        _12 = _0.cast::<*mut u8>().read();
+        _12 = rt::non_null(_0.cast::<*mut u8>().read());
         _12.cast::<u64>().write(_10);
     }
     return ();
 }
 
 /// `alloc::alloc::max_count<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f343_max_count() -> usize {
-    let mut _0: usize = rt::zeroed();
-    let mut _1: usize = rt::zeroed();
-    let mut _2: usize = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
+    let mut _0: usize;
+    let mut _1: usize;
+    let mut _2: usize;
+    let mut _3: usize;
+    let mut _4: bool;
     _3 = !0usize;
     _1 = rt::Int::shr(_3, 1i32 as u64);
     _2 = size_of::<T83_Waiter>();
@@ -10431,16 +10603,17 @@ pub unsafe fn f343_max_count() -> usize {
 }
 
 /// `core::slice::views::empty_mut<core::slot::Slot<wait::table::Waiter>>`
+#[inline]
 pub unsafe fn f344_empty_mut() -> T103_MutSlice {
-    let mut _0: T103_MutSlice = rt::zeroed();
-    let mut _1: T103_MutSlice = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T103_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _0: T103_MutSlice;
+    let mut _1: T103_MutSlice;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: T103_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _3 = core::ptr::without_provenance_mut::<u8>(0usize);
     _4 = align_of::<[T109_Slot; 0]>();
     _2 = _3.with_addr(_4);
@@ -10456,12 +10629,13 @@ pub unsafe fn f344_empty_mut() -> T103_MutSlice {
 }
 
 /// `core::slice::views::empty<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f345_empty() -> T76_RefSlice {
-    let mut _0: T76_RefSlice = rt::zeroed();
-    let mut _1: T76_RefSlice = rt::zeroed();
-    let mut _2: T84_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _0: T76_RefSlice;
+    let mut _1: T76_RefSlice;
+    let mut _2: T84_MutSlice;
+    let mut _3: *mut u8;
+    let mut _5: usize;
     _2 = f374_empty_mut();
     _5 = _2.f1;
     _3 = _2.f0;
@@ -10473,17 +10647,19 @@ pub unsafe fn f345_empty() -> T76_RefSlice {
 }
 
 /// `wait::table::Waiter::impl-Clone::clone_in_bulk`
+#[inline]
 pub unsafe fn f346_clone_in_bulk(mut _0: T103_MutSlice, mut _1: T76_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
+    let mut _2: bool;
     _2 = f375_copy_in_bulk(_0, _1);
     return _2;
 }
 
 /// `alloc::vec::gap::apply<alloc::vec::Vec<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>, alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone, core::slice::RefSlice<wait::table::Waiter>>, impl alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone>>`
+#[inline]
 pub unsafe fn f347_apply(mut _0: T96_closure_1, mut _1: T9_Vec) -> T9_Vec {
-    let mut _2: T9_Vec = rt::zeroed();
-    let mut _3: T96_closure_1 = rt::zeroed();
-    let mut _4: T110_generated_f8fa5e1c5000811a = rt::zeroed();
+    let mut _2: T9_Vec;
+    let mut _3: T96_closure_1;
+    let mut _4: T110_generated_f8fa5e1c5000811a;
     _3 = _0;
     _4 = T110_generated_f8fa5e1c5000811a { f0: _1 };
     _2 = f376_call_once(_3, _4);
@@ -10491,37 +10667,38 @@ pub unsafe fn f347_apply(mut _0: T96_closure_1, mut _1: T9_Vec) -> T9_Vec {
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f348_len(mut _0: T76_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `alloc::vec::impl-Vec-T-A::clone_into_spare<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone>`
 pub unsafe fn f349_clone_into_spare(mut _0: *mut u8, mut _1: T76_RefSlice, mut _2: usize) -> () {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: () = rt::zeroed();
-    let mut _10: bool = rt::zeroed();
-    let mut _11: T83_Waiter = rt::zeroed();
-    let mut _12: T76_RefSlice = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _16: () = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: *mut u8 = rt::zeroed();
-    let mut _20: usize = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: *mut u8;
+    let mut _9: ();
+    let mut _10: bool;
+    let mut _11: T83_Waiter;
+    let mut _12: T76_RefSlice;
+    let mut _13: *mut u8;
+    let mut _14: *mut u8;
+    let mut _15: usize;
+    let mut _16: ();
+    let mut _17: usize;
+    let mut _18: *mut u8;
+    let mut _20: usize;
     _4 = _0;
     _3 = _4;
     _8 = _0.wrapping_add(rt::pick(12, 24));
     _9 = f377_make_room(_3, _8, _2);
     _5 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
-    _6 = _3.cast::<*mut u8>().read();
+    _6 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = 0usize;
     'b0: {
         'l1: loop {
@@ -10548,14 +10725,15 @@ pub unsafe fn f349_clone_into_spare(mut _0: *mut u8, mut _1: T76_RefSlice, mut _
 }
 
 /// `core::slice::element<core::slot::Slot<u64>>`
+#[inline]
 pub unsafe fn f350_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: *mut u8;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<T99_Slot>();
@@ -10567,12 +10745,13 @@ pub unsafe fn f350_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `alloc::alloc::take`
+#[inline]
 pub unsafe fn f351_take(mut _0: usize, mut _1: usize) -> T100_Result {
-    let mut _2: T100_Result = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: T100_Result = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
+    let mut _2: T100_Result;
+    let mut _3: bool;
+    let mut _4: T100_Result;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
     _3 = _0 == 0usize;
     if _3 {
         _6 = core::ptr::without_provenance_mut::<u8>(0usize);
@@ -10585,16 +10764,17 @@ pub unsafe fn f351_take(mut _0: usize, mut _1: usize) -> T100_Result {
 }
 
 /// `core::slice::views::empty_mut<u64>`
+#[inline]
 pub unsafe fn f352_empty_mut() -> T104_MutSlice {
-    let mut _0: T104_MutSlice = rt::zeroed();
-    let mut _1: T104_MutSlice = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T104_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _0: T104_MutSlice;
+    let mut _1: T104_MutSlice;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: T104_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _3 = core::ptr::without_provenance_mut::<u8>(0usize);
     _4 = align_of::<[u64; 0]>();
     _2 = _3.with_addr(_4);
@@ -10610,19 +10790,20 @@ pub unsafe fn f352_empty_mut() -> T104_MutSlice {
 }
 
 /// `core::clone::copy_in_bulk<u64>`
+#[inline]
 pub unsafe fn f353_copy_in_bulk(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T87_RefSlice = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _10: T98_MutSlice = rt::zeroed();
-    let mut _11: T40_RefSlice = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: T87_RefSlice;
+    let mut _6: usize;
+    let mut _7: bool;
+    let mut _8: usize;
+    let mut _10: T98_MutSlice;
+    let mut _11: T40_RefSlice;
+    let mut _12: ();
+    let mut _13: *mut u8;
+    let mut _15: usize;
     _15 = _0.f1;
     _13 = _0.f0;
     _5 = T87_RefSlice { f0: _13, f1: _15 };
@@ -10650,13 +10831,13 @@ pub unsafe fn f353_copy_in_bulk(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> b
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce::call_once<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::clone::impl-Clone-for-T<u64>>`
 pub unsafe fn f354_call_once(mut _0: T88_closure_1, mut _1: T105_generated_f8fa5e1c5000811a) -> T20_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: T20_Vec = rt::zeroed();
-    let mut _5: T20_Vec = rt::zeroed();
-    let mut _6: T40_RefSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: T20_Vec;
+    let mut _5: T20_Vec;
+    let mut _6: T40_RefSlice;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T88_closure_1>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -10664,7 +10845,7 @@ pub unsafe fn f354_call_once(mut _0: T88_closure_1, mut _1: T105_generated_f8fa5
         _3 = _1.f0;
         _5 = _3;
         _9 = _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-        _7 = _2.cast::<*mut u8>().read();
+        _7 = rt::non_null(_2.cast::<*mut u8>().read());
         _6 = T40_RefSlice { f0: _7, f1: _9 };
         _4 = f381_with_clones(_5, _6);
         return _4;
@@ -10673,15 +10854,16 @@ pub unsafe fn f354_call_once(mut _0: T88_closure_1, mut _1: T105_generated_f8fa5
 }
 
 /// `alloc::vec::buffer::make_room<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f355_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _4 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _6 = rt::Int::sub(_4, _3);
@@ -10689,7 +10871,7 @@ pub unsafe fn f355_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     if _5 {
         _8 = size_of::<u64>();
         _7 = f382_larger_capacity(_3, _4, _2, _8);
-        _10 = _0.cast::<*mut u8>().read();
+        _10 = rt::non_null(_0.cast::<*mut u8>().read());
         _9 = f195_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
@@ -10698,13 +10880,14 @@ pub unsafe fn f355_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 }
 
 /// `alloc::vec::clone_at<u64, impl core::clone::impl-Clone-for-T<u64>>`
+#[inline]
 pub unsafe fn f356_clone_at(mut _0: T40_RefSlice, mut _1: usize) -> u64 {
-    let mut _2: u64 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
+    let mut _2: u64;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _7: usize;
+    let mut _11: *mut u8;
     _4 = _1;
     _7 = _0.f1;
     _5 = _0.f0;
@@ -10717,14 +10900,15 @@ pub unsafe fn f356_clone_at(mut _0: T40_RefSlice, mut _1: usize) -> u64 {
 }
 
 /// `core::slice::from_raw_parts_mut<core::slot::Slot<u64>>`
+#[inline]
 pub unsafe fn f357_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T98_MutSlice {
-    let mut _2: T98_MutSlice = rt::zeroed();
-    let mut _3: T98_MutSlice = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T98_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: T98_MutSlice;
+    let mut _3: T98_MutSlice;
+    let mut _4: usize;
+    let mut _5: T98_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _4 = size_of::<[T99_Slot; 0]>();
     _6 = _0;
     _5 = T98_MutSlice { f0: _6, f1: _1 };
@@ -10738,11 +10922,12 @@ pub unsafe fn f357_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T98_Mut
 }
 
 /// `core::num::unsigned::arithmetic::impl-usize::checked_add`
+#[inline]
 pub unsafe fn f358_checked_add(mut _0: usize, mut _1: usize) -> T106_Option {
-    let mut _2: T106_Option = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
+    let mut _2: T106_Option;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: usize;
     _4 = !_0;
     _3 = _1 > _4;
     if _3 {
@@ -10755,20 +10940,21 @@ pub unsafe fn f358_checked_add(mut _0: usize, mut _1: usize) -> T106_Option {
 }
 
 /// `core::mem::size_of<u64>`
+#[inline]
 pub unsafe fn f359_size_of() -> usize {
-    let mut _0: usize = rt::zeroed();
+    let mut _0: usize;
     _0 = size_of::<u64>();
     return _0;
 }
 
 /// `std::collections::vec_deque::capacity::next_capacity`
 pub unsafe fn f360_next_capacity(mut _0: usize, mut _1: usize, mut _2: usize) -> usize {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: bool;
+    let mut _7: usize;
+    let mut _8: usize;
     _5 = _2 == 1usize;
     if _5 {
         _4 = 8usize;
@@ -10788,10 +10974,10 @@ pub unsafe fn f360_next_capacity(mut _0: usize, mut _1: usize, mut _2: usize) ->
 
 /// `alloc::vec::block::impl-Slots-T-2::with_capacity<u64>`
 pub unsafe fn f361_with_capacity(mut _0: usize) -> T28_Slots {
-    let mut _1: T28_Slots = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
+    let mut _1: T28_Slots;
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: *mut u8;
     _2 = f248_allocate(_0);
     _3 = size_of::<T99_Slot>();
     _4 = _2;
@@ -10801,18 +10987,18 @@ pub unsafe fn f361_with_capacity(mut _0: usize) -> T28_Slots {
 
 /// `std::collections::vec_deque::capacity::move_to<u64>`
 pub unsafe fn f362_move_to(mut _0: T28_Slots, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> () {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T98_MutSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: T98_MutSlice = rt::zeroed();
-    let mut _10: T98_MutSlice = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: T98_MutSlice = rt::zeroed();
-    let mut _13: T28_Slots = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _18: () = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: T98_MutSlice;
+    let mut _7: *mut u8;
+    let mut _9: T98_MutSlice;
+    let mut _10: T98_MutSlice;
+    let mut _11: *mut u8;
+    let mut _12: T98_MutSlice;
+    let mut _13: T28_Slots;
+    let mut _14: *mut u8;
+    let mut _16: usize;
+    let mut _18: ();
     {
         let mut storage = core::mem::MaybeUninit::<T28_Slots>::uninit();
         _4 = (&raw mut storage).cast::<u8>();
@@ -10838,9 +11024,10 @@ pub unsafe fn f362_move_to(mut _0: T28_Slots, mut _1: *mut u8, mut _2: usize, mu
 }
 
 /// `alloc::vec::block::deallocate_if_any<u64>`
+#[inline]
 pub unsafe fn f363_deallocate_if_any(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: () = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: ();
     _2 = _1 == 0usize;
     if _2 {
         return ();
@@ -10850,10 +11037,11 @@ pub unsafe fn f363_deallocate_if_any(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::alloc::impl-Allocator-for-Global::reallocate`
+#[inline]
 pub unsafe fn f364_reallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize, mut _4: usize) -> T100_Result {
-    let mut _5: T100_Result = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
+    let mut _5: T100_Result;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
     _7 = S0_LEDGER.get();
     _6 = _7;
     _5 = f387_resize(_1, _2, _3, _4);
@@ -10861,16 +11049,17 @@ pub unsafe fn f364_reallocate(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, m
 }
 
 /// `core::slice::views::empty_mut<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f365_empty_mut() -> T93_MutSlice {
-    let mut _0: T93_MutSlice = rt::zeroed();
-    let mut _1: T93_MutSlice = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T93_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _0: T93_MutSlice;
+    let mut _1: T93_MutSlice;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: T93_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _3 = core::ptr::without_provenance_mut::<u8>(0usize);
     _4 = align_of::<[T81_Slot; 0]>();
     _2 = _3.with_addr(_4);
@@ -10886,19 +11075,20 @@ pub unsafe fn f365_empty_mut() -> T93_MutSlice {
 }
 
 /// `core::clone::copy_in_bulk<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f366_copy_in_bulk(mut _0: T101_MutSlice, mut _1: T69_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T111_RefSlice = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _10: T101_MutSlice = rt::zeroed();
-    let mut _11: T69_RefSlice = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: T111_RefSlice;
+    let mut _6: usize;
+    let mut _7: bool;
+    let mut _8: usize;
+    let mut _10: T101_MutSlice;
+    let mut _11: T69_RefSlice;
+    let mut _12: ();
+    let mut _13: *mut u8;
+    let mut _15: usize;
     _15 = _0.f1;
     _13 = _0.f0;
     _5 = T111_RefSlice { f0: _13, f1: _15 };
@@ -10926,13 +11116,13 @@ pub unsafe fn f366_copy_in_bulk(mut _0: T101_MutSlice, mut _1: T69_RefSlice) -> 
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce::call_once<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::tasks::Slot::impl-Clone>`
 pub unsafe fn f367_call_once(mut _0: T92_closure_1, mut _1: T108_generated_f8fa5e1c5000811a) -> T38_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T38_Vec = rt::zeroed();
-    let mut _4: T38_Vec = rt::zeroed();
-    let mut _5: T38_Vec = rt::zeroed();
-    let mut _6: T69_RefSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T38_Vec;
+    let mut _4: T38_Vec;
+    let mut _5: T38_Vec;
+    let mut _6: T69_RefSlice;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T92_closure_1>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -10940,7 +11130,7 @@ pub unsafe fn f367_call_once(mut _0: T92_closure_1, mut _1: T108_generated_f8fa5
         _3 = _1.f0;
         _5 = _3;
         _9 = _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-        _7 = _2.cast::<*mut u8>().read();
+        _7 = rt::non_null(_2.cast::<*mut u8>().read());
         _6 = T69_RefSlice { f0: _7, f1: _9 };
         _4 = f390_with_clones(_5, _6);
         return _4;
@@ -10949,15 +11139,16 @@ pub unsafe fn f367_call_once(mut _0: T92_closure_1, mut _1: T108_generated_f8fa5
 }
 
 /// `alloc::vec::buffer::make_room<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f368_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _4 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _6 = rt::Int::sub(_4, _3);
@@ -10965,7 +11156,7 @@ pub unsafe fn f368_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     if _5 {
         _8 = size_of::<T81_Slot>();
         _7 = f382_larger_capacity(_3, _4, _2, _8);
-        _10 = _0.cast::<*mut u8>().read();
+        _10 = rt::non_null(_0.cast::<*mut u8>().read());
         _9 = f273_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
@@ -10974,13 +11165,14 @@ pub unsafe fn f368_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 }
 
 /// `alloc::vec::clone_at<wait::tasks::Slot, impl wait::tasks::Slot::impl-Clone>`
+#[inline]
 pub unsafe fn f369_clone_at(mut _0: T69_RefSlice, mut _1: usize) -> T81_Slot {
-    let mut _2: T81_Slot = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
+    let mut _2: T81_Slot;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _7: usize;
+    let mut _11: *mut u8;
     _4 = _1;
     _7 = _0.f1;
     _5 = _0.f0;
@@ -10994,14 +11186,14 @@ pub unsafe fn f369_clone_at(mut _0: T69_RefSlice, mut _1: usize) -> T81_Slot {
 
 /// `std::collections::vec_deque::impl-VecDeque-T-2::clear<u64, impl core::ops::impl-Drop-for-T<u64>>`
 pub unsafe fn f370_clear(mut _0: *mut u8) -> () {
-    let mut _1: T98_MutSlice = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _4: T98_MutSlice = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: () = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
+    let mut _1: T98_MutSlice;
+    let mut _2: *mut u8;
+    let mut _4: T98_MutSlice;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: ();
+    let mut _8: *mut u8;
+    let mut _10: usize;
     _2 = _0;
     _1 = f316_as_mut_slice(_2);
     _5 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
@@ -11017,19 +11209,19 @@ pub unsafe fn f370_clear(mut _0: *mut u8) -> () {
 
 /// `alloc::vec::impl-Vec-T-A-2::truncate<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl core::ops::impl-Drop-for-T<wait::tasks::Slot>>`
 pub unsafe fn f371_truncate(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: bool = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: bool = rt::zeroed();
-    let mut _11: bool = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: bool;
+    let mut _9: bool;
+    let mut _10: bool;
+    let mut _11: bool;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: *mut u8;
     _7 = _0;
     _2 = _7;
     _3 = f393_drops_nothing();
@@ -11048,7 +11240,7 @@ pub unsafe fn f371_truncate(mut _0: *mut u8, mut _1: usize) -> () {
     if _3 {
         return ();
     }
-    _5 = _2.cast::<*mut u8>().read();
+    _5 = rt::non_null(_2.cast::<*mut u8>().read());
     _6 = _1;
     'b0: {
         'l1: loop {
@@ -11068,12 +11260,12 @@ pub unsafe fn f371_truncate(mut _0: *mut u8, mut _1: usize) -> () {
 
 /// `alloc::vec::buffer::deallocate_in<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
 pub unsafe fn f372_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: bool = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: () = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: bool;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: ();
     _4 = _2 == 0usize;
     if _4 {
         return ();
@@ -11087,23 +11279,25 @@ pub unsafe fn f372_deallocate_in(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize
 }
 
 /// `core::num::unsigned::arithmetic::impl-u64::wrapping_add`
+#[inline]
 pub unsafe fn f373_wrapping_add(mut _0: u64, mut _1: u64) -> u64 {
-    let mut _2: u64 = rt::zeroed();
+    let mut _2: u64;
     _2 = _0.wrapping_add(_1);
     return _2;
 }
 
 /// `core::slice::views::empty_mut<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f374_empty_mut() -> T84_MutSlice {
-    let mut _0: T84_MutSlice = rt::zeroed();
-    let mut _1: T84_MutSlice = rt::zeroed();
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T84_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _0: T84_MutSlice;
+    let mut _1: T84_MutSlice;
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: T84_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _3 = core::ptr::without_provenance_mut::<u8>(0usize);
     _4 = align_of::<[T83_Waiter; 0]>();
     _2 = _3.with_addr(_4);
@@ -11119,19 +11313,20 @@ pub unsafe fn f374_empty_mut() -> T84_MutSlice {
 }
 
 /// `core::clone::copy_in_bulk<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f375_copy_in_bulk(mut _0: T103_MutSlice, mut _1: T76_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _3: bool = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T112_RefSlice = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _10: T103_MutSlice = rt::zeroed();
-    let mut _11: T76_RefSlice = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _3: bool;
+    let mut _4: usize;
+    let mut _5: T112_RefSlice;
+    let mut _6: usize;
+    let mut _7: bool;
+    let mut _8: usize;
+    let mut _10: T103_MutSlice;
+    let mut _11: T76_RefSlice;
+    let mut _12: ();
+    let mut _13: *mut u8;
+    let mut _15: usize;
     _15 = _0.f1;
     _13 = _0.f0;
     _5 = T112_RefSlice { f0: _13, f1: _15 };
@@ -11159,13 +11354,13 @@ pub unsafe fn f375_copy_in_bulk(mut _0: T103_MutSlice, mut _1: T76_RefSlice) -> 
 
 /// `alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce::call_once<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global, impl wait::table::Waiter::impl-Clone>`
 pub unsafe fn f376_call_once(mut _0: T96_closure_1, mut _1: T110_generated_f8fa5e1c5000811a) -> T9_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T9_Vec = rt::zeroed();
-    let mut _4: T9_Vec = rt::zeroed();
-    let mut _5: T9_Vec = rt::zeroed();
-    let mut _6: T76_RefSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T9_Vec;
+    let mut _4: T9_Vec;
+    let mut _5: T9_Vec;
+    let mut _6: T76_RefSlice;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T96_closure_1>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -11173,7 +11368,7 @@ pub unsafe fn f376_call_once(mut _0: T96_closure_1, mut _1: T110_generated_f8fa5
         _3 = _1.f0;
         _5 = _3;
         _9 = _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-        _7 = _2.cast::<*mut u8>().read();
+        _7 = rt::non_null(_2.cast::<*mut u8>().read());
         _6 = T76_RefSlice { f0: _7, f1: _9 };
         _4 = f397_with_clones(_5, _6);
         return _4;
@@ -11182,15 +11377,16 @@ pub unsafe fn f376_call_once(mut _0: T96_closure_1, mut _1: T110_generated_f8fa5
 }
 
 /// `alloc::vec::buffer::make_room<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f377_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _4 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _6 = rt::Int::sub(_4, _3);
@@ -11198,7 +11394,7 @@ pub unsafe fn f377_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     if _5 {
         _8 = size_of::<T83_Waiter>();
         _7 = f382_larger_capacity(_3, _4, _2, _8);
-        _10 = _0.cast::<*mut u8>().read();
+        _10 = rt::non_null(_0.cast::<*mut u8>().read());
         _9 = f302_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
@@ -11207,13 +11403,14 @@ pub unsafe fn f377_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 }
 
 /// `alloc::vec::clone_at<wait::table::Waiter, impl wait::table::Waiter::impl-Clone>`
+#[inline]
 pub unsafe fn f378_clone_at(mut _0: T76_RefSlice, mut _1: usize) -> T83_Waiter {
-    let mut _2: T83_Waiter = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
+    let mut _2: T83_Waiter;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _7: usize;
+    let mut _11: *mut u8;
     _4 = _1;
     _7 = _0.f1;
     _5 = _0.f0;
@@ -11226,22 +11423,24 @@ pub unsafe fn f378_clone_at(mut _0: T76_RefSlice, mut _1: usize) -> T83_Waiter {
 }
 
 /// `global::extern-allocate`
+#[inline(always)]
 pub unsafe fn f379_extern_allocate(a: usize, b: usize, ) -> T100_Result {
     let block = rt::allocate(a, b, false);
     if block.is_null() { T100_Result::v1(rt::zeroed()) } else { T100_Result::v0(block) }
 }
 
 /// `core::slice::slots::copy_from<u64>`
+#[inline]
 pub unsafe fn f380_copy_from(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: ();
     _5 = size_of::<[u64; 0]>();
     _2 = _0.f0;
     _3 = _0.f1;
@@ -11255,35 +11454,36 @@ pub unsafe fn f380_copy_from(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> () {
 }
 
 /// `alloc::vec::editing::with_clones<u64, alloc::alloc::Global, impl core::clone::impl-Clone-for-T<u64>, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f381_with_clones(mut _0: T20_Vec, mut _1: T40_RefSlice) -> T20_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T20_Vec = rt::zeroed();
-    let mut _9: T113_Vec = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: bool = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: T98_MutSlice = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: T98_MutSlice = rt::zeroed();
-    let mut _20: T98_MutSlice = rt::zeroed();
-    let mut _21: T40_RefSlice = rt::zeroed();
-    let mut _22: T115_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _23: T20_Vec = rt::zeroed();
-    let mut _24: T113_Vec = rt::zeroed();
-    let mut _25: T113_Vec = rt::zeroed();
-    let mut _26: T20_Vec = rt::zeroed();
-    let mut _28: *mut u8 = rt::zeroed();
-    let mut _29: T40_RefSlice = rt::zeroed();
-    let mut _30: () = rt::zeroed();
-    let mut _31: *mut u8 = rt::zeroed();
-    let mut _33: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: T20_Vec;
+    let mut _9: T113_Vec;
+    let mut _11: *mut u8;
+    let mut _12: usize;
+    let mut _13: ();
+    let mut _14: bool;
+    let mut _15: *mut u8;
+    let mut _16: T98_MutSlice;
+    let mut _17: *mut u8;
+    let mut _18: T98_MutSlice;
+    let mut _20: T98_MutSlice;
+    let mut _21: T40_RefSlice;
+    let mut _22: T115_generated_5515cc7a453fbe40;
+    let mut _23: T20_Vec;
+    let mut _24: T113_Vec;
+    let mut _25: T113_Vec;
+    let mut _26: T20_Vec;
+    let mut _28: *mut u8;
+    let mut _29: T40_RefSlice;
+    let mut _30: ();
+    let mut _31: *mut u8;
+    let mut _33: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -11316,7 +11516,7 @@ pub unsafe fn f381_with_clones(mut _0: T20_Vec, mut _1: T40_RefSlice) -> T20_Vec
                     _31 = _1.f0;
                     _21 = T40_RefSlice { f0: _31, f1: _33 };
                     _33 = _15.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
-                    _31 = _15.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read();
+                    _31 = rt::non_null(_15.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _20 = T98_MutSlice { f0: _31, f1: _33 };
                     _14 = f403_clone_in_bulk(_20, _21);
                 }
@@ -11343,14 +11543,14 @@ pub unsafe fn f381_with_clones(mut _0: T20_Vec, mut _1: T40_RefSlice) -> T20_Vec
 
 /// `alloc::vec::buffer::larger_capacity`
 pub unsafe fn f382_larger_capacity(mut _0: usize, mut _1: usize, mut _2: usize, mut _3: usize) -> usize {
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T106_Option = rt::zeroed();
-    let mut _7: T91_generated_7f443bcd057b90f4 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _14: u32 = rt::zeroed();
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T106_Option;
+    let mut _7: T91_generated_7f443bcd057b90f4;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: usize;
+    let mut _14: u32;
     'b0: {
         'b1: {
             _6 = f358_checked_add(_0, _2);
@@ -11376,44 +11576,46 @@ pub unsafe fn f382_larger_capacity(mut _0: usize, mut _1: usize, mut _2: usize, 
 }
 
 /// `core::clone::impl-Clone-for-T::clone<u64>`
+#[inline]
 pub unsafe fn f383_clone(mut _0: *mut u8) -> u64 {
-    let mut _1: u64 = rt::zeroed();
+    let mut _1: u64;
     _1 = _0.cast::<u64>().read();
     return _1;
 }
 
 /// `core::num::unsigned::arithmetic::impl-usize::saturating_add`
+#[inline]
 pub unsafe fn f384_saturating_add(mut _0: usize, mut _1: usize) -> usize {
-    let mut _2: usize = rt::zeroed();
+    let mut _2: usize;
     _2 = _0.saturating_add(_1);
     return _2;
 }
 
 /// `std::collections::vec_deque::ring::move_in<u64>`
 pub unsafe fn f385_move_in(mut _0: T98_MutSlice, mut _1: usize, mut _2: usize, mut _3: T98_MutSlice, mut _4: usize, mut _5: usize) -> usize {
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: T116_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: T87_RefSlice = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
-    let mut _14: T87_RefSlice = rt::zeroed();
-    let mut _15: bool = rt::zeroed();
-    let mut _16: usize = rt::zeroed();
-    let mut _17: usize = rt::zeroed();
-    let mut _18: usize = rt::zeroed();
-    let mut _19: usize = rt::zeroed();
-    let mut _20: usize = rt::zeroed();
-    let mut _21: usize = rt::zeroed();
-    let mut _22: usize = rt::zeroed();
-    let mut _23: usize = rt::zeroed();
-    let mut _25: T98_MutSlice = rt::zeroed();
-    let mut _26: T98_MutSlice = rt::zeroed();
-    let mut _27: () = rt::zeroed();
-    let mut _28: *mut u8 = rt::zeroed();
-    let mut _30: usize = rt::zeroed();
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: T116_generated_5515cc7a453fbe40;
+    let mut _11: usize;
+    let mut _12: T87_RefSlice;
+    let mut _13: usize;
+    let mut _14: T87_RefSlice;
+    let mut _15: bool;
+    let mut _16: usize;
+    let mut _17: usize;
+    let mut _18: usize;
+    let mut _19: usize;
+    let mut _20: usize;
+    let mut _21: usize;
+    let mut _22: usize;
+    let mut _23: usize;
+    let mut _25: T98_MutSlice;
+    let mut _26: T98_MutSlice;
+    let mut _27: ();
+    let mut _28: *mut u8;
+    let mut _30: usize;
     _30 = _0.f1;
     _28 = _0.f0;
     _12 = T87_RefSlice { f0: _28, f1: _30 };
@@ -11457,11 +11659,11 @@ pub unsafe fn f385_move_in(mut _0: T98_MutSlice, mut _1: usize, mut _2: usize, m
 
 /// `alloc::alloc::deallocate<u64>`
 pub unsafe fn f386_deallocate(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: usize = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: () = rt::zeroed();
+    let mut _2: usize;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: ();
     _3 = size_of::<u64>();
     _2 = rt::Int::mul(_1, _3);
     _4 = _0;
@@ -11471,10 +11673,11 @@ pub unsafe fn f386_deallocate(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::alloc::resize`
+#[inline]
 pub unsafe fn f387_resize(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3: usize) -> T100_Result {
-    let mut _4: T100_Result = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: T100_Result = rt::zeroed();
+    let mut _4: T100_Result;
+    let mut _5: bool;
+    let mut _6: T100_Result;
     _5 = _1 == 0usize;
     if _5 {
         _6 = f351_take(_2, _3);
@@ -11485,23 +11688,25 @@ pub unsafe fn f387_resize(mut _0: *mut u8, mut _1: usize, mut _2: usize, mut _3:
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<core::slot::Slot<wait::tasks::Slot>>`
+#[inline]
 pub unsafe fn f388_len(mut _0: T111_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `core::slice::slots::copy_from<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f389_copy_from(mut _0: T101_MutSlice, mut _1: T69_RefSlice) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: ();
     _5 = size_of::<[T81_Slot; 0]>();
     _2 = _0.f0;
     _3 = _0.f1;
@@ -11515,35 +11720,36 @@ pub unsafe fn f389_copy_from(mut _0: T101_MutSlice, mut _1: T69_RefSlice) -> () 
 }
 
 /// `alloc::vec::editing::with_clones<wait::tasks::Slot, alloc::alloc::Global, impl wait::tasks::Slot::impl-Clone, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f390_with_clones(mut _0: T38_Vec, mut _1: T69_RefSlice) -> T38_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T38_Vec = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T38_Vec = rt::zeroed();
-    let mut _9: T117_Vec = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: bool = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: T101_MutSlice = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: T101_MutSlice = rt::zeroed();
-    let mut _20: T101_MutSlice = rt::zeroed();
-    let mut _21: T69_RefSlice = rt::zeroed();
-    let mut _22: T119_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _23: T38_Vec = rt::zeroed();
-    let mut _24: T117_Vec = rt::zeroed();
-    let mut _25: T117_Vec = rt::zeroed();
-    let mut _26: T38_Vec = rt::zeroed();
-    let mut _28: *mut u8 = rt::zeroed();
-    let mut _29: T69_RefSlice = rt::zeroed();
-    let mut _30: () = rt::zeroed();
-    let mut _31: *mut u8 = rt::zeroed();
-    let mut _33: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T38_Vec;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: T38_Vec;
+    let mut _9: T117_Vec;
+    let mut _11: *mut u8;
+    let mut _12: usize;
+    let mut _13: ();
+    let mut _14: bool;
+    let mut _15: *mut u8;
+    let mut _16: T101_MutSlice;
+    let mut _17: *mut u8;
+    let mut _18: T101_MutSlice;
+    let mut _20: T101_MutSlice;
+    let mut _21: T69_RefSlice;
+    let mut _22: T119_generated_5515cc7a453fbe40;
+    let mut _23: T38_Vec;
+    let mut _24: T117_Vec;
+    let mut _25: T117_Vec;
+    let mut _26: T38_Vec;
+    let mut _28: *mut u8;
+    let mut _29: T69_RefSlice;
+    let mut _30: ();
+    let mut _31: *mut u8;
+    let mut _33: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T38_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -11576,7 +11782,7 @@ pub unsafe fn f390_with_clones(mut _0: T38_Vec, mut _1: T69_RefSlice) -> T38_Vec
                     _31 = _1.f0;
                     _21 = T69_RefSlice { f0: _31, f1: _33 };
                     _33 = _15.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
-                    _31 = _15.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read();
+                    _31 = rt::non_null(_15.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _20 = T101_MutSlice { f0: _31, f1: _33 };
                     _14 = f413_clone_in_bulk(_20, _21);
                 }
@@ -11602,26 +11808,27 @@ pub unsafe fn f390_with_clones(mut _0: T38_Vec, mut _1: T69_RefSlice) -> T38_Vec
 }
 
 /// `wait::tasks::Slot::impl-Clone::clone`
+#[inline]
 pub unsafe fn f391_clone(mut _0: *mut u8) -> T81_Slot {
-    let mut _1: T81_Slot = rt::zeroed();
+    let mut _1: T81_Slot;
     _1 = _0.cast::<T81_Slot>().read();
     return _1;
 }
 
 /// `std::collections::vec_deque::editing::drop_range<u64, impl core::ops::impl-Drop-for-T<u64>>`
 pub unsafe fn f392_drop_range(mut _0: T98_MutSlice, mut _1: usize, mut _2: usize, mut _3: usize) -> () {
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
-    let mut _7: bool = rt::zeroed();
-    let mut _8: T87_RefSlice = rt::zeroed();
-    let mut _9: bool = rt::zeroed();
-    let mut _10: usize = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
-    let mut _19: *mut u8 = rt::zeroed();
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: bool;
+    let mut _7: bool;
+    let mut _8: T87_RefSlice;
+    let mut _9: bool;
+    let mut _10: usize;
+    let mut _11: *mut u8;
+    let mut _12: ();
+    let mut _13: *mut u8;
+    let mut _15: usize;
+    let mut _19: *mut u8;
     _7 = f416_needs_drop();
     _6 = !_7;
     if _6 {
@@ -11654,35 +11861,39 @@ pub unsafe fn f392_drop_range(mut _0: T98_MutSlice, mut _1: usize, mut _2: usize
 }
 
 /// `core::ops::impl-Drop-for-T::drops_nothing<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f393_drops_nothing() -> bool {
-    let mut _0: bool = rt::zeroed();
+    let mut _0: bool;
     _0 = true;
     return _0;
 }
 
 /// `core::ops::impl-Drop-for-T::drop<wait::tasks::Slot>`
+#[inline]
 pub unsafe fn f394_drop(mut _0: *mut u8) -> () {
     return ();
 }
 
 /// `core::slice::impl-RefSlice-a-T-3::len<core::slot::Slot<wait::table::Waiter>>`
+#[inline]
 pub unsafe fn f395_len(mut _0: T112_RefSlice) -> usize {
-    let mut _1: usize = rt::zeroed();
+    let mut _1: usize;
     _1 = _0.f1;
     return _1;
 }
 
 /// `core::slice::slots::copy_from<wait::table::Waiter>`
+#[inline]
 pub unsafe fn f396_copy_from(mut _0: T103_MutSlice, mut _1: T76_RefSlice) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: usize = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: usize;
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: usize;
+    let mut _9: usize;
+    let mut _10: ();
     _5 = size_of::<[T83_Waiter; 0]>();
     _2 = _0.f0;
     _3 = _0.f1;
@@ -11696,35 +11907,36 @@ pub unsafe fn f396_copy_from(mut _0: T103_MutSlice, mut _1: T76_RefSlice) -> () 
 }
 
 /// `alloc::vec::editing::with_clones<wait::table::Waiter, alloc::alloc::Global, impl wait::table::Waiter::impl-Clone, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f397_with_clones(mut _0: T9_Vec, mut _1: T76_RefSlice) -> T9_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T9_Vec = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: T9_Vec = rt::zeroed();
-    let mut _9: T120_Vec = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: bool = rt::zeroed();
-    let mut _15: *mut u8 = rt::zeroed();
-    let mut _16: T103_MutSlice = rt::zeroed();
-    let mut _17: *mut u8 = rt::zeroed();
-    let mut _18: T103_MutSlice = rt::zeroed();
-    let mut _20: T103_MutSlice = rt::zeroed();
-    let mut _21: T76_RefSlice = rt::zeroed();
-    let mut _22: T122_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _23: T9_Vec = rt::zeroed();
-    let mut _24: T120_Vec = rt::zeroed();
-    let mut _25: T120_Vec = rt::zeroed();
-    let mut _26: T9_Vec = rt::zeroed();
-    let mut _28: *mut u8 = rt::zeroed();
-    let mut _29: T76_RefSlice = rt::zeroed();
-    let mut _30: () = rt::zeroed();
-    let mut _31: *mut u8 = rt::zeroed();
-    let mut _33: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T9_Vec;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _8: T9_Vec;
+    let mut _9: T120_Vec;
+    let mut _11: *mut u8;
+    let mut _12: usize;
+    let mut _13: ();
+    let mut _14: bool;
+    let mut _15: *mut u8;
+    let mut _16: T103_MutSlice;
+    let mut _17: *mut u8;
+    let mut _18: T103_MutSlice;
+    let mut _20: T103_MutSlice;
+    let mut _21: T76_RefSlice;
+    let mut _22: T122_generated_5515cc7a453fbe40;
+    let mut _23: T9_Vec;
+    let mut _24: T120_Vec;
+    let mut _25: T120_Vec;
+    let mut _26: T9_Vec;
+    let mut _28: *mut u8;
+    let mut _29: T76_RefSlice;
+    let mut _30: ();
+    let mut _31: *mut u8;
+    let mut _33: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T9_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -11757,7 +11969,7 @@ pub unsafe fn f397_with_clones(mut _0: T9_Vec, mut _1: T76_RefSlice) -> T9_Vec {
                     _31 = _1.f0;
                     _21 = T76_RefSlice { f0: _31, f1: _33 };
                     _33 = _15.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
-                    _31 = _15.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read();
+                    _31 = rt::non_null(_15.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
                     _20 = T103_MutSlice { f0: _31, f1: _33 };
                     _14 = f422_clone_in_bulk(_20, _21);
                 }
@@ -11783,28 +11995,30 @@ pub unsafe fn f397_with_clones(mut _0: T9_Vec, mut _1: T76_RefSlice) -> T9_Vec {
 }
 
 /// `wait::table::Waiter::impl-Clone::clone`
+#[inline]
 pub unsafe fn f398_clone(mut _0: *mut u8) -> T83_Waiter {
-    let mut _1: T83_Waiter = rt::zeroed();
+    let mut _1: T83_Waiter;
     _1 = _0.cast::<T83_Waiter>().read();
     return _1;
 }
 
 /// `alloc::vec::slots::impl-Vec-T-A::into_slots<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f399_into_slots(mut _0: T20_Vec) -> T113_Vec {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T113_Vec = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
-    let mut _7: T21_Header = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T20_Vec = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: T114_Header = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T113_Vec;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T11_Global;
+    let mut _7: T21_Header;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T20_Vec;
+    let mut _12: usize;
+    let mut _13: T114_Header;
+    let mut _14: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T20_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -11828,13 +12042,14 @@ pub unsafe fn f399_into_slots(mut _0: T20_Vec) -> T113_Vec {
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::add_slots<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f400_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: ();
+    let mut _6: usize;
+    let mut _7: usize;
     _3 = _0;
     _2 = _3;
     _4 = _0.wrapping_add(rt::pick(12, 24));
@@ -11846,21 +12061,22 @@ pub unsafe fn f400_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<core::slot::Slot<u64>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f401_deref_mut(mut _0: *mut u8) -> T98_MutSlice {
-    let mut _1: T98_MutSlice = rt::zeroed();
-    let mut _2: T98_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T98_MutSlice = rt::zeroed();
-    let mut _6: T98_MutSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T98_MutSlice;
+    let mut _2: T98_MutSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T98_MutSlice;
+    let mut _6: T98_MutSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f357_from_raw_parts_mut(_7, _9);
@@ -11877,19 +12093,20 @@ pub unsafe fn f401_deref_mut(mut _0: *mut u8) -> T98_MutSlice {
 }
 
 /// `core::slice::impl-MutSlice-a-T::split_at_mut<core::slot::Slot<u64>>`
+#[inline]
 pub unsafe fn f402_split_at_mut(mut _0: T98_MutSlice, mut _1: usize) -> T115_generated_5515cc7a453fbe40 {
-    let mut _2: T115_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T98_MutSlice = rt::zeroed();
-    let mut _7: T98_MutSlice = rt::zeroed();
-    let mut _8: T98_MutSlice = rt::zeroed();
-    let mut _9: T98_MutSlice = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _2: T115_generated_5515cc7a453fbe40;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: T98_MutSlice;
+    let mut _7: T98_MutSlice;
+    let mut _8: T98_MutSlice;
+    let mut _9: T98_MutSlice;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
     _5 = f350_element(_3, _1);
@@ -11908,12 +12125,13 @@ pub unsafe fn f402_split_at_mut(mut _0: T98_MutSlice, mut _1: usize) -> T115_gen
 }
 
 /// `core::slice::slots::clone_in_bulk<u64, impl core::clone::impl-Clone-for-T<u64>>`
+#[inline]
 pub unsafe fn f403_clone_in_bulk(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _4: T98_MutSlice = rt::zeroed();
-    let mut _5: T40_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _4: T98_MutSlice;
+    let mut _5: T40_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _8 = _1.f1;
     _6 = _1.f0;
     _5 = T40_RefSlice { f0: _6, f1: _8 };
@@ -11925,21 +12143,22 @@ pub unsafe fn f403_clone_in_bulk(mut _0: T98_MutSlice, mut _1: T40_RefSlice) -> 
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::into_values<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f404_into_values(mut _0: T113_Vec) -> T20_Vec {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T20_Vec = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
-    let mut _7: T114_Header = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T113_Vec = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: T21_Header = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T20_Vec;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T11_Global;
+    let mut _7: T114_Header;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T113_Vec;
+    let mut _12: usize;
+    let mut _13: T21_Header;
+    let mut _14: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T113_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -11963,12 +12182,13 @@ pub unsafe fn f404_into_values(mut _0: T113_Vec) -> T20_Vec {
 }
 
 /// `alloc::vec::gap::first_values<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f405_first_values(mut _0: T113_Vec, mut _1: usize) -> T20_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T20_Vec = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: T113_Vec = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T20_Vec;
+    let mut _4: *mut u8;
+    let mut _5: ();
+    let mut _6: T113_Vec;
     {
         let mut storage = core::mem::MaybeUninit::<T113_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -11983,16 +12203,17 @@ pub unsafe fn f405_first_values(mut _0: T113_Vec, mut _1: usize) -> T20_Vec {
 }
 
 /// `std::collections::vec_deque::ring::move_piece<u64>`
+#[inline]
 pub unsafe fn f406_move_piece(mut _0: T98_MutSlice, mut _1: usize, mut _2: T98_MutSlice, mut _3: usize, mut _4: usize) -> () {
-    let mut _5: T98_MutSlice = rt::zeroed();
-    let mut _6: T98_MutSlice = rt::zeroed();
-    let mut _8: T98_MutSlice = rt::zeroed();
-    let mut _9: T98_MutSlice = rt::zeroed();
-    let mut _10: T98_MutSlice = rt::zeroed();
-    let mut _11: T98_MutSlice = rt::zeroed();
-    let mut _12: () = rt::zeroed();
-    let mut _13: *mut u8 = rt::zeroed();
-    let mut _15: usize = rt::zeroed();
+    let mut _5: T98_MutSlice;
+    let mut _6: T98_MutSlice;
+    let mut _8: T98_MutSlice;
+    let mut _9: T98_MutSlice;
+    let mut _10: T98_MutSlice;
+    let mut _11: T98_MutSlice;
+    let mut _12: ();
+    let mut _13: *mut u8;
+    let mut _15: usize;
     _15 = _0.f1;
     _13 = _0.f0;
     _6 = T98_MutSlice { f0: _13, f1: _15 };
@@ -12012,10 +12233,11 @@ pub unsafe fn f406_move_piece(mut _0: T98_MutSlice, mut _1: usize, mut _2: T98_M
 }
 
 /// `alloc::alloc::deallocate_bytes`
+#[inline]
 pub unsafe fn f407_deallocate_bytes(mut _0: *mut u8, mut _1: usize, mut _2: usize) -> () {
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: ();
     _4 = S0_LEDGER.get();
     _3 = _4;
     _5 = f277_give_back(_0, _1, _2);
@@ -12023,27 +12245,29 @@ pub unsafe fn f407_deallocate_bytes(mut _0: *mut u8, mut _1: usize, mut _2: usiz
 }
 
 /// `global::extern-reallocate`
+#[inline(always)]
 pub unsafe fn f408_extern_reallocate(a: *mut u8, b: usize, c: usize, d: usize, ) -> T100_Result {
     let block = rt::reallocate(a, b, c, d);
     if block.is_null() { T100_Result::v1(rt::zeroed()) } else { T100_Result::v0(block) }
 }
 
 /// `alloc::vec::slots::impl-Vec-T-A::into_slots<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f409_into_slots(mut _0: T38_Vec) -> T117_Vec {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T117_Vec = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
-    let mut _7: T39_Header = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T38_Vec = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: T118_Header = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T117_Vec;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T11_Global;
+    let mut _7: T39_Header;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T38_Vec;
+    let mut _12: usize;
+    let mut _13: T118_Header;
+    let mut _14: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T38_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -12067,13 +12291,14 @@ pub unsafe fn f409_into_slots(mut _0: T38_Vec) -> T117_Vec {
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::add_slots<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f410_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: ();
+    let mut _6: usize;
+    let mut _7: usize;
     _3 = _0;
     _2 = _3;
     _4 = _0.wrapping_add(rt::pick(12, 24));
@@ -12085,21 +12310,22 @@ pub unsafe fn f410_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<core::slot::Slot<wait::tasks::Slot>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f411_deref_mut(mut _0: *mut u8) -> T101_MutSlice {
-    let mut _1: T101_MutSlice = rt::zeroed();
-    let mut _2: T101_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T101_MutSlice = rt::zeroed();
-    let mut _6: T101_MutSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T101_MutSlice;
+    let mut _2: T101_MutSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T101_MutSlice;
+    let mut _6: T101_MutSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f430_from_raw_parts_mut(_7, _9);
@@ -12116,19 +12342,20 @@ pub unsafe fn f411_deref_mut(mut _0: *mut u8) -> T101_MutSlice {
 }
 
 /// `core::slice::impl-MutSlice-a-T::split_at_mut<core::slot::Slot<wait::tasks::Slot>>`
+#[inline]
 pub unsafe fn f412_split_at_mut(mut _0: T101_MutSlice, mut _1: usize) -> T119_generated_5515cc7a453fbe40 {
-    let mut _2: T119_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T101_MutSlice = rt::zeroed();
-    let mut _7: T101_MutSlice = rt::zeroed();
-    let mut _8: T101_MutSlice = rt::zeroed();
-    let mut _9: T101_MutSlice = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _2: T119_generated_5515cc7a453fbe40;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: T101_MutSlice;
+    let mut _7: T101_MutSlice;
+    let mut _8: T101_MutSlice;
+    let mut _9: T101_MutSlice;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
     _5 = f431_element(_3, _1);
@@ -12147,12 +12374,13 @@ pub unsafe fn f412_split_at_mut(mut _0: T101_MutSlice, mut _1: usize) -> T119_ge
 }
 
 /// `core::slice::slots::clone_in_bulk<wait::tasks::Slot, impl wait::tasks::Slot::impl-Clone>`
+#[inline]
 pub unsafe fn f413_clone_in_bulk(mut _0: T101_MutSlice, mut _1: T69_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _4: T101_MutSlice = rt::zeroed();
-    let mut _5: T69_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _4: T101_MutSlice;
+    let mut _5: T69_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _8 = _1.f1;
     _6 = _1.f0;
     _5 = T69_RefSlice { f0: _6, f1: _8 };
@@ -12164,21 +12392,22 @@ pub unsafe fn f413_clone_in_bulk(mut _0: T101_MutSlice, mut _1: T69_RefSlice) ->
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::into_values<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f414_into_values(mut _0: T117_Vec) -> T38_Vec {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T38_Vec = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
-    let mut _7: T118_Header = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T117_Vec = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: T39_Header = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T38_Vec;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T11_Global;
+    let mut _7: T118_Header;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T117_Vec;
+    let mut _12: usize;
+    let mut _13: T39_Header;
+    let mut _14: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T117_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -12202,12 +12431,13 @@ pub unsafe fn f414_into_values(mut _0: T117_Vec) -> T38_Vec {
 }
 
 /// `alloc::vec::gap::first_values<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f415_first_values(mut _0: T117_Vec, mut _1: usize) -> T38_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T38_Vec = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: T117_Vec = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T38_Vec;
+    let mut _4: *mut u8;
+    let mut _5: ();
+    let mut _6: T117_Vec;
     {
         let mut storage = core::mem::MaybeUninit::<T117_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -12222,19 +12452,21 @@ pub unsafe fn f415_first_values(mut _0: T117_Vec, mut _1: usize) -> T38_Vec {
 }
 
 /// `core::mem::needs_drop<u64, impl core::ops::impl-Drop-for-T<u64>>`
+#[inline]
 pub unsafe fn f416_needs_drop() -> bool {
-    let mut _0: bool = rt::zeroed();
-    let mut _1: bool = rt::zeroed();
+    let mut _0: bool;
+    let mut _1: bool;
     _1 = f215_drops_nothing();
     _0 = !_1;
     return _0;
 }
 
 /// `core::slot::impl-Slot-T-2::clear<u64, impl core::ops::impl-Drop-for-T<u64>>`
+#[inline]
 pub unsafe fn f417_clear(mut _0: *mut u8) -> () {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: () = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: ();
+    let mut _3: *mut u8;
     _1 = _0;
     _3 = _1;
     _2 = f190_drop(_3);
@@ -12242,21 +12474,22 @@ pub unsafe fn f417_clear(mut _0: *mut u8) -> () {
 }
 
 /// `alloc::vec::slots::impl-Vec-T-A::into_slots<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f418_into_slots(mut _0: T9_Vec) -> T120_Vec {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T120_Vec = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
-    let mut _7: T10_Header = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T9_Vec = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: T121_Header = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T120_Vec;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T11_Global;
+    let mut _7: T10_Header;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T9_Vec;
+    let mut _12: usize;
+    let mut _13: T121_Header;
+    let mut _14: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T9_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -12280,13 +12513,14 @@ pub unsafe fn f418_into_slots(mut _0: T9_Vec) -> T120_Vec {
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::add_slots<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f419_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: ();
+    let mut _6: usize;
+    let mut _7: usize;
     _3 = _0;
     _2 = _3;
     _4 = _0.wrapping_add(rt::pick(12, 24));
@@ -12298,21 +12532,22 @@ pub unsafe fn f419_add_slots(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut<core::slot::Slot<wait::table::Waiter>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f420_deref_mut(mut _0: *mut u8) -> T103_MutSlice {
-    let mut _1: T103_MutSlice = rt::zeroed();
-    let mut _2: T103_MutSlice = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: T103_MutSlice = rt::zeroed();
-    let mut _6: T103_MutSlice = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
+    let mut _1: T103_MutSlice;
+    let mut _2: T103_MutSlice;
+    let mut _3: *mut u8;
+    let mut _4: *mut u8;
+    let mut _5: T103_MutSlice;
+    let mut _6: T103_MutSlice;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: usize;
+    let mut _10: *mut u8;
+    let mut _12: usize;
     _4 = _0;
     _3 = _4;
-    _8 = _3.cast::<*mut u8>().read();
+    _8 = rt::non_null(_3.cast::<*mut u8>().read());
     _7 = _8;
     _9 = _3.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _6 = f434_from_raw_parts_mut(_7, _9);
@@ -12329,19 +12564,20 @@ pub unsafe fn f420_deref_mut(mut _0: *mut u8) -> T103_MutSlice {
 }
 
 /// `core::slice::impl-MutSlice-a-T::split_at_mut<core::slot::Slot<wait::table::Waiter>>`
+#[inline]
 pub unsafe fn f421_split_at_mut(mut _0: T103_MutSlice, mut _1: usize) -> T122_generated_5515cc7a453fbe40 {
-    let mut _2: T122_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: T103_MutSlice = rt::zeroed();
-    let mut _7: T103_MutSlice = rt::zeroed();
-    let mut _8: T103_MutSlice = rt::zeroed();
-    let mut _9: T103_MutSlice = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
-    let mut _11: usize = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _14: usize = rt::zeroed();
+    let mut _2: T122_generated_5515cc7a453fbe40;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: T103_MutSlice;
+    let mut _7: T103_MutSlice;
+    let mut _8: T103_MutSlice;
+    let mut _9: T103_MutSlice;
+    let mut _10: *mut u8;
+    let mut _11: usize;
+    let mut _12: *mut u8;
+    let mut _14: usize;
     _3 = _0.f0;
     _4 = _0.f1;
     _5 = f435_element(_3, _1);
@@ -12360,12 +12596,13 @@ pub unsafe fn f421_split_at_mut(mut _0: T103_MutSlice, mut _1: usize) -> T122_ge
 }
 
 /// `core::slice::slots::clone_in_bulk<wait::table::Waiter, impl wait::table::Waiter::impl-Clone>`
+#[inline]
 pub unsafe fn f422_clone_in_bulk(mut _0: T103_MutSlice, mut _1: T76_RefSlice) -> bool {
-    let mut _2: bool = rt::zeroed();
-    let mut _4: T103_MutSlice = rt::zeroed();
-    let mut _5: T76_RefSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
+    let mut _2: bool;
+    let mut _4: T103_MutSlice;
+    let mut _5: T76_RefSlice;
+    let mut _6: *mut u8;
+    let mut _8: usize;
     _8 = _1.f1;
     _6 = _1.f0;
     _5 = T76_RefSlice { f0: _6, f1: _8 };
@@ -12377,21 +12614,22 @@ pub unsafe fn f422_clone_in_bulk(mut _0: T103_MutSlice, mut _1: T76_RefSlice) ->
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A::into_values<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f423_into_values(mut _0: T120_Vec) -> T9_Vec {
-    let mut _1: *mut u8 = rt::zeroed();
-    let mut _2: T9_Vec = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: T11_Global = rt::zeroed();
-    let mut _7: T121_Header = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: () = rt::zeroed();
-    let mut _11: T120_Vec = rt::zeroed();
-    let mut _12: usize = rt::zeroed();
-    let mut _13: T10_Header = rt::zeroed();
-    let mut _14: *mut u8 = rt::zeroed();
+    let mut _1: *mut u8;
+    let mut _2: T9_Vec;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: T11_Global;
+    let mut _7: T121_Header;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: ();
+    let mut _11: T120_Vec;
+    let mut _12: usize;
+    let mut _13: T10_Header;
+    let mut _14: *mut u8;
     {
         let mut storage = core::mem::MaybeUninit::<T120_Vec>::uninit();
         _1 = (&raw mut storage).cast::<u8>();
@@ -12415,12 +12653,13 @@ pub unsafe fn f423_into_values(mut _0: T120_Vec) -> T9_Vec {
 }
 
 /// `alloc::vec::gap::first_values<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f424_first_values(mut _0: T120_Vec, mut _1: usize) -> T9_Vec {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: T9_Vec = rt::zeroed();
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: () = rt::zeroed();
-    let mut _6: T120_Vec = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: T9_Vec;
+    let mut _4: *mut u8;
+    let mut _5: ();
+    let mut _6: T120_Vec;
     {
         let mut storage = core::mem::MaybeUninit::<T120_Vec>::uninit();
         _2 = (&raw mut storage).cast::<u8>();
@@ -12435,15 +12674,16 @@ pub unsafe fn f424_first_values(mut _0: T120_Vec, mut _1: usize) -> T9_Vec {
 }
 
 /// `alloc::vec::buffer::make_room<core::slot::Slot<u64>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f425_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _4 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _6 = rt::Int::sub(_4, _3);
@@ -12451,7 +12691,7 @@ pub unsafe fn f425_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     if _5 {
         _8 = size_of::<T99_Slot>();
         _7 = f382_larger_capacity(_3, _4, _2, _8);
-        _10 = _0.cast::<*mut u8>().read();
+        _10 = rt::non_null(_0.cast::<*mut u8>().read());
         _9 = f437_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
@@ -12460,12 +12700,13 @@ pub unsafe fn f425_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A-2::set_slot_count<u64, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f426_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: bool;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
@@ -12480,17 +12721,18 @@ pub unsafe fn f426_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `std::collections::vec_deque::ring::part<u64>`
+#[inline]
 pub unsafe fn f427_part(mut _0: T98_MutSlice, mut _1: usize, mut _2: usize) -> T98_MutSlice {
-    let mut _3: T98_MutSlice = rt::zeroed();
-    let mut _4: T98_MutSlice = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: T98_MutSlice = rt::zeroed();
-    let mut _8: T98_MutSlice = rt::zeroed();
-    let mut _9: T115_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _10: T115_generated_5515cc7a453fbe40 = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _13: usize = rt::zeroed();
+    let mut _3: T98_MutSlice;
+    let mut _4: T98_MutSlice;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: T98_MutSlice;
+    let mut _8: T98_MutSlice;
+    let mut _9: T115_generated_5515cc7a453fbe40;
+    let mut _10: T115_generated_5515cc7a453fbe40;
+    let mut _11: *mut u8;
+    let mut _13: usize;
     {
         let mut storage = core::mem::MaybeUninit::<T115_generated_5515cc7a453fbe40>::uninit();
         _5 = (&raw mut storage).cast::<u8>();
@@ -12503,12 +12745,12 @@ pub unsafe fn f427_part(mut _0: T98_MutSlice, mut _1: usize, mut _2: usize) -> T
             _9 = f402_split_at_mut(_7, _1);
             _6.cast::<T115_generated_5515cc7a453fbe40>().write(_9);
             _13 = _6.wrapping_add(rt::pick(12, 24)).cast::<usize>().read();
-            _11 = _6.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read();
+            _11 = rt::non_null(_6.wrapping_add(rt::pick(8, 16)).cast::<*mut u8>().read());
             _8 = T98_MutSlice { f0: _11, f1: _13 };
             _10 = f402_split_at_mut(_8, _2);
             _5.cast::<T115_generated_5515cc7a453fbe40>().write(_10);
             _13 = _5.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
-            _11 = _5.cast::<*mut u8>().read();
+            _11 = rt::non_null(_5.cast::<*mut u8>().read());
             _4 = T98_MutSlice { f0: _11, f1: _13 };
         }
     }
@@ -12519,15 +12761,16 @@ pub unsafe fn f427_part(mut _0: T98_MutSlice, mut _1: usize, mut _2: usize) -> T
 }
 
 /// `core::slice::slots::move_from<u64>`
+#[inline]
 pub unsafe fn f428_move_from(mut _0: T98_MutSlice, mut _1: T98_MutSlice) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: *mut u8 = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: () = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: *mut u8;
+    let mut _6: *mut u8;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: ();
     _2 = _0.f0;
     _3 = _1.f0;
     _4 = _1.f1;
@@ -12540,15 +12783,16 @@ pub unsafe fn f428_move_from(mut _0: T98_MutSlice, mut _1: T98_MutSlice) -> () {
 }
 
 /// `alloc::vec::buffer::make_room<core::slot::Slot<wait::tasks::Slot>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f429_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _4 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _6 = rt::Int::sub(_4, _3);
@@ -12556,7 +12800,7 @@ pub unsafe fn f429_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     if _5 {
         _8 = size_of::<T107_Slot>();
         _7 = f382_larger_capacity(_3, _4, _2, _8);
-        _10 = _0.cast::<*mut u8>().read();
+        _10 = rt::non_null(_0.cast::<*mut u8>().read());
         _9 = f438_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
@@ -12565,14 +12809,15 @@ pub unsafe fn f429_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 }
 
 /// `core::slice::from_raw_parts_mut<core::slot::Slot<wait::tasks::Slot>>`
+#[inline]
 pub unsafe fn f430_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T101_MutSlice {
-    let mut _2: T101_MutSlice = rt::zeroed();
-    let mut _3: T101_MutSlice = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T101_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: T101_MutSlice;
+    let mut _3: T101_MutSlice;
+    let mut _4: usize;
+    let mut _5: T101_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _4 = size_of::<[T107_Slot; 0]>();
     _6 = _0;
     _5 = T101_MutSlice { f0: _6, f1: _1 };
@@ -12586,14 +12831,15 @@ pub unsafe fn f430_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T101_Mu
 }
 
 /// `core::slice::element<core::slot::Slot<wait::tasks::Slot>>`
+#[inline]
 pub unsafe fn f431_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: *mut u8;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<T107_Slot>();
@@ -12605,12 +12851,13 @@ pub unsafe fn f431_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A-2::set_slot_count<wait::tasks::Slot, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f432_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: bool;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
@@ -12625,15 +12872,16 @@ pub unsafe fn f432_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::buffer::make_room<core::slot::Slot<wait::table::Waiter>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f433_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) -> () {
-    let mut _3: usize = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: bool = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: usize = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: *mut u8 = rt::zeroed();
+    let mut _3: usize;
+    let mut _4: usize;
+    let mut _5: bool;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: usize;
+    let mut _9: *mut u8;
+    let mut _10: *mut u8;
     _3 = _0.wrapping_add(rt::pick(8, 16)).cast::<usize>().read();
     _4 = _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
     _6 = rt::Int::sub(_4, _3);
@@ -12641,7 +12889,7 @@ pub unsafe fn f433_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
     if _5 {
         _8 = size_of::<T109_Slot>();
         _7 = f382_larger_capacity(_3, _4, _2, _8);
-        _10 = _0.cast::<*mut u8>().read();
+        _10 = rt::non_null(_0.cast::<*mut u8>().read());
         _9 = f439_grow_to(_1, _10, _4, _7);
         _0.cast::<*mut u8>().write(_9);
         _0.wrapping_add(rt::pick(4, 8)).cast::<usize>().write(_7);
@@ -12650,14 +12898,15 @@ pub unsafe fn f433_make_room(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize) ->
 }
 
 /// `core::slice::from_raw_parts_mut<core::slot::Slot<wait::table::Waiter>>`
+#[inline]
 pub unsafe fn f434_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T103_MutSlice {
-    let mut _2: T103_MutSlice = rt::zeroed();
-    let mut _3: T103_MutSlice = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: T103_MutSlice = rt::zeroed();
-    let mut _6: *mut u8 = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _9: usize = rt::zeroed();
+    let mut _2: T103_MutSlice;
+    let mut _3: T103_MutSlice;
+    let mut _4: usize;
+    let mut _5: T103_MutSlice;
+    let mut _6: *mut u8;
+    let mut _7: *mut u8;
+    let mut _9: usize;
     _4 = size_of::<[T109_Slot; 0]>();
     _6 = _0;
     _5 = T103_MutSlice { f0: _6, f1: _1 };
@@ -12671,14 +12920,15 @@ pub unsafe fn f434_from_raw_parts_mut(mut _0: *mut u8, mut _1: usize) -> T103_Mu
 }
 
 /// `core::slice::element<core::slot::Slot<wait::table::Waiter>>`
+#[inline]
 pub unsafe fn f435_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: usize = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: usize;
+    let mut _8: *mut u8;
     _3 = _0;
     _5 = _3.addr();
     _7 = size_of::<T109_Slot>();
@@ -12690,12 +12940,13 @@ pub unsafe fn f435_element(mut _0: *mut u8, mut _1: usize) -> *mut u8 {
 }
 
 /// `alloc::vec::slots::impl-Vec-Slot-T-A-2::set_slot_count<wait::table::Waiter, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f436_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
-    let mut _2: *mut u8 = rt::zeroed();
-    let mut _3: *mut u8 = rt::zeroed();
-    let mut _4: usize = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: bool = rt::zeroed();
+    let mut _2: *mut u8;
+    let mut _3: *mut u8;
+    let mut _4: usize;
+    let mut _5: usize;
+    let mut _6: bool;
     _3 = _0;
     _2 = _3;
     _4 = _2.wrapping_add(rt::pick(4, 8)).cast::<usize>().read();
@@ -12710,18 +12961,19 @@ pub unsafe fn f436_set_slot_count(mut _0: *mut u8, mut _1: usize) -> () {
 }
 
 /// `alloc::vec::buffer::grow_to<core::slot::Slot<u64>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f437_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T11_Global = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T11_Global;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
     _5 = size_of::<T99_Slot>();
     _6 = align_of::<T99_Slot>();
     {
@@ -12742,18 +12994,19 @@ pub unsafe fn f437_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 }
 
 /// `alloc::vec::buffer::grow_to<core::slot::Slot<wait::tasks::Slot>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f438_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T11_Global = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T11_Global;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
     _5 = size_of::<T107_Slot>();
     _6 = align_of::<T107_Slot>();
     {
@@ -12774,18 +13027,19 @@ pub unsafe fn f438_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut 
 }
 
 /// `alloc::vec::buffer::grow_to<core::slot::Slot<wait::table::Waiter>, alloc::alloc::Global, impl alloc::alloc::impl-Allocator-for-Global>`
+#[inline]
 pub unsafe fn f439_grow_to(mut _0: *mut u8, mut _1: *mut u8, mut _2: usize, mut _3: usize) -> *mut u8 {
-    let mut _4: *mut u8 = rt::zeroed();
-    let mut _5: usize = rt::zeroed();
-    let mut _6: usize = rt::zeroed();
-    let mut _7: *mut u8 = rt::zeroed();
-    let mut _8: *mut u8 = rt::zeroed();
-    let mut _9: *mut u8 = rt::zeroed();
-    let mut _10: T11_Global = rt::zeroed();
-    let mut _11: *mut u8 = rt::zeroed();
-    let mut _12: *mut u8 = rt::zeroed();
-    let mut _13: () = rt::zeroed();
-    let mut _14: T11_Global = rt::zeroed();
+    let mut _4: *mut u8;
+    let mut _5: usize;
+    let mut _6: usize;
+    let mut _7: *mut u8;
+    let mut _8: *mut u8;
+    let mut _9: *mut u8;
+    let mut _10: T11_Global;
+    let mut _11: *mut u8;
+    let mut _12: *mut u8;
+    let mut _13: ();
+    let mut _14: T11_Global;
     _5 = size_of::<T109_Slot>();
     _6 = align_of::<T109_Slot>();
     {

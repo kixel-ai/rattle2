@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# armv7.sh [CARGO_ARGUMENTS...]
+#
+# Runs the tests of `boundary`, `comb`, `rangemap`, `wait`, `kongest` and `moq_wire` on 32-bit ARM, in QEMU, and checks
+# that it refuses `spike`, which Rattle proved only for x86-64. With arguments, it only runs cargo for that target.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+target=armv7-unknown-linux-musleabihf
+# Rust has all that this target links with, so it needs no C compiler.
+export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=rust-lld
+export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUNNER=qemu-arm RATTLE2_EMULATOR=qemu-arm
+# QEMU takes a minute longer without optimizations. The debug checks stay.
+export CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_DEV_OPT_LEVEL=2
+# A test aborts on purpose, and QEMU would leave a core file of that here.
+ulimit -c 0
+if [ $# -gt 0 ]; then exec cargo "$@" --target "$target"; fi
+
+# Rust's `rangemap`, which ours is compared with, has the same name.
+crates=(boundary comb rangemap@0.0.0 wait rattle-wait kongest moq_wire)
+packages=("${crates[@]/#/-p}")
+cargo build "${packages[@]}" --target armv7-unknown-linux-gnueabihf
+if output=$(cargo build -p spike --target "$target" 2>&1); then
+	echo "spike builds for armv7"
+	exit 1
+fi
+grep -F "Rattle proved \`spike\` only for x86_64-linux, which has 64 bits" <<<"$output"
+cargo test "${packages[@]}" --tests --target "$target" --no-run
+if [ "$(uname)" != Linux ]; then
+	echo "QEMU runs Linux programs only on Linux, so this only built the tests"
+	exit
+fi
+jobs=()
+for crate in "${crates[@]}"; do
+	cargo test -p "$crate" --tests --target "$target" &
+	jobs+=("$!")
+done
+for job in "${jobs[@]}"; do wait "$job"; done

@@ -13,6 +13,7 @@ Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel
 Modeled on scripts/prove of https://github.com/omnet-systems/rattle-http (MIT).
 """
 
+import functools
 import hashlib
 import os
 import re
@@ -195,9 +196,15 @@ def verdict(program, output, *options):
     proof("verdict", output, *names(program, []), *logic, *options, *bodies, *theorems)
 
 
+@functools.cache
+def hash_of_compiler():
+    with open(RATTLE, "rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def key_of(files, *words):
-    """Names all that some outputs are made from."""
-    key = hashlib.sha256(repr(words).encode())
+    """Names all that some outputs are made from, with the compiler itself, since another may take its place at /stdlib."""
+    key = hashlib.sha256(repr((hash_of_compiler(), *words)).encode())
     for file in [Path(__file__), Path("/ours/pin.sh"), *files]:
         key.update(f"\0{file}\0{hashlib.sha256(Path(file).read_bytes()).hexdigest()}".encode())
     return key.hexdigest()
@@ -370,7 +377,7 @@ def make_stdlib(pool):
 
 def make_mirtext():
     labels = ["codegen", "object"]
-    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/cli/header:file_header"]
+    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header"]
     script = """
         source bootstrap/steps.sh
         for label; do crates "$label"; done | awk '!seen[$0]++' | while read -r crate; do

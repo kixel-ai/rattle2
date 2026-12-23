@@ -1,6 +1,6 @@
 //! That each construct with no translation is refused, by name.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str) -> Result<String, String> {
@@ -74,6 +74,13 @@ fn layouts_without_a_rule() {
 
 /// Writes a crate with one function `c::f` whose source and MIR are these.
 fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
+    let api = |(path, _): &(PathBuf, String)| path.ends_with("src/api.rs");
+    let files = export_all(interface, mir, extra)?;
+    let (_, text) = files.into_iter().find(api).expect("the safe functions");
+    Ok(text)
+}
+
+fn export_all(interface: &str, mir: &str, extra: &str) -> Result<Vec<(PathBuf, String)>, String> {
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
@@ -85,12 +92,7 @@ fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     write("program.mir", mir);
     write("interface.txt", interface);
     write("sources.sha256", "");
-    let files = mir2rs::generate(&folder.path().join("mir2rs.toml"))?;
-    let (_, api) = files
-        .into_iter()
-        .find(|(path, _)| path.ends_with(Path::new("src/api.rs")))
-        .expect("the safe functions");
-    Ok(api)
+    mir2rs::generate(&folder.path().join("mir2rs.toml"))
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";
@@ -161,7 +163,21 @@ fn types_that_safe_rust_cannot_give() {
         &mir("non_null"),
         "no rule for what its reference leads to",
     );
-    cannot_export(&takes("Vec<u8>"), &mir("u32"), "it has generic arguments");
+    cannot_export(
+        &function("parameter \"Vec<u8>\" \"alloc::vec::Vec\"\nresult \"u32\""),
+        &mir("u32"),
+        "`Vec<u8>` in the source is u32 in its MIR",
+    );
+    cannot_export(
+        &takes("Vec<u64>"),
+        &mir("u32"),
+        "the only `Vec` that crosses is `Vec<u8>`",
+    );
+    cannot_export(
+        &takes("Box<u8>"),
+        &mir("non_null"),
+        "it has generic arguments",
+    );
     cannot_export(
         &takes("fn(u8)"),
         &mir("non_null"),
@@ -370,32 +386,329 @@ fn a_borrow_cannot_carry_a_callback_away() {
     let keeps = with("&mut (dyn FnMut(u8) + Unconditional)");
     cannot_export(&keeps, dynamic, "its result could keep the callback");
 
-    // MIR doesn't say where that leads, so nothing could check that the closure takes the same.
+    // What calls a closure is in the module `mir`, which has no name for these.
     for callback in [
         "&mut (dyn FnMut(&T) + Unconditional)",
         "&mut (dyn FnMut(Option<&Self>) + Unconditional)",
         "&(dyn Fn() -> &T + Unconditional)",
+        "&mut (dyn FnMut(T) + Unconditional)",
+        "&mut (dyn FnMut(&[T]) + Unconditional)",
+        "&(dyn Fn() -> Result<u8, T> + Unconditional)",
+        "&mut (dyn FnMut(Vec<u8>) + Unconditional)",
     ] {
         cannot_export(
             &with(callback),
             dynamic,
-            "no rule for a reference to a type of the crate in a callback",
+            "no rule for a type of the crate or a `Vec` in a callback",
         );
     }
 }
 
-/// `Ticket` has no `Drop` in `rattle/boundary`, and what Rattle's compiler found of it says so.
+/// What Rattle's compiler found of types in `rattle/boundary`, so that each of these is refused for what it really is.
 #[test]
-fn a_real_linear_type() {
+fn real_types_that_safe_rust_cannot_have() {
     let interface = include_str!("../../rattle/boundary/mir/interface.txt");
-    let start = interface.find("public_type boundary::owned::Ticket {");
-    let ticket = &interface[start.expect("the type")..];
-    let ticket = &ticket[..ticket.find("\n}").expect("its end")];
-    let text = function("parameter \"Ticket\" \"c::Ticket\"\nresult \"u32\"")
-        + &ticket.replace("boundary::owned", "c")
-        + "\n}\n";
-    let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::Ticket return 0:u32 } type c::Ticket { variant(u32) }";
-    cannot_export(&text, mir, "it is linear");
+    let vec = VEC;
+    let refused = |module: &str, name: &str, mir: &str, message: &str| {
+        let start = interface.find(&format!("public_type boundary::{module}::{name} {{"));
+        let ty = &interface[start.expect("the type")..];
+        let ty = &ty[..ty.find("\n}").expect("its end")];
+        let text = function(&format!(
+            "parameter \"{name}\" \"c::{name}\"\nresult \"u32\""
+        )) + &ty.replace(&format!("boundary::{module}"), "c")
+            + "\n}\n";
+        let mir = format!(
+            "fn c::f(_0: t0) -> u32 {{ term t0 = c::{name} return 0:u32 }} type c::{name} {{ {mir} }} {vec}"
+        );
+        cannot_export(&text, &mir, message);
+    };
+    refused("owned", "Ticket", "variant(u32)", "it is linear");
+    let small = "its variant `Below` has the invariant `below`";
+    refused("crossing", "Small", "variant(u32) variant()", small);
+    let loud = "term t0 = u8 term t1 = alloc::alloc::Global \
+                term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" \
+                term t3 = alloc::vec::Vec<t0, t1, t2> variant() variant(t3)";
+    let own_drop = "it has a destructor of its own";
+    refused("crossing", "Loud", loud, own_drop);
+}
+
+/// `Vec` as Rattle has it.
+const VEC: &str =
+    "type alloc::vec::Vec<t0, t1, t2> { term t3 = alloc::vec::Header<t0> variant(t3, t1) }
+    type alloc::vec::Header<t0> { variant(non_null, usize, usize) }
+    type alloc::alloc::Global { variant() }";
+
+/// The terms t0 to t3, of which the last is `Vec<u8>`.
+const BYTES: &str = "term t0 = u8 term t1 = alloc::alloc::Global
+    term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t3 = alloc::vec::Vec<t0, t1, t2>";
+
+#[test]
+fn enums_that_rust_cannot_have() {
+    // `E` is what a function takes, with these lines in its interface and these variants in its MIR.
+    let with = |lines: &str, variants: &str| {
+        let interface = function("parameter \"E\" \"c::E\"\nresult \"u32\"")
+            + &format!("public_type c::E {{\n{lines}\n}}\n")
+            + "public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" private\n}\n";
+        let mir = format!(
+            "fn c::f(_0: t0) -> u32 {{ term t0 = c::E return 0:u32 }}
+             type c::E {{ term t0 = u8 term t1 = c::T term t2 = core::slice::RefSlice<t0> {variants} }}
+             type c::T {{ variant(u32) }}
+             type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}
+             type core::object::MutDyn<t0> {{ variant(non_null, non_null) }}"
+        );
+        export(&interface, &mir, "")
+    };
+    #[track_caller]
+    fn refused(api: Result<String, String>, message: &str) {
+        let error = api.expect_err(message);
+        assert!(error.contains(message), "{error}");
+    }
+    let copy = "derive \"Copy\"\nsend\nsync\nenum\n";
+    let field = |ty: &str| format!("{copy}variant \"A\" tuple\nfield \"0\" \"{ty}\" private");
+
+    let two = format!(
+        "{}\nvariant \"B\" named\nfield \"n\" \"u8\" private",
+        field("u32")
+    );
+    let api = with(&two, "variant(u32) variant(u8)").expect("a plain enum");
+    assert!(
+        api.contains("pub enum E {\n    A(u32),\n    B { n: u8 },\n}"),
+        "{api}"
+    );
+
+    let ghost = format!("{two}\nghost \"even\"");
+    refused(
+        with(&ghost, "variant(u32) variant(u8)"),
+        "can't export the type E: its variant `B` has the invariant `even`",
+    );
+    let owns = format!("{two}\nowns");
+    refused(with(&owns, "variant(u32) variant(u8)"), "its own `Owns`");
+    let generic = format!("generic \"T\"\n{two}");
+    let message = "generic parameter or bound `T`";
+    refused(with(&generic, "variant(u32) variant(u8)"), message);
+    let linear = two.replace("derive \"Copy\"\n", "");
+    refused(with(&linear, "variant(u32) variant(u8)"), "it is linear");
+    for (drop, message) in [
+        ("c::impl-Drop-for-E::drop", "a destructor of its own"),
+        ("c::T::impl-Drop::drop", "a destructor of its own"),
+    ] {
+        let lines = format!("{linear}\ndrop \"{drop}\"");
+        refused(with(&lines, "variant(u32) variant(u8)"), message);
+    }
+    let derived = format!("{linear}\ndrop \"c::E::impl-Drop::drop\"");
+    let api = with(&derived, "variant(u32) variant(u8)").expect("a derived `Drop`");
+    assert!(!api.contains("derive(Clone, Copy)]\npub enum E"), "{api}");
+
+    // What its MIR has has to be the same.
+    refused(with(&two, "variant(u32)"), "its MIR has 1 variants");
+    refused(with(copy.trim_end(), ""), "its MIR has 0 variants");
+    refused(
+        with(&two, "variant(u32, u8) variant(u8)"),
+        "its variant `A` has 2 fields in its MIR",
+    );
+    refused(
+        with(&two, "variant(u32) variant(u16)"),
+        "its field `B.n`: `u8` in the source is u16 in its MIR",
+    );
+
+    for (ty, mir, message) in [
+        ("&'a T", "non_null", "no translation for `&'a T` in an enum"),
+        ("&'a mut Vec<u8>", "non_null", "in an enum"),
+        ("Option<&'a T>", "non_null", "in an enum"),
+        (
+            "&'_ mut (dyn FnMut() + Unconditional)",
+            "non_null",
+            "in an enum",
+        ),
+        (
+            "&'a Vec<u8>",
+            "non_null",
+            "a `&Vec<u8>` should be a `&[u8]`",
+        ),
+        (
+            "Vec<u32>",
+            "u32",
+            "the only `Vec` that crosses is `Vec<u8>`",
+        ),
+        ("Box<T>", "non_null", "it has generic arguments"),
+        ("(u8, u8)", "u32", "it has a tuple"),
+        ("[u8; 4]", "u32", "no safe Rust type for `[u8; 4]`"),
+        ("Hidden", "t1", "`Hidden` in the source is c::T in its MIR"),
+    ] {
+        let error = with(&field(ty), &format!("variant({mir})")).expect_err(ty);
+        let start = "can't export the type E: its field `A.0`: ";
+        assert!(
+            error.contains(start) && error.contains(message),
+            "{ty}: {error}"
+        );
+    }
+
+    // `T` has neither marker, and a `u8` has both.
+    let unmarked = |ty: &str| field(ty).replace("send\nsync\n", "");
+    assert!(with(&unmarked("T"), "variant(t1)").is_ok());
+    refused(
+        with(&unmarked("u8"), "variant(u8)"),
+        "Rust would make it `Send`, and Rattle doesn't",
+    );
+    let sent = unmarked("u8") + "\nsend";
+    refused(with(&sent, "variant(u8)"), "Rust would make it `Sync`");
+}
+
+#[test]
+fn references_to_what_rust_lays_out_itself() {
+    let vec = |ty: &str, result: &str, more: &str| {
+        let path = if ty.contains("Vec") {
+            "\"alloc::vec::Vec\""
+        } else {
+            ""
+        };
+        let interface = function(&format!("parameter \"{ty}\" {path}\nresult {result}"))
+            + "public_type c::R {\nlifetime \"'a\"\nderive \"Copy\"\n}\n"
+            + "public_type c::T {\nderive \"Copy\"\n}\n";
+        let mir = format!(
+            "fn c::f(_0: non_null) -> {more} {{ {BYTES} term t4 = c::R term t5 = c::T let _1: {more} return _1 }}
+             type c::R {{ variant(u32) }} type c::T {{ variant(u32) }} {VEC}"
+        );
+        export(&interface, &mir, "")
+    };
+    let api = vec("&mut Vec<u8>", "\"T\" \"c::T\"", "t5").expect("nothing keeps it");
+    assert!(api.contains("a0: &mut Vec<u8>"), "{api}");
+    let kept = "its result could keep a `Vec`";
+    // The source may leave out that `R` has a lifetime.
+    for (ty, result, mir, message) in [
+        ("&mut Vec<u8>", "\"R\" \"c::R\"", "t4", kept),
+        ("&mut Vec<u8>", "\"R<'_>\" \"c::R\"", "t4", kept),
+        (
+            "&'a mut Vec<u8>",
+            "\"T\" \"c::T\"",
+            "t5",
+            "could be kept after the call",
+        ),
+        (
+            "&'static mut Vec<u8>",
+            "\"T\" \"c::T\"",
+            "t5",
+            "could be kept after the call",
+        ),
+        (
+            "&Vec<u8>",
+            "\"T\" \"c::T\"",
+            "t5",
+            "a `&Vec<u8>` should be a `&[u8]`",
+        ),
+        (
+            "u32",
+            "\"&mut Vec<u8>\"",
+            "non_null",
+            "`u32` in the source is non_null",
+        ),
+    ] {
+        let error = vec(ty, result, mir).expect_err(ty);
+        assert!(error.contains(message), "{ty}, {result}: {error}");
+    }
+    let given = function("result \"&'static mut Vec<u8>\" \"alloc::vec::Vec\"");
+    let mir = "fn c::f() -> non_null { let _0: non_null return _0 }";
+    cannot_export(&given, mir, "has to be a function's own parameter");
+    let optional = function("parameter \"Option<&mut Vec<u8>>\" \"alloc::vec::Vec\"");
+    let mir = "fn c::f(_0: t1) -> unit { term t0 = non_null term t1 = core::option::Option<t0> return 0:unit }
+        type core::option::Option<t0> { variant() variant(t0) }";
+    cannot_export(&optional, mir, "has to be a function's own parameter");
+    let callback = function("parameter \"&mut (dyn FnMut(&mut Vec<u8>) + Unconditional)\"");
+    let mir = "fn c::f(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:unit }
+        type core::object::MutDyn<t0> { variant(non_null, non_null) }";
+    cannot_export(&callback, mir, "or a `Vec` in a callback");
+
+    // Another allocator could have made the block.
+    let other = function("parameter \"Vec<u8>\" \"alloc::vec::Vec\"");
+    let mir = format!(
+        "fn c::f(_0: t3) -> unit {{ {} return 0:unit }} {VEC} type c::Mine {{ variant() }}",
+        BYTES.replace("t1 = alloc::alloc::Global", "t1 = c::Mine")
+    );
+    cannot_export(
+        &other,
+        &mir,
+        "`Vec<u8>` in the source is alloc::vec::Vec<u8, c::Mine",
+    );
+    let mir = format!("fn c::f(_0: t3) -> unit {{ {BYTES} return 0:unit }} {VEC}");
+    assert!(export(&other, &mir, "").is_ok());
+    let mir = mir.replace(
+        "variant(non_null, usize, usize)",
+        "variant(usize, non_null, usize)",
+    );
+    cannot_export(&other, &mir, "its `Vec` isn't the one that mir2rs knows");
+
+    // A `Vec` of another crate, of which `mirtext` gives no path.
+    let mir = "fn c::f(_0: non_null) -> unit { return 0:unit }";
+    let message = "its `Vec` isn't the library's";
+    cannot_export(&function("parameter \"&mut Vec<u8>\""), mir, message);
+
+    // An enum, by reference and in a slice.
+    let on_enum = |ty: &str, lines: &str, mir: &str| {
+        let ty = format!("parameter \"{ty}\" \"c::E\"\nresult \"u32\"");
+        let interface = function(&ty)
+            + &format!(
+                "public_type c::E {{\n{lines}\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}}\n"
+            );
+        let mir = format!(
+            "fn c::f(_0: {mir}) -> u32 {{ term t0 = c::E term t1 = core::slice::RefSlice<t0> return 0:u32 }}
+             type c::E {{ variant() variant() }} type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}"
+        );
+        export(&interface, &mir, "")
+    };
+    let (copy, owned) = ("derive \"Copy\"", "drop \"c::E::impl-Drop::drop\"");
+    assert!(on_enum("&E", copy, "non_null").is_ok());
+    for (ty, lines, mir, message) in [
+        ("&'a E", copy, "non_null", "could be kept after the call"),
+        (
+            "&mut E",
+            copy,
+            "non_null",
+            "has to lead to a `Copy` enum, be a `&`",
+        ),
+        ("&E", owned, "non_null", "has to lead to a `Copy` enum"),
+        (
+            "&[E]",
+            copy,
+            "t1",
+            "a slice of the enum `E` would need a copy",
+        ),
+    ] {
+        let error = on_enum(ty, lines, mir).expect_err(ty);
+        assert!(error.contains(message), "{ty}: {error}");
+    }
+}
+
+#[test]
+fn slices_of_types_of_the_crate() {
+    let takes = function("parameter \"&mut [T]\" \"c::T\"\nresult \"u32\"");
+    let mir =
+        "fn c::f(_0: t1) -> u32 { term t0 = c::T term t1 = core::slice::MutSlice<t0> return 0:u32 }
+        fn c::drop(_0: non_null) -> unit { return 0:unit }
+        type c::T { variant(u32) } type core::slice::MutSlice<t0> { variant(non_null, usize) }";
+    let with = |lines: &str| format!("{takes}public_type c::T {{\n{lines}\n}}\n");
+    let api = export(&with("derive \"Copy\""), mir, "").expect("a slice of `Copy` structs");
+    assert!(
+        api.contains("a0: &mut [T]") && api.contains("#[repr(transparent)]\npub struct T("),
+        "{api}"
+    );
+    cannot_export(
+        &with("drop \"c::drop\""),
+        mir,
+        "the elements of a slice of `T` aren't `Copy`",
+    );
+    let exposed = "derive \"Copy\"\nfield \"n\" \"u32\" public invariant";
+    cannot_export(
+        &with(exposed),
+        mir,
+        "its invariant mentions its public field `n`",
+    );
+    cannot_export(&takes, mir, "`T` in the source is c::T in its MIR");
+    let nested = function("parameter \"&[&[u8]]\"\nresult \"u32\"");
+    cannot_export(
+        &nested,
+        mir,
+        "a slice's elements have to be numbers, `bool` or a `Copy` struct",
+    );
 }
 
 #[test]
@@ -416,4 +729,55 @@ fn other_crates() {
         error.contains("a stand-in takes and gives only numbers"),
         "{error}"
     );
+}
+
+/// Rust aligns a `u128` to only 8 bytes there, and what Rattle proved loads it from 16.
+#[test]
+fn a_slice_of_u128_on_armv7() {
+    let builds = |element: &str, target: &str| {
+        let mir = format!(
+            "fn c::f(_0: t1) -> u32 {{ term t0 = {element} term t1 = core::slice::RefSlice<t0> return 1:u32 }}
+             type core::slice::RefSlice<t0> {{ term t1 = non_null variant(non_null, usize) }}"
+        );
+        let interface = function(&format!("parameter \"&[{element}]\"\nresult \"u32\""));
+        let folder = tempfile::tempdir().expect("a folder");
+        let write = |name: &str, text: &str| {
+            std::fs::write(folder.path().join(name), text).expect("a file");
+        };
+        for (path, text) in export_all(&interface, &mir, "").expect(element) {
+            write(
+                path.file_name().and_then(|it| it.to_str()).expect("a name"),
+                &text,
+            );
+        }
+        write(
+            "lib.rs",
+            "mod api;\nmod mir;\n#[allow(warnings)]\nmod rt;\npub use api::*;\n",
+        );
+        let output = std::process::Command::new("rustc")
+            .args([
+                "--edition",
+                "2024",
+                "--crate-type",
+                "lib",
+                "--emit",
+                "metadata",
+                "--target",
+                target,
+                "lib.rs",
+            ])
+            .current_dir(folder.path())
+            .output()
+            .expect("it starts");
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        match output.status.success() {
+            true => Ok(()),
+            false => Err(errors),
+        }
+    };
+    let arm = "armv7-unknown-linux-gnueabihf";
+    assert_eq!(builds("u64", arm), Ok(()));
+    assert_eq!(builds("u128", "wasm32-wasip1"), Ok(()));
+    let error = builds("u128", arm).expect_err("it has another alignment");
+    assert!(error.contains("another alignment"), "{error}");
 }

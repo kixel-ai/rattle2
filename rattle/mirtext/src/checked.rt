@@ -64,8 +64,8 @@ impl Checked {
         found
     }
 
-    /// The paths of the crate's own types in each parameter of a function, and in its result, in the order in which the
-    /// source names them.
+    /// The paths of the crate's own types, and of each `Vec` that is the library's, in each parameter of a function and
+    /// in its result, in the order in which the source names them.
     pub fn types_of(&self, function: &Item) -> Result<(Vec<String>, String), String> {
         let ItemKind::Function(signature) = function.kind() else {
             return Err(format!("{} isn't a function", function.path().as_str()));
@@ -84,6 +84,11 @@ impl Checked {
 
     fn names_in(&self, table: &Table, ty: Ty) -> String {
         let mut names = String::new();
+        let vec = ItemId::root("alloc").child("vec").child("Vec");
+        // MIR doesn't say where a `&mut Vec<u8>` leads, and another crate could have a `Vec` too.
+        if matches!(table.head_at(ty), Head::Named(id) if id == vec) {
+            names.push_str(" \"alloc::vec::Vec\"");
+        }
         if let Head::Named(id) = table.head_at(ty)
             && let Some(item) = self.by_id(id)
             && item.krate() == self.interface.krate()
@@ -113,6 +118,15 @@ impl Checked {
     pub fn drop_of(&self, ty: &Item) -> Option<String> {
         let drop = ItemId::root("core").child("ops").child("Drop");
         Some(format!("{}::drop", self.impl_of(ty, drop)?.path().as_str()))
+    }
+
+    /// Whether the crate says itself what the type's values are, for any of its lifetimes. That can be an invariant.
+    pub fn has_owns(&self, ty: &Item) -> bool {
+        let owns = ItemId::root("core").child("marker").child("Owns");
+        self.interface.items().iter().any(|item| {
+            let ItemKind::Impl(it) = item.kind() else { return false };
+            matches!(item.table().head_at(it.self_ty()), Head::Named(id) if id == ty.id()) && implements(item, it, owns)
+        })
     }
 
     /// The impl of a trait for this type, if it is for all of the type's lifetimes and asks nothing.

@@ -223,9 +223,25 @@ pub(crate) use saturate;
 /// A bit for each lane, with the first one lowest.
 #[inline(always)]
 pub fn bitmask<T: Copy, const LANES: usize>(lanes: [T; LANES], test: impl Fn(T) -> bool) -> u64 {
+    let is_set = |lane: usize| test(lanes[lane]);
     let mut bits = 0;
-    for (lane, it) in lanes.into_iter().enumerate() {
-        bits |= (test(it) as u64) << lane;
+    // LLVM only finds this instruction for a loop if it also sees the comparison that made the lanes.
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    for start in (0..LANES).step_by(16) {
+        let mut bytes = [0i8; 16];
+        for lane in start..Ord::min(start + 16, LANES) {
+            bytes[lane - start] = if is_set(lane) { -1 } else { 0 };
+        }
+        // SAFETY: the target has SSE2, and the array is as large as the vector.
+        let mask = unsafe {
+            use core::arch::x86_64::{_mm_loadu_si128, _mm_movemask_epi8};
+            _mm_movemask_epi8(_mm_loadu_si128((&raw const bytes).cast()))
+        };
+        bits |= (mask as u64) << start;
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    for lane in 0..LANES {
+        bits |= (is_set(lane) as u64) << lane;
     }
     bits
 }
@@ -315,8 +331,25 @@ pub const unsafe fn transmute<From: Copy, To: Copy>(value: From) -> To {
     unsafe { (&raw const value).cast::<To>().read_unaligned() }
 }
 
-/// An enum's alignment, for the type that has it.
-pub struct Align<const BYTES: usize>;
+/// A pointer that Rattle proved isn't null, as in [`must`].
+///
+/// # Safety
+/// See [`must`].
+#[inline(always)]
+pub unsafe fn non_null(it: *mut u8) -> *mut u8 {
+    // SAFETY: the caller promises it.
+    unsafe { must(!it.is_null()) };
+    it
+}
+
+/// Where a `u128`, or an array of them, lies in memory. Rattle aligns one to 16 bytes on each target, and Rust to 8 on
+/// 32-bit ARM. A field has an empty array of these before it, which moves it to where Rattle has it.
+#[derive(Clone, Copy)]
+#[repr(C, align(16))]
+pub struct Aligned16<T>(pub T);
+
+/// An enum's alignment and whether it has a pointer, for the type of its bytes.
+pub struct Align<const BYTES: usize, const HAS_POINTER: bool>;
 
 pub trait Unit {
     type Unit: Copy;
@@ -324,17 +357,32 @@ pub trait Unit {
 
 macro_rules! units {
     ($($bytes:literal $ty:ty)+) => {$(
-        impl Unit for Align<$bytes> {
+        impl<const HAS_POINTER: bool> Unit for Align<$bytes, HAS_POINTER> {
             type Unit = $ty;
         }
     )+};
 }
-units! { 1 u8  2 u16  16 u128 }
-// A pointer that is in an enum should still look like one to LLVM.
+units! { 1 u8  2 u16  16 Aligned16<u128> }
 #[cfg(target_pointer_width = "64")]
-units! { 4 u32  8 *mut u8 }
+units! { 4 u32 }
 #[cfg(not(target_pointer_width = "64"))]
-units! { 4 *mut u8  8 u64 }
+units! { 8 u64 }
+
+/// A pointer that is in an enum should still look like one to LLVM, and an integer shouldn't.
+macro_rules! pointer_units {
+    ($bytes:literal $ty:ty) => {
+        impl Unit for Align<$bytes, true> {
+            type Unit = *mut u8;
+        }
+        impl Unit for Align<$bytes, false> {
+            type Unit = $ty;
+        }
+    };
+}
+#[cfg(target_pointer_width = "64")]
+pointer_units! { 8 u64 }
+#[cfg(not(target_pointer_width = "64"))]
+pointer_units! { 4 u32 }
 
 macro_rules! large_units {
     ($($name:ident $bytes:literal)+) => {$(
@@ -347,77 +395,92 @@ macro_rules! large_units {
 large_units! { Unit32 32  Unit64 64  Unit128 128  Unit256 256  Unit512 512  Unit1024 1024  Unit2048 2048  Unit4096 4096 }
 
 /// Bytes that may be anything, with this alignment. `COUNT` is their number divided by that.
-pub type Blob<const ALIGN: usize, const COUNT: usize> =
-    [MaybeUninit<<Align<ALIGN> as Unit>::Unit>; COUNT];
+pub type Blob<const ALIGN: usize, const COUNT: usize, const HAS_POINTER: bool> =
+    [MaybeUninit<<Align<ALIGN, HAS_POINTER> as Unit>::Unit>; COUNT];
+
+// These read and write through `*`, since a debug build checks its alignment, and not that of `ptr::read`.
 
 pub trait Enum: Copy {
     /// Which variant is at this address.
     ///
     /// # Safety
-    /// One has to be, though its fields may be missing.
-    unsafe fn variant(it: *const u8) -> u32;
+    /// One has to be, though its fields may be missing. If `is_aligned`, the address has to suit its tag.
+    unsafe fn variant(it: *const u8, is_aligned: bool) -> u32;
 
     /// # Safety
     /// The value has to be one that a constructor made.
     #[inline(always)]
     unsafe fn variant_of(&self) -> u32 {
         // SAFETY: the caller promises it.
-        unsafe { Self::variant((&raw const *self).cast()) }
+        unsafe { Self::variant((&raw const *self).cast(), true) }
     }
 }
 
 /// # Safety
-/// The value has to be of this variant, which has such a field at this offset.
+/// The value has to be of this variant, which has such a field at this offset, where it is aligned.
 #[inline(always)]
 pub unsafe fn field<E: Enum, T: Copy>(value: &E, variant: u32, offset: usize) -> T {
     let start = (&raw const *value).cast::<u8>();
     // SAFETY: the caller promises it.
     unsafe {
-        if cfg!(debug_assertions) && E::variant(start) != variant {
+        if cfg!(debug_assertions) && E::variant(start, true) != variant {
             unreachable();
         }
-        start.add(offset).cast::<T>().read_unaligned()
+        *start.add(offset).cast::<T>()
     }
 }
 
 /// # Safety
-/// The value has to have this many bytes after the offset.
+/// The value has to have this many bytes after the offset, where they are aligned.
 #[inline(always)]
 pub const unsafe fn put<T: Copy>(start: *mut u8, offset: usize, value: T) {
     // SAFETY: the caller promises it.
-    unsafe { start.add(offset).cast::<T>().write_unaligned(value) }
+    unsafe { *start.add(offset).cast::<T>() = value }
 }
 
 /// # Safety
-/// As for `put`.
+/// As for `put`, but the tag may be anywhere unless it `is_aligned`.
 #[inline(always)]
-pub const unsafe fn put_tag(start: *mut u8, offset: usize, size: usize, tag: u64) {
+pub const unsafe fn put_tag(
+    start: *mut u8,
+    offset: usize,
+    size: usize,
+    tag: u64,
+    is_aligned: bool,
+) {
     // SAFETY: the caller promises it.
     unsafe {
-        match size {
-            0 => {}
-            1 => put(start, offset, tag as u8),
-            2 => put(start, offset, tag as u16),
-            4 => put(start, offset, tag as u32),
-            8 => put(start, offset, tag),
+        let at = start.add(offset);
+        match (size, is_aligned) {
+            (0, _) => {}
+            (1, _) => *at = tag as u8,
+            (2, true) => *at.cast::<u16>() = tag as u16,
+            (4, true) => *at.cast::<u32>() = tag as u32,
+            (8, true) => *at.cast::<u64>() = tag,
+            (2, false) => at.cast::<u16>().write_unaligned(tag as u16),
+            (4, false) => at.cast::<u32>().write_unaligned(tag as u32),
+            (8, false) => at.cast::<u64>().write_unaligned(tag),
             _ => unreachable(),
         }
     }
 }
 
 /// # Safety
-/// These bytes have to be initialized.
+/// These bytes have to be initialized, and at an address that suits an integer if this `is_aligned`.
 #[inline(always)]
-pub unsafe fn tag(start: *const u8, offset: usize, size: usize) -> u64 {
+pub unsafe fn tag(start: *const u8, offset: usize, size: usize, is_aligned: bool) -> u64 {
     // SAFETY: the caller promises it.
     unsafe {
         let at = start.add(offset);
-        match size {
-            0 => 0,
-            1 => at.read() as u64,
-            2 => at.cast::<u16>().read_unaligned() as u64,
-            4 => at.cast::<u32>().read_unaligned() as u64,
-            8 => at.cast::<u64>().read_unaligned(),
+        match (size, is_aligned) {
+            (0, _) => 0,
+            (1, _) => *at as u64,
+            (2, true) => *at.cast::<u16>() as u64,
+            (4, true) => *at.cast::<u32>() as u64,
+            (8, true) => *at.cast::<u64>(),
+            (2, false) => at.cast::<u16>().read_unaligned() as u64,
+            (4, false) => at.cast::<u32>().read_unaligned() as u64,
+            (8, false) => at.cast::<u64>().read_unaligned(),
             _ => unreachable(),
         }
     }
@@ -545,6 +608,22 @@ pub unsafe fn reallocate(block: *mut u8, size: usize, new_size: usize, align: us
         let layout = core::alloc::Layout::from_size_align_unchecked(size, align);
         std::alloc::realloc(block, layout, new_size)
     }
+}
+
+/// What a Rust `Vec<u8>` is made of: its block, its capacity and its length. Rattle's has the same, and also gives its
+/// allocator the capacity and an alignment of 1. As that is [`allocate`], either side can grow or free the block.
+#[inline]
+pub fn vec_parts(bytes: Vec<u8>) -> (*mut u8, usize, usize) {
+    let mut bytes = core::mem::ManuallyDrop::new(bytes);
+    (bytes.as_mut_ptr(), bytes.capacity(), bytes.len())
+}
+
+/// # Safety
+/// They have to be from [`vec_parts`], or of a `Vec<u8>` of Rattle's. The result owns the block.
+#[inline]
+pub unsafe fn vec_from(block: *mut u8, capacity: usize, len: usize) -> Vec<u8> {
+    // SAFETY: the caller promises it, and Rust's allocator made the block, if there is one.
+    unsafe { Vec::from_raw_parts(block, len, capacity) }
 }
 
 // ---- The rest of the machine

@@ -12,10 +12,6 @@ Optimize [`rattle/kongest`](/rattle/kongest) with Rattle-native idioms and stron
 - Re-benchmark with `swole sim` against `moq`'s `rs/kongest` on `kuic`'s benches and explain each instruction-count delta; verify builds and tests across x86-64 (debug `ub_checks`, release, ASan/Miri), `aarch64`, `armv7`, and `wasm32-wasip1`.
 - End with a refreshed `Maintainer:` decision on moving/adopting `kongest` in `moq` (noting any public API changes for `moq`'s next breaking release).
 
-## Required
-
-- [Upgrade mir2rs codegen performance and generalize 32-bit (armv7) support](/quest/m3/mir2rs-codegen-perf.md)
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

@@ -1,0 +1,16 @@
+//! What QMux adds to QUIC's wire format, and its clocks: the version, a record's frames, the parameters that open a
+//! connection, and the timers that end one.
+//!
+//! It follows `kuic::connection::mux`'s `wire`, `params` and `timer`. Records reuse QUIC's own frames, which
+//! `kuic_frame` reads.
+#![total]
+
+pub mod frame;
+pub mod params;
+pub mod timer;
+pub mod version;
+
+pub use frame::Frame;
+pub use params::{Limits, Params};
+pub use timer::{Due, Timer};
+pub use version::Version;

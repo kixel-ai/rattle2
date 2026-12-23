@@ -1,0 +1,15 @@
+//! Which stream goes next: the order that queued bytes are sent in, which blocked writer gets credit, and who is woken.
+//!
+//! It follows `schedule.rs`, `admission.rs` and `waits.rs` of `kuic::connection`. Nothing here decides how much may be sent.
+//! `qmux_half` counts that, and a mistake here can only be unfair or wake the wrong one.
+#![total]
+
+pub mod admission;
+pub mod schedule;
+pub mod stalls;
+pub mod waits;
+
+pub use admission::{Admission, Admitted, LEVELS, Rank, headroom};
+pub use schedule::{Next, Schedule, Slot};
+pub use stalls::{Holder, Holds, SendStalls};
+pub use waits::{Wait, Waits, Wake};

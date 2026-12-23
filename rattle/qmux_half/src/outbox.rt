@@ -1,0 +1,183 @@
+//! All streams that we send on, and the credit that they spend together.
+
+use crate::outgoing::Outgoing;
+use crate::sending::Sending;
+use kuic_buffer::send_buffer::Frame;
+use std::collections::BTreeMap;
+
+/// A stream that we send on.
+#[derive(Drop)]
+pub struct Outlet {
+    pub out: Outgoing,
+    pub sending: Sending,
+}
+
+#[derive(Drop)]
+pub struct Outbox {
+    /// Those that are open. One has no state until it is used, as its limit may not be known yet.
+    streams: BTreeMap<u64, Option<Box<Outlet>>>,
+    /// The peer's limit for all of them.
+    max_data: u64,
+    /// All bytes ever written.
+    sent: u64,
+    /// Those of streams that are gone.
+    retired: u64,
+    /// How many bytes the buffers hold.
+    buffered: u64,
+    ghost counted: { sent ≡ retired + specs.total specs.written_of streams },
+    ghost within: { sent ≤ max_data },
+}
+
+impl Outbox {
+    #[total]
+    pub fn new() -> Outbox {
+        Outbox { streams: BTreeMap::new(), max_data: 0, sent: 0, retired: 0, buffered: 0 }
+    }
+
+    #[total]
+    pub fn max_data(&self) -> u64
+        ensures { result ≡ self.now.max_data }
+    {
+        self.max_data
+    }
+
+    #[total]
+    pub fn sent(&self) -> u64
+        ensures { result ≡ self.now.sent }
+    {
+        self.sent
+    }
+
+    #[total]
+    pub fn buffered(&self) -> u64 {
+        self.buffered
+    }
+
+    /// What the peer still lets us send.
+    #[total]
+    pub fn credit(&self) -> u64
+        ensures { result ≡ self.now.max_data - self.now.sent }
+    {
+        self.max_data - self.sent
+    }
+
+    /// A limit never falls.
+    #[total]
+    pub fn raise_all(&mut self, max_data: u64)
+        ensures { (self.new.sent ≡ self.old.sent) × (self.old.max_data ≤ self.new.max_data) }
+    {
+        self.max_data = self.max_data.max(max_data);
+    }
+
+    #[total]
+    pub fn contains(&self, id: u64) -> bool {
+        self.streams.contains_key(&id)
+    }
+
+    /// Opens a stream, which has no state yet. One that is open stays as it is.
+    #[total]
+    pub fn insert(&mut self, id: u64)
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        if !self.streams.contains_key(&id) {
+            self.streams.insert(id, None);
+        }
+    }
+
+    /// Gives an open stream its state, if it has none. Says whether it is open.
+    #[total]
+    pub fn start(&mut self, id: u64, max_data: u64) -> bool
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        let Some(slot) = self.streams.get_mut(&id) else { return false };
+        if slot.is_none() {
+            *slot = Some(Box::new(Outlet { out: Outgoing::new(max_data), sending: Sending::new() }));
+        }
+        true
+    }
+
+    /// A stream with state.
+    #[total]
+    pub fn get(&self, id: u64) -> Option<&Outlet> {
+        match self.streams.get(&id)? {
+            Some(slot) => Some(&**slot),
+            None => None,
+        }
+    }
+
+    /// A stream with state. What it wrote can only change through the calls below.
+    #[total]
+    pub fn parts(&mut self, id: u64) -> Option<(&Outgoing, &mut Sending)>
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        match self.streams.get_mut(&id)? {
+            Some(slot) => {
+                let slot = &mut **slot;
+                Some((&slot.out, &mut slot.sending))
+            }
+            None => None,
+        }
+    }
+
+    /// Writes what fits in `limit`, the stream's own limit and the peer's for all of them. Says how much that is.
+    pub fn write(&mut self, id: u64, bytes: &[u8], limit: u64) -> usize
+        ensures { (self.new.sent ≡ self.old.sent + result) × (result ≤ limit) × (self.new.max_data ≡ self.old.max_data) }
+    {
+        let credit = limit.min(self.max_data - self.sent);
+        let Some(Some(slot)) = self.streams.get_mut(&id) else { return 0 };
+        let count = slot.out.write(bytes, credit);
+        self.sent += count as u64;
+        self.buffered = self.buffered.saturating_add(count as u64);
+        count
+    }
+
+    /// Raises a stream's limit, and says whether the stream was at it.
+    #[total]
+    pub fn raise(&mut self, id: u64, max_data: u64) -> bool
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        let Some(Some(slot)) = self.streams.get_mut(&id) else { return false };
+        slot.sending.is_open() && slot.out.raise(max_data)
+    }
+
+    /// The next bytes of a stream to send, in a frame of up to `space` bytes without its type and stream.
+    pub fn next(&mut self, id: u64, space: usize) -> Option<Frame>
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        let Some(Some(slot)) = self.streams.get_mut(&id) else { return None };
+        Some(slot.out.next(space))
+    }
+
+    /// The transport took these bytes of a stream.
+    pub fn ack(&mut self, id: u64, start: u64, end: u64)
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        let Some(Some(slot)) = self.streams.get_mut(&id) else { return };
+        let before = slot.out.buffered();
+        slot.out.ack(start, end);
+        let after = slot.out.buffered();
+        self.buffered = self.buffered.saturating_sub(before).saturating_add(after);
+    }
+
+    /// Drops what a stream has after `end`. The peer still counts it.
+    pub fn truncate(&mut self, id: u64, end: u64)
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        let Some(Some(slot)) = self.streams.get_mut(&id) else { return };
+        let before = slot.out.buffered();
+        slot.out.truncate(end);
+        let after = slot.out.buffered();
+        self.buffered = self.buffered.saturating_sub(before).saturating_add(after);
+    }
+
+    /// Closes a stream, and gives what state it had.
+    #[total]
+    pub fn remove(&mut self, id: u64) -> Option<Box<Outlet>>
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        let slot = self.streams.remove(&id)??;
+        self.retired += slot.out.written();
+        self.buffered = self.buffered.saturating_sub(slot.out.buffered());
+        Some(slot)
+    }
+}

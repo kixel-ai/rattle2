@@ -1,0 +1,226 @@
+//! All streams that the peer sends on, and the window that they share.
+
+use crate::incoming::{Arrival, Incoming};
+use crate::receiving::Receiving;
+use kuic_base::varint::VarInt;
+use kuic_frame::TransportError;
+use std::collections::BTreeMap;
+
+/// A stream that the peer sends on.
+#[derive(Drop)]
+pub struct Inlet {
+    pub incoming: Incoming,
+    pub receiving: Receiving,
+}
+
+#[derive(Drop)]
+pub struct Inbox {
+    streams: BTreeMap<u64, Box<Inlet>>,
+    /// All bytes that the peer ever spent.
+    received: u64,
+    /// Those of streams that are gone.
+    retired: u64,
+    /// What the peer may spend in all.
+    max: u64,
+    /// How many bytes may be here at once.
+    window: u64,
+    /// By how much the window shrank after the peer was told of more. Credit that comes back pays this first.
+    debt: u64,
+    /// The credit of bytes that are here, or that their reader didn't give back.
+    outstanding: u64,
+    /// The highest `max` that was sent.
+    sent_max: u64,
+    /// The most that was spent at once.
+    peak: u64,
+    ghost counted: { received ≡ retired + specs.total specs.end_of streams },
+    ghost owed: { outstanding ≡ specs.total specs.owed_of streams },
+    ghost within: { received ≤ max },
+    ghost bounded: { max + outstanding ≤ received + window + debt },
+    ghost fits: { window + debt < 2 ^ 62 },
+}
+
+impl Inbox {
+    #[total]
+    pub fn new(window: VarInt) -> Inbox {
+        let window = window.into_inner();
+        Inbox {
+            streams: BTreeMap::new(),
+            received: 0,
+            retired: 0,
+            max: window,
+            window,
+            debt: 0,
+            outstanding: 0,
+            sent_max: window,
+            peak: 0,
+        }
+    }
+
+    #[total]
+    pub fn window(&self) -> u64 {
+        self.window
+    }
+
+    /// What the peer may still spend.
+    #[total]
+    pub fn room(&self) -> u64 {
+        self.max - self.received
+    }
+
+    #[total]
+    pub fn peak(&self) -> u64 {
+        self.peak
+    }
+
+    /// Whether the peer spent all of the window.
+    #[total]
+    pub fn is_spent(&self) -> bool {
+        self.max <= self.received
+    }
+
+    #[total]
+    pub fn contains(&self, id: u64) -> bool {
+        self.streams.contains_key(&id)
+    }
+
+    /// Opens a stream whose first limit is `limit`. One that is open stays as it is.
+    #[total]
+    pub fn insert(&mut self, id: u64, limit: u64)
+        ensures { self.new.received ≡ self.old.received }
+    {
+        if !self.streams.contains_key(&id) {
+            let cell = Inlet { incoming: Incoming::new(limit), receiving: Receiving::new() };
+            self.streams.insert(id, Box::new(cell));
+        }
+    }
+
+    #[total]
+    pub fn get(&self, id: u64) -> Option<&Inlet> {
+        Some(&**self.streams.get(&id)?)
+    }
+
+    /// A stream. What it spent can only change through the calls below.
+    #[total]
+    pub fn parts(&mut self, id: u64) -> Option<(&Incoming, &mut Receiving)>
+        ensures { (self.new.received ≡ self.old.received) × (self.new.max ≡ self.old.max) }
+    {
+        let cell = &mut **self.streams.get_mut(&id)?;
+        Some((&cell.incoming, &mut cell.receiving))
+    }
+
+    /// The next stream after `id`, or the first.
+    #[total]
+    pub fn next_after(&self, id: Option<u64>) -> Option<u64> {
+        let next = match id {
+            Some(id) => self.streams.range(id.checked_add(1)?..).next(),
+            None => self.streams.first_key_value(),
+        };
+        let (id, _) = next?;
+        Some(*id)
+    }
+
+    /// Data arrives on a stream, and `fin` says whether it ends with it. Gives how much is new, and `None` if there is no stream.
+    pub fn arrive(&mut self, id: u64, offset: u64, len: u64, fin: bool) -> Result<Option<u64>, TransportError>
+        ensures { (self.old.received ≤ self.new.received) × (self.new.max ≡ self.old.max) }
+    {
+        let room = self.max - self.received;
+        let Some(cell) = self.streams.get_mut(&id) else { return Ok(None) };
+        let new = cell.incoming.arrive(offset, len, fin, room)?;
+        self.received += new;
+        self.outstanding += new;
+        self.peak = self.peak.max(self.received.saturating_add(self.window).saturating_add(self.debt).saturating_sub(self.max));
+        Ok(Some(new))
+    }
+
+    /// The peer resets a stream, but still delivers what comes before `reliable`. `None` if that changes nothing.
+    pub fn abort(&mut self, id: u64, code: VarInt, size: u64, reliable: u64) -> Result<Option<Arrival>, TransportError>
+        ensures { (self.old.received ≤ self.new.received) × (self.new.max ≡ self.old.max) }
+    {
+        let room = self.max - self.received;
+        let Some(cell) = self.streams.get_mut(&id) else { return Ok(None) };
+        let looked = cell.receiving.position();
+        let fin = matches!(cell.receiving.finish, Some(crate::receiving::Finish::Fin));
+        let Some(arrival) = cell.incoming.abort(code, size, reliable, looked, fin, room)? else { return Ok(None) };
+        self.received += arrival.new;
+        self.outstanding += arrival.new;
+        self.peak = self.peak.max(self.received.saturating_add(self.window).saturating_add(self.debt).saturating_sub(self.max));
+        Ok(Some(arrival))
+    }
+
+    /// Gives back up to `bytes` of what a stream holds.
+    #[total]
+    pub fn give_back(&mut self, id: u64, bytes: u64) -> u64
+        ensures { (self.new.received ≡ self.old.received) × (self.old.max ≤ self.new.max) }
+    {
+        let Some(cell) = self.streams.get_mut(&id) else { return 0 };
+        let bytes = cell.incoming.give_back(bytes);
+        self.outstanding -= bytes;
+        let paid = bytes.min(self.debt);
+        self.debt -= paid;
+        self.max = self.max.saturating_add(bytes - paid);
+        bytes
+    }
+
+    /// Records the limit that a frame tells the peer for a stream.
+    #[total]
+    pub fn raise(&mut self, id: u64, limit: u64)
+        ensures { (self.new.received ≡ self.old.received) × (self.new.max ≡ self.old.max) }
+    {
+        if let Some(cell) = self.streams.get_mut(&id) {
+            cell.incoming.raise(limit);
+        }
+    }
+
+    /// Closes a stream, which gives back all that it holds.
+    #[total]
+    pub fn remove(&mut self, id: u64) -> Option<Box<Inlet>>
+        ensures { (self.new.received ≡ self.old.received) × (self.old.max ≤ self.new.max) }
+    {
+        let cell = self.streams.remove(&id)?;
+        let bytes = cell.incoming.owed();
+        self.retired += cell.incoming.end();
+        self.outstanding -= bytes;
+        let paid = bytes.min(self.debt);
+        self.debt -= paid;
+        self.max = self.max.saturating_add(bytes - paid);
+        Some(cell)
+    }
+
+    /// Changes the window. What the peer was told stays, so if it shrinks, credit that comes back is kept until that is paid.
+    #[total]
+    pub fn set_window(&mut self, window: VarInt)
+        ensures { (self.new.received ≡ self.old.received) × (self.old.max ≤ self.new.max) }
+    {
+        let window = window.into_inner();
+        if window < self.window {
+            self.debt += self.window - window;
+        } else {
+            let grown = window - self.window;
+            let paid = grown.min(self.debt);
+            self.debt -= paid;
+            self.max = self.max.saturating_add(grown - paid);
+        }
+        self.window = window;
+    }
+
+    /// Whether a MAX_DATA is worth a frame: for an eighth of the window, or for anything once the peer has less than that left.
+    #[total]
+    pub fn is_raise_due(&self) -> bool {
+        if self.max > VarInt::MAX.into_inner() {
+            return false;
+        }
+        let some = self.window / 8;
+        let more = self.max.saturating_sub(self.sent_max);
+        more > 0 && (more >= some || self.sent_max.saturating_sub(self.received) < some)
+    }
+
+    /// The limit for a MAX_DATA that is sent now.
+    #[total]
+    pub fn send_max(&mut self) -> VarInt
+        ensures { (self.new.received ≡ self.old.received) × (self.new.max ≡ self.old.max) }
+    {
+        let max = VarInt::from_u64(self.max).unwrap_or(VarInt::MAX);
+        self.sent_max = self.sent_max.max(max.into_inner());
+        max
+    }
+}

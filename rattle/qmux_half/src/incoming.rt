@@ -1,0 +1,203 @@
+//! What the peer sent on a stream, against what we let it.
+
+use kuic_base::varint::VarInt;
+use kuic_frame::{Code, TransportError};
+
+#[derive(Copy, Clone)]
+pub struct Incoming {
+    /// The end of what counts against credit: of all data, or the final size once a reset says it.
+    end: u64,
+    /// The end of the data, where the next frame starts.
+    data_end: u64,
+    /// The highest limit that we sent.
+    limit: u64,
+    /// What it holds of the connection's window: bytes that nobody read, or whose reader didn't give their credit back.
+    owed: u64,
+    /// Where it ends, once we know.
+    size: Option<u64>,
+    /// The peer's code if it reset the stream, and up to where it still delivers.
+    reset: Option<(VarInt, u64)>,
+    ghost within: { (end ≤ limit) × (owed ≤ end) },
+}
+
+/// What a frame changed.
+#[derive(Copy, Clone)]
+pub struct Arrival {
+    /// How much it spent of the connection's window.
+    pub new: u64,
+    /// How much of what it spent before is of no use now.
+    pub freed: u64,
+}
+
+fn final_size(reason: &str) -> TransportError {
+    TransportError::new(Code::FINAL_SIZE_ERROR, reason)
+}
+
+impl Incoming {
+    #[total]
+    pub fn new(limit: u64) -> Incoming
+        ensures { (result.end ≡ 0) × (result.owed ≡ 0) }
+    {
+        Incoming { end: 0, data_end: 0, limit, owed: 0, size: None, reset: None }
+    }
+
+    /// How much a frame that ends at `end` spends, if the peer may spend that much of what the connection has left.
+    fn spend(&self, end: u64, room: u64) -> Result<u64, TransportError>
+        ensures {
+            elim result [
+                | Ok new ↦ (end ≤ self.now.limit) × (new ≤ room) × (new ≡ end - self.now.end)
+                | Err _ ↦ ⊤
+            ]
+        }
+    {
+        let new = end.saturating_sub(self.end);
+        if end > self.limit || new > room {
+            return Err(TransportError::new(Code::FLOW_CONTROL_ERROR, ""));
+        }
+        Ok(new)
+    }
+
+    /// Data arrives, and `fin` says whether the stream ends with it. Gives how much is new. The connection has `room` left.
+    pub(crate) fn arrive(&mut self, offset: u64, len: u64, fin: bool, room: u64) -> Result<u64, TransportError>
+        ensures {
+            elim result [
+                | Ok new ↦ (new ≤ room) × (self.new.end ≡ self.old.end + new) × (self.new.owed ≡ self.old.owed + new)
+                | Err _ ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        let end = offset.saturating_add(len);
+        if end >= 1 << 62 {
+            return Err(TransportError::new(Code::FLOW_CONTROL_ERROR, "maximum stream offset too large"));
+        }
+        if let Some(size) = self.size {
+            if end > size || (fin && end != size) {
+                return Err(final_size(""));
+            }
+        }
+        if fin && end < self.end {
+            return Err(final_size("lower than high water mark"));
+        }
+        let new = self.spend(end, room)?;
+        if fin && self.reset.is_none() {
+            self.size = Some(end);
+        }
+        self.end += new;
+        self.owed += new;
+        self.data_end = self.data_end.max(end);
+        Ok(new)
+    }
+
+    /// The peer resets the stream. `looked` is the end of what a reader saw, and `fin` says whether it saw the end. `None` if
+    /// it changes nothing.
+    pub(crate) fn abort(&mut self, code: VarInt, size: u64, reliable: u64, looked: u64, fin: bool, room: u64) -> Result<Option<Arrival>, TransportError>
+        ensures {
+            elim result [
+                | Ok None ↦ self.new ≡ self.old
+                | Ok (Some it) ↦ (it.new ≤ room) × (self.new.end ≡ self.old.end + it.new) × (self.new.owed ≡ self.old.owed + it.new)
+                | Err _ ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        match self.size {
+            Some(known) if known != size => return Err(final_size("inconsistent value")),
+            Some(_) => {}
+            None => {
+                if self.end > size {
+                    return Err(final_size("lower than high water mark"));
+                }
+            }
+        }
+        let new = self.spend(size, room)?;
+        // A reader that saw the end keeps it, even if it has yet to take the bytes before.
+        if fin {
+            return Ok(None);
+        }
+        let before = match self.reset {
+            Some((known, _)) if known != code => {
+                return Err(TransportError::new(Code::STREAM_STATE_ERROR, "reset error code changed"));
+            }
+            // It is from before the last one.
+            Some((_, before)) if reliable >= before => return Ok(None),
+            Some((_, before)) => before,
+            None => size,
+        };
+        self.end += new;
+        self.owed += new;
+        self.size = Some(size);
+        self.reset = Some((code, reliable));
+        Ok(Some(Arrival { new, freed: before.saturating_sub(looked.max(reliable)) }))
+    }
+
+    /// Gives back up to `bytes` that it holds, and says how many those are.
+    #[total]
+    pub(crate) fn give_back(&mut self, bytes: u64) -> u64
+        ensures { (result ≤ self.old.owed) × (self.new.owed + result ≡ self.old.owed) × (self.new.end ≡ self.old.end) }
+    {
+        let bytes = bytes.min(self.owed);
+        self.owed -= bytes;
+        bytes
+    }
+
+    /// Sends the peer a limit. It can't fall.
+    #[total]
+    pub(crate) fn raise(&mut self, limit: u64)
+        ensures { (self.new.owed ≡ self.old.owed) × (self.new.end ≡ self.old.end) }
+    {
+        self.limit = self.limit.max(limit);
+    }
+
+    #[total]
+    pub fn end(&self) -> u64
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+
+    #[total]
+    pub fn data_end(&self) -> u64 {
+        self.data_end
+    }
+
+    #[total]
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    #[total]
+    pub fn owed(&self) -> u64
+        ensures { result ≡ self.now.owed }
+    {
+        self.owed
+    }
+
+    #[total]
+    pub fn size(&self) -> Option<u64> {
+        self.size
+    }
+
+    /// The peer's code if it reset the stream, and up to where it still delivers.
+    #[total]
+    pub fn reset(&self) -> Option<(VarInt, u64)> {
+        self.reset
+    }
+
+    /// Whether data can still come.
+    #[total]
+    pub fn is_receiving(&self) -> bool {
+        match self.reset {
+            Some((_, reliable)) => reliable > 0,
+            None => true,
+        }
+    }
+
+    /// What is yet to be read by a reader that saw all before `looked`.
+    #[total]
+    pub fn unread(&self, looked: u64) -> u64 {
+        let end = match self.reset {
+            Some((_, reliable)) => reliable,
+            None => self.end,
+        };
+        end.saturating_sub(looked)
+    }
+}

@@ -1,0 +1,542 @@
+//! The order that streams and datagrams are sent in.
+//!
+//! What is in no group goes first, by priority, and those that tie take turns. Groups of a higher priority go before lower
+//! ones, and those that tie share the bytes evenly by deficit round robin, however many streams each has. Inside a group,
+//! streams and datagrams have an order of their own. A datagram goes before a stream that it ties with.
+//!
+//! A turn may spend one frame more than its credit, which its next turn pays. Datagrams share one budget of bytes. If that is
+//! too small, the group with the lowest priority loses its oldest.
+//!
+//! `kuic` threads each level's groups into a ring. Here a group has a place in one ordered map instead, so it also leaves from
+//! anywhere without a search, and there are no links to keep right.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// How many bytes a group may send in a turn: about a packet.
+const QUANTUM: i64 = 1200;
+
+/// A group overdraws by at most one frame, which is under 16 KiB, so it has credit again after 15 turns.
+const TURNS: usize = 32;
+
+/// A stream's place, which the stream keeps.
+#[derive(Copy, Clone)]
+pub struct Slot {
+    group: Option<u64>,
+    queued: Option<Queued>,
+}
+
+#[derive(Copy, Clone)]
+enum Queued {
+    /// Its group goes on with it, as its streams don't take turns.
+    Next,
+    At(Key),
+}
+
+/// Its order, whether it is a datagram, and a number that falls, so that the last key is next and ties go oldest first.
+type Key = (i64, bool, u64);
+
+/// What to send.
+#[derive(Copy, Clone)]
+pub enum Next {
+    /// It is out of the schedule until [`Schedule::sent`].
+    Stream(u64),
+    /// The first in this group, or in none. It stays until [`Schedule::take_datagram`]. Its frame has this many bytes.
+    Datagram(Option<u64>, usize),
+}
+
+#[derive(Drop)]
+enum Item {
+    Stream(u64),
+    /// Its bytes, and how many its frame has.
+    Datagram(Vec<u8>, usize),
+}
+
+#[derive(Drop)]
+struct Queue {
+    items: BTreeMap<Key, Item>,
+    next: Option<u64>,
+    /// The order of each datagram by its number, so the last is the oldest.
+    datagrams: BTreeMap<u64, i64>,
+}
+
+impl Queue {
+    fn new() -> Queue {
+        Queue { items: BTreeMap::new(), next: None, datagrams: BTreeMap::new() }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.next.is_none() && self.items.is_empty()
+    }
+
+    fn pop(&mut self, group: Option<u64>) -> Option<Next> {
+        if let Some(id) = self.next {
+            self.next = None;
+            return Some(Next::Stream(id));
+        }
+        let (key, id) = match self.items.last_key_value()? {
+            (_, Item::Datagram(_, frame)) => return Some(Next::Datagram(group, *frame)),
+            (key, Item::Stream(id)) => (*key, *id),
+        };
+        self.items.remove(&key);
+        Some(Next::Stream(id))
+    }
+
+    fn remove(&mut self, queued: Queued) {
+        match queued {
+            Queued::Next => self.next = None,
+            Queued::At(key) => {
+                self.items.remove(&key);
+            }
+        }
+    }
+
+    fn oldest_datagram(&self) -> Option<u64> {
+        let (recency, _) = self.datagrams.last_key_value()?;
+        Some(*recency)
+    }
+
+    fn take_datagram(&mut self, recency: u64) -> Option<(Vec<u8>, usize)> {
+        let order = self.datagrams.remove(&recency)?;
+        match self.items.remove(&(order, true, recency))? {
+            Item::Datagram(bytes, frame) => Some((bytes, frame)),
+            Item::Stream(_) => None,
+        }
+    }
+}
+
+#[derive(Drop)]
+struct Group {
+    priority: i64,
+    queue: Queue,
+    /// What it may still send in its turn. Below 0 after it sent more.
+    deficit: i64,
+    /// Whether it has something queued, or a stream of it is being sent.
+    active: bool,
+    /// Its place in its level, if it has one. One that runs dry keeps it until its turn comes, so it isn't sent to the back
+    /// if it has more by then.
+    place: Option<u64>,
+    /// How many streams are in it, queued or not.
+    members: u64,
+    /// Whether it is given up. It goes once it has no streams and no datagrams.
+    closed: bool,
+}
+
+/// Whether it is no group, its priority, how old its oldest datagram is, and the group.
+type Victim = (bool, i64, u64, u64);
+
+#[derive(Drop)]
+pub struct Schedule {
+    ungrouped: Queue,
+    groups: BTreeMap<u64, Group>,
+    next_group: u64,
+    /// Each group's priority and place. The last goes next.
+    turns: BTreeMap<(i64, u64), u64>,
+    /// Falls with each use, so what comes later goes behind.
+    recency: u64,
+    /// Where datagrams are, and the first to lose one first.
+    victims: BTreeSet<Victim>,
+    datagram_bytes: usize,
+    /// How many groups with streams each priority has.
+    levels: BTreeMap<i64, u64>,
+    /// How many streams are in a group.
+    grouped: u64,
+}
+
+impl Schedule {
+    pub fn new() -> Schedule {
+        Schedule {
+            ungrouped: Queue::new(),
+            groups: BTreeMap::new(),
+            next_group: 0,
+            turns: BTreeMap::new(),
+            recency: u64::MAX,
+            victims: BTreeSet::new(),
+            datagram_bytes: 0,
+            levels: BTreeMap::new(),
+            grouped: 0,
+        }
+    }
+
+    fn older(&mut self) -> u64 {
+        self.recency = self.recency.saturating_sub(1);
+        self.recency
+    }
+
+    pub fn open_group(&mut self, priority: i64) -> u64 {
+        let group = self.next_group;
+        self.next_group = self.next_group.saturating_add(1);
+        let state = Group {
+            priority,
+            queue: Queue::new(),
+            deficit: 0,
+            active: false,
+            place: None,
+            members: 0,
+            closed: false,
+        };
+        self.groups.insert(group, state);
+        group
+    }
+
+    pub fn close_group(&mut self, group: u64) {
+        let Some(state) = self.groups.get_mut(&group) else { return };
+        state.closed = true;
+        self.free_group(group);
+    }
+
+    /// Its priority, unless it was closed.
+    pub fn group_priority(&self, group: u64) -> Option<i64> {
+        let state = self.groups.get(&group)?;
+        if state.closed { None } else { Some(state.priority) }
+    }
+
+    pub fn any_grouped(&self) -> bool {
+        self.grouped > 0
+    }
+
+    /// The group that a stream is in, with its priority.
+    pub fn slot_group(&self, slot: Slot) -> Option<(i64, u64)> {
+        let group = slot.group?;
+        Some((self.groups.get(&group)?.priority, group))
+    }
+
+    /// How many priorities above this one have a group with a stream, up to `cap`.
+    pub fn levels_above(&self, priority: i64, cap: u32) -> u32 {
+        let mut count = 0;
+        let Some(next) = priority.checked_add(1) else { return 0 };
+        'levels: for _level in self.levels.range(next..) {
+            if count >= cap {
+                break;
+            }
+            count += 1;
+        }
+        count
+    }
+
+    /// A group gets its first stream, or loses its last.
+    fn count_level(&mut self, priority: i64, joined: bool) {
+        let count = match self.levels.get(&priority) {
+            Some(count) => *count,
+            None => 0,
+        };
+        let count = if joined { count.saturating_add(1) } else { count.saturating_sub(1) };
+        if count == 0 {
+            self.levels.remove(&priority);
+        } else {
+            self.levels.insert(priority, count);
+        }
+    }
+
+    /// It keeps its credit.
+    pub fn set_group_priority(&mut self, group: u64, priority: i64) {
+        let Some(state) = self.groups.get(&group) else { return };
+        let (old, members) = (state.priority, state.members);
+        if old == priority {
+            return;
+        }
+        if members > 0 {
+            self.count_level(old, false);
+            self.count_level(priority, true);
+        }
+        self.unindex(Some(group));
+        let placed = self.leave_turns(group);
+        let Some(state) = self.groups.get_mut(&group) else { return };
+        state.priority = priority;
+        let waits = placed && !state.queue.is_empty();
+        if waits {
+            self.join_turns(group);
+        }
+        self.index(Some(group));
+    }
+
+    /// Moves a stream to a group, or to none. If it is queued, it goes behind those that it ties with there.
+    pub fn join(&mut self, id: u64, slot: &mut Slot, group: Option<u64>, priority: i64) {
+        if slot.group == group {
+            return;
+        }
+        let queued = slot.queued.is_some();
+        self.leave(slot);
+        if let Some(index) = group {
+            let Some(state) = self.groups.get_mut(&index) else { return };
+            slot.group = group;
+            let level = state.priority;
+            let first = state.members == 0;
+            state.members = state.members.saturating_add(1);
+            self.grouped = self.grouped.saturating_add(1);
+            if first {
+                self.count_level(level, true);
+            }
+        }
+        if queued {
+            self.push(id, slot, priority);
+        }
+    }
+
+    /// Forgets a stream.
+    pub fn leave(&mut self, slot: &mut Slot) {
+        self.remove(slot);
+        let Some(group) = slot.group else { return };
+        slot.group = None;
+        let Some(state) = self.groups.get_mut(&group) else { return };
+        state.members = state.members.saturating_sub(1);
+        let (level, last) = (state.priority, state.members == 0);
+        if last {
+            self.count_level(level, false);
+        }
+        self.grouped = self.grouped.saturating_sub(1);
+        self.free_group(group);
+    }
+
+    /// Queues a stream behind those that it ties with. One that is queued stays where it is.
+    pub fn push(&mut self, id: u64, slot: &mut Slot, priority: i64) {
+        if slot.queued.is_some() {
+            return;
+        }
+        let key = (priority, false, self.older());
+        let Some(queue) = self.queue(slot.group) else { return };
+        queue.items.insert(key, Item::Stream(id));
+        slot.queued = Some(Queued::At(key));
+        self.activate(slot.group);
+    }
+
+    /// Moves a queued stream behind those with this priority. One that goes next stays that.
+    pub fn set_stream_priority(&mut self, id: u64, slot: &mut Slot, priority: i64) {
+        let Some(Queued::At(key)) = slot.queued else { return };
+        if key.0 == priority {
+            return;
+        }
+        let moved = (priority, false, self.older());
+        let Some(queue) = self.queue(slot.group) else { return };
+        queue.items.remove(&key);
+        queue.items.insert(moved, Item::Stream(id));
+        slot.queued = Some(Queued::At(moved));
+    }
+
+    /// Takes out a stream that has nothing left to send.
+    pub fn remove(&mut self, slot: &mut Slot) {
+        let Some(queued) = slot.queued else { return };
+        slot.queued = None;
+        let Some(queue) = self.queue(slot.group) else { return };
+        queue.remove(queued);
+        self.deactivate(slot.group);
+    }
+
+    /// Queues a datagram whose frame has `frame` bytes. If all have more than `budget` then, the oldest of the group with the
+    /// lowest priority go, and maybe this one. Says whether it stays.
+    pub fn push_datagram(&mut self, group: Option<u64>, order: i64, bytes: Vec<u8>, frame: usize, budget: usize) -> bool {
+        self.unindex(group);
+        let recency = self.older();
+        let Some(queue) = self.queue(group) else { return false };
+        queue.items.insert((order, true, recency), Item::Datagram(bytes, frame));
+        queue.datagrams.insert(recency, order);
+        self.datagram_bytes = self.datagram_bytes.saturating_add(frame);
+        self.index(group);
+        self.activate(group);
+        'full: while self.datagram_bytes > budget {
+            let Some((none, _, age, victim)) = self.victims.pop_first() else { return true };
+            let oldest = u64::MAX - age;
+            let before = self.datagram_bytes;
+            self.remove_datagram(if none { None } else { Some(victim) }, oldest);
+            if oldest == recency {
+                return false;
+            }
+            // Never, as it had a datagram and a frame has bytes.
+            if self.datagram_bytes >= before {
+                return true;
+            }
+        }
+        true
+    }
+
+    /// Takes the datagram that [`Self::pop`] gave, and charges its group.
+    pub fn take_datagram(&mut self, group: Option<u64>) -> Option<Vec<u8>> {
+        let queue = match group {
+            Some(group) => &self.groups.get(&group)?.queue,
+            None => &self.ungrouped,
+        };
+        let (recency, frame) = match queue.items.last_key_value()? {
+            (key, Item::Datagram(_, frame)) => (key.2, *frame),
+            (_, Item::Stream(_)) => return None,
+        };
+        self.charge(group, frame);
+        self.remove_datagram(group, recency)
+    }
+
+    fn charge(&mut self, group: Option<u64>, bytes: usize) {
+        let Some(group) = group else { return };
+        let Some(state) = self.groups.get_mut(&group) else { return };
+        state.deficit = state.deficit.saturating_sub_unsigned(bytes as u64);
+    }
+
+    /// Takes what is to be sent next. A datagram stays queued.
+    pub fn pop(&mut self) -> Option<Next> {
+        if let Some(next) = self.ungrouped.pop(None) {
+            return Some(next);
+        }
+        let group = self.turn()?;
+        self.groups.get_mut(&group)?.queue.pop(Some(group))
+    }
+
+    /// The group whose turn it is. Those without credit get more, and go behind the others.
+    fn turn(&mut self) -> Option<u64> {
+        let mut left = self.turns.len().saturating_mul(TURNS);
+        'turns: while left > 0 {
+            left -= 1;
+            let (key, group) = match self.turns.last_key_value() {
+                Some((key, group)) => (*key, *group),
+                None => return None,
+            };
+            let place = self.older();
+            let state = self.groups.get_mut(&group)?;
+            if !state.active {
+                state.place = None;
+                self.turns.remove(&key);
+            } else if state.deficit <= 0 {
+                state.deficit = state.deficit.saturating_add(QUANTUM);
+                state.place = Some(place);
+                self.turns.remove(&key);
+                self.turns.insert((key.0, place), group);
+            } else {
+                return Some(group);
+            }
+        }
+        let (_, group) = self.turns.last_key_value()?;
+        Some(*group)
+    }
+
+    /// Takes back a stream that sent `bytes`. If it has more, `requeue` is its priority. With `fair`, it goes behind those that
+    /// it ties with, and else its group goes on with it.
+    pub fn sent(&mut self, id: u64, slot: &mut Slot, bytes: usize, requeue: Option<i64>, fair: bool) {
+        slot.queued = None;
+        self.charge(slot.group, bytes);
+        match requeue {
+            Some(priority) if fair => self.push(id, slot, priority),
+            Some(_) => {
+                let Some(queue) = self.queue(slot.group) else { return };
+                queue.next = Some(id);
+                slot.queued = Some(Queued::Next);
+                self.activate(slot.group);
+            }
+            None => self.deactivate(slot.group),
+        }
+    }
+
+    fn queue(&mut self, group: Option<u64>) -> Option<&mut Queue> {
+        match group {
+            Some(group) => Some(&mut self.groups.get_mut(&group)?.queue),
+            None => Some(&mut self.ungrouped),
+        }
+    }
+
+    fn remove_datagram(&mut self, group: Option<u64>, recency: u64) -> Option<Vec<u8>> {
+        self.unindex(group);
+        let taken = match self.queue(group) {
+            Some(queue) => queue.take_datagram(recency),
+            None => None,
+        };
+        self.index(group);
+        self.deactivate(group);
+        if let Some(group) = group {
+            self.free_group(group);
+        }
+        let (bytes, frame) = taken?;
+        self.datagram_bytes = self.datagram_bytes.saturating_sub(frame);
+        Some(bytes)
+    }
+
+    fn victim(&self, group: Option<u64>) -> Option<Victim> {
+        match group {
+            Some(index) => {
+                let state = self.groups.get(&index)?;
+                let oldest = state.queue.oldest_datagram()?;
+                Some((false, state.priority, u64::MAX - oldest, index))
+            }
+            None => {
+                let oldest = self.ungrouped.oldest_datagram()?;
+                Some((true, i64::MAX, u64::MAX - oldest, 0))
+            }
+        }
+    }
+
+    /// Before a group's datagrams or its priority change. [`Self::index`] is for after that.
+    fn unindex(&mut self, group: Option<u64>) {
+        if let Some(victim) = self.victim(group) {
+            self.victims.remove(&victim);
+        }
+    }
+
+    fn index(&mut self, group: Option<u64>) {
+        if let Some(victim) = self.victim(group) {
+            self.victims.insert(victim);
+        }
+    }
+
+    /// Gives a group a turn once it has something.
+    fn activate(&mut self, group: Option<u64>) {
+        let Some(group) = group else { return };
+        let Some(state) = self.groups.get_mut(&group) else { return };
+        if state.active {
+            return;
+        }
+        state.active = true;
+        // It keeps its debt but not its credit, so being idle saves nothing up.
+        state.deficit = state.deficit.min(0).saturating_add(QUANTUM);
+        if state.place.is_none() {
+            self.join_turns(group);
+        }
+    }
+
+    /// A group may have run dry. Only the one that goes next leaves its place now.
+    fn deactivate(&mut self, group: Option<u64>) {
+        let Some(group) = group else { return };
+        let Some(state) = self.groups.get_mut(&group) else { return };
+        if !state.active || !state.queue.is_empty() {
+            return;
+        }
+        state.active = false;
+        let priority = state.priority;
+        if self.is_head(priority, group) {
+            self.leave_turns(group);
+        }
+    }
+
+    /// Whether it goes first of those with its priority.
+    fn is_head(&self, priority: i64, group: u64) -> bool {
+        match self.turns.range(..=(priority, u64::MAX)).next_back() {
+            Some((_, first)) => *first == group,
+            None => false,
+        }
+    }
+
+    fn free_group(&mut self, group: u64) {
+        let Some(state) = self.groups.get(&group) else { return };
+        if !state.closed || state.members > 0 || !state.queue.datagrams.is_empty() {
+            return;
+        }
+        self.leave_turns(group);
+        self.groups.remove(&group);
+    }
+
+    /// Puts a group behind the others of its priority.
+    fn join_turns(&mut self, group: u64) {
+        let place = self.older();
+        let Some(state) = self.groups.get_mut(&group) else { return };
+        state.place = Some(place);
+        self.turns.insert((state.priority, place), group);
+    }
+
+    /// Says whether it had a place.
+    fn leave_turns(&mut self, group: u64) -> bool {
+        let Some(state) = self.groups.get_mut(&group) else { return false };
+        let Some(place) = state.place else { return false };
+        state.place = None;
+        self.turns.remove(&(state.priority, place));
+        true
+    }
+}
+
+impl Slot {
+    pub fn new() -> Slot {
+        Slot { group: None, queued: None }
+    }
+}

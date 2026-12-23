@@ -1,0 +1,340 @@
+//! Which writer gets the connection's send credit: what the peer's MAX_DATA and the send window leave.
+//!
+//! A write takes credit when it is queued, and [`Schedule`](crate::schedule::Schedule) only orders what was let in, so priority
+//! counts here too:
+//!
+//! - A writer in a group leaves part of the send window to those that may outrank it, so that they needn't wait for its bytes to
+//!   go out. MAX_DATA has no such reserve, as a receiver may only return credit once a whole unit arrived.
+//! - Writers without credit wait in line. Credit is granted from the top, up to what each tried to write, and only those that got
+//!   some are woken. Groups that tie take turns. A grant is the writer's until it writes, its stream ends or 50 ms pass.
+//!
+//! Numbers here say who waited longest. They fall, so that the last key of each map is first in line.
+
+use kio::clock::Instant;
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// Enough for the writer to run once, whatever the round trip is.
+const GRANT_TTL: Duration = Duration::from_millis(50);
+
+/// The part of the send window that a group leaves free if only one level is above it.
+const HEADROOM_SHARE: u64 = 16;
+
+/// Each level above adds half of what the last one did, and those past this add nothing.
+const MAX_DEPTH: u32 = 8;
+
+/// A stream's priority counts within its group. Those in no group go before all groups.
+#[derive(Copy, Clone)]
+pub struct Rank {
+    /// Its group's priority, and the group.
+    pub group: Option<(i64, u64)>,
+    pub stream: i64,
+}
+
+/// Whether it is no group, its priority and since when it waits.
+type Turn = (bool, i64, u64);
+
+/// A writer's priority and since when it waits.
+type Place = (i64, u64);
+
+#[derive(Copy, Clone)]
+struct Waiting {
+    id: u64,
+    /// How much it tried to write.
+    demand: u64,
+}
+
+#[derive(Drop)]
+struct Group {
+    turn: Turn,
+    writers: BTreeMap<Place, Waiting>,
+}
+
+#[derive(Copy, Clone)]
+struct Grant {
+    bytes: u64,
+    /// Set once a clock is read, as an application's call may grant it.
+    deadline: Option<Instant>,
+}
+
+#[derive(Drop)]
+pub struct Admission {
+    /// Each group has one turn, however many of its streams wait.
+    turns: BTreeMap<Turn, Option<u64>>,
+    groups: BTreeMap<Option<u64>, Group>,
+    places: BTreeMap<u64, (Option<u64>, Place)>,
+    grants: BTreeMap<u64, Grant>,
+    /// The sum of the grants.
+    granted: u64,
+    /// When the first grant may end. With grants and without this, that is now.
+    check: Option<Instant>,
+    /// Falls with each use.
+    age: u64,
+}
+
+/// What a writer may take.
+#[derive(Copy, Clone)]
+pub struct Admitted {
+    /// Its grant.
+    pub own: u64,
+    /// All of it.
+    pub limit: u64,
+}
+
+/// What a writer of this rank leaves free of a send window, with `above` levels over its group.
+pub fn headroom(rank: Rank, send_window: u64, above: u32) -> u64 {
+    if rank.group.is_none() {
+        return 0;
+    }
+    let base = send_window / HEADROOM_SHARE;
+    // The streams in no group are a level too.
+    let last = match above.min(MAX_DEPTH - 1) {
+        0 => base,
+        1 => base / 2,
+        2 => base / 4,
+        3 => base / 8,
+        4 => base / 16,
+        5 => base / 32,
+        6 => base / 64,
+        _ => base / 128,
+    };
+    (2 * base).saturating_sub(last)
+}
+
+/// How many levels are worth counting for [`headroom`].
+pub const LEVELS: u32 = MAX_DEPTH - 1;
+
+impl Admission {
+    pub fn new() -> Admission {
+        Admission {
+            turns: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            places: BTreeMap::new(),
+            grants: BTreeMap::new(),
+            granted: 0,
+            check: None,
+            age: u64::MAX,
+        }
+    }
+
+    fn younger(&mut self) -> u64 {
+        self.age = self.age.saturating_sub(1);
+        self.age
+    }
+
+    /// Whether nobody waits and nobody has a grant.
+    pub fn is_idle(&self) -> bool {
+        self.turns.is_empty() && self.grants.is_empty()
+    }
+
+    /// Whether nobody waits.
+    pub fn is_empty(&self) -> bool {
+        self.turns.is_empty()
+    }
+
+    pub fn is_waiting(&self, id: u64) -> bool {
+        self.places.contains_key(&id)
+    }
+
+    /// The sum of all grants.
+    pub fn granted(&self) -> u64 {
+        self.granted
+    }
+
+    pub fn holds_grant(&self, id: u64) -> bool {
+        self.grants.contains_key(&id)
+    }
+
+    /// Takes the writer's grant, and says what it may write of `total`. `window` is what the send window has left, of which it
+    /// leaves `headroom`.
+    ///
+    /// Nobody that outranks it needs a look. They were granted what there was, so what is left is headroom that this one owes as
+    /// well.
+    pub fn admit(&mut self, id: u64, total: u64, window: u64, headroom: u64) -> Admitted
+        ensures { (result.own ≤ result.limit) × (result.limit ≤ total) }
+    {
+        let own = self.take_grant(id);
+        let free = total.saturating_sub(self.granted);
+        let own = own.min(free);
+        let spare = window.saturating_sub(self.granted.saturating_add(own)).saturating_sub(headroom);
+        Admitted { own, limit: own + (free - own).min(spare) }
+    }
+
+    /// Cuts a grant to what its writer needs, and says whether that freed some.
+    pub fn trim(&mut self, id: u64, need: u64) -> bool {
+        let Some(grant) = self.grants.get_mut(&id) else { return false };
+        let excess = grant.bytes.saturating_sub(need);
+        grant.bytes = grant.bytes.min(need);
+        self.granted = self.granted.saturating_sub(excess);
+        excess > 0
+    }
+
+    /// Waits behind every writer with a higher rank. `turn` is its group's, if it waited just now.
+    pub fn wait(&mut self, id: u64, rank: Rank, demand: u64, turn: Option<u64>) {
+        // More credit for its stream may renew its wait, without a write.
+        let left = self.end_wait(id);
+        let turn = if turn.is_some() { turn } else { left };
+        let age = self.younger();
+        self.insert(rank, age, Waiting { id, demand }, turn);
+    }
+
+    /// Forgets a writer that can't write any more, and says whether that freed credit.
+    pub fn remove(&mut self, id: u64) -> bool {
+        self.remove_writer(id);
+        let granted = self.holds_grant(id);
+        self.take_grant(id);
+        granted
+    }
+
+    /// The first in line.
+    pub fn top(&self) -> Option<(Rank, u64)> {
+        let ((_, priority, _), index) = self.turns.last_key_value()?;
+        let ((stream, _), waiting) = self.groups.get(index)?.writers.last_key_value()?;
+        let group = match *index {
+            Some(index) => Some((*priority, index)),
+            None => None,
+        };
+        Some((Rank { group, stream: *stream }, waiting.id))
+    }
+
+    /// Grants the first in line up to `bytes`. It stays there until it got all that it asked for, so later credit goes to it first.
+    pub fn grant_top(&mut self, bytes: u64) {
+        let Some((key, index)) = self.turns.pop_last() else { return };
+        let age = self.younger();
+        let Some(group) = self.groups.get_mut(&index) else { return };
+        let Some((place, waiting)) = group.writers.pop_last() else { return };
+        let bytes = bytes.min(waiting.demand);
+        let demand = waiting.demand - bytes;
+        if demand > 0 {
+            group.writers.insert(place, Waiting { id: waiting.id, demand });
+        } else {
+            self.places.remove(&waiting.id);
+        }
+        if group.writers.is_empty() {
+            self.groups.remove(&index);
+        } else {
+            group.turn = (key.0, key.1, age);
+            self.turns.insert(group.turn, index);
+        }
+        self.add_grant(waiting.id, bytes);
+    }
+
+    fn add_grant(&mut self, id: u64, bytes: u64) {
+        self.granted = self.granted.saturating_add(bytes);
+        // More of a grant doesn't make it last longer, so one whose writer never comes still ends.
+        if let Some(grant) = self.grants.get_mut(&id) {
+            grant.bytes = grant.bytes.saturating_add(bytes);
+            return;
+        }
+        self.grants.insert(id, Grant { bytes, deadline: None });
+        self.check = None;
+    }
+
+    /// Its stream's priority or group changed. It keeps its age.
+    pub fn rerank(&mut self, id: u64, rank: Rank) {
+        let Some((index, place)) = self.places.get(&id) else { return };
+        let (index, age) = (*index, place.1);
+        let Some((turn, waiting)) = self.remove_writer(id) else { return };
+        let to = match rank.group {
+            Some((_, index)) => Some(index),
+            None => None,
+        };
+        self.insert(rank, age, waiting, if index == to { Some(turn) } else { None });
+    }
+
+    /// Moves a group's writers with it.
+    pub fn set_group_priority(&mut self, index: u64, priority: i64) {
+        let Some(group) = self.groups.get_mut(&Some(index)) else { return };
+        self.turns.remove(&group.turn);
+        group.turn = (false, priority, group.turn.2);
+        self.turns.insert(group.turn, Some(index));
+    }
+
+    /// When a grant may end. One whose own writer is all that waits needs no timer.
+    pub fn deadline(&self) -> Option<Instant> {
+        if self.grants.is_empty() || self.places.is_empty() {
+            return None;
+        }
+        if self.grants.len() == 1 && self.places.len() == 1 {
+            let (id, _) = self.places.first_key_value()?;
+            if self.holds_grant(*id) {
+                return None;
+            }
+        }
+        match self.check {
+            Some(check) => Some(check),
+            None => Some(Instant::from_nanos(0)),
+        }
+    }
+
+    /// Dates new grants, takes back the ones that ended, and says whether there were any.
+    pub fn settle(&mut self, now: Instant) -> bool {
+        if self.grants.is_empty() || self.check.is_some_and(|at| at > now) {
+            return false;
+        }
+        let mut kept = BTreeMap::new();
+        let mut check = None;
+        let mut ended = false;
+        'grants: while let Some((id, grant)) = self.grants.pop_first() {
+            let at = match grant.deadline {
+                Some(at) => at,
+                None => now.saturating_add(GRANT_TTL),
+            };
+            if at <= now {
+                self.granted = self.granted.saturating_sub(grant.bytes);
+                ended = true;
+                continue;
+            }
+            kept.insert(id, Grant { bytes: grant.bytes, deadline: Some(at) });
+            check = match check {
+                Some(next) if next <= at => Some(next),
+                _ => Some(at),
+            };
+        }
+        self.grants = kept;
+        self.check = check;
+        ended
+    }
+
+    /// Leaves the line, and gives the group's turn if it was in it.
+    pub fn end_wait(&mut self, id: u64) -> Option<u64> {
+        let (turn, _) = self.remove_writer(id)?;
+        Some(turn)
+    }
+
+    fn insert(&mut self, rank: Rank, age: u64, waiting: Waiting, turn: Option<u64>) {
+        let (index, priority) = match rank.group {
+            Some((priority, index)) => (Some(index), priority),
+            None => (None, 0),
+        };
+        if !self.groups.contains_key(&index) {
+            let new = self.younger();
+            let turn = (index.is_none(), priority, turn.unwrap_or(new));
+            self.turns.insert(turn, index);
+            self.groups.insert(index, Group { turn, writers: BTreeMap::new() });
+        }
+        let Some(group) = self.groups.get_mut(&index) else { return };
+        let place = (rank.stream, age);
+        self.places.insert(waiting.id, (index, place));
+        group.writers.insert(place, waiting);
+    }
+
+    /// Takes a writer out of the line, with its group's turn.
+    fn remove_writer(&mut self, id: u64) -> Option<(u64, Waiting)> {
+        let (index, place) = self.places.remove(&id)?;
+        let group = self.groups.get_mut(&index)?;
+        let waiting = group.writers.remove(&place)?;
+        let turn = group.turn;
+        if group.writers.is_empty() {
+            self.turns.remove(&turn);
+            self.groups.remove(&index);
+        }
+        Some((turn.2, waiting))
+    }
+
+    fn take_grant(&mut self, id: u64) -> u64 {
+        let Some(grant) = self.grants.remove(&id) else { return 0 };
+        self.granted = self.granted.saturating_sub(grant.bytes);
+        grant.bytes
+    }
+}

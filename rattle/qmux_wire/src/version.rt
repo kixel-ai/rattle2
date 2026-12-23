@@ -1,0 +1,33 @@
+//! The drafts of QMux.
+
+/// The wire format, which the peers choose before the first byte.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Version {
+    /// draft-ietf-quic-qmux-00: bare frames, with no records, QX_PING or datagrams.
+    QMux00,
+    /// draft-ietf-quic-qmux-01: frames in records with a size, with QX_PING and datagrams.
+    QMux01,
+    /// draft-ietf-quic-qmux-02: also RESET_STREAM_AT, and stricter rules.
+    QMux02,
+}
+
+impl Version {
+    /// Whether frames travel in records, which QX_PING, datagrams and the idle timeout need.
+    pub fn uses_records(self) -> bool
+        ensures { result ≡ specs.uses_records self }
+    {
+        match self {
+            Version::QMux00 => false,
+            Version::QMux01 | Version::QMux02 => true,
+        }
+    }
+
+    pub fn is_strict(self) -> bool
+        ensures { result ≡ specs.is_strict self }
+    {
+        match self {
+            Version::QMux00 | Version::QMux01 => false,
+            Version::QMux02 => true,
+        }
+    }
+}

@@ -39,6 +39,8 @@ UNSEEN = [
     ("moq_track", "policy.rt", "                    || it.pins > 0\n", "", "cache"),
     # Doesn't note when a reader gives up on a group, so that no `advance` wakes it.
     ("moq_track", "read.rt", "                if until != u64::MAX {\n                    let track = it.track;\n                    self.wait_until(track, until);\n                }\n", "", "engine"),
+    # Leaves a reader's token where it was when the reader comes back with another waker.
+    ("moq_track", "read.rt", "            if is_parked || matches!(parked.place, Place::Gap(_)) {", "            if matches!(parked.place, Place::Gap(_)) {", "engine"),
     # Leaves a new live edge on the account of the groups that eviction can take.
     ("moq_track", "engine.rt", "            cached.is_edge = true;\n        }\n        self.refresh(id);\n", "            cached.is_edge = true;\n        }\n", "engine"),
 ]

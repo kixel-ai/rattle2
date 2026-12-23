@@ -33,9 +33,9 @@ BUGS = {
     "moq_ietf": [
         # Reads the same property forever.
         ("object.rt",
-         "let property = next(&mut r, previous, &mut known)?;\n        if property.id == IMMUTABLE",
-         "let property = next(&mut r.clone(), previous, &mut known)?;\n        if property.id == IMMUTABLE",
-         "object-sealed_list", "loop-r-smaller", "objects"),
+         "let (id, value) = next(&mut r, previous)?;\n        if id == IMMUTABLE",
+         "let (id, value) = next(&mut r.clone(), previous)?;\n        if id == IMMUTABLE",
+         "object-scan_sealed", "loop-r-smaller", "objects"),
         # Overflows if a peer sends large deltas.
         ("parameters.rt",
          "let Some(next) = id.checked_add(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };\n"
@@ -71,6 +71,10 @@ UNSEEN = [
     # Reads a message without the parameter as one that asks for no objects.
     ("moq_ietf", "subscribe.rt", "forward: Version::forward_state(forward, paused).unwrap_or(true),\n            // A zero cap",
      "forward: Version::forward_state(forward, paused).unwrap_or(false),\n            // A zero cap", "ietf"),
+    # Writes each property's number as what it adds to the first, not to the one before.
+    ("moq_ietf", "object.rt", "        self.w.varint(delta)?;\n        self.previous = id;\n", "        self.w.varint(delta)?;\n", "objects"),
+    # Takes the oldest announcement for the newest, once that ends.
+    ("moq_lite", "compress.rt", "self.older.pop_last()", "self.older.pop_first()", "requests"),
     # Forgets one group too many.
     ("moq_coding", "ledger.rt", "self.forgotten.is_some_and(|below| group < below)",
      "self.forgotten.is_some_and(|below| group <= below)", "ledger"),

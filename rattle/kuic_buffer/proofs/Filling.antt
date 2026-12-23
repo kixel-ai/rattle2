@@ -1,0 +1,171 @@
+-- The goals of `read_into`, which fills a slice from one piece after another.
+from RattleGenerated.Prelude use ThisTarget
+mod Filling ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_buffer.crate.needs use
+    assembler-copy-returns-goal,
+    assembler-impl-Assembler-read_into-fill-init-goal,
+    assembler-impl-Assembler-read_into-fill-preserved-goal,
+    assembler-impl-Assembler-read_piece-returns-goal,
+    assembler-impl-Assembler-read_piece-returns-then-not-is_empty-goal,
+    assembler-impl-Assembler-read_piece-returns-then-start-read-goal
+from Rattle.kuic_buffer.crate.proofs.Assembler use front_of, in_pieces, is_nil
+from Rattle.kuic_buffer.crate.proofs.Look use
+    byte_after, byte_before, byte_join, byte_none, cases, either, if_ge, if_lt, look_before, or_none
+from Rattle.kuic_buffer.crate.proofs.Stored use cell_before, first_span
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, byte_at, look, or_else
+from Rattle.kuic_buffer.specs.State use Reads, cell_at, patch, stored
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.Bool use ltb
+from native.List use drop-drop, drop_left, get_elem?, length-append, length-take_of_le, take_left
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Reads, one after another
+
+-- Nothing is stored before the reader, so to read nothing is a read.
+reads_nothing : (has : ℕ → Option ℕ) (read : ℕ) → ((at : ℕ) → at < read → has at ≡ None) → Reads has has read read []
+reads_nothing has read before =
+    (omega,
+      (λ at lt. before at lt ∙ sym (byte_none read at)),
+      (λ at. elim (cases at read) [
+        | inl lt ↦ before at lt ∙ sym (if_lt at read None (has at) lt)
+        | inr ge ↦ sym (if_ge at read None (has at) ge)
+      ]))
+
+reads_then : (a b c : ℕ → Option ℕ) (from_ mid to : ℕ) (xs ys : List ℕ) → Reads a b from_ mid xs → Reads b c mid to ys
+    → Reads a c from_ to (xs ++ ys)
+reads_then a b c from_ mid to xs ys one two =
+    (omega (one.0, two.0, length-append xs ys),
+      (λ at before.
+        byte_of at before ∙ ap (λ n. or_else (byte_at from_ xs at) (byte_at n ys at)) one.0 ∙ sym (byte_join from_ xs ys at)),
+      (λ at. two.2 at ∙ (elim (cases at mid) [
+        | inl lt ↦ let past : at < to = omega (lt, two.0) in if_lt at to None (b at) past ∙ sym (if_lt at to None (a at) past)
+        | inr ge ↦ ap (cond (ltb at to) None) (one.2 at ∙ if_ge at mid None (a at) ge)
+      ])))
+  where
+    byte_of : (at : ℕ) → at < to → a at ≡ or_else (byte_at from_ xs at) (byte_at mid ys at)
+    byte_of at before = elim (cases at mid) [
+        | inl lt ↦ one.1 at lt ∙ sym (or_none (byte_at from_ xs at)) ∙ ap (or_else (byte_at from_ xs at)) (sym (byte_before mid ys at lt))
+        | inr ge ↦ sym (one.2 at ∙ if_ge at mid None (a at) ge) ∙ two.1 at before
+            ∙ ap (λ first. or_else first (byte_at mid ys at)) (sym (byte_after from_ xs at (omega (one.0, ge))))
+      ]
+
+-- ---- What is written
+
+patch_joined : (list : List ℕ) (at : ℕ) (bytes : List ℕ) → patch list at bytes ≡ (take at list ++ bytes) ++ drop (at + length bytes) list
+patch_joined list at bytes = sym (append_assoc (take at list) bytes (drop (at + length bytes) list))
+
+patch_size : (list : List ℕ) (at : ℕ) (bytes : List ℕ) → at ≤ length list → length (take at list ++ bytes) ≡ at + length bytes
+patch_size list at bytes within = omega (length-append (take at list) bytes, length-take_of_le at list within)
+
+patch_front : (list : List ℕ) (at : ℕ) (bytes : List ℕ) → at ≤ length list
+    → take (at + length bytes) (patch list at bytes) ≡ take at list ++ bytes
+patch_front list at bytes within =
+    ap (take (at + length bytes)) (patch_joined list at bytes)
+      ∙ ap (λ n. take n ((take at list ++ bytes) ++ drop (at + length bytes) list)) (sym (patch_size list at bytes within))
+      ∙ take_left (take at list ++ bytes) (drop (at + length bytes) list)
+
+patch_back : (list : List ℕ) (at : ℕ) (bytes : List ℕ) → at ≤ length list
+    → drop (at + length bytes) (patch list at bytes) ≡ drop (at + length bytes) list
+patch_back list at bytes within =
+    ap (drop (at + length bytes)) (patch_joined list at bytes)
+      ∙ ap (λ n. drop n ((take at list ++ bytes) ++ drop (at + length bytes) list)) (sym (patch_size list at bytes within))
+      ∙ drop_left (take at list ++ bytes) (drop (at + length bytes) list)
+
+pub assembler-copy-returns {𝓁} : assembler-copy-returns-goal {𝓁}
+assembler-copy-returns known =
+    let out = known.args.out.old in
+    let at = known.args.at in
+    let one = known.split_at_mut.ensures in
+    let two = known.split_at_mut-2.ensures in
+    let len = known.len.ensures.value in
+    known.end-out ∙ one.writes_back
+      ∙ ap (λ (it : List ℕ). it ++ known.split_at_mut.result.1.new) (known.end-value-2.0 ∙ one.front)
+      ∙ ap (λ (it : List ℕ). take at out ++ it)
+        (known.end-value-2.1.0 ∙ two.writes_back
+          ∙ ap (λ (it : List ℕ). it ++ known.split_at_mut-2.result.1.new) (known.end-value.0 ∙ known.copy_from_slice.ensures.value)
+          ∙ ap (λ (it : List ℕ). known.args.bytes.now ++ it)
+            (known.end-value.1.0 ∙ two.rest ∙ ap (drop known.len.result) one.rest ∙ drop-drop known.len.result at out
+              ∙ ap (λ n. drop (at + n) out) len))
+
+-- ---- One piece
+
+pub assembler-impl-Assembler-read_piece-returns-then-start-read {𝓁} : assembler-impl-Assembler-read_piece-returns-then-start-read-goal {𝓁}
+assembler-impl-Assembler-read_piece-returns-then-start-read known =
+    let it = known.args.self.old in
+    let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
+    let is = first_span it.pieces span at in
+    let here = subst (Ordered it.read) is known.ranges.self-invariant.ordered in
+    (known.end-self, known.end-out,
+      in_pieces it.read it.pieces it.cells it.read (is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is)
+        ∙ ap (λ (spans : Spans). look spans it.read) is
+        ∙ look_before span.0 (span ∷ drop 1 it.pieces) it.read (omega, here.1, here.2) (omega (start, known.if-start-read.is)))
+
+pub assembler-impl-Assembler-read_piece-returns-then-not-is_empty {𝓁} : assembler-impl-Assembler-read_piece-returns-then-not-is_empty-goal {𝓁}
+assembler-impl-Assembler-read_piece-returns-then-not-is_empty known =
+    let bytes = known.in_ok-bytes.field-0 in
+    let (reads, most, some) = rw known.in_ok-bytes.is at known.read_cells-bytes.ensures.value in
+    let same : known.deref.result.now ≡ bytes = grind_qf only (known.deref.ensures.value) in
+    let room = known.most.is in
+    let size = known.len.ensures.value in
+    (bytes, known.len-then-not-is_empty.ensures.value, omega (some (omega (room, size, known.requires)), known.len-then-not-is_empty.ensures.value),
+      omega (most, room, size, known.requires, known.len-then-not-is_empty.ensures.value),
+      known.end-out ∙ known.copy.ensures.value ∙ ap (patch known.args.out.old known.args.at) same, reads)
+
+pub assembler-impl-Assembler-read_piece-returns {𝓁} : assembler-impl-Assembler-read_piece-returns-goal {𝓁}
+assembler-impl-Assembler-read_piece-returns known =
+    let it = known.args.self.old in
+    let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
+    let front = front_of it.read it.pieces span at (omega (start, known.if-start-read.is)) known.ranges.self-invariant.ordered in
+    let count = known.min-count.result in
+    let bytes = known.bytes-bytes.ensures.value span at in
+    let size = ap (λ (it : List ℕ). length it) bytes in
+    let least = known.min-count.ensures.value in
+    let all = known.len-2.ensures.value in
+    let len = length-take_of_le count span.1 (omega (least, all, size)) in
+    (take count span.1, sym len, omega (least, all, size, front.2, known.most.is, known.len.ensures.value, known.requires),
+      omega (least, known.most.is, known.len.ensures.value, known.requires),
+      known.end-out ∙ known.copy-2.ensures.value ∙ ap (patch known.args.out.old known.args.at) (known.split_at.ensures.front ∙ ap (take count) bytes),
+      known.advance.ensures.value span at)
+
+-- ---- All of them
+
+pub assembler-impl-Assembler-read_into-fill-init {𝓁} : assembler-impl-Assembler-read_into-fill-init-goal {𝓁}
+assembler-impl-Assembler-read_into-fill-init known =
+    let it = known.args.self.old in
+    record {
+      within = omega;
+      len = refl;
+      reads = reads_nothing (stored it) it.read
+        (λ at lt. either (look it.pieces at) (cell_at it.read it.cells at) None None
+          (look_before it.read it.pieces at known.ranges.self-invariant.ordered lt) (cell_before it.read it.cells at lt));
+      rest = refl;
+      window = refl;
+    }
+
+pub assembler-impl-Assembler-read_into-fill-preserved {𝓁} : assembler-impl-Assembler-read_into-fill-preserved-goal {𝓁}
+assembler-impl-Assembler-read_into-fill-preserved known =
+    let was = known.fill.invariant in
+    let first = known.args.self.old in
+    let self = known.fill.self in
+    let new = known.borrow-read_piece-2.new in
+    let out = known.fill.out in
+    let done = known.fill.done in
+    let (bytes, count, _, fits, made, reads) = rw known.in-Some.is at known.read_piece-count.ensures.value in
+    let to : known.done.result ≡ done + length bytes = omega (known.done.is, count) in
+    let size = known.borrow-read_piece.length in
+    let front : take known.done.result known.borrow-read_piece.new ≡ take done out ++ bytes =
+      ap (λ n. take n known.borrow-read_piece.new) to ∙ ap (take (done + length bytes)) made ∙ patch_front out done bytes was.within in
+    record {
+      within = omega (to, fits, count, size);
+      len = size ∙ was.len;
+      reads = subst (Reads (stored first) (stored new) first.read new.read) (sym front)
+        (reads_then (stored first) (stored self) (stored new) first.read self.read new.read (take done out) bytes was.reads reads);
+      rest = ap (λ n. drop n known.borrow-read_piece.new) to ∙ ap (drop (done + length bytes)) made ∙ patch_back out done bytes was.within
+        ∙ sym (drop-drop (length bytes) done out) ∙ ap (drop (length bytes)) was.rest ∙ drop-drop (length bytes) done known.args.out.old
+        ∙ ap (λ n. drop n known.args.out.old) (sym to);
+      window = known.read_piece-count.ensures.window ∙ was.window;
+    }

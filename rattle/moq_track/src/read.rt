@@ -74,10 +74,16 @@ impl Engine {
         let Some(it) = self.readers.get_mut(reader) else { return Step::End };
         if let Some(parked) = it.parked {
             let track = it.track;
-            if self.is_parked(track, parked, waker) {
+            let is_parked = self.is_parked(track, parked);
+            if is_parked && parked.waker == waker {
                 return Step::Wait(parked.ticket);
             }
-            self.unpark(reader);
+            // What woke a group's readers, or those at the tail, took their tokens. A gap may have been split since.
+            if is_parked || matches!(parked.place, Place::Gap(_)) {
+                self.unpark(reader);
+            } else if let Some(it) = self.readers.get_mut(reader) {
+                it.parked = None;
+            }
         }
         let Some(it) = self.readers.get_mut(reader) else { return Step::End };
         match it.group {
@@ -86,13 +92,10 @@ impl Engine {
         }
     }
 
-    /// Whether the task still waits, so that another look would find nothing.
+    /// Whether the reader's token is still there, so that another look would find nothing.
     #[inline]
     #[total]
-    fn is_parked(&self, track: Id, parked: Parked, waker: u64) -> bool {
-        if parked.waker != waker {
-            return false;
-        }
+    fn is_parked(&self, track: Id, parked: Parked) -> bool {
         match parked.place {
             Place::Group(id) => match self.groups.get(id) {
                 Some(cached) => cached.group.epoch() == parked.ticket.epoch(),
@@ -156,7 +159,7 @@ impl Engine {
                     cached.taken = it.position;
                 }
                 let track = it.track;
-                self.touch(group);
+                cached.touch(self.now, &mut self.ledger);
                 if is_edge {
                     self.took(track);
                 }

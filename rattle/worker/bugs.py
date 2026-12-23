@@ -5,11 +5,13 @@ are what no proof here covers, so that the cases have to notice them. With no bu
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
 OURS = RATTLE / "worker"
+sys.path.insert(0, str(RATTLE))
+
+from mutants import build, check_all, prove, sandbox  # noqa: E402
 
 # name: file, what to replace, by what, and what Rattle has to say when it refuses it.
 PROVED = {
@@ -70,35 +72,31 @@ def plant(folder, bug):
         source.write_text(text.replace(old, new))
 
 
-def main():
+def check(folder, say, name, bug):
+    """What is wrong with this bug, if anything."""
     failures = []
-    with tempfile.TemporaryDirectory() as root:
-        for name, bug in {"none": None, **PROVED, **TESTED}.items():
-            # The folder gives the crate its name.
-            crate = Path(root) / name / "worker"
-            plant(crate, bug)
-            if name in PROVED:
-                proved = subprocess.run([RATTLE / "prove.sh", RATTLE / "slab", crate], capture_output=True, text=True)
-                printed = proved.stdout + proved.stderr
-                if proved.returncode == 0:
-                    failures.append(f"{name} was proved")
-                elif not all(it in printed for it in bug[3]):
-                    failures.append(f"{name} was refused for another reason:\n{printed}")
-                else:
-                    print(f"{name}: refused, with", *bug[3], sep="\n    ", flush=True)
-                continue
-            program = crate / "src" / "main.rt"
-            text = program.read_text()
-            program.write_text(text[: text.index("/// 0 if the cases")] + comparison())
-            # Without proofs, so that it can run.
-            subprocess.run([RATTLE / "prove.sh", "--unproved", RATTLE / "slab", crate], check=True, capture_output=True)
-            command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "/proofs/worker-unproved"]
-            status = subprocess.run(command, capture_output=True).returncode
-            print(f"{name}: the comparison exits with {status}", flush=True)
-            if (status == 0) != (name == "none"):
-                failures.append(f"the comparison should have {'passed' if name == 'none' else 'failed'} with {name}")
-    if failures:
-        sys.exit("\n".join(failures))
+    # The folder gives the crate its name.
+    crate = folder / "worker"
+    plant(crate, bug)
+    if name in PROVED:
+        is_proved, printed = prove(folder, RATTLE / "slab", crate)
+        if is_proved:
+            failures.append(f"{name} was proved")
+        elif not all(it in printed for it in bug[3]):
+            failures.append(f"{name} was refused for another reason:\n{printed}")
+        else:
+            say(f"{name}: refused, with", *bug[3], sep="\n    ")
+        return failures
+    program = crate / "src" / "main.rt"
+    text = program.read_text()
+    program.write_text(text[: text.index("/// 0 if the cases")] + comparison())
+    # Without proofs, so that it can run.
+    build(folder, RATTLE / "slab", crate)
+    status = subprocess.run(sandbox(folder, "/proofs/worker-unproved"), capture_output=True).returncode
+    say(f"{name}: the comparison exits with {status}")
+    if (status == 0) != (name == "none"):
+        failures.append(f"the comparison should have {'passed' if name == 'none' else 'failed'} with {name}")
+    return failures
 
 
-main()
+check_all(check, [("none", None), *PROVED.items(), *TESTED.items()], [RATTLE / "slab"])

@@ -621,13 +621,8 @@ impl Engine {
     #[inline]
     #[total]
     pub(crate) fn touch(&mut self, id: Id) {
-        let stamp = self.now.saturating_mul(4).saturating_add(READ_BOOST);
         if let Some(cached) = self.groups.get_mut(id) {
-            cached.dated = u64::MAX;
-            if cached.stamp < stamp {
-                cached.stamp = stamp;
-                self.ledger.change(&cached.content, cached.content_entry());
-            }
+            cached.touch(self.now, &mut self.ledger);
         }
     }
 

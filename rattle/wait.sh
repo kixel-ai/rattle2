@@ -6,6 +6,6 @@ cd "$(dirname "$0")/.."
 # Rattle refuses any axiom that isn't listed, and the driver lists none.
 rattle/prove.sh --executable rattle/wait rattle/wait/race
 # Each run has 500 rounds.
-rattle/sandbox.sh --offline --proofs bash -euc 'for _ in $(seq 20); do /proofs/race; done'
+rattle/sandbox.sh --offline --proofs bash -euc 'for _ in {1..20}; do /proofs/race; done'
 rattle/prove.sh --tests rattle/wait
 python3 -I rattle/wait/bugs.py

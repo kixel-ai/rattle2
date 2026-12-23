@@ -1,0 +1,452 @@
+//! A module, and the function in it that is being written.
+
+use crate::leb::{write_little_endian, write_signed, write_unsigned};
+use crate::section::{write_header, write_locals, write_section, write_signature, write_sized};
+use crate::types::{Construct, Invalid, Signature, Val, load, numeric, store};
+
+/// The most of anything that a module can have.
+const MOST: usize = 0xffff_ffff;
+
+const UNREACHABLE: u8 = 0x00;
+const BLOCK: u8 = 0x02;
+const LOOP: u8 = 0x03;
+const IF: u8 = 0x04;
+const ELSE: u8 = 0x05;
+const END: u8 = 0x0b;
+const BRANCH: u8 = 0x0c;
+const BRANCH_IF: u8 = 0x0d;
+const RETURN: u8 = 0x0f;
+const CALL: u8 = 0x10;
+const DROP: u8 = 0x1a;
+const LOCAL_GET: u8 = 0x20;
+const LOCAL_SET: u8 = 0x21;
+const GLOBAL_GET: u8 = 0x23;
+const GLOBAL_SET: u8 = 0x24;
+const CONST_I32: u8 = 0x41;
+const CONST_I64: u8 = 0x42;
+const CONST_F32: u8 = 0x43;
+const CONST_F64: u8 = 0x44;
+/// The type of a block that takes and gives nothing.
+const NOTHING: u8 = 0x40;
+
+#[derive(Drop)]
+struct Export {
+    name: Vec<u8>,
+    function: u32,
+}
+
+/// Functions are written in the order that they are declared. There is one memory, and one global, an `i32` that a
+/// function may change.
+#[derive(Drop)]
+pub struct Module {
+    signatures: Vec<Signature>,
+    exports: Vec<Export>,
+    /// The functions that are done, each with its size in front, and how many.
+    bodies: Vec<u8>,
+    count: usize,
+    /// The one that is being written: its parameters and then its variables, and its instructions.
+    locals: Vec<Val>,
+    code: Vec<u8>,
+    /// What is on the stack, with the top last. It is empty wherever a construct begins or ends.
+    stack: Vec<Val>,
+    open: Vec<Construct>,
+    /// After a jump, until the construct ends.
+    is_dead: bool,
+}
+
+impl Module {
+    pub fn new() -> Module {
+        Module {
+            signatures: Vec::new(),
+            exports: Vec::new(),
+            bodies: Vec::new(),
+            count: 0,
+            locals: Vec::new(),
+            code: Vec::new(),
+            stack: Vec::new(),
+            open: Vec::new(),
+            is_dead: false,
+        }
+    }
+
+    /// How many functions are declared.
+    pub fn declared(&self) -> usize {
+        self.signatures.len()
+    }
+
+    /// How many functions are done.
+    pub fn done(&self) -> usize {
+        self.count
+    }
+
+    /// Whether what comes next can't run, until a construct ends.
+    pub fn is_dead(&self) -> bool {
+        self.is_dead
+    }
+
+    /// Gives the function's index.
+    pub fn declare(&mut self, signature: Signature) -> Result<u32, Invalid> {
+        let index = self.signatures.len();
+        if index >= MOST {
+            return Err(Invalid);
+        }
+        self.signatures.push(signature);
+        Ok(index as u32)
+    }
+
+    pub fn export(&mut self, name: &[u8], function: u32) -> Result<(), Invalid> {
+        if function as usize >= self.signatures.len() || self.exports.len() >= MOST - 1 || name == b"memory" {
+            return Err(Invalid);
+        }
+        for it in &self.exports {
+            if it.name.as_slice() == name {
+                return Err(Invalid);
+            }
+        }
+        let mut copy = Vec::new();
+        copy.extend_from_copies(name);
+        self.exports.push(Export { name: copy, function });
+        Ok(())
+    }
+
+    /// Starts the first function that isn't done, or starts it again.
+    pub fn begin(&mut self) -> Result<(), Invalid> {
+        let Some(signature) = self.signatures.get(self.count) else {
+            return Err(Invalid);
+        };
+        let mut locals = Vec::new();
+        locals.extend_from_copies(&signature.params);
+        self.locals = locals;
+        self.code = Vec::new();
+        self.stack = Vec::new();
+        self.open = Vec::new();
+        self.is_dead = false;
+        Ok(())
+    }
+
+    /// A new variable, which starts as zero.
+    pub fn local(&mut self, val: Val) -> Result<u32, Invalid> {
+        let index = self.locals.len();
+        if index >= MOST {
+            return Err(Invalid);
+        }
+        self.locals.push(val);
+        Ok(index as u32)
+    }
+
+    /// Ends the function. It has to have returned.
+    pub fn end_function(&mut self) -> Result<(), Invalid> {
+        let Some(signature) = self.signatures.get(self.count) else {
+            return Err(Invalid);
+        };
+        let params = signature.params.len();
+        if !self.is_dead || !self.open.is_empty() || params > self.locals.len() {
+            return Err(Invalid);
+        }
+        let mut body = Vec::new();
+        write_locals(&mut body, &self.locals[params..]);
+        body.extend_from_copies(&self.code);
+        body.push(END);
+        write_sized(&mut self.bodies, &body)?;
+        self.count += 1;
+        Ok(())
+    }
+
+    /// The whole module, with `pages` of 64 KiB, and the global's first value. It exports its memory as `memory`.
+    pub fn finish(self, pages: u32, global: i32) -> Result<Vec<u8>, Invalid> {
+        let Module { signatures, exports, bodies, count, .. } = self;
+        if count != signatures.len() || count > MOST || pages > 0x1_0000 {
+            return Err(Invalid);
+        }
+        let mut types = Vec::new();
+        let mut functions = Vec::new();
+        write_unsigned(&mut types, count as u64);
+        write_unsigned(&mut functions, count as u64);
+        let mut index = 0;
+        'signatures: while index < signatures.len() {
+            write_signature(&mut types, &signatures[index])?;
+            write_unsigned(&mut functions, index as u64);
+            index += 1;
+        }
+
+        // One, with no most.
+        let mut memory = Vec::new();
+        memory.extend_from_copies(&[1, 0]);
+        write_unsigned(&mut memory, pages as u64);
+
+        // One, which can change.
+        let mut globals = Vec::new();
+        globals.extend_from_copies(&[1, Val::I32.code(), 1, CONST_I32]);
+        write_signed(&mut globals, global as i64);
+        globals.push(END);
+
+        let mut exported = Vec::new();
+        write_unsigned(&mut exported, exports.len() as u64 + 1);
+        write_sized(&mut exported, b"memory")?;
+        exported.extend_from_copies(&[2, 0]);
+        for it in &exports {
+            write_sized(&mut exported, &it.name)?;
+            exported.push(0);
+            write_unsigned(&mut exported, it.function as u64);
+        }
+
+        let mut code = Vec::new();
+        write_unsigned(&mut code, count as u64);
+        code.extend_from_copies(&bodies);
+
+        let mut out = Vec::new();
+        write_header(&mut out);
+        write_section(&mut out, 1, &types)?;
+        write_section(&mut out, 3, &functions)?;
+        write_section(&mut out, 5, &memory)?;
+        write_section(&mut out, 6, &globals)?;
+        write_section(&mut out, 7, &exported)?;
+        write_section(&mut out, 10, &code)?;
+        Ok(out)
+    }
+
+    // ---- Instructions
+
+    /// Takes the operands off the stack, if they are on top of it, and puts the result there.
+    fn apply(&mut self, params: &[Val], result: Option<Val>) -> Result<(), Invalid> {
+        if self.is_dead || self.stack.len() < params.len() {
+            return Err(Invalid);
+        }
+        let base = self.stack.len() - params.len();
+        if &self.stack[base..] != params {
+            return Err(Invalid);
+        }
+        self.stack.truncate(base);
+        if let Some(val) = result {
+            self.stack.push(val);
+        }
+        Ok(())
+    }
+
+    /// An operator, by the byte that the standard has for it.
+    pub fn numeric(&mut self, opcode: u8) -> Result<(), Invalid> {
+        let Some(it) = numeric(opcode) else {
+            return Err(Invalid);
+        };
+        if it.is_binary {
+            self.apply(&[it.from, it.from], Some(it.to))?;
+        } else {
+            self.apply(&[it.from], Some(it.to))?;
+        }
+        self.code.push(opcode);
+        Ok(())
+    }
+
+    /// The offset is added to the address, which is an `i32`.
+    pub fn load(&mut self, opcode: u8, offset: u32) -> Result<(), Invalid> {
+        let Some(it) = load(opcode) else {
+            return Err(Invalid);
+        };
+        self.apply(&[Val::I32], Some(it.val))?;
+        self.code.extend_from_copies(&[opcode, it.align]);
+        write_unsigned(&mut self.code, offset as u64);
+        Ok(())
+    }
+
+    /// The value is on top of the address.
+    pub fn store(&mut self, opcode: u8, offset: u32) -> Result<(), Invalid> {
+        let Some(it) = store(opcode) else {
+            return Err(Invalid);
+        };
+        self.apply(&[Val::I32, it.val], None)?;
+        self.code.extend_from_copies(&[opcode, it.align]);
+        write_unsigned(&mut self.code, offset as u64);
+        Ok(())
+    }
+
+    pub fn const_i32(&mut self, value: i32) -> Result<(), Invalid> {
+        self.apply(&[], Some(Val::I32))?;
+        self.code.push(CONST_I32);
+        write_signed(&mut self.code, value as i64);
+        Ok(())
+    }
+
+    pub fn const_i64(&mut self, value: i64) -> Result<(), Invalid> {
+        self.apply(&[], Some(Val::I64))?;
+        self.code.push(CONST_I64);
+        write_signed(&mut self.code, value);
+        Ok(())
+    }
+
+    pub fn const_f32(&mut self, bits: u32) -> Result<(), Invalid> {
+        self.apply(&[], Some(Val::F32))?;
+        self.code.push(CONST_F32);
+        write_little_endian(&mut self.code, bits as u64, 4);
+        Ok(())
+    }
+
+    pub fn const_f64(&mut self, bits: u64) -> Result<(), Invalid> {
+        self.apply(&[], Some(Val::F64))?;
+        self.code.push(CONST_F64);
+        write_little_endian(&mut self.code, bits, 8);
+        Ok(())
+    }
+
+    pub fn get(&mut self, local: u32) -> Result<(), Invalid> {
+        let Some(&val) = self.locals.get(local as usize) else {
+            return Err(Invalid);
+        };
+        self.apply(&[], Some(val))?;
+        self.code.push(LOCAL_GET);
+        write_unsigned(&mut self.code, local as u64);
+        Ok(())
+    }
+
+    pub fn set(&mut self, local: u32) -> Result<(), Invalid> {
+        let Some(&val) = self.locals.get(local as usize) else {
+            return Err(Invalid);
+        };
+        self.apply(&[val], None)?;
+        self.code.push(LOCAL_SET);
+        write_unsigned(&mut self.code, local as u64);
+        Ok(())
+    }
+
+    pub fn get_global(&mut self) -> Result<(), Invalid> {
+        self.apply(&[], Some(Val::I32))?;
+        self.code.extend_from_copies(&[GLOBAL_GET, 0]);
+        Ok(())
+    }
+
+    pub fn set_global(&mut self) -> Result<(), Invalid> {
+        self.apply(&[Val::I32], None)?;
+        self.code.extend_from_copies(&[GLOBAL_SET, 0]);
+        Ok(())
+    }
+
+    pub fn drop_top(&mut self) -> Result<(), Invalid> {
+        let Some(&val) = self.stack.last() else {
+            return Err(Invalid);
+        };
+        self.apply(&[val], None)?;
+        self.code.push(DROP);
+        Ok(())
+    }
+
+    pub fn call(&mut self, function: u32) -> Result<(), Invalid> {
+        let Some(signature) = self.signatures.get(function as usize) else {
+            return Err(Invalid);
+        };
+        let mut params = Vec::new();
+        params.extend_from_copies(&signature.params);
+        let result = signature.result;
+        self.apply(&params, result)?;
+        self.code.push(CALL);
+        write_unsigned(&mut self.code, function as u64);
+        Ok(())
+    }
+
+    // ---- Control. Each construct has the stack to itself, so it has to begin and end with nothing there.
+
+    pub fn block(&mut self) -> Result<(), Invalid> {
+        self.enter(Construct::Block, BLOCK)
+    }
+
+    pub fn repeat(&mut self) -> Result<(), Invalid> {
+        self.enter(Construct::Loop, LOOP)
+    }
+
+    fn enter(&mut self, construct: Construct, opcode: u8) -> Result<(), Invalid> {
+        self.apply(&[], None)?;
+        if !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        self.open.push(construct);
+        self.code.extend_from_copies(&[opcode, NOTHING]);
+        Ok(())
+    }
+
+    /// Takes an `i32`, which isn't zero if what follows runs.
+    pub fn when(&mut self) -> Result<(), Invalid> {
+        self.apply(&[Val::I32], None)?;
+        if !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        self.open.push(Construct::If);
+        self.code.extend_from_copies(&[IF, NOTHING]);
+        Ok(())
+    }
+
+    pub fn otherwise(&mut self) -> Result<(), Invalid> {
+        let Some(Construct::If) = self.open.last() else {
+            return Err(Invalid);
+        };
+        if !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        let _ = self.open.pop();
+        self.open.push(Construct::Else);
+        self.is_dead = false;
+        self.code.push(ELSE);
+        Ok(())
+    }
+
+    pub fn end(&mut self) -> Result<(), Invalid> {
+        if self.open.is_empty() || !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        let _ = self.open.pop();
+        self.is_dead = false;
+        self.code.push(END);
+        Ok(())
+    }
+
+    /// Jumps to the end of the construct that this many others are open in, or to the start of a loop.
+    pub fn branch(&mut self, depth: u32) -> Result<(), Invalid> {
+        if depth as usize >= self.open.len() {
+            return Err(Invalid);
+        }
+        self.jump()?;
+        self.code.push(BRANCH);
+        write_unsigned(&mut self.code, depth as u64);
+        Ok(())
+    }
+
+    /// The same if the `i32` on top of the stack isn't zero.
+    pub fn branch_if(&mut self, depth: u32) -> Result<(), Invalid> {
+        if depth as usize >= self.open.len() {
+            return Err(Invalid);
+        }
+        self.apply(&[Val::I32], None)?;
+        if !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        self.code.push(BRANCH_IF);
+        write_unsigned(&mut self.code, depth as u64);
+        Ok(())
+    }
+
+    /// Returns what is on the stack.
+    pub fn leave(&mut self) -> Result<(), Invalid> {
+        let Some(signature) = self.signatures.get(self.count) else {
+            return Err(Invalid);
+        };
+        match signature.result {
+            Some(val) => self.apply(&[val], None)?,
+            None => {}
+        }
+        self.jump()?;
+        self.code.push(RETURN);
+        Ok(())
+    }
+
+    pub fn trap(&mut self) -> Result<(), Invalid> {
+        self.jump()?;
+        self.code.push(UNREACHABLE);
+        Ok(())
+    }
+
+    /// Nothing after this runs until the construct ends.
+    fn jump(&mut self) -> Result<(), Invalid> {
+        if self.is_dead || !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        self.is_dead = true;
+        Ok(())
+    }
+}

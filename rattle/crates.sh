@@ -10,6 +10,7 @@ case ${1-} in
 spike | comb | rangemap | slab | wait | hls) echo "$1" ;;
 boundary) printf '%s\n' clock boundary ;;
 kongest) printf '%s\n' kio rand_pcg kongest kongest/facade ;;
+varint) printf '%s\n' kio paths kixel_net moq_coding varint ;;
 moq_wire) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite moq_wire ;;
 *)
 	echo "crates.sh: $1 isn't a program we translate" >&2

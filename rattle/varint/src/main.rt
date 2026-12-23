@@ -1,0 +1,214 @@
+//! The varints of `rattle/moq_coding`, for `rattle/mir2wasm` to compile. `write` there appends to a `Vec`, so the one here
+//! has the same contract over an array. No program ships this.
+//!
+//! Each public function takes what a line of `mir/cases.txt` has: a byte with the form, and then what to read or write.
+
+#![total]
+
+ghost { from Rattle.moq_coding.types use LeadingOnes, Quic };
+ghost { from Rattle.moq_coding.specs.Varint use Fits, varint };
+
+use moq_coding::coding::varint::{self, Form};
+
+fn form(number: u8) -> Form {
+    if number % 2 == 0 { Form::Quic } else { Form::LeadingOnes }
+}
+
+/// The number that is read, or 0.
+pub fn value(bytes: &[u8]) -> u64 {
+    match bytes {
+        &[first, ref bytes @ ..] => match varint::read(bytes, form(first)) {
+            Some((value, _)) => value,
+            None => 0,
+        },
+        _ => 0,
+    }
+}
+
+/// How many bytes are left behind it, and one more, or 0 if there is no number.
+pub fn rest(bytes: &[u8]) -> u64 {
+    match bytes {
+        &[first, ref bytes @ ..] => match varint::read(bytes, form(first)) {
+            Some((_, rest)) => (rest.len() as u64).wrapping_add(1),
+            None => 0,
+        },
+        _ => 0,
+    }
+}
+
+/// How many bytes a number takes, or 0 if the form doesn't have it.
+pub fn size(bytes: &[u8]) -> u64 {
+    match bytes {
+        &[first, a, b, c, d, e, f, g, h, ..] => {
+            match varint::size(u64::from_le_bytes([a, b, c, d, e, f, g, h]), form(first)) {
+                Ok(count) => count as u64,
+                Err(_) => 0,
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// A hash of the bytes that a number is written as, and of zeros after those, or 0.
+pub fn written(bytes: &[u8]) -> u64 {
+    match bytes {
+        &[first, a, b, c, d, e, f, g, h, ..] => {
+            let mut out = [0; 9];
+            match write(u64::from_le_bytes([a, b, c, d, e, f, g, h]), form(first), &mut out) {
+                Some(count) => {
+                    let mut hash = count as u64;
+                    for byte in out {
+                        hash = hash.wrapping_mul(0x100000001b3) ^ byte as u64;
+                    }
+                    hash
+                }
+                None => 0,
+            }
+        }
+        _ => 0,
+    }
+}
+
+macro_rules! byte {
+    ($value:expr, $place:expr) => {
+        ($value / $place % 0x100) as u8
+    };
+}
+
+/// Writes a number to the front, and gives how many bytes that took.
+fn write(value: u64, form: Form, out: &mut [u8; 9]) -> Option<usize>
+    ensures wrote { (count : ℕ) → result ≡ Some count → take count out.new ≡ varint form value }
+    ensures fits { (count : ℕ) → result ≡ Some count → Fits form value }
+{
+    match form {
+        Form::Quic => write_quic(value, out),
+        Form::LeadingOnes => Some(write_leading_ones(value, out)),
+    }
+}
+
+fn write_quic(value: u64, out: &mut [u8; 9]) -> Option<usize>
+    ensures wrote { (count : ℕ) → result ≡ Some count → take count out.new ≡ varint Quic value }
+    ensures fits { (count : ℕ) → result ≡ Some count → Fits Quic value }
+{
+    if value < 0x40 {
+        *out = [value as u8, 0, 0, 0, 0, 0, 0, 0, 0];
+        Some(1)
+    } else if value < 0x4000 {
+        *out = [(0x40 + value / 0x100) as u8, byte!(value, 1), 0, 0, 0, 0, 0, 0, 0];
+        Some(2)
+    } else if value < 0x4000_0000 {
+        *out = [
+            (0x80 + value / 0x100_0000) as u8,
+            byte!(value, 0x1_0000),
+            byte!(value, 0x100),
+            byte!(value, 1),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ];
+        Some(4)
+    } else if value <= varint::MAX_QUIC {
+        *out = [
+            (0xc0 + value / 0x100_0000_0000_0000) as u8,
+            byte!(value, 0x1_0000_0000_0000),
+            byte!(value, 0x100_0000_0000),
+            byte!(value, 0x1_0000_0000),
+            byte!(value, 0x100_0000),
+            byte!(value, 0x1_0000),
+            byte!(value, 0x100),
+            byte!(value, 1),
+            0,
+        ];
+        Some(8)
+    } else {
+        None
+    }
+}
+
+fn write_leading_ones(value: u64, out: &mut [u8; 9]) -> usize
+    ensures { take result out.new ≡ varint LeadingOnes value }
+{
+    if value < 0x80 {
+        *out = [value as u8, 0, 0, 0, 0, 0, 0, 0, 0];
+        1
+    } else if value < 0x4000 {
+        *out = [(0x80 + value / 0x100) as u8, byte!(value, 1), 0, 0, 0, 0, 0, 0, 0];
+        2
+    } else if value < 0x20_0000 {
+        *out = [(0xc0 + value / 0x1_0000) as u8, byte!(value, 0x100), byte!(value, 1), 0, 0, 0, 0, 0, 0];
+        3
+    } else if value < 0x1000_0000 {
+        *out = [
+            (0xe0 + value / 0x100_0000) as u8,
+            byte!(value, 0x1_0000),
+            byte!(value, 0x100),
+            byte!(value, 1),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ];
+        4
+    } else if value < 0x8_0000_0000 {
+        *out = [
+            (0xf0 + value / 0x1_0000_0000) as u8,
+            byte!(value, 0x100_0000),
+            byte!(value, 0x1_0000),
+            byte!(value, 0x100),
+            byte!(value, 1),
+            0,
+            0,
+            0,
+            0,
+        ];
+        5
+    } else if value < 0x400_0000_0000 {
+        *out = [
+            (0xf8 + value / 0x100_0000_0000) as u8,
+            byte!(value, 0x1_0000_0000),
+            byte!(value, 0x100_0000),
+            byte!(value, 0x1_0000),
+            byte!(value, 0x100),
+            byte!(value, 1),
+            0,
+            0,
+            0,
+        ];
+        6
+    } else if value < 0x100_0000_0000_0000 {
+        *out = [
+            0xfe,
+            byte!(value, 0x1_0000_0000_0000),
+            byte!(value, 0x100_0000_0000),
+            byte!(value, 0x1_0000_0000),
+            byte!(value, 0x100_0000),
+            byte!(value, 0x1_0000),
+            byte!(value, 0x100),
+            byte!(value, 1),
+            0,
+        ];
+        8
+    } else {
+        *out = [
+            0xff,
+            byte!(value, 0x100_0000_0000_0000),
+            byte!(value, 0x1_0000_0000_0000),
+            byte!(value, 0x100_0000_0000),
+            byte!(value, 0x1_0000_0000),
+            byte!(value, 0x100_0000),
+            byte!(value, 0x1_0000),
+            byte!(value, 0x100),
+            byte!(value, 1),
+        ];
+        9
+    }
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    let bytes = [1, 0x80, 5, 0, 0, 0, 0, 0, 0];
+    if value(&bytes) == 5 && rest(&bytes) == 7 && size(&bytes) == 2 && written(&bytes) != 0 { 0 } else { 1 }
+}

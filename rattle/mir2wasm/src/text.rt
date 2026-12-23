@@ -1,0 +1,219 @@
+//! The words of the text that `mirtext program` writes.
+
+use crate::layout::TooLarge;
+use wasm::Invalid;
+
+/// Why there is no module. Where it is, is for the message.
+#[derive(Clone, Copy, Drop)]
+pub struct Refusal {
+    /// What comes before the words that are quoted, or all of it if there are none.
+    pub reason: &'static str,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Refusal {
+    /// It is somewhere in the statement that was read last.
+    pub fn new(reason: &'static str) -> Refusal {
+        Refusal { reason, start: 0, end: 0 }
+    }
+}
+
+impl From<TooLarge> for Refusal {
+    fn from(_: TooLarge) -> Refusal {
+        Refusal::new("no translation for a number as large as this has")
+    }
+}
+
+/// The module is only written in ways that are valid, so this is a bug here.
+impl From<Invalid> for Refusal {
+    fn from(_: Invalid) -> Refusal {
+        Refusal::new("the instructions for this aren't valid")
+    }
+}
+
+/// Part of the text.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Span {
+    pub fn refuse(self, reason: &'static str) -> Refusal {
+        Refusal { reason, start: self.start, end: self.end }
+    }
+}
+
+/// Reads from a place in the text.
+#[derive(Clone, Copy)]
+pub struct Reader<'a> {
+    text: &'a [u8],
+    at: usize,
+}
+
+fn is_space(byte: u8) -> bool {
+    byte == b' ' || byte == b'\n'
+}
+
+/// What a name or a number can have.
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'#'
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(text: &'a [u8]) -> Reader<'a> {
+        Reader { text, at: 0 }
+    }
+
+    /// How far it has read.
+    pub fn position(&self) -> usize {
+        self.at
+    }
+
+    pub fn left(&self) -> usize {
+        self.text.len() - self.at
+    }
+
+    fn byte(&self, at: usize) -> u8 {
+        if at < self.text.len() { self.text[at] } else { 0 }
+    }
+
+    /// The next word, which is empty at the end of the text. It is a name, a quoted name, `->`, `=>`, or one character.
+    pub fn next(&mut self) -> Span {
+        let len = self.text.len();
+        let mut start = self.at;
+        'space: while start < len && is_space(self.text[start]) {
+            start += 1;
+        }
+        if start >= len {
+            self.at = len;
+            return Span { start: len, end: len };
+        }
+        let first = self.text[start];
+        let mut end = start + 1;
+        if first == b'"' {
+            'quoted: while end < len && self.text[end] != b'"' {
+                end += 1;
+            }
+            if end < len {
+                end += 1;
+            }
+        } else if is_word(first) {
+            // A path's `::` is part of it, unlike the `:` before a type.
+            'word: while end < len {
+                if is_word(self.text[end]) {
+                    end += 1;
+                } else if self.text[end] == b':' && self.byte(end + 1) == b':' && end + 2 <= len {
+                    end += 2;
+                } else {
+                    break;
+                }
+            }
+        } else if (first == b'-' || first == b'=') && self.byte(end) == b'>' && end < len {
+            end += 1;
+        }
+        self.at = end;
+        Span { start, end }
+    }
+
+    /// Goes on to the next line, unless it is there.
+    pub fn skip_line(&mut self) {
+        let len = self.text.len();
+        'line: while self.at < len && self.text[self.at] != b'\n' {
+            self.at += 1;
+        }
+    }
+
+    pub fn peek(&self) -> Span {
+        let mut ahead = *self;
+        ahead.next()
+    }
+
+    pub fn bytes(&self, span: Span) -> &'a [u8] {
+        let text = self.text;
+        if span.start <= span.end && span.end <= text.len() { &text[span.start..span.end] } else { &[] }
+    }
+
+    pub fn is(&self, span: Span, word: &[u8]) -> bool {
+        self.bytes(span) == word
+    }
+
+    /// Whether the next word is this one, which it then reads.
+    pub fn takes(&mut self, word: &[u8]) -> bool {
+        let mut ahead = *self;
+        let next = ahead.next();
+        let is_next = self.is(next, word);
+        if is_next {
+            *self = ahead;
+        }
+        is_next
+    }
+
+    pub fn expect(&mut self, word: &[u8]) -> Result<(), Refusal> {
+        let next = self.next();
+        if self.is(next, word) { Ok(()) } else { Err(next.refuse("the MIR has an unexpected ")) }
+    }
+
+    /// A path, without its quotes.
+    pub fn name(&mut self) -> Span {
+        let Span { start, end } = self.next();
+        if start < end && end - start >= 2 && self.byte(start) == b'"' {
+            Span { start: start + 1, end: end - 1 }
+        } else {
+            Span { start, end }
+        }
+    }
+
+    fn digits(&self, span: Span) -> Option<u64> {
+        let bytes = self.bytes(span);
+        if bytes.is_empty() {
+            return None;
+        }
+        let mut number: u64 = 0;
+        for &byte in bytes {
+            if !byte.is_ascii_digit() {
+                return None;
+            }
+            number = number.checked_mul(10)?.checked_add((byte - b'0') as u64)?;
+        }
+        Some(number)
+    }
+
+    pub fn number(&mut self) -> Result<u64, Refusal> {
+        let next = self.next();
+        self.digits(next).ok_or(next.refuse("the MIR needs a number of up to 64 bits in place of "))
+    }
+
+    /// The number of a name such as `_1` or `t1`, if it is one.
+    pub fn index_of(&self, span: Span, prefix: u8) -> Option<usize> {
+        if span.start < span.end && self.byte(span.start) == prefix {
+            let number = self.digits(Span { start: span.start + 1, end: span.end })?;
+            Some(number as usize)
+        } else {
+            None
+        }
+    }
+
+    pub fn index(&mut self, prefix: u8) -> Result<usize, Refusal> {
+        let next = self.next();
+        self.index_of(next, prefix).ok_or(next.refuse("the MIR needs a numbered name in place of "))
+    }
+
+    /// Goes past the `}` that closes what it is in.
+    pub fn skip_body(&mut self) -> Result<(), Refusal> {
+        let mut depth: usize = 1;
+        'words: while depth > 0 {
+            let next = self.next();
+            if next.start >= next.end {
+                return Err(next.refuse("the MIR ends early"));
+            }
+            if self.is(next, b"{") {
+                depth = depth.saturating_add(1);
+            } else if self.is(next, b"}") {
+                depth -= 1;
+            }
+        }
+        Ok(())
+    }
+}

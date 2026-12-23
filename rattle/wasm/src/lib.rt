@@ -1,0 +1,15 @@
+//! Writes WebAssembly 1.0 modules that are valid, whatever the caller does.
+//!
+//! [`Module`] refuses an instruction whose operands aren't on the stack, or a jump that leads nowhere. `specs/` says what
+//! the bytes mean and which modules are valid, after the standard's own rules.
+
+#![total]
+#![targets("x86_64-linux")]
+
+mod leb;
+mod module;
+mod section;
+mod types;
+
+pub use module::Module;
+pub use types::{Construct, Invalid, Signature, Val};

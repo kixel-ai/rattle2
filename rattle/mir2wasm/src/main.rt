@@ -1,0 +1,56 @@
+//! `mir2wasm EXPORT... <program.mir >module.wasm` compiles the MIR that `mirtext program` prints to WebAssembly.
+//!
+//! It takes only what `rattle/spike`, `rattle/comb` and the varints of `rattle/moq_coding` need, and refuses the rest by
+//! name. Any text at all gives either a module that is valid or a message, and always ends.
+
+#![total]
+#![targets("x86_64-linux")]
+
+mod body;
+mod compile;
+mod layout;
+mod ops;
+mod program;
+mod text;
+mod types;
+
+use crate::compile::compile;
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+/// What it compiles without arguments, to see that it runs.
+const EXAMPLE: &[u8] = b"fn double(_0: u64) -> u64 {
+    let _1: u64
+    _1 = add.strict u64 _0, _0
+    return _1
+}
+";
+
+#[partial]
+#[unconfined]
+fn main() -> ExitCode {
+    let mut exports: Vec<u8> = Vec::new();
+    for word in std::env::args().skip(1) {
+        exports.extend_from_copies(word.as_bytes());
+        exports.push(b'\n');
+    }
+    if exports.is_empty() {
+        return if compile(EXAMPLE, b"double").is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    let mut mir = Vec::new();
+    if io::stdin().read_to_end(&mut mir).is_err() {
+        return ExitCode::FAILURE;
+    }
+    match compile(&mir, &exports) {
+        Ok(module) => match io::stdout().write_all(&module) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        },
+        Err(text) => {
+            let _ = io::stderr().write_all(b"mir2wasm: ");
+            let _ = io::stderr().write_all(&text);
+            let _ = io::stderr().write_all(b"\n");
+            ExitCode::FAILURE
+        }
+    }
+}

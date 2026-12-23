@@ -1,0 +1,63 @@
+//! The parts of a module, each with its size in front.
+
+use crate::leb::write_unsigned;
+use crate::types::{Invalid, Signature, Val};
+
+/// `\0asm`, and version 1.
+pub fn write_header(out: &mut Vec<u8>) {
+    out.extend_from_copies(&[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+}
+
+/// Some bytes, after how many there are.
+pub fn write_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Invalid> {
+    if bytes.len() > 0xffff_ffff {
+        return Err(Invalid);
+    }
+    write_unsigned(out, bytes.len() as u64);
+    out.extend_from_copies(bytes);
+    Ok(())
+}
+
+pub fn write_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) -> Result<(), Invalid> {
+    out.push(id);
+    write_sized(out, payload)
+}
+
+pub fn write_signature(out: &mut Vec<u8>, signature: &Signature) -> Result<(), Invalid> {
+    if signature.params.len() > 0xffff_ffff {
+        return Err(Invalid);
+    }
+    out.push(0x60);
+    write_unsigned(out, signature.params.len() as u64);
+    write_vals(out, &signature.params);
+    match signature.result {
+        Some(val) => out.extend_from_copies(&[1, val.code()]),
+        None => out.push(0),
+    }
+    Ok(())
+}
+
+fn write_vals(out: &mut Vec<u8>, vals: &[Val]) {
+    for &val in vals {
+        out.push(val.code());
+    }
+}
+
+/// Neighbors of one type share an entry.
+pub fn write_locals(out: &mut Vec<u8>, locals: &[Val]) {
+    let mut entries = Vec::new();
+    let mut count: u64 = 0;
+    let mut at = 0;
+    'entries: while at < locals.len() {
+        let val = locals[at];
+        let start = at;
+        'neighbors: while at < locals.len() && locals[at] == val {
+            at += 1;
+        }
+        write_unsigned(&mut entries, (at - start) as u64);
+        entries.push(val.code());
+        count += 1;
+    }
+    write_unsigned(out, count);
+    out.extend_from_copies(&entries);
+}

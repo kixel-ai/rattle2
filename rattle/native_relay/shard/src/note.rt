@@ -1,0 +1,55 @@
+//! What the workers of a relay tell each other.
+
+use kixel_route::{Broadcast, Change};
+use std::sync::Arc;
+use worker::engine::Message;
+
+/// A track as a subscriber names it.
+#[derive(Clone, Drop, PartialEq, Eq, PartialOrd, Ord)]
+#[total]
+pub struct Name {
+    pub broadcast: Broadcast,
+    pub track: Arc<str>,
+    /// Whether it asks for datagrams, which are another track.
+    pub is_datagrams: bool,
+}
+
+/// News for another worker. The home worker is the only one that knows who announces what, and numbers the tracks.
+#[derive(Drop)]
+pub enum Note {
+    /// To the home worker: this peer announced a broadcast, or no longer does.
+    Claim { peer: u64, broadcast: Broadcast, change: Change },
+    /// To the home worker: this peer is gone, which had announced something.
+    Gone { peer: u64 },
+    /// To the home worker: this peer subscribed.
+    Ask { peer: u64, id: u64, name: Name },
+    /// To all workers, in the order of the numbers: there is one more track, of this publisher.
+    Track { track: u32, publisher: u64, name: Name },
+    /// To the subscriber's worker: this is the track, if anyone has it.
+    Found { peer: u64, id: u64, track: Option<u32> },
+    /// To all workers: a track's publisher is gone.
+    End { track: u32 },
+    /// To the peer's worker: it said what no peer may.
+    Refuse { peer: u64 },
+}
+
+/// What one worker has for another at one time.
+#[derive(Drop, Default)]
+pub struct Batch {
+    pub notes: Vec<Note>,
+    /// The engine's messages, each with the length of its part of `bytes`.
+    pub messages: Vec<(Message, usize)>,
+    pub bytes: Vec<u8>,
+}
+
+impl Batch {
+    #[total]
+    pub fn new() -> Batch {
+        Batch { notes: Vec::new(), messages: Vec::new(), bytes: Vec::new() }
+    }
+
+    #[total]
+    pub fn is_empty(&self) -> bool {
+        self.notes.is_empty() && self.messages.is_empty()
+    }
+}

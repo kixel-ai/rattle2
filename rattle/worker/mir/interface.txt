@@ -6,6 +6,11 @@ public_type worker::engine::Reader {
     send
     sync
 }
+public_fn "worker::engine::impl-Reader::slot" {
+    on "Reader" "worker::engine::Reader"
+    receiver "self" "worker::engine::Reader"
+    result "u32"
+}
 public_type worker::engine::Message {
     derive "Clone"
     derive "Copy"

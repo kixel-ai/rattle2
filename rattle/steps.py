@@ -1,11 +1,11 @@
-"""steps.py stdlib | prove [--executable | --library | --tests | --unproved] CRATE... | trial [--only PREFIX]... CRATE... | mirtext | corpus
+"""steps.py stdlib | prove [--executable | --o3 | --library | --tests | --unproved] CRATE... | trial [--only PREFIX]... CRATE... | mirtext | corpus
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl).
 
   stdlib   checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
   prove    proves the crates at /crates/CRATE with /stdlib, into /proofs. Each can use those before it. If the last one
            has a src/main.rt (it may have a src/lib.rt too), it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
-           --executable, a second verdict writes /proofs/CRATE. With --library, its src/main.rt is left out. With --tests, the last one is a library, which is
+           --executable, a second verdict writes /proofs/CRATE, and with --o3 one that is as fast as Rattle can make it. With --library, its src/main.rt is left out. With --tests, the last one is a library, which is
            proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
            /proofs/CRATE-unproved, and proves nothing
   trial    looks for open goals in the last crate alone, with AnTT's cache of the last trial, and proves nothing. With
@@ -436,18 +436,19 @@ def prove_all(crates, pool):
         settle(waits=True)
 
 
-def judge(crates, has_executable, pool):
-    """Gives a program whose crates are all proved its verdict, for the MIR and for the executable."""
+def judge(crates, level, pool):
+    """Gives a program whose crates are all proved its verdict, for the MIR and, unless `level` is None, for an executable
+    that is compiled with those options."""
     program = crates[-1]
     read = [it.file(end) for it in crates[:-1] for end in ("rtb", "typing")] + [program.file("rtb"), program.file("theorem")]
     # Each output's place in VERDICTS and in /proofs, and the options.
     outputs = [(f"{program.name}.mir", program.file("mir"), ["--mir"])]
-    if has_executable:
-        outputs.append((f"{program.name}.run", program.out, []))
+    if level is not None:
+        outputs.append((f"{program.name}.run", program.out, level))
     made = []
     for name, _, options in outputs:
         make = functools.partial(verdict, program, VERDICTS / name, *options)
-        made.append(pool.submit(once, VERDICTS, name, key_of(read, name), make))
+        made.append(pool.submit(once, VERDICTS, name, key_of(read, name, *options), make))
     for it in made:
         it.result()
     for name, place, _ in outputs:
@@ -466,9 +467,10 @@ def test(crates, pool):
 
 def prove_crates(words, pool):
     options = [it for it in words if it.startswith("--")]
-    if len(options) > 1 or not set(options) <= {"--executable", "--library", "--tests", "--unproved"}:
+    if len(options) > 1 or not set(options) <= {"--executable", "--o3", "--library", "--tests", "--unproved"}:
         sys.exit(__doc__)
-    has_executable, has_tests, is_unproved = (it in options for it in ("--executable", "--tests", "--unproved"))
+    has_tests, is_unproved = (it in options for it in ("--tests", "--unproved"))
+    level = ["-O3", "--whole-program"] if "--o3" in options else [] if "--executable" in options else None
     suffix = "-tests" if has_tests else "-unproved" if is_unproved else ""
     known, crates = crates_in(PROOFS, [it for it in words if it not in options], suffix, has_tests, "--library" in options)
     if is_unproved:
@@ -482,7 +484,7 @@ def prove_crates(words, pool):
             old.unlink(missing_ok=True)
     prove_all(crates, pool)
     if program:
-        judge(crates, has_executable, pool)
+        judge(crates, level, pool)
     if has_tests:
         test(crates, pool)
 

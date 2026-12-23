@@ -1,0 +1,223 @@
+//! What the workers tell each other, and what this one does then.
+
+use moq_lite::{Range, SubscribeEnd, SubscribeResponse, SubscribeStart};
+use std::collections::BTreeSet;
+use worker::engine::Message;
+
+use crate::home::Answer;
+use crate::note::{Batch, Name, Note};
+use crate::peer::Sub;
+use crate::state::{BATCH, HOME, Owner, Shard, Track};
+use crate::wire::{Body, Kind};
+
+impl Shard {
+    /// Whether there is something for another worker, as far as we know without asking the engine.
+    pub fn fill(&mut self, worker: u32, batch: &mut Batch) {
+        if worker == self.setup.worker {
+            return;
+        }
+        if let Some(notes) = self.notes.get_mut(worker as usize) {
+            while let Some(note) = notes.pop_front() {
+                batch.notes.push(note);
+            }
+        }
+        let mut bytes = Vec::new();
+        while batch.bytes.len() < BATCH {
+            bytes.clear();
+            let Some(message) = self.engine.send(worker, &mut bytes) else { break };
+            batch.bytes.extend_from_slice(&bytes);
+            batch.messages.push((message, bytes.len()));
+        }
+    }
+
+    /// Takes in what another worker has for this one, and leaves the batch empty.
+    pub fn take(&mut self, from: u32, batch: &mut Batch) {
+        for note in std::mem::take(&mut batch.notes) {
+            self.hear(note);
+        }
+        let mut at: usize = 0;
+        for (message, len) in batch.messages.iter() {
+            let end = at.saturating_add(*len);
+            self.message(from, *message, batch.bytes.get(at..end).unwrap_or(&[]));
+            at = end;
+        }
+        batch.messages.clear();
+        batch.bytes.clear();
+    }
+
+    fn message(&mut self, from: u32, message: Message, bytes: &[u8]) {
+        let (Message::Publish { track, .. }
+        | Message::Subscribe { track, .. }
+        | Message::Unsubscribe { track, .. }
+        | Message::Switch { track, .. }
+        | Message::Evict { track, .. }) = message;
+        if track as usize >= self.tracks.len() {
+            // The home worker has told that one of the track already, and tells this one next. Until then only
+            // subscriptions can come, which have no bytes.
+            self.early.push((from, message));
+            return;
+        }
+        self.engine.receive(from, message, bytes);
+    }
+
+    /// Does all that this worker told itself.
+    pub fn settle(&mut self) {
+        loop {
+            let Some(notes) = self.notes.get_mut(self.setup.worker as usize) else { return };
+            let Some(note) = notes.pop_front() else { return };
+            self.hear(note);
+        }
+    }
+
+    fn hear(&mut self, note: Note) {
+        match note {
+            Note::Claim { peer, broadcast, change } => {
+                let Some(home) = &mut self.home else { return };
+                if home.claim(peer, broadcast, change).is_err() {
+                    let worker = self.worker_of(peer);
+                    self.tell(worker, Note::Refuse { peer });
+                }
+            }
+            Note::Gone { peer } => {
+                let Some(home) = &mut self.home else { return };
+                for track in home.gone(peer) {
+                    for worker in 0..self.setup.workers {
+                        self.tell(worker, Note::End { track });
+                    }
+                }
+            }
+            Note::Ask { peer, id, name } => {
+                let Some(home) = &mut self.home else { return };
+                let track = match home.ask(&name) {
+                    Answer::Nobody => None,
+                    Answer::Old(track) => Some(track),
+                    Answer::New(track, publisher) => {
+                        for worker in 0..self.setup.workers {
+                            self.tell(worker, Note::Track { track, publisher, name: name.clone() });
+                        }
+                        Some(track)
+                    }
+                };
+                let worker = self.worker_of(peer);
+                self.tell(worker, Note::Found { peer, id, track });
+            }
+            Note::Track { track, publisher, name } => self.track(track, publisher, name),
+            Note::Found { peer, id, track } => self.found(peer, id, track),
+            Note::End { track } => self.ended(track),
+            Note::Refuse { peer } => {
+                if let Some(slot) = self.slots.get(&peer).copied() {
+                    self.refuse(slot);
+                }
+            }
+        }
+    }
+
+    /// One more track. Its publisher's worker subscribes to it.
+    fn track(&mut self, track: u32, publisher: u64, name: Name) {
+        let source = self.worker_of(publisher);
+        self.engine.track(source);
+        self.tracks.push(Track {
+            publisher,
+            is_datagrams: name.is_datagrams,
+            is_ended: false,
+            readers: BTreeSet::new(),
+            parts: None,
+            open: None,
+        });
+        for (from, message) in std::mem::take(&mut self.early) {
+            self.message(from, message, &[]);
+        }
+        let Some(slot) = self.slots.get(&publisher).copied() else { return };
+        let Name { broadcast: (path, identity), track: text, is_datagrams } = name;
+        if is_datagrams {
+            let it = moq_lite::Datagrams {
+                id: track as u64,
+                broadcast: path,
+                identity: Some(identity),
+                node: None,
+                track: &text,
+                priority: 0,
+            };
+            self.say(slot, Kind::Request, Body::Datagrams(&it));
+        } else {
+            let mut ranges = Vec::new();
+            ranges.push(Range::OPEN);
+            let it = moq_lite::Subscribe {
+                id: track as u64,
+                broadcast: path,
+                identity: Some(identity),
+                node: None,
+                track: &text,
+                priority: 0,
+                max_delay: None,
+                ranges,
+                order: moq_coding::Order::Descending,
+                meta: false,
+            };
+            self.say(slot, Kind::Request, Body::Subscribe(&it));
+        }
+    }
+
+    fn found(&mut self, key: u64, id: u64, track: Option<u32>) {
+        // The peer may be gone, or no longer want it.
+        let Some(slot) = self.slots.get(&key).copied() else { return };
+        let Some(peer) = self.peer(slot) else { return };
+        match peer.reads.get(&id) {
+            Some(Sub::Asked) => {}
+            _ => return,
+        }
+        let reader = match track {
+            Some(track) => match self.tracks.get_mut(track as usize) {
+                Some(state) if !state.is_ended => match self.engine.open(track) {
+                    Some(reader) => {
+                        state.readers.insert(reader.slot());
+                        Some((reader, track, state.is_datagrams))
+                    }
+                    None => None,
+                },
+                _ => None,
+            },
+            None => None,
+        };
+        let Some((reader, track, is_datagrams)) = reader else {
+            if let Some(peer) = self.peer(slot) {
+                peer.reads.remove(&id);
+            }
+            self.say(slot, Kind::Answer, Body::End(id));
+            return;
+        };
+        self.own(reader.slot(), Owner { peer: slot, id, is_datagrams });
+        if let Some(peer) = self.peer(slot) {
+            peer.reads.insert(id, Sub::Open(reader, track));
+        }
+        let start = SubscribeStart { id: 0, start: None, largest: moq_lite::Edge::Unknown };
+        self.say(slot, Kind::Answer, Body::Response(id, &SubscribeResponse::Start(start)));
+    }
+
+    fn own(&mut self, reader: u32, owner: Owner) {
+        while self.owners.len() <= reader as usize {
+            self.owners.push(None);
+        }
+        if let Some(place) = self.owners.get_mut(reader as usize) {
+            *place = Some(owner);
+        }
+    }
+
+    /// The track's publisher is gone, so its readers are done.
+    fn ended(&mut self, track: u32) {
+        let Some(state) = self.tracks.get_mut(track as usize) else { return };
+        state.is_ended = true;
+        if let Some(parts) = state.parts.take() {
+            self.parts.close_track(parts);
+        }
+        state.open = None;
+        for reader in std::mem::take(&mut state.readers) {
+            let Some(Some(owner)) = self.owners.get(reader as usize).copied() else { continue };
+            let Some(peer) = self.peer(owner.peer) else { continue };
+            let Some(sub) = peer.reads.remove(&owner.id) else { continue };
+            self.stop(sub);
+            self.say(owner.peer, Kind::Answer, Body::Response(owner.id, &SubscribeResponse::End(SubscribeEnd { group: 0 })));
+            self.say(owner.peer, Kind::Answer, Body::End(owner.id));
+        }
+    }
+}

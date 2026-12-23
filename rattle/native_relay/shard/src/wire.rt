@@ -1,0 +1,224 @@
+//! How streams share one TCP connection. **This framing is ours**, and no other relay speaks it: a record is its length in
+//! four bytes, big-endian, then a byte for its kind, then what moq-lite-07 puts on a stream or in a datagram.
+
+use moq_coding::coding::{DecodeError, Decoder, Encoder, varint};
+use moq_lite::message;
+use moq_lite::{DataType, Group, Message, Version};
+
+pub const VERSION: Version = Version::Lite07;
+
+/// The most bytes that a record has after its length.
+pub const MAX_RECORD: usize = 64 * 1024;
+/// The bytes of a record's length.
+pub const PREFIX: usize = 4;
+/// The most bytes that a connection keeps of a record that has yet to end.
+pub const MAX_INPUT: usize = MAX_RECORD + PREFIX;
+/// The most bytes that a relay writes before a group's own: the record's length and kind, the stream's type, the length of
+/// the GROUP message, and the Subscribe ID.
+pub const MAX_HEAD: usize = 32;
+/// The most bytes in a datagram.
+pub const MAX_DATAGRAM: usize = 1200;
+
+/// What a record has.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[total]
+pub enum Kind {
+    /// A unidirectional stream that ends with this record.
+    Stream,
+    /// Some of a group's stream, which has more. The next part is a stream of the same group from a later frame on.
+    Part,
+    /// A bidirectional stream, up to the end of its first message.
+    Request,
+    /// The Subscribe ID of a bidirectional stream, and what is next on it. Without a message, it ends the stream.
+    Answer,
+    /// The UDP port of whoever sends this, in two bytes, big-endian.
+    Port,
+}
+
+impl Kind {
+    #[total]
+    fn of(byte: u8) -> Option<Kind> {
+        match byte {
+            0 => Some(Kind::Stream),
+            1 => Some(Kind::Part),
+            2 => Some(Kind::Request),
+            3 => Some(Kind::Answer),
+            4 => Some(Kind::Port),
+            _ => None,
+        }
+    }
+
+    #[total]
+    fn byte(self) -> u8 {
+        match self {
+            Kind::Stream => 0,
+            Kind::Part => 1,
+            Kind::Request => 2,
+            Kind::Answer => 3,
+            Kind::Port => 4,
+        }
+    }
+}
+
+/// A record's kind and the rest of it. `None` if it is empty, or of a kind that we don't know.
+#[total]
+pub fn open(record: &[u8]) -> Option<(Kind, &[u8])> {
+    match record {
+        &[kind, ref rest @ ..] => Some((Kind::of(kind)?, rest)),
+        _ => None,
+    }
+}
+
+/// How long the record is whose first bytes these are, with its prefix.
+#[derive(Clone, Copy, Drop)]
+#[total]
+pub enum Length {
+    /// Its length has yet to come.
+    Unknown,
+    Is(usize),
+    /// It is longer than a peer may make us hold.
+    TooLong,
+}
+
+#[total]
+pub fn length(bytes: &[u8]) -> Length
+    ensures bounded { (len : ℕ) → result ≡ types.Is len → (len ≤ 65540) × (4 ≤ len) }
+{
+    match bytes {
+        &[a, b, c, d, ..] => {
+            if a != 0 || b > 1 {
+                return Length::TooLong;
+            }
+            let len = b as usize * 65536 + c as usize * 256 + d as usize;
+            if len > MAX_RECORD { Length::TooLong } else { Length::Is(len + PREFIX) }
+        }
+        _ => Length::Unknown,
+    }
+}
+
+/// Appends a record. False, and nothing is written, if a message in it can't be.
+#[total]
+pub fn record(out: &mut Vec<u8>, kind: Kind, write: Body<'_>) -> bool {
+    let start = out.len();
+    out.extend_from_slice(&[0, 0, 0, 0, kind.byte()]);
+    let mut encoder = Encoder::new(std::mem::take(out), VERSION.form());
+    let is_written = write.write(&mut encoder);
+    *out = encoder.finish();
+    let size = out.len().saturating_sub(start).saturating_sub(PREFIX);
+    if !is_written || size > MAX_RECORD {
+        out.truncate(start);
+        return false;
+    }
+    set_length(out, start, size);
+    true
+}
+
+#[total]
+fn set_length(out: &mut Vec<u8>, start: usize, size: usize) {
+    let Ok(size) = u32::try_from(size) else { return };
+    let bytes = size.to_be_bytes();
+    let Some(rest) = out.get_mut(start..) else { return };
+    let Some(prefix) = rest.get_mut(..PREFIX) else { return };
+    prefix.copy_from_slice(&bytes);
+}
+
+/// What a relay sends beside groups.
+#[derive(Clone, Copy, Drop)]
+#[total]
+pub enum Body<'a> {
+    Subscribe(&'a moq_lite::Subscribe<'a>),
+    Datagrams(&'a moq_lite::Datagrams<'a>),
+    Response(u64, &'a moq_lite::SubscribeResponse),
+    /// The end of a bidirectional stream.
+    End(u64),
+    Port(u16),
+}
+
+impl Body<'_> {
+    #[total]
+    fn write(self, w: &mut Encoder) -> bool {
+        match self {
+            Body::Subscribe(it) => {
+                moq_lite::ControlType::Subscribe.encode(w).is_ok() && message::encode(it, w, VERSION).is_ok()
+            }
+            Body::Datagrams(it) => {
+                moq_lite::ControlType::Datagrams.encode(w).is_ok() && message::encode(it, w, VERSION).is_ok()
+            }
+            Body::Response(id, it) => w.varint(id).is_ok() && it.encode(w, VERSION).is_ok(),
+            Body::End(id) => w.varint(id).is_ok(),
+            Body::Port(port) => {
+                w.u16(port);
+                true
+            }
+        }
+    }
+}
+
+/// Some of a group's stream.
+#[derive(Clone, Copy, Drop)]
+#[total]
+pub struct Part<'a> {
+    pub subscribe: u64,
+    pub key: u64,
+    pub frame_start: u64,
+    /// The stream after the Subscribe ID: the key, the first frame's number, and the frames. A relay passes it on as it is.
+    pub tail: &'a [u8],
+    /// The frames alone.
+    pub frames: &'a [u8],
+}
+
+/// Reads a group's stream, after its type.
+#[total]
+pub fn group<'a>(r: &mut Decoder<'a>) -> Result<Part<'a>, DecodeError> {
+    let mut again = r.clone();
+    let group: Group = message::decode(r, VERSION)?;
+    message::decode_size(&mut again, Group::MAX_SIZE)?;
+    again.varint()?;
+    Ok(Part { subscribe: group.subscribe, key: group.key, frame_start: group.frame_start, tail: again.rest(), frames: r.rest() })
+}
+
+/// Appends all of a record with a group that comes before the group's tail. False, and nothing is written, if the tail is
+/// not one that `group` gave.
+#[total]
+pub fn head(out: &mut Vec<u8>, subscribe: u64, tail: &[u8]) -> bool {
+    let start = out.len();
+    let mut r = Decoder::new(tail, VERSION.form());
+    if r.varint().is_err() || r.varint().is_err() {
+        return false;
+    }
+    let rest = r.position();
+    out.extend_from_slice(&[0, 0, 0, 0, Kind::Stream.byte()]);
+    let mut w = Encoder::new(std::mem::take(out), VERSION.form());
+    let size = varint::size(subscribe, VERSION.form()).unwrap_or(0).saturating_add(rest);
+    let is_written = DataType::Group.encode(&mut w).is_ok() && w.varint(size as u64).is_ok() && w.varint(subscribe).is_ok();
+    *out = w.finish();
+    let size = out.len().saturating_sub(start).saturating_sub(PREFIX).saturating_add(tail.len());
+    if !is_written {
+        out.truncate(start);
+        return false;
+    }
+    set_length(out, start, size);
+    true
+}
+
+/// A datagram without its type and Subscribe ID, which a relay replaces.
+#[total]
+pub fn datagram(bytes: &[u8]) -> Result<(u64, &[u8]), DecodeError> {
+    let mut r = Decoder::new(bytes, VERSION.form());
+    let mut again = r.clone();
+    let it = moq_lite::Datagram::decode(&mut r, VERSION)?;
+    again.varint()?;
+    again.varint()?;
+    Ok((it.subscribe, again.rest()))
+}
+
+/// Writes a datagram with the rest that `datagram` gave. False if it doesn't fit.
+#[total]
+pub fn put_datagram(out: &mut Vec<u8>, subscribe: u64, tail: &[u8]) -> bool {
+    out.clear();
+    let mut w = Encoder::new(std::mem::take(out), VERSION.form());
+    let is_written = w.varint(0).is_ok() && w.varint(subscribe).is_ok();
+    w.slice(tail);
+    *out = w.finish();
+    is_written && out.len() <= MAX_DATAGRAM
+}

@@ -1,0 +1,188 @@
+//! How workers reach each other: a box for each pair of them, and a bell for each one.
+//!
+//! A box holds one batch. If the last one is still there, the sender keeps the next, and hears of it once there is room. So
+//! a worker that falls behind costs the others no memory beyond that.
+
+use shard::note::Batch;
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Leveled, Mutex};
+
+use crate::alarm;
+use crate::files::Descriptor;
+
+/// In a bell's word, beside a bit for each worker that has rung it.
+const ASLEEP: u32 = 0x8000_0000;
+
+/// What one worker sends another at one time.
+pub struct Parcel {
+    pub batch: Batch,
+    /// New connections, each with its peer's address.
+    pub streams: Vec<(TcpStream, u32)>,
+}
+
+impl Drop for Parcel {
+    /// Closes what it has open.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self) {}
+}
+
+impl Parcel {
+    pub fn new() -> Parcel {
+        Parcel { batch: Batch::new(), streams: Vec::new() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.batch.is_empty() && self.streams.is_empty()
+    }
+}
+
+struct Box {
+    parcel: Parcel,
+    is_full: bool,
+    /// Whether the sender has more.
+    is_waited_for: bool,
+}
+
+impl Drop for Box {
+    /// Closes what it has open.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self) {}
+}
+
+struct Bell {
+    word: AtomicU32,
+    descriptor: Descriptor,
+}
+
+impl Drop for Bell {
+    /// Closes what it has open.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self) {}
+}
+
+pub struct Mail {
+    workers: usize,
+    /// From worker `a` to worker `b` at `a * workers + b`.
+    boxes: Vec<Mutex<Box, Leveled>>,
+    bells: Vec<Bell>,
+}
+
+impl Drop for Mail {
+    /// Closes what it has open.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self) {}
+}
+
+impl Mail {
+    #[partial]
+    #[unconfined]
+    pub fn new(descriptors: Vec<Descriptor>) -> Mail {
+        let workers = descriptors.len();
+        let mut boxes = Vec::new();
+        for _ in 0..workers.saturating_mul(workers) {
+            boxes.push(Mutex::with_level(Box { parcel: Parcel::new(), is_full: false, is_waited_for: false }));
+        }
+        let mut bells = Vec::new();
+        for descriptor in descriptors {
+            bells.push(Bell { word: AtomicU32::new(0), descriptor });
+        }
+        Mail { workers, boxes, bells }
+    }
+
+    fn between(&self, from: usize, to: usize) -> Option<&Mutex<Box, Leveled>> {
+        self.boxes.get(from.saturating_mul(self.workers).saturating_add(to))
+    }
+
+    /// Hands a parcel over, and leaves an empty one. If the box is full it stays, and `from`'s bell rings later.
+    #[partial]
+    #[unconfined]
+    pub fn send(&self, from: usize, to: usize, parcel: &mut Parcel) {
+        let Some(it) = self.between(from, to) else { return };
+        let mut guard = it.lock();
+        if guard.is_full {
+            guard.is_waited_for = true;
+            guard.unlock();
+            return;
+        }
+        guard.is_full = true;
+        std::mem::swap(&mut guard.parcel, parcel);
+        guard.unlock();
+        self.ring(from, to);
+    }
+
+    /// Takes what is there in place of an empty parcel. False if nothing is.
+    #[partial]
+    #[unconfined]
+    pub fn take(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool {
+        let Some(it) = self.between(from, to) else { return false };
+        let mut guard = it.lock();
+        if !guard.is_full {
+            guard.unlock();
+            return false;
+        }
+        guard.is_full = false;
+        std::mem::swap(&mut guard.parcel, parcel);
+        let is_waited_for = std::mem::replace(&mut guard.is_waited_for, false);
+        guard.unlock();
+        if is_waited_for {
+            self.ring(to, from);
+        }
+        true
+    }
+
+    /// Sets `from`'s bit at `to`, and wakes that one if it sleeps.
+    #[partial]
+    #[unconfined]
+    fn ring(&self, from: usize, to: usize) {
+        let Some(bell) = self.bells.get(to) else { return };
+        let bit = bit_of(from);
+        let mut old = bell.word.load(Ordering::Relaxed);
+        loop {
+            match bell.word.compare_exchange(old, old | bit, Ordering::AcqRel, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(now) => old = now,
+            }
+        }
+        if old & ASLEEP != 0 {
+            alarm::ring(bell.descriptor.number());
+        }
+    }
+
+    /// Whether a worker can sleep now. If so, whoever rings its bell from here on wakes it.
+    pub fn may_sleep(&self, worker: usize) -> bool {
+        match self.bells.get(worker) {
+            Some(bell) => bell.word.compare_exchange(0, ASLEEP, Ordering::AcqRel, Ordering::Relaxed).is_ok(),
+            None => false,
+        }
+    }
+
+    /// Who rang since the last call. The worker is awake from now on.
+    pub fn rung(&self, worker: usize) -> u32 {
+        match self.bells.get(worker) {
+            Some(bell) => bell.word.swap(0, Ordering::AcqRel),
+            None => 0,
+        }
+    }
+
+    /// Makes the worker's bell quiet, after it woke it.
+    #[partial]
+    #[unconfined]
+    pub fn quiet(&self, worker: usize) {
+        if let Some(bell) = self.bells.get(worker) {
+            alarm::quiet(bell.descriptor.number());
+        }
+    }
+}
+
+pub fn bit_of(worker: usize) -> u32 {
+    if worker < 16 { 1 << worker } else { 0 }
+}

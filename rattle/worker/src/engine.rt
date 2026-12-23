@@ -14,6 +14,15 @@ pub struct Reader {
     serial: u64,
 }
 
+impl Reader {
+    /// A small number that no other open reader has, for a table beside the engine.
+    #[inline]
+    #[total]
+    pub fn slot(self) -> u32 {
+        self.slot
+    }
+}
+
 /// What one worker tells another. Every worker gives a track the same number.
 #[derive(Clone, Copy)]
 pub enum Message {

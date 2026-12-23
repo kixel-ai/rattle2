@@ -11,6 +11,7 @@ members = [
   "stand-ins",
   "track",
   "wait",
+  "worker",
 ]
 resolver = "3"
 

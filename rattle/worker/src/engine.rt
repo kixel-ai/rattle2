@@ -1,0 +1,652 @@
+//! The engine. Commands go in as calls, and what others have to do comes out of `poll`, for readers, and `send`, for the
+//! other workers. Another worker is a reader too, whose transport is a queue: if that is full, nobody calls `send`, and
+//! the worker's place in the track stays where it is until groups are overwritten. So a slow worker costs no memory here.
+
+use crate::cursor::Cursor;
+use crate::owed::{At, Due, Wake};
+use crate::shelf::Shelf;
+use std::collections::VecDeque;
+
+/// A reader, until it is closed. No later one has the same.
+#[derive(Clone, Copy)]
+pub struct Reader {
+    slot: u32,
+    serial: u64,
+}
+
+/// What one worker tells another. Every worker gives a track the same number.
+#[derive(Clone, Copy)]
+pub enum Message {
+    /// A group, whose bytes come beside it.
+    Publish { track: u32, sequence: u64 },
+    /// Send me what comes from `next` on, or if that is 0, from the newest group on.
+    Subscribe { track: u32, epoch: u32, next: u64 },
+    Unsubscribe { track: u32, epoch: u32 },
+    /// Another worker publishes the track now, from `next` on.
+    Switch { track: u32, source: u32, epoch: u32, next: u64 },
+    /// The groups before `floor` are gone.
+    Evict { track: u32, floor: u64 },
+}
+
+/// The newest groups of a track: number `s` is in the cell `base + s % depth`, if that has the tag `s`.
+#[derive(Clone, Copy)]
+struct Log {
+    base: usize,
+    depth: u32,
+    /// The first that came. Whoever waited for it starts there.
+    first: u64,
+    /// After the newest one, or 0 if none came yet.
+    next: u64,
+    floor: u64,
+    ghost some: { 0 < depth },
+}
+
+impl Log {
+    #[inline]
+    #[total]
+    fn cell(&self, sequence: u64) -> usize {
+        self.base.saturating_add((sequence % self.depth as u64) as usize)
+    }
+
+    /// The first that may still be there.
+    #[inline]
+    #[total]
+    fn oldest(&self) -> u64 {
+        self.next.saturating_sub(self.depth as u64).max(self.floor)
+    }
+
+    /// Where someone starts who asks for `next`, or if that is 0, for the newest group.
+    #[total]
+    fn start(&self, shelf: &Shelf, next: u64) -> u64 {
+        if next > 0 {
+            return next.max(self.oldest());
+        }
+        let newest = self.next.saturating_sub(1);
+        if shelf.has(self.cell(newest), newest) { newest } else { self.next }
+    }
+}
+
+/// What this worker owes another, of one track.
+#[derive(Clone, Copy)]
+struct Peer {
+    /// Where it is, if it subscribed.
+    cursor: Option<Cursor>,
+    /// The floor that it knows.
+    floor: u64,
+    /// Whether it has yet to hear that the track moved.
+    has_moved: bool,
+    /// Whether the track is in its link's list.
+    is_due: bool,
+}
+
+#[derive(Drop)]
+struct Track {
+    log: Log,
+    /// The worker that publishes it.
+    source: u32,
+    /// How often it moved.
+    epoch: u32,
+    /// The first group since it last did, as whoever moved it said.
+    since: u64,
+    /// The epoch in which this worker last subscribed.
+    asked: Option<u32>,
+    /// Whether the log ends before this worker's readers came, who start with what the source sends next.
+    is_stale: bool,
+    readers: u32,
+    parked: Vec<u32>,
+    peers: Vec<Peer>,
+}
+
+impl Track {
+    /// What the source has yet to hear: whether to send this worker its groups.
+    #[total]
+    fn asks(&self) -> Option<bool> {
+        if self.readers > 0 {
+            if self.asked == Some(self.epoch) { None } else { Some(true) }
+        } else if self.asked.is_some() {
+            Some(false)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Drop)]
+struct Seat {
+    serial: u64,
+    track: u32,
+    /// Where it holds what it sends.
+    cell: usize,
+    at: At,
+    is_open: bool,
+    /// `None` if it came before the first group that it can have.
+    cursor: Option<Cursor>,
+}
+
+#[derive(Drop)]
+pub struct Engine {
+    worker: u32,
+    workers: u32,
+    depth: u32,
+    shelf: Shelf,
+    tracks: Vec<Track>,
+    seats: Vec<Seat>,
+    free: Vec<u32>,
+    serial: u64,
+    ready: Vec<u32>,
+    /// Those to look at after `ready`.
+    later: Vec<u32>,
+    /// For each worker, the tracks that it has to hear of, each once.
+    links: Vec<VecDeque<u32>>,
+}
+
+impl Engine {
+    /// Worker number `worker` of `workers`. A track keeps its `depth` newest groups, all in at most `slabs` slabs of
+    /// `slab` bytes.
+    #[total]
+    pub fn new(worker: u32, workers: u32, depth: u32, slab: u32, slabs: u32) -> Engine {
+        let mut links = Vec::new();
+        'links: for _ in 0..workers {
+            links.push(VecDeque::new());
+        }
+        Engine {
+            worker,
+            workers,
+            depth,
+            shelf: Shelf::new(slab, slabs),
+            tracks: Vec::new(),
+            seats: Vec::new(),
+            free: Vec::new(),
+            serial: 0,
+            ready: Vec::new(),
+            later: Vec::new(),
+            links,
+        }
+    }
+
+    /// Bytes on the heap for payload.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        self.shelf.allocated()
+    }
+
+    /// The next track, which `source` publishes.
+    #[total]
+    pub fn track(&mut self, source: u32) -> Option<u32> {
+        let track = u32::try_from(self.tracks.len()).ok()?;
+        if source >= self.workers {
+            return None;
+        }
+        let depth = self.depth.max(1);
+        let base = self.shelf.grow();
+        'cells: for _ in 1..depth {
+            self.shelf.grow();
+        }
+        let mut peers = Vec::new();
+        'peers: for _ in 0..self.workers {
+            peers.push(Peer { cursor: None, floor: 0, has_moved: false, is_due: false });
+        }
+        let log = Log { base, depth, first: 0, next: 0, floor: 0 };
+        self.tracks.push(Track { log, source, epoch: 0, since: 0, asked: None, is_stale: false, readers: 0, parked: Vec::new(), peers });
+        Some(track)
+    }
+
+    /// Publishes a track's next group, and returns its number. `None` if another worker publishes the track.
+    #[total]
+    pub fn publish(&mut self, track: u32, bytes: &[u8]) -> Option<u64> {
+        let state = self.tracks.get(track as usize)?;
+        if state.source != self.worker {
+            return None;
+        }
+        let sequence = state.log.next;
+        if self.accept(track, sequence, bytes) { Some(sequence) } else { None }
+    }
+
+    /// Takes a group in, and wakes whoever waits for it. False if it isn't newer than the others.
+    #[total]
+    fn accept(&mut self, track: u32, sequence: u64, bytes: &[u8]) -> bool {
+        let Some(state) = self.tracks.get_mut(track as usize) else { return false };
+        let Some(next) = sequence.checked_add(1) else { return false };
+        // The newest group may be the one that a stale log has too.
+        if sequence < state.log.next && !(state.is_stale && next == state.log.next) {
+            return false;
+        }
+        // If there is no room, the group is lost, and each reader counts it.
+        self.shelf.put(state.log.cell(sequence), sequence, bytes);
+        if state.log.next == 0 || state.is_stale {
+            state.log.first = sequence;
+            state.is_stale = false;
+        }
+        state.log.next = next;
+        if self.ready.is_empty() {
+            std::mem::swap(&mut self.ready, &mut state.parked);
+        } else {
+            self.later.append(&mut state.parked);
+        }
+        // Whoever subscribed here too early hears of it once the track is here.
+        if state.source == self.worker {
+            self.tell_all(track);
+        }
+        true
+    }
+
+    /// Puts the track in the lists of the workers that have something to hear of it.
+    #[total]
+    fn tell_all(&mut self, track: u32) {
+        'peers: for peer in 0..self.workers {
+            self.tell(track, peer);
+        }
+    }
+
+    #[inline]
+    #[total]
+    fn tell(&mut self, track: u32, peer: u32) {
+        if peer == self.worker || !self.owes(track, peer) {
+            return;
+        }
+        let Some(state) = self.tracks.get_mut(track as usize) else { return };
+        let Some(to) = state.peers.get_mut(peer as usize) else { return };
+        let Some(link) = self.links.get_mut(peer as usize) else { return };
+        if !to.is_due {
+            Due::new(track).again(&mut to.is_due, link);
+        }
+    }
+
+    /// Whether another worker has yet to hear something of a track.
+    #[inline]
+    #[total]
+    fn owes(&self, track: u32, peer: u32) -> bool {
+        let Some(state) = self.tracks.get(track as usize) else { return false };
+        let Some(to) = state.peers.get(peer as usize) else { return false };
+        if let Some(cursor) = to.cursor {
+            if cursor.next() < state.log.next || to.floor < state.log.floor {
+                return true;
+            }
+        }
+        to.has_moved || (state.source == peer && state.asks().is_some())
+    }
+
+    /// The next message to another worker, whose bytes, if it has any, replace those in `out`. Call it only with room in
+    /// the queue there, for the message is gone from here.
+    #[total]
+    pub fn send(&mut self, peer: u32, out: &mut Vec<u8>) -> Option<Message> {
+        if peer == self.worker {
+            return None;
+        }
+        // Each turn takes one from the list, so it ends long before.
+        'due: for _ in 0..u32::MAX {
+            let track = self.links.get_mut(peer as usize)?.pop_front()?;
+            let due = Due::new(track);
+            let message = self.next_message(&due, peer, out);
+            let owes = self.owes(track, peer);
+            let Some(state) = self.tracks.get_mut(track as usize) else {
+                due.unknown();
+                continue;
+            };
+            let Some(to) = state.peers.get_mut(peer as usize) else {
+                due.unknown();
+                continue;
+            };
+            let Some(link) = self.links.get_mut(peer as usize) else {
+                due.unknown();
+                return message;
+            };
+            if message.is_some() && owes {
+                due.again(&mut to.is_due, link);
+            } else {
+                due.settle(&mut to.is_due);
+            }
+            if message.is_some() {
+                return message;
+            }
+        }
+        None
+    }
+
+    /// The groups come before the news that the track moved, so the next source has only to go on from there.
+    #[total]
+    fn next_message(&mut self, due: &Due, peer: u32, out: &mut Vec<u8>) -> Option<Message> {
+        let track = due.track();
+        let state = self.tracks.get_mut(track as usize)?;
+        let to = state.peers.get_mut(peer as usize)?;
+        let log = state.log;
+        if let Some(mut cursor) = to.cursor {
+            if to.floor < log.floor {
+                to.floor = log.floor;
+                return Some(Message::Evict { track, floor: log.floor });
+            }
+            cursor.skip_to(log.oldest());
+            'scan: while cursor.next() < log.next {
+                let sequence = cursor.next();
+                if let Some(bytes) = self.shelf.get(log.cell(sequence), sequence) {
+                    out.clear();
+                    out.extend_from_slice(bytes);
+                    cursor.take();
+                    to.cursor = Some(cursor);
+                    return Some(Message::Publish { track, sequence });
+                }
+                cursor.skip_to(sequence + 1);
+            }
+            to.cursor = Some(cursor);
+        }
+        if to.has_moved {
+            to.has_moved = false;
+            to.cursor = None;
+            return Some(Message::Switch { track, source: state.source, epoch: state.epoch, next: state.since });
+        }
+        if state.source != peer {
+            return None;
+        }
+        let epoch = state.epoch;
+        if state.asks()? {
+            state.asked = Some(epoch);
+            let next = if state.is_stale { 0 } else { state.log.next };
+            return Some(Message::Subscribe { track, epoch, next });
+        }
+        state.asked = None;
+        Some(Message::Unsubscribe { track, epoch })
+    }
+
+    /// Does what another worker says. False if that is out of date.
+    #[total]
+    pub fn receive(&mut self, from: u32, message: Message, bytes: &[u8]) -> bool {
+        match message {
+            Message::Publish { track, sequence } => self.accept(track, sequence, bytes),
+            Message::Subscribe { track, epoch, next } => self.subscribed(from, track, epoch, next),
+            Message::Unsubscribe { track, epoch } => {
+                let Some(state) = self.tracks.get_mut(track as usize) else { return false };
+                let Some(to) = state.peers.get_mut(from as usize) else { return false };
+                if epoch < state.epoch {
+                    return false;
+                }
+                to.cursor = None;
+                true
+            }
+            Message::Switch { track, source, epoch, next } => {
+                let Some(state) = self.tracks.get_mut(track as usize) else { return false };
+                if epoch <= state.epoch || source >= self.workers {
+                    return false;
+                }
+                state.source = source;
+                state.epoch = epoch;
+                state.since = next;
+                if source == self.worker {
+                    state.asked = None;
+                    if state.log.next == 0 || state.is_stale {
+                        state.log.first = next;
+                        state.is_stale = false;
+                    }
+                    state.log.next = state.log.next.max(next);
+                    self.tell_all(track);
+                } else {
+                    self.tell(track, source);
+                }
+                true
+            }
+            Message::Evict { track, floor } => {
+                self.drop_before(track, floor);
+                true
+            }
+        }
+    }
+
+    #[total]
+    fn subscribed(&mut self, from: u32, track: u32, epoch: u32, next: u64) -> bool {
+        let Some(state) = self.tracks.get_mut(track as usize) else { return false };
+        let Some(to) = state.peers.get_mut(from as usize) else { return false };
+        // It hears that the track moved, and then asks the next one.
+        if epoch < state.epoch {
+            return false;
+        }
+        to.cursor = Some(Cursor::new(state.log.start(&self.shelf, next)));
+        to.floor = state.log.floor;
+        // Or it wouldn't ask here.
+        to.has_moved = false;
+        self.tell(track, from);
+        true
+    }
+
+    /// Hands a track over to another worker, which goes on from the next group. False if this one doesn't publish it.
+    #[total]
+    pub fn switch(&mut self, track: u32, source: u32) -> bool {
+        let Some(state) = self.tracks.get_mut(track as usize) else { return false };
+        if state.source != self.worker || source == self.worker || source >= self.workers {
+            return false;
+        }
+        let Some(epoch) = state.epoch.checked_add(1) else { return false };
+        state.epoch = epoch;
+        state.source = source;
+        state.since = state.log.next;
+        'peers: for to in state.peers.iter_mut() {
+            to.has_moved = true;
+        }
+        self.tell_all(track);
+        true
+    }
+
+    /// Drops a track's groups before `floor`, here and then at all workers that subscribed. Readers count them as lost.
+    /// False if another worker publishes the track.
+    #[total]
+    pub fn evict(&mut self, track: u32, floor: u64) -> bool {
+        match self.tracks.get(track as usize) {
+            Some(state) => {
+                if state.source != self.worker {
+                    return false;
+                }
+            }
+            None => return false,
+        }
+        self.drop_before(track, floor);
+        true
+    }
+
+    #[total]
+    fn drop_before(&mut self, track: u32, floor: u64) {
+        let Some(state) = self.tracks.get_mut(track as usize) else { return };
+        let log = state.log;
+        let floor = floor.min(log.next);
+        let mut sequence = log.oldest();
+        'groups: while sequence < floor {
+            let cell = log.cell(sequence);
+            if self.shelf.has(cell, sequence) {
+                self.shelf.clear(cell);
+            }
+            sequence += 1;
+        }
+        state.log.floor = log.floor.max(floor);
+        self.tell_all(track);
+    }
+
+    /// A new reader of a track, which starts from its newest group. If nobody else here reads it, its source hears that.
+    #[total]
+    pub fn open(&mut self, track: u32) -> Option<Reader> {
+        let serial = self.serial.checked_add(1)?;
+        let state = self.tracks.get_mut(track as usize)?;
+        let readers = state.readers.checked_add(1)?;
+        let is_open = true;
+        // Nobody kept the log up to date.
+        if state.readers == 0 && state.source != self.worker && state.asked != Some(state.epoch) {
+            state.is_stale = true;
+        }
+        let cursor = if state.log.next == 0 || state.is_stale { None } else { Some(Cursor::new(state.log.start(&self.shelf, 0))) };
+        let slot = match self.free.pop() {
+            Some(slot) => {
+                let seat = self.seats.get_mut(slot as usize)?;
+                *seat = Seat { serial, track, cell: seat.cell, at: At::Ready, is_open, cursor };
+                slot
+            }
+            None => {
+                let slot = u32::try_from(self.seats.len()).ok()?;
+                let cell = self.shelf.grow();
+                self.seats.push(Seat { serial, track, cell, at: At::Ready, is_open, cursor });
+                slot
+            }
+        };
+        self.serial = serial;
+        state.readers = readers;
+        self.later.push(slot);
+        let source = state.source;
+        self.tell(track, source);
+        Some(Reader { slot, serial })
+    }
+
+    #[inline]
+    #[total]
+    fn seat(&self, reader: Reader) -> Option<&Seat> {
+        let seat = self.seats.get(reader.slot as usize)?;
+        if seat.serial == reader.serial && seat.is_open { Some(seat) } else { None }
+    }
+
+    /// Ends a reader, and gives back what it was sending.
+    #[total]
+    pub fn close(&mut self, reader: Reader) -> bool {
+        let Some(seat) = self.seats.get_mut(reader.slot as usize) else { return false };
+        if seat.serial != reader.serial || !seat.is_open {
+            return false;
+        }
+        seat.is_open = false;
+        let track = seat.track;
+        let at = seat.at;
+        if let At::Sending(_) = at {
+            self.shelf.clear(seat.cell);
+            Wake::new(reader.slot).retire(&mut seat.at, &mut self.free);
+        }
+        let Some(state) = self.tracks.get_mut(track as usize) else { return true };
+        state.readers = state.readers.saturating_sub(1);
+        let source = state.source;
+        if let At::Parked(index) = at {
+            // Once a group came, it isn't in there any more, but in `ready` or `later`. Then it goes when its turn comes.
+            if state.parked.get(index).copied() == Some(reader.slot) {
+                let wake = Wake::new(state.parked.swap_remove(index));
+                wake.retire(&mut seat.at, &mut self.free);
+                if let Some(moved) = state.parked.get(index) {
+                    if let Some(seat) = self.seats.get_mut(*moved as usize) {
+                        seat.at = At::Parked(index);
+                    }
+                }
+            }
+        }
+        self.tell(track, source);
+        true
+    }
+
+    /// The next reader that has a group to send. `bytes` lends it, until `done`.
+    #[total]
+    pub fn poll(&mut self) -> Option<Reader> {
+        // Each turn takes one reader from the lists, so it ends long before.
+        'ready: for _ in 0..u32::MAX {
+            let wake = self.next_wake()?;
+            if let Some(reader) = self.serve(wake) {
+                return Some(reader);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    #[total]
+    fn next_wake(&mut self) -> Option<Wake> {
+        if self.ready.is_empty() {
+            std::mem::swap(&mut self.ready, &mut self.later);
+        }
+        match self.ready.pop() {
+            Some(slot) => Some(Wake::new(slot)),
+            None => None,
+        }
+    }
+
+    /// Lends a reader its next group, or parks it if there is none.
+    #[total]
+    fn serve(&mut self, wake: Wake) -> Option<Reader> {
+        let slot = wake.slot();
+        let Some(seat) = self.seats.get_mut(slot as usize) else {
+            wake.unknown();
+            return None;
+        };
+        if !seat.is_open {
+            wake.retire(&mut seat.at, &mut self.free);
+            return None;
+        }
+        let Some(state) = self.tracks.get_mut(seat.track as usize) else {
+            wake.unknown();
+            return None;
+        };
+        let log = state.log;
+        let mut cursor = match seat.cursor {
+            Some(cursor) => cursor,
+            None => {
+                if log.next == 0 || state.is_stale {
+                    wake.park(&mut seat.at, &mut state.parked);
+                    return None;
+                }
+                Cursor::new(log.first)
+            }
+        };
+        cursor.skip_to(log.oldest());
+        'scan: while cursor.next() < log.next {
+            let sequence = cursor.next();
+            if self.shelf.share(log.cell(sequence), sequence, seat.cell) {
+                cursor.take();
+                seat.cursor = Some(cursor);
+                wake.send(&mut seat.at, sequence);
+                return Some(Reader { slot, serial: seat.serial });
+            }
+            cursor.skip_to(sequence + 1);
+        }
+        seat.cursor = Some(cursor);
+        wake.park(&mut seat.at, &mut state.parked);
+        None
+    }
+
+    /// The bytes of the group that a reader sends. They stay the same until `done`, whatever happens to the track.
+    #[inline]
+    #[total]
+    pub fn bytes(&self, reader: Reader) -> Option<&[u8]> {
+        let seat = self.seat(reader)?;
+        let At::Sending(sequence) = seat.at else { return None };
+        self.shelf.get(seat.cell, sequence)
+    }
+
+    /// The number of the group that a reader sends.
+    #[total]
+    pub fn sequence(&self, reader: Reader) -> Option<u64> {
+        let seat = self.seat(reader)?;
+        let At::Sending(sequence) = seat.at else { return None };
+        Some(sequence)
+    }
+
+    /// How many groups a reader took so far.
+    #[total]
+    pub fn taken(&self, reader: Reader) -> Option<u64> {
+        Some(self.seat(reader)?.cursor?.taken())
+    }
+
+    /// How many groups were gone before a reader got to them.
+    #[total]
+    pub fn lost(&self, reader: Reader) -> Option<u64> {
+        Some(self.seat(reader)?.cursor?.lost())
+    }
+
+    /// The reader has sent its group, and is ready for the next. False if it had none.
+    #[total]
+    pub fn done(&mut self, reader: Reader) -> bool {
+        let Some(seat) = self.seats.get_mut(reader.slot as usize) else { return false };
+        if seat.serial != reader.serial || !seat.is_open {
+            return false;
+        }
+        let At::Sending(_) = seat.at else { return false };
+        let Some(state) = self.tracks.get_mut(seat.track as usize) else { return false };
+        self.shelf.clear(seat.cell);
+        let next = match seat.cursor {
+            Some(cursor) => cursor.next(),
+            None => 0,
+        };
+        let wake = Wake::new(reader.slot);
+        if next < state.log.next {
+            wake.again(&mut seat.at, &mut self.later);
+        } else {
+            wake.park(&mut seat.at, &mut state.parked);
+        }
+        true
+    }
+}

@@ -1,0 +1,9 @@
+//! One worker's engine: its tracks, readers and links to the other workers, all behind one `&mut self`. There is no lock
+//! and no atomic in here. What moves messages between workers is Rust's, in `worker/`.
+#![never_panics]
+
+pub mod cursor;
+pub mod engine;
+pub mod owed;
+pub mod shelf;
+pub mod cases;

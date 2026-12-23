@@ -1,0 +1,216 @@
+# Writing native Rattle here
+
+What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/skills/antt/SKILL.md) skills leave out: which primitives to reach for in place of a Rust port, and how to make code both fast and provable. Read those first for syntax, invariants and goals. [PORTING.md](PORTING.md) has the plan for `moq-net`.
+
+Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit>/src/rattle`. Each Rattle block here was proven once, inside a small crate at the pinned commit, and no test repeats that.
+
+## Work in this order
+
+1. **Write the contract and the plainest version.** That is your oracle.
+2. **Run, test and time it unproved.** `just prove --unproved path/to/bin` writes `.tmp/proofs/NAME-unproved`, which runs by `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. Such a build checks no index and no overflow, so a wrong one is undefined behavior and not a panic: assert each `requires` that you plan.
+3. **Write the fast version under the same contract,** and compare the two.
+4. **Prove once the code's shape holds still,** since each edit renames goals. `just prove path/to/dep path/to/crate`, dependencies first.
+5. **Plant bugs, and see each refused.** A weak contract proves too. [`comb/bugs.py`](comb/bugs.py) and [`wait/bugs.py`](wait/bugs.py) show how.
+
+**Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
+
+| Carries over to our Rust | Only steers Rattle's own O3 |
+|---|---|
+| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | `#[inline(always)]`, `#[inline(never)]` and `#[cold]`: `mir2rs` writes no such attribute on a translated function |
+| Fields copied to locals, which matters more there: MIR passes raw pointers, so LLVM can't assume that a `&mut` is unique | `core::hint::select_unpredictable` does nothing special in either. It is an ordinary `if` for now. |
+
+`mir2rs` also refuses to spawn a thread (so `thread::join` too), files, the network and other system calls. Keep those in Rust.
+
+## Primitives to reach for
+
+### Room for values: `std::slot`
+
+`Slot<T>` is a `MaybeUninit<T>` in safe code, with no flag. A contract sees `Option T`, so "is it full?" is a proof and not a branch. `Slots<T>` is a heap block of them, seen as `List (Option T)`. Use them for slabs, rings and buffers instead of raw pointers or `Vec<Option<T>>`.
+
+```rattle
+let mut slots = Slots::with_capacity(1);
+slots.put(0, value);
+slots.as_mut_slice()[0].take() // a second `take` is refused: `IsFull` is open
+```
+
+- `put`, `get`, `get_mut`, `take`, `clear` on a `Slot`; `put`, `at`, `at_mut`, `try_grow`, `into_vec` on `Slots`. `Slots::try_with_capacity` gives an `Err` where `with_capacity` aborts.
+- `slot::move_within` is `memmove`. `slot::with_slots` lends a full `&mut [T]` as slots, which the closure has to fill again. `slot::empty_array()` needs no heap.
+- **It never drops a value.** Whatever is full when it goes away leaks, so empty it first.
+- Say which are full in a type invariant, such as `ghost packed: { len ≤ 8 × specs.AreFullIn slots 0 len }`. An invariant that mentions a `T` also owes `NAME-is_parametric`. Copy `$R/tests/programs/by_hand/slots`.
+
+### Linearity is the default
+
+A type with neither `Drop` nor `Copy` has to be used up, so a lost ticket, guard or reply doesn't compile. That is a proof for free: leave `Drop` off whatever mustn't be forgotten.
+
+```rattle
+#[never_panics]
+pub fn redeem_all(mut tickets: Vec<Ticket>) {
+    while let Some(ticket) = tickets.pop() {
+        ticket.redeem();
+    }
+    tickets.destroy_empty();
+}
+```
+
+- Plain data takes `#[derive(Drop)]`, which asks `T: Drop`. `#[derive_where(Drop)]` doesn't, as for a `PhantomData<T>`.
+- `fn drop(&mut self);` with no body drops the fields, and a pattern can still take the type apart. A real body rules that out.
+- `for` drops its iterator, so take linear items by `while let`.
+- `Some(_) => unreachable!()` loses a linear value. Write `Some(_x) => unreachable!()`.
+- Safe Rust can forget anything, so `mir2rs` refuses a public linear type. Use it inside, as [`wait`](wait/src/ticket.rt) does.
+
+### Borrows and what a clause sees
+
+| Where | `xs: &T` | `v: &mut T` |
+|---|---|---|
+| Clause | `xs.now` | `v.old` at the call, `v.new` when the borrow ends |
+| Invariant | `now.xs.now` | `now.v.old` is the current value, `now.args.v.old` the one on entry |
+| Measure | `now.xs` | `now.v`, the current value |
+
+`v.new` is a prophecy: a callee that returns a `&mut` into `v` says what `v` ends as in terms of what that one ends as.
+
+### Invariants, models and cuts
+
+- A `ghost` field states a fact once, and every method may assume it. Prefer it to repeating a `requires`, and `mir2rs` can export such a type where it refuses a `requires`.
+- `impl Model` hides the fields behind the value that callers reason about. Forget there what is only for speed, such as a cache or a hint.
+- `#[keyed_by(Trait)]` lets a ghost field cite the members of a bound, as in `#[keyed_by(Ord)] struct Heap<T: Ord>`.
+- `prove! { l + r < 256 };` proves a fact once, in the body, for all later goals. It never runs.
+- `unsafe impl Owns` gives raw memory a meaning, and needs a proof by hand. Try `Slot` first.
+
+### Ghost state
+
+All of it takes no room and does nothing at run time.
+
+| Type | For |
+|---|---|
+| `std::cell::Seen<T>` | A snapshot. After `Seen::of(&x)`, its `.1` is what `x` was, also in an invariant. |
+| `std::algebra::Half` | Two halves that agree on a number. Keep one under a lock and one outside, and the outside knows a fact about the locked value. |
+| `std::algebra::{Algebra, Element}` | The same for an algebra of your own, such as a log and its prefixes: [`wait/src/history.rt`](wait/src/history.rt) |
+
+A contract sees nothing in a `Cell`, a `RefCell` or a plain `Mutex`. `KeyedCell<T>` and `KeyedMutex<T>` keep a `HasKey` key of their value the same, which a contract does see. `KeyedMutex` has only `with`, and no level.
+
+### Locks that can't deadlock
+
+```rattle
+pub fn bump() -> u32
+    total_if { 1 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let count = Mutex::with_level(0u32);
+    let mut guard = count.lock();
+    *guard = guard.wrapping_add(1);
+    guard.unlock();
+    count.into_inner()
+}
+```
+
+```antt
+abbrev pub bump {𝓁} : bump-given {𝓁}
+bump = record { with_level-count-ghosts = record { level = some 0 } }
+```
+
+- `Mutex<T, Leveled>` and `RwLock<T, Leveled>` are taken from the highest level to the lowest. A call while one is held has to be total.
+- **Never `drop(guard)`.** Through that bound it pays no debt, and `owes_nothing` stays open. End the scope, or call `guard.unlock()`, which only a `Mutex`'s guard has.
+- Nothing is poisoned: `lock()` gives the guard and a thread's `join()` its value, with no `unwrap()`.
+- Take what you need, unlock, and only then wake or call back.
+- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`.
+
+### Collections and lawful traits
+
+- Look-ups take `K: HashKey<Q>, Q: HashQuery` or `K: OrdKey<Q>, Q: OrdQuery`, with a sized query such as `&str`, in place of `Borrow<Q>` and `Q: ?Sized`. Your own keys owe `keeps_eq` and `keeps_hash`, or `keeps_cmp`.
+- **`HashMap::new()` has a fixed seed, so a peer can flood it.** `RandomState::new()` makes a system call, so it is `#[unconfined]` and `mir2rs` refuses it. Take the keys from Rust:
+
+```rattle
+#[derive(Clone, Drop)]
+pub struct SeededState { key0: u64, key1: u64 }
+
+impl BuildHasher for SeededState {
+    type Hasher = DefaultHasher;
+
+    fn build_hasher(&self) -> DefaultHasher {
+        DefaultHasher::new_with_keys(self.key0, self.key1)
+    }
+}
+```
+
+- A written `Eq`, `Ord` or `Hash` proves its laws. `impl Ord for T as ByX` is a second order for one type, with no newtype.
+- Generic `clone()` says nothing by default. Add `ExactClone`, or for `Copy` types call `extend_from_copies` and `resize_with_copies`. `extend_zeroed` can skip the `memset`.
+- `core::slice::pairs_mut` lends the values and shows that the keys stay. `core::slice::chunk_at_mut` lends `N` items as an array. (`chunk_at_mut` isn't in `std::slice`.)
+- Mark a trait's provided method `final` if no impl overrides it. Otherwise each impl proves it again.
+
+### Numbers
+
+- **An `as` between integers never truncates. It is a goal that the value fits.** The default tactic closes a widening `as` and a masked `(x & 0xff) as u8`. For the rest use `cast_signed` and `cast_unsigned` for a change of sign, `to_be_bytes` for bytes, and `try_from` for input.
+- `+`, `-`, `*`, `<<`, `/` and `[i]` are goals too. For input from a peer, use `checked_` or `saturating_`, or parse once into a type with the bound as an invariant.
+- Each operator on an `f32` or `f64` owes that the result isn't a NaN, even `x * 2.0`. `MaybeNan<f32>` and `Simd<T, N>` (up to 64 lanes) owe nothing: integer lanes wrap, and float lanes may be NaN. An integer lane's `/` or `%` by zero still panics.
+- `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. They are slower than `exp2`.
+
+### Allocators
+
+`arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees. **Neither is in our standard library bundle,** so list it as a crate of its own: `just prove $R/library/bump path/to/crate`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
+
+## Fast and provable: four patterns from Rattle's examples
+
+**`chunks`: split, prove the halves, and join.** `split_at_mut` gives two disjoint `&mut` with no copy. State the claim over a chunk (`AllDone`), and prove once that a list's chunks are those of its halves. The same shape fits a buffer with a published front and a writable rest. Its threads don't translate, but the proof is the same with none.
+
+**`zlib`: guess freely, and check in one place.**
+
+- A search or a heuristic needs bounds and an end, and no `ensures`. Only a narrow sink, whose `requires` asks for validity, can emit. A bad guess then costs speed and never correctness.
+- Check the slack once, run a fixed-width loop, and leave the rest to a simple tail in a function of its own:
+
+```rattle
+#[total]
+pub fn mask(bytes: &mut [u8], word: u64) {
+    let mut at = 0;
+    'words: while bytes.len() - at >= 8 {
+        let chunk: &mut [u8; 8] = chunk_at_mut(bytes, at);
+        *chunk = (u64::from_le_bytes(*chunk) ^ word).to_le_bytes();
+        at += 8;
+    }
+    let key = word.to_le_bytes();
+    'tail: while at < bytes.len() {
+        bytes[at] ^= key[at % 8];
+        at += 1;
+    }
+}
+```
+
+```antt
+abbrev pub mask {𝓁} : mask-given {𝓁, _}
+mask = record {
+  words = λ now. now.at ≤ length now.bytes.old;
+  words-measure = λ now. length now.bytes - now.at;
+  tail = λ now. now.at ≤ length now.bytes.old;
+  tail-measure = λ now. length now.bytes - now.at;
+}
+```
+
+- `auto` proves the rest of that. `>= 7` in place of `>= 8` leaves `chunk_at_mut`'s `requires` open.
+- With no branch: always write, and move on by 0 or 1. `tokens[count] = x; count += more;` needs one spare slot and `more ≤ 1`.
+- Copy the fields of a `&mut self` to locals before a hot loop, and write them back after it.
+- Put wide loads and stores (`load64`, `store16`) in a small crate, each with one contract. Copy `$R/examples/zlib/bytes`.
+
+**`ray_tracer`: claim a tolerance, and not bits.** `Near size error a x` says that the float `a` stands for the real `x`. Prove one lemma for each operation, and compose them. Wrap lanes in a `Copy` struct with a `Model` (`lanes/src/floats.rt`), and lay out data as arrays of structs of eight lanes. Use `Simd` and not `asm fn`, whose machine code is only for x86-64.
+
+**`rounding`: keep rare cases out of line.** A rare fix-up goes in a `#[cold] #[inline(never)]` function, so that it stays a branch that is predicted and not a select that the result waits for. In our Rust the attributes are gone, so look at what `rustc` made.
+
+## Proofs that scale
+
+- **Split crates at about 1,000 lines.** Every edit proves the whole crate again, and one of 3,000 generated functions takes over half of a step limit that can't be raised. Derives and closures count too.
+- A declaration has 50,000,000 steps, and a tactic call 10,000,000 (`steps n` at its end raises that). Hitting one says nothing of the goal. Cut the answer into typed steps with `only (..)`.
+- `abbrev pub` lets clauses and tactics see inside. Use `unfoldable pub` for a large definition, with `unfolding NAME` where it matters. A plain `pub` is shut outside its file.
+- Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
+- In a large `match`, write `=> return x`, so that the arms don't join.
+- Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
+
+## Pitfalls
+
+| You write | What happens |
+|---|---|
+| `Some LIMIT ↦ ⊤` in a clause | `LIMIT` is a fresh variable that matches anything. Write `result ≡ Some types.LIMIT`. |
+| `a - b` on `ℕ` | It stops at 0, so state `b ≤ a` as well. |
+| `a+b`, `[1, 2]` in AnTT | `a+b` is one name. Write `a + b` and `[ 1, 2 ]`. |
+| `#[never_panics]` on a generic function | It assumes that every method of its bounds never panics, and each caller owes that. If it calls none, write `panics_only_if { ⊥ }`. |
+| `xs.iter().map(\|x\| v.push(*x))` | A captured `&mut` is lost to the proof. Use a `for` loop. |
+| An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |
+| `antt` by hand, with an old cache | AnTT has accepted false statements from a stale cache. `just prove` starts each step without one, so don't go around it. |
+| `Relaxed` | It acts as an acquire or a release, so it can cost more on ARM64. |

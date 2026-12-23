@@ -1,0 +1,205 @@
+//! One rendition. From moq-hls's `export/rendition.rs`.
+
+use crate::fanout::{Fanout, Live, Row, Target};
+use std::sync::{Arc, Leveled, Mutex, RwLock};
+
+/// What the catalog may revise while the media stays the same.
+#[derive(Clone, Copy)]
+pub struct Metadata {
+    pub bandwidth: u64,
+    pub label: u64,
+}
+
+/// Which segments a rendition lists.
+#[derive(Drop)]
+struct Claim {
+    start: u64,
+    next: u64,
+    is_retired: bool,
+}
+
+/// What a replacement takes over.
+#[derive(Drop)]
+struct Handoff {
+    next: u64,
+    lineage: Vec<Arc<Live>>,
+}
+
+/// A rendition's way to what it shares.
+#[derive(Drop)]
+struct Handle {
+    fanout: Arc<Fanout>,
+}
+
+pub struct Rendition {
+    target: Arc<Target>,
+    claim: Mutex<Claim, Leveled>,
+    metadata: RwLock<Metadata, Leveled>,
+    handle: Handle,
+    ghost claim_level: { claim ≡ specs.at 5 },
+    ghost metadata_level: { metadata ≡ specs.at 0 },
+}
+
+/// Its media ends with it. This takes a lock, which is fine below any lock of a higher level.
+impl Drop for Rendition {
+    fn drop(&mut self)
+        total_if { 4 < this-call.lock_limit }
+    {
+        self.target.stop();
+    }
+}
+
+impl Rendition {
+    /// Takes over from `replaced`, which it lets go of.
+    pub fn new(
+        fanout: Arc<Fanout>,
+        key: u64,
+        metadata: Metadata,
+        replaced: Option<Arc<Rendition>>,
+    ) -> Arc<Rendition>
+        total_if { 6 < this-call.lock_limit }
+    {
+        let handoff = match &replaced {
+            Some(old) => old.retire(),
+            None => Handoff { next: 0, lineage: Vec::new() },
+        };
+        let Handoff { next, lineage } = handoff;
+        let target = Arc::new(Target::new(key, lineage));
+        fanout.register(&target, replaced);
+        Arc::new(Rendition {
+            target,
+            claim: Mutex::with_level(Claim { start: next, next, is_retired: false }),
+            metadata: RwLock::with_level(metadata),
+            handle: Handle { fanout },
+        })
+    }
+
+    pub fn key(&self) -> u64 {
+        self.target.key
+    }
+
+    pub fn metadata(&self) -> Metadata
+        total_if { 1 < this-call.lock_limit }
+    {
+        *self.metadata.read()
+    }
+
+    pub fn refresh(&self, metadata: Metadata)
+        total_if { 1 < this-call.lock_limit }
+    {
+        *self.metadata.write() = metadata;
+    }
+
+    /// Ends the window, once and for all, and says where a replacement goes on.
+    fn retire(&self) -> Handoff
+        total_if { 6 < this-call.lock_limit }
+    {
+        let mut claim = self.claim.lock();
+        claim.is_retired = true;
+        let next = claim.next;
+        self.target.live.close(None);
+        claim.unlock();
+        let own = self.target.lineage.lock();
+        let mut lineage = Vec::new();
+        for live in own.iter() {
+            lineage.push(live.clone());
+        }
+        own.unlock();
+        // Churn can't stack up windows that list nothing.
+        if !self.target.live.is_empty() {
+            lineage.push(self.target.live.clone());
+        }
+        Handoff { next, lineage }
+    }
+
+    /// Lists a segment, if it is this rendition's to list. Its claim is held meanwhile, so that `retire` sees exactly what
+    /// this has listed.
+    pub fn list(&self, segment: u64, is_broken: bool) -> bool
+        total_if { 6 < this-call.lock_limit }
+    {
+        let mut claim = self.claim.lock();
+        let is_listed = !claim.is_retired && segment >= claim.next;
+        if is_listed {
+            claim.next = segment.saturating_add(1);
+            let discontinuity = self.handle.fanout.stamp(self.target.key, is_broken);
+            self.target.live.push(Row { segment, discontinuity }, self.handle.fanout.most);
+        }
+        claim.unlock();
+        is_listed
+    }
+
+    /// Asks for the media, until `release`.
+    pub fn demand(&self) -> bool
+        total_if { 4 < this-call.lock_limit }
+    {
+        let mut watcher = self.target.watcher.lock();
+        watcher.idle = None;
+        watcher.requests = watcher.requests.saturating_add(1);
+        if !watcher.is_stopped {
+            watcher.has_media = true;
+        }
+        let has_media = watcher.has_media;
+        watcher.unlock();
+        has_media
+    }
+
+    /// moq-hls once read `most` under the feed's lock here, while `cut` waited for the watcher's.
+    pub fn release(&self)
+        total_if { 4 < this-call.lock_limit }
+    {
+        let mut watcher = self.target.watcher.lock();
+        watcher.requests = watcher.requests.saturating_sub(1);
+        if watcher.requests == 0 && !watcher.is_stopped {
+            watcher.idle = Some(self.handle.fanout.most as u64);
+        }
+        watcher.unlock();
+    }
+
+    /// Releases the media if nobody asked for it since `release`. The playlist starts over.
+    pub fn expire(&self) -> bool
+        total_if { 6 < this-call.lock_limit }
+    {
+        let mut claim = self.claim.lock();
+        let mut watcher = self.target.watcher.lock();
+        let is_idle = watcher.idle.is_some();
+        if is_idle {
+            watcher.idle = None;
+            watcher.has_media = false;
+            claim.start = claim.next;
+            self.target.live.clear();
+            let mut lineage = self.target.lineage.lock();
+            lineage.clear();
+            lineage.unlock();
+        }
+        watcher.unlock();
+        claim.unlock();
+        is_idle
+    }
+
+    pub fn write(&self, words: &mut Vec<u64>)
+        total_if { 6 < this-call.lock_limit }
+    {
+        words.push(self.target.key);
+        let metadata = self.metadata();
+        words.push(metadata.bandwidth);
+        words.push(metadata.label);
+        let claim = self.claim.lock();
+        words.push(claim.start);
+        words.push(claim.next);
+        words.push(claim.is_retired as u64);
+        claim.unlock();
+        let watcher = self.target.watcher.lock();
+        words.push(watcher.has_media as u64);
+        words.push(watcher.requests);
+        words.push(watcher.idle.unwrap_or(u64::MAX));
+        words.push(watcher.is_stopped as u64);
+        watcher.unlock();
+        let lineage = self.target.lineage.lock();
+        words.push(lineage.len() as u64);
+        for live in lineage.iter() {
+            live.write(words);
+        }
+        lineage.unlock();
+        self.target.live.write(words);
+    }
+}

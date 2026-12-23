@@ -1,0 +1,370 @@
+public_type hls::fanout::Row {
+    derive "Clone"
+    derive "Copy"
+    field "segment" "u64" public
+    field "discontinuity" "u64" public
+    send
+    sync
+}
+public_type hls::fanout::Window {
+    derive "Drop"
+    field "rows" "Vec<Row>" public
+    field "is_closed" "bool" public
+    field "failed" "Option<u64>" public
+    send
+    sync
+    drop "hls::fanout::Window::impl-Drop::drop"
+}
+public_type hls::fanout::Live {
+    derive "Drop"
+    field "window" "Mutex<Window, Leveled>" public invariant
+    ghost "level"
+    send
+    sync
+    drop "hls::fanout::Live::impl-Drop::drop"
+}
+public_fn "hls::fanout::impl-Live::new" {
+    on "Live" "hls::fanout::Live"
+    result "Live" "hls::fanout::Live"
+}
+public_fn "hls::fanout::impl-Live::push" {
+    on "Live" "hls::fanout::Live"
+    receiver "&self" "hls::fanout::Live"
+    parameter "Row" "hls::fanout::Row"
+    parameter "usize"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Live::clear" {
+    on "Live" "hls::fanout::Live"
+    receiver "&self" "hls::fanout::Live"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Live::close" {
+    on "Live" "hls::fanout::Live"
+    receiver "&self" "hls::fanout::Live"
+    parameter "Option<u64>"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Live::is_empty" {
+    on "Live" "hls::fanout::Live"
+    receiver "&self" "hls::fanout::Live"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Live::write" {
+    on "Live" "hls::fanout::Live"
+    receiver "&self" "hls::fanout::Live"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    clause "total_if"
+}
+public_type hls::fanout::Watcher {
+    derive "Drop"
+    field "has_media" "bool" public
+    field "requests" "u64" public
+    field "idle" "Option<u64>" public
+    field "is_stopped" "bool" public
+    send
+    sync
+    drop "hls::fanout::Watcher::impl-Drop::drop"
+}
+public_type hls::fanout::Target {
+    derive "Drop"
+    field "key" "u64" public
+    field "watcher" "Mutex<Watcher, Leveled>" public invariant
+    field "lineage" "Mutex<Vec<Arc<Live>>, Leveled>" public invariant
+    field "live" "Arc<Live>" public
+    ghost "watcher_level"
+    ghost "lineage_level"
+    send
+    sync
+    drop "hls::fanout::Target::impl-Drop::drop"
+}
+public_fn "hls::fanout::impl-Target::new" {
+    on "Target" "hls::fanout::Target"
+    parameter "u64"
+    parameter "Vec<Arc<Live>>" "alloc::vec::Vec" "hls::fanout::Live"
+    result "Target" "hls::fanout::Target"
+}
+public_fn "hls::fanout::impl-Target::stop" {
+    on "Target" "hls::fanout::Target"
+    receiver "&self" "hls::fanout::Target"
+    clause "total_if"
+}
+public_type hls::fanout::Count {
+    derive "Clone"
+    derive "Copy"
+    field "key" "u64" private
+    field "sequence" "u64" private
+    send
+    sync
+}
+public_type hls::fanout::Feed {
+    derive "Drop"
+    field "targets" "Vec<Arc<Target>>" private
+    field "counts" "Vec<Count>" private
+    field "restarts" "u64" private
+    field "generation" "Option<u64>" private
+    field "failed" "Option<u64>" private
+    field "is_cut" "bool" private
+    send
+    sync
+    drop "hls::fanout::Feed::impl-Drop::drop"
+}
+public_type hls::fanout::Fanout {
+    derive "Drop"
+    field "most" "usize" public
+    field "feed" "Mutex<Feed, Leveled>" public invariant
+    ghost "level"
+    send
+    sync
+    drop "hls::fanout::Fanout::impl-Drop::drop"
+}
+public_fn "hls::fanout::impl-Fanout::new" {
+    on "Fanout" "hls::fanout::Fanout"
+    parameter "usize"
+    result "Fanout" "hls::fanout::Fanout"
+}
+public_fn "hls::fanout::impl-Fanout::register" {
+    on "Fanout" "hls::fanout::Fanout"
+    receiver "&self" "hls::fanout::Fanout"
+    parameter "&Arc<Target>" "hls::fanout::Target"
+    parameter "Option<Arc<Rendition>>" "hls::rendition::Rendition"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Fanout::stamp" {
+    on "Fanout" "hls::fanout::Fanout"
+    receiver "&self" "hls::fanout::Fanout"
+    parameter "u64"
+    parameter "bool"
+    result "u64"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Fanout::set_generation" {
+    on "Fanout" "hls::fanout::Fanout"
+    receiver "&self" "hls::fanout::Fanout"
+    parameter "Option<u64>"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Fanout::cut" {
+    on "Fanout" "hls::fanout::Fanout"
+    receiver "&self" "hls::fanout::Fanout"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Fanout::fail" {
+    on "Fanout" "hls::fanout::Fanout"
+    receiver "&self" "hls::fanout::Fanout"
+    parameter "u64"
+    clause "total_if"
+}
+public_fn "hls::fanout::impl-Fanout::write" {
+    on "Fanout" "hls::fanout::Fanout"
+    receiver "&self" "hls::fanout::Fanout"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    clause "total_if"
+}
+public_type hls::rendition::Metadata {
+    derive "Clone"
+    derive "Copy"
+    field "bandwidth" "u64" public
+    field "label" "u64" public
+    send
+    sync
+}
+public_type hls::rendition::Rendition {
+    field "target" "Arc<Target>" private
+    field "claim" "Mutex<Claim, Leveled>" private invariant
+    field "metadata" "RwLock<Metadata, Leveled>" private invariant
+    field "handle" "Handle" private
+    ghost "claim_level"
+    ghost "metadata_level"
+    send
+    sync
+    drop "hls::rendition::impl-Drop-for-Rendition::drop"
+}
+public_impl hls::rendition "Drop" for "Rendition"
+public_fn "hls::rendition::impl-Rendition::new" {
+    on "Rendition" "hls::rendition::Rendition"
+    parameter "Arc<Fanout>" "hls::fanout::Fanout"
+    parameter "u64"
+    parameter "Metadata" "hls::rendition::Metadata"
+    parameter "Option<Arc<Rendition>>" "hls::rendition::Rendition"
+    result "Arc<Rendition>" "hls::rendition::Rendition"
+    clause "total_if"
+}
+public_fn "hls::rendition::impl-Rendition::key" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    result "u64"
+}
+public_fn "hls::rendition::impl-Rendition::metadata" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    result "Metadata" "hls::rendition::Metadata"
+    clause "total_if"
+}
+public_fn "hls::rendition::impl-Rendition::refresh" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    parameter "Metadata" "hls::rendition::Metadata"
+    clause "total_if"
+}
+public_fn "hls::rendition::impl-Rendition::list" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    parameter "u64"
+    parameter "bool"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::rendition::impl-Rendition::demand" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::rendition::impl-Rendition::release" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    clause "total_if"
+}
+public_fn "hls::rendition::impl-Rendition::expire" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::rendition::impl-Rendition::write" {
+    on "Rendition" "hls::rendition::Rendition"
+    receiver "&self" "hls::rendition::Rendition"
+    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    clause "total_if"
+}
+public_type hls::export::Exporter {
+    field "set" "Mutex<Vec<Arc<Rendition>>, Leveled>" private invariant
+    field "fanout" "Arc<Fanout>" private
+    ghost "level"
+    send
+    sync
+    drop "hls::export::impl-Drop-for-Exporter::drop"
+}
+public_impl hls::export "Drop" for "Exporter"
+public_type hls::export::Snapshot {
+    derive "Drop"
+    field "words" "Vec<u64>" private
+    send
+    sync
+    drop "hls::export::Snapshot::impl-Drop::drop"
+}
+public_fn "hls::export::impl-Snapshot::words" {
+    on "Snapshot" "hls::export::Snapshot"
+    receiver "&self" "hls::export::Snapshot"
+    result "&[u64]"
+}
+public_fn "hls::export::impl-Exporter::new" {
+    on "Exporter" "hls::export::Exporter"
+    parameter "usize"
+    result "Exporter" "hls::export::Exporter"
+}
+public_fn "hls::export::impl-Exporter::configure" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Exporter::refresh" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Exporter::remove" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    parameter "u64"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Exporter::cursor" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    parameter "u64"
+    result "Option<Cursor>" "hls::export::Cursor"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Exporter::set_generation" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    parameter "u64"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Exporter::cut" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Exporter::fail" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    parameter "u64"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Exporter::snapshot" {
+    on "Exporter" "hls::export::Exporter"
+    receiver "&self" "hls::export::Exporter"
+    result "Snapshot" "hls::export::Snapshot"
+    clause "total_if"
+}
+public_type hls::export::Cursor {
+    field "rendition" "Arc<Rendition>" private
+    send
+    sync
+    drop "hls::export::impl-Drop-for-Cursor::drop"
+}
+public_impl hls::export "Drop" for "Cursor"
+public_fn "hls::export::impl-Cursor::list" {
+    on "Cursor" "hls::export::Cursor"
+    receiver "&self" "hls::export::Cursor"
+    parameter "u64"
+    parameter "bool"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Cursor::demand" {
+    on "Cursor" "hls::export::Cursor"
+    receiver "&self" "hls::export::Cursor"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Cursor::release" {
+    on "Cursor" "hls::export::Cursor"
+    receiver "&self" "hls::export::Cursor"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Cursor::expire" {
+    on "Cursor" "hls::export::Cursor"
+    receiver "&self" "hls::export::Cursor"
+    result "bool"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Cursor::bandwidth" {
+    on "Cursor" "hls::export::Cursor"
+    receiver "&self" "hls::export::Cursor"
+    result "u64"
+    clause "total_if"
+}
+public_fn "hls::export::impl-Cursor::snapshot" {
+    on "Cursor" "hls::export::Cursor"
+    receiver "&self" "hls::export::Cursor"
+    result "Snapshot" "hls::export::Snapshot"
+    clause "total_if"
+}
+public_fn hls::cases::hls_cases {
+    parameter "&[u8]"
+    result "u64"
+    clause "total_if"
+}

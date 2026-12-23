@@ -65,5 +65,5 @@ ALONE = [
     # Drops a track, and leaves its gaps on the bill.
     ("moq_track", "engine.rt", "        self.ledger.close(gaps_bill);\n        self.ledger.close(lost_bill);\n", "        self.ledger.close(lost_bill);\n", LOST, None),
     # Drops a group that left the table, with its readers and its bills.
-    ("moq_track", "engine.rt", "                if let Some(cached) = self.groups.take(id) {\n                    self.end_group(cached);\n                }\n", "                self.groups.take(id);\n", LOST, None),
+    ("moq_track", "engine.rt", "        if let Some(cached) = self.groups.take(id) {\n            self.end_group(cached);\n        }\n", "        self.groups.take(id);\n", LOST, None),
 ]

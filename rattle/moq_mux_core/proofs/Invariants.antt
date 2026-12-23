@@ -1,0 +1,118 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Some, ⊤, ◌≡◌
+from Rattle.moq_mux_core.crate.given use
+    annexb-find_start_code-given, annexb-from_length_prefixed-given, annexb-payload-given, annexb-sei_value-given,
+    annexb-to_length_prefixed-given, annexb-unescape-given,
+    av1-find_sequence_header-given, av1-impl-Splitter-push-given, av1-impl-Splitter-push_units-given, av1-lead-given,
+    av1-leb128-given, edit-impl-Edit-new-given, fmp4-count_samples-given, fmp4-find-given, fmp4-place-given,
+    fmp4-read_moof-given, fmp4-read_traf-given, fmp4-stamp-given
+from Rattle.moq_mux_core.specs use AllApart, Found, IsCode, SamePayloads
+from Rattle.moq_mux_core.types use annexb-Span
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.List use List
+
+abbrev pub annexb-find_start_code {𝓁} : annexb-find_start_code-given {𝓁, _}
+annexb-find_start_code = record {
+  scan = λ now. (now.at ≤ length now.data.now) × ((i : ℕ) → i < now.at → ¬ (IsCode now.data.now i));
+  scan-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub annexb-from_length_prefixed {𝓁} : annexb-from_length_prefixed-given {𝓁, _}
+annexb-from_length_prefixed = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }
+
+abbrev pub annexb-to_length_prefixed {𝓁} : annexb-to_length_prefixed-given {𝓁, _}
+annexb-to_length_prefixed = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }
+
+abbrev pub annexb-payload {𝓁} : annexb-payload-given {𝓁, _}
+annexb-payload = record {
+  zeros = λ now. now.end ≤ length now.payload.now;
+  zeros-measure = λ now. now.end;
+}
+
+abbrev pub annexb-unescape {𝓁} : annexb-unescape-given {𝓁, _}
+annexb-unescape = record {
+  bytes = λ now. (now.at ≤ length now.escaped.now) × (length now.bytes ≤ now.at) × (now.zeros ≤ 2);
+  bytes-measure = λ now. length now.escaped - now.at;
+}
+
+abbrev pub annexb-sei_value {𝓁} : annexb-sei_value-given {𝓁, _}
+annexb-sei_value = record {
+  bytes = λ now. (now.args.start ≤ now.at) × (now.at ≤ length now.data.now);
+  bytes-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub av1-leb128 {𝓁} : av1-leb128-given {𝓁, _}
+av1-leb128 = record { loop-index = λ now. now.at ≡ now.args.start + now.index; }
+
+abbrev pub av1-find_sequence_header {𝓁} : av1-find_sequence_header-given {𝓁, _}
+av1-find_sequence_header = record {
+  units = λ now. (now.at ≤ length now.data.now) × ((it : _) → now.last ≡ Some it → it.end ≤ now.at);
+  units-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub av1-lead {𝓁} : av1-lead-given {𝓁, _}
+av1-lead = record {
+  units = λ now. (now.pos ≤ now.len) × (now.at ≤ now.pos) × (now.count ≤ 32)
+      × ((it : _) → now.sequence ≡ Some it → it.end ≤ now.pos);
+  units-measure = λ now. now.len - now.pos;
+}
+
+abbrev pub av1-impl-Splitter-push {𝓁} : av1-impl-Splitter-push-given {𝓁, _}
+av1-impl-Splitter-push = record {
+  whole = λ now. now.end ≤ length now.tail;
+  whole-measure = λ now. length now.tail - now.end;
+}
+
+abbrev pub av1-impl-Splitter-push_units {𝓁} : av1-impl-Splitter-push_units-given {𝓁, _}
+av1-impl-Splitter-push_units = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }
+
+abbrev pub edit-impl-Edit-new {𝓁} : edit-impl-Edit-new-given {𝓁, _}
+edit-impl-Edit-new = record { empty = λ now. ⊤; empty-measure = λ now. length now.entries - now.at; }
+
+-- Each box is deeper than the one that holds it.
+abbrev pub fmp4-count_samples-size : RefValue (List ℕ) → annexb-Span → ℕ → ℕ
+fmp4-count_samples-size _ _ level = 2 - level
+
+abbrev pub fmp4-count_samples {𝓁} : fmp4-count_samples-given {𝓁, _}
+fmp4-count_samples = record {
+  boxes = λ now. now.at ≤ length now.data.now;
+  boxes-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub fmp4-read_traf {𝓁} : fmp4-read_traf-given {𝓁, _}
+fmp4-read_traf = record {
+  boxes = λ now. now.at ≤ length now.data.now;
+  boxes-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub fmp4-read_moof {𝓁} : fmp4-read_moof-given {𝓁, _}
+fmp4-read_moof = record {
+  boxes = λ now. now.at ≤ length now.data.now;
+  boxes-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub fmp4-find {𝓁} : fmp4-find-given {𝓁, _}
+fmp4-find = record {
+  boxes = λ now. (now.at ≤ length now.data.now) × ((it : _) → now.mdat ≡ Some it → it.end ≤ length now.data.now);
+  boxes-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub fmp4-stamp {𝓁} : fmp4-stamp-given {𝓁, _}
+fmp4-stamp = record {
+  earliest = λ now. ⊤;
+  samples = λ now. SamePayloads now.placed.now now.samples;
+  samples-measure = λ now. length now.placed - length now.samples;
+}
+
+abbrev pub fmp4-place {𝓁} : fmp4-place-given {𝓁, _}
+fmp4-place = record {
+  count = λ now. ⊤;
+  runs = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
+  samples = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
+}

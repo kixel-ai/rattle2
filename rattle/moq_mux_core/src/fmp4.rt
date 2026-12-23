@@ -1,0 +1,675 @@
+//! Fragmented MP4: moq-mux's `container/fmp4` and the boxes of `mp4-atom` that a fragment needs.
+//!
+//! Each box has at least 8 bytes, whatever size it claims, so walking them ends. Samples are read from the `trun` boxes one
+//! by one, and each has to have bytes of its own in the `mdat`, so no count makes a small fragment large.
+
+use rangemap::set::RangeSet;
+
+use crate::annexb::Span;
+use crate::time::{Timescale, Timestamp};
+
+ghost { from native.List use get_elem? };
+
+/// Why a fragment can't be read.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum FragmentError {
+    /// A box is cut off, too short, too long, twice there, out of place or of an unknown version.
+    Malformed,
+    /// A box other than `mdat` has more than 2 MiB.
+    BoxTooLarge,
+    /// It has more than 131,072 samples, or more than 4,096 and one for each of its bytes.
+    TooManySamples,
+    NoMoof,
+    NoMdat,
+    NoTraf,
+    NoTfdt,
+    /// The track has no samples.
+    NoSamples,
+    /// Offsets have to count from the `moof`, and not from the start of the file.
+    BaseDataOffset,
+    /// A sample starts ahead of the `mdat`, or has bytes that another one has.
+    DataOffset,
+    EmptySample,
+    /// A sample runs past the `mdat`.
+    SampleOutOfBounds,
+    /// Only the last sample may have no duration.
+    NoDuration,
+    /// A time is below zero, or too large.
+    TimeOverflow,
+}
+
+const MOOF: u32 = 0x6d6f6f66;
+const MDAT: u32 = 0x6d646174;
+const MFHD: u32 = 0x6d666864;
+const TRAF: u32 = 0x74726166;
+const TFHD: u32 = 0x74666864;
+const TFDT: u32 = 0x74666474;
+const TRUN: u32 = 0x7472756e;
+
+/// The largest box that is read whole, which any but `mdat` is.
+const MAX_BOX: usize = 2 * 1024 * 1024;
+
+/// The most samples of a fragment.
+const MAX_SAMPLES: u64 = 131_072;
+
+/// The samples that a fragment may have beyond one for each of its bytes.
+const FREE_SAMPLES: u64 = 4096;
+
+/// What a box begins with.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct BoxHeader {
+    kind: u32,
+    len: usize,
+    size: Option<usize>,
+}
+
+impl BoxHeader {
+    /// Its four characters, as a big-endian number.
+    pub fn kind(self) -> u32
+        ensures { result ≡ self.kind }
+    {
+        self.kind
+    }
+
+    /// How many bytes the header has.
+    pub fn len(self) -> usize
+        ensures { result ≡ self.len }
+    {
+        self.len
+    }
+
+    /// How many bytes follow it, or `None` if the box runs to the end of the file.
+    pub fn size(self) -> Option<usize>
+        ensures { result ≡ self.size }
+    {
+        self.size
+    }
+
+    /// Reads one, or gives `None` if that takes more bytes.
+    pub fn read(data: &[u8]) -> Result<Option<BoxHeader>, FragmentError>
+        ensures some { (it : _) → result ≡ Ok (Some it) → (8 ≤ it.len) × (it.len ≤ length data.now) }
+        ensures none { result ≡ Ok None → length data.now < 16 }
+    {
+        let mut reader = Reader { rest: data };
+        let (Some(size), Some(kind)) = (reader.u32(), reader.u32()) else { return Ok(None) };
+        match size {
+            0 => Ok(Some(BoxHeader { kind, len: 8, size: None })),
+            1 => {
+                let Some(size) = reader.u64() else { return Ok(None) };
+                let size = size.checked_sub(16).ok_or(FragmentError::Malformed)?;
+                // Pointers of 32 bits can't hold every size.
+                match usize::try_from(size) {
+                    Ok(size) => Ok(Some(BoxHeader { kind, len: 16, size: Some(size) })),
+                    Err(_) => Err(FragmentError::Malformed),
+                }
+            }
+            _ => match usize::try_from(size.checked_sub(8).ok_or(FragmentError::Malformed)?) {
+                Ok(size) => Ok(Some(BoxHeader { kind, len: 8, size: Some(size) })),
+                Err(_) => Err(FragmentError::Malformed),
+            },
+        }
+    }
+}
+
+/// Reads big-endian numbers.
+#[derive(Clone, Copy, Drop)]
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn u32(&mut self) -> Option<u32>
+        ensures some { (it : ℕ) → result ≡ Some it → length self.old.rest.now ≡ length self.new.rest.now + 4 }
+        ensures none { result ≡ None → length self.old.rest.now < 4 }
+    {
+        match self.rest {
+            &[a, b, c, d, ref rest @ ..] => {
+                self.rest = rest;
+                Some(u32::from_be_bytes([a, b, c, d]))
+            }
+            _ => None,
+        }
+    }
+
+    fn u64(&mut self) -> Option<u64>
+        ensures some { (it : ℕ) → result ≡ Some it → length self.old.rest.now ≡ length self.new.rest.now + 8 }
+        ensures none { result ≡ None → length self.old.rest.now < 8 }
+    {
+        match self.rest {
+            &[a, b, c, d, e, f, g, h, ref rest @ ..] => {
+                self.rest = rest;
+                Some(u64::from_be_bytes([a, b, c, d, e, f, g, h]))
+            }
+            _ => None,
+        }
+    }
+
+    /// Reads a number if it is there. The outer `None` says that it should be, and isn't.
+    fn u32_if(&mut self, is_there: bool) -> Option<Option<u32>> {
+        if is_there { Some(Some(self.u32()?)) } else { Some(None) }
+    }
+
+    /// What a box is read as, if that took all of its bytes.
+    fn done<T: Drop>(self, it: T) -> Result<T, FragmentError> {
+        if self.rest.is_empty() { Ok(it) } else { Err(FragmentError::Malformed) }
+    }
+}
+
+/// A whole box in a buffer.
+#[derive(Clone, Copy, Drop)]
+struct Atom {
+    kind: u32,
+    /// Its bytes without the header.
+    body: Span,
+}
+
+/// The box that starts at `at`, or `None` if only padding is left, which is shorter than a header.
+fn next_atom(data: &[u8], at: usize) -> Result<Option<Atom>, FragmentError>
+    requires { at ≤ length data.now }
+    ensures { (it : _) → result ≡ Ok (Some it) → (at + 8 ≤ it.body.start) × (it.body.end ≤ length data.now) }
+{
+    let rest = data.split_at(at).1;
+    if rest.len() < 8 {
+        return Ok(None);
+    }
+    let Some(header) = BoxHeader::read(rest)? else { return Err(FragmentError::Malformed) };
+    let left = rest.len() - header.len();
+    let size = header.size().unwrap_or(left);
+    if header.kind() != MDAT && size > MAX_BOX {
+        return Err(FragmentError::BoxTooLarge);
+    }
+    if size > left {
+        return Err(FragmentError::Malformed);
+    }
+    let start = at + header.len();
+    Ok(Some(Atom { kind: header.kind(), body: Span::new(start, start + size) }))
+}
+
+/// How deep a box is that holds others: a `traf` is in a `moof`, which is in the file.
+fn depth(kind: u32) -> Option<u32>
+    ensures { (it : ℕ) → result ≡ Some it → (1 ≤ it) × (it ≤ 2) }
+{
+    match kind {
+        MOOF => Some(1),
+        TRAF => Some(2),
+        _ => None,
+    }
+}
+
+/// Checks the size and the place of each box between two offsets, and adds up how many samples they claim.
+fn count_samples(data: &[u8], span: Span, level: u32) -> Result<u64, FragmentError>
+    requires { (level ≤ 2) × (span.end ≤ length data.now) }
+{
+    let data = data.split_at(span.end()).0;
+    let mut samples: u64 = 0;
+    let mut at = span.start();
+    'boxes: while let Some(atom) = next_atom(data, at)? {
+        let more = match depth(atom.kind) {
+            Some(inner) => {
+                if inner <= level {
+                    return Err(FragmentError::Malformed);
+                }
+                count_samples(data, atom.body, inner)?
+            }
+            None => {
+                if atom.kind == TRUN {
+                    let mut reader = Reader { rest: crate::annexb::within(data, atom.body) };
+                    let (Some(_), Some(count)) = (reader.u32(), reader.u32()) else { return Err(FragmentError::Malformed) };
+                    count as u64
+                } else {
+                    0
+                }
+            }
+        };
+        // Far above any limit, so it is refused all the same.
+        samples = samples.saturating_add(more);
+        at = atom.body.end();
+    }
+    Ok(samples)
+}
+
+/// What a `tfhd` box has.
+#[derive(Clone, Copy, Drop)]
+struct Tfhd {
+    has_base: bool,
+    duration: Option<u32>,
+    size: Option<u32>,
+    flags: Option<u32>,
+}
+
+fn flag(word: u32, bit: u32) -> bool
+    requires { bit < 32 }
+{
+    word >> bit & 1 == 1
+}
+
+fn read_tfhd(body: &[u8]) -> Option<(Reader<'_>, Tfhd)> {
+    let mut reader = Reader { rest: body };
+    let word = reader.u32()?;
+    if word >> 24 != 0 {
+        return None;
+    }
+    reader.u32()?;
+    let has_base = flag(word, 0);
+    if has_base {
+        reader.u64()?;
+    }
+    reader.u32_if(flag(word, 1))?;
+    let duration = reader.u32_if(flag(word, 3))?;
+    let size = reader.u32_if(flag(word, 4))?;
+    let flags = reader.u32_if(flag(word, 5))?;
+    Some((reader, Tfhd { has_base, duration, size, flags }))
+}
+
+/// The decode time of a fragment's first sample.
+fn read_tfdt(body: &[u8]) -> Option<(Reader<'_>, u64)> {
+    let mut reader = Reader { rest: body };
+    let time = match reader.u32()? >> 24 {
+        0 => reader.u32()? as u64,
+        1 => reader.u64()?,
+        _ => return None,
+    };
+    Some((reader, time))
+}
+
+/// A `trun` box, whose samples aren't read yet.
+#[derive(Clone, Copy, Drop)]
+struct Run<'a> {
+    /// The version and the flags.
+    word: u32,
+    count: u32,
+    offset: Option<u32>,
+    first_flags: Option<u32>,
+    entries: &'a [u8],
+}
+
+fn read_trun(body: &[u8]) -> Option<Run<'_>> {
+    let mut reader = Reader { rest: body };
+    let word = reader.u32()?;
+    if word >> 24 > 1 {
+        return None;
+    }
+    let count = reader.u32()?;
+    let offset = reader.u32_if(flag(word, 0))?;
+    let first_flags = reader.u32_if(flag(word, 2))?;
+    let fields = flag(word, 8) as u64 + flag(word, 9) as u64 + flag(word, 10) as u64 + flag(word, 11) as u64;
+    // The first sample's own flags take the place of those that it would have.
+    let is_first_short = count > 0 && first_flags.is_some() && flag(word, 10);
+    let missing: u64 = if is_first_short { 1 } else { 0 };
+    if reader.rest.len() as u64 + missing * 4 != count as u64 * fields * 4 {
+        return None;
+    }
+    Some(Run { word, count, offset, first_flags, entries: reader.rest })
+}
+
+/// A `traf` box.
+#[derive(Drop)]
+struct Traf<'a> {
+    tfhd: Tfhd,
+    decode_time: Option<u64>,
+    runs: Vec<Run<'a>>,
+}
+
+/// Whether a box that a fragment needs is as it should be, wherever it is. Others aren't looked at.
+fn check_leaf(kind: u32, body: &[u8]) -> Result<(), FragmentError> {
+    let is_good = match kind {
+        MFHD => body.len() == 8,
+        TFHD => match read_tfhd(body) {
+            Some((reader, _)) => reader.rest.is_empty(),
+            None => false,
+        },
+        TFDT => match read_tfdt(body) {
+            Some((reader, _)) => reader.rest.is_empty(),
+            None => false,
+        },
+        TRUN => read_trun(body).is_some(),
+        _ => true,
+    };
+    if is_good { Ok(()) } else { Err(FragmentError::Malformed) }
+}
+
+fn read_traf(data: &[u8]) -> Result<Traf<'_>, FragmentError> {
+    let mut tfhd = None;
+    let mut decode_time = None;
+    let mut runs = Vec::new();
+    let mut at = 0;
+    'boxes: while let Some(atom) = next_atom(data, at)? {
+        let body = crate::annexb::within(data, atom.body);
+        at = atom.body.end();
+        match atom.kind {
+            TFHD => {
+                let Some((reader, it)) = read_tfhd(body) else { return Err(FragmentError::Malformed) };
+                if tfhd.is_some() || !reader.rest.is_empty() {
+                    return Err(FragmentError::Malformed);
+                }
+                tfhd = Some(it);
+            }
+            TFDT => {
+                let Some((reader, it)) = read_tfdt(body) else { return Err(FragmentError::Malformed) };
+                if decode_time.is_some() || !reader.rest.is_empty() {
+                    return Err(FragmentError::Malformed);
+                }
+                decode_time = Some(it);
+            }
+            TRUN => runs.push(read_trun(body).ok_or(FragmentError::Malformed)?),
+            kind => check_leaf(kind, body)?,
+        }
+    }
+    let Some(tfhd) = tfhd else { return Err(FragmentError::Malformed) };
+    Ok(Traf { tfhd, decode_time, runs })
+}
+
+/// The first track of a `moof` box. The others have to be readable too.
+fn read_moof(data: &[u8]) -> Result<Option<Traf<'_>>, FragmentError> {
+    let mut first = None;
+    let mut has_mfhd = false;
+    let mut at = 0;
+    'boxes: while let Some(atom) = next_atom(data, at)? {
+        let body = crate::annexb::within(data, atom.body);
+        at = atom.body.end();
+        if atom.kind == TRAF {
+            let traf = read_traf(body)?;
+            if first.is_none() {
+                first = Some(traf);
+            }
+            continue;
+        }
+        check_leaf(atom.kind, body)?;
+        if atom.kind == MFHD {
+            if has_mfhd {
+                return Err(FragmentError::Malformed);
+            }
+            has_mfhd = true;
+        }
+    }
+    if has_mfhd { Ok(first) } else { Err(FragmentError::Malformed) }
+}
+
+/// What a sample has if its fragment doesn't say, from the track's `trex` box.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Defaults {
+    size: u32,
+    duration: u32,
+    flags: u32,
+}
+
+impl Defaults {
+    pub fn new(size: u32, duration: u32, flags: u32) -> Defaults {
+        Defaults { size, duration, flags }
+    }
+}
+
+/// What reading a track's fragments takes from its init segment.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Track {
+    timescale: Timescale,
+    /// Each sample of an audio track is a sync sample, so none counts as a keyframe.
+    is_video: bool,
+    defaults: Defaults,
+}
+
+impl Track {
+    pub fn new(timescale: Timescale, is_video: bool, defaults: Defaults) -> Track {
+        Track { timescale, is_video, defaults }
+    }
+}
+
+/// A sample of a fragment.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Sample {
+    payload: Span,
+    at: Timestamp,
+    duration: Option<Timestamp>,
+    is_keyframe: bool,
+}
+
+impl Sample {
+    /// Where its bytes are in the fragment.
+    pub fn payload(self) -> Span
+        ensures { result ≡ self.payload }
+    {
+        self.payload
+    }
+
+    /// When it is shown.
+    pub fn at(self) -> Timestamp {
+        self.at
+    }
+
+    /// How long it is shown, if known.
+    pub fn duration(self) -> Option<Timestamp> {
+        self.duration
+    }
+
+    pub fn is_keyframe(self) -> bool {
+        self.is_keyframe
+    }
+}
+
+/// `sample_is_non_sync_sample` and `sample_depends_on == 1`. A sample with neither is a sync sample.
+const NOT_SYNC: u32 = 0x0101_0000;
+
+/// A sample whose time counts from the fragment's decode time.
+#[derive(Clone, Copy, Drop)]
+struct Placed {
+    payload: Span,
+    at: i64,
+    duration: Option<u32>,
+    flags: u32,
+}
+
+/// What a sample's own `trun` entry has.
+#[derive(Clone, Copy, Drop)]
+struct Entry {
+    duration: Option<u32>,
+    size: Option<u32>,
+    flags: Option<u32>,
+    composition: i64,
+}
+
+fn read_entry(reader: &mut Reader<'_>, run: Run<'_>, is_first: bool) -> Option<Entry>
+    ensures { (it : _) → result ≡ Some it → (pos 0 -ℤ pos (2 ^ 31) ≤ℤ it.composition) × (it.composition <ℤ pos (2 ^ 32)) }
+{
+    let duration = reader.u32_if(flag(run.word, 8))?;
+    let size = reader.u32_if(flag(run.word, 9))?;
+    let flags = if is_first && run.first_flags.is_some() {
+        run.first_flags
+    } else {
+        reader.u32_if(flag(run.word, 10))?
+    };
+    let composition = match reader.u32_if(flag(run.word, 11))? {
+        None => 0,
+        Some(it) => {
+            if run.word >> 24 == 0 { it as i64 } else { it.cast_signed() as i64 }
+        }
+    };
+    Some(Entry { duration, size, flags, composition })
+}
+
+/// Finds each sample's bytes between `start` and `end`, where offsets count from `origin`.
+fn place(traf: &Traf<'_>, defaults: Defaults, origin: usize, mdat: Span) -> Result<Vec<Placed>, FragmentError>
+    requires { origin ≤ mdat.start }
+    ensures inside {
+        (all : _) → result ≡ Ok all → (i : ℕ) (it : _) → get_elem? all i ≡ Some it → specs.Inside mdat it.payload
+    }
+    ensures apart { (all : _) → result ≡ Ok all → specs.AllApart all }
+{
+    if traf.tfhd.has_base {
+        return Err(FragmentError::BaseDataOffset);
+    }
+    let mut left: u64 = 0;
+    'count: for run in traf.runs.iter() {
+        left = left.saturating_add(run.count as u64);
+    }
+    if left == 0 {
+        return Err(FragmentError::NoSamples);
+    }
+    let mut placed: Vec<Placed> = Vec::new();
+    let mut taken = RangeSet::new();
+    let mut elapsed: u64 = 0;
+    let mut offset = mdat.start();
+    'runs: for run in traf.runs.iter() {
+        if left == 0 {
+            break;
+        }
+        if let Some(it) = run.offset {
+            let it = usize::try_from(it.cast_signed()).map_err(|_| FragmentError::DataOffset)?;
+            offset = origin.checked_add(it).ok_or(FragmentError::DataOffset)?;
+            if offset < mdat.start() {
+                return Err(FragmentError::DataOffset);
+            }
+        }
+        let mut reader = Reader { rest: run.entries };
+        'samples: for index in 0..run.count {
+            // `read_trun` checked that they are all there.
+            let entry = read_entry(&mut reader, *run, index == 0).ok_or(FragmentError::Malformed)?;
+            let size = entry.size.or(traf.tfhd.size).unwrap_or(defaults.size);
+            let duration = entry.duration.or(traf.tfhd.duration).unwrap_or(defaults.duration);
+            let flags = entry.flags.or(traf.tfhd.flags).unwrap_or(defaults.flags);
+            if size == 0 {
+                return Err(FragmentError::EmptySample);
+            }
+            let Ok(size) = usize::try_from(size) else { return Err(FragmentError::DataOffset) };
+            let end = offset.checked_add(size).ok_or(FragmentError::DataOffset)?;
+            if end > mdat.end() {
+                return Err(FragmentError::SampleOutOfBounds);
+            }
+            let range = offset as u64..end as u64;
+            if taken.overlaps(&range) {
+                return Err(FragmentError::DataOffset);
+            }
+            taken.insert(&range);
+            if duration == 0 && left > 1 {
+                return Err(FragmentError::NoDuration);
+            }
+            let at = i64::try_from(elapsed).ok().and_then(|it| it.checked_add(entry.composition));
+            placed.push(Placed {
+                payload: Span::new(offset, end),
+                at: at.ok_or(FragmentError::TimeOverflow)?,
+                duration: if duration == 0 { None } else { Some(duration) },
+                flags,
+            });
+            elapsed = elapsed.checked_add(duration as u64).ok_or(FragmentError::TimeOverflow)?;
+            offset = end;
+            left = left.saturating_sub(1);
+        }
+    }
+    Ok(placed)
+}
+
+/// Gives each sample its time: `first` for the one that is shown first, if that is there.
+fn stamp(placed: &Vec<Placed>, decode_time: u64, first: Option<u64>, track: Track) -> Result<Vec<Sample>, FragmentError>
+    ensures { (all : _) → result ≡ Ok all → specs.SamePayloads placed.now all }
+{
+    let mut earliest = i64::MAX;
+    'earliest: for it in placed.iter() {
+        earliest = earliest.min(it.at);
+    }
+    let mut samples: Vec<Sample> = Vec::new();
+    'samples: while samples.len() < placed.len() {
+        let it = placed[samples.len()];
+        let ticks = match first {
+            Some(first) => match it.at.checked_sub(earliest) {
+                Some(after) => first.checked_add_signed(after),
+                None => None,
+            },
+            None => decode_time.checked_add_signed(it.at),
+        };
+        let Some(ticks) = ticks else { return Err(FragmentError::TimeOverflow) };
+        let Some(at) = Timestamp::new(ticks, track.timescale) else { return Err(FragmentError::TimeOverflow) };
+        let duration = match it.duration {
+            Some(it) => Timestamp::new(it as u64, track.timescale),
+            None => None,
+        };
+        let is_keyframe = track.is_video && it.flags & NOT_SYNC == 0;
+        samples.push(Sample { payload: it.payload, at, duration, is_keyframe });
+    }
+    Ok(samples)
+}
+
+/// Finds the first track of the last `moof` box, its decode time, where the box starts, and the last `mdat` box.
+fn find(data: &[u8]) -> Result<(Traf<'_>, u64, usize, Span), FragmentError>
+    ensures { (it : _) → result ≡ Ok it → (it.2 ≤ it.3.start) × (it.3.end ≤ length data.now) }
+{
+    let samples = count_samples(data, Span::new(0, data.len()), 0)?;
+    if samples > MAX_SAMPLES.min(FREE_SAMPLES.saturating_add(data.len() as u64)) {
+        return Err(FragmentError::TooManySamples);
+    }
+    let mut moof = None;
+    let mut origin = 0;
+    let mut mdat = None;
+    let mut at = 0;
+    'boxes: while let Some(atom) = next_atom(data, at)? {
+        let body = crate::annexb::within(data, atom.body);
+        match atom.kind {
+            MOOF => {
+                moof = Some(read_moof(body)?);
+                origin = at;
+            }
+            MDAT => mdat = Some(atom.body),
+            TRAF => {
+                read_traf(body)?;
+            }
+            kind => check_leaf(kind, body)?,
+        }
+        at = atom.body.end();
+    }
+    let Some(traf) = moof else { return Err(FragmentError::NoMoof) };
+    let Some(mdat) = mdat else { return Err(FragmentError::NoMdat) };
+    let Some(traf) = traf else { return Err(FragmentError::NoTraf) };
+    if origin > mdat.start() {
+        return Err(FragmentError::DataOffset);
+    }
+    let Some(decode_time) = traf.decode_time else { return Err(FragmentError::NoTfdt) };
+    Ok((traf, decode_time, origin, mdat))
+}
+
+/// A fragment that was read.
+#[derive(Drop)]
+pub struct Fragment {
+    /// In the order that they decode.
+    samples: Vec<Sample>,
+}
+
+impl Fragment {
+    /// Reads a fragment: a `moof` box and its `mdat`, with any others around them.
+    ///
+    /// If `shown` is there, the sample that is shown first is shown then, and the fragment's own times only say how far the
+    /// others are from it. Without it, they are taken as they are.
+    pub fn read(data: &[u8], shown: Option<Timestamp>, track: Track) -> Result<Fragment, FragmentError>
+        ensures inside {
+            (it : _) → result ≡ Ok it → (i : ℕ) (sample : _) → get_elem? it.samples i ≡ Some sample
+            → (sample.payload.start < sample.payload.end) × (sample.payload.end ≤ length data.now)
+        }
+        ensures apart {
+            (it : _) → result ≡ Ok it → (i j : ℕ) (one two : _)
+            → get_elem? it.samples i ≡ Some one → get_elem? it.samples j ≡ Some two → i < j
+            → specs.Apart one.payload two.payload
+        }
+    {
+        let (traf, decode_time, origin, mdat) = find(data)?;
+        let first = match shown {
+            Some(it) => Some(it.ticks(track.timescale).ok_or(FragmentError::TimeOverflow)?),
+            None => None,
+        };
+        let placed = place(&traf, track.defaults, origin, mdat)?;
+        Ok(Fragment { samples: stamp(&placed, decode_time, first, track)? })
+    }
+
+    /// How many samples it has.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.samples }
+    {
+        self.samples.len()
+    }
+
+    /// The sample at this place in decode order.
+    pub fn sample(&self, index: usize) -> Option<Sample>
+        ensures { result ≡ get_elem? self.now.samples index }
+    {
+        if index >= self.samples.len() {
+            return None;
+        }
+        Some(self.samples[index])
+    }
+}

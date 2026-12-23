@@ -1,0 +1,16 @@
+//! The parsers of moq-mux that need no IO: Annex B and AV1 streams, fragmented MP4, and the timestamps of each.
+//!
+//! Everything here is total: no bytes from a peer make it panic, overflow, read out of bounds or run forever.
+
+#![total]
+#![never_panics]
+
+pub mod annexb;
+pub mod av1;
+pub mod edit;
+pub mod fmp4;
+pub mod time;
+
+fn main() -> u8 {
+    0
+}

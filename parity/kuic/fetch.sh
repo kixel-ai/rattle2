@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Downloads kuic's files that `rattle/kuic_base` ports into `.tmp/kuic`, as they were when `rattle/moq.tsv` pinned them.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+# rustfmt and rustc would read any other file there.
+mkdir -p .tmp/kuic/range_set
+prefix=rs/kuic/src/
+while read -r commit blob path; do
+	if [[ "$path" != "$prefix"* ]]; then continue; fi
+	file=.tmp/kuic/${path#"$prefix"}
+	if [ "$(git hash-object "$file" 2>/dev/null)" = "$blob" ]; then continue; fi
+	curl -fsSL --retry 3 -o "$file" "https://raw.githubusercontent.com/moq-dev/moq/$commit/$path"
+	if [ "$(git hash-object "$file")" != "$blob" ]; then
+		echo "$path isn't the file that rattle/moq.tsv has" >&2
+		exit 1
+	fi
+done <rattle/moq.tsv

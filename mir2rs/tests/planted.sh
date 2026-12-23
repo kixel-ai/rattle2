@@ -22,6 +22,9 @@ rangemap-leak|rangemap|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _
 wait-order|wait|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 wait-precondition|wait|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wait-leak|wait|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+hls-order|hls|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
+hls-leak|hls|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+hls-race|hls|threads|tsan|body.rs|Order::AcquireRelease => weakest|Order::AcquireRelease => "Relaxed"|data race
 slab-saturating|slab|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 slab-precondition|slab|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 slab-bounds|slab|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|unsafe precondition
@@ -37,11 +40,18 @@ wire-saturating|moq_wire|interpreter|debug|ops.rs|format!("{a}.saturating_{name}
 wire-precondition|moq_wire|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wire-bounds|moq_wire|interpreter paths_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 wire-leak|moq_wire|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+route-less|moq_route|interpreter tree_cases|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|unsafe precondition
 model-select|moq_model|interpreter hashed_cases|debug|body.rs|{{ {on_true}.0[i] }} else {{ {on_false}.0[i] }}|{{ {on_false}.0[i] }} else {{ {on_true}.0[i] }}|unsafe precondition
 model-saturating|moq_model|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 model-precondition|moq_model|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 model-bounds|moq_model|interpreter flate_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
 model-leak|moq_model|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+route-leak|moq_route|interpreter tree_cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+kuic-remainder|kuic_base|cases|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
+kuic-less|kuic_base|cases|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|left == right
+kuic-precondition|kuic_base|cases|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+kuic-bounds|kuic_base|cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
+kuic-leak|kuic_base|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them
@@ -59,6 +69,7 @@ initialized|mir2rs|runs|debug|body.rs|left.intersection(&right)|left.union(&righ
 tag-alignment|mir2rs|runs|debug|emit.rs|(start % size == 0 && layout.align >= size)|start % size == 0|misaligned pointer
 place-alignment|mir2rs|runs|debug|body.rs|place.pointer, !place.is_unaligned|place.pointer, true|misaligned pointer
 pointer-units|mir2rs|runs|debug|emit.rs|if self.has_pointer(ty)? {|if false {|an_enum_with_a_pointer
+wake-count|mir2rs|runs|debug|body.rs|"rt::wake({word}, {count})"|"rt::wake({word}, {count} + 1)"|a_wake_has_its_count
 non-null|mir2rs|runs|debug|body.rs|Type::NonNull => format!("rt::non_null({value})")|it if Scalar::of(it) == Some(Scalar::Pointer) => format!("rt::non_null({value})")|unsafe precondition
 field-alignment|spike boundary|interpreter|debug|emit.rs|rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>|[u8; {align} * {count}]|another alignment
 bitmask|boundary|interpreter|debug|rt.rs|test(lanes[lane])|!test(lanes[lane])|left == right
@@ -84,17 +95,15 @@ plant() {
 	export CARGO_TARGET_DIR=$copy/target
 	# With more threads, chance decides which of two crashes is the one that is reported.
 	export RUST_TEST_THREADS=1
-	configs=() arguments=(test --no-fail-fast)
+	arguments=(test --no-fail-fast)
 	read -ra selected <<<"$test"
 	arguments+=(--test "${selected[@]}")
 	for crate in $crates; do
-		if [ "$crate" != mir2rs ]; then configs+=("generated/$crate/mir2rs.toml"); fi
 		# Rust's `rangemap`, which ours is compared with, has the same name.
 		if [ "$crate" = rangemap ]; then arguments+=(-p rangemap@0.0.0); else arguments+=(-p "$crate"); fi
 	done
-	if [ ${#configs[@]} -gt 0 ]; then cargo run -q -p mir2rs -- "${configs[@]}"; fi
 	case $build in
-	asan | armv7) cargo=mir2rs/tests/$build.sh ;;
+	asan | tsan | armv7) cargo=mir2rs/tests/$build.sh ;;
 	*) cargo=cargo ;;
 	esac
 	# rustc refuses some of them, so the message has to say why this fails.

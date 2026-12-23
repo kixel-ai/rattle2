@@ -105,6 +105,7 @@ impl<V: Eq + Clone + ExactClone + Drop> Runs<V> {
               (cond (specs.within first last key) (Some value) (specs.at self.old key))
         }
         ensures kept { specs.Kept self.new }
+        ensures apart { specs.NonAdjacent V-PartialEq.eq self.new }
     {
         carve(&mut self.map, first, last);
         let first = join_before(&mut self.map, first, &value);
@@ -118,8 +119,21 @@ impl<V: Eq + Clone + ExactClone + Drop> Runs<V> {
         requires ordered { first ≤ last }
         ensures cuts { specs.IsCut first last self.old self.new }
         ensures kept { specs.Kept self.new }
+        ensures apart { specs.NonAdjacent V-PartialEq.eq self.new }
     {
         carve(&mut self.map, first, last);
+    }
+}
+
+impl<V: Eq + Drop> Runs<V> {
+    /// Takes out the first run.
+    #[total]
+    pub fn pop_first(&mut self) -> Option<(u64, (u64, V))>
+        ensures { specs.YieldsFirst self.old result self.new }
+        ensures kept { specs.Kept self.old × specs.Kept self.new }
+        ensures apart { specs.NonAdjacent V-PartialEq.eq self.new }
+    {
+        self.map.pop_first()
     }
 }
 

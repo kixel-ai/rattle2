@@ -10,8 +10,8 @@ from pathlib import Path
 RATTLE = "/stdlib/rattle"
 LIBRARY = {"core": "", "os": "core", "access": "core os", "heap": "core access os", "global": "core", "alloc": "core global",
            "std": "core access alloc global heap os"}
-# Enough for what `planted.py` runs. A bug that never ends takes them all, which is a few seconds.
-STEPS = 300_000_000
+# Enough for what `bugs.py` runs. A bug that never ends takes them all, which is some seconds.
+STEPS = 1_000_000_000
 OUT = Path("/tmp/out")
 
 

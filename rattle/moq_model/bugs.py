@@ -1,22 +1,22 @@
-"""Bugs for the crates below `moq_model`, which `planted.py` plants. The recorded scripts don't reach the DEFLATE checks,
+"""Bugs for the crates below `moq_model`, which `rattle/bugs.py` plants. The recorded scripts don't reach the DEFLATE checks,
 don't fill an account up, and don't read a frame that was shed."""
 
-# Of each kind. The interpreter doesn't get further.
-SCRIPTS = 20
+# How many recorded scripts the interpreter takes. It doesn't get through more of them.
+CASES = {it: 20 for it in ("hashed", "sorted", "delivered", "skips", "record", "expiry", "pace")}
 
-# crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal, or the
-# file with the proof that fails, and a part of why), and whose recorded inputs show it, if any do.
+# crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal or
+# the proof of ours that fails), and whose recorded inputs show it, if any do.
 BUGS = {
     "moq_data": [
         # Links the wrong node back to a new front.
         ("chain.rt", "set_prev(nodes, old.front, Some(node));", "set_prev(nodes, old.back, Some(node));",
-         "Chains.antt", "known.args.ends", "hashed"),
+         "chain-link_front", "proofs/Chains.antt", "hashed"),
         # Uses a node again that has an entry.
-        ("chain.rt", "self.free.push(node);", "self.free.push(0);", "Chains.antt", "free", "hashed"),
+        ("chain.rt", "self.free.push(node);", "self.free.push(0);", "chain-impl-Chain-take", "proofs/Chains.antt", "hashed"),
         # Gives every key the same node.
-        ("ordered.rt", "self.index.insert(key, node);", "self.index.insert(key, 0);", "Ordereds.antt", "node", "hashed"),
+        ("ordered.rt", "self.index.insert(key, node);", "self.index.insert(key, 0);", "ordered-impl-Ordered-place", "proofs/Ordereds.antt", "hashed"),
         # Hands a key out twice.
-        ("slots.rt", "self.next += 1;", "self.next += 0;", "Slots.antt", "known.args.self.old.next + 1", "sorted"),
+        ("slots.rt", "self.next += 1;", "self.next += 0;", "slots-impl-Slots-insert", "proofs/Slots.antt", "sorted"),
         # Refuses frames that zlib can make.
         ("flate.rt", "len.saturating_add(len >> 3)", "len.saturating_add(len >> 4)", "flate-bound", "returns-clause-is", "pace"),
         # Takes the word of the codec for how much it wrote.
@@ -24,7 +24,7 @@ BUGS = {
          "flate-impl-Output-advance", "invariant_of-self-2", None),
         # Leaves a byte of the flush.
         ("flate.rt", "let len = frame.len() - SYNC_FLUSH_TAIL.len();", "let len = frame.len() - SYNC_FLUSH_TAIL.len() + 1;",
-         "Flates.antt", "known.len-2.result + 1 ≡ len", None),
+         "flate-strip", "proofs/Flates.antt", None),
     ],
     "moq_record": [
         # Takes more than there is left.

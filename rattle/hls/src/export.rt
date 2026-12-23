@@ -1,0 +1,192 @@
+//! What Rust gets: an exporter for any number of threads, and a cursor that keeps a rendition alive after the exporter let
+//! go of it.
+
+use crate::fanout::Fanout;
+use crate::rendition::{Metadata, Rendition};
+use std::sync::{Arc, Leveled, Mutex};
+
+/// A broadcast's renditions.
+pub struct Exporter {
+    set: Mutex<Vec<Arc<Rendition>>, Leveled>,
+    fanout: Arc<Fanout>,
+    ghost level: { set ≡ specs.at 6 },
+}
+
+/// The last owner of a rendition takes its watcher's lock.
+impl Drop for Exporter {
+    fn drop(&mut self)
+        total_if { 4 < this-call.lock_limit };
+}
+
+/// Numbers that say all there is to say of an exporter or a rendition.
+#[derive(Drop)]
+pub struct Snapshot {
+    words: Vec<u64>,
+}
+
+impl Snapshot {
+    pub fn words(&self) -> &[u64] {
+        self.words.as_slice()
+    }
+}
+
+fn find(set: &[Arc<Rendition>], key: u64) -> Option<usize>
+    ensures { elim result [ Some i ↦ i < length set.now | None ↦ ⊤ ] }
+{
+    let mut i = 0;
+    'set: while i < set.len() {
+        if set[i].key() == key {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+impl Exporter {
+    /// A playlist lists up to `most` rows.
+    pub fn new(most: usize) -> Exporter {
+        Exporter { set: Mutex::with_level(Vec::new()), fanout: Arc::new(Fanout::new(most)) }
+    }
+
+    /// Adds a rendition, or replaces the one of this key.
+    pub fn configure(&self, key: u64, bandwidth: u64, label: u64)
+        total_if { 7 < this-call.lock_limit }
+    {
+        let mut set = self.set.lock();
+        let replaced = match find(&set, key) {
+            Some(i) => Some(set.swap_remove(i)),
+            None => None,
+        };
+        let metadata = Metadata { bandwidth, label };
+        let added = Rendition::new(self.fanout.clone(), key, metadata, replaced);
+        set.push(added);
+        set.unlock();
+    }
+
+    /// Revises a rendition's metadata, if there is one of this key.
+    pub fn refresh(&self, key: u64, bandwidth: u64, label: u64) -> bool
+        total_if { 7 < this-call.lock_limit }
+    {
+        let set = self.set.lock();
+        let found = find(&set, key);
+        if let Some(i) = found {
+            set[i].refresh(Metadata { bandwidth, label });
+        }
+        set.unlock();
+        found.is_some()
+    }
+
+    /// Lets go of a rendition. A cursor may still have it.
+    pub fn remove(&self, key: u64) -> bool
+        total_if { 7 < this-call.lock_limit }
+    {
+        let mut set = self.set.lock();
+        let found = find(&set, key);
+        if let Some(i) = found {
+            set.swap_remove(i);
+        }
+        set.unlock();
+        found.is_some()
+    }
+
+    pub fn cursor(&self, key: u64) -> Option<Cursor>
+        total_if { 7 < this-call.lock_limit }
+    {
+        let set = self.set.lock();
+        let cursor = match find(&set, key) {
+            Some(i) => Some(Cursor { rendition: set[i].clone() }),
+            None => None,
+        };
+        set.unlock();
+        cursor
+    }
+
+    /// Names the publisher's run. `u64::MAX` is no name.
+    pub fn set_generation(&self, generation: u64)
+        total_if { 5 < this-call.lock_limit }
+    {
+        self.fanout.set_generation(if generation == u64::MAX { None } else { Some(generation) });
+    }
+
+    /// Ends every window, since another publisher replaced this one. It waits for a `configure`.
+    pub fn cut(&self)
+        total_if { 7 < this-call.lock_limit }
+    {
+        let set = self.set.lock();
+        self.fanout.cut();
+        set.unlock();
+    }
+
+    /// Fails every window.
+    pub fn fail(&self, code: u64)
+        total_if { 7 < this-call.lock_limit }
+    {
+        let set = self.set.lock();
+        self.fanout.fail(code);
+        set.unlock();
+    }
+
+    pub fn snapshot(&self) -> Snapshot
+        total_if { 7 < this-call.lock_limit }
+    {
+        let mut words = Vec::new();
+        let set = self.set.lock();
+        for rendition in set.iter() {
+            rendition.write(&mut words);
+        }
+        self.fanout.write(&mut words);
+        set.unlock();
+        Snapshot { words }
+    }
+}
+
+/// Keeps a rendition alive, as a player or a recorder does.
+pub struct Cursor {
+    rendition: Arc<Rendition>,
+}
+
+impl Drop for Cursor {
+    fn drop(&mut self)
+        total_if { 4 < this-call.lock_limit };
+}
+
+impl Cursor {
+    pub fn list(&self, segment: u64, is_broken: bool) -> bool
+        total_if { 6 < this-call.lock_limit }
+    {
+        self.rendition.list(segment, is_broken)
+    }
+
+    pub fn demand(&self) -> bool
+        total_if { 4 < this-call.lock_limit }
+    {
+        self.rendition.demand()
+    }
+
+    pub fn release(&self)
+        total_if { 4 < this-call.lock_limit }
+    {
+        self.rendition.release()
+    }
+
+    pub fn expire(&self) -> bool
+        total_if { 6 < this-call.lock_limit }
+    {
+        self.rendition.expire()
+    }
+
+    pub fn bandwidth(&self) -> u64
+        total_if { 1 < this-call.lock_limit }
+    {
+        self.rendition.metadata().bandwidth
+    }
+
+    pub fn snapshot(&self) -> Snapshot
+        total_if { 6 < this-call.lock_limit }
+    {
+        let mut words = Vec::new();
+        self.rendition.write(&mut words);
+        Snapshot { words }
+    }
+}

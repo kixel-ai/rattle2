@@ -6,9 +6,9 @@ use std::process::Command;
 /// What Rattle prints about `before.rt`.
 #[test]
 fn casts_say_what_they_lose() {
-    let folder = Folder::new("casts", &[("src/lib.rt", include_str!("before.rt"))]);
-    let outcome = run(folder.path(), include_str!("log.txt")).unwrap();
-    assert_eq!(folder.all("src")[0].1, include_str!("after.rt"));
+    let folder = Folder::new("casts", &[("cst/src/lib.rt", include_str!("before.rt"))]);
+    let outcome = run(&folder.path().join("cst"), include_str!("log.txt")).unwrap();
+    assert_eq!(folder.all("cst/src")[0].1, include_str!("after.rt"));
     let left: Vec<_> = outcome
         .left
         .iter()

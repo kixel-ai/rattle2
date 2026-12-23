@@ -94,7 +94,32 @@ pub struct AnnounceEncoder {
     live: BTreeMap<u64, Path>,
     /// The live ids under each head of a live path, so the entry sharing the longest head with a query is found at a cost that
     /// grows with the query's length rather than with the number of entries.
-    heads: BTreeMap<Path, BTreeSet<u64>>,
+    heads: BTreeMap<Path, Ids>,
+}
+
+/// The live ids under a head, of which there is always one. Most heads have no other, and need no set for it.
+#[derive(Clone, Drop)]
+struct Ids {
+    newest: u64,
+    /// All before it.
+    older: BTreeSet<u64>,
+}
+
+impl Ids {
+    /// Forgets `id`. It gives whether that was the last one.
+    fn remove(&mut self, id: u64) -> bool {
+        if id != self.newest {
+            self.older.remove(&id);
+            return false;
+        }
+        match self.older.pop_last() {
+            Some(newest) => {
+                self.newest = newest;
+                false
+            }
+            None => true,
+        }
+    }
 }
 
 impl AnnounceEncoder {
@@ -125,14 +150,11 @@ impl AnnounceEncoder {
             }
             keep = keep.saturating_add(1);
             if let Some(ids) = self.heads.get_mut(head) {
-                if let Some(id) = ids.last() {
-                    best = Some((keep, *id));
-                }
-                ids.insert(id);
+                best = Some((keep, ids.newest));
+                ids.older.insert(ids.newest);
+                ids.newest = id;
             } else if let Some(head) = suffix.head(keep) {
-                let mut ids = BTreeSet::new();
-                ids.insert(id);
-                self.heads.insert(head, ids);
+                self.heads.insert(head, Ids { newest: id, older: BTreeSet::new() });
             }
         }
         // Distances count back from the id this START takes.
@@ -148,13 +170,8 @@ impl AnnounceEncoder {
         }
         let Some(suffix) = self.live.remove(&id) else { return false };
         for head in suffix.heads() {
-            let last = if let Some(ids) = self.heads.get_mut(head) {
-                ids.remove(&id);
-                ids.is_empty()
-            } else {
-                false
-            };
-            if last {
+            let is_last = if let Some(ids) = self.heads.get_mut(head) { ids.remove(id) } else { false };
+            if is_last {
                 self.heads.remove(head);
             }
         }

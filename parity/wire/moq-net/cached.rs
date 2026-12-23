@@ -13,7 +13,12 @@ const NAMED: u64 = 12;
 /// What a group, a remembered eviction, a frame's slot and a segment of slots cost.
 pub fn costs() -> [u64; 4] {
     let [slot, segment] = group::slot_costs();
-    [cache::ENTRY_OVERHEAD, super::miss::LOST_OVERHEAD, slot, segment]
+    [
+        cache::ENTRY_OVERHEAD,
+        super::miss::LOST_OVERHEAD,
+        slot,
+        segment,
+    ]
 }
 
 fn size(track: &Producer, key: u64) -> u64 {
@@ -79,7 +84,11 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         .map(|index| {
             let of = if index < 2 { &local } else { &other };
             let info = Info::timed().with_priority(i8::try_from(index).unwrap());
-            (Producer::new(of.clone(), format!("{index}"), info), None, 0u64)
+            (
+                Producer::new(of.clone(), format!("{index}"), info),
+                None,
+                0u64,
+            )
         })
         .collect();
     let mut pins = Vec::new();

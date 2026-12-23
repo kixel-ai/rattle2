@@ -54,4 +54,7 @@ exports = [
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = ["moq_track::cases::engine_cases", "moq_track::script::cache_cases"]
+interpreted = [
+  "moq_track::cases::engine_cases",
+  "moq_track::script::cache_cases",
+]

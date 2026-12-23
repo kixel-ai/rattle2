@@ -280,7 +280,7 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 | wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 26, only compiled |
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | |
 
-`just ci` runs the first three columns, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
+`just ci` runs the first three columns, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
 
 ## The comb filter
 
@@ -423,7 +423,7 @@ We ran that in a copy of moq at [`7274b5e`](https://github.com/moq-dev/moq/tree/
 
 The pacer takes 7% fewer, as nothing in it checks for overflow. BBR3's `on_ack` takes 22% more: the translation copies whole structs where the original changes a field, and it takes an ACK's packets one by one. Each loss event allocates once, for the list of its packets.
 
-moq's next breaking release would have to say:
+**So moq keeps its own `kongest`**, and `lockstep` checks it against the translation. To ship the translation instead, moq's next breaking release would have to say:
 
 - `kongest`, and all that uses it, no longer compiles for 32-bit targets but wasm32. moq ships its CLI and its Android library for armv7, so that has to come first: `mir2rs` refuses it until we test it there.
 - `kio::clock::Instant` gets `to_nanos` and `from_nanos`, which only `kio` has now.

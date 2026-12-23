@@ -39,12 +39,15 @@ mapfile -t destructors < <(sed -n 's/^    drop "\(.*\)"$/\1/p' "$work/interface.
 } >&3
 # The interpreter uses one core, and no case sees another.
 split -n l/8 "$work/cases.txt" "$work/part."
+jobs=()
 for name in "${interpreted[@]}"; do
 	for part in "$work"/part.??; do
 		./mirtext run "$crate.mir" "$name" 1 <"$part" >"$work/${name##*::}.${part##*.}" &
+		jobs+=("$!")
 	done
 done
-for job in $(jobs -p); do wait "$job"; done
+# `jobs -p` can leave out one that has already failed.
+for job in "${jobs[@]}"; do wait "$job"; done
 for name in "${interpreted[@]}"; do
 	echo "== ${name##*::}.txt"
 	cat "$work/${name##*::}".??

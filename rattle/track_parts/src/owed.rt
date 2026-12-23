@@ -36,3 +36,16 @@ pub fn settle_all<T: Drop>(owed: &mut Vec<Owed<T>>, woken: &mut Vec<u64>)
         one.settle(woken);
     }
 }
+
+/// The first time at which one of them is woken even if nothing comes.
+#[inline]
+#[total]
+pub fn due(owed: &[Owed<u64>]) -> u64
+    ensures { (now : ℕ) → now < result → specs.AllAfter now owed.now }
+{
+    let mut due = u64::MAX;
+    'owed: for one in owed {
+        due = due.min(one.until);
+    }
+    due
+}

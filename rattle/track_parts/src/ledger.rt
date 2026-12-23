@@ -65,6 +65,8 @@ pub struct Ledger {
     ghost sums_are: { (i : ℕ) → specs.at sums i ≡ specs.share_of i entries },
     ghost sampled: { (stamps ≡ specs.stamps_of entries) × (count ≡ specs.count_of entries) },
     ghost few: { length entries ≤ 2 ^ 32 },
+    ghost fixed: { 6 ≤ length sums },
+    ghost sound: { (i : ℕ) (it : _) → get_elem? entries i ≡ Some it → specs.Known it (length sums) × (it.stamp < 2 ^ 64) },
 }
 
 impl Ledger {
@@ -100,7 +102,10 @@ impl Ledger {
     pub fn sum(&self, account: u32) -> u64
         ensures { result ≡ specs.share_of account self.now.entries }
     {
-        self.sums.get(account as usize).copied().unwrap_or(0)
+        if account as usize >= self.sums.len() {
+            return 0;
+        }
+        self.sums[account as usize]
     }
 
     /// The mean stamp of the sampled entries.
@@ -169,10 +174,11 @@ impl Ledger {
     fn is_vacant(&self, slot: u32) -> bool
         ensures { result ≡ true → (entry : _) × (get_elem? self.now.entries slot ≡ Some entry) × (entry.bytes ≡ 0) }
     {
-        match self.entries.get(slot as usize) {
-            Some(entry) => entry.bytes == 0 && !entry.sampled,
-            None => false,
+        if slot as usize >= self.entries.len() {
+            return false;
         }
+        let entry = self.entries[slot as usize];
+        entry.bytes == 0 && !entry.sampled
     }
 
     #[inline]
@@ -180,10 +186,10 @@ impl Ledger {
     pub fn entry(&self, bill: &Bill) -> Entry
         ensures { (entry : _) → get_elem? self.now.entries bill.now.slot ≡ Some entry → result ≡ entry }
     {
-        match self.entries.get(bill.slot as usize) {
-            Some(entry) => *entry,
-            None => Entry::new(0, FREE, 0),
+        if bill.slot as usize >= self.entries.len() {
+            return Entry::new(0, FREE, 0);
         }
+        self.entries[bill.slot as usize]
     }
 
     /// A bill counts for something else now. False, and nothing changes, if the budget has no room.
@@ -206,13 +212,16 @@ impl Ledger {
         if new.class as usize >= most || new.tab as usize >= most || new.pin as usize >= most {
             return false;
         }
-        let Some(entry) = self.entries.get_mut(bill.slot as usize) else { return false };
-        let old = *entry;
+        let slot = bill.slot as usize;
+        if slot >= self.entries.len() {
+            return false;
+        }
+        let old = self.entries[slot];
         let rest = self.used - old.bytes;
         if new.bytes > self.max - rest {
             return false;
         }
-        *entry = new;
+        self.entries[slot] = new;
         self.used = rest + new.bytes;
         let sums = self.sums.as_mut_slice();
         take(sums, old.class, old.bytes);

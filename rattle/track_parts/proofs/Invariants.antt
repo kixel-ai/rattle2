@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_parts.crate.given use
+    group-impl-Group-close-given, group-impl-Group-cool-given, group-impl-Group-shed-given, owed-due-given,
+    owed-settle_all-given, table-impl-Table-T-pop-given, tail-cancel-given
+from Rattle.track_parts.specs use AllAfter, SameWait, Weighed, wakers
+from RattleGenerated.Prelude use [], length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub owed-settle_all {𝓁} : (generics : _) → owed-settle_all-given {𝓁, _} generics
+owed-settle_all generics = record {
+  owed = λ now. now.woken.old ++ wakers now.owed.old ≡ now.args.woken.old ++ wakers now.args.owed.old;
+  owed-measure = λ now. length now.owed;
+}
+
+abbrev pub tail-cancel {𝓁} : tail-cancel-given {𝓁, _}
+tail-cancel = record {
+  waiters = λ now. record {
+    inside : now.at ≤ length now.waiters.old;
+    still : now.waiters.old ≡ now.args.waiters.old;
+    quiet : now.woken.old ≡ now.args.woken.old;
+  };
+  waiters-measure = λ now. length now.waiters - now.at;
+}
+
+-- What is left can only bring it forward.
+abbrev pub owed-due {𝓁} : owed-due-given {𝓁, _}
+owed-due = record {
+  owed = λ now. (time : ℕ) → time < now.due → AllAfter time now.owed-iterator → AllAfter time now.owed.now;
+}
+
+abbrev pub group-impl-Group-cool {𝓁} : group-impl-Group-cool-given {𝓁, _}
+group-impl-Group-cool = record {
+  head = λ now. record {
+    same : SameWait now.args.self.old now.self.old;
+    chunks : now.self.old.chunks ≡ now.args.self.old.chunks;
+    weighed : Weighed now.self.old;
+    less : now.self.old.bytes ≤ now.args.self.old.bytes;
+  };
+  head-measure = λ now. length now.self.head;
+}
+
+abbrev pub group-impl-Group-close {𝓁} : group-impl-Group-close-given {𝓁, _}
+group-impl-Group-close = record {
+  chunks = λ now. record { same : SameWait now.self-initial.old now.self.old; cold : now.self.old.head ≡ []; };
+  chunks-measure = λ now. length now.self.chunks;
+}
+
+abbrev pub group-impl-Group-shed {𝓁} : group-impl-Group-shed-given {𝓁, _}
+group-impl-Group-shed = record {
+  frames = λ now. SameWait now.args.self.old now.self.old;
+  frames-measure = λ now. length now.self.chunks;
+  chunks = λ now. record {
+    same : SameWait now.args.self.old now.self.old;
+    fewer : length now.self.old.chunks ≡ length now.self-initial.old.chunks - now.chunks-counter;
+  };
+}
+
+abbrev pub table-impl-Table-T-pop {𝓁} : (generics : _) → table-impl-Table-T-pop-given {𝓁, _} generics
+table-impl-Table-T-pop generics = record { places = λ _. 0 ≤ 0; places-measure = λ now. length now.self.places; }

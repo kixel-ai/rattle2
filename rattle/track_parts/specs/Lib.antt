@@ -76,3 +76,11 @@ size (chunk ∷ rest) = chunk.piece.len + size rest
 -- Only its waiters changed.
 abbrev pub SameChunks : (old new : group-Group) → Type 0
 SameChunks old new = new ≡ record old { waiters = new.waiters; epoch = new.epoch }
+
+-- What a group is while chunks leave it.
+abbrev pub Weighed : group-Group → Type 0
+Weighed it = (it.base + length it.chunks ≡ it.end) × (it.bytes ≡ size it.chunks + size it.head)
+
+-- It waits as before.
+abbrev pub SameWait : (old new : group-Group) → Type 0
+SameWait old new = (new.waiters ≡ old.waiters) × (new.end ≡ old.end) × (new.grows ≡ old.grows)

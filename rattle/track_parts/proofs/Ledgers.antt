@@ -1,0 +1,445 @@
+-- `ledger.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Ledgers ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_parts.crate.needs use
+    ledger-impl-Ledger-new-invariant_of-result-goal,
+    ledger-impl-Ledger-sum-returns-then-account-len-goal,
+    ledger-impl-Ledger-sum-returns-goal,
+    ledger-impl-Ledger-account-invariant_of-self-goal,
+    ledger-impl-Ledger-open-invariant_of-self-2-goal,
+    ledger-impl-Ledger-open-fill-2-requires-goal,
+    ledger-impl-Ledger-fill-returns-then-change-goal,
+    ledger-impl-Ledger-entry-returns-then-slot-len-goal,
+    ledger-impl-Ledger-change-returns-then-slot-len-clause-shrinks-goal,
+    ledger-impl-Ledger-change-overflow_sub-rest-goal,
+    ledger-impl-Ledger-change-returns-then-bytes-max-clause-shrinks-goal,
+    ledger-impl-Ledger-change-take-requires-goal,
+    ledger-impl-Ledger-change-take-2-requires-goal,
+    ledger-impl-Ledger-change-take-3-requires-goal,
+    ledger-impl-Ledger-change-give-requires-goal,
+    ledger-impl-Ledger-change-give-2-requires-goal,
+    ledger-impl-Ledger-change-give-3-requires-goal,
+    ledger-impl-Ledger-change-overflow_sub-stamps-goal,
+    ledger-impl-Ledger-change-overflow_sub-count-goal,
+    ledger-impl-Ledger-change-overflow_add-stamps-goal,
+    ledger-impl-Ledger-change-overflow_add-count-goal,
+    ledger-impl-Ledger-change-invariant_of-self-goal,
+    ledger-impl-Ledger-change-returns-goal,
+    ledger-take-overflow_sub-sums-goal,
+    ledger-take-returns-goal,
+    ledger-give-overflow_add-sums-goal,
+    ledger-give-returns-goal
+from Rattle.track_parts.crate.proofs.Sums use
+    at_found, at_past, at_push, at_set_sum, count_least, count_most, count_push, count_set, hit_most, hit_same, one_least,
+    at_zeros, part_none, pushed, share_least, share_one, share_push, share_set, stamps_least, stamps_most, stamps_push, stamps_set, used_least, used_push, used_set
+from Rattle.track_parts.specs use Known, at, count_in, count_of, hit, part_of, share_of, stamp_in, stamps_of, used_by
+from Rattle.track_parts.types use ledger-Entry, ledger-Ledger
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≥◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_drop, at_end, at_front, at_set, at_set_other, at_set_same, at_take, has_some, is_nil, with_last
+from native.List use elements, get_elem?, get_or, length-append, length-drop, length-set, length-take, lengths, replicate, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Entries : Type 0
+Entries = List ledger-Entry
+
+-- ---- `take` and `give`
+
+pub ledger-take-overflow_sub-sums {𝓁} : ledger-take-overflow_sub-sums-goal {𝓁}
+ledger-take-overflow_sub-sums known =
+    omega (at_found known.args.sums.old known.args.account known.element-sums.value known.element-sums.is, known.requires.1)
+
+pub ledger-take-returns {𝓁} : ledger-take-returns-goal {𝓁}
+ledger-take-returns known =
+    let old = known.args.sums.old in
+    let a = known.args.account in
+    let v = known.element-sums.value in
+    let is : at old a ≡ v = at_found old a v known.element-sums.is in
+    (ap length known.end-sums ∙ length-set old a (v - known.args.bytes),
+      λ i.
+        let now : at known.args.sums.new i ≡ cond (eqb a i) (v - known.args.bytes) (at old i) =
+          ap (λ all. at all i) known.end-sums ∙ at_set_sum old a i (v - known.args.bytes) known.requires.0 in
+        let there : a ≡ i → at old i ≡ v = λ same. ap (at old) (sym same) ∙ is in
+        let fits : known.args.bytes ≤ v = omega (is, known.requires.1) in
+        grind only (now, there, fits))
+
+pub ledger-give-overflow_add-sums {𝓁} : ledger-give-overflow_add-sums-goal {𝓁}
+ledger-give-overflow_add-sums known =
+    omega (at_found known.args.sums.old known.args.account known.element-sums.value known.element-sums.is, known.requires.1)
+
+pub ledger-give-returns {𝓁} : ledger-give-returns-goal {𝓁}
+ledger-give-returns known =
+    let old = known.args.sums.old in
+    let a = known.args.account in
+    let v = known.element-sums.value in
+    let is : at old a ≡ v = at_found old a v known.element-sums.is in
+    (ap length known.end-sums ∙ length-set old a (v + known.args.bytes),
+      λ i.
+        let now : at known.args.sums.new i ≡ cond (eqb a i) (v + known.args.bytes) (at old i) =
+          ap (λ all. at all i) known.end-sums ∙ at_set_sum old a i (v + known.args.bytes) known.requires.0 in
+        let there : a ≡ i → at old i ≡ v = λ same. ap (at old) (sym same) ∙ is in
+        grind only (now, there))
+
+-- ---- Small ones
+
+pub ledger-impl-Ledger-sum-returns-then-account-len {𝓁} : ledger-impl-Ledger-sum-returns-then-account-len-goal {𝓁}
+ledger-impl-Ledger-sum-returns-then-account-len known =
+    let ledger = known.args.self.now in
+    sym (at_past ledger.sums known.args.account (omega (known.if-account-len.is, known.len.ensures.value)))
+    ∙ known.ranges.self-invariant.sums_are known.args.account
+
+pub ledger-impl-Ledger-sum-returns {𝓁} : ledger-impl-Ledger-sum-returns-goal {𝓁}
+ledger-impl-Ledger-sum-returns known =
+    let ledger = known.args.self.now in
+    let found : get_elem? ledger.sums known.args.account ≡ Some known.element-value.value =
+      grind only (known.element-value.is, known.deref.ensures.value) in
+    sym (at_found ledger.sums known.args.account known.element-value.value found)
+    ∙ known.ranges.self-invariant.sums_are known.args.account
+
+pub ledger-impl-Ledger-entry-returns-then-slot-len {𝓁} : ledger-impl-Ledger-entry-returns-then-slot-len-goal {𝓁}
+ledger-impl-Ledger-entry-returns-then-slot-len known entry found =
+    absurd (omega (at_bound known.args.self.now.entries known.args.bill.now.slot found, known.if-slot-len.is,
+      known.len.ensures.value))
+
+-- ---- `change`
+
+abbrev Summed : List ℕ → Entries → Type 0
+Summed sums all = (i : ℕ) → at sums i ≡ share_of i all
+
+-- One account less, as `take` says it.
+abbrev Less : (before after : List ℕ) → (account bytes : ℕ) → Type 0
+Less before after account bytes = (i : ℕ) → at after i + hit account i bytes ≡ at before i
+
+abbrev More : (before after : List ℕ) → (account bytes : ℕ) → Type 0
+More before after account bytes = (i : ℕ) → at after i ≡ at before i + hit account i bytes
+
+first_take : (sums : List ℕ) (all : Entries) (slot : ℕ) (old : ledger-Entry) → Summed sums all → get_elem? all slot ≡ Some old
+    → old.bytes ≤ at sums old.class
+first_take sums all slot old is found =
+    omega (is old.class, share_one old.class all slot old found, hit_same old.class old.bytes)
+
+second_take : (sums s1 : List ℕ) (all : Entries) (slot : ℕ) (old : ledger-Entry) → Summed sums all → get_elem? all slot ≡ Some old
+    → Less sums s1 old.class old.bytes → old.bytes ≤ at s1 old.tab
+second_take sums s1 all slot old is found one =
+    omega (is old.tab, share_one old.tab all slot old found, hit_same old.tab old.bytes, one old.tab)
+
+third_take : (sums s1 s2 : List ℕ) (all : Entries) (slot : ℕ) (old : ledger-Entry) → Summed sums all → get_elem? all slot ≡ Some old
+    → Less sums s1 old.class old.bytes → Less s1 s2 old.tab old.bytes → old.bytes ≤ at s2 old.pin
+third_take sums s1 s2 all slot old is found one two =
+    omega (is old.pin, share_one old.pin all slot old found, hit_same old.pin old.bytes, one old.pin, two old.pin)
+
+-- What no account passes while it changes.
+few_taken : (sums s1 s2 s3 : List ℕ) (all : Entries) (old : ledger-Entry) (i : ℕ) → Summed sums all → used_by all ≤ 2 ^ 61
+    → Less sums s1 old.class old.bytes → Less s1 s2 old.tab old.bytes → Less s2 s3 old.pin old.bytes → at s3 i ≤ 3 * 2 ^ 61
+few_taken sums s1 s2 s3 all old i is fits one two three = omega (is i, share_least i all, fits, one i, two i, three i)
+
+summed_after : (sums s1 s2 s3 s4 s5 s6 : List ℕ) (all : Entries) (slot : ℕ) (old new : ledger-Entry)
+    → Summed sums all → get_elem? all slot ≡ Some old
+    → Less sums s1 old.class old.bytes → Less s1 s2 old.tab old.bytes → Less s2 s3 old.pin old.bytes
+    → More s3 s4 new.class new.bytes → More s4 s5 new.tab new.bytes → More s5 s6 new.pin new.bytes
+    → Summed s6 (set all slot new)
+summed_after sums s1 s2 s3 s4 s5 s6 all slot old new is found one two three four five six i =
+    omega (is i, share_set i all slot old new found, one i, two i, three i, four i, five i, six i)
+
+pub ledger-impl-Ledger-change-returns-then-slot-len-clause-shrinks {𝓁} : ledger-impl-Ledger-change-returns-then-slot-len-clause-shrinks-goal {𝓁}
+ledger-impl-Ledger-change-returns-then-slot-len-clause-shrinks known old found _ _ =
+    absurd (omega (at_bound known.args.self.old.entries known.args.bill.now.slot found, known.if-slot-len.is, known.slot.is,
+      known.len.ensures.value))
+
+pub ledger-impl-Ledger-change-overflow_sub-rest {𝓁} : ledger-impl-Ledger-change-overflow_sub-rest-goal {𝓁}
+ledger-impl-Ledger-change-overflow_sub-rest known =
+    let all = known.args.self.old.entries in
+    let found : get_elem? all known.slot.result ≡ Some known.element-value.value =
+      grind only (known.element-value.is, known.deref-old.ensures.value) in
+    omega (used_least all known.slot.result known.element-value.value found, known.ranges.self-invariant.used_is)
+
+pub ledger-impl-Ledger-change-returns-then-bytes-max-clause-shrinks {𝓁} : ledger-impl-Ledger-change-returns-then-bytes-max-clause-shrinks-goal {𝓁}
+ledger-impl-Ledger-change-returns-then-bytes-max-clause-shrinks known old found _ less =
+    let all = known.args.self.old.entries in
+    let there : get_elem? all known.args.bill.now.slot ≡ Some known.element-value.value =
+      grind only (known.element-value.is, known.deref-old.ensures.value, known.slot.is) in
+    let same : old.bytes ≡ known.element-value.value.bytes = grind only (found, there) in
+    absurd (omega (used_least all known.args.bill.now.slot old found, known.ranges.self-invariant.used_is, same, less,
+      known.if-bytes-max.is, known.rest.is, known.ranges.self-invariant.within))
+
+pub ledger-impl-Ledger-change-take-requires {𝓁} : ledger-impl-Ledger-change-take-requires-goal {𝓁}
+ledger-impl-Ledger-change-take-requires known =
+    let all = known.args.self.old.entries in
+    let old = known.element-value.value in
+    let found : get_elem? all known.slot.result ≡ Some old = grind only (known.element-value.is, known.deref-old.ensures.value) in
+    rw known.as_mut_slice-sums.ensures.before
+      ((known.ranges.self-invariant.sound known.slot.result old found).0.0,
+        first_take known.args.self.old.sums all known.slot.result old known.ranges.self-invariant.sums_are found)
+
+pub ledger-impl-Ledger-change-take-2-requires {𝓁} : ledger-impl-Ledger-change-take-2-requires-goal {𝓁}
+ledger-impl-Ledger-change-take-2-requires known =
+    let all = known.args.self.old.entries in
+    let old = known.element-value.value in
+    let found : get_elem? all known.slot.result ≡ Some old = grind only (known.element-value.is, known.deref-old.ensures.value) in
+    let one : Less known.args.self.old.sums known.borrow-take.new old.class old.bytes =
+      λ i. known.take.ensures.value.1 i ∙ ap (λ all. at all i) known.as_mut_slice-sums.ensures.before in
+    let sized : length known.borrow-take.new ≡ length known.args.self.old.sums =
+      known.take.ensures.value.0 ∙ ap length known.as_mut_slice-sums.ensures.before in
+    (omega (sized, (known.ranges.self-invariant.sound known.slot.result old found).0.1),
+      second_take known.args.self.old.sums known.borrow-take.new all known.slot.result old known.ranges.self-invariant.sums_are found one)
+
+pub ledger-impl-Ledger-change-take-3-requires {𝓁} : ledger-impl-Ledger-change-take-3-requires-goal {𝓁}
+ledger-impl-Ledger-change-take-3-requires known =
+    let all = known.args.self.old.entries in
+    let old = known.element-value.value in
+    let found : get_elem? all known.slot.result ≡ Some old = grind only (known.element-value.is, known.deref-old.ensures.value) in
+    let one : Less known.args.self.old.sums known.borrow-take.new old.class old.bytes =
+      λ i. known.take.ensures.value.1 i ∙ ap (λ all. at all i) known.as_mut_slice-sums.ensures.before in
+    let sized : length known.borrow-take-2.new ≡ length known.args.self.old.sums =
+      known.take-2.ensures.value.0 ∙ known.take.ensures.value.0 ∙ ap length known.as_mut_slice-sums.ensures.before in
+    (omega (sized, (known.ranges.self-invariant.sound known.slot.result old found).0.2),
+      third_take known.args.self.old.sums known.borrow-take.new known.borrow-take-2.new all known.slot.result old
+        known.ranges.self-invariant.sums_are found one known.take-2.ensures.value.1)
+
+pub ledger-impl-Ledger-change-give-requires {𝓁} : ledger-impl-Ledger-change-give-requires-goal {𝓁}
+ledger-impl-Ledger-change-give-requires known =
+    let ledger = known.args.self.old in
+    let old = known.element-value.value in
+    let new = known.args.new in
+    let one : Less ledger.sums known.borrow-take.new old.class old.bytes =
+      λ i. known.take.ensures.value.1 i ∙ ap (λ all. at all i) known.as_mut_slice-sums.ensures.before in
+    let few : at known.borrow-take-3.new new.class ≤ 3 * 2 ^ 61 =
+      few_taken ledger.sums known.borrow-take.new known.borrow-take-2.new known.borrow-take-3.new ledger.entries old new.class
+        known.ranges.self-invariant.sums_are (omega (known.ranges.self-invariant.used_is, known.ranges.self-invariant.within))
+        one known.take-2.ensures.value.1 known.take-3.ensures.value.1 in
+    let sized : length known.borrow-take-3.new ≡ length ledger.sums =
+      known.take-3.ensures.value.0 ∙ known.take-2.ensures.value.0 ∙ known.take.ensures.value.0
+        ∙ ap length known.as_mut_slice-sums.ensures.before in
+    (omega (sized, known.if-class-most.is, known.len-most.ensures.value),
+      omega (few, known.if-bytes-max.is, known.ranges.self-invariant.within))
+
+pub ledger-impl-Ledger-change-give-2-requires {𝓁} : ledger-impl-Ledger-change-give-2-requires-goal {𝓁}
+ledger-impl-Ledger-change-give-2-requires known =
+    let ledger = known.args.self.old in
+    let old = known.element-value.value in
+    let new = known.args.new in
+    let one : Less ledger.sums known.borrow-take.new old.class old.bytes =
+      λ i. known.take.ensures.value.1 i ∙ ap (λ all. at all i) known.as_mut_slice-sums.ensures.before in
+    let few : at known.borrow-take-3.new new.tab ≤ 3 * 2 ^ 61 =
+      few_taken ledger.sums known.borrow-take.new known.borrow-take-2.new known.borrow-take-3.new ledger.entries old new.tab
+        known.ranges.self-invariant.sums_are (omega (known.ranges.self-invariant.used_is, known.ranges.self-invariant.within))
+        one known.take-2.ensures.value.1 known.take-3.ensures.value.1 in
+    let sized : length known.borrow-give.new ≡ length ledger.sums =
+      known.give.ensures.value.0 ∙ known.take-3.ensures.value.0 ∙ known.take-2.ensures.value.0 ∙ known.take.ensures.value.0
+        ∙ ap length known.as_mut_slice-sums.ensures.before in
+    (omega (sized, known.if-tab-most.is, known.len-most.ensures.value),
+      omega (few, known.if-bytes-max.is, known.ranges.self-invariant.within, known.give.ensures.value.1 new.tab,
+        hit_most new.class new.tab new.bytes))
+
+pub ledger-impl-Ledger-change-give-3-requires {𝓁} : ledger-impl-Ledger-change-give-3-requires-goal {𝓁}
+ledger-impl-Ledger-change-give-3-requires known =
+    let ledger = known.args.self.old in
+    let old = known.element-value.value in
+    let new = known.args.new in
+    let one : Less ledger.sums known.borrow-take.new old.class old.bytes =
+      λ i. known.take.ensures.value.1 i ∙ ap (λ all. at all i) known.as_mut_slice-sums.ensures.before in
+    let few : at known.borrow-take-3.new new.pin ≤ 3 * 2 ^ 61 =
+      few_taken ledger.sums known.borrow-take.new known.borrow-take-2.new known.borrow-take-3.new ledger.entries old new.pin
+        known.ranges.self-invariant.sums_are (omega (known.ranges.self-invariant.used_is, known.ranges.self-invariant.within))
+        one known.take-2.ensures.value.1 known.take-3.ensures.value.1 in
+    let sized : length known.borrow-give-2.new ≡ length ledger.sums =
+      known.give-2.ensures.value.0 ∙ known.give.ensures.value.0 ∙ known.take-3.ensures.value.0 ∙ known.take-2.ensures.value.0
+        ∙ known.take.ensures.value.0 ∙ ap length known.as_mut_slice-sums.ensures.before in
+    (omega (sized, known.if-pin-most.is, known.len-most.ensures.value),
+      omega (few, known.if-bytes-max.is, known.ranges.self-invariant.within, known.give.ensures.value.1 new.pin,
+        known.give-2.ensures.value.1 new.pin, hit_most new.class new.pin new.bytes, hit_most new.tab new.pin new.bytes))
+
+pub ledger-impl-Ledger-change-overflow_sub-stamps {𝓁} : ledger-impl-Ledger-change-overflow_sub-stamps-goal {𝓁}
+ledger-impl-Ledger-change-overflow_sub-stamps known =
+    let all = known.args.self.old.entries in
+    let old = known.element-value.value in
+    let found : get_elem? all known.slot.result ≡ Some old = grind only (known.element-value.is, known.deref-old.ensures.value) in
+    let its : stamp_in old ≡ old.stamp = grind only known.if-sampled.is in
+    omega (stamps_least all known.slot.result old found, its, known.ranges.self-invariant.sampled.0)
+
+pub ledger-impl-Ledger-change-overflow_sub-count {𝓁} : ledger-impl-Ledger-change-overflow_sub-count-goal {𝓁}
+ledger-impl-Ledger-change-overflow_sub-count known =
+    let all = known.args.self.old.entries in
+    let old = known.element-value.value in
+    let found : get_elem? all known.slot.result ≡ Some old = grind only (known.element-value.is, known.deref-old.ensures.value) in
+    let its : count_in old ≡ 1 = grind only known.if-sampled.is in
+    omega (count_least all known.slot.result old found, its, known.ranges.self-invariant.sampled.1)
+
+pub ledger-impl-Ledger-change-overflow_add-stamps {𝓁} : ledger-impl-Ledger-change-overflow_add-stamps-goal {𝓁}
+ledger-impl-Ledger-change-overflow_add-stamps known =
+    let ledger = known.args.self.old in
+    let most = stamps_most ledger.entries (λ i it at. (known.ranges.self-invariant.sound i it at).1) in
+    let less : known.if-sampled.self-stamps ≤ ledger.stamps =
+      elim known.if-sampled.branch [ inl way ↦ omega way.self-stamps-is | inr way ↦ omega way.self-stamps-is ] in
+    omega (most, less, known.ranges.self-invariant.few, known.ranges.self-invariant.sampled.0, known.ranges.new-stamp)
+
+pub ledger-impl-Ledger-change-overflow_add-count {𝓁} : ledger-impl-Ledger-change-overflow_add-count-goal {𝓁}
+ledger-impl-Ledger-change-overflow_add-count known =
+    let ledger = known.args.self.old in
+    let less : known.if-sampled.self-count ≤ ledger.count =
+      elim known.if-sampled.branch [ inl way ↦ omega way.self-count-is | inr way ↦ omega way.self-count-is ] in
+    omega (count_most ledger.entries, less, known.ranges.self-invariant.few, known.ranges.self-invariant.sampled.1)
+
+pub ledger-impl-Ledger-change-returns {𝓁} : ledger-impl-Ledger-change-returns-goal {𝓁}
+ledger-impl-Ledger-change-returns known =
+    let ledger = known.args.self.old in
+    let old = known.element-value.value in
+    let found : get_elem? ledger.entries known.args.bill.now.slot ≡ Some old =
+      grind only (known.element-value.is, known.deref-old.ensures.value, known.slot.is) in
+    let entries : known.args.self.new.entries ≡ set ledger.entries known.args.bill.now.slot known.args.new =
+      grind only (known.end-self, known.deref_mut.ensures.after, known.deref_mut.ensures.before, known.end-value, known.slot.is) in
+    let used : known.args.self.new.used ≡ known.rest.result + known.args.new.bytes = grind only known.end-self in
+    (old, found, entries,
+      omega (used, known.rest.is, used_least ledger.entries known.args.bill.now.slot old found, known.ranges.self-invariant.used_is))
+
+pub ledger-impl-Ledger-change-invariant_of-self {𝓁} : ledger-impl-Ledger-change-invariant_of-self-goal {𝓁}
+ledger-impl-Ledger-change-invariant_of-self known =
+    let ledger = known.args.self.old in
+    let all = ledger.entries in
+    let slot = known.slot.result in
+    let old = known.element-value.value in
+    let new = known.args.new in
+    let held = known.ranges.self-invariant in
+    let found : get_elem? all slot ≡ Some old = grind only (known.element-value.is, known.deref-old.ensures.value) in
+    let now : known.borrow-deref_mut.new ≡ set all slot new =
+      grind only (known.deref_mut.ensures.after, known.deref_mut.ensures.before, known.end-value) in
+    let sums : known.borrow-as_mut_slice.new ≡ known.borrow-give-3.new = known.as_mut_slice-sums.ensures.after ∙ known.end-sums in
+    let sized : length known.borrow-give-3.new ≡ length ledger.sums =
+      known.give-3.ensures.value.0 ∙ known.give-2.ensures.value.0 ∙ known.give.ensures.value.0 ∙ known.take-3.ensures.value.0
+        ∙ known.take-2.ensures.value.0 ∙ known.take.ensures.value.0 ∙ ap length known.as_mut_slice-sums.ensures.before in
+    let one : Less ledger.sums known.borrow-take.new old.class old.bytes =
+      λ i. known.take.ensures.value.1 i ∙ ap (λ all. at all i) known.as_mut_slice-sums.ensures.before in
+    let use_set = used_set all slot old new found in
+    let old_least = used_least all slot old found in
+    let stamps : known.if-sampled-2.self-stamps ≡ stamps_of (set all slot new) =
+      let was : known.if-sampled.self-stamps + stamp_in old ≡ stamps_of all =
+        elim known.if-sampled.branch [
+          | inl way ↦ let its : stamp_in old ≡ old.stamp = grind only way.if-sampled.is in
+              omega (its, way.self-stamps-is, held.sampled.0, stamps_least all slot old found)
+          | inr way ↦ let its : stamp_in old ≡ 0 = grind only way.if-sampled.is in
+              omega (its, way.self-stamps-is, held.sampled.0)
+          ] in
+      let will : known.if-sampled-2.self-stamps ≡ known.if-sampled.self-stamps + stamp_in new =
+        elim known.if-sampled-2.branch [
+          | inl way ↦ let its : stamp_in new ≡ new.stamp = grind only way.if-sampled-2.is in omega (its, way.self-stamps-is)
+          | inr way ↦ let its : stamp_in new ≡ 0 = grind only way.if-sampled-2.is in omega (its, way.self-stamps-is)
+          ] in
+      omega (was, will, stamps_set all slot old new found) in
+    let count : known.if-sampled-2.self-count ≡ count_of (set all slot new) =
+      let was : known.if-sampled.self-count + count_in old ≡ count_of all =
+        elim known.if-sampled.branch [
+          | inl way ↦ let its : count_in old ≡ 1 = grind only way.if-sampled.is in
+              omega (its, way.self-count-is, held.sampled.1, count_least all slot old found)
+          | inr way ↦ let its : count_in old ≡ 0 = grind only way.if-sampled.is in
+              omega (its, way.self-count-is, held.sampled.1)
+          ] in
+      let will : known.if-sampled-2.self-count ≡ known.if-sampled.self-count + count_in new =
+        elim known.if-sampled-2.branch [
+          | inl way ↦ let its : count_in new ≡ 1 = grind only way.if-sampled-2.is in omega (its, way.self-count-is)
+          | inr way ↦ let its : count_in new ≡ 0 = grind only way.if-sampled-2.is in omega (its, way.self-count-is)
+          ] in
+      omega (was, will, count_set all slot old new found) in
+    rw (now, sums) (record {
+      within = (omega (known.if-bytes-max.is, known.rest.is, held.within, old_least, held.used_is), held.within.1);
+      used_is = omega (use_set, known.rest.is, held.used_is, old_least);
+      sums_are = summed_after ledger.sums known.borrow-take.new known.borrow-take-2.new known.borrow-take-3.new
+        known.borrow-give.new known.borrow-give-2.new known.borrow-give-3.new all slot old new held.sums_are found one
+        known.take-2.ensures.value.1 known.take-3.ensures.value.1 known.give.ensures.value.1 known.give-2.ensures.value.1
+        known.give-3.ensures.value.1;
+      sampled = (stamps, count);
+      few = omega (length-set all slot new, held.few);
+      fixed = omega (sized, held.fixed);
+      sound = λ i it at. elim (at_set all slot i new at) [
+        | inl here ↦
+          let is : new ≡ it = grind only here in
+          let new_is : Known new (length known.borrow-give-3.new) × (new.stamp < 2 ^ 64) =
+            ((omega (sized, known.if-class-most.is, known.len-most.ensures.value),
+              omega (sized, known.if-tab-most.is, known.len-most.ensures.value),
+              omega (sized, known.if-pin-most.is, known.len-most.ensures.value)), known.ranges.new-stamp) in
+          subst (λ (it : ledger-Entry). Known it (length known.borrow-give-3.new) × (it.stamp < 2 ^ 64)) is new_is
+        | inr other ↦ rw sized (held.sound i it other.1)
+        ];
+    })
+
+-- ---- `new`, `account`, `open` and `fill`
+
+pub ledger-impl-Ledger-new-invariant_of-result {𝓁} : ledger-impl-Ledger-new-invariant_of-result-goal {𝓁}
+ledger-impl-Ledger-new-invariant_of-result known =
+    rw (known.new.ensures.value, known.zeroed-sums.ensures.elements) (record {
+      within = (omega, omega known.min.ensures.value);
+      used_is = refl;
+      sums_are = λ i. at_zeros 6 i;
+      sampled = (refl, refl);
+      few = omega;
+      fixed = omega (ap length known.zeroed-sums.ensures.elements, known.zeroed-sums.ensures.len);
+      sound = λ i it at. absurd (omega (at_bound [] i at));
+    })
+
+pub ledger-impl-Ledger-account-invariant_of-self {𝓁} : ledger-impl-Ledger-account-invariant_of-self-goal {𝓁}
+ledger-impl-Ledger-account-invariant_of-self known =
+    let ledger = known.args.self.old in
+    let held = known.ranges.self-invariant in
+    rw known.push.ensures.value (record {
+      within = held.within;
+      used_is = held.used_is;
+      sums_are = λ i. at_push ledger.sums i ∙ held.sums_are i;
+      sampled = held.sampled;
+      few = held.few;
+      fixed = omega (held.fixed, length-append ledger.sums [ 0 ]);
+      sound = λ i it at.
+        let was = held.sound i it at in
+        let more : length (ledger.sums ++ [ 0 ]) ≡ length ledger.sums + 1 = length-append ledger.sums [ 0 ] in
+        ((omega (was.0.0, more), omega (was.0.1, more), omega (was.0.2, more)), was.1);
+    })
+
+pub ledger-impl-Ledger-open-invariant_of-self-2 {𝓁} : ledger-impl-Ledger-open-invariant_of-self-2-goal {𝓁}
+ledger-impl-Ledger-open-invariant_of-self-2 known =
+    let ledger = known.args.self.old in
+    let all = ledger.entries in
+    let held = known.ranges.self-invariant in
+    let none : ledger-Entry = record { bytes = 0; class = 0; tab = 0; pin = 0; stamp = 0; sampled = false } in
+    let is : known.new-none.result ≡ none = known.new-none.ensures.value in
+    let some : 0 < length ledger.sums = omega held.fixed in
+    rw (known.push.ensures.value, is) (record {
+      within = held.within;
+      used_is = omega (used_push all none, held.used_is);
+      sums_are = λ i. held.sums_are i ∙ sym (omega (share_push i all none, part_none i));
+      sampled = (omega (held.sampled.0, stamps_push all none), omega (held.sampled.1, count_push all none));
+      few =
+        let next : known.in_ok-slot.field-0 ≡ length all =
+          grind only (known.try_from.ensures.value, known.ok-slot.ensures.value, known.in_ok-slot.is, known.len.ensures.value) in
+        omega (next, known.ranges-value-field-0.value, length-append all [ none ]);
+      fixed = held.fixed;
+      sound = λ i it at. elim (pushed all none i it at) [
+        | inl was ↦ held.sound i it was
+        | inr is ↦ subst (λ (it : ledger-Entry). Known it (length ledger.sums) × (it.stamp < 2 ^ 64)) is
+            ((some, some, some), omega)
+        ];
+    })
+
+pub ledger-impl-Ledger-open-fill-2-requires {𝓁} : ledger-impl-Ledger-open-fill-2-requires-goal {𝓁}
+ledger-impl-Ledger-open-fill-2-requires known =
+    let next : known.in_ok-slot.field-0 ≡ length known.args.self.old.entries =
+      grind only (known.try_from.ensures.value, known.ok-slot.ensures.value, known.in_ok-slot.is, known.len.ensures.value) in
+    (known.new-none.result, rw (known.push.ensures.value, next) (at_end known.args.self.old.entries known.new-none.result), ap (λ (it : ledger-Entry). it.bytes) known.new-none.ensures.value)
+
+chosen : {A B : Type 0} (b : Bool) → b ≡ true → cond b A B → A
+chosen {A} {B} b is one = subst (λ b. cond b A B) is one
+
+pub ledger-impl-Ledger-fill-returns-then-change {𝓁} : ledger-impl-Ledger-fill-returns-then-change-goal {𝓁}
+ledger-impl-Ledger-fill-returns-then-change known =
+    let ledger = known.args.self.old in
+    let did = chosen known.change.result known.if-change.is known.change.ensures.value in
+    let vacant : ledger-Entry = known.requires.0 in
+    let same : did.0.bytes ≡ 0 =
+      ap (λ (it : ledger-Entry). it.bytes) (let is : did.0 ≡ vacant = grind only (did.1, known.requires.1) in is) ∙ known.requires.2 in
+    (ap (λ (it : ledger-Ledger). get_elem? it.entries known.args.slot) known.end-self
+        ∙ ap (λ it. get_elem? it known.args.slot) did.2
+        ∙ at_set_same ledger.entries known.args.slot known.args.entry (at_bound ledger.entries known.args.slot did.1),
+      omega (ap (λ (it : ledger-Ledger). it.used) known.end-self, did.3, same))

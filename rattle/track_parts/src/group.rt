@@ -1,6 +1,6 @@
 //! One group: its chunks, and the readers that wait at its end.
 
-use crate::owed::{Owed, settle_all};
+use crate::owed::{Owed, due, settle_all};
 use crate::slots::{Price, Slots};
 use crate::tail::cancel;
 use slab::store::{SliceRef, StreamSlab};
@@ -173,12 +173,13 @@ impl Group {
             ]
         }
     {
-        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - bytes.len() as u64 {
+        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 {
             return None;
         }
         let piece = store.append(bytes)?;
         let count = piece.len();
         let last = last && count as usize == bytes.len();
+        self.wake(woken);
         let end = self.end;
         if self.slots.reserve(end) {
             self.slots_cost = self.slots.cost(self.base, self.price);
@@ -190,7 +191,6 @@ impl Group {
             self.newest = self.partial;
             self.partial = self.end;
         }
-        self.wake(woken);
         Some(count)
     }
 
@@ -247,10 +247,7 @@ impl Group {
     pub fn expire(&mut self, now: u64, woken: &mut Vec<u64>) -> u64
         ensures { specs.AllAfter now self.new.waiters }
     {
-        let mut due = u64::MAX;
-        'waiters: for owed in self.waiters.iter() {
-            due = due.min(owed.until);
-        }
+        let due = due(&self.waiters);
         if due > now {
             return due;
         }
@@ -334,6 +331,7 @@ impl Group {
     fn pop(&mut self, store: &mut StreamSlab, is_head: bool)
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
         ensures chunks { length self.new.chunks ≡ length self.old.chunks - 1 }
+        ensures head { is_head ≡ false → self.new.head ≡ self.old.head }
     {
         let Some(chunk) = self.chunks.pop_front() else { return };
         self.base += 1;
@@ -351,6 +349,7 @@ impl Group {
     /// Drops the head. Gives how much less the group costs.
     #[total]
     pub fn cool(&mut self, store: &mut StreamSlab) -> u64
+        ensures cold { self.new.head ≡ [] }
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
     {
         let before = self.bytes;

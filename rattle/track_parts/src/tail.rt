@@ -1,6 +1,6 @@
 //! Where a track's readers wait when there is no group to wait in: for the next group, or for one that is late.
 
-use crate::owed::{Owed, settle_all};
+use crate::owed::{Owed, due, settle_all};
 
 /// Readers that wait for a group that nobody has yet.
 ///
@@ -104,6 +104,7 @@ impl Tail {
 #[total]
 pub fn cancel(waiters: &mut Vec<Owed<u64>>, reader: u32, woken: &mut Vec<u64>)
     ensures keeps { (first last : ℕ) → specs.AllIn first last waiters.old → specs.AllIn first last waiters.new }
+    ensures fewer { length waiters.new ≤ length waiters.old }
     ensures counted { length woken.new + length waiters.new ≡ length woken.old + length waiters.old }
 {
     let mut at = 0;
@@ -181,10 +182,7 @@ impl Gap {
     pub fn expire(&mut self, now: u64, woken: &mut Vec<u64>) -> u64
         ensures { specs.AllAfter now self.new.waiters }
     {
-        let mut due = u64::MAX;
-        'waiters: for owed in self.waiters.iter() {
-            due = due.min(owed.until);
-        }
+        let due = due(&self.waiters);
         if due > now {
             return due;
         }

@@ -44,7 +44,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
 
-**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
 `tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
@@ -358,7 +358,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 | The Rust that we translate it to does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
 | It answers as Rust's `rangemap` 1.10 does | **Tested** on the same inputs and on [3,000 random ones](generated/rangemap/tests/cases.rs) of up to 200 operations each, 200 of them in debug |
 
-The goals hold for a 32-bit and a 64-bit `usize`, but `alloc`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
+The goals hold for a 32-bit and a 64-bit `usize`, but `core`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
 
 It differs from Rust's `rangemap` in what it does with an empty range, which has no keys: Rust's panics. It gives ranges by value, and has no `union`, `intersection` or `into_iter`, which moq doesn't use. Rattle crates use it directly. `mir2rs` exports no type parameters, so [`generated/rangemap`](generated/rangemap) has only the test cases for Rust to call, and a Rust user would need a concrete wrapper first.
 
@@ -655,11 +655,36 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 | Each step on a route or a claim is [the rule](rattle/kixel_route/specs/Rule.antt): offering, taking, exporting, adopting, joining and ordering | **Proven**, for paths of any length. `kixel-net`'s Kani harnesses say it up to a few hops, and at the limit |
 | No route that follows the rule meets a node twice or crosses more than 32, even if every node acts on old news, and no relay is twice on a claim's chain | **Proven** [of the rule](rattle/kixel_route/proofs/Rule.antt): `walk-has-no-loop`, `walk-is-short` and `adopted-has-no-loop` |
 | No link improves a route, and one that costs something makes it worse | **Proven** of the rule. It's what `kixel-net`'s Agda proof of convergence needs of it |
-| Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. We wrote its rule again by hand. The two agree on [the 649 cases](rattle/kixel_route/proofs/Vectors.antt) that tie `kixel-net`'s router to that proof, which Agda and Rattle's prover each compute |
+| Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. But [its rule is ours](#the-rule-of-the-agda-proof) |
 | `below`, `below_set` and `has_below` find what a scan of the whole map does | **Proven**. The other lookups by prefix are only **tested**, against `kixel-net`'s and some a scan ([quest](quest/m3/kixel-net-route.md)) |
 | The router and the node keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end, don't panic and keep no route through themselves that a neighbour sent ([quest](quest/m3/kixel-net-route.md)) |
 | Restating claims stops because nothing is left, and not after its limit of turns | **Tested**: `Router::is_settled`. `kixel-net` has no limit |
 | All of it does the same as `kixel-net` and `moq-net` | **Tested** by `just route`: 500,000 random scripts for each of five parts. They reach 96% of the router's lines, 91% of the node's and 89% of the outbox's |
+
+### The rule of the Agda proof
+
+`kixel-net` proves in Agda that relays settle, for a rule that it states there. `just route-algebra` translates that rule to AnTT, and Rattle's prover checks that ours equals it.
+
+| Step | How we know |
+|---|---|
+| Agda's rule converges | **Proven** by `kixel-net` in Agda. We don't run Agda |
+| [`AgdaRoute.antt`](rattle/kixel_route/proofs/AgdaRoute.antt) and [`AgdaClaim.antt`](rattle/kixel_route/proofs/AgdaClaim.antt) are Agda's rule | **Tested**. [`agda.py`](rattle/agda.py) writes them from `Route.agda`, `Claim.agda` and `Increasing.agda`, and refuses what it doesn't know. What Agda's libraries and `Order.agda` define is [by hand](rattle/kixel_route/proofs/Agda.antt). The translation gives Agda's result in all 649 cases that tie the proof to `kixel-net`'s router |
+| Our rule for a route is that one: a node's own, each step, and the better of two | **Proven** for [every route that nodes can hold](rattle/kixel_route/proofs/BridgeRoute.antt), of any length and over any link |
+| Our rule for a claim is that one: given by its publisher or across a grant, taken over a route in a domain, and the better of two | **Proven** for [every claim within the limits below](rattle/kixel_route/proofs/BridgeClaim.antt) |
+| The code's steps are our rule | **Proven**, as above. That the router calls them as the rule says is **tested** |
+
+The proofs that the rules are equal assume, and don't show of the router, that:
+
+- A session that is closed by name is below a floor too. Agda knows only floors. `kixel-net` tests this.
+- No next hop is in use yet. The router prefers that one among equals, and the order in `Route.agda` has no such thing. `kixel-net` proves in `Sticky.agda` that the rule still settles with it, which we don't translate.
+- Two routes to choose from come from different neighbours, and two claims differ in their claimant or giver.
+- A priority is at most 127, as an `i8` is.
+- A claim's cost stays below its cap of 2^62 - 1, where ours saturates and Agda's goes on.
+- A claim's chain names no relay twice, and one taken within a domain ends with its announcer and doesn't name the receiver, which Agda refuses and ours doesn't.
+
+Agda has no unavailable claims, so nothing here speaks of those. Its down links and the step in which a publisher sets a claim's run have no counterpart in our rule.
+
+**It sees differences that the cases miss.** `just route-algebra-bugs` plants six, such as a cost that stops one short of the limit, or a loop that is allowed past 16 links. All 649 cases still pass, and only the proofs that the rules are equal refuse them. Of four mistakes in the translation, a case shows each.
 
 **The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
@@ -810,7 +835,8 @@ just auth-bugs                  # check that Rattle refuses planted bugs in moq_
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
 just route                      # compare the route layer with kixel-net and moq-net on random scripts
 just route-bugs                 # check that Rattle refuses planted bugs in the route layer, and that its interpreter sees them
-just route-algebra              # write the cases of kixel-net's Agda proof again, which `just prove` checks
+just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
+just route-algebra-bugs         # check that Rattle refuses planted differences between that rule and ours
 just route-record               # record their answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
@@ -827,6 +853,7 @@ just first-programs             # translate Rattle's first programs, and compare
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes
+just stdlib32                   # see what fails of it for pointers of 32 bits
 just bootstrap                  # build the compiler from source instead, which takes hours
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```

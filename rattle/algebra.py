@@ -1,14 +1,36 @@
 #!/usr/bin/env python3
 """algebra.py ROUTE_ALGEBRA
 
-Writes `kixel_route/proofs/Vectors.antt` from `Vectors.agda` and `ClaimVectors.agda` in moq's `kixel-net/verify/route-algebra`.
-These are results of kixel-net's router that its Agda proof computes too. Here our rule has to. `Algebra.antt` says how."""
+Writes into `kixel_route/proofs`, from moq's `kixel-net/verify/route-algebra`:
+
+- `Vectors.antt`, from `Vectors.agda` and `ClaimVectors.agda`. These are results of kixel-net's router that its Agda proof
+  computes too. Here our rule has to. `Algebra.antt` says how.
+- `AgdaRoute.antt` and `AgdaClaim.antt`, the rule of `Route.agda` and `Claim.agda` itself, which `agda.py` translates. It has
+  to compute the same cases. `BridgeRoute.antt` and `BridgeClaim.antt` prove that our rule is that one."""
 
 import re
 import sys
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent / "kixel_route/proofs/Vectors.antt"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agda  # noqa: E402
+
+OUT = Path(__file__).resolve().parent / "kixel_route/proofs"
+HEAD = """-- Written by `just route-algebra` from moq's `FILE` and `CASES`. Don't edit it. `Agda.antt` has what it uses.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌/◌
+from Rattle.kixel_route.crate.proofs.Agda use
+    Edge, Ordered, Path, any, bool, first_of_two, is_empty, is_on, keyed, leads_to, lex, list, mapped, nat, newest,
+    second_of_two, unit, zipped
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from RattleGenerated.Prelude use max
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+"""
 
 
 def parse(text):
@@ -170,7 +192,7 @@ def claim_case(terms):
 def cases(file):
     found = re.findall(r"^_ : (.*?)^_ = refl$", file.read_text(), re.M | re.S)
     assert len(found) == file.read_text().count("refl\n") and found
-    return map(parse, found)
+    return found
 
 
 def main():
@@ -188,9 +210,12 @@ from std.Path use refl, ◌≡◌
 """
     ]
     for name, file, case in [("route", "Vectors.agda", route_case), ("claim", "ClaimVectors.agda", claim_case)]:
-        for at, terms in enumerate(cases(folder / file), 1):
+        for at, terms in enumerate(map(parse, cases(folder / file)), 1):
             out.append(f"{name}-{at} : {case(terms)}\n{name}-{at} = refl\n")
-    OUT.write_text("\n".join(out))
+    (OUT / "Vectors.antt").write_text("\n".join(out))
+    for name, file, named in [("Route", "Vectors.agda", "Named.agda"), ("Claim", "ClaimVectors.agda", None)]:
+        head = HEAD.replace("FILE", f"{name}.agda").replace("CASES", file)
+        (OUT / f"Agda{name}.antt").write_text(head + agda.translate(folder, f"{name}.agda", cases(folder / file), named))
 
 
 main()

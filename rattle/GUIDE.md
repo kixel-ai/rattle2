@@ -2,7 +2,7 @@
 
 What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/skills/antt/SKILL.md) skills leave out: which primitives to reach for in place of a Rust port, and how to make code both fast and provable. Read those first for syntax, invariants and goals. [PORTING.md](PORTING.md) has the plan for `moq-net`.
 
-Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit>/src/rattle`. The snippets here pass `just prove`, unless they are marked as sketches.
+Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit>/src/rattle`. Each Rattle block here was proven once, inside a small crate at the pinned commit, and no test repeats that.
 
 ## Work in this order
 

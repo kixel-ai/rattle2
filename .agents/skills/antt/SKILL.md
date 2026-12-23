@@ -8,7 +8,7 @@ license: Apache-2.0
 
 > **Changed by rattle2.** Vendored from [`anthropics/rattle`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/skills/antt/SKILL.md) @ `3237c1496bb7566637d2bacf51c67d8c984d4e56`, Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Only this note is ours.
 >
-> **There is no Bazel or `antt` command here.** `just prove path/to/crate` checks a crate's `.antt` files in `rattle/sandbox.sh`, and prints the goal of each `?`. So `antt check`, `info`, `type`, `nf` and `fmt` don't apply. Paths are in `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/antt/`, which `just toolchain` fills. The [`rattle` skill](../rattle/SKILL.md) has the rest.
+> **There is no Bazel or `antt` command here.** `just prove path/to/crate` checks a crate's `.antt` files in `rattle/sandbox.sh`, and prints the goal of each `?`. So `antt check`, `info`, `type`, `nf` and `fmt` don't apply. **Never build or run anything from Rattle's checkout outside the sandbox:** ignore the `cargo build` and `find.py` below, and search with `rg`. Paths are in `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/antt/`, which `just toolchain` fills. The [`rattle` skill](../rattle/SKILL.md) has the rest.
 
 AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Paths here are relative to the AnTT folder, written `ANTT`. Build the checker there with `cargo build --release -p antt`.
 

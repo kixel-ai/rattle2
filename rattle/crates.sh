@@ -6,7 +6,7 @@
 set -euo pipefail
 
 case ${1-} in
-"") printf '%s\n' spike boundary comb rangemap slab wait hls kongest varint moq_wire moq_auth moq_route moq_model kuic_base kuic_wire h264_transform wire_simd moq_archive kodecs_rtmp_wire kodecs_h265 moq_mux_core ;;
+"") printf '%s\n' spike boundary comb rangemap slab wait hls kongest varint moq_wire moq_auth moq_route moq_model moq_track kuic_base kuic_wire h264_transform wire_simd moq_archive kodecs_rtmp_wire kodecs_h265 moq_mux_core ;;
 spike | comb | h264_transform | rangemap | slab | wait | hls | kodecs_rtmp_wire | kodecs_h265) echo "$1" ;;
 boundary) printf '%s\n' clock codec boundary ;;
 kongest) printf '%s\n' kio rand_pcg kongest kongest/facade ;;
@@ -19,6 +19,7 @@ moq_wire) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite moq_wir
 moq_mux_core) printf '%s\n' rangemap moq_mux_core ;;
 moq_archive) printf '%s\n' kio paths kixel_net moq_coding rangemap moq_archive ;;
 moq_model) printf '%s\n' kio paths kixel_net moq_coding rangemap moq_data moq_record moq_pace moq_model ;;
+moq_track) printf '%s\n' slab rangemap track_parts moq_track ;;
 moq_route) printf '%s\n' kio paths kixel_net kixel_route kixel_relay kixel_node moq_coding moq_net moq_route ;;
 *)
 	echo "crates.sh: $1 isn't a program we translate" >&2

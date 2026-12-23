@@ -1,0 +1,179 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_track.crate.given use
+    cases-answer_all-given, cases-ends-given, cases-read_all-given, cases-read_one-given, cases-run-given,
+    engine-impl-Engine-end-given, engine-impl-Engine-write-given,
+    policy-impl-Engine-bill_gaps-given, policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-found-given, policy-impl-Engine-lose-given,
+    policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
+    policy-impl-Engine-shrink-given, script-cache_cases-given, script-read-given, script-trace-given,
+    sessions-impl-Engine-floor_moved-given, sessions-impl-Engine-reclaim-given,
+    sessions-impl-Engine-release_floor-given, sessions-impl-Engine-release_floors-given,
+    sessions-impl-Engine-shed_taken-given
+from RattleGenerated.Prelude use [], length, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub cases-answer_all {𝓁} : cases-answer_all-given {𝓁, _}
+cases-answer_all = record {
+  events = λ _. 0 ≤ 0;
+  events-measure = λ now. now.left;
+  find = λ _. 0 ≤ 0;
+  find-measure = λ now. length now.writers - now.at;
+}
+
+abbrev pub cases-ends {𝓁} : cases-ends-given {𝓁, _}
+cases-ends = record {
+  polls = λ _. 0 ≤ 0;
+  polls-measure = λ now. now.left;
+}
+
+abbrev pub cases-read_all {𝓁} : cases-read_all-given {𝓁, _}
+cases-read_all = record {
+  woken = λ _. 0 ≤ 0;
+  woken-measure = λ now. now.left;
+  watchers = λ _. 0 ≤ 0;
+  watchers-measure = λ now. length now.watchers - now.at;
+}
+
+abbrev pub cases-read_one {𝓁} : cases-read_one-given {𝓁, _}
+cases-read_one = record {
+  polls = λ _. 0 ≤ 0;
+  polls-measure = λ now. now.left;
+  bytes = λ _. 0 ≤ 0;
+}
+
+abbrev pub cases-run {𝓁} : cases-run-given {𝓁, _}
+cases-run = record {
+  opens = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  finish-2 = λ _. 0 ≤ 0;
+  ended = λ _. 0 ≤ 0;
+  close = λ _. 0 ≤ 0;
+  spares = λ _. 0 ≤ 0;
+  spares-measure = λ now. length now.engine.spares;
+}
+
+abbrev pub engine-impl-Engine-end {𝓁} : engine-impl-Engine-end-given {𝓁, _}
+engine-impl-Engine-end = record {
+  groups = λ _. 0 ≤ 0;
+  groups-measure = λ now. length now.self.groups.places;
+  tracks = λ now. now.self.old.groups.places ≡ [];
+  tracks-measure = λ now. length now.self.tracks.places;
+  readers = λ now. (now.self.old.groups.places ≡ []) × (now.self.old.tracks.places ≡ []);
+  readers-measure = λ now. length now.self.readers.places;
+  spares = λ now. (now.self.old.groups.places ≡ []) × (now.self.old.tracks.places ≡ []) × (now.self.old.readers.places ≡ []);
+  spares-measure = λ now. length now.self.spares;
+}
+
+abbrev pub engine-impl-Engine-write {𝓁} : engine-impl-Engine-write-given {𝓁, _}
+engine-impl-Engine-write = record {
+  chunks = λ now. length now.rest.now ≤ length now.bytes.now;
+  chunks-measure = λ now. now.left;
+}
+
+abbrev pub policy-impl-Engine-bill_gaps {𝓁} : policy-impl-Engine-bill_gaps-given {𝓁, _}
+policy-impl-Engine-bill_gaps = record {
+  gaps = λ _. 0 ≤ 0;
+  gaps-measure = λ now. length now.it.line.gaps;
+}
+
+abbrev pub policy-impl-Engine-bill_lost {𝓁} : policy-impl-Engine-bill_lost-given {𝓁, _}
+policy-impl-Engine-bill_lost = record {
+  losses = λ _. 0 ≤ 0;
+  losses-measure = λ now. length now.it.losses;
+}
+
+abbrev pub policy-impl-Engine-forget_dead {𝓁} : policy-impl-Engine-forget_dead-given {𝓁, _}
+policy-impl-Engine-forget_dead = record {
+  front = λ _. 0 ≤ 0;
+  front-measure = λ now. length now.it.order;
+  entries = λ _. 0 ≤ 0;
+  entries-measure = λ now. length now.order;
+}
+
+abbrev pub policy-impl-Engine-found {𝓁} : policy-impl-Engine-found-given {𝓁, _}
+policy-impl-Engine-found = record {
+  losses = λ _. 0 ≤ 0;
+  losses-measure = λ now. length now.losses;
+}
+
+abbrev pub policy-impl-Engine-lose {𝓁} : policy-impl-Engine-lose-given {𝓁, _}
+policy-impl-Engine-lose = record {
+  old = λ _. 0 ≤ 0;
+  old-measure = λ now. length now.it.losses;
+}
+
+abbrev pub policy-impl-Engine-pay_cold {𝓁} : policy-impl-Engine-pay_cold-given {𝓁, _}
+policy-impl-Engine-pay_cold = record {
+  entries = λ _. 0 ≤ 0;
+  entries-measure = λ now. now.left;
+}
+
+abbrev pub policy-impl-Engine-shed_gaps {𝓁} : policy-impl-Engine-shed_gaps-given {𝓁, _}
+policy-impl-Engine-shed_gaps = record {
+  gaps = λ _. 0 ≤ 0;
+  gaps-measure = λ now. now.left;
+}
+
+abbrev pub policy-impl-Engine-shed_lost {𝓁} : policy-impl-Engine-shed_lost-given {𝓁, _}
+policy-impl-Engine-shed_lost = record {
+  losses = λ _. 0 ≤ 0;
+  losses-measure = λ now. length now.it.losses;
+}
+
+abbrev pub policy-impl-Engine-shrink {𝓁} : policy-impl-Engine-shrink-given {𝓁, _}
+policy-impl-Engine-shrink = record {
+  rounds = λ _. 0 ≤ 0;
+  rounds-measure = λ now. now.rounds;
+  tracks = λ _. 0 ≤ 0;
+}
+
+abbrev pub script-cache_cases {𝓁} : script-cache_cases-given {𝓁, _}
+script-cache_cases = record {
+  words = λ _. 0 ≤ 0;
+}
+
+abbrev pub script-read {𝓁} : script-read-given {𝓁, _}
+script-read = record {
+  frames = λ _. 0 ≤ 0;
+  frames-measure = λ now. 200 - now.count;
+}
+
+abbrev pub script-trace {𝓁} : script-trace-given {𝓁, _}
+script-trace = record {
+  opens = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. length now.bytes - now.step;
+  tracks = λ _. 0 ≤ 0;
+  keys = λ _. 0 ≤ 0;
+}
+
+abbrev pub sessions-impl-Engine-floor_moved {𝓁} : sessions-impl-Engine-floor_moved-given {𝓁, _}
+sessions-impl-Engine-floor_moved = record {
+  floor = λ _. 0 ≤ 0;
+  floor-measure = λ now. now.left;
+}
+
+abbrev pub sessions-impl-Engine-reclaim {𝓁} : sessions-impl-Engine-reclaim-given {𝓁, _}
+sessions-impl-Engine-reclaim = record {
+  edges = λ _. 0 ≤ 0;
+  edges-measure = λ now. now.left;
+}
+
+abbrev pub sessions-impl-Engine-release_floor {𝓁} : sessions-impl-Engine-release_floor-given {𝓁, _}
+sessions-impl-Engine-release_floor = record {
+  floor = λ _. 0 ≤ 0;
+  floor-measure = λ now. length now.floor;
+}
+
+abbrev pub sessions-impl-Engine-release_floors {𝓁} : sessions-impl-Engine-release_floors-given {𝓁, _}
+sessions-impl-Engine-release_floors = record {
+  floors = λ _. 0 ≤ 0;
+  floors-measure = λ now. now.left;
+}
+
+abbrev pub sessions-impl-Engine-shed_taken {𝓁} : sessions-impl-Engine-shed_taken-given {𝓁, _}
+sessions-impl-Engine-shed_taken = record {
+  listed = λ _. 0 ≤ 0;
+  listed-measure = λ now. now.left;
+}

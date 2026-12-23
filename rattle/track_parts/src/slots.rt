@@ -1,0 +1,106 @@
+//! What a list of chunks costs beside their bytes. moq-net keeps the first one inline, and the others in segments of 4, 8,
+//! 16, 32 and then 64 slots, of which the oldest go as the front does. A [`Group`](crate::group::Group) is billed the same,
+//! so that both evict alike. Its own deque doubles, so it has room for at most as many again.
+
+/// What a slot and what a segment cost.
+#[derive(Clone, Copy)]
+pub struct Price {
+    slot: u64,
+    segment: u64,
+}
+
+impl Price {
+    #[total]
+    pub fn new(slot: u64, segment: u64) -> Price {
+        Price { slot, segment }
+    }
+
+    /// What so many slots cost by themselves.
+    #[total]
+    pub(crate) fn slots(&self, count: usize) -> u64 {
+        self.slot.saturating_mul(count as u64)
+    }
+}
+
+/// Positions are the group's. One past the last that has a slot is `room`, and `inline` has one for free.
+#[derive(Clone, Copy)]
+pub(crate) struct Slots {
+    inline: u64,
+    room: u64,
+}
+
+impl Slots {
+    /// None is taken, and `next` comes first.
+    #[total]
+    pub fn new(next: u64) -> Slots {
+        Slots { inline: next, room: next.saturating_add(1) }
+    }
+
+    /// Makes room for the chunk at `end`. Says whether that took a segment.
+    #[inline]
+    #[total]
+    pub fn reserve(&mut self, end: u64) -> bool {
+        if end < self.room {
+            return false;
+        }
+        self.grow();
+        true
+    }
+
+    #[total]
+    fn grow(&mut self) {
+        let segment = segment_of(self.count());
+        let size = start_of(segment.saturating_add(1)).saturating_sub(start_of(segment));
+        self.room = self.room.saturating_add(size);
+    }
+
+    /// How many there are but for the inline one.
+    #[total]
+    fn count(&self) -> u64 {
+        self.room.saturating_sub(self.inline).saturating_sub(1)
+    }
+
+    /// What the slots cost while the chunks from `base` on are there, and so many in the head.
+    #[total]
+    pub fn cost(&self, base: u64, head: usize, price: Price) -> u64 {
+        let head = price.slots(head);
+        let count = self.count();
+        if count == 0 {
+            return head;
+        }
+        let oldest = match base.saturating_sub(self.inline) {
+            0 => 0,
+            offset => segment_of(offset - 1),
+        };
+        let segments = segment_of(count - 1).saturating_sub(oldest).saturating_add(1);
+        let slots = count.saturating_sub(start_of(oldest));
+        slots.saturating_mul(price.slot).saturating_add(segments.saturating_mul(price.segment)).saturating_add(head)
+    }
+}
+
+/// How many slots come before a segment.
+#[total]
+fn start_of(segment: u64) -> u64 {
+    match segment {
+        0 => 0,
+        1 => 4,
+        2 => 12,
+        3 => 28,
+        _ => (segment - 4).saturating_mul(64).saturating_add(60),
+    }
+}
+
+#[total]
+fn segment_of(slot: u64) -> u64 {
+    if slot < 4 {
+        0
+    } else if slot < 12 {
+        1
+    } else if slot < 28 {
+        2
+    } else if slot < 60 {
+        3
+    } else {
+        (slot - 60) / 64 + 4
+    }
+}

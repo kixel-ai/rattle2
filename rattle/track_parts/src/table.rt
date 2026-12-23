@@ -1,0 +1,140 @@
+//! Values under ids that are used once. The values may be linear, so nothing here can lose one.
+
+/// One value, until it is taken out. No later value has the same id.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Id {
+    slot: u32,
+    serial: u64,
+}
+
+impl Id {
+    #[inline]
+    #[total]
+    pub fn slot(&self) -> u32 {
+        self.slot
+    }
+
+    /// Later values have higher ones.
+    #[total]
+    pub fn serial(&self) -> u64 {
+        self.serial
+    }
+}
+
+#[derive(Drop)]
+struct Place<T> {
+    serial: u64,
+    value: T,
+}
+
+/// It can only be dropped if its values can.
+#[derive(Drop)]
+pub struct Table<T> {
+    places: Vec<Option<Place<T>>>,
+    free: Vec<u32>,
+    serial: u64,
+}
+
+impl<T> Table<T> {
+    #[total]
+    pub fn new() -> Table<T> {
+        Table { places: Vec::new(), free: Vec::new(), serial: 0 }
+    }
+
+    /// Gives a value back if there is no room: 2^32 are there, or 2^64 were.
+    #[total]
+    pub fn insert(&mut self, value: T) -> Result<Id, T>
+        ensures { elim result [ Ok _ ↦ ⊤ | Err it ↦ it ≡ value ] }
+    {
+        let serial = self.serial;
+        let Some(next) = serial.checked_add(1) else { return Err(value) };
+        self.serial = next;
+        if let Some(slot) = self.free.pop() {
+            // `pop` may have cut the table below it, and another value may be there since.
+            if let Some(place) = self.places.get_mut(slot as usize) {
+                if place.is_none() {
+                    return match std::mem::replace(place, Some(Place { serial, value })) {
+                        None => Ok(Id { slot, serial }),
+                        Some(_place) => unreachable!(),
+                    };
+                }
+            }
+        }
+        let Ok(slot) = u32::try_from(self.places.len()) else { return Err(value) };
+        self.places.push(Some(Place { serial, value }));
+        Ok(Id { slot, serial })
+    }
+
+    #[inline]
+    #[total]
+    pub fn get(&self, id: Id) -> Option<&T> {
+        match self.places.get(id.slot as usize) {
+            Some(Some(place)) => if place.serial == id.serial { Some(&place.value) } else { None },
+            _ => None,
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn get_mut(&mut self, id: Id) -> Option<&mut T> {
+        match self.places.get_mut(id.slot as usize) {
+            Some(Some(place)) => if place.serial == id.serial { Some(&mut place.value) } else { None },
+            _ => None,
+        }
+    }
+
+    #[total]
+    pub fn take(&mut self, id: Id) -> Option<T> {
+        let place = self.places.get_mut(id.slot as usize)?;
+        match place {
+            Some(it) => {
+                if it.serial != id.serial {
+                    return None;
+                }
+            }
+            None => return None,
+        }
+        let Place { serial: _, value } = place.take()?;
+        self.free.push(id.slot);
+        Some(value)
+    }
+
+    /// How many slots there are, to look at each with `at`.
+    #[total]
+    pub fn slots(&self) -> u32 {
+        u32::try_from(self.places.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Whichever value is in a slot.
+    #[total]
+    pub fn at(&self, slot: u32) -> Option<Id> {
+        match self.places.get(slot as usize) {
+            Some(Some(place)) => Some(Id { slot, serial: place.serial }),
+            _ => None,
+        }
+    }
+
+    /// Takes any value out, to be rid of the table.
+    #[total]
+    pub fn pop(&mut self) -> Option<T>
+        ensures none { result ≡ None → self.new.places ≡ [] }
+        ensures some { result ≢ None → length self.new.places < length self.old.places }
+    {
+        'places: while let Some(place) = self.places.pop() {
+            if let Some(Place { serial: _, value }) = place {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    /// The end of a table that `pop` emptied.
+    #[total]
+    pub fn destroy_empty(self)
+        requires { self.places ≡ [] }
+    {
+        let Table { places, free: _, serial: _ } = self;
+        places.destroy_empty();
+    }
+}

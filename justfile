@@ -151,6 +151,23 @@ wire-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
 
+# Compare rattle/moq_archive with moq's own archive, on this many random inputs of each kind. It gets moq from GitHub.
+archive count="500000":
+    parity/archive/fetch.sh
+    ARCHIVE_COUNT={{ count }} quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity -- --nocapture
+
+# Record what moq's own archive answers, which `just ci` compares with rattle/moq_archive. Then run `just mir moq_archive`.
+archive-record:
+    parity/archive/fetch.sh
+    rm -rf .tmp/archive/answers
+    mkdir -p .tmp/archive/answers
+    ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
+    cat .tmp/archive/answers/* >rattle/moq_archive/moq.txt
+
+# Check that Rattle refuses planted bugs in rattle/moq_archive. `just mir moq_archive` proves it.
+archive-bugs: toolchain
+    quest gate python3 -I rattle/moq_archive/bugs.py
+
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
     parity/wire/fetch.sh

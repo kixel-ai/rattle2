@@ -1,0 +1,309 @@
+//! The order in which one track's objects are written, what a listing may show of them, and what a reader concludes.
+//!
+//! Each write is atomic, and a listing shows what was written up to some point, and never less than the last one did.
+//! A write creates its key and never replaces another's bytes.
+
+/// The last kind of object written.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Stage {
+    Empty,
+    /// The track's `.info`.
+    Info,
+    /// An object of frames.
+    Media,
+    /// The track's `end`.
+    TrackEnd,
+    /// The broadcast's `.end`.
+    BroadcastEnd,
+}
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Reader {
+    Closed,
+    Following,
+    /// The track ended before this group.
+    Ended(u64),
+}
+
+/// Why a step can't be taken. Nothing changed.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Forbidden {
+    /// It isn't this step's turn.
+    Order,
+    /// A listing doesn't show all of the media yet, so the end isn't known.
+    Hidden,
+    /// Another end is stored.
+    Conflict,
+    /// A listing shows less than the last, or more than was written.
+    Listing,
+}
+
+/// How far the writes, or a listing of them, are.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Prefix {
+    pub stage: Stage,
+    /// The first group that has no frames yet.
+    pub reached: u64,
+}
+
+impl Prefix {
+    pub fn new(stage: Stage, reached: u64) -> Prefix
+        ensures { (result.stage ≡ stage) × (result.reached ≡ reached) }
+    {
+        Prefix { stage, reached }
+    }
+
+    pub fn stage(&self) -> Stage
+        ensures { result ≡ self.now.stage }
+    {
+        self.stage
+    }
+
+    pub fn reached(&self) -> u64
+        ensures { result ≡ self.now.reached }
+    {
+        self.reached
+    }
+}
+
+#[derive(Debug, Drop)]
+pub struct Archive {
+    durable: Prefix,
+    listed: Prefix,
+    running: bool,
+    /// The group that `end` names.
+    end: Option<u64>,
+    reader: Reader,
+    ghost kept: { specs.Kept durable listed end reader },
+}
+
+impl Stage {
+    fn rank(self) -> u8
+        ensures { result ≡ specs.rank self }
+    {
+        match self {
+            Stage::Empty => 0,
+            Stage::Info => 1,
+            Stage::Media => 2,
+            Stage::TrackEnd => 3,
+            Stage::BroadcastEnd => 4,
+        }
+    }
+}
+
+impl Archive {
+    pub fn new() -> Archive
+        ensures { (specs.rank result.durable.stage ≡ 0) × (result.end ≡ None) × (result.running ≡ true) }
+    {
+        let none = Prefix { stage: Stage::Empty, reached: 0 };
+        Archive { durable: none, listed: none, running: true, end: None, reader: Reader::Closed }
+    }
+
+    pub fn durable(&self) -> Prefix
+        ensures { result ≡ self.now.durable }
+    {
+        self.durable
+    }
+
+    pub fn listed(&self) -> Prefix
+        ensures { result ≡ self.now.listed }
+        ensures { specs.UpTo result self.now.durable }
+    {
+        self.listed
+    }
+
+    /// The end that is stored, listed or not. Media never reaches past it.
+    pub fn end(&self) -> Option<u64>
+        ensures { result ≡ self.now.end }
+        ensures covers { (end : ℕ) → result ≡ Some end → self.now.durable.reached ≤ end }
+    {
+        self.end
+    }
+
+    /// What a reader concluded. An end is one that is stored for good, after the broadcast's.
+    pub fn reader(&self) -> Reader
+        ensures { result ≡ self.now.reader }
+        ensures stored {
+            (end : ℕ) → result ≡ types.Ended end
+            → (self.now.end ≡ Some end) × (specs.rank self.now.listed.stage ≡ 4)
+        }
+    {
+        self.reader
+    }
+
+    pub fn is_running(&self) -> bool
+        ensures { result ≡ self.now.running }
+    {
+        self.running
+    }
+
+    /// Writes `.info`.
+    pub fn write_info(&mut self) -> Result<(), Forbidden>
+        ensures order { result ≡ Ok tt → (specs.rank self.old.durable.stage ≡ 0) × (specs.rank self.new.durable.stage ≡ 1) }
+        ensures { specs.Goes self.old self.new }
+        ensures refused { result ≢ Ok tt → self.new ≡ self.old }
+    {
+        if !self.running || self.durable.stage.rank() != 0 {
+            return Err(Forbidden::Order);
+        }
+        self.durable = Prefix { stage: Stage::Info, reached: self.durable.reached };
+        Ok(())
+    }
+
+    /// Writes an object whose frames reach to before group `reached`.
+    pub fn write_media(&mut self, reached: u64) -> Result<(), Forbidden>
+        ensures order {
+            result ≡ Ok tt
+            → (1 ≤ specs.rank self.old.durable.stage) × (self.old.end ≡ None)
+              × (specs.rank self.new.durable.stage ≡ 2) × (self.new.durable.reached ≡ reached)
+        }
+        ensures { specs.Goes self.old self.new }
+        ensures refused { result ≢ Ok tt → self.new ≡ self.old }
+    {
+        let rank = self.durable.stage.rank();
+        if !self.running || rank < 1 || rank > 2 || reached < self.durable.reached {
+            return Err(Forbidden::Order);
+        }
+        self.durable = Prefix { stage: Stage::Media, reached };
+        Ok(())
+    }
+
+    /// Writes the track's end, before group `end`.
+    pub fn write_end(&mut self, end: u64) -> Result<(), Forbidden>
+        ensures order {
+            result ≡ Ok tt
+            → (self.old.end ≡ None) × (self.new.end ≡ Some end) × (self.old.durable.reached ≤ end)
+              × (specs.rank self.new.durable.stage ≡ 3)
+        }
+        ensures { specs.Goes self.old self.new }
+        ensures refused { result ≢ Ok tt → self.new ≡ self.old }
+    {
+        let rank = self.durable.stage.rank();
+        if !self.running || rank < 1 || rank > 2 || end < self.durable.reached {
+            return Err(Forbidden::Order);
+        }
+        self.durable = Prefix { stage: Stage::TrackEnd, reached: self.durable.reached };
+        self.end = Some(end);
+        Ok(())
+    }
+
+    /// Writes the broadcast's end.
+    pub fn write_broadcast_end(&mut self) -> Result<(), Forbidden>
+        ensures order {
+            result ≡ Ok tt
+            → (specs.rank self.old.durable.stage ≡ 3) × (specs.rank self.new.durable.stage ≡ 4) × (self.new.end ≢ None)
+        }
+        ensures { specs.Goes self.old self.new }
+        ensures refused { result ≢ Ok tt → self.new ≡ self.old }
+    {
+        if !self.running || self.durable.stage.rank() != 3 {
+            return Err(Forbidden::Order);
+        }
+        self.durable = Prefix { stage: Stage::BroadcastEnd, reached: self.durable.reached };
+        Ok(())
+    }
+
+    /// Takes in a listing.
+    pub fn list(&mut self, seen: Prefix) -> Result<(), Forbidden>
+        ensures {
+            result ≡ Ok tt
+            → (self.new.listed ≡ seen) × specs.UpTo self.old.listed seen × specs.UpTo seen self.new.durable
+        }
+        ensures { specs.Goes self.old self.new }
+        ensures refused { result ≢ Ok tt → self.new ≡ self.old }
+    {
+        let rank = seen.stage.rank();
+        if rank < self.listed.stage.rank()
+            || rank > self.durable.stage.rank()
+            || seen.reached < self.listed.reached
+            || seen.reached > self.durable.reached
+            || (rank >= 3 && seen.reached != self.durable.reached)
+        {
+            return Err(Forbidden::Listing);
+        }
+        self.listed = seen;
+        Ok(())
+    }
+
+    /// The recorder stops, at any time.
+    pub fn crash(&mut self)
+        ensures { (self.new.durable ≡ self.old.durable) × (self.new.running ≡ false) }
+        ensures { specs.Goes self.old self.new }
+    {
+        self.running = false;
+    }
+
+    /// A new recorder starts from the last listing. If it is to `finish`, it writes the end of what is listed, unless
+    /// one is.
+    pub fn restart(&mut self, finish: bool) -> Result<(), Forbidden>
+        ensures { specs.Goes self.old self.new }
+        ensures refused { result ≢ Ok tt → self.new ≡ self.old }
+        ensures ended { result ≡ Ok tt → finish ≡ true → self.new.end ≢ None }
+    {
+        let listed = self.listed.stage.rank();
+        let durable = self.durable.stage.rank();
+        if self.running || listed == 4 || (finish && listed == 0) {
+            return Err(Forbidden::Order);
+        }
+        if listed < 3 {
+            if !finish {
+                // The source may not go on after an end, and can't see this one yet.
+                if durable >= 3 {
+                    return Err(Forbidden::Order);
+                }
+            } else if let Some(end) = self.end {
+                if end != self.listed.reached {
+                    return Err(Forbidden::Conflict);
+                }
+            } else {
+                if self.listed.reached != self.durable.reached {
+                    return Err(Forbidden::Hidden);
+                }
+                self.durable = Prefix { stage: Stage::TrackEnd, reached: self.durable.reached };
+                self.end = Some(self.listed.reached);
+            }
+        }
+        self.running = true;
+        Ok(())
+    }
+
+    /// A reader opens the archive, which needs `.info`.
+    pub fn open(&mut self) -> Result<(), Forbidden>
+        ensures { specs.Goes self.old self.new }
+        ensures refused { result ≢ Ok tt → self.new ≡ self.old }
+    {
+        match self.reader {
+            Reader::Closed => {}
+            _ => return Err(Forbidden::Order),
+        }
+        if self.listed.stage.rank() < 1 {
+            return Err(Forbidden::Order);
+        }
+        self.reader = Reader::Following;
+        Ok(())
+    }
+
+    /// The reader takes in the last listing, and whether it is told of an end.
+    pub fn refresh(&mut self) -> Reader
+        ensures { specs.Goes self.old self.new }
+        ensures { result ≡ self.new.reader }
+    {
+        if let Reader::Following = self.reader {
+            if self.listed.stage.rank() == 4 {
+                if let Some(end) = self.end {
+                    self.reader = Reader::Ended(end);
+                }
+            }
+        }
+        self.reader
+    }
+
+    /// A read failed. What the reader was told of an end still holds.
+    pub fn close(&mut self)
+        ensures { specs.Goes self.old self.new }
+    {
+        if let Reader::Following = self.reader {
+            self.reader = Reader::Closed;
+        }
+    }
+}

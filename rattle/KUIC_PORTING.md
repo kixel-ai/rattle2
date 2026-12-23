@@ -8,7 +8,7 @@ What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`,
 
 - All of `kuic` but its two crypto provider files compiles, as Rust after fixing 5 constructs and as native Rattle after about 110 small edits.
 - With no proofs written, Rattle's automatic tactic leaves **481 functions open, with 1,205 goals**, and Rattle can't yet state 8 more. 104 seconds is enough to check the whole crate.
-- `kuic` has about 3,120 generated functions, right at the size where AnTT runs out of steps, so it has to be split. Six crates of 198 to 804 work, once three import cycles are cut.
+- `kuic` has about 3,120 generated functions, and Rattle's reference says that a crate of 3,000 takes over half of AnTT's step limit, so it has to be split. We propose six crates of 198 to 804, once the imports that tie them together are cut.
 - The existing crypto traits are the right boundary: `rustls` and `rind` stay in Rust.
 - We read the panics on the paths that take a peer's bytes and found none that a peer can reach. That is a reading, not a proof.
 - Start with varints, range sets and packet and frame parsing, then `assembler` and `send_buffer`.
@@ -192,7 +192,7 @@ What the reading shows is that the safety of a parser often rests on a check in 
 
 ## 5. The split
 
-AnTT runs out of steps near 3,000 generated functions, and its documentation says that such a crate takes over half of them. The whole-crate trial finished, but it wrote no theorem and AnTT hit one of its limits on the way, so it isn't evidence that one crate would work.
+Rattle's reference says that a crate of 3,000 generated functions takes over half of AnTT's step limit, which can't be raised. `kuic` has 3,119, before any proof is written. The whole-crate trial finished, but it wrote no theorem and AnTT hit one of its limits on the way, so it isn't evidence that one crate would work.
 
 | Step | Crate | Modules | Needs |
 |---|---|---|---|
@@ -204,9 +204,9 @@ AnTT runs out of steps near 3,000 generated functions, and its documentation say
 | 6 | `kuic-endpoint` | `endpoint`, `config`, the token caches | 5 |
 | | Rust | `crypto/{rustls,provider}`, `entropy`, `qlog`, the public API | 6 |
 
-`kuic-wire` and `kuic-connection` are well over the 1,000 lines that [GUIDE.md](GUIDE.md) suggests for quick proofs, so split them again: `varint`, `coding` and `range_set` alone make a good first crate, and `mux` and `multipath` can each leave `connection`.
+All of these are over the 1,000 lines that [GUIDE.md](GUIDE.md) suggests for quick proofs, and all but `kuic-buffer` by far, so split them again as each is ported. `varint`, `coding` and `range_set` alone make a good first crate. `schedule`, `admission` and `lease` can leave `streams`, and `mux` and `multipath` can each leave `connection`. We haven't tried any of these splits.
 
-Import cycles to cut first, best done in the Rust upstream:
+Imports to cut first, best done in the Rust upstream:
 
 - `spaces` uses `StreamsState`, and `streams` uses `Retransmits` from `spaces`. Move the retransmit queues down to `kuic-buffer`.
 - `sent_packets` uses `SentPacket` from `spaces`. Move that type down too, or make the container generic, as `slots` is.

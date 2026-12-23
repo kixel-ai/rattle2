@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Ledgers
+pub mod Owing
+pub mod Spans
+pub mod Sums
+pub mod Timelines
+pub mod Waits
+pub mod Words
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.track_parts.crate.proofs.Words use narrow, wide
+
+pub ruleset default_tactic = (auto, narrow, wide)

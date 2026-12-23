@@ -1,0 +1,37 @@
+-- What the contracts say of bytes.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample
+from Rattle.rangemap.specs use Runs, covers
+from native.List use get_elem?
+from std.Bool use true
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- `0 0 1` begins here.
+abbrev pub IsCode : List ℕ → ℕ → Type 0
+IsCode bytes i = (get_elem? bytes i ≡ some 0) × (get_elem? bytes (i + 1) ≡ some 0) × (get_elem? bytes (i + 2) ≡ some 1)
+
+-- Two spans that share no byte.
+abbrev pub Apart : Span → Span → Type 0
+Apart one two = (one.end ≤ two.start) ⊎ (two.end ≤ one.start)
+
+-- A span with a byte or more, all of them in the first one.
+abbrev pub Inside : Span → Span → Type 0
+Inside outer it = (outer.start ≤ it.start) × (it.start < it.end) × (it.end ≤ outer.end)
+
+-- Each sample has the bytes that were found for it.
+abbrev pub SamePayloads : List Placed → List Sample → Type 0
+SamePayloads found all = (i : ℕ) (it : Sample) → get_elem? all i ≡ some it
+    → (from : Placed) × (get_elem? found i ≡ some from) × (it.payload ≡ from.payload)
+
+-- Each of these samples has its bytes in the `mdat`, and they are all taken.
+abbrev pub Found : Span → Runs (Unit {0}) → List Placed → Type 0
+Found mdat taken all = (i : ℕ) (it : Placed) → get_elem? all i ≡ some it
+    → Inside mdat it.payload × ((key : ℕ) → it.payload.start ≤ key → key < it.payload.end → covers taken key ≡ true)
+
+-- No two samples share a byte.
+abbrev pub AllApart : List Placed → Type 0
+AllApart all = (i j : ℕ) (one two : Placed)
+    → get_elem? all i ≡ some one → get_elem? all j ≡ some two → i < j → Apart one.payload two.payload

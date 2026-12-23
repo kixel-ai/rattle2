@@ -1,0 +1,166 @@
+//! Timescales, and moving a timestamp between them: moq-mux's `catalog/timebase` and the ticks of `container/fmp4`.
+//!
+//! Each result is exact, rounded as its contract says, or refused. Nothing wraps or saturates.
+
+/// The largest number of units per second, which is a QUIC varint's largest value.
+const MAX_SCALE: u64 = 0x3fff_ffff_ffff_ffff;
+
+/// The largest value of a timestamp, so that a zigzag delta of two fits a QUIC varint.
+const MAX_VALUE: u64 = 0x1fff_ffff_ffff_ffff;
+
+/// The number of units per second.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Timescale {
+    units: u64,
+    ghost fits: { (1 ≤ units) × (units ≤ 0x3fffffffffffffff) },
+}
+
+impl Timescale {
+    /// The scale of this many units per second, from 1 to `2^62 - 1`.
+    pub fn new(units: u64) -> Option<Timescale>
+        ensures { (scale : _) → result ≡ Some scale → scale.units ≡ units }
+    {
+        if units == 0 || units > MAX_SCALE { None } else { Some(Timescale { units }) }
+    }
+
+    /// The units per second.
+    pub fn units(self) -> u64
+        ensures { (result ≡ self.units) × (1 ≤ result) }
+    {
+        self.units
+    }
+}
+
+/// A time in some scale, of at most `2^61 - 1` units.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Timestamp {
+    value: u64,
+    scale: Timescale,
+    ghost fits: { value ≤ 0x1fffffffffffffff },
+}
+
+/// Why a time has no exact `trun` duration.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum DurationError {
+    /// It is shorter than one tick.
+    TooSmall,
+    /// It isn't a whole number of ticks.
+    Inexact,
+    /// It has more ticks than 32 bits hold.
+    TooLarge,
+}
+
+impl Timestamp {
+    /// `value` units of `scale`, or `None` above `2^61 - 1`.
+    pub fn new(value: u64, scale: Timescale) -> Option<Timestamp>
+        ensures {
+            elim result [
+                Some it ↦ (it.value ≡ value) × (it.scale ≡ scale)
+                | None ↦ 0x1fffffffffffffff < value
+            ]
+        }
+    {
+        if value > MAX_VALUE { None } else { Some(Timestamp { value, scale }) }
+    }
+
+    /// The units.
+    pub fn value(self) -> u64
+        ensures { result ≡ self.value }
+    {
+        self.value
+    }
+
+    /// Their scale.
+    pub fn scale(self) -> Timescale
+        ensures { result ≡ self.scale }
+    {
+        self.scale
+    }
+
+    /// The nearest tick in another scale, half a tick rounding up. `None` if 64 bits don't hold it.
+    pub fn ticks(self, to: Timescale) -> Option<u64>
+        ensures {
+            let nearest = (self.value * to.units + self.scale.units / 2) / self.scale.units in
+            elim result [ Some it ↦ it ≡ nearest | None ↦ 2 ^ 64 ≤ nearest ]
+        }
+    {
+        let from = self.scale.units() as u128;
+        let scaled = self.value as u128 * to.units() as u128;
+        u64::try_from((scaled + from / 2) / from).ok()
+    }
+
+    /// Exactly this time in another scale, as a `trun` box has it.
+    pub fn exact_ticks(self, to: Timescale) -> Result<u32, DurationError>
+        ensures exact { (it : ℕ) → result ≡ Ok it → it * self.scale.units ≡ self.value * to.units }
+    {
+        let from = self.scale.units() as u128;
+        let scaled = self.value as u128 * to.units() as u128;
+        let ticks = scaled / from;
+        if self.value != 0 && ticks == 0 {
+            return Err(DurationError::TooSmall);
+        }
+        if scaled % from != 0 {
+            return Err(DurationError::Inexact);
+        }
+        match u32::try_from(ticks) {
+            Ok(ticks) => Ok(ticks),
+            Err(_) => Err(DurationError::TooLarge),
+        }
+    }
+}
+
+/// What a timebase adds to its timestamps to put them on the catalog's clock.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Offset {
+    micros: i64,
+}
+
+/// Why a timestamp can't be shifted.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum ShiftError {
+    /// It lands before the clock's zero, or above 64 bits.
+    Unmappable,
+    /// It lands above `2^61 - 1`.
+    Overflow,
+}
+
+impl Offset {
+    /// This many microseconds.
+    pub fn new(micros: i64) -> Offset
+        ensures { result.micros ≡ micros }
+    {
+        Offset { micros }
+    }
+
+    /// In units of a scale, rounded down, so that all tracks of one scale shift by the same.
+    fn ticks(self, scale: Timescale) -> i128
+        ensures floor {
+            (result *ℤ pos 1000000 ≤ℤ self.micros *ℤ pos scale.units)
+            × (self.micros *ℤ pos scale.units <ℤ (result +ℤ pos 1) *ℤ pos 1000000)
+        }
+        ensures bounded { (pos 0 -ℤ pos (2 ^ 106) ≤ℤ result) × (result ≤ℤ pos (2 ^ 106)) }
+    {
+        (self.micros as i128 * scale.units() as i128).div_euclid(1_000_000)
+    }
+
+    /// The timestamp on the catalog's clock, in its own scale.
+    pub fn shift(self, at: Timestamp) -> Result<Timestamp, ShiftError>
+        ensures scale { (it : _) → result ≡ Ok it → it.scale ≡ at.scale }
+        ensures moved {
+            (it : _) → result ≡ Ok it → let by = pos it.value -ℤ pos at.value in
+            (by *ℤ pos 1000000 ≤ℤ self.micros *ℤ pos at.scale.units)
+            × (self.micros *ℤ pos at.scale.units <ℤ (by +ℤ pos 1) *ℤ pos 1000000)
+        }
+        ensures still { self.micros ≡ pos 0 → result ≡ Ok at }
+    {
+        if self.micros == 0 {
+            return Ok(at);
+        }
+        let value = at.value as i128 + self.ticks(at.scale);
+        let Ok(value) = u64::try_from(value) else { return Err(ShiftError::Unmappable) };
+        match Timestamp::new(value, at.scale) {
+            Some(it) => Ok(it),
+            None => Err(ShiftError::Overflow),
+        }
+    }
+}

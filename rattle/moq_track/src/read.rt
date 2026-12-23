@@ -1,0 +1,345 @@
+//! The engine's commands for a reader. It goes through a track's groups in order, and parks where it waits.
+
+use crate::engine::{Engine, Event};
+use crate::parts::{Parked, Place, Reader};
+use track_parts::group::Found;
+use track_parts::ledger::{Entry, RECORDED};
+use track_parts::owed::Ticket;
+use track_parts::table::Id;
+use track_parts::timeline::{Landed, Spot};
+
+/// What a reader finds next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call. Only parking makes a ticket.
+    Wait(Ticket),
+    /// Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
+    Chunk { len: u32, last: bool },
+    /// A group starts.
+    Group(u64),
+    /// The group ends.
+    Finished(u64),
+    /// The group's frames up to here are gone.
+    Shed(u64),
+    /// The group is gone, or it took too long, so its rest is left out.
+    Dropped(u64),
+    /// The groups up to this one won't come.
+    Skipped(u64),
+    /// The track or the reader's range ends.
+    End,
+}
+
+impl Engine {
+    /// Reads a track's groups from `start` on, or from its newest one, to before `end`. Once there is a later group, it
+    /// waits for `budget` ticks for each one.
+    #[total]
+    pub fn open_reader(&mut self, track: Id, start: Option<u64>, end: u64, budget: u64) -> Option<Id> {
+        let it = self.tracks.get(track)?;
+        let next = start.unwrap_or(it.line.next().saturating_sub(1));
+        let record = self.ledger.open(Entry::new(0, RECORDED, 0))?;
+        let reader = Reader { track, next, end, budget, group: None, position: 0, parked: None, record };
+        match self.readers.insert(reader) {
+            Ok(id) => Some(id),
+            Err(reader) => {
+                self.end_reader(reader);
+                None
+            }
+        }
+    }
+
+    #[total]
+    pub(crate) fn end_reader(&mut self, reader: Reader)
+        ensures { specs.SameTables self.old self.new }
+    {
+        let Reader { track: _, next: _, end: _, budget: _, group: _, position: _, parked: _, record } = reader;
+        self.ledger.close(record);
+    }
+
+    /// Ends a reader. If it was parked, its waker comes out once more.
+    #[total]
+    pub fn close_reader(&mut self, reader: Id) {
+        self.unpark(reader);
+        self.leave(reader);
+        self.record(reader, 0);
+        if let Some(it) = self.readers.take(reader) {
+            self.end_reader(it);
+        }
+    }
+
+    /// What the reader gets next. `End` too if there is no such reader. After `Wait`, `waker` comes out of `pop_woken`
+    /// when it has to be called again.
+    #[inline]
+    #[total]
+    pub fn poll(&mut self, reader: Id, waker: u64) -> Step {
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        if let Some(parked) = it.parked {
+            let track = it.track;
+            if self.is_parked(track, parked, waker) {
+                return Step::Wait(parked.ticket);
+            }
+            self.unpark(reader);
+        }
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        match it.group {
+            Some(group) => self.poll_group(reader, group, waker),
+            None => self.poll_track(reader, waker),
+        }
+    }
+
+    /// Whether the task still waits, so that another look would find nothing.
+    #[inline]
+    #[total]
+    fn is_parked(&self, track: Id, parked: Parked, waker: u64) -> bool {
+        if parked.waker != waker {
+            return false;
+        }
+        match parked.place {
+            Place::Group(id) => match self.groups.get(id) {
+                Some(cached) => cached.group.epoch() == parked.ticket.epoch(),
+                None => false,
+            },
+            Place::Tail => match self.tracks.get(track) {
+                Some(it) => it.line.epoch() == parked.ticket.epoch(),
+                None => false,
+            },
+            Place::Gap(key) => match self.tracks.get(track) {
+                Some(it) => it.line.late_epoch(key) == Some(parked.ticket.epoch()),
+                None => false,
+            },
+        }
+    }
+
+    /// Takes the reader's token back, if nothing woke it.
+    #[total]
+    fn unpark(&mut self, reader: Id) {
+        let Some(it) = self.readers.get_mut(reader) else { return };
+        let Some(parked) = it.parked.take() else { return };
+        let slot = reader.slot();
+        let track = it.track;
+        match parked.place {
+            Place::Group(id) => {
+                if let Some(cached) = self.groups.get_mut(id) {
+                    if cached.group.epoch() == parked.ticket.epoch() {
+                        cached.group.cancel(slot, &mut self.woken);
+                    }
+                }
+            }
+            Place::Tail => {
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.line.cancel(parked.ticket, slot, &mut self.woken);
+                }
+            }
+            Place::Gap(key) => {
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.line.cancel_late(key, slot, &mut self.woken);
+                }
+            }
+        }
+    }
+
+    #[inline]
+    #[total]
+    fn poll_group(&mut self, reader: Id, group: Id, waker: u64) -> Step {
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        let Some(cached) = self.groups.get_mut(group) else {
+            it.group = None;
+            let key = it.next;
+            it.next = key.saturating_add(1);
+            return Step::Dropped(key);
+        };
+        match cached.group.at(it.position) {
+            Found::Chunk(chunk) => {
+                let step = Step::Chunk { len: chunk.piece().len(), last: chunk.is_last() };
+                it.position = it.position.saturating_add(1);
+                let is_edge = cached.is_edge;
+                if cached.taken < it.position {
+                    cached.taken = it.position;
+                }
+                let track = it.track;
+                self.touch(group);
+                if is_edge {
+                    self.took(track);
+                }
+                step
+            }
+            Found::Pending => {
+                let until = cached.passed.saturating_add(it.budget);
+                if until <= self.now {
+                    let key = it.next;
+                    self.leave(reader);
+                    return Step::Dropped(key);
+                }
+                let Some(ticket) = cached.group.park(reader.slot(), waker, until) else { return Step::End };
+                it.parked = Some(Parked { place: Place::Group(group), ticket, waker });
+                if until != u64::MAX {
+                    let track = it.track;
+                    self.wait_until(track, until);
+                }
+                Step::Wait(ticket)
+            }
+            Found::Shed(position) => {
+                it.position = position;
+                Step::Shed(position)
+            }
+            Found::End => {
+                let key = it.next;
+                self.leave(reader);
+                Step::Finished(key)
+            }
+        }
+    }
+
+    /// The bytes of the chunk that `poll` gave last.
+    #[inline]
+    #[total]
+    pub fn bytes(&self, reader: Id) -> Option<&[u8]> {
+        let it = self.readers.get(reader)?;
+        let cached = self.groups.get(it.group?)?;
+        match cached.group.at(it.position.checked_sub(1)?) {
+            Found::Chunk(chunk) => self.store.get(chunk.piece()),
+            _ => None,
+        }
+    }
+
+    /// If the track is in a session, what a reader took goes first when that holds too much.
+    #[inline]
+    #[total]
+    fn took(&mut self, track: Id) {
+        if let Some(it) = self.tracks.get(track) {
+            if !it.listed && it.limit != u64::MAX {
+                self.list(track);
+            }
+        }
+    }
+
+    #[total]
+    fn wait_until(&mut self, track: Id, until: u64) {
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.due = it.due.min(until);
+            self.due = self.due.min(until);
+        }
+    }
+
+    /// The reader goes on to the next group. An answer that nobody else wants isn't held any more.
+    #[total]
+    fn leave(&mut self, reader: Id) {
+        let Some(it) = self.readers.get_mut(reader) else { return };
+        let Some(id) = it.group.take() else { return };
+        it.next = it.next.saturating_add(1);
+        it.position = 0;
+        let Some(cached) = self.groups.get_mut(id) else { return };
+        if cached.asked {
+            cached.holders = cached.holders.saturating_sub(1);
+            if cached.holders == 0 {
+                self.refresh(id);
+            }
+        }
+    }
+
+    #[total]
+    fn enter(&mut self, reader: Id, id: Id) {
+        if let Some(it) = self.readers.get_mut(reader) {
+            it.group = Some(id);
+            it.position = 0;
+        }
+        if let Some(cached) = self.groups.get_mut(id) {
+            if cached.asked {
+                cached.holders = cached.holders.saturating_add(1);
+                if cached.holders == 1 {
+                    self.refresh(id);
+                }
+            }
+        }
+        self.touch(id);
+    }
+
+    /// Finds the reader's next group.
+    #[total]
+    fn poll_track(&mut self, reader: Id, waker: u64) -> Step {
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        let key = it.next;
+        if key >= it.end {
+            return Step::End;
+        }
+        let id = it.track;
+        let Some(track) = self.tracks.get_mut(id) else { return Step::End };
+        let mut found = match track.line.find(key) {
+            Spot::Here(group) => {
+                self.enter(reader, group);
+                return Step::Group(key);
+            }
+            Spot::Next => {
+                let Some(ticket) = track.line.park(key, reader.slot(), waker) else { return Step::End };
+                it.parked = Some(Parked { place: Place::Tail, ticket, waker });
+                return Step::Wait(ticket);
+            }
+            Spot::Late { opened, last } => {
+                let until = opened.saturating_add(self.config.grace.min(it.budget));
+                let ticket = if until <= self.now { None } else { track.line.park_late(key, reader.slot(), waker, until) };
+                let Some(ticket) = ticket else {
+                    it.next = last.saturating_add(1);
+                    return Step::Skipped(last);
+                };
+                it.parked = Some(Parked { place: Place::Gap(key), ticket, waker });
+                self.wait_until(id, until);
+                return Step::Wait(ticket);
+            }
+            Spot::Gone(next) => next,
+        };
+        if track.fills {
+            if track.lost.contains(key) {
+                return self.fetch(reader, id, key);
+            }
+            if let Some(run) = track.lost.overlapping(&(key..=u64::MAX)).next() {
+                found = found.min((*run.start()).max(key));
+            }
+        }
+        if let Some(it) = self.readers.get_mut(reader) {
+            it.next = found.max(key.saturating_add(1));
+        }
+        Step::Skipped(found.max(key.saturating_add(1)) - 1)
+    }
+
+    /// Asks the source for a group that was evicted. Other readers that want it wait for the same answer.
+    #[total]
+    fn fetch(&mut self, reader: Id, track: Id, key: u64) -> Step {
+        let Some(id) = self.insert(track, key, true) else {
+            if let Some(it) = self.readers.get_mut(reader) {
+                it.next = key.saturating_add(1);
+            }
+            return Step::Skipped(key);
+        };
+        self.found(track, key);
+        let now = self.now;
+        if let Some(it) = self.tracks.get_mut(track) {
+            if let Landed::Refused = it.line.land(key, id, now, &mut self.woken) {
+                self.let_go(track, key, id);
+                return Step::Skipped(key);
+            }
+            it.order.push_back(id);
+        }
+        self.bill_gaps(track);
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.passed = self.now;
+        }
+        self.events.push_back(Event::Fetch { track, key });
+        self.enter(reader, id);
+        Step::Group(key)
+    }
+
+    /// Bills a reader for what it has on record elsewhere. False if there is no room for more.
+    #[total]
+    pub fn record(&mut self, reader: Id, bytes: u64) -> bool {
+        let Some(it) = self.readers.get(reader) else { return false };
+        let before = self.ledger.entry(&it.record).bytes;
+        if !self.ledger.change(&it.record, Entry::new(bytes, RECORDED, 0)) {
+            return false;
+        }
+        let track = it.track;
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.recorded = it.recorded.saturating_sub(before).saturating_add(bytes);
+            it.folding = it.folding.saturating_sub(before.saturating_sub(bytes));
+        }
+        true
+    }
+}

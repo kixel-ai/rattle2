@@ -1,0 +1,11 @@
+[package]
+name = "rattle-track"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+moq_track = { path = "../generated/moq_track" }
+
+[lints]
+workspace = true

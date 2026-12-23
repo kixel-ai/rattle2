@@ -1,0 +1,165 @@
+-- `shelf.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Shelves ⦃this_target : ThisTarget⦄ where
+
+from Rattle.slab.specs use All, Follows, Held, Unmoved, content, cut
+from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
+from Rattle.worker.crate.needs use
+    shelf-impl-Shelf-grow-invariant_of-self-goal, shelf-impl-Shelf-grow-returns-goal,
+    shelf-impl-Shelf-put-place-requires-clause-held-goal, shelf-impl-Shelf-put-returns-clause-others-goal,
+    shelf-impl-Shelf-share-invariant_of-self-goal, shelf-impl-Shelf-share-place-requires-clause-held-goal,
+    shelf-impl-Shelf-share-returns-clause-others-goal, shelf-impl-Shelf-share-returns-clause-shares-goal,
+    shelf-impl-Shelf-share-returns-else-slice-clause-others-goal, shelf-place-at-returns-clause-accounts, shelf-place-returns-clause-accounts-goal,
+    shelf-place-returns-clause-here-goal, shelf-place-returns-clause-others-goal
+from Rattle.worker.crate.proofs.Cells use
+    Added, Placed, Releases, added_out, cut_again, of_cell, out_grown, placed, placed_here, placed_others, reads_grown, reads_moved
+from Rattle.worker.specs use AllOut, held, owned, pieces_of, read_at, read_piece, reads
+from Rattle.worker.types use shelf-Cell
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, refl, take, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Slabs : Type 0
+Slabs = List store-Slab
+
+-- ---- Growing
+
+pub shelf-impl-Shelf-grow-invariant_of-self {𝓁} : shelf-impl-Shelf-grow-invariant_of-self-goal {𝓁}
+shelf-impl-Shelf-grow-invariant_of-self known =
+    record {
+      accounted = rw known.push.ensures.value (out_grown _ known.args.self.old.cells _ refl known.ranges.self-invariant.accounted);
+    }
+
+pub shelf-impl-Shelf-grow-returns {𝓁} : shelf-impl-Shelf-grow-returns-goal {𝓁}
+shelf-impl-Shelf-grow-returns known index =
+    rw (known.end-self, known.push.ensures.value) (reads_grown known.args.self.old.store.slabs known.args.self.old.cells _ refl index)
+
+-- ---- What the store's answers say
+
+whole : (old new : Slabs) (bytes : List ℕ) (piece : Option store-SliceRef)
+    → elim piece [
+      | Some piece ↦ Follows old [ piece ] new × (content new piece ≡ bytes)
+      | None ↦ Follows old [] new
+      ]
+    → Added old new piece
+whole _ _ _ None it = it
+whole _ _ _ (Some _) it = it.0
+
+pub shelf-impl-Shelf-put-place-requires-clause-held {𝓁} : shelf-impl-Shelf-put-place-requires-clause-held-goal {𝓁}
+shelf-impl-Shelf-put-place-requires-clause-held known =
+    (added_out _ _ known.args.self.old.cells _ (whole _ _ _ _ known.append_whole-piece.ensures.value) known.ranges.self-invariant.accounted).0
+
+pub shelf-impl-Shelf-put-returns-clause-others {𝓁} : shelf-impl-Shelf-put-returns-clause-others-goal {𝓁}
+shelf-impl-Shelf-put-returns-clause-others known other apart =
+    let still =
+      (added_out _ _ known.args.self.old.cells _ (whole _ _ _ _ known.append_whole-piece.ensures.value) known.ranges.self-invariant.accounted).1 in
+    rw known.end-self (known.place.ensures.others other apart ∙ reads_moved _ _ known.args.self.old.cells still other)
+
+-- ---- Placing
+
+pub shelf-place-is {𝓁} : (known : shelf-place-at-returns-clause-accounts {𝓁})
+    → Placed known.args.store.old.slabs known.args.store.new.slabs known.args.cells.old known.args.cells.new known.args.index known.args.cell
+shelf-place-is known =
+    let at : get_elem? known.args.cells.old known.args.index ≡ Some known.element-value.value = grind in
+    let is : known.args.cells.new ≡ set known.args.cells.old known.args.index known.args.cell = grind in
+    let gives : Releases known.args.store.old.slabs known.args.store.new.slabs known.element-value.value.piece =
+      let same : known.replace-piece.result.piece ≡ known.element-value.value.piece =
+        ap (λ (it : shelf-Cell). it.piece) known.replace-piece.ensures.value in
+      elim known.match-piece.branch [
+        | inl way ↦ subst (Releases known.args.store.old.slabs known.args.store.new.slabs) (sym way.in-Some.is ∙ same) way.release.ensures.keeps
+        | inr way ↦
+          subst (Releases known.args.store.old.slabs known.args.store.new.slabs) (sym way.in-None.is ∙ same)
+            (ap (λ (it : store-StreamSlab). it.slabs) way.end-store)
+        ] in
+    placed _ _ _ _ _ _ _ at is gives known.requires.held
+
+pub shelf-place-returns-clause-accounts {𝓁} : shelf-place-returns-clause-accounts-goal {𝓁}
+shelf-place-returns-clause-accounts known = (shelf-place-is known).0
+
+pub shelf-place-returns-clause-here {𝓁} : shelf-place-returns-clause-here-goal {𝓁}
+shelf-place-returns-clause-here known = placed_here _ _ _ _ _ _ (shelf-place-is known)
+
+pub shelf-place-returns-clause-others {𝓁} : shelf-place-returns-clause-others-goal {𝓁}
+shelf-place-returns-clause-others known = placed_others _ _ _ _ _ _ (shelf-place-is known)
+
+-- ---- One more reader
+
+abbrev Sliced : Slabs → Slabs → store-SliceRef → Option store-SliceRef → Type 0
+Sliced old new piece (Some part) =
+    Follows old [ part ] new × (content new part ≡ take piece.len (drop 0 (content old piece)))
+Sliced old new _ None = new ≡ old
+
+in_front : (slabs : Slabs) (cells : List shelf-Cell) (from : ℕ) (source : shelf-Cell) (piece : store-SliceRef)
+    → get_elem? cells from ≡ Some source → source.piece ≡ Some piece → AllOut slabs cells → Held slabs piece
+in_front slabs cells from source piece at is out =
+    (subst (λ it. All (Held slabs) (held it)) is (of_cell (Held slabs) cells from source at out.2)).0
+
+same_bytes : (old new : Slabs) (piece part : store-SliceRef) → Sliced old new piece (Some part) → content new part ≡ content old piece
+same_bytes old new piece part it = it.1 ∙ go (get_elem? old piece.slab)
+  where
+    go : (slab : Option store-Slab) → take piece.len (drop 0 (cut piece slab)) ≡ cut piece slab
+    go None = grind
+    go (Some slab) = cut_again piece.len piece.offset slab.bytes
+
+pub shelf-impl-Shelf-share-invariant_of-self {𝓁} : shelf-impl-Shelf-share-invariant_of-self-goal {𝓁}
+shelf-impl-Shelf-share-invariant_of-self known =
+    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
+    let out = known.ranges.self-invariant.accounted in
+    let front = in_front known.args.self.old.store.slabs known.args.self.old.cells known.args.from known.in-Some.field-0.now
+        known.in-Some-piece.field-0 at known.in-Some-piece.is out in
+    let same : known.borrow-slice.new ≡ known.args.self.old.store = grind only (known.slice-piece.ensures.keeps front, known.in-None-slice.is) in
+    record { accounted = subst (λ (it : store-StreamSlab). AllOut it.slabs known.args.self.old.cells) (sym same) out }
+
+pub shelf-impl-Shelf-share-returns-else-slice-clause-others {𝓁} : shelf-impl-Shelf-share-returns-else-slice-clause-others-goal {𝓁}
+shelf-impl-Shelf-share-returns-else-slice-clause-others known other apart =
+    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
+    let out = known.ranges.self-invariant.accounted in
+    let front = in_front known.args.self.old.store.slabs known.args.self.old.cells known.args.from known.in-Some.field-0.now
+        known.in-Some-piece.field-0 at known.in-Some-piece.is out in
+    let same : known.borrow-slice.new ≡ known.args.self.old.store = grind only (known.slice-piece.ensures.keeps front, known.in-None-slice.is) in
+    rw (known.end-self, same) refl
+
+abbrev Slices : store-StreamSlab → store-StreamSlab → store-SliceRef → ℕ → Option store-SliceRef → Type 0
+Slices old new piece len (Some part) =
+    Follows old.slabs [ part ] new.slabs × (content new.slabs part ≡ take len (drop 0 (content old.slabs piece)))
+Slices old new _ _ None = new ≡ old
+
+sliced : (old new : store-StreamSlab) (cells : List shelf-Cell) (from : ℕ) (source : shelf-Cell) (piece part : store-SliceRef)
+    (len : ℕ) (result : Option store-SliceRef) → get_elem? cells from ≡ Some source → source.piece ≡ Some piece → len ≡ piece.len
+    → result ≡ Some part → AllOut old.slabs cells → (Held old.slabs piece → Slices old new piece len result)
+    → Sliced old.slabs new.slabs piece (Some part)
+sliced old new cells from source piece part len result at is length found out gives =
+    subst (λ len. Slices old new piece len (Some part)) length
+      (subst (Slices old new piece len) found (gives (in_front old.slabs cells from source piece at is out)))
+
+pub shelf-impl-Shelf-share-place-requires-clause-held {𝓁} : shelf-impl-Shelf-share-place-requires-clause-held-goal {𝓁}
+shelf-impl-Shelf-share-place-requires-clause-held known =
+    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
+    (added_out _ _ known.args.self.old.cells (Some known.in-Some-slice.field-0) (sliced known.args.self.old.store known.borrow-slice.new known.args.self.old.cells known.args.from known.in-Some.field-0.now
+        known.in-Some-piece.field-0 known.in-Some-slice.field-0 _ _ at known.in-Some-piece.is known.len-2.ensures.value
+        known.in-Some-slice.is known.ranges.self-invariant.accounted known.slice-piece.ensures.keeps).0 known.ranges.self-invariant.accounted).0
+
+pub shelf-impl-Shelf-share-returns-clause-others {𝓁} : shelf-impl-Shelf-share-returns-clause-others-goal {𝓁}
+shelf-impl-Shelf-share-returns-clause-others known other apart =
+    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
+    let still =
+      (added_out _ _ known.args.self.old.cells (Some known.in-Some-slice.field-0) (sliced known.args.self.old.store known.borrow-slice.new known.args.self.old.cells known.args.from known.in-Some.field-0.now
+        known.in-Some-piece.field-0 known.in-Some-slice.field-0 _ _ at known.in-Some-piece.is known.len-2.ensures.value
+        known.in-Some-slice.is known.ranges.self-invariant.accounted known.slice-piece.ensures.keeps).0
+        known.ranges.self-invariant.accounted).1 in
+    rw known.end-self (known.place.ensures.others other apart ∙ reads_moved _ _ known.args.self.old.cells still other)
+
+pub shelf-impl-Shelf-share-returns-clause-shares {𝓁} : shelf-impl-Shelf-share-returns-clause-shares-goal {𝓁}
+shelf-impl-Shelf-share-returns-clause-shares known _ =
+    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
+    let is = sliced known.args.self.old.store known.borrow-slice.new known.args.self.old.cells known.args.from known.in-Some.field-0.now
+        known.in-Some-piece.field-0 known.in-Some-slice.field-0 _ _ at known.in-Some-piece.is known.len-2.ensures.value
+        known.in-Some-slice.is known.ranges.self-invariant.accounted known.slice-piece.ensures.keeps in
+    let old = known.args.self.old.store.slabs in
+    let bytes = same_bytes old _ _ _ is in
+    let from : reads old known.args.self.old.cells known.args.from ≡ Some (known.args.tag, content old known.in-Some-piece.field-0) =
+      ap (read_at old) at ∙ ap (read_piece old known.in-Some.field-0.now.tag) known.in-Some-piece.is
+        ∙ ap (λ tag. Some (tag, content old known.in-Some-piece.field-0)) known.if-tag-tag.is in
+    (rw known.end-self (known.place.ensures.here ∙ ap (λ bytes. Some (known.args.tag, bytes)) bytes ∙ sym from),
+      λ found there. grind only (from, there))

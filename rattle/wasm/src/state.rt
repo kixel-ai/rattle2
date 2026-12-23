@@ -1,0 +1,162 @@
+//! What the validation of a function knows between two instructions.
+
+use crate::code::Instr;
+use crate::types::{Invalid, Signature, Val, load, numeric, store};
+
+ghost { from Rattle.wasm.types use I32 };
+
+#[derive(Drop)]
+pub struct State {
+    /// The types of what is on the stack, with the top last. It is empty wherever a construct begins or ends.
+    pub stack: Vec<Val>,
+    /// The constructs that are open, with the innermost last: whether each is an `If` that may still have an `Else`.
+    pub nesting: Vec<bool>,
+    /// After a jump, until the construct ends.
+    pub is_dead: bool,
+}
+
+impl State {
+    pub fn new() -> State
+        ensures { result ≡ specs.start }
+    {
+        State { stack: Vec::new(), nesting: Vec::new(), is_dead: false }
+    }
+
+    /// Goes past an instruction. If it isn't valid there, nothing changes.
+    pub fn step(
+        &mut self,
+        instr: Instr,
+        signatures: &[Signature],
+        locals: &[Val],
+        gives: Option<Val>,
+    ) -> Result<(), Invalid>
+        ensures {
+            specs.Does result (specs.Step record { signatures = signatures.now; locals = locals.now; result = gives } instr)
+              self.old self.new
+        }
+    {
+        match instr {
+            Instr::Unreachable => self.jump(None),
+            Instr::Block | Instr::Loop => self.enter(false),
+            Instr::If => self.enter(true),
+            Instr::Else => self.otherwise(),
+            Instr::End => self.end(),
+            Instr::Branch(depth) => {
+                self.reach(depth)?;
+                self.jump(None)
+            }
+            Instr::BranchIf(depth) => {
+                self.reach(depth)?;
+                self.apply(&[Val::I32], None)
+            }
+            Instr::Return => self.jump(gives),
+            Instr::Call(function) => {
+                let it = signatures.get(function as usize).ok_or(Invalid)?;
+                self.apply(&it.params, it.result)
+            }
+            Instr::Drop => {
+                let val = *self.stack.last().ok_or(Invalid)?;
+                self.apply(&[val], None)
+            }
+            Instr::LocalGet(local) => {
+                let val = *locals.get(local as usize).ok_or(Invalid)?;
+                self.apply(&[], Some(val))
+            }
+            Instr::LocalSet(local) => {
+                let val = *locals.get(local as usize).ok_or(Invalid)?;
+                self.apply(&[val], None)
+            }
+            Instr::GlobalGet => self.apply(&[], Some(Val::I32)),
+            Instr::GlobalSet => self.apply(&[Val::I32], None),
+            Instr::Load(opcode, _) => {
+                let val = load(opcode).ok_or(Invalid)?;
+                self.apply(&[Val::I32], Some(val))
+            }
+            Instr::Store(opcode, _) => {
+                let val = store(opcode).ok_or(Invalid)?;
+                self.apply(&[Val::I32, val], None)
+            }
+            Instr::ConstI32(_) => self.apply(&[], Some(Val::I32)),
+            Instr::ConstI64(_) => self.apply(&[], Some(Val::I64)),
+            Instr::ConstF32(_) => self.apply(&[], Some(Val::F32)),
+            Instr::ConstF64(_) => self.apply(&[], Some(Val::F64)),
+            Instr::Numeric(opcode) => {
+                let it = numeric(opcode).ok_or(Invalid)?;
+                if it.is_binary { self.apply(&[it.from, it.from], Some(it.to)) } else { self.apply(&[it.from], Some(it.to)) }
+            }
+        }
+    }
+
+    /// Takes the operands off the stack, if they are on top of it, and puts the result there.
+    fn apply(&mut self, params: &[Val], gives: Option<Val>) -> Result<(), Invalid>
+        ensures { specs.Does result (specs.Applies params.now (specs.list gives)) self.old self.new }
+    {
+        if self.is_dead || self.stack.len() < params.len() {
+            return Err(Invalid);
+        }
+        let base = self.stack.len() - params.len();
+        if &self.stack[base..] != params {
+            return Err(Invalid);
+        }
+        self.stack.truncate(base);
+        if let Some(val) = gives {
+            self.stack.push(val);
+        }
+        Ok(())
+    }
+
+    /// Opens a construct, with nothing on the stack but the condition of an `If`.
+    fn enter(&mut self, is_if: bool) -> Result<(), Invalid>
+        ensures { specs.Does result (specs.Opens (cond is_if [ I32 ] []) is_if) self.old self.new }
+    {
+        let condition: &[Val] = if is_if { &[Val::I32] } else { &[] };
+        if self.stack.len() != condition.len() {
+            return Err(Invalid);
+        }
+        self.apply(condition, None)?;
+        self.nesting.push(is_if);
+        Ok(())
+    }
+
+    fn otherwise(&mut self) -> Result<(), Invalid>
+        ensures { specs.Does result specs.Turns self.old self.new }
+    {
+        let Some(true) = self.nesting.last() else {
+            return Err(Invalid);
+        };
+        self.end()?;
+        self.nesting.push(false);
+        Ok(())
+    }
+
+    fn end(&mut self) -> Result<(), Invalid>
+        ensures { specs.Does result specs.Closes self.old self.new }
+    {
+        if self.nesting.is_empty() || !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        let _ = self.nesting.pop();
+        self.is_dead = false;
+        Ok(())
+    }
+
+    /// Whether there is a construct that this many others are open in.
+    fn reach(&self, depth: u32) -> Result<(), Invalid>
+        ensures { result ≡ Ok tt → depth < length self.now.nesting }
+    {
+        if (depth as usize) < self.nesting.len() { Ok(()) } else { Err(Invalid) }
+    }
+
+    /// Takes an operand. What follows doesn't run until the construct ends.
+    fn jump(&mut self, param: Option<Val>) -> Result<(), Invalid>
+        ensures { specs.Does result (specs.Jumps (specs.list param)) self.old self.new }
+    {
+        match param {
+            Some(val) => self.apply(&[val], None)?,
+            None => self.apply(&[], None)?,
+        }
+        self.stack = Vec::new();
+        self.is_dead = true;
+        Ok(())
+    }
+}

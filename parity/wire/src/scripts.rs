@@ -66,6 +66,9 @@ pub const ROUTES: [(&str, Run, Run); 5] = [
     }),
 ];
 
+/// The same for the track engine, whose script `parity/wire/moq-net/cached.rs` has for moq-net's cache.
+pub const TRACK: [(&str, Run, Run); 1] = [("cache", open::cached::trace, moq_track::cache_trace)];
+
 /// The same for the parts of moq-net's model.
 pub const MODEL: [(&str, Run, Run); 8] = [
     ("hashed", open::tables::hashed, |it| {

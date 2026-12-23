@@ -120,7 +120,7 @@ impl StreamSlab {
 
     /// Whether `append_whole` can ever take so many bytes.
     #[total]
-    pub(crate) fn fits(&self, len: usize) -> bool {
+    pub fn fits(&self, len: usize) -> bool {
         len <= self.size as usize
     }
 

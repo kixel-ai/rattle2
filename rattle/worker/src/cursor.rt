@@ -1,0 +1,68 @@
+//! Where a reader is in a track.
+
+/// Each group from `start` to `next` was either taken or counted as lost, so none goes missing in silence.
+#[derive(Clone, Copy)]
+pub(crate) struct Cursor {
+    start: u64,
+    next: u64,
+    taken: u64,
+    lost: u64,
+    ghost counted: { start + (taken + lost) ≡ next },
+}
+
+impl Cursor {
+    #[total]
+    pub fn new(start: u64) -> Cursor
+        ensures { (result.next ≡ start) × (result.taken ≡ 0) × (result.lost ≡ 0) }
+    {
+        Cursor { start, next: start, taken: 0, lost: 0 }
+    }
+
+    #[inline]
+    #[total]
+    pub fn next(&self) -> u64
+        ensures { result ≡ self.now.next }
+    {
+        self.next
+    }
+
+    #[total]
+    pub fn taken(&self) -> u64
+        ensures { result ≡ self.now.taken }
+    {
+        self.taken
+    }
+
+    #[total]
+    pub fn lost(&self) -> u64
+        ensures { result ≡ self.now.lost }
+    {
+        self.lost
+    }
+
+    /// The groups before `to` are lost. It never goes back.
+    #[inline]
+    #[total]
+    pub fn skip_to(&mut self, to: u64)
+        ensures next { self.new.next ≡ max self.old.next to }
+        ensures taken { self.new.taken ≡ self.old.taken }
+    {
+        if to > self.next {
+            self.lost += to - self.next;
+            self.next = to;
+        }
+    }
+
+    /// The next group is taken.
+    #[inline]
+    #[total]
+    pub fn take(&mut self)
+        requires { self.old.next + 1 < 2 ^ 64 }
+        ensures next { self.new.next ≡ self.old.next + 1 }
+        ensures taken { self.new.taken ≡ self.old.taken + 1 }
+        ensures lost { self.new.lost ≡ self.old.lost }
+    {
+        self.next += 1;
+        self.taken += 1;
+    }
+}

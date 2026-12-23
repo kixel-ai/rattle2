@@ -1,0 +1,44 @@
+//! The parsers of moq-mux that need no IO: Annex B and AV1 streams, fragmented MP4, and the timestamps of each.
+//!
+//! Everything here is total: no bytes from a peer make it panic, overflow, read out of bounds or run forever.
+
+#![total]
+#![never_panics]
+
+pub mod annexb;
+mod api;
+pub mod av1;
+pub mod cases;
+pub mod edit;
+pub mod fmp4;
+pub mod time;
+
+/// Folds bytes into a hash.
+fn mix(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+pub fn annexb_cases(bytes: &[u8]) -> u64 {
+    mix(cases::annexb(bytes).as_slice())
+}
+
+pub fn av1_cases(bytes: &[u8]) -> u64 {
+    mix(cases::av1(bytes).as_slice())
+}
+
+pub fn fmp4_cases(bytes: &[u8]) -> u64 {
+    mix(cases::fmp4(bytes).as_slice())
+}
+
+pub fn times_cases(bytes: &[u8]) -> u64 {
+    mix(cases::times(bytes).as_slice())
+}
+
+fn main() -> u8 {
+    let bytes = [6, 13, 3, 1, 2, 0];
+    if annexb_cases(&bytes) ^ av1_cases(&bytes) ^ fmp4_cases(&bytes) ^ times_cases(&bytes) == 0 { 1 } else { 0 }
+}

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 PATH=$(tr ':' '\n' <<<"$PATH" | grep -v mbx | paste -sd:)
 export PATH MIRIFLAGS=-Zmiri-strict-provenance CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}/miri
 unset RUSTC_WRAPPER
-cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive --no-run
+cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux --no-run
 cargo miri test -p mir2rs --lib --no-run
 tests=("$@")
 if [ $# = 0 ]; then
@@ -22,8 +22,11 @@ if [ $# = 0 ]; then
 	tests+=(sets_cases varint_cases codec_cases frames_cases writes_cases packets_cases parameters_cases)
 	tests+=(slab_cases slab_cache_cases evicts_what evicts_for a_pin_keeps a_pin_ends a_shrink_frees quiet_tracks evicts_across a_stale_tail lanes_share trim_leaves writes_keep)
 	tests+=(a_piece_is bytes_outlive a_reader_keeps a_socket_fills a_foreign_piece a_frame_is)
+	tests+=(worker_cases queue_is_bounded queue_keeps_order queue_between_threads)
+	tests+=(a_late_reader a_full_queue a_reader_counts a_reader_starts a_reader_that a_switch_loses an_eviction a_closed_reader)
 	tests+=(wait_cases a_write_wakes a_panic_in a_waker_may a_slot_is values_are_compared no_reader_on tasks_on_threads)
 	tests+=(hls_cases hls_threads)
+	tests+=(fanout_cases a_simple_log threads_read threads_miss threads_join)
 	tests+=(both_periods a_window_needs a_short_slice only_three_tapsets)
 	tests+=(lite_cases ietf_cases announces_cases clock_cases ledger_cases paths_cases times_cases codes_cases)
 	tests+=(objects_cases options_cases ranges_cases requests_cases adverts_cases sessions_cases real_crates_agree messages_come_back unknown_versions message_cases values_cross a_datagram_is)
@@ -33,7 +36,11 @@ if [ $# = 0 ]; then
 	tests+=(varint_run_cases xor_cases the_examples_of varints_of_every the_example_of the_packet_number masks_of_every)
 	tests+=(mesh_cases hub_cases drain_cases tree_cases moved_cases real_routes_agree routers_settle)
 	tests+=(hashed_cases sorted_cases delivered_cases skips_cases record_cases expiry_cases pace_cases waking_cases flate_cases peer_cases moq_net_agrees)
+	tests+=(engine_cases cache_cases all_that whoever_parked a_dropped_engine the_last_waker an_evicted a_late_group never_costs nothing_happens gaps_never what_is_remembered a_long_group small_groups a_head_of a_closed_session)
 	tests+=(frames_come_back a_reset_forgets another_size what_is_not_deflate keeps_the_order takes_any_bytes)
+	tests+=(amf0_cases handshake_cases chunks_cases serializer_cases stream_cases real_rtmp_agrees real_h265_agrees)
+	tests+=(h265_sets_come a_unit_over)
+	tests+=(annexb_cases av1_cases fmp4_cases moq_mux_agrees mux_annexb mux_av1 mux_fmp4 mux_times)
 fi
 # The runtime's own, where the futex is the one of targets that aren't tested.
 if [ $# = 0 ]; then cargo miri test -p mir2rs --lib; fi
@@ -42,5 +49,5 @@ if [ $# = 0 ]; then RUSTFLAGS="--cfg mir2rs_scalar" cargo miri test -p h264_tran
 # Each is a program of its own, and Miri runs on one core.
 # shellcheck disable=SC2016 # The inner Bash expands it.
 printf '%s\n' "${tests[@]}" | xargs -P 12 -I{} bash -c '
-	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive --tests {} 2>&1) || { echo "$output"; exit 1; }
+	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux --tests {} 2>&1) || { echo "$output"; exit 1; }
 	grep "^test .*ok$" <<<"$output"'

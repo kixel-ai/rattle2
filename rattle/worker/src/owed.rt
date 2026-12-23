@@ -1,0 +1,106 @@
+//! What a worker still owes a reader or another worker. Neither type can be copied or dropped, so a path through the
+//! engine that forgets one doesn't compile: each has to end in one of the methods here.
+
+/// Where a reader's number is.
+#[derive(Clone, Copy)]
+pub(crate) enum At {
+    /// In no list, for nobody has the reader.
+    Free,
+    /// In a list of those to look at next.
+    Ready,
+    /// In its track's list of those that wait, at this index.
+    Parked(usize),
+    /// In no list, for it sends this group.
+    Sending(u64),
+}
+
+/// A reader that was taken out of a list.
+pub(crate) struct Wake {
+    slot: u32,
+}
+
+impl Wake {
+    #[total]
+    pub fn new(slot: u32) -> Wake {
+        Wake { slot }
+    }
+
+    #[total]
+    pub fn slot(&self) -> u32 {
+        self.slot
+    }
+
+    /// It waits for the track's next group.
+    #[total]
+    pub fn park(self, at: &mut At, parked: &mut Vec<u32>) {
+        let Wake { slot } = self;
+        *at = At::Parked(parked.len());
+        parked.push(slot);
+    }
+
+    /// It has more to read, after the others.
+    #[total]
+    pub fn again(self, at: &mut At, ready: &mut Vec<u32>) {
+        let Wake { slot } = self;
+        *at = At::Ready;
+        ready.push(slot);
+    }
+
+    /// It has a group to send.
+    #[total]
+    pub fn send(self, at: &mut At, sequence: u64) {
+        let Wake { slot: _ } = self;
+        *at = At::Sending(sequence);
+    }
+
+    /// Nobody has it any more, so its place is free.
+    #[total]
+    pub fn retire(self, at: &mut At, free: &mut Vec<u32>) {
+        let Wake { slot } = self;
+        *at = At::Free;
+        free.push(slot);
+    }
+
+    /// There never was such a reader.
+    #[total]
+    pub fn unknown(self) {
+        let Wake { slot: _ } = self;
+    }
+}
+
+/// A track that another worker has to hear of.
+pub(crate) struct Due {
+    track: u32,
+}
+
+impl Due {
+    #[total]
+    pub fn new(track: u32) -> Due {
+        Due { track }
+    }
+
+    #[total]
+    pub fn track(&self) -> u32 {
+        self.track
+    }
+
+    /// There is more to say, after the other tracks.
+    #[total]
+    pub fn again(self, is_due: &mut bool, link: &mut std::collections::VecDeque<u32>) {
+        let Due { track } = self;
+        *is_due = true;
+        link.push_back(track);
+    }
+
+    /// The other worker has heard all.
+    #[total]
+    pub fn settle(self, is_due: &mut bool) {
+        let Due { track: _ } = self;
+        *is_due = false;
+    }
+
+    #[total]
+    pub fn unknown(self) {
+        let Due { track: _ } = self;
+    }
+}

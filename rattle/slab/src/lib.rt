@@ -1,0 +1,7 @@
+//! moq's frame storage and the policy of its cache, for one owner, as a library for other crates of Rattle.
+#![never_panics]
+
+pub mod arena;
+pub mod cache;
+mod policy;
+pub mod store;

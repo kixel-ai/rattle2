@@ -1,0 +1,76 @@
+-- What a writer keeps, as it adds behind and evicts in front.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.fanout.specs.Keeping use AllFresh, AllOld, Evicting, Expired, InOrder, NoGap
+from Rattle.fanout.types use entry-Entry as Entry
+from native.List use drop, get_elem?, length, length-append
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub old_next : (gone : List Entry) (it : Entry) (max_age now : ℕ)
+    → AllOld gone max_age now → it.stamp.time + max_age < now → AllOld (gone ++ [ it ]) max_age now
+old_next [] _ _ _ _ old = (old, tt)
+old_next (_ ∷ gone) it max_age now (first, rest) old = (first, old_next gone it max_age now rest old)
+
+pub order_from : (start before end : ℕ) (kept : List Entry) → InOrder start kept end → before ≤ start → InOrder before kept end
+order_from _ _ _ [] order below = omega (order, below)
+order_from _ _ _ (_ ∷ _) (first, rest) below = (omega (first, below), rest)
+
+pub order_next : (start end time : ℕ) (kept : List Entry) (it : Entry)
+    → InOrder start kept end → end ≤ time → it.stamp.time ≡ time → InOrder start (kept ++ [ it ]) time
+order_next start end time [] it order below is = (omega (order, below, is), omega is)
+order_next start end time (first ∷ kept) it (after, rest) below is =
+    (after, order_next first.stamp.time end time kept it rest below is)
+
+pub order_ends : (start end : ℕ) (kept : List Entry) → InOrder start kept end → start ≤ end
+order_ends _ _ [] order = order
+order_ends start end (first ∷ kept) (after, rest) = omega (after, order_ends first.stamp.time end kept rest)
+
+pub no_gap_next : (kept : List Entry) (it : Entry) (next : ℕ)
+    → NoGap kept next → it.stamp.seq ≡ next → NoGap (kept ++ [ it ]) (next + 1)
+no_gap_next [] it next _ is = (grind only is, tt)
+no_gap_next (first ∷ kept) it next (at, rest) is =
+    (grind (at, length-append kept [ it ]), no_gap_next kept it next rest is)
+
+-- If the oldest is young enough, all are.
+pub fresh_from : (start end max_age now : ℕ) (kept : List Entry)
+    → InOrder start kept end → now ≤ start + max_age → AllFresh kept max_age now
+fresh_from _ _ _ _ [] _ _ = tt
+fresh_from _ end max_age now (first ∷ kept) (after, rest) young =
+    let still : now ≤ first.stamp.time + max_age = omega (after, young) in
+    (still, fresh_from first.stamp.time end max_age now kept rest still)
+
+pub fresh_if_first : (end max_age now : ℕ) (first : Entry) (kept : List Entry)
+    → InOrder 0 (first ∷ kept) end → now ≤ first.stamp.time + max_age → AllFresh (first ∷ kept) max_age now
+fresh_if_first end max_age now first kept (_, rest) young =
+    (young, fresh_from first.stamp.time end max_age now kept rest young)
+
+pub evict_next : (old kept : List Entry) (it : Entry) (next time capacity max_age now : ℕ)
+    → Evicting old kept next time capacity max_age now
+    → get_elem? kept 0 ≡ some it → max_age < now - it.stamp.time
+    → Evicting old (drop 1 kept) next time capacity max_age now
+evict_next _ [] _ _ _ _ _ _ _ at _ = absurd (grind only at)
+evict_next old (first ∷ kept) it next time capacity max_age now ((gone, is, olds), (_, no_gap), (_, order), bounded) at is_old =
+    let same : it ≡ first = cc in
+    let first_old : first.stamp.time + max_age < now = omega (is_old, ap (λ (e : Entry). e.stamp.time) same) in
+    ((gone ++ [ first ], is ∙ sym (append_assoc gone [ first ] kept), old_next gone first max_age now olds first_old),
+      no_gap,
+      order_from first.stamp.time 0 time kept order omega,
+      grind only (bounded))
+
+pub evicted_all : (old kept : List Entry) (next time capacity max_age now : ℕ)
+    → Evicting old kept next time capacity max_age now
+    → AllFresh kept max_age now
+    → Expired old kept max_age now
+evicted_all _ _ _ _ _ _ _ ((gone, is, olds), _, _, _) fresh = (gone, is, olds, fresh)
+
+pub fresh_at : (end max_age now : ℕ) (kept : List Entry) (it : Entry)
+    → InOrder 0 kept end → get_elem? kept 0 ≡ some it → now - it.stamp.time ≤ max_age → AllFresh kept max_age now
+fresh_at _ _ _ [] _ _ _ _ = tt
+fresh_at end max_age now (first ∷ kept) it order at young =
+    let same : it ≡ first = cc in
+    fresh_if_first end max_age now first kept order (omega (young, ap (λ (e : Entry). e.stamp.time) same))
+
+pub fresh_none : (max_age now : ℕ) (kept : List Entry) → length kept ≤ 0 → AllFresh kept max_age now
+fresh_none _ _ [] _ = tt
+fresh_none _ _ (_ ∷ _) none = absurd (grind only none)

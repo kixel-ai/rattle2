@@ -1,0 +1,239 @@
+-- Instructions, of which this has those that take no more than a byte and numbers.
+--
+-- Bytes: https://webassembly.github.io/spec/core/binary/instructions.html
+-- Types: https://webassembly.github.io/spec/core/valid/instructions.html
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.wasm.specs.Leb use little_endian, signed, unsigned
+from Rattle.wasm.types use
+    Block, Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, Else, End, F32, F64, GlobalGet, GlobalSet,
+    I32, I64, If, Load, LocalGet, LocalSet, Loop, Numeric, Return, Store, Unreachable,
+    code-Instr as Instr, state-State as State, types-Operator as Operator, types-Signature as Signature,
+    types-Val as Val
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.Bool use ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, get_or, none, some
+from std.Path use ◌≡◌
+
+-- ---- The instructions that have a byte each
+
+-- What a table has for a number, by the first and the last of each row.
+abbrev pub find : {A : Type 0} → List (ℕ × ℕ × A) → ℕ → Option A
+find [] _ = none
+find ((first , last , it) ∷ rows) n = cond (ltb n first) (find rows n) (cond (ltb last n) (find rows n) (some it))
+
+abbrev pub val_code : Val → ℕ
+val_code I32 = 0x7f
+val_code I64 = 0x7e
+val_code F32 = 0x7d
+val_code F64 = 0x7c
+
+-- What an operator takes and gives.
+abbrev pub numeric : ℕ → Option (List Val × Val)
+numeric = find [
+  (0x45, 0x45, ([ I32 ], I32)),
+  (0x46, 0x4f, ([ I32, I32 ], I32)),
+  (0x51, 0x5a, ([ I64, I64 ], I32)),
+  (0x5b, 0x60, ([ F32, F32 ], I32)),
+  (0x61, 0x66, ([ F64, F64 ], I32)),
+  (0x6a, 0x78, ([ I32, I32 ], I32)),
+  (0x7c, 0x8a, ([ I64, I64 ], I64)),
+  (0x92, 0x98, ([ F32, F32 ], F32)),
+  (0xa0, 0xa6, ([ F64, F64 ], F64)),
+  (0xa7, 0xa7, ([ I64 ], I32)),
+  (0xac, 0xad, ([ I32 ], I64))
+]
+
+-- What a load gives.
+abbrev pub load : ℕ → Option Val
+load = find [
+  (0x28, 0x28, I32), (0x29, 0x29, I64), (0x2a, 0x2a, F32), (0x2b, 0x2b, F64),
+  (0x2c, 0x2f, I32)
+]
+
+-- What a store takes, on top of the address.
+abbrev pub store : ℕ → Option Val
+store = find [
+  (0x36, 0x36, I32), (0x37, 0x37, I64), (0x38, 0x38, F32), (0x39, 0x39, F64),
+  (0x3a, 0x3b, I32)
+]
+
+-- How many bytes a load or a store has, as a power of two. A valid module may ask for no more.
+abbrev pub align : ℕ → ℕ
+align opcode = get_or (find [
+  (0x28, 0x28, 2), (0x29, 0x29, 3), (0x2a, 0x2a, 2), (0x2b, 0x2b, 3), (0x2c, 0x2d, 0), (0x2e, 0x2f, 1),
+  (0x36, 0x36, 2), (0x37, 0x37, 3), (0x38, 0x38, 2), (0x39, 0x39, 3), (0x3a, 0x3a, 0), (0x3b, 0x3b, 1)
+] opcode) 0
+
+-- If the first gives something, the other one gives the same.
+abbrev pub Among : {A : Type 0} → (given table : Option A) → Type 0
+Among none _ = Unit
+Among (some it) table = table ≡ some it
+
+abbrev pub type_of : Operator → List Val × Val
+type_of it = (cond it.is_binary [ it.from, it.from ] [ it.from ] , it.to)
+
+abbrev pub types_of : Option Operator → Option (List Val × Val)
+types_of none = none
+types_of (some it) = some (type_of it)
+
+-- ---- Bytes
+
+-- A block of type 0x40 takes and gives nothing.
+abbrev pub encode : Instr → List ℕ
+encode Unreachable = [ 0x00 ]
+encode Block = [ 0x02, 0x40 ]
+encode Loop = [ 0x03, 0x40 ]
+encode If = [ 0x04, 0x40 ]
+encode Else = [ 0x05 ]
+encode End = [ 0x0b ]
+encode (Branch depth) = 0x0c ∷ unsigned depth
+encode (BranchIf depth) = 0x0d ∷ unsigned depth
+encode Return = [ 0x0f ]
+encode (Call function) = 0x10 ∷ unsigned function
+encode Drop = [ 0x1a ]
+encode (LocalGet local) = 0x20 ∷ unsigned local
+encode (LocalSet local) = 0x21 ∷ unsigned local
+encode GlobalGet = [ 0x23, 0x00 ]
+encode GlobalSet = [ 0x24, 0x00 ]
+encode (Load opcode offset) = opcode ∷ align opcode ∷ unsigned offset
+encode (Store opcode offset) = opcode ∷ align opcode ∷ unsigned offset
+encode (ConstI32 value) = 0x41 ∷ signed value
+encode (ConstI64 value) = 0x42 ∷ signed value
+encode (ConstF32 bits) = 0x43 ∷ little_endian 4 bits
+encode (ConstF64 bits) = 0x44 ∷ little_endian 8 bits
+encode (Numeric opcode) = [ opcode ]
+
+abbrev pub encode_all : List Instr → List ℕ
+encode_all [] = []
+encode_all (instr ∷ rest) = encode instr ++ encode_all rest
+
+-- ---- Numbers
+
+-- It is from `- limit` to `limit - 1`.
+abbrev pub Signed : (limit : ℕ) → ℤ → Type 0
+Signed limit (pos n) = n < limit
+Signed limit (negsuc n) = n < limit
+
+-- Each number in it has as few bits as the standard gives it.
+abbrev pub Fits : Instr → Type 0
+Fits (Branch depth) = depth < 4294967296
+Fits (BranchIf depth) = depth < 4294967296
+Fits (Call function) = function < 4294967296
+Fits (LocalGet local) = local < 4294967296
+Fits (LocalSet local) = local < 4294967296
+Fits (Load _ offset) = offset < 4294967296
+Fits (Store _ offset) = offset < 4294967296
+Fits (ConstI32 value) = Signed 2147483648 value
+Fits (ConstI64 value) = Signed 9223372036854775808 value
+Fits (ConstF32 bits) = bits < 4294967296
+Fits (ConstF64 bits) = bits < 18446744073709551616
+Fits _ = Unit
+
+-- ---- Types
+
+-- What a function's instructions may name.
+pub record Scope : Type 0 where
+  pub signatures : List Signature
+  -- The parameters, and then the variables.
+  pub locals : List Val
+  pub result : Option Val
+
+abbrev pub list : {A : Type 0} → Option A → List A
+list none = []
+list (some it) = [ it ]
+
+-- It takes these off the stack, and puts these there.
+abbrev pub Applies : (params results : List Val) → (before after : State) → Type 0
+Applies params results before after =
+    (before.is_dead ≡ false)
+    × (base : List Val)
+    × (before.stack ≡ base ++ params)
+    × (after ≡ record { stack = base ++ results; nesting = before.nesting; is_dead = false })
+
+-- It takes these, and jumps. The standard lets what follows until the construct ends take and give anything. Here
+-- nothing may follow.
+abbrev pub Jumps : (params : List Val) → (before after : State) → Type 0
+Jumps params before after =
+    (before.is_dead ≡ false)
+    × (base : List Val)
+    × (before.stack ≡ base ++ params)
+    × (after ≡ record { stack = []; nesting = before.nesting; is_dead = true })
+
+-- It takes these, and opens a construct that starts with an empty stack. The standard keeps what is below, and here there
+-- is nothing.
+abbrev pub Opens : (params : List Val) (is_if : Bool) → (before after : State) → Type 0
+Opens params is_if before after =
+    (before.is_dead ≡ false)
+    × (before.stack ≡ params)
+    × (after ≡ record { stack = []; nesting = before.nesting ++ [ is_if ]; is_dead = false })
+
+-- It ends the innermost construct, which gives nothing.
+abbrev pub Closes : (before after : State) → Type 0
+Closes before after =
+    (outer : List Bool)
+    × (is_if : Bool)
+    × (before.nesting ≡ outer ++ [ is_if ])
+    × (before.stack ≡ [])
+    × (after ≡ record { stack = []; nesting = outer; is_dead = false })
+
+-- It goes from an `If` to its `Else`.
+abbrev pub Turns : (before after : State) → Type 0
+Turns before after =
+    (outer : List Bool)
+    × (before.nesting ≡ outer ++ [ true ])
+    × (before.stack ≡ [])
+    × (after ≡ record { stack = []; nesting = outer ++ [ false ]; is_dead = false })
+
+abbrev pub Step : Scope → Instr → (before after : State) → Type 0
+Step _ Unreachable before after = Jumps [] before after
+Step _ Block before after = Opens [] false before after
+Step _ Loop before after = Opens [] false before after
+Step _ If before after = Opens [ I32 ] true before after
+Step _ Else before after = Turns before after
+Step _ End before after = Closes before after
+Step _ (Branch depth) before after = (depth < length before.nesting) × Jumps [] before after
+Step _ (BranchIf depth) before after = (depth < length before.nesting) × Applies [ I32 ] [] before after
+Step scope Return before after = Jumps (list scope.result) before after
+Step scope (Call function) before after =
+    (it : Signature)
+    × (get_elem? scope.signatures function ≡ some it)
+    × Applies it.params (list it.result) before after
+Step _ Drop before after = (val : Val) × Applies [ val ] [] before after
+Step scope (LocalGet local) before after =
+    (val : Val) × (get_elem? scope.locals local ≡ some val) × Applies [] [ val ] before after
+Step scope (LocalSet local) before after =
+    (val : Val) × (get_elem? scope.locals local ≡ some val) × Applies [ val ] [] before after
+-- There is one global, an `i32` that may change.
+Step _ GlobalGet before after = Applies [] [ I32 ] before after
+Step _ GlobalSet before after = Applies [ I32 ] [] before after
+Step _ (Load opcode _) before after =
+    (val : Val) × (load opcode ≡ some val) × Applies [ I32 ] [ val ] before after
+Step _ (Store opcode _) before after =
+    (val : Val) × (store opcode ≡ some val) × Applies [ I32, val ] [] before after
+Step _ (ConstI32 _) before after = Applies [] [ I32 ] before after
+Step _ (ConstI64 _) before after = Applies [] [ I64 ] before after
+Step _ (ConstF32 _) before after = Applies [] [ F32 ] before after
+Step _ (ConstF64 _) before after = Applies [] [ F64 ] before after
+Step _ (Numeric opcode) before after =
+    (type : List Val × Val) × (numeric opcode ≡ some type) × Applies type.0 [ type.1 ] before after
+
+abbrev pub Steps : Scope → List Instr → (before after : State) → Type 0
+Steps _ [] before after = before ≡ after
+Steps scope (instr ∷ rest) before after = (between : State) × Step scope instr before between × Steps scope rest between after
+
+abbrev pub start : State
+start = record { stack = []; nesting = []; is_dead = false }
+
+-- Every path has returned or trapped, and what is left is the function's own `end`.
+abbrev pub finish : State
+finish = record { stack = []; nesting = []; is_dead = true }
+
+-- It does this, or nothing.
+abbrev pub Does : {S E : Type 0} → Result Unit E → (S → S → Type 0) → (before after : S) → Type 0
+Does (Ok _) Did before after = Did before after
+Does (Err _) _ before after = before ≡ after

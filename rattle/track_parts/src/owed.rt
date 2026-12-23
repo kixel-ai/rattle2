@@ -1,0 +1,76 @@
+//! The duty to wake a reader that parked.
+
+/// A reader that waits for a `T`. It is linear: whoever has one has to [`settle`](Owed::settle) it, or keep it where a
+/// reader may wait.
+pub struct Owed<T> {
+    /// What it waits for.
+    pub of: T,
+    /// Who waits, for its owner to find it again.
+    pub reader: u32,
+    /// The caller's name for the task to wake.
+    pub waker: u64,
+    /// When it is woken even if nothing comes.
+    pub until: u64,
+}
+
+impl<T: Drop> Owed<T> {
+    /// Wakes the reader, which is the only way to be rid of one.
+    #[inline]
+    #[total]
+    pub fn settle(self, woken: &mut Vec<u64>)
+        ensures { woken.new ≡ woken.old ++ [ self.waker ] }
+    {
+        let Owed { of: _, reader: _, waker, until: _ } = self;
+        woken.push(waker);
+    }
+}
+
+/// Says that somebody parked. Only what keeps an [`Owed`] makes one, so nobody can be told to wait without it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Ticket {
+    epoch: u64,
+}
+
+impl Ticket {
+    #[inline]
+    #[total]
+    pub(crate) fn new(epoch: u64) -> Ticket
+        ensures { result.epoch ≡ epoch }
+    {
+        Ticket { epoch }
+    }
+
+    /// The place's epoch at that time. Once it has another one, the reader was woken.
+    #[inline]
+    #[total]
+    pub fn epoch(&self) -> u64
+        ensures { result ≡ self.now.epoch }
+    {
+        self.epoch
+    }
+}
+
+/// Wakes all of them, the last that parked first.
+#[inline]
+#[total]
+pub fn settle_all<T: Drop>(owed: &mut Vec<Owed<T>>, woken: &mut Vec<u64>)
+    ensures none { owed.new ≡ [] }
+    ensures woken { woken.new ≡ woken.old ++ specs.wakers owed.old }
+{
+    'owed: while let Some(one) = owed.pop() {
+        one.settle(woken);
+    }
+}
+
+/// The first time at which one of them is woken even if nothing comes.
+#[inline]
+#[total]
+pub fn due(owed: &[Owed<u64>]) -> u64
+    ensures { (now : ℕ) → now < result → specs.AllAfter now owed.now }
+{
+    let mut due = u64::MAX;
+    'owed: for one in owed {
+        due = due.min(one.until);
+    }
+    due
+}

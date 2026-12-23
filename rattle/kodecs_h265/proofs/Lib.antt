@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌/◌, ◌+◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.Bits use two-pow-le-two-pow
+from native.Nat use div-mul-le_self, le-div_iff_mul-le, pow-suc, suc-mul
+from std.Path use ◌≡◌
+
+-- ---- Powers of 2
+
+-- A number of `i` bits fits in the 32 bits that we have at most, also with one more.
+pub power_upto : (i : ℕ) → i ≤ 32 → 2 ^ i ≤ 4294967296
+power_upto i few = two-pow-le-two-pow i 32 few
+
+pub power_upto16 : (i : ℕ) → i ≤ 16 → 2 ^ i ≤ 65536
+power_upto16 i few = two-pow-le-two-pow i 16 few
+
+pub power_upto31 : (i : ℕ) → i ≤ 31 → 2 ^ i ≤ 2147483648
+power_upto31 i few = two-pow-le-two-pow i 31 few
+
+pub power_next : (i : ℕ) → 2 ^ (i + 1) ≡ 2 * 2 ^ i
+power_next i = omega (pow-suc 2 i)
+
+-- ---- Tiles
+
+-- What ends a tile is at least 1 more than what ended the one before it, as there are no more tiles than blocks.
+pub next_tile : (before i total count : ℕ) → 1 ≤ count → count ≤ total → before * count ≤ i * total
+    → before + 1 ≤ (i + 1) * total / count
+next_tile before i total count some enough so_far =
+    (le-div_iff_mul-le some).1 (omega (so_far, enough, suc-mul before count, suc-mul i total))
+
+pub tile_end : (n count : ℕ) → n / count * count ≤ n
+tile_end n count = div-mul-le_self n count
+
+pub ruleset default_tactic = (auto, power_upto, power_upto16, power_upto31, power_next, next_tile, tile_end)

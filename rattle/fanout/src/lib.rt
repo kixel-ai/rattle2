@@ -1,0 +1,12 @@
+//! A log with one writer and any number of readers, who take no lock to read. It keeps the last few entries, for a while,
+//! and a reader that falls behind learns exactly how many it missed.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+
+pub mod entry;
+pub mod segment;
+pub mod bell;
+pub mod home;
+pub mod reader;
+pub mod writer;
+pub mod export;

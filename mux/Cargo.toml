@@ -1,0 +1,11 @@
+[package]
+name = "rattle-mux"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+moq_mux_core = { path = "../generated/moq_mux_core" }
+
+[lints]
+workspace = true

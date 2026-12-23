@@ -1,0 +1,767 @@
+//! The engine's commands for a writer. Each leaves who to wake and what else to do in `woken` and `events`.
+
+use crate::config::Config;
+use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
+use rangemap::set::RangeInclusiveSet;
+use slab::store::StreamSlab;
+use std::collections::{BTreeMap, VecDeque};
+use track_parts::group::{Group, Shed};
+use track_parts::ledger::{Bill, Entry, FREE, Ledger, PINNED};
+use track_parts::table::{Id, Table};
+use track_parts::timeline::{Landed, Timeline};
+
+/// A frame write outranks what was only inserted in the same tick, and a read outranks both.
+pub(crate) const WRITE_BOOST: u64 = 1;
+pub(crate) const READ_BOOST: u64 = 2;
+
+/// After how many bytes a track pays even if it starts no group.
+const SETTLE_BYTES: u64 = 256 * 1024;
+
+/// How often a write looks for unused groups, at most.
+const EXPIRY_TICKS: u64 = 10;
+
+/// How often a write that doesn't fit evicts for more room.
+const SQUEEZES: u32 = 4;
+
+/// How many unused encoders stay.
+const SPARES: usize = 8;
+
+/// How many dead entries a track's order may have.
+pub(crate) const ORDER_SLACK: usize = 16;
+
+/// What the caller has to do, or may want to know.
+#[derive(Clone, Copy)]
+pub enum Event {
+    /// Ask the source for this group, and answer with `begin` or `refuse`.
+    Fetch { track: Id, key: u64 },
+    /// This group is gone.
+    Evicted { track: Id, key: u64 },
+    /// The track's readers have to fold so many bytes of what they have on record.
+    Fold { track: Id, bytes: u64 },
+}
+
+pub struct Engine {
+    pub(crate) config: Config,
+    pub(crate) store: StreamSlab,
+    pub(crate) ledger: Ledger,
+    pub(crate) groups: Table<Cached>,
+    pub(crate) tracks: Table<Track>,
+    pub(crate) readers: Table<Reader>,
+    pub(crate) sessions: Table<Session>,
+    pub(crate) pins: Table<Pinned>,
+    /// Unused encoders, which are billed until somebody takes them.
+    spares: Vec<Bill>,
+    /// Accounts of sessions that ended.
+    tabs: Vec<u32>,
+    pub(crate) woken: Vec<u64>,
+    pub(crate) events: VecDeque<Event>,
+    pub(crate) now: u64,
+    /// When some waiter's time is up, or earlier.
+    pub(crate) due: u64,
+}
+
+/// How much of a frame a write took.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    /// All of it, and its end if the write said so.
+    All,
+    /// Only so many bytes, for there is no room. The rest has to be tried again, also if that is only the frame's end.
+    Part(usize),
+}
+
+/// What became of a chunk.
+enum Wrote {
+    Took(u32),
+    /// There is no room.
+    Full,
+    /// The group takes no more.
+    Gone,
+}
+
+impl Engine {
+    #[total]
+    pub fn new(config: Config) -> Engine {
+        Engine {
+            config,
+            store: StreamSlab::new(config.slab, config.slabs),
+            ledger: Ledger::new(config.max),
+            groups: Table::new(),
+            tracks: Table::new(),
+            readers: Table::new(),
+            sessions: Table::new(),
+            pins: Table::new(),
+            spares: Vec::new(),
+            tabs: Vec::new(),
+            woken: Vec::new(),
+            events: VecDeque::new(),
+            now: 0,
+            due: u64::MAX,
+        }
+    }
+
+    /// The next task to wake.
+    #[inline]
+    #[total]
+    pub fn pop_woken(&mut self) -> Option<u64> {
+        self.woken.pop()
+    }
+
+    #[total]
+    pub fn pop_event(&mut self) -> Option<Event> {
+        self.events.pop_front()
+    }
+
+    #[total]
+    pub fn ledger(&self) -> &Ledger {
+        &self.ledger
+    }
+
+    /// What a session's live edges and floors hold.
+    #[total]
+    pub fn tab(&self, session: Id) -> u64 {
+        match self.sessions.get(session) {
+            Some(it) => self.ledger.sum(it.tab),
+            None => 0,
+        }
+    }
+
+    /// What a group costs, or 0 if it isn't here.
+    #[total]
+    pub fn group_size(&self, track: Id, key: u64) -> u64 {
+        match self.tracks.get(track) {
+            Some(it) => match it.line.get(key) {
+                Some(id) => self.size(id),
+                None => 0,
+            },
+            None => 0,
+        }
+    }
+
+    /// Bytes of slabs on the heap.
+    #[total]
+    pub fn allocated(&self) -> u64 {
+        self.store.allocated()
+    }
+
+    /// Starts a session, whose tracks' live edges and floors may hold `limit` bytes together. `floors` says that it
+    /// publishes from this process, so its tracks keep some of the past.
+    #[total]
+    pub fn open_session(&mut self, limit: Option<u64>, floors: bool) -> Option<Id> {
+        let tab = match self.tabs.pop() {
+            Some(tab) => tab,
+            None => self.ledger.account()?,
+        };
+        let session = Session {
+            tab,
+            limit: limit.unwrap_or(u64::MAX),
+            bounded: limit.is_some(),
+            floors,
+            seq: 0,
+            order: BTreeMap::new(),
+            listed: BTreeMap::new(),
+            floored: BTreeMap::new(),
+        };
+        self.sessions.insert(session).ok()
+    }
+
+    /// Ends a session. Its tracks have to be closed before, or its account isn't used again.
+    #[total]
+    pub fn close_session(&mut self, session: Id) {
+        let Some(it) = self.sessions.take(session) else { return };
+        'tracks: for slot in 0..self.tracks.slots() {
+            let Some(id) = self.tracks.at(slot) else { continue };
+            let Some(track) = self.tracks.get(id) else { continue };
+            if track.session == Some(session) {
+                return;
+            }
+        }
+        self.tabs.push(it.tab);
+    }
+
+    /// Opens a track. `fills` says that the source can be asked for groups that were evicted.
+    #[total]
+    pub fn open_track(&mut self, session: Option<Id>, rank: u64, fills: bool) -> Option<Id> {
+        let (tab, limit) = match session {
+            None => (FREE, u64::MAX),
+            Some(id) => {
+                let it = self.sessions.get(id)?;
+                (it.tab, it.limit)
+            }
+        };
+        let gaps_bill = self.ledger.open(Entry::new(0, FREE, 0))?;
+        let Some(lost_bill) = self.ledger.open(Entry::new(0, FREE, 0)) else {
+            self.ledger.close(gaps_bill);
+            return None;
+        };
+        let track = Track {
+            session,
+            tab,
+            limit,
+            rank,
+            seq: 0,
+            queued: false,
+            listed: false,
+            fills,
+            line: Timeline::new(),
+            latest: None,
+            gaps_bill,
+            lost: RangeInclusiveSet::new(),
+            losses: VecDeque::new(),
+            lost_bill,
+            order: VecDeque::new(),
+            longest: ORDER_SLACK,
+            floor: VecDeque::new(),
+            debt: 0,
+            written: 0,
+            next_expiry: 0,
+            cursor: 0,
+            due: u64::MAX,
+            recorded: 0,
+            folding: 0,
+        };
+        match self.tracks.insert(track) {
+            Ok(id) => Some(id),
+            Err(track) => {
+                self.end_track(track);
+                None
+            }
+        }
+    }
+
+    /// Whoever waits for the track's next group is woken, and nothing of it is billed any more.
+    #[total]
+    fn end_track(&mut self, track: Track)
+        ensures { specs.SameTables self.old self.new }
+    {
+        let Track {
+            session: _,
+            tab: _,
+            limit: _,
+            rank: _,
+            seq: _,
+            queued: _,
+            listed: _,
+            fills: _,
+            line,
+            latest: _,
+            gaps_bill,
+            lost: _,
+            losses: _,
+            lost_bill,
+            order: _,
+            longest: _,
+            floor: _,
+            debt: _,
+            written: _,
+            next_expiry: _,
+            cursor: _,
+            due: _,
+            recorded: _,
+            folding: _,
+        } = track;
+        line.end_of(&mut self.woken);
+        self.ledger.close(gaps_bill);
+        self.ledger.close(lost_bill);
+    }
+
+    /// No more groups come. What is there stays until it is evicted or expires, also the newest.
+    #[total]
+    pub fn finish_track(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.line.finish(&mut self.woken);
+        self.bill_gaps(track);
+        self.leave_order(track);
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if let Some(latest) = it.latest.take() {
+            it.order.push_back(latest);
+            self.retire(latest);
+        }
+        self.release_floor(track);
+        self.unpin_all(track);
+    }
+
+    /// Drops a track with all of its groups. Its readers find that it is gone.
+    #[total]
+    pub fn close_track(&mut self, track: Id) {
+        self.finish_track(track);
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let groups = it.line.take();
+        'groups: for (key, id) in groups.iter() {
+            self.let_go(track, *key, *id);
+        }
+        if let Some(it) = self.tracks.take(track) {
+            self.end_track(it);
+        }
+    }
+
+    /// Changes which live edges are shed first.
+    #[total]
+    pub fn set_rank(&mut self, track: Id, rank: u64) {
+        let Some(it) = self.tracks.get(track) else { return };
+        if it.rank == rank {
+            return;
+        }
+        let (queued, listed) = (it.queued, it.listed);
+        self.leave_order(track);
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.rank = rank;
+        }
+        if queued {
+            self.queue(track);
+        }
+        if listed {
+            self.list(track);
+        }
+    }
+
+    /// Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
+    /// room for it.
+    #[total]
+    pub fn begin(&mut self, track: Id, key: u64) -> Option<Id> {
+        let it = self.tracks.get(track)?;
+        if let Some(id) = it.line.get(key) {
+            let cached = self.groups.get(id)?;
+            let is_answer = cached.asked && cached.group.is_open() && cached.group.end() == 0;
+            return if is_answer { Some(id) } else { None };
+        }
+        if !it.line.is_open() || key == u64::MAX {
+            return None;
+        }
+        let id = self.insert(track, key, false)?;
+        self.charge(track);
+        self.land(track, key, id);
+        self.expire_some(track);
+        Some(id)
+    }
+
+    /// The newest key that a track had, plus one.
+    #[total]
+    pub fn next_key(&self, track: Id) -> Option<u64> {
+        Some(self.tracks.get(track)?.line.next())
+    }
+
+    /// A new group that nothing knows yet but the ledger.
+    #[total]
+    pub(crate) fn insert(&mut self, track: Id, key: u64, asked: bool) -> Option<Id> {
+        let entry = self.config.entry;
+        if self.ledger.room() < entry {
+            self.squeeze();
+        }
+        let it = self.tracks.get_mut(track)?;
+        let tab = it.tab;
+        let bounded = it.limit != u64::MAX;
+        let fixed = self.ledger.open(Entry::new(entry, FREE, 0))?;
+        let Some(content) = self.ledger.open(Entry::new(0, FREE, 0)) else {
+            self.ledger.close(fixed);
+            return None;
+        };
+        it.written = it.written.saturating_add(entry);
+        let cached = Cached {
+            group: Group::new(self.config.price),
+            fixed,
+            content,
+            track,
+            key,
+            passed: u64::MAX,
+            is_edge: false,
+            pins: 0,
+            floor: false,
+            asked,
+            holders: 0,
+            tab,
+            bounded,
+            stamp: self.now.saturating_mul(4),
+            dated: u64::MAX,
+            arrived: self.now,
+            taken: 0,
+        };
+        match self.groups.insert(cached) {
+            Ok(id) => Some(id),
+            Err(cached) => {
+                self.end_group(cached);
+                None
+            }
+        }
+    }
+
+    /// Whoever waits for the group is woken, and nothing of it is billed any more.
+    #[total]
+    pub(crate) fn end_group(&mut self, cached: Cached)
+        ensures { specs.SameTables self.old self.new }
+    {
+        let Cached {
+            group,
+            fixed,
+            content,
+            track: _,
+            key: _,
+            passed: _,
+            is_edge: _,
+            pins: _,
+            floor: _,
+            asked: _,
+            holders: _,
+            tab: _,
+            bounded: _,
+            stamp: _,
+            dated: _,
+            arrived: _,
+            taken: _,
+        } = cached;
+        group.end_of(&mut self.store, &mut self.woken);
+        self.ledger.close(fixed);
+        self.ledger.close(content);
+    }
+
+    /// The group is one of the track's now, and its newest if its key says so.
+    #[total]
+    fn land(&mut self, track: Id, key: u64, id: Id) {
+        self.found(track, key);
+        let now = self.now;
+        let grace = self.config.grace;
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let leaves_gap = match it.line.land(key, id, now, &mut self.woken) {
+            // `begin` looked, but if there was one, this one wouldn't stay for nothing.
+            Landed::Refused => {
+                self.let_go(track, key, id);
+                return;
+            }
+            Landed::Late => {
+                it.order.push_back(id);
+                self.pass(id);
+                self.refresh(id);
+                self.bill_gaps(track);
+                return;
+            }
+            Landed::Newest { leaves_gap } => leaves_gap,
+        };
+        let before = it.latest.replace(id);
+        if leaves_gap {
+            it.due = it.due.min(now.saturating_add(grace));
+            self.due = self.due.min(it.due);
+        }
+        if let Some(before) = before {
+            it.order.push_back(before);
+            self.pass(before);
+            self.retire(before);
+        }
+        self.bill_gaps(track);
+        self.promote(id);
+        self.moved(track);
+        if let Some(before) = before {
+            self.floor_moved(track, before, id);
+        }
+    }
+
+    /// The track has a later group. Its readers only stay for as long as they like from now on, so each has to look again.
+    #[total]
+    fn pass(&mut self, id: Id) {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.passed = cached.passed.min(self.now);
+            cached.group.expire(u64::MAX, &mut self.woken);
+        }
+    }
+
+    /// The group isn't its track's newest any more.
+    #[total]
+    fn retire(&mut self, id: Id) {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.is_edge = false;
+        }
+        self.refresh(id);
+    }
+
+    #[total]
+    fn promote(&mut self, id: Id) {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.is_edge = true;
+        }
+        self.refresh(id);
+    }
+
+    /// Bills a group for what it is now.
+    #[total]
+    pub(crate) fn refresh(&mut self, id: Id) {
+        let entry = self.config.entry;
+        if let Some(cached) = self.groups.get(id) {
+            self.ledger.change(&cached.fixed, cached.fixed_entry(entry));
+            self.ledger.change(&cached.content, cached.content_entry());
+        }
+    }
+
+    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
+    #[total]
+    pub fn write(&mut self, id: Id, bytes: &[u8], last: bool) -> Option<Taken> {
+        let mut rest = bytes;
+        let mut is_whole = false;
+        let mut squeezes = SQUEEZES;
+        let mut left = bytes.len().saturating_add(SQUEEZES as usize).saturating_add(1);
+        'chunks: while left > 0 {
+            left -= 1;
+            match self.write_chunk(id, rest, last) {
+                Wrote::Took(count) => {
+                    rest = rest.split_at(rest.len().min(count as usize)).1;
+                    if rest.is_empty() {
+                        is_whole = true;
+                        break;
+                    }
+                }
+                Wrote::Full => {
+                    if squeezes == 0 {
+                        break;
+                    }
+                    squeezes -= 1;
+                    self.squeeze();
+                }
+                Wrote::Gone => return None,
+            }
+        }
+        self.settle(id);
+        Some(if is_whole { Taken::All } else { Taken::Part(bytes.len() - rest.len()) })
+    }
+
+    #[inline]
+    #[total]
+    fn write_chunk(&mut self, id: Id, bytes: &[u8], last: bool) -> Wrote {
+        let Some(cached) = self.groups.get_mut(id) else { return Wrote::Gone };
+        if !cached.group.is_open() {
+            return Wrote::Gone;
+        }
+        let most = bytes.len().min(self.config.slab as usize) as u64;
+        if self.ledger.room() < most.saturating_add(self.config.segment) {
+            return Wrote::Full;
+        }
+        let before = cached.group.cost();
+        let Some((count, unbilled)) = cached.group.write(&mut self.store, bytes, last, &mut self.woken) else {
+            return Wrote::Full;
+        };
+        let cost = unbilled.cost();
+        cached.stamp = cached.stamp.max(self.now.saturating_mul(4).saturating_add(WRITE_BOOST));
+        cached.dated = u64::MAX;
+        if !unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry()) {
+            // There was room for it, but what can't be billed can't stay.
+            self.abort(id);
+            return Wrote::Gone;
+        }
+        let track = cached.track;
+        let is_edge = cached.is_edge;
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.written = it.written.saturating_add(cost.saturating_sub(before));
+            if is_edge && !it.queued && it.limit != u64::MAX {
+                self.queue(track);
+            }
+        }
+        if cost > self.config.tail {
+            self.trim_front(id);
+        }
+        Wrote::Took(count)
+    }
+
+    /// Drops what a group that grows has too much, but not its newest frame.
+    #[cold]
+    #[total]
+    fn trim_front(&mut self, id: Id) {
+        let tail = self.config.tail;
+        if let Some(cached) = self.groups.get(id) {
+            let end = cached.group.spare();
+            let cap = cached.group.cost().saturating_sub(tail);
+            self.shed(id, Shed { end, debt: u64::MAX, cap });
+        }
+    }
+
+    /// Ends a group. Its last frame has to be whole, or the group is dropped.
+    #[total]
+    pub fn finish(&mut self, id: Id) -> bool {
+        let Some(cached) = self.groups.get_mut(id) else { return false };
+        if cached.group.is_partial() {
+            self.abort(id);
+            return false;
+        }
+        cached.group.finish(&mut self.woken);
+        self.refresh(id);
+        true
+    }
+
+    /// Drops a group, which nobody can ask for again.
+    #[total]
+    pub fn abort(&mut self, id: Id) {
+        let Some(cached) = self.groups.get(id) else { return };
+        let (track, key) = (cached.track, cached.key);
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.line.remove(key);
+            if it.latest == Some(id) {
+                it.latest = None;
+            }
+        }
+        self.let_go(track, key, id);
+    }
+
+    /// Nobody has the group that a `Fetch` asked for.
+    #[total]
+    pub fn refuse(&mut self, track: Id, key: u64) {
+        let Some(it) = self.tracks.get(track) else { return };
+        let Some(id) = it.line.get(key) else { return };
+        if let Some(cached) = self.groups.get(id) {
+            if cached.asked && cached.group.end() == 0 {
+                self.abort(id);
+            }
+        }
+    }
+
+    /// Ends a group that its track's map doesn't have any more.
+    #[total]
+    pub(crate) fn let_go(&mut self, track: Id, key: u64, id: Id) {
+        self.events.push_back(Event::Evicted { track, key });
+        if let Some(cached) = self.groups.take(id) {
+            self.end_group(cached);
+        }
+    }
+
+    /// Someone used the group, so it is evicted later.
+    #[inline]
+    #[total]
+    pub(crate) fn touch(&mut self, id: Id) {
+        let stamp = self.now.saturating_mul(4).saturating_add(READ_BOOST);
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.dated = u64::MAX;
+            if cached.stamp < stamp {
+                cached.stamp = stamp;
+                self.ledger.change(&cached.content, cached.content_entry());
+            }
+        }
+    }
+
+    /// Drops frames from the front of a group. Gives how many bytes that freed.
+    #[total]
+    pub(crate) fn shed(&mut self, id: Id, shed: Shed) -> u64 {
+        let warm = self.config.warm;
+        let Some(cached) = self.groups.get_mut(id) else { return 0 };
+        let warm = if cached.is_edge { warm } else { 0 };
+        let before = cached.group.cost();
+        let unbilled = cached.group.shed(&mut self.store, shed, warm);
+        if !unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry()) {
+            // The head's places cost more than what went, and there is no room for that. Without a head it costs less.
+            let unbilled = cached.group.cool(&mut self.store);
+            unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
+        }
+        before.saturating_sub(cached.group.cost())
+    }
+
+    /// After a write: sheds what the session has too much, pays for what was written, and looks for unused groups.
+    #[inline]
+    #[total]
+    fn settle(&mut self, id: Id) {
+        let Some(cached) = self.groups.get(id) else { return };
+        let track = cached.track;
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let over = it.limit != u64::MAX && self.ledger.sum(it.tab) > it.limit;
+        let pays = it.written >= SETTLE_BYTES;
+        let looks = self.now >= it.next_expiry && self.config.expiry != u64::MAX;
+        if over || pays || looks {
+            self.settle_all(track, over, pays, looks);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[total]
+    fn settle_all(&mut self, track: Id, over: bool, pays: bool, looks: bool) {
+        if over {
+            self.reclaim(track);
+        }
+        if pays {
+            self.charge(track);
+        }
+        if looks {
+            let next = self.now.saturating_add(self.config.expiry.min(EXPIRY_TICKS).max(1));
+            if let Some(it) = self.tracks.get_mut(track) {
+                it.next_expiry = next;
+            }
+            self.expire_some(track);
+        }
+    }
+
+    /// Keeps an encoder of so many bytes for whoever needs one next. False if there are enough, and it has to go.
+    #[total]
+    pub fn park_encoder(&mut self, bytes: u64) -> bool {
+        if self.spares.len() >= SPARES {
+            return false;
+        }
+        match self.ledger.open(Entry::new(bytes, PINNED, 0)) {
+            Some(bill) => {
+                self.spares.push(bill);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// How many unused encoders there are.
+    #[total]
+    pub fn spares(&self) -> u64 {
+        self.spares.len() as u64
+    }
+
+    /// Takes an unused encoder. False if there is none.
+    #[total]
+    pub fn take_encoder(&mut self) -> bool
+        ensures same { specs.SameTables self.old self.new }
+        ensures taken { result ≡ true → length self.new.spares < length self.old.spares }
+        ensures last { result ≡ false → self.new.spares ≡ [] }
+    {
+        match self.spares.pop() {
+            Some(bill) => {
+                self.ledger.close(bill);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Ends every track, group and reader. Each task that waits comes out of `pop_woken`.
+    #[total]
+    pub fn end(&mut self)
+        ensures {
+            (self.new.groups.places ≡ []) × (self.new.tracks.places ≡ []) × (self.new.readers.places ≡ [])
+                × (self.new.spares ≡ [])
+        }
+    {
+        'groups: while let Some(cached) = self.groups.pop() {
+            self.end_group(cached);
+        }
+        'tracks: while let Some(track) = self.tracks.pop() {
+            self.end_track(track);
+        }
+        'readers: while let Some(reader) = self.readers.pop() {
+            self.end_reader(reader);
+        }
+        'spares: while self.take_encoder() {}
+    }
+
+    /// Ends everything, and gives the wakes that are left.
+    #[total]
+    pub fn close(mut self) -> Vec<u64> {
+        self.end();
+        let Engine {
+            config: _,
+            store: _,
+            ledger: _,
+            groups,
+            tracks,
+            readers,
+            sessions: _,
+            pins: _,
+            spares,
+            tabs: _,
+            woken,
+            events: _,
+            now: _,
+            due: _,
+        } = self;
+        groups.destroy_empty();
+        tracks.destroy_empty();
+        readers.destroy_empty();
+        spares.destroy_empty();
+        woken
+    }
+}

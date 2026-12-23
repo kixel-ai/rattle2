@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "parity",
+    # Only a test.
+    proved = False,
+    deps = [
+        "//kio",
+        "//kongest",
+        "//rand_pcg",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,10 @@
+[package]
+name = "parity"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kio = { version = "0.7.3", default-features = false }
+rand = "0.10.5"
+rand_pcg = "0.10.3"

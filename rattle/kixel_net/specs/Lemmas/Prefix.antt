@@ -8,7 +8,7 @@ from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Cmp use
     Equal, Greater, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering, list_cmp, list_eq, nat_cmp
 from Rattle.kixel_net.specs.Prefix use
-    Apart, Reduced, Segments, all_segments, beneath, by_order, grants, is_prefix, key, order, reaches, same, seen_from, starts
+    Apart, Reduced, Segments, all_segments, beneath, by_order, grants, is_prefix, key, order, reaches, same, seen_from, starts_with
 from Rattle.kixel_net.types use prefix-Prefix as Prefix
 from Rattle.paths.specs use
     aligned, backslash, bare, cuts, ends, escaped, escapes, is_named, joined, named, names, segment, suffix
@@ -37,16 +37,16 @@ same_itself text = list_eq_itself eqb text (λ x. grind)
 pub same_is : (one other : Text) → same one other ≡ true → one ≡ other
 same_is one other is = same_if_list_eq eqb one other is (λ x y e. grind)
 
-pub starts_append : (prefix rest : Segments) → starts (prefix ++ rest) prefix ≡ true
-unfolding starts
+pub starts_append : (prefix rest : Segments) → starts_with (prefix ++ rest) prefix ≡ true
+unfolding starts_with
 starts_append [] _ = refl
 starts_append (m ∷ prefix) rest = grind only (same_itself m, starts_append prefix rest)
 
-pub starts_itself : (path : Segments) → starts path path ≡ true
-starts_itself path = ap (λ it. starts it path) (sym (append-nil path)) ∙ starts_append path []
+pub starts_itself : (path : Segments) → starts_with path path ≡ true
+starts_itself path = ap (λ it. starts_with it path) (sym (append-nil path)) ∙ starts_append path []
 
-pub starts_is : (path prefix : Segments) → starts path prefix ≡ true → (rest : Segments) × (path ≡ prefix ++ rest)
-unfolding starts
+pub starts_is : (path prefix : Segments) → starts_with path prefix ≡ true → (rest : Segments) × (path ≡ prefix ++ rest)
+unfolding starts_with
 starts_is path [] _ = (path, refl)
 starts_is [] (_ ∷ _) is = absurd (grind only is)
 starts_is (p ∷ path) (m ∷ prefix) is =
@@ -54,12 +54,12 @@ starts_is (p ∷ path) (m ∷ prefix) is =
     let first : p ≡ m = same_is p m (grind only is) in
     (rest, λ at. first at ∷ left at)
 
-pub starts_chain : (one two three : Segments) → starts one two ≡ true → starts two three ≡ true → starts one three ≡ true
+pub starts_chain : (one two three : Segments) → starts_with one two ≡ true → starts_with two three ≡ true → starts_with one three ≡ true
 starts_chain one two three first second =
     let (a, is) = starts_is one two first in
     let (b, was) = starts_is two three second in
     let whole : one ≡ three ++ (b ++ a) = is ∙ ap (λ it. it ++ a) was ∙ append_assoc three b a in
-    ap (λ it. starts it three) whole ∙ starts_append three (b ++ a)
+    ap (λ it. starts_with it three) whole ∙ starts_append three (b ++ a)
 
 -- ---- How a prefix is spelled
 
@@ -215,8 +215,8 @@ key_split e (b ∷ text) (a ∷ front) more is =
     let (rest, left) = key_split (escapes e a) text front more (ap (λ it. key (escapes e it) text) (sym first) ∙ next) in
     (rest, λ at. first at ∷ left at)
 
-starts_nothing : (path : Segments) → starts path (names []) ≡ true
-unfolding starts named cuts
+starts_nothing : (path : Segments) → starts_with path (names []) ≡ true
+unfolding starts_with named cuts
 starts_nothing _ = refl
 
 order_both : (one other : Text) → IsAtMost order one other → IsAtMost order other one → one ≡ other
@@ -231,7 +231,7 @@ order_both one other below above =
 -- Whatever is sorted between a prefix and something beneath it is beneath it too.
 pub subtree : (one two three : Text) → is_prefix one ≡ true → is_prefix three ≡ true
     → IsAtMost order one two → IsAtMost order two three
-    → starts (names three) (names one) ≡ true → starts (names two) (names one) ≡ true
+    → starts_with (names three) (names one) ≡ true → starts_with (names two) (names one) ≡ true
 unfolding order key
 subtree one two three one_is three_is above below under =
     let first = spelled one one_is in
@@ -240,17 +240,17 @@ subtree one two three one_is three_is above below under =
     by_place (names_aligned three one rest last.joins first.joins is) first.off
   where
     Under : Type 0
-    Under = starts (names two) (names one) ≡ true
+    Under = starts_with (names two) (names one) ≡ true
     if_same : two ≡ one → Under
-    if_same is = ap (λ it. starts (names it) (names one)) is ∙ starts_itself (names one)
+    if_same is = ap (λ it. starts_with (names it) (names one)) is ∙ starts_itself (names one)
     if_beneath : (more : Text) → key false two ≡ key false one ++ 0 ∷ more → ends false one ≡ false → Under
     if_beneath more is off =
         let (rest, text) = key_split false two one more is in
-        ap (λ it. starts it (names one)) (ap names text ∙ names_joins one rest off) ∙ starts_append (names one) (names rest)
+        ap (λ it. starts_with it (names one)) (ap names text ∙ names_joins one rest off) ∙ starts_append (names one) (names rest)
     by_place : aligned three one → ends false one ≡ false → Under
     by_place (inl empty) _ =
         let none = (length-eq-zero_iff _).0 empty in
-        ap (λ it. starts (names two) (names it)) none ∙ starts_nothing (names two)
+        ap (λ it. starts_with (names two) (names it)) none ∙ starts_nothing (names two)
     by_place (inr (same, inl done)) _ =
         let gone = (length-eq-zero_iff _).0 done in
         let whole : three ≡ one =

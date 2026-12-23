@@ -24,7 +24,7 @@ from Rattle.kixel_net.specs.Lemmas.Steps use
     Whole, contained_front, cuts_start, descends, few_names, not_contained, order_greater, order_less, order_longer, order_next, placed, rest_is, rest_next, rest_order, rest_start, seen_here, seen_other, seen_same, starts_other, starts_same,
     whole_next, whole_rest, whole_start
 from Rattle.kixel_net.specs.Prefix use
-    Reduced, Segments, all_segments, by_order, grants, has_member, is_prefix, order, reaches, seen_from, starts
+    Reduced, Segments, all_segments, by_order, grants, has_member, is_prefix, order, reaches, seen_from, starts_with
 from Rattle.kixel_net.types use prefix-Prefix as PrefixValue
 from Rattle.paths.specs use Yields, aligned, cuts_left, escapes, joined, names, names_left
 from Rattle.paths.specs.Lemmas.Segments use next_cuts, end_cuts, end_names, names_joins, has_name, names_normal, next_empty, next_name, start_names
@@ -94,18 +94,18 @@ prefix-next_named-returns-clause-next k =
     k.loop-parts.invariant.1 ∙ end_names _ _ step
 
 pub prefix-beneath-returns-then-not-eq {𝓁} : needs.prefix-beneath-returns-then-not-eq-goal {𝓁}
-unfolding starts
+unfolding starts_with
 prefix-beneath-returns-then-not-eq k =
     let step = (rw k.in-Some.is at k.next.ensures.value).lower in
     let full : ¬ (length k.in-Some.field-0.now ≡ 0) =
         λ is. grind only (k.is_empty.ensures.value, k.if-not-is_empty.is, is) in
     let theirs = next_name _ _ _ step full in
-    sym (k.loop-segment.invariant.1 ∙ (λ at. starts (k.next_named.ensures.next at) (theirs at))
+    sym (k.loop-segment.invariant.1 ∙ (λ at. starts_with (k.next_named.ensures.next at) (theirs at))
       ∙ go k.next_named.result (sym k.eq.ensures.value ∙ k.if-not-eq.is))
   where
     go : (found : Option (RefValue Text))
         → maybe_eq {𝓁} found (some k.in-Some.field-0) ≡ false
-        → starts (elim found [ none ↦ [] | some it ↦ it.now ∷ names_left k.borrow-next_named.new.rest ])
+        → starts_with (elim found [ none ↦ [] | some it ↦ it.now ∷ names_left k.borrow-next_named.new.rest ])
             (k.in-Some.field-0.now ∷ names_left k.borrow-next.new.rest) ≡ false
     go none _ = refl
     go (some it) not = starts_other it.now k.in-Some.field-0.now (names_left k.borrow-next_named.new.rest)
@@ -118,34 +118,34 @@ prefix-beneath-loop-segment-preserved k =
       | inl way ↦
           let empty : length k.in-Some.field-0.now ≡ 0 = grind only (k.is_empty.ensures.value, way.if-not-is_empty.is) in
           (grind auto, k.loop-segment.invariant.1
-            ∙ (λ at. starts (names_left (sym way.path-is at).rest) (next_empty _ _ _ step empty at)))
+            ∙ (λ at. starts_with (names_left (sym way.path-is at).rest) (next_empty _ _ _ step empty at)))
       | inr way ↦
           let full : ¬ (length k.in-Some.field-0.now ≡ 0) =
               λ is. grind only (k.is_empty.ensures.value, way.if-not-is_empty.is, is) in
           let theirs = next_name _ _ _ step full in
           (grind auto,
-           k.loop-segment.invariant.1 ∙ (λ at. starts (way.next_named.ensures.next at) (theirs at))
+           k.loop-segment.invariant.1 ∙ (λ at. starts_with (way.next_named.ensures.next at) (theirs at))
              ∙ go (names_left way.borrow-next_named.new.rest) (names_left k.borrow-next.new.rest) k.in-Some.field-0
                  way.next_named.result (sym way.eq.ensures.value ∙ way.if-not-eq.is)
-             ∙ ap (λ it. starts (names_left it.rest) (names_left k.borrow-next.new.rest)) (sym way.path-is))
+             ∙ ap (λ it. starts_with (names_left it.rest) (names_left k.borrow-next.new.rest)) (sym way.path-is))
     ]
   where
     go : (ours theirs : Segments) (segment : RefValue Text) (found : Option (RefValue Text))
         → maybe_eq {𝓁} found (some segment) ≡ true
-        → starts (elim found [ none ↦ [] | some it ↦ it.now ∷ ours ]) (segment.now ∷ theirs) ≡ starts ours theirs
+        → starts_with (elim found [ none ↦ [] | some it ↦ it.now ∷ ours ]) (segment.now ∷ theirs) ≡ starts_with ours theirs
     go _ _ _ none is = absurd (false_is_not_true is)
     go ours theirs segment (some it) is =
-        ap (λ first. starts (first ∷ ours) (segment.now ∷ theirs)) (text_same it.now segment.now (grind only is))
+        ap (λ first. starts_with (first ∷ ours) (segment.now ∷ theirs)) (text_same it.now segment.now (grind only is))
           ∙ starts_same segment.now ours theirs
 
 pub prefix-beneath-returns {𝓁} : needs.prefix-beneath-returns-goal {𝓁}
-unfolding starts
+unfolding starts_with
 prefix-beneath-returns k =
     let step = (rw k.in-None.is at k.next.ensures.value).lower in
-    sym (k.loop-segment.invariant.1 ∙ ap (starts (names_left k.loop-segment.path.rest)) (end_names _ _ step)
+    sym (k.loop-segment.invariant.1 ∙ ap (starts_with (names_left k.loop-segment.path.rest)) (end_names _ _ step)
       ∙ go (names_left k.loop-segment.path.rest))
   where
-    go : (path : Segments) → starts path [] ≡ true
+    go : (path : Segments) → starts_with path [] ≡ true
     go [] = refl
     go (_ ∷ _) = refl
 
@@ -438,7 +438,7 @@ unfolding Reduced Rattle.kixel_net.specs.Prefix.Apart is_prefix
 prefix-impl-Prefixes-all-invariant_of-result known = grind auto
 
 pub prefix-impl-Prefixes-all-returns {𝓁} : needs.prefix-impl-Prefixes-all-returns-goal {𝓁}
-unfolding grants starts Rattle.paths.specs.cuts Rattle.paths.specs.named
+unfolding grants starts_with Rattle.paths.specs.cuts Rattle.paths.specs.named
 prefix-impl-Prefixes-all-returns known = grind auto
 
 pub prefix-impl-Prefixes-from_vec-loop-prefix-init {𝓁} : needs.prefix-impl-Prefixes-from_vec-loop-prefix-init-goal {𝓁}
@@ -487,7 +487,7 @@ prefix-impl-Prefixes-from_vec-loop-prefix-preserved k =
         | inl way ↦
             let last = rw (way.in-Some-last.is, k.deref.ensures.value) at k.last.ensures.value in
             let same : way.in-Some-last.field-0.now ≡ one = grind only (last.1, at) in
-            ap (λ it. starts (names next.text) (names it.text)) (sym same)
+            ap (λ it. starts_with (names next.text) (names it.text)) (sym same)
               ∙ sym way.contains-covered.ensures.value ∙ sym way.covered-is ∙ is
         | inr way ↦
             let none = rw (way.in-None.is, k.deref.ensures.value) at k.last.ensures.value in
@@ -510,11 +510,11 @@ pub prefix-impl-Prefixes-insert-returns-then-holds-clause-adds {𝓁} : needs.pr
 prefix-impl-Prefixes-insert-returns-then-holds-clause-adds k path =
     let covered = sym k.holds.ensures.value ∙ k.if-holds.is in
     let same = ap (λ it. grants it.members path) k.end-self in
-    same ∙ same_bool _ _ (λ is. grind only is) (λ is. go covered (starts path (names k.args.prefix.text)) refl is)
+    same ∙ same_bool _ _ (λ is. grind only is) (λ is. go covered (starts_with path (names k.args.prefix.text)) refl is)
   where
     go : grants k.args.self.old.members (names k.args.prefix.text) ≡ true
-        → (it : Bool) → starts path (names k.args.prefix.text) ≡ it
-        → (starts path (names k.args.prefix.text) || grants k.args.self.old.members path) ≡ true
+        → (it : Bool) → starts_with path (names k.args.prefix.text) ≡ it
+        → (starts_with path (names k.args.prefix.text) || grants k.args.self.old.members path) ≡ true
         → grants k.args.self.old.members path ≡ true
     go covered true under _ = grants_beneath _ path _ under covered
     go _ false not is = grind only (not, is)
@@ -682,12 +682,12 @@ prefix-impl-Prefixes-covers-loop-prefix-preserved k path =
     let (forth, back) = k.loop-prefix.invariant path in
     let covered = sym k.holds.ensures.value ∙ k.if-not-holds.is in
     let whole = ap (λ it. grants it path) step in
-    (λ is. go covered (starts path (names k.in-Some.field-0.now.text)) refl (forth is) whole, λ is. back (whole ∙ grind only is))
+    (λ is. go covered (starts_with path (names k.in-Some.field-0.now.text)) refl (forth is) whole, λ is. back (whole ∙ grind only is))
   where
     go : grants k.args.self.now.members (names k.in-Some.field-0.now.text) ≡ true
-        → (it : Bool) → starts path (names k.in-Some.field-0.now.text) ≡ it
+        → (it : Bool) → starts_with path (names k.in-Some.field-0.now.text) ≡ it
         → (grants k.args.self.now.members path || grants k.loop-prefix.prefix-iterator path) ≡ true
-        → grants k.loop-prefix.prefix-iterator path ≡ (starts path (names k.in-Some.field-0.now.text) || grants k.borrow-next.new path)
+        → grants k.loop-prefix.prefix-iterator path ≡ (starts_with path (names k.in-Some.field-0.now.text) || grants k.borrow-next.new path)
         → (grants k.args.self.now.members path || grants k.borrow-next.new path) ≡ true
     go covered true under _ _ =
         let reached = grants_beneath k.args.self.now.members path _ under covered in
@@ -801,7 +801,7 @@ prefix-impl-Prefixes-rooted-loop-prefix-preserved k path =
     let was = k.loop-prefix.invariant path ∙ ap (λ it. grants k.loop-prefix.placed path || reaches root it path) step in
     let turn = reaches_next root k.in-Some.field-0.now k.borrow-next.new path in
     let more = ap (λ it. grants it path) k.push.ensures.value ∙ grants_last k.loop-prefix.placed k.in_ok-rooted.field-0 path
-          ∙ ap (λ it. grants k.loop-prefix.placed path || starts path it) (k.rooted.ensures.value _ k.in_ok-rooted.is) in
+          ∙ ap (λ it. grants k.loop-prefix.placed path || starts_with path it) (k.rooted.ensures.value _ k.in_ok-rooted.is) in
     was ∙ grind only (turn, more)
 
 pub prefix-impl-Prefixes-rooted-returns {𝓁} : needs.prefix-impl-Prefixes-rooted-returns-goal {𝓁}

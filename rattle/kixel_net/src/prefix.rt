@@ -93,7 +93,7 @@ impl Prefix {
     /// Whether `path` is this prefix or beneath it. The path is normalized like a broadcast path (slashes trimmed and
     /// collapsed).
     pub fn matches(&self, path: &str) -> bool
-        ensures { result ≡ specs.starts (paths.names path.now) (paths.names self.now.text) }
+        ensures { result ≡ specs.starts_with (paths.names path.now) (paths.names self.now.text) }
     {
         beneath(path, &self.text)
     }
@@ -103,8 +103,8 @@ impl Prefix {
     pub fn overlaps(&self, path: &str) -> bool
         ensures {
             result
-            ≡ (specs.starts (paths.names path.now) (paths.names self.now.text)
-              || specs.starts (paths.names self.now.text) (paths.names path.now))
+            ≡ (specs.starts_with (paths.names path.now) (paths.names self.now.text)
+              || specs.starts_with (paths.names self.now.text) (paths.names path.now))
         }
     {
         beneath(path, &self.text) || beneath(&self.text, path)
@@ -166,7 +166,7 @@ impl Prefix {
     /// Whether `other` is this prefix or beneath it. Both are canonical and never end inside an escape, so the byte
     /// after this one is a separator exactly when it is a `/`.
     fn contains(&self, other: &Prefix) -> bool
-        ensures { result ≡ specs.starts (paths.names other.now.text) (paths.names self.now.text) }
+        ensures { result ≡ specs.starts_with (paths.names other.now.text) (paths.names self.now.text) }
     {
         match other.text.strip_prefix(self.text.as_str()) {
             Some(rest) => self.is_empty() || rest.is_empty() || rest.starts_with('/'),
@@ -189,7 +189,7 @@ fn depth(path: &str) -> usize
 /// Whether `path` is `prefix` or beneath it, segment by segment with both normalized like a broadcast path, so neither
 /// has to be canonical.
 fn beneath(path: &str, prefix: &str) -> bool
-    ensures { result ≡ specs.starts (paths.names path.now) (paths.names prefix.now) }
+    ensures { result ≡ specs.starts_with (paths.names path.now) (paths.names prefix.now) }
 {
     let mut path = parts(path);
     for segment in parts(prefix) {
@@ -356,7 +356,7 @@ impl Prefixes {
         ensures { result ≡ not (specs.grants self.old.members (paths.names prefix.text)) }
         ensures adds {
             (path : _) → specs.grants self.new.members path
-            ≡ (specs.starts path (paths.names prefix.text) || specs.grants self.old.members path)
+            ≡ (specs.starts_with path (paths.names prefix.text) || specs.grants self.old.members path)
         }
     {
         if self.holds(&prefix) {

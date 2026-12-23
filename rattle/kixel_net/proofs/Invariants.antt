@@ -9,11 +9,11 @@ from Rattle.kixel_net.crate.given use
     prefix-impl-Prefixes-from_vec-given, prefix-impl-Prefixes-covers_path-given, prefix-impl-Prefixes-covers-given,
     prefix-impl-Prefixes-intersect-given, prefix-impl-Prefixes-rebase-given, prefix-impl-Prefixes-rooted-given,
     prefix-depth-given, prefix-order-given, prefix-impl-Prefix-2-parse-given,
-    path-impl-Path-cut-given, path-impl-Path-relative-given, path-scan-given
+    path-impl-Path-cut-given, path-impl-Path-heads-given, path-impl-Path-relative-given, path-scan-given
 from Rattle.kixel_net.specs.Lemmas.Sets use Sweep, deeper, within
 from Rattle.kixel_net.specs.Lemmas.Steps use Whole, rest_is, rest_order
 from Rattle.kixel_net.specs.Path use scan, start
-from Rattle.kixel_net.specs.Prefix use Segments, grants, is_prefix, order, reaches, seen_from, starts
+from Rattle.kixel_net.specs.Prefix use Segments, grants, is_prefix, order, reaches, seen_from, starts_with
 from Rattle.paths.specs use cuts_left, endless, joined, left, names, names_left
 from native.List use length
 from std.Bool use true, ◌||◌
@@ -30,6 +30,12 @@ abbrev pub path-impl-Path-cut {𝓁} : path-impl-Path-cut-given {𝓁, _}
 path-impl-Path-cut = record {
   loop-at = λ now. (now.at ≤ length now.text.now) × (1 ≤ now.left);
   loop-at-measure = λ now. length now.text.now - now.at;
+}
+
+abbrev pub path-impl-Path-heads {𝓁} : path-impl-Path-heads-given {𝓁, _}
+path-impl-Path-heads = record {
+  bytes = λ now. now.at ≤ length now.text.now;
+  bytes-measure = λ now. length now.text.now - now.at;
 }
 
 abbrev pub path-impl-Path-relative {𝓁} : path-impl-Path-relative-given {𝓁, _}
@@ -60,8 +66,8 @@ prefix-depth = record {
 abbrev pub prefix-beneath {𝓁} : prefix-beneath-given {𝓁, _}
 prefix-beneath = record {
   loop-segment = λ now. (left now.path.rest < endless)
-      × (starts (names now.args.path.now) (names now.args.prefix.now)
-        ≡ starts (names_left now.path.rest) (names_left now.segment-iterator.rest));
+      × (starts_with (names now.args.path.now) (names now.args.prefix.now)
+        ≡ starts_with (names_left now.path.rest) (names_left now.segment-iterator.rest));
 }
 
 abbrev pub prefix-next_named {𝓁} : prefix-next_named-given {𝓁, _}

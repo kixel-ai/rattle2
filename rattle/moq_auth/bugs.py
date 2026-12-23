@@ -1,15 +1,8 @@
-#!/usr/bin/env python3
-"""Plants bugs in copies of `moq_auth` and the crates below it, as `planted.py` says. Most would grant more than a token, a
-scope or an auth server does."""
+"""Bugs for `rattle/bugs.py` to plant in `moq_auth` and below it. Most would grant more than a token, a scope or an auth server
+does."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from planted import Program  # noqa: E402
-
-CRATES = ["kio", "paths", "kixel_net", "moq_auth"]
-
+# crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal), and
+# whose recorded inputs show it, if any do.
 BUGS = {
     "paths": [
         # Takes an escaped `/` for the end of a segment, so `a\` is above `a\/b`.
@@ -85,5 +78,3 @@ UNSEEN = [
     ("moq_auth", "lease.rt", "if matches!(reason, Reason::Forbidden) { refusal.detail }", "if matches!(reason, Reason::Expired) { refusal.detail }",
      "lease"),
 ]
-
-Program(CRATES, BUGS, UNSEEN).check()

@@ -20,10 +20,10 @@ abbrev pub same : List ℕ → List ℕ → Bool
 same = list_eq eqb
 
 -- Whether the second path is the first one, or above it.
-unfoldable pub starts : Segments → Segments → Bool
-starts _ [] = true
-starts [] (_ ∷ _) = false
-starts (p ∷ path) (m ∷ prefix) = same p m && starts path prefix
+unfoldable pub starts_with : Segments → Segments → Bool
+starts_with _ [] = true
+starts_with [] (_ ∷ _) = false
+starts_with (p ∷ path) (m ∷ prefix) = same p m && starts_with path prefix
 
 -- What lies beneath the second path, if the first one does.
 unfoldable pub beneath : Segments → Segments → Option Segments
@@ -40,7 +40,7 @@ seen_from (m ∷ prefix) (r ∷ root) = cond (same m r) (seen_from prefix root) 
 -- Whether some member covers this path.
 unfoldable pub grants : List Prefix → Segments → Bool
 grants [] _ = false
-grants (member ∷ members) path = starts path (names member.text) || grants members path
+grants (member ∷ members) path = starts_with path (names member.text) || grants members path
 
 -- Whether some member is this path.
 unfoldable pub has_member : List Prefix → Segments → Bool
@@ -79,7 +79,7 @@ by_order one other = order one.text other.text
 unfoldable pub Apart : Prefix → List Prefix → Type 0
 Apart _ [] = ⊤
 Apart one (other ∷ others) =
-    (by_order one other ≡ Less) × (starts (names other.text) (names one.text) ≡ false) × Apart one others
+    (by_order one other ≡ Less) × (starts_with (names other.text) (names one.text) ≡ false) × Apart one others
 
 -- Each is a prefix, they are sorted, and no member is another or beneath it.
 unfoldable pub Reduced : List Prefix → Type 0

@@ -9,7 +9,7 @@ from Rattle.kixel_net.specs.Lemmas.Prefix use
     by_order_total, order_same, order_total, same_is, same_itself, spelled, starts_append, starts_chain, starts_is, starts_itself, subtree
 from Rattle.kixel_net.specs.Prefix use
     Apart, Reduced, Segments, all_segments, beneath, by_order, grants, has_member, is_prefix, order, reaches, same, seen_from,
-    starts
+    starts_with
 from Rattle.kixel_net.types use prefix-Prefix as Prefix
 from Rattle.paths.specs use joined, names
 from RattleGenerated.Prelude use ⊤
@@ -50,7 +50,7 @@ grants_append [] _ _ = refl
 grants_append (member ∷ one) other path = grind only (grants_append one other path)
 
 pub grants_last : (one : List Prefix) (member : Prefix) (path : Segments)
-    → grants (one ++ member ∷ []) path ≡ (grants one path || starts path (names member.text))
+    → grants (one ++ member ∷ []) path ≡ (grants one path || starts_with path (names member.text))
 unfolding grants
 grants_last one member path = grants_append one (member ∷ []) path ∙ grind
 
@@ -63,7 +63,7 @@ grants_moved _ _ path (Permᴰ.trans one two) = grants_moved _ _ path one ∙ gr
 
 -- What a set grants, it grants with everything beneath.
 pub grants_beneath : (members : List Prefix) (path above : Segments)
-    → starts path above ≡ true → grants members above ≡ true → grants members path ≡ true
+    → starts_with path above ≡ true → grants members above ≡ true → grants members path ≡ true
 unfolding grants
 grants_beneath [] _ _ _ never = absurd (false_is_not_true never)
 grants_beneath (member ∷ members) path above under granted = elim (either _ _ granted) [
@@ -109,14 +109,14 @@ all_each _ _ [] _ _ = tt
 all_each P Q (x ∷ xs) turn (first, more) = (turn x first, all_each P Q xs turn more)
 
 apart_append : (one : Prefix) (others : List Prefix) (last : Prefix)
-    → Apart one others → by_order one last ≡ Less → starts (names last.text) (names one.text) ≡ false
+    → Apart one others → by_order one last ≡ Less → starts_with (names last.text) (names one.text) ≡ false
     → Apart one (others ++ last ∷ [])
 unfolding Apart
 apart_append _ [] _ _ less not = (less, not, tt)
 apart_append one (_ ∷ others) last (first, clear, more) less not = (first, clear, apart_append one others last more less not)
 
 abbrev NotUnder : Prefix → Prefix → Type 0
-NotUnder last one = starts (names last.text) (names one.text) ≡ false
+NotUnder last one = starts_with (names last.text) (names one.text) ≡ false
 
 -- What isn't beneath the last member isn't beneath any.
 pub add_last : (kept : List Prefix) (last : Prefix) → Reduced kept → is_prefix last.text ≡ true
@@ -137,7 +137,7 @@ add_last (one ∷ []) last (one_is, _, _) is (below, _) clear =
         by_answer Greater is = absurd (below is)
         by_answer Equal is =
             let same = order_same one.text last.text is in
-            absurd (false_is_not_true (sym not ∙ ap (λ it. starts (names last.text) (names it)) same ∙ starts_itself (names last.text)))
+            absurd (false_is_not_true (sym not ∙ ap (λ it. starts_with (names last.text) (names it)) same ∙ starts_itself (names last.text)))
 add_last (one ∷ next ∷ kept) last (one_is, (less, apart, more), rest) is (below, (next_below, all)) clear =
     let further : length (one ∷ next ∷ kept) - 1 ≡ suc (length (next ∷ kept) - 1) = omega in
     let after = add_last (next ∷ kept) last rest is (next_below, all)
@@ -181,16 +181,16 @@ pub record Sweep (prefixes kept rest : List Prefix) : Type 0 where
 -- Whether the last one that is kept covers this one.
 abbrev pub CoveredBy : List Prefix → Prefix → Bool → Type 0
 CoveredBy kept next true = (last : Prefix) × HasAt kept (length kept - 1) last
-    × (starts (names next.text) (names last.text) ≡ true)
+    × (starts_with (names next.text) (names last.text) ≡ true)
 CoveredBy kept next false = (last : Prefix) → HasAt kept (length kept - 1) last → NotUnder next last
 
 pub grants_at : (members : List Prefix) (i : ℕ) (x : Prefix) (path : Segments) → HasAt members i x
-    → starts path (names x.text) ≡ true → grants members path ≡ true
+    → starts_with path (names x.text) ≡ true → grants members path ≡ true
 unfolding grants
 grants_at [] _ _ _ never _ = absurd (grind only never)
 grants_at (one ∷ members) zero x path here under =
     let same : one ≡ x = grind only here in
-    let under' : starts path (names one.text) ≡ true = ap (λ it. starts path (names it.text)) same ∙ under in
+    let under' : starts_with path (names one.text) ≡ true = ap (λ it. starts_with path (names it.text)) same ∙ under in
     grind only under'
 grants_at (_ ∷ members) (suc i) x path there under = grind only (grants_at members i x path there under)
 
@@ -205,9 +205,9 @@ sweep_skip prefixes kept next rest was (last, there, under) = record {
   }
   where
     forth : (path : Segments) → (grants kept path || grants (next ∷ rest) path) ≡ true → (grants kept path || grants rest path) ≡ true
-    forth path is = by_place (starts path (names next.text)) refl
+    forth path is = by_place (starts_with path (names next.text)) refl
       where
-        by_place : (it : Bool) → starts path (names next.text) ≡ it → (grants kept path || grants rest path) ≡ true
+        by_place : (it : Bool) → starts_with path (names next.text) ≡ it → (grants kept path || grants rest path) ≡ true
         by_place true here =
             let covered = grants_at kept _ last path there (starts_chain path (names next.text) (names last.text) here under) in
             grind only covered
@@ -270,7 +270,7 @@ search_miss (one ∷ members) path (is, _, more) normal never =
 pub deeper : List Prefix → ℕ → Segments → Bool
 deeper [] _ _ = false
 deeper (member ∷ members) n path =
-    (starts path (names member.text) && leb (suc n) (length (names member.text))) || deeper members n path
+    (starts_with path (names member.text) && leb (suc n) (length (names member.text))) || deeper members n path
 
 pub deeper_start : (members : List Prefix) (path : Segments) → has_member members [] ≡ false
     → grants members path ≡ deeper members 0 path
@@ -281,7 +281,7 @@ deeper_start (member ∷ members) path not =
     go (names member.text) (grind only not) rest
   where
     go : (parts : Segments) → list_eq same parts [] ≡ false → grants members path ≡ deeper members 0 path
-        → (starts path parts || grants members path) ≡ ((starts path parts && leb 1 (length parts)) || deeper members 0 path)
+        → (starts_with path parts || grants members path) ≡ ((starts_with path parts && leb 1 (length parts)) || deeper members 0 path)
     go [] never _ = absurd (grind only never)
     go (_ ∷ parts) _ rest = let long : leb 1 (suc (length parts)) ≡ true = grind in grind only (rest, long)
 
@@ -291,11 +291,11 @@ deeper_end [] _ = refl
 deeper_end (member ∷ members) path = go (names member.text) (deeper_end members path)
   where
     go : (parts : Segments) → deeper members (length path) path ≡ false
-        → ((starts path parts && leb (suc (length path)) (length parts)) || deeper members (length path) path) ≡ false
-    go parts rest = by_start (starts path parts) refl
+        → ((starts_with path parts && leb (suc (length path)) (length parts)) || deeper members (length path) path) ≡ false
+    go parts rest = by_start (starts_with path parts) refl
       where
-        by_start : (it : Bool) → starts path parts ≡ it
-            → ((starts path parts && leb (suc (length path)) (length parts)) || deeper members (length path) path) ≡ false
+        by_start : (it : Bool) → starts_with path parts ≡ it
+            → ((starts_with path parts && leb (suc (length path)) (length parts)) || deeper members (length path) path) ≡ false
         by_start false is = grind only (is, rest)
         by_start true is =
             let (back, same) = starts_is path parts is in
@@ -332,13 +332,13 @@ deeper_next (member ∷ members) path front back is n size not =
     go (names member.text) here rest
   where
     go : (parts : Segments) → list_eq same parts front ≡ false → deeper members n path ≡ deeper members (suc n) path
-        → ((starts path parts && leb (suc n) (length parts)) || deeper members n path)
-          ≡ ((starts path parts && leb (suc (suc n)) (length parts)) || deeper members (suc n) path)
-    go parts not rest = by_start (starts path parts) refl
+        → ((starts_with path parts && leb (suc n) (length parts)) || deeper members n path)
+          ≡ ((starts_with path parts && leb (suc (suc n)) (length parts)) || deeper members (suc n) path)
+    go parts not rest = by_start (starts_with path parts) refl
       where
-        by_start : (it : Bool) → starts path parts ≡ it
-            → ((starts path parts && leb (suc n) (length parts)) || deeper members n path)
-              ≡ ((starts path parts && leb (suc (suc n)) (length parts)) || deeper members (suc n) path)
+        by_start : (it : Bool) → starts_with path parts ≡ it
+            → ((starts_with path parts && leb (suc n) (length parts)) || deeper members n path)
+              ≡ ((starts_with path parts && leb (suc (suc n)) (length parts)) || deeper members (suc n) path)
         by_start false off = grind only (off, rest)
         by_start true on =
             let (more, same_path) = starts_is path parts on in
@@ -354,8 +354,8 @@ unfolding grants has_member
 deeper_hit [] _ _ _ _ never = absurd (false_is_not_true never)
 deeper_hit (member ∷ members) path front back is found = elim (either _ _ found) [
     | inl here ↦
-        let whole : starts path (names member.text) ≡ true =
-            (λ at. starts (is at) (is_path (names member.text) front here at)) ∙ starts_append front back in
+        let whole : starts_with path (names member.text) ≡ true =
+            (λ at. starts_with (is at) (is_path (names member.text) front here at)) ∙ starts_append front back in
         grind only whole
     | inr there ↦ grind only (deeper_hit members path front back is there)
   ]
@@ -366,7 +366,7 @@ deeper_hit (member ∷ members) path front back is found = elim (either _ _ foun
 pub within : List Prefix → List Prefix → Segments → Bool
 within _ [] _ = false
 within others (member ∷ members) path =
-    (grants others (names member.text) && starts path (names member.text)) || within others members path
+    (grants others (names member.text) && starts_with path (names member.text)) || within others members path
 
 pub within_none : (others : List Prefix) (path : Segments) → within others [] path ≡ false
 unfolding within
@@ -374,14 +374,14 @@ within_none _ _ = refl
 
 pub within_next : (others : List Prefix) (member : Prefix) (members : List Prefix) (path : Segments)
     → within others (member ∷ members) path
-      ≡ ((grants others (names member.text) && starts path (names member.text)) || within others members path)
+      ≡ ((grants others (names member.text) && starts_with path (names member.text)) || within others members path)
 unfolding within
 within_next _ _ _ _ = refl
 
 -- Two that cover the same path lie one within the other.
-one_within : (path one other : Segments) → starts path one ≡ true → starts path other ≡ true
-    → (starts one other ≡ true) ⊎ (starts other one ≡ true)
-unfolding starts
+one_within : (path one other : Segments) → starts_with path one ≡ true → starts_with path other ≡ true
+    → (starts_with one other ≡ true) ⊎ (starts_with other one ≡ true)
+unfolding starts_with
 one_within _ [] [] _ _ = inl refl
 one_within _ [] (_ ∷ _) _ _ = inr refl
 one_within _ (_ ∷ _) [] _ _ = inl refl
@@ -403,7 +403,7 @@ within_both _ [] _ never = absurd (false_is_not_true never)
 within_both others (member ∷ members) path is = elim (either _ _ is) [
     | inl here ↦
         let covered : grants others (names member.text) ≡ true = grind only here in
-        let under : starts path (names member.text) ≡ true = grind only here in
+        let under : starts_with path (names member.text) ≡ true = grind only here in
         (grants_beneath others path (names member.text) under covered, grind only under)
     | inr there ↦
         let (one, other) = within_both others members path there in
@@ -412,7 +412,7 @@ within_both others (member ∷ members) path is = elim (either _ _ is) [
 
 -- A member that covers the path, and lies within a prefix of it.
 abbrev Covers : List Prefix → Segments → Type 0
-Covers members path = (i : ℕ) × (x : Prefix) × HasAt members i x × (starts path (names x.text) ≡ true)
+Covers members path = (i : ℕ) × (x : Prefix) × HasAt members i x × (starts_with path (names x.text) ≡ true)
 
 find : (members : List Prefix) (path : Segments) → grants members path ≡ true → Covers members path
 unfolding grants
@@ -423,13 +423,13 @@ find (one ∷ members) path is = elim (either _ _ is) [
   ]
 
 within_at : (others members : List Prefix) (i : ℕ) (x : Prefix) (path : Segments) → HasAt members i x
-    → grants others (names x.text) ≡ true → starts path (names x.text) ≡ true → within others members path ≡ true
+    → grants others (names x.text) ≡ true → starts_with path (names x.text) ≡ true → within others members path ≡ true
 unfolding within
 within_at _ [] _ _ _ never _ _ = absurd (grind only never)
 within_at others (one ∷ members) zero x path here covered under =
     let same : one ≡ x = grind only here in
     let covered' : grants others (names one.text) ≡ true = ap (λ it. grants others (names it.text)) same ∙ covered in
-    let under' : starts path (names one.text) ≡ true = ap (λ it. starts path (names it.text)) same ∙ under in
+    let under' : starts_with path (names one.text) ≡ true = ap (λ it. starts_with path (names it.text)) same ∙ under in
     grind only (covered', under')
 within_at others (_ ∷ members) (suc i) x path there covered under =
     grind only (within_at others members i x path there covered under)
@@ -459,11 +459,11 @@ both_grant one other path = same_bool _ _ forth back
 -- ---- Beneath a root, and seen from it
 
 abbrev pub Seen : Segments → Segments → Segments → Option Segments → Type 0
-Seen member root path none = starts (root ++ path) member ≡ false
-Seen member root path (some rest) = starts (root ++ path) member ≡ starts path rest
+Seen member root path none = starts_with (root ++ path) member ≡ false
+Seen member root path (some rest) = starts_with (root ++ path) member ≡ starts_with path rest
 
 pub seen : (member root path : Segments) → Seen member root path (seen_from member root)
-unfolding seen_from starts
+unfolding seen_from starts_with
 seen [] _ _ = refl
 seen (_ ∷ _) [] _ = refl
 seen (m ∷ member) (r ∷ root) path = go (same m r) refl (seen member root path)
@@ -482,16 +482,16 @@ seen (m ∷ member) (r ∷ root) path = go (same m r) refl (seen member root pat
         after (some _) rest = grind only (turned, on, rest)
 
 placed_at : (path root member : Segments)
-    → elim (beneath path root) [ none ↦ false | some rest ↦ starts rest member ] ≡ starts path (root ++ member)
-unfolding beneath starts
+    → elim (beneath path root) [ none ↦ false | some rest ↦ starts_with rest member ] ≡ starts_with path (root ++ member)
+unfolding beneath starts_with
 placed_at _ [] _ = refl
 placed_at [] (_ ∷ _) _ = refl
 placed_at (p ∷ path) (r ∷ root) member = go (same p r) refl (placed_at path root member)
   where
     go : (it : Bool) → same p r ≡ it
-        → elim (beneath path root) [ none ↦ false | some rest ↦ starts rest member ] ≡ starts path (root ++ member)
-        → elim (cond it (beneath path root) none) [ none ↦ false | some rest ↦ starts rest member ]
-          ≡ (same p r && starts path (root ++ member))
+        → elim (beneath path root) [ none ↦ false | some rest ↦ starts_with rest member ] ≡ starts_with path (root ++ member)
+        → elim (cond it (beneath path root) none) [ none ↦ false | some rest ↦ starts_with rest member ]
+          ≡ (same p r && starts_with path (root ++ member))
     go false off _ = grind only off
     go true on rest = rest ∙ grind only on
 
@@ -504,14 +504,14 @@ reaches_none root path = go (beneath path root)
     go (some _) = refl
 
 pub reaches_next : (root : Segments) (member : Prefix) (members : List Prefix) (path : Segments)
-    → reaches root (member ∷ members) path ≡ (starts path (root ++ names member.text) || reaches root members path)
+    → reaches root (member ∷ members) path ≡ (starts_with path (root ++ names member.text) || reaches root members path)
 unfolding reaches grants
 reaches_next root member members path =
     go (beneath path root) ∙ ap (λ it. it || reaches root members path) (placed_at path root (names member.text))
   where
     go : (it : Option Segments)
         → elim it [ none ↦ false | some rest ↦ grants (member ∷ members) rest ]
-          ≡ (elim it [ none ↦ false | some rest ↦ starts rest (names member.text) ]
+          ≡ (elim it [ none ↦ false | some rest ↦ starts_with rest (names member.text) ]
             || elim it [ none ↦ false | some rest ↦ grants members rest ])
     go none = refl
     go (some _) = refl

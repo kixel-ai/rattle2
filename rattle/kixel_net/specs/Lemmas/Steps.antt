@@ -6,7 +6,7 @@ from Rattle.core.specs.Lemmas.Text.Utf8 use encode_length
 from Rattle.core.specs.Text.Utf8 use IsFirst
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, list_eq, nat_cmp
 from Rattle.kixel_net.specs.Lemmas.Prefix use all_append, same_is, same_itself, spelled, starts_append, starts_is
-from Rattle.kixel_net.specs.Prefix use Segments, all_segments, is_prefix, key, order, same, seen_from, starts
+from Rattle.kixel_net.specs.Prefix use Segments, all_segments, is_prefix, key, order, same, seen_from, starts_with
 from Rattle.paths.specs use
     Yields, aligned, before_first, bare, cuts, cuts_left, ends, escaped, escapes, is_named, joined, named, names, names_left, segment
 from Rattle.paths.specs.Lemmas.Segments use
@@ -25,8 +25,8 @@ Text = List ℕ
 
 -- ---- Two paths
 
-pub starts_same : (s : Text) (path prefix : Segments) → starts (s ∷ path) (s ∷ prefix) ≡ starts path prefix
-unfolding starts
+pub starts_same : (s : Text) (path prefix : Segments) → starts_with (s ∷ path) (s ∷ prefix) ≡ starts_with path prefix
+unfolding starts_with
 starts_same s path prefix = grind only (same_itself s)
 
 differs : (p s : Text) → ¬ (p ≡ s) → same p s ≡ false
@@ -36,8 +36,8 @@ differs p s never = go (same p s) refl
     go true is = absurd (never (same_is p s is))
     go false is = is
 
-pub starts_other : (p s : Text) (path prefix : Segments) → ¬ (p ≡ s) → starts (p ∷ path) (s ∷ prefix) ≡ false
-unfolding starts
+pub starts_other : (p s : Text) (path prefix : Segments) → ¬ (p ≡ s) → starts_with (p ∷ path) (s ∷ prefix) ≡ false
+unfolding starts_with
 starts_other p s path prefix never = grind only (differs p s never)
 
 pub seen_same : (s : Text) (prefix root : Segments) → seen_from (s ∷ prefix) (s ∷ root) ≡ seen_from prefix root
@@ -191,12 +191,12 @@ order_greater e a b one other never one_is other_is = grind only (never, one_is,
 
 -- ---- One prefix within another
 
-pub contained : (path one : Text) → aligned path one → starts (names path) (names one) ≡ true
+pub contained : (path one : Text) → aligned path one → starts_with (names path) (names one) ≡ true
 contained path one is =
-    ap (λ it. starts it (names one)) (aligned_names path one is) ∙ starts_append (names one) _
+    ap (λ it. starts_with it (names one)) (aligned_names path one is) ∙ starts_append (names one) _
 
 contains : (path one : Text) → is_prefix path ≡ true → is_prefix one ≡ true
-    → starts (names path) (names one) ≡ true → aligned path one
+    → starts_with (names path) (names one) ≡ true → aligned path one
 contains path one path_is one_is is =
     let (rest, same) = starts_is (names path) (names one) is in
     names_aligned path one rest (spelled path path_is).joins (spelled one one_is).joins same
@@ -206,7 +206,7 @@ never_escapes one is = sym (ends_is_escaped [] one) ∙ (spelled one is).off
 
 pub contained_front : (path one : Text) → is_prefix one ≡ true → take (length one) path ≡ one
     → (length one ≡ 0) ⊎ ((length (drop (length one) path) ≡ 0) ⊎ (get_elem? (drop (length one) path) 0 ≡ some 47))
-    → starts (names path) (names one) ≡ true
+    → starts_with (names path) (names one) ≡ true
 contained_front path one one_is same end = contained path one (go end)
   where
     go : (length one ≡ 0) ⊎ ((length (drop (length one) path) ≡ 0) ⊎ (get_elem? (drop (length one) path) 0 ≡ some 47))
@@ -216,10 +216,10 @@ contained_front path one one_is same end = contained path one (go end)
     go (inr (inr slash)) = inr (same, inr (slash, never_escapes one one_is))
 
 pub not_contained : (path one : Text) → is_prefix path ≡ true → is_prefix one ≡ true → ¬ (aligned path one)
-    → starts (names path) (names one) ≡ false
-not_contained path one path_is one_is never = go (starts (names path) (names one)) refl
+    → starts_with (names path) (names one) ≡ false
+not_contained path one path_is one_is never = go (starts_with (names path) (names one)) refl
   where
-    go : (it : Bool) → starts (names path) (names one) ≡ it → starts (names path) (names one) ≡ false
+    go : (it : Bool) → starts_with (names path) (names one) ≡ it → starts_with (names path) (names one) ≡ false
     go true is = absurd (never (contains path one path_is one_is is))
     go false is = is
 

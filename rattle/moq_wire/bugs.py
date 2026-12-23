@@ -1,15 +1,8 @@
-#!/usr/bin/env python3
-"""Plants bugs in copies of the crates below `moq_wire`, as `planted.py` says. The interpreter doesn't see a length that only
-pointers of 32 bits cut off, nor a message over the limit, since none is recorded."""
+"""Bugs for `rattle/bugs.py` to plant below `moq_wire`. The interpreter doesn't see a length that only pointers of 32 bits cut
+off, nor a message over the limit, since none is recorded."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from planted import Program  # noqa: E402
-
-CRATES = ["kio", "paths", "kixel_net", "moq_coding", "moq_ietf", "moq_lite", "moq_wire"]
-
+# crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal), and
+# whose recorded inputs show it, if any do.
 BUGS = {
     "kixel_net": [
         # Never ends, on a path with a `\`.
@@ -72,6 +65,7 @@ BUGS = {
     ],
 }
 
+
 # The same, of what no contract speaks, so Rattle proves it.
 UNSEEN = [
     # Reads a message without the parameter as one that asks for no objects.
@@ -88,5 +82,3 @@ UNSEEN = [
     # Shows the credential in the query of a path.
     ("moq_lite", "setup.rt", "if bytes[at] == b'?' {", "if bytes[at] == b'#' {", "sessions"),
 ]
-
-Program(CRATES, BUGS, UNSEEN).check()

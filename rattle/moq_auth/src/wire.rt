@@ -1,0 +1,150 @@
+//! What moq-auth decides about a document after serde has read its fields.
+
+use std::time::Duration;
+
+use kio::clock::Wall;
+use kixel_net::path::MAX_PARTS;
+use kixel_net::{InvalidPrefix, Prefix, Prefixes};
+use paths::parts;
+
+use crate::access::Access;
+use crate::error::shown;
+use crate::grant::Link;
+use crate::path;
+
+/// The grants of a token or scope: `put` and `get` are what a release before 0.22 wrote.
+#[derive(Default, Drop)]
+pub struct Grants {
+    pub put: Option<Vec<String>>,
+    pub get: Option<Vec<String>>,
+    pub publish: Option<Access>,
+    pub subscribe: Option<Access>,
+}
+
+impl Grants {
+    /// What a publisher and a subscriber may reach. Refuses to mix the two spellings, since a reader that knows only one
+    /// would see another grant.
+    pub fn decode(self) -> Result<(Access, Access), String>
+        ensures mixed {
+            (put access : _) → self.put ≡ Some put → self.publish ≡ Some access → (it : _) → ¬ (result ≡ Ok it)
+        }
+        ensures current {
+            (publish subscribe : _) → self.put ≡ None → self.get ≡ None → self.publish ≡ Some publish
+            → self.subscribe ≡ Some subscribe → result ≡ Ok (publish, subscribe)
+        }
+    {
+        let Grants { put, get, publish, subscribe } = self;
+        if put.is_none() && get.is_none() {
+            return Ok((publish.unwrap_or_default(), subscribe.unwrap_or_default()));
+        }
+        if publish.is_some() || subscribe.is_some() {
+            return Err("mixes the legacy put/get fields with publish/subscribe".to_string());
+        }
+        Ok((legacy(put)?, legacy(get)?))
+    }
+}
+
+/// A legacy prefix had its slashes trimmed and collapsed, as a broadcast path does.
+fn legacy(texts: Option<Vec<String>>) -> Result<Access, String> {
+    let mut prefixes = Vec::new();
+    for text in &texts.unwrap_or_default() {
+        match Prefix::parse(&path::normalize(text)) {
+            Ok(prefix) => prefixes.push(prefix),
+            Err(error) => return Err(format!("legacy prefix {text:?}: {}", shown(&error))),
+        }
+    }
+    Ok(Access::new(Prefixes::from_vec(prefixes)))
+}
+
+/// Reads a prefix as a grant spells it: `foo/**` is `foo`, and `**` is the empty prefix. Any other wildcard names
+/// something other than one subtree, and is refused.
+pub fn read(text: &str) -> Result<Prefix, InvalidPrefix>
+    ensures {
+        (prefix : _) → result ≡ Ok prefix
+        → (text.now ≡ prefix.text) ⊎ (text.now ≡ prefix.text ++ specs.subtree) ⊎ (text.now ≡ specs.everything) × (prefix.text ≡ [])
+    }
+{
+    let head = match text.strip_suffix("/**") {
+        Some(head) if !head.is_empty() => head,
+        _ => if text == "**" { "" } else { text },
+    };
+    if head.contains('*') {
+        return Err(InvalidPrefix::Wildcard(text.to_string()));
+    }
+    Prefix::parse(head)
+}
+
+/// Writes a prefix as the subtree pattern a release before 0.22 reads. Nothing lies beneath a prefix of the most segments
+/// a path holds, and a pattern one segment longer is refused, so that one is written as it is.
+pub fn written(prefix: &Prefix) -> String
+    ensures {
+        (result ≡ prefix.now.text) ⊎ (result ≡ prefix.now.text ++ specs.subtree)
+        ⊎ (result ≡ specs.everything) × (prefix.now.text ≡ [])
+    }
+{
+    let text = prefix.as_str();
+    if text.is_empty() {
+        return "**".to_string();
+    }
+    let mut left = MAX_PARTS;
+    for _ in parts(text) {
+        left = left.saturating_sub(1);
+    }
+    let mut out = text.to_string();
+    if left > 0 {
+        out.push_str("/**");
+    }
+    out
+}
+
+/// The link that a grant names. A bare `peer` is what a relay before 0.22 reads.
+pub fn link(link: Option<Link>, peer: Option<bool>) -> Result<Option<Link>, String>
+    ensures kept { (named : _) → link ≡ Some named → (it : _) → result ≡ Ok it → it ≡ Some named }
+    ensures refused { (named : _) → link ≡ Some named → peer ≡ Some false → (it : _) → ¬ (result ≡ Ok it) }
+    ensures bare {
+        link ≡ None → result ≡ Ok (specs.bare peer)
+    }
+{
+    match (link, peer) {
+        (link, None) => Ok(link),
+        (None, Some(peer)) => Ok(if peer { Some(Link::Peer) } else { None }),
+        (Some(link), Some(true)) => Ok(Some(link)),
+        (Some(link), Some(false)) => Err(format!("`link` is {} but `peer` is false", link.as_str())),
+    }
+}
+
+const NANOS: u64 = 1_000_000_000;
+
+/// A time in whole seconds since 1970. `None` past the last one that a `Wall` has.
+pub fn from_seconds(seconds: u64) -> Option<Wall>
+    ensures { (wall : _) → result ≡ Some wall → wall.nanos ≡ seconds * 1_000_000_000 }
+    ensures past { result ≡ None → 2 ^ 64 ≤ seconds * 1_000_000_000 }
+{
+    match seconds.checked_mul(NANOS) {
+        Some(nanos) => Some(Wall::from_nanos(nanos)),
+        None => None,
+    }
+}
+
+/// An expiry in whole seconds, never later than it is.
+pub fn seconds(wall: Wall) -> u64
+    ensures { result * 1_000_000_000 ≤ wall.nanos }
+{
+    wall.to_nanos() / NANOS
+}
+
+/// A not-before time in whole seconds, never earlier than it is.
+pub fn seconds_after(wall: Wall) -> u64
+    ensures { wall.nanos ≤ result * 1_000_000_000 }
+{
+    let nanos = wall.to_nanos();
+    if nanos % NANOS > 0 { nanos / NANOS + 1 } else { nanos / NANOS }
+}
+
+/// A cadence to the nearest second. One of at least a second never rounds to the zero that the wire can't carry.
+pub fn cadence_seconds(cadence: Duration) -> u64
+    ensures { 1_000_000_000 ≤ specs.nanos cadence → 0 < result }
+{
+    let seconds = cadence.as_secs();
+    if cadence.subsec_nanos() >= 500_000_000 { seconds.saturating_add(1) } else { seconds }
+}

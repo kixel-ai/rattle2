@@ -1,0 +1,21 @@
+-- The goal of `flate.rt`: a frame that ends in the flush's bytes is what is left, and those.
+from RattleGenerated.Prelude use ThisTarget
+mod Flates ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
+from Rattle.moq_data.crate.needs use flate-strip-returns-goal
+from native.List use drop, length, take, take-append-drop
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ {𝓁} where
+  pub flate-strip-returns : flate-strip-returns-goal {𝓁}
+  flate-strip-returns known =
+      let old = known.args.frame.old in
+      let len = length old - 4 in
+      let tail : [ 0, 0, 255, 255 ] ≡ drop len old = (same_bytes _ _).0
+          (grind only (known.ends_with.ensures.value, known.deref.ensures, known.if-not-ends_with.is)) in
+      let front : known.args.frame.new ≡ take len old = known.truncate.ensures.keeps
+          ∙ ap (λ n. take n old) (known.len-3.is ∙ grind only (known.len.ensures.value, known.len-2.ensures.value)) in
+      sym (take-append-drop len old) ∙ (λ i. sym front i ++ sym tail i)

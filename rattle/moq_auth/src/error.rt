@@ -1,0 +1,118 @@
+//! `moq_auth::Error`, of the parts that are here.
+
+use std::fmt::{self, Write};
+
+use kixel_net::path::Error as InvalidPath;
+use kixel_net::InvalidPrefix;
+
+/// Why a token, a grant or a part of one is refused.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Error {
+    /// The token grants neither publish nor subscribe.
+    UselessToken,
+
+    /// A root being minted into a token or key scope is not spelled as a path must be.
+    InvalidRoot(String),
+
+    /// The path does not overlap the token's root.
+    RootMismatch(String),
+
+    /// The token grants no access to this path.
+    NoAccess(String),
+
+    /// The key scope allows neither publish nor subscribe.
+    UselessScope,
+
+    /// The token claims more than the key's scope allows.
+    ScopeExceeded,
+
+    /// A grant prefix did not parse, such as one holding a wildcard.
+    Prefix(InvalidPrefix),
+
+    /// The grant allows nothing, so the session is refused.
+    UselessGrant,
+
+    /// The grant asks to be revalidated but never expires.
+    UnboundedRevalidate,
+
+    /// The grant's revalidate interval is under a second, the finest the wire writes.
+    ShortRevalidate,
+
+    /// The grant's expiry has passed.
+    GrantExpired,
+
+    /// A stats label is not a literal path.
+    InvalidLabel(InvalidPrefix),
+
+    /// A stats tier is not `/`-joined segments of ASCII letters, digits, `.`, `_`, and `-`.
+    InvalidTier(String),
+
+    /// A grant's metadata is malformed or over a limit, named by the rule it breaks: never by its content, which only
+    /// debug logs may show.
+    InvalidMetadata(&'static str),
+
+    /// A refusal detail is not 1 to 32 of `a-z`, `0-9`, `_`, and `-`.
+    InvalidDetail(String),
+
+    /// The auth server answered a grant this reader cannot read. The server's fault, and final: asking again gets the
+    /// same answer.
+    InvalidGrant(String),
+}
+
+impl Error {
+    /// A path of the grant that isn't spelled as one must be.
+    pub fn grant_path(what: &str, path: &str, error: InvalidPath) -> Error {
+        Error::InvalidGrant(format!("{what} {path:?}: {}", shown(&error)))
+    }
+
+    /// The auth server's answer is a grant that can never admit, so the refusal is final, not an outage to retry.
+    pub fn is_final_grant(&self) -> bool {
+        matches!(
+            self,
+            Error::InvalidGrant(_)
+                | Error::UselessGrant
+                | Error::UnboundedRevalidate
+                | Error::ShortRevalidate
+                | Error::GrantExpired
+                | Error::InvalidLabel(_)
+                | Error::InvalidTier(_)
+                | Error::InvalidMetadata(_)
+        )
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::UselessToken => f.write_str("no publish or subscribe allowed; token is useless"),
+            Error::InvalidRoot(root) => write!(f, "invalid root {root}"),
+            Error::RootMismatch(path) => write!(f, "path {path:?} does not overlap the token root"),
+            Error::NoAccess(path) => write!(f, "token grants no access to path {path:?}"),
+            Error::UselessScope => f.write_str("no publish or subscribe allowed; key scope is useless"),
+            Error::ScopeExceeded => f.write_str("token capabilities exceed the key scope"),
+            Error::Prefix(error) => fmt::Display::fmt(error, f),
+            Error::UselessGrant => f.write_str("grant names nothing; the session is refused"),
+            Error::UnboundedRevalidate => f.write_str("grant asks to be revalidated but never expires"),
+            Error::ShortRevalidate => f.write_str("grant asks to be revalidated more often than once a second"),
+            Error::GrantExpired => f.write_str("grant has already expired"),
+            Error::InvalidLabel(error) => write!(f, "invalid stats label: {error}"),
+            Error::InvalidTier(tier) => write!(
+                f,
+                "invalid stats tier {tier:?}: use segments of ASCII letters, digits, '.', '_', and '-' joined by '/'"
+            ),
+            Error::InvalidMetadata(rule) => write!(f, "invalid grant metadata: {rule}"),
+            Error::InvalidDetail(detail) => {
+                write!(f, "invalid refusal detail {detail:?}: use 1 to 32 of 'a-z', '0-9', '_', and '-'")
+            }
+            Error::InvalidGrant(error) => write!(f, "auth server answered a grant this relay cannot read: {error}"),
+        }
+    }
+}
+
+/// What `to_string` gives. A proof of `format!` would need that no part's `Display` fails, and here none is asked for: if
+/// one did, the text would only be cut short.
+pub fn shown<T: fmt::Display>(it: &T) -> String {
+    let mut text = String::new();
+    let _ = write!(text, "{it}");
+    text
+}

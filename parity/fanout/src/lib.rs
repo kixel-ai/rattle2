@@ -152,7 +152,9 @@ impl Publisher for Track {
     fn publish(&mut self) {
         let at = Timestamp::from_millis(self.next).unwrap();
         self.next += 1;
-        let group = self.track.append_group(Frame::new(at, self.payload.clone()));
+        let group = self
+            .track
+            .append_group(Frame::new(at, self.payload.clone()));
         group.unwrap().finish().unwrap();
     }
 }
@@ -268,7 +270,8 @@ impl Publisher for RingWriter {
     fn publish(&mut self) {
         let stamp = [self.next, self.next, 0, self.next];
         self.next += 1;
-        self.writer.push(Entry(Arc::new((stamp, self.payload.clone()))));
+        self.writer
+            .push(Entry(Arc::new((stamp, self.payload.clone()))));
     }
 }
 
@@ -350,7 +353,9 @@ impl Publisher for Log {
         let wake = &mut |worker: u64| doors[worker as usize].wake(0);
         // The payload moves in, so unlike `Bytes` each message has an allocation of its own.
         let payload = vec![0; PAYLOAD];
-        let done = self.publisher.publish(0, self.next, self.next, payload, wake);
+        let done = self
+            .publisher
+            .publish(0, self.next, self.next, payload, wake);
         assert!(done.is_ok());
         self.next += 1;
     }
@@ -377,7 +382,12 @@ impl Worker for Subscriptions {
         for it in &mut self.subscriptions {
             while let rattle_fanout::Polled::Message(message) = it.poll(self.now) {
                 for _ in 0..self.readers {
-                    black_box([message.seq(), message.group(), message.route(), message.time()]);
+                    black_box([
+                        message.seq(),
+                        message.group(),
+                        message.route(),
+                        message.time(),
+                    ]);
                     consume(message.payload());
                     read += 1;
                 }

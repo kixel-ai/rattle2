@@ -1,0 +1,56 @@
+//! The groups that a reader's ranges hold, and small helpers for runs.
+//!
+//! moq-net's `Cover` also counts how many ranges hold each key, so that it can take one away. That stays with the
+//! subscription. A record only asks which keys are held.
+
+use rangemap::set::RangeInclusiveSet;
+use std::ops::Range;
+
+pub type Cover = RangeInclusiveSet;
+
+/// The keys from `from` on. No key is `u64::MAX`, which moq-net reserves.
+pub fn above(from: u64) -> Range<u64> {
+    from..u64::MAX
+}
+
+/// The lower of two keys that may not be there.
+pub fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, b) => b,
+    }
+}
+
+/// The part of `run` in `span`, which may be empty.
+pub fn clip(run: &Range<u64>, span: &Range<u64>) -> Range<u64> {
+    run.start.max(span.start)..run.end.min(span.end)
+}
+
+/// The keys of `run` that the cover doesn't hold, lowest first.
+pub fn minus(run: &Range<u64>, cover: &Cover) -> Vec<Range<u64>> {
+    let mut parts = Vec::new();
+    if let Some(last) = run.end.checked_sub(1) {
+        for gap in cover.gaps(&(run.start..=last)) {
+            parts.push(*gap.start()..gap.end().saturating_add(1));
+        }
+    }
+    parts
+}
+
+/// The keys of `run` that the cover holds, lowest first.
+pub fn within(run: &Range<u64>, cover: &Cover) -> Vec<Range<u64>> {
+    let mut parts = Vec::new();
+    if let Some(last) = run.end.checked_sub(1) {
+        for held in cover.overlapping(&(run.start..=last)) {
+            parts.push(clip(&(*held.start()..held.end().saturating_add(1)), run));
+        }
+    }
+    parts
+}
+
+/// The lowest key that the cover holds, from `from` on.
+pub fn first(cover: &Cover, from: u64) -> Option<u64> {
+    let held = cover.overlapping(&(from..=u64::MAX)).next()?;
+    Some((*held.start()).max(from))
+}

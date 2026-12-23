@@ -473,6 +473,28 @@ Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_O
 
 The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
 
+## Routes
+
+The route layer of `kixel-net` at the same commit: how relays tell each other which broadcasts they reach. [`kixel_route`](rattle/kixel_route) is the rule for one route or claim, [`kixel_relay`](rattle/kixel_relay) the router that keeps them, [`kixel_node`](rattle/kixel_node) the node that sessions share, with its outbox and GOAWAY, and [`moq_net`](rattle/moq_net) what `moq-net` adds. [`moq_route`](rattle/moq_route) is what Rust can call, which so far is only scripts for tests. All of it has one owner and no I/O, where `kixel-net` has a lock and wakers.
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the messages and their order | **Proven** by Rattle, for `usize` of 32 and 64 bits |
+| Each step on a route or a claim is [the rule](rattle/kixel_route/specs/Rule.antt): offering, taking, exporting, adopting, joining and ordering | **Proven**, for paths of any length. `kixel-net`'s Kani harnesses say it up to a few hops, and at the limit |
+| No route that follows the rule meets a node twice or crosses more than 32, even if every node acts on old news, and no relay is twice on a claim's chain | **Proven** [of the rule](rattle/kixel_route/proofs/Rule.antt): `walk-has-no-loop`, `walk-is-short` and `adopted-has-no-loop` |
+| No link improves a route, and one that costs something makes it worse | **Proven** of the rule. It's what `kixel-net`'s Agda proof of convergence needs of it |
+| Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. We wrote the rule again from its `Route.agda` by hand, and nothing checks that the two are the same |
+| `below`, `below_set` and `has_below` find what a scan of the whole map does | **Proven**. The other lookups by prefix are **tested** against a scan |
+| The router and the node keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end and don't panic |
+| Restating claims stops because nothing is left, and not after its limit of turns | **Tested**: `Router::is_settled`. `kixel-net` has no limit |
+| All of it does the same as `kixel-net` and `moq-net` | **Tested** by `just route`: 500,000 random scripts for each of five parts. They reach 96% of the router's lines, 91% of the node's and 89% of the outbox's |
+
+**The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer and wasm32. Rattle's interpreter runs a third of them, and Miri a few of each.
+
+**It sees mistakes.** `just route-bugs` plants 17 bugs. Rattle refuses 11, such as offering a route to a relay that is on it. The other six, such as a router that forgets to check what a peer sent, are proven all the same, and the recorded scripts find each. They miss three of the 11: a path at the longest length, a session closed at exactly its floor, which another map refuses too, and a count of what waits that overflows. A loop with no end isn't run.
+
+`kixel-net` has since added leaving a session for another, which this doesn't have.
+
 A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState`, `PeerImplementation` and `route` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
 
 ## Was it painful?
@@ -522,6 +544,9 @@ just wire                       # compare the wire codecs with moq's own crates 
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
 just wire-sim                   # compare the wire codecs' instructions with moq's
 just wire-record                # record moq's answers again, for `just ci` to compare with
+just route                      # compare the route layer with kixel-net and moq-net on random scripts
+just route-bugs                 # check that Rattle refuses planted bugs in the route layer, and that its interpreter sees them
+just route-record               # record their answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)

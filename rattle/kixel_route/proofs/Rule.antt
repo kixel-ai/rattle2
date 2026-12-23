@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Rule ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Sequences.Slice use Gets, HasAt
 from Rattle.core.specs.Traits.Cmp use Greater, Less
@@ -17,7 +17,7 @@ from Rattle.kixel_route.types use
 from RattleGenerated.Prelude use None, Option, Some, inl, inr
 from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use RefValue
-from native.Bool use eqb
+from native.Bool use eqb, leb
 from native.List use length, lengths
 from std.Bool use Bool, false, not, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -113,6 +113,18 @@ walk-has-no-loop _ (crossed link me route next walk plain is) =
     let misses : crosses me.relay.id route.path ≡ false = grind (is) in
     let path : next.path ≡ route.path ++ [ (record { node = me; session = link.session }) ] = grind (is) in
     subst⁻¹ NoLoop path (off-path me route.path (record { node = me; session = link.session }) refl misses before)
+
+-- No route outlives 32 nodes, so what one node withdrew can't go around for longer than that.
+pub walk-is-short : (route : Offer) → Walk route → length route.path ≤ 32
+walk-is-short _ (starts me origin plain is) = begins origin.marked refl
+  where
+    begins : (marked : Bool) → origin.marked ≡ marked → length (held me 0 (seed origin)).path ≤ 32
+    begins false eq = grind (eq)
+    begins true eq = grind (eq)
+walk-is-short _ (crossed link me route next walk plain is) =
+    let path : next.path ≡ route.path ++ [ (record { node = me; session = link.session }) ] = grind (is) in
+    let room : leb 32 (length route.path) ≡ false = grind (is) in
+    subst⁻¹ (λ path. length path ≤ 32) path (grind (lengths, room))
 
 -- ---- What the port runs is the algebra's step
 

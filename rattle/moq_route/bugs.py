@@ -1,7 +1,7 @@
 """Bugs for `rattle/bugs.py` to plant below `moq_route`."""
 
 # How many of the recorded scripts the interpreter runs, or it runs out of steps.
-CASES = {"mesh": 120, "hub": 40, "drain": 6}
+CASES = {"mesh": 120, "hub": 50, "drain": 6}
 
 # crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal, or
 # the file whose proof of it fails), and whose recorded inputs show it, if any do.

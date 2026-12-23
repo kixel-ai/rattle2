@@ -5,7 +5,8 @@ Translates Rattle's own `language`, `library` and `programs` tests, and random p
 each ends and all that it writes with Rattle's interpreter. NAME picks the programs whose name has it.
 
 The interpreter's answers stay in .tmp/corpus, as no change to `mir2rs` affects them. What each program came to goes to
-.tmp/corpus/report.json. Fails if a program gives another answer, or if `mir2rs` refuses one for a reason that isn't below.
+.tmp/corpus/report.json. Fails if a program gives another answer, if nobody knows its answer, or if `mir2rs` refuses one
+for a reason that isn't below.
 """
 
 import base64
@@ -74,22 +75,25 @@ def answers():
     return [json.loads(line) for line in path.open()]
 
 
+def answer(it):
+    """The status and output of one run of the interpreter, or None if it didn't get to the program's end."""
+    known = re.match(r"(?:returned|exited with status) (\d+)$|aborted", it["ended"], re.M)
+    # Rattle's panic is an illegal instruction, and ours is an abort.
+    return known and (int(known[1] or -6), data(it["stdout"]), data(it["stderr"]))
+
+
 def expected(record):
     """What the program has to do, and who says so: a status, what it writes to stdout, and to stderr if we know. It is
     None if nobody knows, or if the interpreter gives more than one answer."""
-    found = {json.dumps(it) for it in record["answers"]}
-    first = record["answers"][0]
-    ended = first["ended"].split("\n")[0]
-    known = re.fullmatch(r"(?:returned|exited with status) (\d+)", ended)
-    if known or ended.startswith("aborted"):
-        if len({(it.split('"stdout"')[1]) for it in found}) > 1:
+    found = [answer(it) for it in record["answers"]]
+    if None not in found:
+        if any(it != found[0] for it in found):
             return None, "the interpreter's answer depends on its seed"
-        # Rattle's panic is an illegal instruction, and ours is an abort.
-        return (int(known[1]) if known else -6, data(first["stdout"]), data(first["stderr"])), "interpreter"
+        return found[0], "interpreter"
     if "upstream" in record:
         it = record["upstream"]
         return (-6 if it["status"] in (132, 133) else it["status"], data(it["stdout"]), None), "Rattle's own test"
-    return None, f"the interpreter: {ended}"
+    return None, "the interpreter: " + "; ".join(it["ended"].split("\n")[0] for it in record["answers"])
 
 
 def build(record, folder, mir2rs):
@@ -173,7 +177,7 @@ def main():
         (folder / "bin").mkdir()
         for index, it in enumerate(records):
             it["file"] = f"p{index}"
-        translated = [it for it in records if "skipped" not in it]
+        translated = [it for it in records if "mir" in it]
         for it, outcome in zip(translated, pool.map(lambda it: build(it, folder, mir2rs), translated)):
             it |= outcome
         ended = run(folder / "bin")
@@ -181,13 +185,15 @@ def main():
     for it in records:
         if "skipped" in it:
             it |= {"result": "skipped", "why": it["skipped"]}
+        elif "failed" in it:
+            it |= {"result": "WRONG", "why": it["failed"]}
         elif "result" not in it:
             it |= compare(it, ended[it["file"]])
         report.append({key: it[key] for key in ("name", "kind", "result", "why", "judge", "source", "sources") if key in it})
     (WORK / ("report.json" if not sys.argv[1:] else "part.json")).write_text(json.dumps(report, indent=1))
 
     for it in report:
-        if it["result"] == "WRONG":
+        if it["result"] in ("WRONG", "unknown"):
             print(f"{it['name']}: {it['why'][:600]}\n")
     kinds = list(dict.fromkeys(it["kind"] for it in report))
     for kind in [*kinds, "all"]:
@@ -195,11 +201,11 @@ def main():
         print(f"{kind}: {sum(counts.values())} programs, " + ", ".join(f"{count} {name}" for name, count in counts.most_common()))
     reasons = collections.Counter()
     for it in report:
-        if it["result"] in ("refused", "unknown", "skipped"):
+        if it["result"] in ("refused", "skipped"):
             reasons[f"{it['result']}: {it['why'].splitlines()[0][-160:]}"] += 1
     for reason, count in reasons.most_common(60):
         print(f"{count:5} {reason}")
-    sys.exit(any(it["result"] == "WRONG" for it in report))
+    sys.exit(any(it["result"] in ("WRONG", "unknown") for it in report))
 
 
 main()

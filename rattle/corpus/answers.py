@@ -129,6 +129,9 @@ class Refused(Exception):
 
 def run(*words, seconds=SECONDS):
     done = subprocess.run([str(it) for it in words], capture_output=True, timeout=seconds, stdin=subprocess.DEVNULL)
+    if done.returncode < 0:
+        # Something killed it, such as for its memory, so this says nothing of the program.
+        done.check_returncode()
     if done.returncode != 0:
         raise Refused(done.stderr.decode(errors="replace"))
     return done.stdout
@@ -205,8 +208,11 @@ def is_answer(ended):
 
 def answers(crate, files, seeds):
     joined = files[-1].with_suffix(".whole")
-    run("/proofs/join", joined, crate, *files)
-    mir = run("/proofs/mirtext", "program", joined, f"{crate}::main")
+    try:
+        run("/proofs/join", joined, crate, *files)
+        mir = run("/proofs/mirtext", "program", joined, f"{crate}::main")
+    except Refused as error:
+        return {"failed": f"join or mirtext: {str(error).strip()[:500]}"}
     joined.unlink()
     found = [interpret(crate, files, files[-1], SEEDS[0])]
     # Another seed doesn't take fewer steps.
@@ -245,7 +251,7 @@ def corpus(it, seeds):
         files = [file(target(label), "mir") for label in below(it)] + [file(it, "mir")]
         return record | upstream(it) | answers(it.crate, files, seeds)
     except Refused as error:
-        return record | {"skipped": f"Rattle: {str(error).strip()[:500]}"}
+        return record | {"failed": f"Rattle: {str(error).strip()[:500]}"}
 
 
 def programs():

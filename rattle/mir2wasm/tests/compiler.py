@@ -1,10 +1,13 @@
-"""Runs the compiler that `rattle/prove.sh` built, inside the sandbox."""
+"""compiler.py
+
+Runs the compiler that `rattle/prove.sh` built, inside the sandbox. As a script, it rewrites `modules/`, which `run.py`
+tests without Rattle."""
 
 import json
 import subprocess
 from dataclasses import dataclass
 
-from programs import RATTLE
+from programs import PROGRAMS, RATTLE
 
 
 @dataclass(frozen=True)
@@ -39,3 +42,13 @@ def compile_programs(programs, name="mir2wasm", runs=1):
         if it.module is None:
             raise SystemExit(f"{program.name}: {it.message}")
     return results
+
+
+def main():
+    for program, it in zip(PROGRAMS, compile_programs(PROGRAMS)):
+        program.module.parent.mkdir(exist_ok=True)
+        program.module.write_bytes(it.module)
+
+
+if __name__ == "__main__":
+    main()

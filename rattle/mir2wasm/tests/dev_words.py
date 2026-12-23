@@ -7,8 +7,8 @@ text=p.mir().decode()
 words=[m.span() for m in re.finditer(r'"[^"]*"|[A-Za-z_][A-Za-z_0-9:.]*|[0-9]+|[^\sA-Za-z_0-9]', text)]
 step=int(sys.argv[2]) if len(sys.argv)>2 else 1
 words=words[::step]
-base=compile_all([(p.exports,p.mir())],"mir2wasm-unproved")[0].module
-res=compile_all([(p.exports,(text[:a]+" bogus "+text[b:]).encode()) for a,b in words],"mir2wasm-unproved")
+base=compile_all([(p.exports,p.mir())],"mir2wasm")[0].module
+res=compile_all([(p.exports,(text[:a]+" bogus "+text[b:]).encode()) for a,b in words],"mir2wasm")
 c=collections.Counter()
 for (a,b),r in zip(words,res):
     if r.module is not None:

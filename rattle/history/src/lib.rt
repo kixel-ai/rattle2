@@ -1,0 +1,69 @@
+//! A log that exists only in proofs. One owner can only append to it, and anyone may keep a prefix. So whatever was once at
+//! a position stays there, whatever other threads do. It takes no room, and its functions do nothing.
+//!
+//! An item is a `specs.Model`, a tree of numbers, into which a user puts what it wants to remember.
+
+use std::algebra::{Algebra, Element};
+
+/// Lists of which one owner has the whole, and any number of others a prefix.
+pub struct Appends;
+
+unsafe impl Algebra for Appends {
+    ghost compose = { specs.composition };
+}
+
+/// The whole log. Whoever has it is the only one to append.
+#[derive(Drop)]
+pub struct Ledger {
+    whole: Element<Appends>,
+    ghost owns: { whole.part ≡ specs.owner (specs.listed_in whole.part) },
+}
+
+/// The log as it was at some time.
+#[derive(Drop)]
+pub struct Seen {
+    prefix: Element<Appends>,
+    ghost keeps: { prefix.part ≡ specs.seen (specs.listed_in prefix.part) },
+}
+
+impl std::marker::Model for Ledger {
+    ghost Value = { specs.Log };
+    ghost Ledger = { λ whole. specs.log_of whole };
+}
+
+impl std::marker::Model for Seen {
+    ghost Value = { specs.Log };
+    ghost Seen = { λ prefix. specs.log_of prefix };
+}
+
+impl Ledger {
+    #[total]
+    pub fn new() -> Ledger
+        ensures { result.items ≡ [] }
+    {
+        Ledger { whole: Element::new() }
+    }
+
+    #[total]
+    pub fn append(&mut self)
+        ghost next: { specs.Model }
+        ensures { self.new ≡ specs.appended self.old next }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.whole, &mut spare);
+        let (whole, _) = spare.split();
+        self.whole = whole;
+    }
+
+    #[total]
+    pub fn witness(&mut self) -> Seen
+        ensures same { self.new ≡ self.old }
+        ensures seen { result ≡ self.old }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.whole, &mut spare);
+        let (whole, prefix) = spare.split();
+        self.whole = whole;
+        Seen { prefix }
+    }
+}

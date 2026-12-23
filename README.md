@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [113 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [121 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -49,6 +49,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
+| [`fanout`](#fanout), a log that many threads read without a lock, tells each reader exactly how many messages it missed, and never gives it one that isn't what the log has there | **Proven** by Rattle, about its MIR, [as below](#fanout) |
+| `fanout` loses no wake, and calls a message missed only if it was evicted | **Tested**, [as below](#fanout) |
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
 | [`worker`](#workers), a relay's state with an engine for each thread and no lock, never panics, loses no reference to its bytes, and counts each group that a reader misses | **Proven** by Rattle, about its MIR, [as below](#workers) |
 | [`rattle-worker`](worker), the queues between those engines, has no data race, and every reader gets the newest group | **Tested**, [as below](#workers) |
@@ -656,6 +658,52 @@ There, a rendition's last owner may let go of it under the feed's lock, and its 
 | Reading a playlist | Locks and reads | Needs a published snapshot, or a round trip |
 | Change to moq-hls | Small | Large, though its [driver](https://github.com/moq-dev/moq/blob/da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1/rs/moq-hls/src/export/driver.rs) already runs every background task |
 
+## Fanout
+
+[`rattle/fanout`](rattle/fanout) is a log with one writer and any number of readers, for a track that many workers serve. It is what [moq's own experiment](https://github.com/moq-dev/moq/pull/13172) left out: it evicts, messages expire, and a track can move to another route while readers read on.
+
+- **A slot is written once.** Each segment has 32, and until a close, only the writer's queue owns the messages. So eviction is one drop, and a reader that never comes back holds on to one segment and to no message.
+- **Reading takes no lock**, nor does publishing inside a segment. The writer takes a short one every 32 messages, and so does a reader that joins, or that fell behind by whole segments.
+- **A worker is woken once**, however many readers it has and messages it missed.
+- **A switch** hands out a new route number. What the old route still sends is refused, and readers go on from its last message to the new one's first. The new one's groups may start over.
+- **A close** leaves what is still kept to the readers, also once the publisher is gone. It is freed with the last reader and `Log`, and no longer expires before. A publisher that is dropped without one takes it along, and wakes nobody.
+- **A message is whole.** A group of many frames is out of scope.
+
+| Claim | How we know |
+|---|---|
+| **Exact lag.** Between two messages that a reader gets, each position was either missed or expired, and is counted as such, also over segments that are gone | **Proven** ([`counted`](rattle/fanout/src/reader.rt)) |
+| **The right message.** What a reader gets is what this log has at that position, and isn't older than `max_age` | **Proven.** Each message has a proof of the log up to itself, from a [ghost history](rattle/history) that only grows. A contract can't see through a `Weak`, so the reader compares the position and the log's address at run time |
+| **Order.** Positions have no gaps, groups go up within a route, and neither the route nor the time goes back | **Proven** ([`Ordered`](rattle/fanout/specs/Log.antt)) |
+| **Eviction.** Publishing removes what is too old, and then the oldest one if the log is full, and nothing else | **Proven** of what the [writer](rattle/fanout/src/writer.rt) keeps |
+| **No deadlock and no panic**, but for a panic in the caller's `wake`. No position wraps around | **Proven** |
+| A message counts as missed only if it was evicted, and a close evicts none | **Tested** against [a log that keeps everything](generated/fanout/tests/model.rs), on 400 random runs |
+| No wake is lost | **Tested.** [`loom`](generated/fanout/tests/wakes.rs) tries every order with up to three preemptions, and each old value that an atomic may still show. It has the log's steps, and not its code, and finds all five planted bugs |
+| [The translation](generated/fanout/mir2rs.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/fanout/tests/interpreter.rs), in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
+| [Threads](generated/fanout/tests/threads.rs) that read, join and leave while another publishes | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
+
+**It sees mistakes.** `just fanout` plants 18 bugs. Rattle refuses 14, such as writing to a message after it is published, going round to a slot that is taken, evicting the wrong end, or not counting what was skipped. The other four are proven all the same. [Two threads](rattle/fanout/race/src/main.rt) show three: skipping a slot that has yet to be filled, and two ways to lose what is left at a close. Only `loom` shows the last, not looking again after a close.
+
+**Is it faster?** Than `moq-net`, by far. Than moq's ring, in what it does for each reader, though not in what a wake costs. `just fanout-bench` publishes a 64-byte message to 64 readers on some workers. These are instructions for each message, in Valgrind, with one thread playing all workers:
+
+| Workers | [`moq-net`](https://github.com/moq-dev/moq/tree/b6c15ed3c4b1babf95f5a48d34f3e0635a934ff5/rs/moq-net) | [moq's ring](https://github.com/moq-dev/moq/blob/8796a78f1ad94fdacd1817bf2b73fed601f8d205/rs/moq-net/src/model/track/ring.rs) | `fanout` | `fanout`, one reader for each worker |
+|---|---|---|---|---|
+| 1 | 1,064,368 | 27,397 | 10,483 | 1,789 |
+| 4 | 1,064,607 | 30,322 | 10,969 | 2,689 |
+| 16 | 1,065,659 | 33,350 | 12,913 | 6,289 |
+
+And with a thread for each worker, in bursts of 16, on the 8 fast cores of a Core Ultra 7 270K Plus: instructions in our code and in the kernel, and the time for each message over four runs, which the scheduler moves a lot from 4 workers on.
+
+| Workers | `moq-net` | moq's ring | `fanout` | `fanout`, one reader for each worker |
+|---|---|---|---|---|
+| 1 | 884k + 5k, 82–84 µs | 5.9k + 1.5k, 1.0–1.1 µs | 7.7k + 1.3k, 0.9–1.0 µs | 1.8k + 6k, 0.4 µs |
+| 4 | 883k + 17k, 84–101 µs | 7.1k + 7.6k, 1.4–2.2 µs | 7.9k + 4.3k, 1.1–1.6 µs | 2.2k + 16k, 1.7–4.4 µs |
+| 16 | 913k + 275k, 103–112 µs | 33k + 221k, 9–28 µs | 14k + 199k, 8–17 µs | 6.7k + 212k, 8–24 µs |
+
+- **With 16 workers that sleep, the kernel is what costs.** Each message wakes about 15 threads, in any of these designs. A worker that is busy, or that spins, isn't woken.
+- **In a burst, moq's ring is as good.** It registers a waker for each reader and wait, which a burst spreads over 16 messages. Upgrading a `Weak` for each reader costs ours a compare-and-swap.
+- **One reader for each worker is cheapest**, with its messages passed on inside the worker. We haven't compared it with [an engine for each worker](#workers), whose benchmark has other messages and does other work, so we don't know which is better. [A quest](quest/m5/proven-fanout-ring-spike.md) has yet to find out.
+- **This isn't a relay.** moq measured its ring in [a whole relay](https://github.com/moq-dev/moq/pull/13201), where 159k instructions became 110k at 4 workers and 232k became 125k at 16. We haven't put ours in one, so we don't know that it keeps that, and [a quest](quest/m5/proven-fanout-ring-spike.md) has yet to find out. `moq-net`'s track also does what no ring here does, such as groups of many frames, priorities, ranges and fetches.
+
 ## Slabs
 
 [`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
@@ -1237,6 +1285,8 @@ nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
 just hls                        # prove rattle/hls, run it, and check that planted bugs are refused
+just fanout                     # prove rattle/fanout, run it, and check that planted bugs are refused
+just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just worker-bugs                # check that planted bugs in rattle/worker are noticed

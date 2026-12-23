@@ -97,6 +97,15 @@ hls: toolchain
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
 
+# Prove rattle/fanout with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
+fanout: toolchain
+    quest gate rattle/fanout.sh
+
+# Compare the translated fanout ring with moq-net and moq's own ring (sim or bench). It gets moq from GitHub.
+fanout-bench mode *args:
+    parity/fanout/fetch.sh
+    nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py

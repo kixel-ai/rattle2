@@ -1,0 +1,71 @@
+-- Which entries a writer keeps, and which a reader passes.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.fanout.types use entry-Entry as Entry
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- They are the last ones before `next`, with no gap.
+abbrev pub NoGap : List Entry → (next : ℕ) → Type 0
+NoGap [] _ = Unit {0}
+NoGap (it ∷ rest) next = (it.stamp.seq + length (it ∷ rest) ≡ next) × NoGap rest next
+
+-- Each is from no earlier than the one before it, and all from between two times.
+abbrev pub InOrder : (start : ℕ) → List Entry → (end : ℕ) → Type 0
+InOrder start [] end = start ≤ end
+InOrder start (it ∷ rest) end = (start ≤ it.stamp.time) × InOrder it.stamp.time rest end
+
+abbrev pub AllOld : List Entry → (max_age now : ℕ) → Type 0
+AllOld [] _ _ = Unit {0}
+AllOld (it ∷ rest) max_age now = (it.stamp.time + max_age < now) × AllOld rest max_age now
+
+abbrev pub AllFresh : List Entry → (max_age now : ℕ) → Type 0
+AllFresh [] _ _ = Unit {0}
+AllFresh (it ∷ rest) max_age now = (now ≤ it.stamp.time + max_age) × AllFresh rest max_age now
+
+-- What is evicted is too old, and nothing that stays is.
+abbrev pub Expired : (old new : List Entry) (max_age now : ℕ) → Type 0
+Expired old new max_age now =
+    (gone : List Entry)
+    × (old ≡ gone ++ new) × AllOld gone max_age now × AllFresh new max_age now
+
+-- What holds of a queue `kept`, once too old entries of `old` were taken out of it.
+abbrev pub Evicting : (old kept : List Entry) (next time capacity max_age now : ℕ) → Type 0
+Evicting old kept next time capacity max_age now =
+    ((gone : List Entry) × (old ≡ gone ++ kept) × AllOld gone max_age now)
+    × NoGap kept next
+    × InOrder 0 kept time
+    × (length kept ≤ capacity)
+
+-- The oldest goes only if there would be too many.
+abbrev pub MadeRoom : (old new : List Entry) (capacity : ℕ) → Type 0
+MadeRoom old new capacity = (old ≡ new) ⊎ ((length old ≡ capacity) × ((first : Entry) × (old ≡ first ∷ new)))
+
+abbrev pub Added : (old new : List Entry) (seq : ℕ) → Type 0
+Added old new seq = (it : Entry) × (new ≡ old ++ [ it ]) × (it.stamp.seq ≡ seq)
+
+-- What too old entries leave, less the oldest if that is too many, and the new entry.
+abbrev pub Published : (old new : List Entry) (seq : ℕ) (capacity max_age now : ℕ) → Type 0
+Published old new seq capacity max_age now =
+    (fresh : List Entry)
+    × (stays : List Entry)
+    × Expired old fresh max_age now
+    × MadeRoom fresh stays capacity
+    × Added stays new seq
+
+-- Where a reader is, and what it passed without reading it.
+pub record Place : Type 0 where
+  pub cursor : ℕ
+  pub missed : ℕ
+  pub expired : ℕ
+
+abbrev pub place : ℕ → ℕ → ℕ → Place
+place cursor missed expired = record { cursor = cursor; missed = missed; expired = expired }
+
+-- From one place up to position `to`: each entry on the way was missed, or too old.
+abbrev pub Passed : (old new : Place) (to : ℕ) → Type 0
+Passed old new to =
+    (old.missed ≤ new.missed)
+    × (old.expired ≤ new.expired)
+    × (old.cursor + new.missed + new.expired ≡ to + old.missed + old.expired)

@@ -7,8 +7,8 @@ import random
 import sys
 from collections import Counter
 
-import wasmtime
 from compiler import compile_all
+from engines import invalid
 from programs import PROGRAMS, RATTLE
 
 # The body of a function from two `u64` to one, and what the message has to say.
@@ -71,15 +71,14 @@ def broken(count, seed):
 
 def main():
     failures = list(refused())
-    engine = wasmtime.Engine()
     counts = Counter()
+    modules = []
     for it in compile_all(list(broken(int(sys.argv[1]) if len(sys.argv) > 1 else 2000, 1))):
         counts[it.message.split(": ", 1)[-1].split("`")[0] if it.module is None else "compiled"] += 1
         if it.module is not None:
-            try:
-                wasmtime.Module.validate(engine, it.module)
-            except wasmtime.WasmtimeError as error:
-                failures.append(f"a module isn't valid: {error}")
+            modules.append(it.module)
+    assert modules
+    failures += [f"V8 refuses a module: {modules[it].hex()}" for it in invalid(modules)]
     print(*(f"{count:5} {it}" for it, count in counts.most_common()), sep="\n")
     if failures:
         sys.exit("\n".join(failures))

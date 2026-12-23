@@ -21,6 +21,7 @@ const commands = {
     ({ memory } = exports);
     return memory.buffer.byteLength;
   },
+  validate: (hex) => WebAssembly.validate(Buffer.from(hex, "hex")),
   size: () => memory.buffer.byteLength,
   grow: (pages) => memory.grow(pages),
   write(at, hex) {

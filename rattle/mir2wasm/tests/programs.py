@@ -85,26 +85,26 @@ def comb_cases(engine, case):
     output = floats([7.0] * (n + 1 - 2 * (flags >> 3 & 1)))
     # A result of more than one scalar goes to memory that the caller gives.
     results, window, out, buf = engine.place(bytes(176), WEIGHTS, output, buffer)
-    engine.call("comb::filter", old_period, F32(old_gain << 16), I32(old), I32(results))
-    engine.call("comb::filter", new_period, F32(new_gain << 16), I32(new), I32(results + 16))
+    engine.call("comb::filter", old_period, F32(old_gain << 16), I32(old), I32(results), result=None)
+    engine.call("comb::filter", new_period, F32(new_gain << 16), I32(new), I32(results + 16), result=None)
     # The period, the gain and the tapset. No window has an address of zero.
     filters = [struct.unpack("<QIB3x", engine.read(results + it, 16)) for it in (0, 16)]
     filters = [it for period, gain, tapset in filters for it in (period, F32(gain), I32(tapset))]
     has_window = flags & 1
-    engine.call("comb::fade", *filters, I32(has_window), window, 120, I32(results + 32))
+    engine.call("comb::fade", *filters, I32(has_window), window, 120, I32(results + 32), result=None)
     fade = struct.unpack("<QIB3xQIB3xQQ", engine.read(results + 32, 48))
     assert (fade[6] != 0) == has_window
     fade = [fade[0], F32(fade[1]), I32(fade[2]), fade[3], F32(fade[4]), I32(fade[5]), I32(has_window), *fade[6:]]
-    engine.call("comb::comb", *fade, at, n, I32(results + 80))
+    engine.call("comb::comb", *fade, at, n, I32(results + 80), result=None)
     comb = struct.unpack("<QIB3xQIB3xQQQQ", engine.read(results + 80, 64))
     # The byte of the first tapset tells the missing one apart.
     if comb[2] > 2:
         return 3
     comb = [comb[0], F32(comb[1]), I32(comb[2]), comb[3], F32(comb[4]), I32(comb[5]), I32(has_window), *comb[6:]]
     hash = Hash()
-    hash.add(engine.call("comb::filter_into", buf, len(buffer) // 4, *comb, out, len(output) // 4) ^ 1)
+    hash.add(engine.call("comb::filter_into", buf, len(buffer) // 4, *comb, out, len(output) // 4, result="i32") ^ 1)
     hash.samples(engine.read(out, len(output)))
-    hash.add(engine.call("comb::filter_in_place", buf, len(buffer) // 4, *comb) ^ 1)
+    hash.add(engine.call("comb::filter_in_place", buf, len(buffer) // 4, *comb, result="i32") ^ 1)
     hash.samples(engine.read(buf, len(buffer)))
     return hash.value
 

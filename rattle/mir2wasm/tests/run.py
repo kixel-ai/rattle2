@@ -20,24 +20,17 @@ PLANTED = {
 def mismatches(module, program):
     """What is wrong in each engine, as text."""
     cases = program.cases()
-    for make in ENGINES:
-        engine = make(module)
+    for engine in ENGINES:
         for name, answer in program.answers.items():
             expected = program.expected(name)
             assert len(expected) == len(cases) > 0
-            wrong = 0
-            for case, right in zip(cases, expected):
-                try:
-                    found = answer(engine, case)
-                except Trap as trap:
-                    found = f"a trap, {trap}"
-                if found != right:
-                    wrong += 1
-                    if wrong == 1:
-                        first = f"{found} and not {right} on {case.hex()[:80]}"
-            if wrong > 0:
-                yield f"{program.name}, {name} in {make.__name__}: {wrong} of {len(cases)} cases are wrong, such as {first}"
-        engine.close()
+            found = engine(module).answers(answer, cases)
+            wrong = [it for it in zip(cases, found, expected, strict=True) if it[1] != it[2]]
+            if wrong:
+                case, it, right = wrong[0]
+                it = f"a trap, {it}" if isinstance(it, Trap) else it
+                first = f"{it} and not {right} on {case.hex()[:80]}"
+                yield f"{program.name}, {name} in {engine.__name__}: {len(wrong)} of {len(cases)} cases are wrong, such as {first}"
 
 
 def main():

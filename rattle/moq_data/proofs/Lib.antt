@@ -4,6 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Arena
 pub mod Chains
 pub mod Lines
+pub mod Ordereds
 pub mod Slots
 
 pub from Rattle.std.specs.Lemmas.Lookups use with_maps as default_tactic

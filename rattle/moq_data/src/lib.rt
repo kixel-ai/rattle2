@@ -6,5 +6,6 @@
 #![total]
 
 pub mod chain;
+pub mod ordered;
 pub mod seeds;
 pub mod slots;

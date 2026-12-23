@@ -1,0 +1,122 @@
+//! A hash map that keeps its entries in order: moq-net's `model/ordered.rs`.
+//!
+//! The map gives a key's node in a [`Chain`], which has the entry. The invariant is that the two agree: each key in the
+//! map has its own node, and each node's key is in the map with that node. So no entry is lost and no index leads
+//! to another key's entry.
+//!
+//! A map's keys come from peers, so there is no default: the caller gives a [`SeededState`].
+
+use crate::chain::Chain;
+use crate::seeds::{SeededState, Tagged};
+use std::clone::ExactClone;
+use std::collections::{HashKey, HashMap, HashQuery};
+use std::hash::Hash;
+
+#[derive(Drop)]
+#[keyed_by(Eq, Hash)]
+pub struct Ordered<K: Eq + Hash, V> {
+    seeds: SeededState,
+    index: HashMap<Tagged<K>, usize>,
+    chain: Chain<(Tagged<K>, V)>,
+    ghost synced: { specs.Synced K-PartialEq.eq index chain },
+}
+
+impl<K: Hash + Eq + Clone + ExactClone + Drop, V: Drop> Ordered<K, V> {
+    pub fn new(seeds: SeededState) -> Ordered<K, V> {
+        Ordered { seeds, index: HashMap::new(), chain: Chain::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.index.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.index.is_empty()
+    }
+
+    fn find<Q: HashQuery + Eq + Hash>(&self, key: Q) -> Option<usize>
+    where
+        K: HashKey<Q>,
+        ensures { elim result [ Some node ↦ specs.IsFull self.now.chain node | None ↦ ⊤ ] }
+    {
+        Some(*self.index.get(self.seeds.tag(key))?)
+    }
+
+    pub fn contains_key<Q: HashQuery + Eq + Hash>(&self, key: Q) -> bool
+    where
+        K: HashKey<Q>,
+    {
+        self.find(key).is_some()
+    }
+
+    pub fn get<Q: HashQuery + Eq + Hash>(&self, key: Q) -> Option<&V>
+    where
+        K: HashKey<Q>,
+    {
+        let node = self.find(key)?;
+        Some(&self.chain.get(node).1)
+    }
+
+    pub fn get_mut<Q: HashQuery + Eq + Hash>(&mut self, key: Q) -> Option<&mut V>
+    where
+        K: HashKey<Q>,
+    {
+        let node = self.find(key)?;
+        Some(&mut self.chain.get_mut(node).1)
+    }
+
+    /// Puts the value at the back, also if the key is there, and gives the one that it replaces.
+    pub fn insert(&mut self, key: K, value: V) -> Option<V> {
+        self.place(key, value, false)
+    }
+
+    /// Puts the value at the front.
+    pub fn insert_front(&mut self, key: K, value: V) -> Option<V> {
+        self.place(key, value, true)
+    }
+
+    fn place(&mut self, key: K, value: V, front: bool) -> Option<V> {
+        let key = self.seeds.tag(key);
+        match self.index.get(&key) {
+            Some(node) => {
+                let node = *node;
+                self.chain.move_to(node, front);
+                Some(std::mem::replace(&mut self.chain.get_mut(node).1, value))
+            }
+            None => {
+                let node = self.chain.put((key.clone(), value), front);
+                self.index.insert(key, node);
+                None
+            }
+        }
+    }
+
+    pub fn remove<Q: HashQuery + Eq + Hash>(&mut self, key: Q) -> Option<V>
+    where
+        K: HashKey<Q>,
+    {
+        Some(self.remove_entry(key)?.1)
+    }
+
+    pub fn remove_entry<Q: HashQuery + Eq + Hash>(&mut self, key: Q) -> Option<(K, V)>
+    where
+        K: HashKey<Q>,
+    {
+        let node = self.find(key)?;
+        Some(self.take(node))
+    }
+
+    pub fn pop_front(&mut self) -> Option<(K, V)> {
+        let node = self.chain.front()?;
+        Some(self.take(node))
+    }
+
+    /// The map is asked for the key that the node has, whose tag is there already.
+    fn take(&mut self, node: usize) -> (K, V)
+        requires full { specs.IsFull self.old.chain node }
+    {
+        let (key, value) = self.chain.take(node);
+        self.index.remove(&key);
+        (key.key, value)
+    }
+}

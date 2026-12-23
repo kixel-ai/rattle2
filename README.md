@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [78 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [81 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -32,6 +32,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `rangemap` answers as Rust's [`rangemap`](https://github.com/jeffparsons/rangemap) does | **Tested**, [as below](#ranges) |
 | [`kuic_base`](#quic-base), QUIC's varints and range sets, reads back what it writes, and holds the numbers that its operations say | **Proven** by Rattle, about its MIR, [as below](#quic-base) |
 | `kuic_base` answers as moq's own `kuic` does | **Tested**, [as below](#quic-base) |
+| [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
+| A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
+| They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -451,6 +454,34 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 `just kuic-base-bugs` plants 21 bugs, such as a varint limit that is off by one, a merge that forgets how far a range went, and ranges that touch but stay two. Rattle refuses each in the function that has it.
 
 **It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. As with `rangemap`, [`generated/kuic_base`](generated/kuic_base) only has the test scripts for Rust to call, and we haven't compared speeds.
+
+## QUIC wire
+
+Five crates on top of it read and write all that `kuic` puts in a datagram, but for the encryption, at [`08e77e1`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/kuic): [`kuic_fields`](rattle/kuic_fields), [`kuic_ack`](rattle/kuic_ack), [`kuic_frame`](rattle/kuic_frame), [`kuic_packet`](rattle/kuic_packet) and [`kuic_params`](rattle/kuic_params). They port `frame.rs`, `packet.rs`, `transport_parameters.rs` and `transport_error.rs`. [`kuic_wire`](rattle/kuic_wire) is the program that runs them, since Rattle only gives a program a verdict.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer sends (`#![never_panics]`) | **Proven** |
+| **The parsers and writers always end** (`#[total]`), and each frame takes at least a byte. The program and its scripts aren't total | **Proven** |
+| **What was checked once is never checked again:** to iterate over an ACK's ranges and times can't fail, by an [invariant](rattle/kuic_ack/src/blocks.rt) of its type | **Proven** |
+| **ACK, STREAM, CRYPTO, MAX_DATA, MAX_STREAM_DATA and both kinds of CONNECTION_CLOSE are read as their bytes say** ([`Reads`](rattle/kuic_frame/specs), [`Frames::next`](rattle/kuic_frame/src/frame.rt)), and those are the bytes that are written ([`Written`](rattle/kuic_frame/lemmas/Written.antt)). A close whose reason is too long is cut to the space that there is | **Proven**, for ACKs without times |
+| **Transport parameters read back as they were written,** in any order and with any reserved one among them, if they are legal, and are refused if they aren't ([`read`](rattle/kuic_params/src/params.rt)). Each getter and setter is for its own parameter | **Proven** |
+| A header's parts are within its packet, and a header is [the bytes that its spec has](rattle/kuic_packet/specs). A packet number that is close enough to the expected one is found again | **Proven** |
+| A header, and any other frame that has a writer, reads back as it was written. PING, HANDSHAKE_DONE, IMMEDIATE_ACK, PATH_CHALLENGE, PATH_RESPONSE, MAX_STREAMS and the three that say a limit blocks data or streams have none, as `kuic` writes them in its connection. Which error a peer's mistake gives, and how it is shown | **Tested** |
+| What a key does. [`HeaderKey` and `PacketKey`](rattle/kuic_packet/src/crypto.rt) say what we ask of one, such as that it keeps a packet's length | Trusted. The tests' keys only mix bytes |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_wire/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just kuic-wire` on 2 million random inputs of each kind |
+
+`just kuic-wire-bugs` plants 33 bugs, such as a length that is trusted, a sample past the end of its packet, and a parameter that may come twice. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` in shape, not in its answers:**
+
+- It parses `&[u8]`, and a frame borrows its bytes. A header says where a packet's parts are, and whoever owns the datagram splits it.
+- A close's reason stays bytes, where `kuic` replaces what isn't UTF-8.
+- Transport parameters have a [getter and a setter](rattle/kuic_params/src/access.rt) each instead of a field. Inside is a table of 26 slots, so one proof covers reading and writing them all. That takes about 1.8 KB, a few times what `kuic`'s struct does, so it isn't `Copy`.
+- `ResetToken` has no `==`. Comparing two in constant time is the crypto provider's job, as Rattle proves nothing about time.
+- Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
+
+Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
 
 ## Waiting
 
@@ -919,6 +950,9 @@ just rangemap-bugs              # check that Rattle refuses planted bugs in ratt
 just kuic-base                  # compare the QUIC base with kuic's own files on random inputs
 just kuic-base-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-base-bugs             # check that Rattle refuses planted bugs in rattle/kuic_base
+just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
+just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
+just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

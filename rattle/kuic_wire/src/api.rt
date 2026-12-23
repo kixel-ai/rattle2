@@ -1,0 +1,272 @@
+//! What `script.rt` calls, by names that `parity/kuic_wire/src/api.rs` has too, for `kuic`'s own code.
+//!
+//! Each notes in a log all that was read, and the bytes that were written.
+
+use crate::log::{note_bytes, note_flag, note_shown, note_some};
+use kuic_ack::{AckIter, EcnCounts};
+use kuic_base::coding::Codec;
+use kuic_base::varint::VarInt;
+use kuic_fields::{Dir, PathStatus};
+use kuic_frame::control::Address;
+use kuic_frame::{Ack, Close, Frame, Frames, FrameType, PathAck, TransportError};
+
+pub use crate::headers::{packet, packet_number, write_packet};
+pub use crate::parameters::parameters;
+pub use crate::writes::{ack, ack_times, name, write};
+
+/// A number, or the last that there is if it has no varint.
+pub fn var(value: u64) -> VarInt {
+    VarInt::from_u64(value).unwrap_or(VarInt::MAX)
+}
+
+pub fn put_var(out: &mut Vec<u8>, value: u64) {
+    var(value).encode(out);
+}
+
+fn note(log: &mut Vec<u64>, numbers: &[VarInt]) {
+    for number in numbers {
+        log.push(number.into_inner());
+    }
+}
+
+fn note_var(log: &mut Vec<u64>, number: Option<VarInt>) {
+    note_some(log, match number {
+        Some(number) => Some(number.into_inner()),
+        None => None,
+    });
+}
+
+pub fn note_error(log: &mut Vec<u64>, error: &TransportError) {
+    log.push(VarInt::from(error.code).into_inner());
+    note_var(log, match error.frame {
+        Some(ty) => Some(ty.0),
+        None => None,
+    });
+    note_shown(log, error);
+}
+
+/// Reads the frames of a packet.
+pub fn frames(payload: &[u8], multipath: bool, log: &mut Vec<u64>) {
+    let mut frames = match Frames::new(payload, multipath) {
+        Ok(frames) => frames,
+        Err(error) => return note_error(log, &error),
+    };
+    'frames: while let Some(frame) = frames.next() {
+        match frame {
+            Ok(frame) => {
+                note_flag(log, frame.is_ack_eliciting());
+                note_frame(log, &frame);
+            }
+            Err(error) => note_error(log, &error.error()),
+        }
+        log.push(frames.rest().len() as u64);
+    }
+}
+
+fn note_dir(log: &mut Vec<u64>, dir: Dir) {
+    note_flag(log, dir == Dir::Uni);
+}
+
+fn note_ecn(log: &mut Vec<u64>, ecn: Option<EcnCounts>) {
+    match ecn {
+        Some(EcnCounts { ect0, ect1, ce }) => note(log, &[ect0, ect1, ce]),
+        None => log.push(0),
+    }
+}
+
+fn note_ranges(log: &mut Vec<u64>, mut ranges: AckIter<'_>) {
+    'ranges: while let Some((first, last)) = ranges.next() {
+        log.push(first);
+        log.push(last);
+    }
+}
+
+fn note_ack(log: &mut Vec<u64>, it: &Ack<'_>) {
+    log.push(it.largest());
+    log.push(it.delay_micros(3));
+    note(log, &[it.delay]);
+    note_ranges(log, it.iter());
+    note_ecn(log, it.ecn);
+    if let Some(mut times) = it.receive_timestamps() {
+        'times: while let Some((packet, time)) = times.next() {
+            log.push(packet);
+            log.push(time);
+        }
+    }
+}
+
+fn note_path_ack(log: &mut Vec<u64>, it: &PathAck<'_>) {
+    log.push(it.blocks.largest());
+    note(log, &[it.path, it.delay]);
+    note_ranges(log, it.blocks.iter());
+    note_ecn(log, it.ecn);
+    note_some(log, match it.timestamps {
+        Some(count) => Some(count as u64),
+        None => None,
+    });
+}
+
+/// `kuic` makes text of what a peer sent, so all that isn't is the same.
+fn note_text(log: &mut Vec<u64>, text: &[u8]) {
+    match str::from_utf8(text) {
+        Ok(text) if !text.contains('\u{fffd}') => note_bytes(log, text.as_bytes()),
+        _ => log.push(u64::MAX),
+    }
+}
+
+fn note_close(log: &mut Vec<u64>, close: &Close<'_>) {
+    note_flag(log, close.is_transport_layer());
+    match close {
+        Close::Connection(it) => {
+            log.push(VarInt::from(it.code).into_inner());
+            note_var(log, match it.frame {
+                Some(FrameType(ty)) => Some(ty),
+                None => None,
+            });
+            note_text(log, it.reason);
+        }
+        Close::Application(it) => {
+            note(log, &[it.code]);
+            note_text(log, it.reason);
+        }
+    }
+}
+
+fn note_frame(log: &mut Vec<u64>, frame: &Frame<'_>) {
+    match frame {
+        Frame::Padding => log.push(0),
+        Frame::Ping => log.push(1),
+        Frame::Ack(it) => {
+            log.push(2);
+            note_ack(log, it);
+        }
+        Frame::ResetStream(it) => {
+            log.push(3);
+            note(log, &[it.id.0, it.error_code, it.final_offset]);
+            note_var(log, it.reliable_size);
+        }
+        Frame::StopSending(it) => {
+            log.push(4);
+            note(log, &[it.id.0, it.error_code]);
+        }
+        Frame::Crypto(it) => {
+            log.push(5);
+            note(log, &[it.offset]);
+            note_bytes(log, it.bytes);
+        }
+        Frame::NewToken(it) => {
+            log.push(6);
+            note_bytes(log, it.token);
+        }
+        Frame::Stream(it) => {
+            log.push(7);
+            note(log, &[it.id.0, it.offset]);
+            note_flag(log, it.fin);
+            note_bytes(log, it.bytes);
+        }
+        Frame::MaxData(max) => {
+            log.push(8);
+            note(log, &[*max]);
+        }
+        Frame::MaxStreamData { id, offset } => {
+            log.push(9);
+            note(log, &[id.0, *offset]);
+        }
+        Frame::MaxStreams { dir, count } => {
+            log.push(10);
+            note_dir(log, *dir);
+            note(log, &[*count]);
+        }
+        Frame::DataBlocked { offset } => {
+            log.push(11);
+            note(log, &[*offset]);
+        }
+        Frame::StreamDataBlocked { id, offset } => {
+            log.push(12);
+            note(log, &[id.0, *offset]);
+        }
+        Frame::StreamsBlocked { dir, limit } => {
+            log.push(13);
+            note_dir(log, *dir);
+            note(log, &[*limit]);
+        }
+        Frame::Close(close) => {
+            log.push(14);
+            note_close(log, close);
+        }
+        Frame::Datagram(it) => {
+            log.push(15);
+            note_bytes(log, it.bytes);
+        }
+        _ => note_control(log, frame),
+    }
+}
+
+/// Notes a frame about connection IDs, paths or acknowledgements.
+fn note_control(log: &mut Vec<u64>, frame: &Frame<'_>) {
+    match frame {
+        Frame::NewConnectionId(it) => {
+            log.push(16);
+            note_var(log, it.path());
+            note(log, &[it.sequence(), it.retire_prior_to()]);
+            note_bytes(log, it.id().as_slice());
+            note_bytes(log, &it.reset_token().0);
+            log.push(it.size_bound() as u64);
+        }
+        Frame::RetireConnectionId(it) => {
+            log.push(17);
+            note_var(log, it.path);
+            note(log, &[it.sequence]);
+            log.push(it.size_bound() as u64);
+        }
+        Frame::PathChallenge(token) => {
+            log.push(18);
+            log.push(*token);
+        }
+        Frame::PathResponse(token) => {
+            log.push(19);
+            log.push(*token);
+        }
+        Frame::AckFrequency(it) => {
+            log.push(20);
+            note(log, &[it.sequence, it.ack_eliciting_threshold, it.request_max_ack_delay, it.reordering_threshold]);
+        }
+        Frame::ObservedAddress(it) => {
+            log.push(21);
+            note(log, &[it.sequence]);
+            match it.ip {
+                Address::V4(ip) => note_bytes(log, &ip.octets()),
+                Address::V6(ip) => note_bytes(log, &ip.octets()),
+            }
+            log.push(it.port as u64);
+        }
+        Frame::ImmediateAck => log.push(22),
+        Frame::HandshakeDone => log.push(23),
+        Frame::PathAck(it) => {
+            log.push(24);
+            note_path_ack(log, it);
+        }
+        Frame::PathAbandon(it) => {
+            log.push(25);
+            note(log, &[it.path, it.error_code]);
+        }
+        Frame::PathStatus { path, sequence, status } => {
+            log.push(26);
+            note(log, &[*path, *sequence]);
+            note_flag(log, *status == PathStatus::Available);
+        }
+        Frame::MaxPathId(max) => {
+            log.push(27);
+            note(log, &[*max]);
+        }
+        Frame::PathsBlocked(max) => {
+            log.push(28);
+            note(log, &[*max]);
+        }
+        Frame::PathCidsBlocked { path, next } => {
+            log.push(29);
+            note(log, &[*path, *next]);
+        }
+        _ => {}
+    }
+}

@@ -1,0 +1,19 @@
+//! QUIC's wire formats as a program: Rattle gives only a program a verdict, and only a verdict has the MIR that `mir2rs`
+//! translates to `generated/kuic_wire`.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+#![never_panics]
+
+mod api;
+mod headers;
+mod log;
+mod parameters;
+pub mod script;
+mod writes;
+
+fn main() -> u8 {
+    let bytes = [6, 9, 2, 5, 1, 7, 3, 8, 0, 4, 12, 11, 1, 1, 30, 7, 0, 2, 5, 3, 1, 9, 8, 200, 7, 4, 250, 17, 6, 6];
+    let frames = script::frames_cases(&bytes) ^ script::writes_cases(&bytes);
+    let others = script::packets_cases(&bytes) ^ script::parameters_cases(&bytes);
+    if frames == others { 1 } else { 0 }
+}

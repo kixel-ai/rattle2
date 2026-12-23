@@ -66,6 +66,14 @@ wait: toolchain
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
 
+# Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
+slab-bugs: toolchain
+    quest gate python3 -I rattle/slab/bugs.py
+
+# Compare the translated slabs with moq's frame storage (sim or bench).
+slab-bench mode *args:
+    nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain
     quest gate python3 -I rattle/rangemap/bugs.py

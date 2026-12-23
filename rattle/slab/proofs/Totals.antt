@@ -1,0 +1,137 @@
+-- The pool's sums over the groups. No goal is cited here.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set
+from Rattle.slab.crate.proofs.Lending use Changed
+from Rattle.slab.specs use MayChange, Tallied, Timed, nothing, total, weighs, weight
+from Rattle.slab.types use arena-Group, arena-Meta, policy-Pool, policy-Weight
+from RattleGenerated.Prelude use
+    List, Some, [], cond, false, inl, inr, length, refl, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, length-append, length-set, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Groups : Type 0
+Groups = List arena-Group
+
+abbrev Part : Type 0
+Part = policy-Weight → ℕ
+
+total_set : (part : Part) (groups : Groups) (i : ℕ) (s t : arena-Group) → get_elem? groups i ≡ Some s
+    → total part (set groups i t) + part (weighs s) ≡ total part groups + part (weighs t)
+total_set part [] i s t at = absurd (omega (at_bound [] i at))
+total_set part (first ∷ rest) zero s t at =
+    let is : first ≡ s = grind in
+    omega (ap (λ it. part (weighs it)) is)
+total_set part (first ∷ rest) (suc i) s t at = omega (total_set part rest i s t (grind))
+
+total_push : (part : Part) (groups : Groups) (t : arena-Group)
+    → total part (groups ++ [ t ]) ≡ total part groups + part (weighs t)
+total_push part [] t = omega
+total_push part (first ∷ rest) t = omega (total_push part rest t)
+
+-- One part of each is no more than another.
+total_least : (small large : Part) (groups : Groups) → ((it : arena-Group) → small (weighs it) ≤ large (weighs it))
+    → total small groups ≤ total large groups
+total_least _ _ [] _ = omega
+total_least small large (first ∷ rest) each = omega (each first, total_least small large rest each)
+
+kept_least : (it : arena-Group) → (weighs it).kept ≤ (weighs it).cost
+kept_least it = grind
+
+stamps_most : (groups : Groups) → Timed groups → total (λ w. w.stamp) groups ≤ length groups * 2 ^ 64
+stamps_most [] _ = omega
+stamps_most (first ∷ rest) timed =
+    let one : (weighs first).stamp ≤ 2 ^ 64 = grind (timed 0 first refl) in
+    omega (one, stamps_most rest (λ i it at. timed (suc i) it at))
+
+count_most : (groups : Groups) → total (λ w. w.count) groups ≤ length groups
+count_most [] = omega
+count_most (first ∷ rest) =
+    let one : (weighs first).count ≤ 1 = grind in
+    omega (one, count_most rest)
+
+-- A group that counts for nothing.
+abbrev gone : arena-Group → arena-Group
+gone it = record it { live = false }
+
+pub weight_light : (meta : arena-Meta) → meta.stamp ≤ 2 ^ 64
+    → ((weight meta).kept ≤ (weight meta).cost) × ((weight meta).stamp ≤ 2 ^ 64) × ((weight meta).count ≤ 1)
+weight_light meta timed = (grind, grind, grind)
+
+abbrev pub Light : policy-Weight → Type 0
+Light new = (new.kept ≤ new.cost) × (new.stamp ≤ 2 ^ 64) × (new.count ≤ 1)
+
+pub may_change : (pool : policy-Pool) (groups : Groups) (i : ℕ) (s : arena-Group) (old new : policy-Weight)
+    → Tallied pool groups → Timed groups → length groups ≤ 2 ^ 32 → get_elem? groups i ≡ Some s → weighs s ≡ old → Light new
+    → MayChange pool old new
+may_change pool groups i s old new tallied timed few at is light =
+    let part : (part : Part) → total part (set groups i (gone s)) + part old ≡ total part groups + part nothing =
+      λ part. subst (λ w. total part (set groups i (gone s)) + part w ≡ total part groups + part nothing) is
+        (total_set part groups i s (gone s) at) in
+    let rest : total (λ w. w.kept) (set groups i (gone s)) ≤ total (λ w. w.cost) (set groups i (gone s)) =
+      total_least (λ w. w.kept) (λ w. w.cost) (set groups i (gone s)) kept_least in
+    (omega (part (λ w. w.cost), tallied.0), omega (part (λ w. w.kept), tallied.1), omega (part (λ w. w.stamp), tallied.2),
+      omega (part (λ w. w.count), tallied.3),
+      omega (part (λ w. w.cost), part (λ w. w.kept), rest, tallied.0, tallied.1), light.0,
+      omega (stamps_most groups timed, few, tallied.2, light.1), omega (count_most groups, few, tallied.3, light.2))
+
+pub may_push : (pool : policy-Pool) (groups : Groups) (new : policy-Weight)
+    → Tallied pool groups → Timed groups → length groups ≤ 2 ^ 32 → Light new → MayChange pool nothing new
+may_push pool groups new tallied timed few light =
+    (omega, omega, omega, omega,
+      omega (total_least (λ w. w.kept) (λ w. w.cost) groups kept_least, tallied.0, tallied.1), light.0,
+      omega (stamps_most groups timed, few, tallied.2, light.1), omega (count_most groups, few, tallied.3, light.2))
+
+-- What `change` ensures.
+abbrev pub Moved : (before after : policy-Pool) → (old new : policy-Weight) → Type 0
+Moved before after old new =
+    (after.used + old.cost ≡ before.used + new.cost) × (after.kept + old.kept ≡ before.kept + new.kept)
+        × (after.stamps + old.stamp ≡ before.stamps + new.stamp) × (after.count + old.count ≡ before.count + new.count)
+
+pub tallied_set : (before after : policy-Pool) (groups groups' : Groups) (i : ℕ) (s t : arena-Group) (old new : policy-Weight)
+    → Tallied before groups → Changed groups groups' i s t → weighs s ≡ old → weighs t ≡ new → Moved before after old new
+    → Tallied after groups'
+tallied_set before after groups groups' i s t old new tallied is was will moved =
+    let part : (part : Part) → total part groups' + part old ≡ total part groups + part new =
+      λ part. rw (is.1, sym was, sym will) (total_set part groups i s t is.0) in
+    (omega (part (λ w. w.cost), tallied.0, moved.0), omega (part (λ w. w.kept), tallied.1, moved.1),
+      omega (part (λ w. w.stamp), tallied.2, moved.2), omega (part (λ w. w.count), tallied.3, moved.3))
+
+pub tallied_push : (before after : policy-Pool) (groups : Groups) (t : arena-Group) (new : policy-Weight)
+    → Tallied before groups → weighs t ≡ new → Moved before after nothing new → Tallied after (groups ++ [ t ])
+tallied_push before after groups t new tallied will moved =
+    let part : (part : Part) → total part (groups ++ [ t ]) ≡ total part groups + part new =
+      λ part. total_push part groups t ∙ ap (λ w. total part groups + part w) will in
+    (omega (part (λ w. w.cost), tallied.0, moved.0), omega (part (λ w. w.kept), tallied.1, moved.1),
+      omega (part (λ w. w.stamp), tallied.2, moved.2), omega (part (λ w. w.count), tallied.3, moved.3))
+
+-- The same weight, with other frames.
+pub tallied_still : (pool : policy-Pool) (groups groups' : Groups) (i : ℕ) (s t : arena-Group)
+    → Tallied pool groups → Changed groups groups' i s t → weighs t ≡ weighs s → Tallied pool groups'
+tallied_still pool groups groups' i s t tallied is same =
+    tallied_set pool pool groups groups' i s t (weighs s) (weighs s) tallied is refl same (refl, refl, refl, refl)
+
+pub timed_set : (groups groups' : Groups) (i : ℕ) (s t : arena-Group)
+    → Timed groups → Changed groups groups' i s t → t.meta.stamp ≤ 2 ^ 64 → Timed groups'
+timed_set groups groups' i s t timed is now k it found =
+    elim (at_set groups i k t (ap (λ all. get_elem? all k) (sym is.1) ∙ found)) [
+      | inl here ↦ grind (here.1, now)
+      | inr other ↦ timed k it other.1
+      ]
+
+pub timed_push : (groups : Groups) (t : arena-Group) → Timed groups → t.meta.stamp ≤ 2 ^ 64 → Timed (groups ++ [ t ])
+timed_push groups t timed now k it found =
+    let split : (k < length groups) ⊎ (length groups ≤ k) = omega in
+    elim split [
+      | inl inside ↦ timed k it (sym (at_front groups [ t ] k inside) ∙ found)
+      | inr behind ↦
+        let last : get_elem? [ t ] (k - length groups) ≡ Some it =
+          sym (at_back groups [ t ] k (k - length groups) (omega behind)) ∙ found in
+        let zeroth : k - length groups < 1 = at_bound [ t ] (k - length groups) last in
+        let is : t ≡ it = grind in
+        subst (λ (it : arena-Group). it.meta.stamp ≤ 2 ^ 64) is now
+      ]
+
+pub few_set : (groups groups' : Groups) (i : ℕ) (s t : arena-Group) → length groups ≤ 2 ^ 32 → Changed groups groups' i s t
+    → length groups' ≤ 2 ^ 32
+few_set groups groups' i s t few is = omega (few, ap length is.1, length-set groups i t)

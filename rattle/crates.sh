@@ -6,8 +6,8 @@
 set -euo pipefail
 
 case ${1-} in
-"") printf '%s\n' spike boundary comb rangemap wait kongest moq_wire ;;
-spike | comb | rangemap | wait) echo "$1" ;;
+"") printf '%s\n' spike boundary comb rangemap slab wait kongest moq_wire ;;
+spike | comb | rangemap | slab | wait) echo "$1" ;;
 boundary) printf '%s\n' clock boundary ;;
 kongest) printf '%s\n' kio rand_pcg kongest kongest/facade ;;
 moq_wire) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite moq_wire ;;

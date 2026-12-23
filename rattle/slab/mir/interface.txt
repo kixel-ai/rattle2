@@ -1,0 +1,286 @@
+public_type slab::arena::GroupId {
+    derive "Clone"
+    derive "Copy"
+    field "slot" "u32" private
+    field "serial" "u64" private
+    send
+    sync
+}
+public_type slab::cache::TrackId {
+    derive "Clone"
+    derive "Copy"
+    field "slot" "u32" private
+    field "serial" "u64" private
+    send
+    sync
+}
+public_type slab::cache::Frame {
+    derive "Clone"
+    derive "Copy"
+    field "first" "u32" private
+    field "end" "u32" private
+    field "finished" "bool" private
+    send
+    sync
+}
+public_fn "slab::cache::impl-Frame::first" {
+    on "Frame" "slab::cache::Frame"
+    receiver "&self" "slab::cache::Frame"
+    result "u32"
+}
+public_fn "slab::cache::impl-Frame::end" {
+    on "Frame" "slab::cache::Frame"
+    receiver "&self" "slab::cache::Frame"
+    result "u32"
+}
+public_fn "slab::cache::impl-Frame::is_finished" {
+    on "Frame" "slab::cache::Frame"
+    receiver "&self" "slab::cache::Frame"
+    result "bool"
+}
+public_type slab::cache::Cache {
+    derive "Drop"
+    field "store" "StreamSlab" private
+    field "slabs" "u32" private
+    field "arena" "Arena" private
+    field "tracks" "Vec<Track>" private
+    field "closed" "Vec<u32>" private
+    field "serial" "u64" private
+    field "next" "u32" private
+    ghost "held"
+    send
+    sync
+    drop "slab::cache::Cache::impl-Drop::drop"
+}
+public_fn "slab::cache::impl-Cache::new" {
+    on "Cache" "slab::cache::Cache"
+    parameter "u32"
+    parameter "u32"
+    parameter "u64"
+    result "Cache" "slab::cache::Cache"
+}
+public_fn "slab::cache::impl-Cache::used" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&self" "slab::cache::Cache"
+    result "u64"
+}
+public_fn "slab::cache::impl-Cache::kept" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&self" "slab::cache::Cache"
+    result "u64"
+}
+public_fn "slab::cache::impl-Cache::allocated" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&self" "slab::cache::Cache"
+    result "u64"
+}
+public_fn "slab::cache::impl-Cache::advance" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "u64"
+}
+public_fn "slab::cache::impl-Cache::open" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    result "Option<TrackId>" "slab::cache::TrackId"
+}
+public_fn "slab::cache::impl-Cache::close" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "TrackId" "slab::cache::TrackId"
+}
+public_fn "slab::cache::impl-Cache::begin" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "TrackId" "slab::cache::TrackId"
+    result "Option<GroupId>" "slab::arena::GroupId"
+}
+public_fn "slab::cache::impl-Cache::contains" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    result "bool"
+}
+public_fn "slab::cache::impl-Cache::append" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    parameter "&[u8]"
+    result "u32"
+}
+public_fn "slab::cache::impl-Cache::push" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn "slab::cache::impl-Cache::finish" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    result "bool"
+}
+public_fn "slab::cache::impl-Cache::frame" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    parameter "u32"
+    result "Option<Frame>" "slab::cache::Frame"
+}
+public_fn "slab::cache::impl-Cache::chunk" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    parameter "u32"
+    result "Option<&[u8]>"
+    clause "ensures"
+}
+public_fn "slab::cache::impl-Cache::touch" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+}
+public_fn "slab::cache::impl-Cache::pin" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    result "bool"
+}
+public_fn "slab::cache::impl-Cache::unpin" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+}
+public_fn "slab::cache::impl-Cache::resize" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "u64"
+    clause "ensures"
+}
+public_fn "slab::cache::impl-Cache::trim" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    clause "ensures"
+}
+public_fn "slab::cache::impl-Cache::expire" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    parameter "u64"
+    parameter "u32"
+    result "u32"
+    clause "ensures"
+}
+public_type slab::store::SliceRef {
+    derive "Drop"
+    field "slab" "u32" private
+    field "offset" "u32" private
+    field "len" "u32" private
+    send
+    sync
+    drop "slab::store::SliceRef::impl-Drop::drop"
+}
+public_fn "slab::store::impl-SliceRef::len" {
+    on "SliceRef" "slab::store::SliceRef"
+    receiver "&self" "slab::store::SliceRef"
+    result "u32"
+    clause "ensures"
+}
+public_type slab::store::StreamSlab {
+    derive "Drop"
+    field "slabs" "Vec<Slab>" private
+    field "free" "Vec<u32>" private
+    field "stream" "Option<u32>" private
+    field "small" "Option<u32>" private
+    field "tail" "Option<Tail>" private
+    field "size" "u32" private
+    field "limit" "u32" private
+    field "in_use" "u32" private
+    send
+    sync
+    drop "slab::store::StreamSlab::impl-Drop::drop"
+}
+public_fn "slab::store::impl-StreamSlab::new" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    parameter "u32"
+    parameter "u32"
+    result "StreamSlab" "slab::store::StreamSlab"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::allocated" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&self" "slab::store::StreamSlab"
+    result "u64"
+}
+public_fn "slab::store::impl-StreamSlab::append" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "&[u8]"
+    result "Option<SliceRef>" "slab::store::SliceRef"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::append_whole" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "&[u8]"
+    result "Option<SliceRef>" "slab::store::SliceRef"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::extend" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "&mut SliceRef" "slab::store::SliceRef"
+    parameter "&[u8]"
+    result "u32"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::get" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&self" "slab::store::StreamSlab"
+    parameter "&SliceRef" "slab::store::SliceRef"
+    result "Option<&[u8]>"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::slice" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "&SliceRef" "slab::store::SliceRef"
+    parameter "u32"
+    parameter "u32"
+    result "Option<SliceRef>" "slab::store::SliceRef"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::release" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "SliceRef" "slab::store::SliceRef"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::tail" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "u32"
+    result "Option<&mut [u8]>"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::publish" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "u32"
+    result "Option<SliceRef>" "slab::store::SliceRef"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::trim" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    clause "ensures"
+}
+public_fn slab::cases::store_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn slab::cases::cache_cases {
+    parameter "&[u8]"
+    result "u64"
+}

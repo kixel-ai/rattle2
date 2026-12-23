@@ -1,0 +1,318 @@
+-- The groups' pieces, as one list whose order doesn't matter. No goal is cited here.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, same_or_not
+from Rattle.slab.crate.proofs.Lending use Changed, set_same
+from Rattle.slab.crate.proofs.Steps use unmoved, unmoved_then
+from Rattle.slab.specs use
+    Accounts, Adds, All, AllHeld, AllOut, Begun, Follows, Held, IsAt, LendsFrames, Remet, Spares, SparesEdges,
+    SparesIf, TakenFrom, Unmoved, content, contents,
+    kept, pieces_of, readers_of
+from Rattle.slab.types use arena-Frames, arena-Group, arena-Meta, store-Slab, store-SliceRef
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from RattleOwnership.References use MutValue
+from native.Bool use ltb
+from native.List use get_elem?, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Pieces : Type 0
+Pieces = List store-SliceRef
+
+abbrev Slabs : Type 0
+Slabs = List store-Slab
+
+abbrev Groups : Type 0
+Groups = List arena-Group
+
+abbrev Holds : Type 1
+Holds = store-SliceRef → Type 0
+
+-- ---- Two lists with the same pieces
+
+pub join : (P : Holds) (a b : Pieces) → All P a → All P b → All P (a ++ b)
+join _ [] _ _ those = those
+join P (_ ∷ a) b these those = (these.0, join P a b these.1 those)
+
+pub part : (P : Holds) (a b : Pieces) → All P (a ++ b) → All P a × All P b
+part _ [] _ all = (_, all)
+part P (_ ∷ a) b all = let more = part P a b all.1 in ((all.0, more.0), more.1)
+
+readers_join : (k : ℕ) (a b : Pieces) → readers_of k (a ++ b) ≡ readers_of k a + readers_of k b
+readers_join _ [] _ = omega
+readers_join k (_ ∷ a) b = omega (readers_join k a b)
+
+abbrev pub Same : Pieces → Pieces → Type 1
+Same a b = ((k : ℕ) → readers_of k a ≡ readers_of k b) × ((P : Holds) → All P a → All P b)
+
+pub accounts_same : (slabs : Slabs) (lost : ℕ → ℕ) (a b : Pieces) → Same a b → Accounts slabs lost a → Accounts slabs lost b
+accounts_same slabs lost a b same accounts =
+    ((λ i slab at. omega (same.0 i, accounts.0 i slab at)), accounts.1, same.1 (Held slabs) accounts.2)
+
+last_first : (a : Pieces) (x : store-SliceRef) (b : Pieces) → Same ((a ++ [ x ]) ++ b) (x ∷ (a ++ b))
+last_first a x b =
+    ((λ k. omega (readers_join k (a ++ [ x ]) b, readers_join k a [ x ], readers_join k a b)),
+      λ P all.
+        let one = part P (a ++ [ x ]) b all in
+        let two = part P a [ x ] one.0 in
+        (two.1.0, join P a b two.0 one.1))
+
+first_last : (a : Pieces) (x : store-SliceRef) (b : Pieces) → Same (x ∷ (a ++ b)) ((a ++ [ x ]) ++ b)
+first_last a x b =
+    ((λ k. omega (readers_join k (a ++ [ x ]) b, readers_join k a [ x ], readers_join k a b)),
+      λ P all.
+        let two = part P a b all.1 in
+        join P (a ++ [ x ]) b (join P a [ x ] two.0 (all.0, _)) two.1)
+
+pub taken_last : {A : Type 0} (all : List A) (x : A) → get_elem? all (length all - 1) ≡ Some x
+    → all ≡ take (length all - 1) all ++ [ x ]
+taken_last [] x at = absurd (grind only at)
+taken_last (first ∷ []) x at = grind
+taken_last (first ∷ second ∷ rest) x at =
+    let more = taken_last (second ∷ rest) x (grind) in
+    let n : length (first ∷ second ∷ rest) - 1 ≡ suc (length (second ∷ rest) - 1) = omega in
+    ap (λ more. first ∷ more) more ∙ sym (ap (λ n. take n (first ∷ second ∷ rest) ++ [ x ]) n)
+
+-- ---- One group among the others
+
+abbrev pub rest_of : Groups → ℕ → Pieces
+rest_of [] _ = []
+rest_of (_ ∷ rest) zero = pieces_of rest
+rest_of (first ∷ rest) (suc i) = first.frames.pieces ++ rest_of rest i
+
+swapped : (a b c : Pieces) → Same (a ++ (b ++ c)) (b ++ (a ++ c))
+swapped a b c =
+    ((λ k. omega (readers_join k a (b ++ c), readers_join k b c, readers_join k b (a ++ c), readers_join k a c)),
+      λ P all.
+        let one = part P a (b ++ c) all in
+        let two = part P b c one.1 in
+        join P b (a ++ c) two.0 (join P a c one.0 two.1))
+
+behind : (a b c : Pieces) → Same b c → Same (a ++ b) (a ++ c)
+behind a b c same =
+    ((λ k. omega (readers_join k a b, readers_join k a c, same.0 k)),
+      λ P all. let one = part P a b all in join P a c one.0 (same.1 P one.1))
+
+then : (a b c : Pieces) → Same a b → Same b c → Same a c
+then a b c one two = ((λ k. one.0 k ∙ two.0 k), λ P all. two.1 P (one.1 P all))
+
+pub opened : (groups : Groups) (i : ℕ) (t : arena-Group) → i < length groups
+    → Same (pieces_of (set groups i t)) (t.frames.pieces ++ rest_of groups i)
+opened [] i _ inside = absurd (omega inside)
+opened (_ ∷ _) zero _ _ = ((λ _. refl), λ _ all. all)
+opened (first ∷ rest) (suc i) t inside =
+    then _ _ _ (behind first.frames.pieces _ _ (opened rest i t (omega inside)))
+      (swapped first.frames.pieces t.frames.pieces (rest_of rest i))
+
+pub closed : (groups : Groups) (i : ℕ) (t : arena-Group) → i < length groups
+    → Same (t.frames.pieces ++ rest_of groups i) (pieces_of (set groups i t))
+closed [] i _ inside = absurd (omega inside)
+closed (_ ∷ _) zero _ _ = ((λ _. refl), λ _ all. all)
+closed (first ∷ rest) (suc i) t inside =
+    then _ _ _ (swapped t.frames.pieces first.frames.pieces (rest_of rest i))
+      (behind first.frames.pieces _ _ (closed rest i t (omega inside)))
+
+pub opened_at : (groups : Groups) (i : ℕ) (s : arena-Group) → get_elem? groups i ≡ Some s
+    → Same (pieces_of groups) (s.frames.pieces ++ rest_of groups i)
+opened_at groups i s at =
+    subst (λ all. Same (pieces_of all) (s.frames.pieces ++ rest_of groups i)) (set_same groups i s at)
+      (opened groups i s (at_bound groups i at))
+
+-- What holds of all pieces holds of a group's.
+pub of_group : (P : Holds) (groups : Groups) (i : ℕ) (s : arena-Group) → get_elem? groups i ≡ Some s
+    → All P (pieces_of groups) → All P s.frames.pieces
+of_group P groups i s at all = (part P s.frames.pieces _ ((opened_at groups i s at).1 P all)).0
+
+pieces_same : (groups : Groups) (i : ℕ) (s t : arena-Group) → get_elem? groups i ≡ Some s → t.frames.pieces ≡ s.frames.pieces
+    → pieces_of (set groups i t) ≡ pieces_of groups
+pieces_same [] i s t at _ = absurd (grind only at)
+pieces_same (first ∷ rest) zero s t at same =
+    let is : first ≡ s = grind in
+    ap (λ front. front ++ pieces_of rest) (same ∙ ap (λ (it : arena-Group). it.frames.pieces) (sym is))
+pieces_same (first ∷ rest) (suc i) s t at same = ap (λ more. first.frames.pieces ++ more) (pieces_same rest i s t (grind) same)
+
+pieces_push : (groups : Groups) (t : arena-Group) → t.frames.pieces ≡ [] → pieces_of (groups ++ [ t ]) ≡ pieces_of groups
+pieces_push [] t none = ap (λ front. front ++ []) none
+pieces_push (first ∷ rest) t none = ap (λ more. first.frames.pieces ++ more) (pieces_push rest t none)
+
+-- ---- The arena's steps, for the cache
+
+abbrev None : ℕ → ℕ
+None = λ _. 0
+
+pub out_same : (slabs : Slabs) (old new : Groups) → pieces_of new ≡ pieces_of old → AllOut slabs old → AllOut slabs new
+out_same slabs old new same out = subst (Accounts slabs None) (sym same) out
+
+pub remet : (old new : Groups) (slot : ℕ) → Remet old slot new → pieces_of new ≡ pieces_of old
+remet old new slot is =
+    elim is [
+      | inl same ↦ ap pieces_of same
+      | inr other ↦ ap pieces_of other.3 ∙ pieces_same old slot other.0 _ other.2 refl
+      ]
+
+pub begun : (old new : Groups) → Begun old new → pieces_of new ≡ pieces_of old
+begun old new is =
+    elim is.2 [
+      | inl pushed ↦ ap pieces_of pushed ∙ pieces_push old is.0 is.1
+      | inr put ↦ ap pieces_of put.5 ∙ pieces_same old put.0 put.1 is.0 put.2 (is.1 ∙ sym put.4)
+      ]
+
+-- A group took a write.
+pub out_added : (slabs slabs' : Slabs) (old new : Groups) (slot : ℕ) (frames : MutValue arena-Frames) (bytes : List ℕ)
+    → LendsFrames old new slot frames → Adds slabs frames.old.pieces slabs' frames.new.pieces bytes
+    → AllOut slabs old → AllOut slabs' new
+out_added slabs slabs' old new slot frames bytes lends adds out =
+    let s = lends.0 in
+    let inside = at_bound old slot lends.1 in
+    let before = accounts_same slabs None _ _ (opened_at old slot s lends.1) out in
+    let mine : s.frames.pieces ≡ frames.old.pieces = ap (λ (it : arena-Frames). it.pieces) lends.3 in
+    let after = adds None (rest_of old slot) (subst (λ front. Accounts slabs None (front ++ rest_of old slot)) mine before) in
+    subst (AllOut slabs') (sym lends.4) (accounts_same slabs' None _ _ (closed old slot _ inside) after.0)
+
+pub out_frames : (slabs : Slabs) (old new : Groups) (slot : ℕ) (frames : MutValue arena-Frames)
+    → LendsFrames old new slot frames → frames.new.pieces ≡ frames.old.pieces → AllOut slabs old → AllOut slabs new
+out_frames slabs old new slot frames lends same out =
+    out_same slabs old new
+      (ap pieces_of lends.4
+        ∙ pieces_same old slot lends.0 _ lends.1 (same ∙ sym (ap (λ (it : arena-Frames). it.pieces) lends.3))) out
+
+-- A group's pieces are out on their own, to be given back.
+pub out_taken : (slabs : Slabs) (old new : Groups) (slot : ℕ) (pieces : Pieces) → TakenFrom old new slot pieces
+    → AllOut slabs old → Accounts slabs None (pieces ++ pieces_of new)
+out_taken slabs old new slot pieces from out =
+    let inside = at_bound old slot from.2 in
+    let before = accounts_same slabs None _ _ (opened_at old slot from.0 from.2) out in
+    let gone = opened old slot from.1 inside in
+    let rest : Same (rest_of old slot) (pieces_of new) =
+      subst (λ all. Same (rest_of old slot) (pieces_of all)) (sym from.8)
+        (subst (λ front. Same (front ++ rest_of old slot) (pieces_of (set old slot from.1))) from.7 (closed old slot from.1 inside)) in
+    accounts_same slabs None _ _ (behind pieces _ _ rest)
+      (subst (λ front. Accounts slabs None (front ++ rest_of old slot)) from.5 before)
+
+-- One of them is given back.
+pub out_released : (slabs slabs' first : Slabs) (all pieces others : Pieces) (x : store-SliceRef)
+    → get_elem? all (length all - 1) ≡ Some x → pieces ≡ take (length all - 1) all
+    → ((lost : ℕ → ℕ) (others : _) → Accounts slabs lost (x ∷ others) → Accounts slabs' lost others × Unmoved slabs slabs' others)
+    → Accounts slabs None (all ++ others) → Unmoved first slabs others
+    → Accounts slabs' None (pieces ++ others) × Unmoved first slabs' others
+out_released slabs slabs' first all pieces others x at is release accounts stays =
+    let split : all ≡ pieces ++ [ x ] = taken_last all x at ∙ ap (λ front. front ++ [ x ]) (sym is) in
+    let before = accounts_same slabs None _ (x ∷ (pieces ++ others)) (last_first pieces x others)
+      (subst (λ all. Accounts slabs None (all ++ others)) split accounts) in
+    let after = release None (pieces ++ others) before in
+    (after.0, unmoved_then first slabs slabs' others stays (part _ pieces others after.1).1)
+
+-- ---- What is spared
+
+pub spares_still : (slabs : Slabs) (groups : Groups) → Spares slabs groups slabs groups
+spares_still slabs groups i group at _ = (at, unmoved slabs group.frames.pieces)
+
+-- The slabs changed, and the pieces are as before.
+pub out_moved : (slabs slabs' : Slabs) (groups : Groups) → Follows slabs [] slabs' → AllOut slabs groups → AllOut slabs' groups
+out_moved slabs slabs' groups follows out = (follows None (pieces_of groups) out).0
+
+pub spares_moved : (slabs slabs' : Slabs) (groups : Groups) → Follows slabs [] slabs' → AllOut slabs groups
+    → Spares slabs groups slabs' groups
+spares_moved slabs slabs' groups follows out i group at _ =
+    (at, of_group _ groups i group at (follows None (pieces_of groups) out).1)
+
+pub then_if : (spared : arena-Meta → Bool) (a b c : Slabs) (ga gb gc : Groups) → SparesIf spared a ga b gb
+    → SparesIf spared b gb c gc → SparesIf spared a ga c gc
+then_if spared a b c ga gb gc one two i group at is =
+    let first = one i group at is in
+    let second = two i group first.0 is in
+    (second.0, unmoved_then a b c group.frames.pieces first.1 second.1)
+
+pub spares_then : (a b c : Slabs) (ga gb gc : Groups) → Spares a ga b gb → Spares b gb c gc → Spares a ga c gc
+spares_then = then_if kept
+
+pub edges_then : (a b c : Slabs) (ga gb gc : Groups) → SparesEdges a ga b gb → SparesEdges b gb c gc → SparesEdges a ga c gc
+edges_then = then_if (λ meta. meta.edge)
+
+pub edges_still : (slabs : Slabs) (groups : Groups) → SparesEdges slabs groups slabs groups
+edges_still slabs groups i group at _ = (at, unmoved slabs group.frames.pieces)
+
+-- A group that isn't its track's newest changed what it counts for, and then eviction spared the others.
+pub edges_stepped : (slabs slabs' : Slabs) (old mid new : Groups) (slot : ℕ) (meta : arena-Meta) → IsAt old slot meta
+    → meta.edge ≡ false → Remet old slot mid → Spares slabs mid slabs' new → SparesEdges slabs old slabs' new
+edges_stepped slabs slabs' old mid new slot meta there older changed spares i group at newest =
+    let other : i ≢ slot = λ here. absurd (grind only (at, here, there.1, there.3, older, newest)) in
+    let still : get_elem? mid i ≡ Some group =
+      elim changed [
+        | inl same ↦ ap (λ all. get_elem? all i) same ∙ at
+        | inr it ↦ ap (λ all. get_elem? all i) it.3 ∙ at_set_other old slot i _ other ∙ at
+        ] in
+    spares i group still (ap (λ edge. cond edge true (ltb 0 group.meta.pins)) newest)
+
+pub spares_taken : (slabs slabs' : Slabs) (old new : Groups) (slot : ℕ) (pieces : Pieces) → TakenFrom old new slot pieces
+    → Unmoved slabs slabs' (pieces_of new) → Spares slabs old slabs' new
+spares_taken slabs slabs' old new slot pieces from stays i group at is =
+    elim (same_or_not i slot) [
+      | inl here ↦
+        let mine : group ≡ from.0 = grind only (at, here, from.2) in
+        absurd (grind only (mine, is, from.4))
+      | inr other ↦
+        let still : get_elem? new i ≡ Some group =
+          ap (λ all. get_elem? all i) from.8 ∙ at_set_other old slot i from.1 other ∙ at in
+        (still, of_group (λ piece. content slabs' piece ≡ content slabs piece) new i group still stays)
+      ]
+
+-- ---- What a write adds
+
+contents_join : (slabs : Slabs) (a b : Pieces) → contents slabs (a ++ b) ≡ contents slabs a ++ contents slabs b
+contents_join _ [] _ = refl
+contents_join slabs (x ∷ a) b =
+    ap (λ more. content slabs x ++ more) (contents_join slabs a b)
+      ∙ sym (append_assoc (content slabs x) (contents slabs a) (contents slabs b))
+
+contents_same : (slabs slabs' : Slabs) (a : Pieces) → Unmoved slabs slabs' a → contents slabs' a ≡ contents slabs a
+contents_same _ _ [] _ = refl
+contents_same slabs slabs' (x ∷ a) same =
+    ap (λ front. front ++ contents slabs' a) same.0 ∙ ap (λ more. content slabs x ++ more) (contents_same slabs slabs' a same.1)
+
+contents_last : (slabs : Slabs) (a : Pieces) (x : store-SliceRef) → contents slabs (a ++ [ x ]) ≡ contents slabs a ++ content slabs x
+contents_last slabs a x = contents_join slabs a [ x ] ∙ ap (λ more. contents slabs a ++ more) (append-nil (content slabs x))
+
+pub adds_none : (slabs : Slabs) (pieces : Pieces) → Adds slabs pieces slabs pieces []
+adds_none slabs pieces lost others accounts = (accounts, unmoved slabs others, sym (append-nil (contents slabs pieces)))
+
+pub adds_still : (a b c : Slabs) (before after : Pieces) (bytes : List ℕ) → Adds a before b after bytes → Follows b [] c
+    → Adds a before c after bytes
+adds_still a b c before after bytes one two lost others accounts =
+    let first = one lost others accounts in
+    let second = two lost (after ++ others) first.0 in
+    let apart = part _ after others second.1 in
+    (second.0, unmoved_then a b c others first.1 apart.1, contents_same b c after apart.0 ∙ first.2)
+
+pub adds_piece : (a b c : Slabs) (before after : Pieces) (x : store-SliceRef) (bytes more : List ℕ)
+    → Adds a before b after bytes → Follows b [ x ] c → content c x ≡ more
+    → Adds a before c (after ++ [ x ]) (bytes ++ more)
+adds_piece a b c before after x bytes more one two reads lost others accounts =
+    let first = one lost others accounts in
+    let second = two lost (after ++ others) first.0 in
+    let apart = part _ after others second.1 in
+    (accounts_same c lost (x ∷ (after ++ others)) ((after ++ [ x ]) ++ others) (first_last after x others) second.0,
+      unmoved_then a b c others first.1 apart.1,
+      contents_last c after x ∙ ap (λ back. contents c after ++ back) reads
+        ∙ ap (λ front. front ++ more) (contents_same b c after apart.0 ∙ first.2)
+        ∙ append_assoc (contents a before) bytes more)
+
+-- The last piece grew.
+pub adds_grown : (a b : Slabs) (before after front : Pieces) (x y : store-SliceRef) (more : List ℕ)
+    → get_elem? before (length before - 1) ≡ Some x → front ≡ take (length before - 1) before → after ≡ front ++ [ y ]
+    → ((lost : ℕ → ℕ) (others : _) → Accounts a lost (x ∷ others) → Accounts b lost (y ∷ others) × Unmoved a b others)
+    → (Held a x → content b y ≡ content a x ++ more)
+    → Adds a before b after more
+adds_grown a b before after front x y more at rest is grows reads lost others accounts =
+    let split : before ≡ front ++ [ x ] = taken_last before x at ∙ ap (λ front. front ++ [ x ]) (sym rest) in
+    let one = accounts_same a lost _ (x ∷ (front ++ others)) (last_first front x others) (subst (λ all. Accounts a lost (all ++ others)) split accounts) in
+    let two = grows lost (front ++ others) one in
+    let apart = part _ front others two.1 in
+    (subst (λ all. Accounts b lost (all ++ others)) (sym is) (accounts_same b lost (y ∷ (front ++ others)) ((front ++ [ y ]) ++ others) (first_last front y others) two.0),
+      apart.1,
+      ap (contents b) is ∙ contents_last b front y
+        ∙ ap (λ back. contents b front ++ back) (reads one.2.0)
+        ∙ ap (λ all. all ++ (content a x ++ more)) (contents_same a b front apart.0)
+        ∙ sym (append_assoc (contents a front) (content a x) more)
+        ∙ ap (λ all. all ++ more) (sym (contents_last a front x) ∙ ap (contents a) (sym split)))

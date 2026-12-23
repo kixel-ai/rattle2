@@ -26,6 +26,7 @@ paths = [
   "parity/**",
   "python/**",
   "rattle/**",
+  "slab/**",
   "stand-ins/**",
   "wait/**",
 ]
@@ -38,7 +39,7 @@ cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 for it in parity/wire/{src,benches,moq-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p wait -p rattle-wait -p kongest -p moq_wire
+cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire
 """
 
 # AddressSanitizer, also for leaks.
@@ -53,10 +54,11 @@ paths = [
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
   "rattle/kongest/facade/src/cases.rt",
+  "slab/**",
   "stand-ins/**",
   "wait/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p wait -p rattle-wait -p kongest -p moq_wire --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire --tests"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.
 [tests.wasm32]
@@ -70,6 +72,7 @@ paths = [
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
   "rattle/kongest/facade/src/cases.rt",
+  "slab/**",
   "stand-ins/**",
   "wait/**",
 ]
@@ -87,6 +90,7 @@ paths = [
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
   "rattle/kongest/facade/src/cases.rt",
+  "slab/**",
   "stand-ins/**",
   "wait/**",
 ]
@@ -104,6 +108,7 @@ paths = [
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
   "rattle/kongest/facade/src/cases.rt",
+  "slab/**",
   "stand-ins/**",
   "wait/**",
 ]

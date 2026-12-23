@@ -1,0 +1,46 @@
+//! The loops on many lanes at a time.
+
+use crate::{Read, scalar};
+use std::simd::{cmp::*, num::*, prelude::*};
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+/// Where the next eight varints take one byte each, it reads them at once.
+pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
+    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+{
+    let (mut count, mut used) = (0, 0);
+    'read: while count < values.len() {
+        if bytes.len() - used >= 8 && values.len() - count >= 8 {
+            let block = u8x8::from_array(copy_chunk_at(bytes, used));
+            // The two highest bits are the length.
+            if block.simd_lt(u8x8::splat(64)).all() {
+                *chunk_at_mut(values, count) = block.cast::<u64>().to_array();
+                count += 8;
+                used += 8;
+                continue;
+            }
+        }
+        let Some((value, end)) = scalar::next(bytes, used) else { break };
+        values[count] = value;
+        count += 1;
+        used = end;
+    }
+    Read { count, used }
+}
+
+pub fn mask(bytes: &mut [u8], key: u32)
+    ensures { bytes.new ≡ specs.masked (specs.big_endian 4 key) 0 bytes.old }
+{
+    let key = key.to_be_bytes();
+    let [a, b, c, d] = key;
+    let keys = u8x32::from_array([
+        a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d,
+    ]);
+    let mut at = 0;
+    'mask: while bytes.len() - at >= 32 {
+        let chunk = chunk_at_mut::<_, 32>(bytes, at);
+        *chunk = (u8x32::from_array(*chunk) ^ keys).to_array();
+        at += 32;
+    }
+    scalar::mask(bytes, key, at);
+}

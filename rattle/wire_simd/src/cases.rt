@@ -1,0 +1,63 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/wire_simd` compile this same file
+//! as Rust, against the translation, so it has to mean the same in both languages.
+
+use crate::Read;
+
+#[derive(Clone, Copy)]
+struct Hash(u64);
+
+impl Hash {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0 ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
+    }
+
+    /// Without the values after those that were read, which can be anything.
+    fn read(&mut self, read: Read, values: &[u64]) {
+        self.add(read.count() as u64);
+        self.add(read.used() as u64);
+        for it in values.split_at(read.count()).0.iter() {
+            self.add(*it);
+        }
+    }
+
+    fn all(&mut self, bytes: &[u8]) {
+        for it in bytes.iter() {
+            self.add(*it as u64);
+        }
+    }
+}
+
+/// The first byte is how many values there is room for, at most 63, and the rest are the varints.
+pub fn varints_cases(bytes: &[u8]) -> u64 {
+    let mut hash = Hash(bytes.len() as u64);
+    if bytes.is_empty() {
+        return hash.0;
+    }
+    let (room, bytes) = bytes.split_at(1);
+    let room = (room[0] % 64) as usize;
+    let mut values = [7u64; 63];
+    let read = crate::read_varints(bytes, values.split_at_mut(room).0);
+    hash.read(read, &values);
+    let mut values = [9u64; 63];
+    let read = crate::scalar_read_varints(bytes, values.split_at_mut(room).0);
+    hash.read(read, &values);
+    hash.0
+}
+
+/// The first four bytes are the key, and the rest are masked. Twice, which has to give them back.
+pub fn mask_cases(bytes: &[u8]) -> u64 {
+    let mut hash = Hash(bytes.len() as u64);
+    if bytes.len() < 4 {
+        return hash.0;
+    }
+    let (key, bytes) = bytes.split_at(4);
+    let key = u32::from_be_bytes([key[0], key[1], key[2], key[3]]);
+    let mut masked = bytes.to_vec();
+    crate::mask(&mut masked, key);
+    hash.all(&masked);
+    crate::scalar_mask(&mut masked, key);
+    hash.add((*masked == *bytes) as u64);
+    crate::scalar_mask(&mut masked, key);
+    hash.all(&masked);
+    hash.0
+}

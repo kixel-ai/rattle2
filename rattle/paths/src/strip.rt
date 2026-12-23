@@ -1,7 +1,7 @@
 /// Both paths must already be normalized.
 /// `path` with `prefix` and its trailing delimiter removed, or `None` when
 /// `prefix` isn't a segment-aligned prefix of `path`.
-pub(crate) fn strip_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str>
+pub fn strip_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str>
     ensures {
         elim result [
           | Some rest ↦ specs.aligned path.now prefix.now × (rest.now ≡ specs.suffix path.now prefix.now)

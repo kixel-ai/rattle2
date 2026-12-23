@@ -250,6 +250,8 @@ public_fn rangemap::one_sided::before_mut {
     parameter "&'a mut BTreeMap<K, V>"
     parameter "&K"
     result "Option<(&'a K, &'a mut V)>"
+    clause "ensures"
+    clause "ensures"
 }
 public_type rangemap::runs::Runs {
     generic "V"

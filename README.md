@@ -321,11 +321,11 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 | The Rust that we translate it to does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer and wasm32, and on those of up to 24 bytes in Miri |
 | It answers as Rust's `rangemap` 1.10 does | **Tested** on the same inputs and on [3,000 random ones](generated/rangemap/tests/cases.rs) of up to 200 operations each, 200 of them in debug |
 
-The goals hold for a 32-bit and a 64-bit `usize`, but `alloc`'s proof is only about 64 bits. Rattle refuses [15 planted bugs](rattle/rangemap/bugs.py) in what is joined and where a range ends.
+The goals hold for a 32-bit and a 64-bit `usize`, but `alloc`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
 
 It differs from Rust's `rangemap` in what it does with an empty range, which has no keys: Rust's panics. It gives ranges by value, and has no `union`, `intersection` or `into_iter`, which moq doesn't use. `mir2rs` exports no type parameters, so safe Rust gets only [`Keys`](rattle/rangemap/src/export.rt), a set.
 
-**For any `BTreeMap`:** [`one_sided.rt`](rattle/rangemap/src/one_sided.rt) finds the entry at a key, or next to it, with a contract that says which. [Its lemmas](rattle/rangemap/specs/Lemmas/OneSided.antt) also say that `range(k..)`, `range(..=k)` and `range_mut(..k)` never panic, though `auto` proved that by itself wherever we tried.
+**For any `BTreeMap`:** [`one_sided.rt`](rattle/rangemap/src/one_sided.rt) finds the entry at a key, or next to it, with a contract that says which, and for `before_mut` also what writing to it does to the map. [Its lemmas](rattle/rangemap/specs/Lemmas/OneSided.antt) also say that `range(k..)`, `range(..=k)` and `range_mut(..k)` never panic, though `auto` proved that by itself wherever we tried.
 
 ## Waiting
 

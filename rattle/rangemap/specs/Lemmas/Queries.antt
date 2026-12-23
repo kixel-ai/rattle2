@@ -1,7 +1,7 @@
 -- What the runs in a range, and the gaps between them, amount to.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
-from Rattle.core.specs.Sequences.Slice.Bound use Excluded, Included, Unbounded
+from Rattle.core.specs.Sequences.Slice.Bound use Included, Unbounded
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsEquivalence, IsPartialEquivalence, Less, Ordering, nat_cmp
 from Rattle.rangemap.specs.Lemmas.OneSided use drop_below, take_below
 from Rattle.rangemap.specs.Lemmas.Ranges use at_has, in_rest, one_has, rest_kept
@@ -134,10 +134,6 @@ mod _ {V : Type 0} where
 
   pub in_all : (runs : Runs V) → in_range nat_cmp runs Unbounded Unbounded ≡ runs
   in_all runs = take-length runs
-
-  pub in_none : (runs : Runs V) → in_range nat_cmp runs Unbounded (Excluded 0) ≡ []
-  in_none [] = refl
-  in_none (run ∷ rest) = grind_qf
 
   -- ---- Which runs fit a kind of range
 

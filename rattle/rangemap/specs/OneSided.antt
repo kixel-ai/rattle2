@@ -15,6 +15,14 @@ mod _ {K V : Type 0} (cmp : K → K → Ordering) (key : K) (map : List (K × V)
       × (cmp key it.0 ≢ Less)
       × ((k : K) (v : V) → lookup (cmp k) map ≡ some v → cmp it.0 k ≡ Less → cmp key k ≡ Less)
 
+  -- The entry with the largest key below this one, if there is one.
+  abbrev pub IsBefore : Option (K × V) → Type 0
+  IsBefore none = (k : K) (v : V) → lookup (cmp k) map ≡ some v → cmp key k ≢ Greater
+  IsBefore (some it) =
+      (lookup (cmp it.0) map ≡ some it.1)
+      × (cmp key it.0 ≡ Greater)
+      × ((k : K) (v : V) → lookup (cmp k) map ≡ some v → cmp it.0 k ≡ Less → cmp key k ≢ Greater)
+
   -- The entry with the smallest key that isn't below this one, if there is one.
   abbrev pub IsAtOrAfter : Option (K × V) → Type 0
   IsAtOrAfter none = (k : K) (v : V) → lookup (cmp k) map ≡ some v → cmp key k ≡ Greater

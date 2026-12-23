@@ -104,6 +104,13 @@ BUGS = {
         "return None;",
         ["`iter-impl-Iterator-for-Gaps-a-R-V-next` has goals", "goal returns-else-next,"],
     ),
+    # ---- One-sided ranges
+    "before_mut_gives_the_key_itself": (
+        "one_sided.rt",
+        "map.range_mut((Unbounded, Excluded(key))).next_back()",
+        "map.range_mut((Unbounded, Included(key))).next_back()",
+        ["differ only where one has `Less` (expected) and the other has `Greater` (found)"],
+    ),
 }
 
 

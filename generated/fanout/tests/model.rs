@@ -222,6 +222,10 @@ fn a_simple_log_agrees() {
         closed,
     } = reached;
     if !cfg!(miri) {
-        assert!([read, lags, expired, refused, closed].iter().all(|&it| it > 100));
+        assert!(
+            [read, lags, expired, refused, closed]
+                .iter()
+                .all(|&it| it > 100)
+        );
     }
 }

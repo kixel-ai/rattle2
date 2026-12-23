@@ -211,7 +211,10 @@ fn each_bug_is_seen() {
             .unwrap();
         let printed = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{name} passed");
-        assert!(printed.contains(message), "{name} failed otherwise: {printed}");
+        assert!(
+            printed.contains(message),
+            "{name} failed otherwise: {printed}"
+        );
     }
 }
 

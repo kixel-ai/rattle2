@@ -17,6 +17,6 @@ bench) kind=threads ;;
 	;;
 esac
 for by in moq-net moq-ring rattle rattle-per-worker; do
-	for workers in 1 4 16; do echo "benches/fanout.rs::$kind[$by/$workers]"; done
+	for workers in 1 4 16; do echo "benches/fanout.rs::${kind}[$by/$workers]"; done
 done >"$list"
 swole "$@" --benchmarks "$list" -- --bench fanout

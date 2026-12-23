@@ -7,7 +7,6 @@ The Rust crate generated from our native Rattle [`kongest`](/rattle/kongest) via
 ## Plan
 
 - `moq` depends on `rs/kongest` by path, which a cargo patch doesn't replace. Copy the generated crate into that directory of a throwaway `moq` checkout (never committed) and keep `moq`'s `lab` controllers building against it.
-- `mir2rs` can't yet give safe Rust a type that owns something, so extend it first: [kixel-ai/rattle2#14](https://github.com/kixel-ai/rattle2/issues/14).
 - Run tests in debug (`ub_checks` active), release, and under ASan or Miri (to catch raw-pointer offset bugs); seeded simulations must match the original bit-for-bit.
 - Compare with `swole sim` on `kuic`'s benches and explain each difference (expect ~0–1.3% fewer instructions in median cases).
 - Build and test for `aarch64` and `wasm32-wasip1` too.
@@ -18,3 +17,7 @@ The Rust crate generated from our native Rattle [`kongest`](/rattle/kongest) via
 
 - linux - Rattle only runs on x86-64 Linux
 - x86_64
+
+## Required
+
+- [Export owned Drop types, borrows, and Send/Sync in mir2rs](/quest/m1/mir2rs-owned.md) - safe Rust wrappers and inherent methods for owned congestion controllers (`Bbr3`, `Cubic`)

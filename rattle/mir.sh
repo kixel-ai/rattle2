@@ -26,7 +26,7 @@ for name in ("shown", "exports", "interpreted"): print(*config.get(name, []))' "
 	# The sandbox could plant links in its folders, so we never open a file there. The results come through a pipe, and
 	# go only to files with these names.
 	rattle/sandbox.sh --offline --proofs /ours/print.sh "$folder" "${libraries[*]}" "${lists[@]}" <"$out/cases.txt" | awk -v out="$out" '
-		/^== / { file = ""; if ($2 ~ /^(shown|program)\.mir$|^[a-z_]+\.txt$/ && $2 != "cases.txt") file = out "/" $2; next }
+		/^== / { file = ""; if ($2 ~ /^(shown|program)\.mir$|^[a-z0-9_]+\.txt$/ && $2 != "cases.txt") file = out "/" $2; next }
 		file { print > file }'
 	echo "$sources" >"$out/sources.sha256"
 	cargo run -q -p mir2rs -- "generated/$program/mir2rs.toml"

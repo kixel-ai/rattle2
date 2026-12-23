@@ -33,7 +33,7 @@ fn unit(nalu: &Nalu<'_>, parser: &mut Parser, independent: &mut Option<SliceHead
     out.byte(nalu.kind());
     out.byte(nalu.layer());
     out.byte(nalu.temporal_id());
-    out.number((nalu.data().len() % 0x1_0000_0000) as u32);
+    out.number(nalu.data().len().min(0xffff_ffff) as u32);
     let kind = nalu.kind();
     if kind == nal::VPS {
         match Vps::parse(nalu) {

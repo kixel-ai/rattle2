@@ -40,6 +40,12 @@ wire-saturating|moq_wire|interpreter|debug|ops.rs|format!("{a}.saturating_{name}
 wire-precondition|moq_wire|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wire-bounds|moq_wire|interpreter paths_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 wire-leak|moq_wire|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+rtmp-remainder|kodecs_rtmp_wire|interpreter|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
+rtmp-bounds|kodecs_rtmp_wire|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|left == right
+rtmp-leak|kodecs_rtmp_wire|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+h265-remainder|kodecs_h265|interpreter|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
+h265-precondition|kodecs_h265|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+h265-leak|kodecs_h265|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them

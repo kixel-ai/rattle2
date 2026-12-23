@@ -96,19 +96,23 @@ comb mode:
 moq patch what:
     quest gate generated/kongest/moq.sh {{ patch }} {{ what }}
 
-# Compare the ported sources with one snapshot of moq main (commit, blob ID, path).
+# Compare the ported sources with one snapshot each of moq's and kodecs' main (commit, blob ID, path).
 drift:
     #!/usr/bin/env bash
     set -euo pipefail
-    head=$(gh api repos/moq-dev/moq/commits/main --jq .sha)
     changed=0
-    while read -r base blob path; do
-        current=$(gh api "repos/moq-dev/moq/contents/$path?ref=$head" --jq .sha)
-        if [[ "$current" != "$blob" ]]; then
-            echo "$path changed between $base and $head" >&2
-            changed=1
-        fi
-    done <rattle/moq.tsv
+    for repo in moq kodecs; do
+        head=$(gh api "repos/moq-dev/$repo/commits/main" --jq .sha)
+        while read -r base blob path; do
+            if ! current=$(gh api "repos/moq-dev/$repo/contents/$path?ref=$head" --jq .sha); then
+                echo "$repo's $path is gone in $head, or GitHub didn't answer" >&2
+                changed=1
+            elif [[ "$current" != "$blob" ]]; then
+                echo "$repo's $path changed between $base and $head" >&2
+                changed=1
+            fi
+        done <"rattle/$repo.tsv"
+    done
     exit "$changed"
 
 # Check the native path contracts and theorems with the pinned Rattle.
@@ -138,3 +142,22 @@ wire-sim:
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
     quest gate python3 -I rattle/moq_wire/bugs.py
+
+# Compare rattle/kodecs_h265 and rattle/kodecs_rtmp_wire with kodecs' own crates, on random inputs for this many seconds. It gets kodecs from GitHub.
+kodecs seconds="20":
+    parity/kodecs/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs/Cargo.toml -- {{ seconds }}
+
+# Record what kodecs' own crates answer, which `just ci` compares with ours. Then run `just mir kodecs_h265 kodecs_rtmp_wire`.
+kodecs-record:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    parity/kodecs/fetch.sh
+    for crate in kodecs_h265 kodecs_rtmp_wire; do
+        quest gate cargo run --profile fuzz --manifest-path parity/kodecs/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
+        mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
+    done
+
+# Check that Rattle refuses planted bugs in rattle/kodecs_h265 and rattle/kodecs_rtmp_wire. `just mir` proves them.
+kodecs-bugs *crates: toolchain
+    quest gate python3 -I rattle/kodecs_bugs.py {{ crates }}

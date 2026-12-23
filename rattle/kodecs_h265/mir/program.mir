@@ -8194,7 +8194,7 @@ fn kodecs_h265::cases::unit(_0: non_null, _1: non_null, _2: non_null, _3: non_nu
     _16 = call "kodecs_h265::trace::impl-Trace::byte"(_14, _15)
     _22 = call "kodecs_h265::nal::impl-Nalu-a::data"(_0)
     _21 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_22)
-    _20 = rem.strict usize _21, 4294967296:usize
+    _20 = call "core::cmp::impl-usize::min"(_21, 4294967295:usize)
     _19 = cast usize -> u32 _20
     _18 = address_of *(_3: t0)
     _23 = call "kodecs_h265::trace::impl-Trace::number"(_18, _19)

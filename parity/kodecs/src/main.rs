@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
+mod h265;
 mod rtmp;
 
 /// A function of both, and inputs for it.
@@ -17,7 +18,7 @@ struct Target {
     ours: fn(&[u8]) -> Option<Vec<u8>>,
     input: fn(&mut StdRng) -> Vec<u8>,
     /// What kind of an answer it is, to see that the inputs reach each.
-    label: fn(&[u8]) -> &'static str,
+    label: fn(&[u8]) -> String,
     /// How many inputs of each kind to record.
     recorded: usize,
 }
@@ -31,6 +32,7 @@ fn main() {
     {
         let root = Path::new(".tmp/kodecs");
         return match name.as_str() {
+            "kodecs_h265" => record(h265::TARGETS, h265::captures(root)),
             "kodecs_rtmp_wire" => record(rtmp::TARGETS, rtmp::captures(root)),
             _ => panic!("{name} has nothing to record"),
         };
@@ -39,14 +41,14 @@ fn main() {
         .first()
         .map_or(5, |it| it.parse().expect("seconds, or `record`"));
     std::thread::scope(|scope| {
-        for target in rtmp::TARGETS {
+        for target in h265::TARGETS.iter().chain(rtmp::TARGETS) {
             scope.spawn(move || fuzz(target, Duration::from_secs(seconds)));
         }
     });
 }
 
 /// Compares one input, and gives the kind of its answer.
-fn compare(target: &Target, input: &[u8]) -> &'static str {
+fn compare(target: &Target, input: &[u8]) -> String {
     let real = (target.real)(input);
     let ours = (target.ours)(input);
     assert!(
@@ -54,7 +56,7 @@ fn compare(target: &Target, input: &[u8]) -> &'static str {
         "{} of {input:02x?}\nreal {real:02x?}\nours {ours:02x?}",
         target.name
     );
-    real.map_or("refused", |it| (target.label)(&it))
+    real.map_or("refused".into(), |it| (target.label)(&it))
 }
 
 fn fuzz(target: &Target, time: Duration) {
@@ -67,7 +69,7 @@ fn fuzz(target: &Target, time: Duration) {
             .or_default() += 1;
     }
     let count: u64 = kinds.values().sum();
-    println!("{}: {count} inputs agree: {kinds:?}", target.name);
+    println!("{}: {count} inputs agree: {kinds:#?}", target.name);
 }
 
 fn record(targets: &[Target], more: Vec<(&'static str, Vec<u8>)>) {

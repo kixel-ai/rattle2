@@ -85,6 +85,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs-h264"
+version = "0.5.3"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "kodecs-h265"
+version = "0.4.1"
+dependencies = [
+ "kodecs-h264",
+ "thiserror",
+]
+
+[[package]]
 name = "kodecs-rtmp"
 version = "0.4.2"
 dependencies = [
@@ -94,6 +109,10 @@ dependencies = [
  "rind",
  "thiserror",
 ]
+
+[[package]]
+name = "kodecs_h265"
+version = "0.0.0"
 
 [[package]]
 name = "kodecs_rtmp_wire"
@@ -139,7 +158,9 @@ name = "parity-kodecs"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "kodecs-h265",
  "kodecs-rtmp",
+ "kodecs_h265",
  "kodecs_rtmp_wire",
  "rand",
 ]

@@ -22,12 +22,15 @@ pub const TARGETS: &[Target] = &[
         real: |bytes| Some(amf0(bytes)),
         ours: |bytes| Some(kodecs_rtmp_wire::amf0(bytes).bytes().to_vec()),
         input: amf0_input,
-        label: |answer| match answer[0] {
-            1 => "values",
-            200 => "too deep",
-            201 => "unknown marker",
-            202 => "too short",
-            _ => "not UTF-8",
+        label: |answer| {
+            match answer[0] {
+                1 => "values",
+                200 => "too deep",
+                201 => "unknown marker",
+                202 => "too short",
+                _ => "not UTF-8",
+            }
+            .into()
         },
         recorded: 25,
     },
@@ -40,7 +43,7 @@ pub const TARGETS: &[Target] = &[
             canonical(ours.bytes())
         },
         input: amf0_input,
-        label: |_| "values",
+        label: |_| "values".into(),
         recorded: 0,
     },
     Target {
@@ -48,12 +51,17 @@ pub const TARGETS: &[Target] = &[
         real: handshake,
         ours: |bytes| Some(kodecs_rtmp_wire::handshake(bytes)?.bytes().to_vec()),
         input: handshake_input,
-        label: |answer| match answer {
-            // Two whole packets of ours, so it answered. Only a signed answer isn't what the peer sent.
-            [.., 1, _, _, _, _] | [.., 1] if answer.len() == 2 * 1536 + 7 => "complete, nothing left",
-            [.., 2] => "refused",
-            _ if answer.len() < 2 * 1536 => "in packet 1",
-            _ => "in packet 2, or complete",
+        label: |answer| {
+            match answer {
+                // Two whole packets of ours, so it answered. Only a signed answer isn't what the peer sent.
+                [.., 1, _, _, _, _] | [.., 1] if answer.len() == 2 * 1536 + 7 => {
+                    "complete, nothing left"
+                }
+                [.., 2] => "refused",
+                _ if answer.len() < 2 * 1536 => "in packet 1",
+                _ => "in packet 2, or complete",
+            }
+            .into()
         },
         recorded: 6,
     },
@@ -62,13 +70,16 @@ pub const TARGETS: &[Target] = &[
         real: |bytes| Some(chunks(bytes)),
         ours: |bytes| Some(kodecs_rtmp_wire::chunks(bytes).bytes().to_vec()),
         input: chunks_input,
-        label: |answer| match answer {
-            [.., 200, _, _, _, _, 205] => "no previous chunk",
-            [.., 201, 205] => "too many streams",
-            [.., 202, 205] => "too many bytes",
-            [.., 204, _, _, _, _, 205] => "inconsistent",
-            [_, _, _, _] => "no message",
-            _ => "messages",
+        label: |answer| {
+            match answer {
+                [.., 200, _, _, _, _, 205] => "no previous chunk",
+                [.., 201, 205] => "too many streams",
+                [.., 202, 205] => "too many bytes",
+                [.., 204, _, _, _, _, 205] => "inconsistent",
+                [_, _, _, _] => "no message",
+                _ => "messages",
+            }
+            .into()
         },
         recorded: 25,
     },
@@ -80,10 +91,13 @@ pub const TARGETS: &[Target] = &[
             let count = 8 * rng.random_range(0..24);
             random(rng, count)
         },
-        label: |answer| match answer {
-            [.., 200, _, _, _, _, 205] => "no previous chunk",
-            [.., 204, _, _, _, _, 205] => "inconsistent",
-            _ => "messages",
+        label: |answer| {
+            match answer {
+                [.., 200, _, _, _, _, 205] => "no previous chunk",
+                [.., 204, _, _, _, _, 205] => "inconsistent",
+                _ => "messages",
+            }
+            .into()
         },
         recorded: 60,
     },
@@ -107,7 +121,45 @@ pub fn captures(root: &Path) -> Vec<(&'static str, Vec<u8>)> {
             all.push(("chunks", input));
         }
     }
+    all.extend(edges().into_iter().map(|it| ("chunks", it)));
     all
+}
+
+/// Streams right at a limit and just past it, which random ones hardly meet.
+fn edges() -> Vec<Vec<u8>> {
+    const LONGEST: u32 = 0xff_ffff;
+    fn full(csid: u8, length: u32, kind: u8, data: &[u8]) -> Vec<u8> {
+        let length = length.to_be_bytes();
+        [
+            &[
+                csid, 0, 0, 0, length[1], length[2], length[3], kind, 1, 0, 0, 0,
+            ],
+            data,
+        ]
+        .concat()
+    }
+    // All chunks after it have 1 byte.
+    let start = [&[0][..], &full(2, 4, 1, &1_u32.to_be_bytes())].concat();
+    let open = |csids: std::ops::Range<u8>| -> Vec<u8> {
+        csids
+            .flat_map(|csid| full(csid, LONGEST, 9, &[csid]))
+            .collect()
+    };
+    let abort = [&full(2, 4, 2, &[0])[..], &[0xc2, 0, 0xc2, 0, 0xc2, 3]].concat();
+    let short = full(3, 3, 9, &[1]);
+    vec![
+        // 4 of the longest messages are all that we keep.
+        [&start[..], &open(3..7)].concat(),
+        [&start[..], &open(3..8)].concat(),
+        // One that ends makes room for another.
+        [&start[..], &open(3..7), &abort, &open(7..8)].concat(),
+        [&start[..], &open(3..7), &abort, &open(7..9)].concat(),
+        // A header in the middle of a message that changes nothing, its length, or its kind.
+        [&start[..], &short, &[0x43, 0, 0, 0, 0, 0, 3, 9, 2, 0xc3, 3]].concat(),
+        [&start[..], &short, &[0x43, 0, 0, 0, 0, 0, 2, 9, 2]].concat(),
+        [&start[..], &short, &[0x43, 0, 0, 0, 0, 0, 4, 9, 2]].concat(),
+        [&start[..], &short, &[0x43, 0, 0, 0, 0, 0, 3, 8, 2]].concat(),
+    ]
 }
 
 fn put(out: &mut Vec<u8>, number: u32) {
@@ -259,7 +311,11 @@ fn encoded(bytes: &[u8]) -> Option<Vec<u8>> {
     let values: Vec<_> = Values::decode(bytes).ok()?.map(owned).collect();
     let real = serialize(&values).expect("it was read");
     // Where nothing has an order to choose, the bytes themselves have to be the same.
-    if is_ordered(&Values::decode(bytes).expect("it was read").collect::<Vec<_>>()) {
+    if is_ordered(
+        &Values::decode(bytes)
+            .expect("it was read")
+            .collect::<Vec<_>>(),
+    ) {
         let ours = kodecs_rtmp_wire::amf0_encoded(bytes).expect("the real one wrote it");
         assert_eq!(real, ours.bytes(), "encoded {bytes:02x?}");
     }
@@ -317,7 +373,11 @@ fn amf0_value(rng: &mut StdRng, depth: usize, out: &mut Vec<u8>) {
         4 => out.push(5),
         5 => out.push(6),
         // Rarely a marker that nobody knows.
-        6 => out.push(if rng.random_ratio(1, 20) { rng.random() } else { 5 }),
+        6 => out.push(if rng.random_ratio(1, 20) {
+            rng.random()
+        } else {
+            5
+        }),
         7 | 8 => {
             let count = rng.random_range(0..5_u32);
             out.push(10);
@@ -603,13 +663,16 @@ fn chunks_input(rng: &mut StdRng) -> Vec<u8> {
         let mut promised = None;
         if format < 3 {
             let time: u32 = [0, 1, 40, 0xff_fffe, 0xff_ffff][rng.random_range(0..5)];
-            extended = (time == 0xff_ffff).then(|| {
-                [0, 5, 0xff_ffff, 0x100_0000, u32::MAX][rng.random_range(0..5)]
-            });
+            extended = (time == 0xff_ffff)
+                .then(|| [0, 5, 0xff_ffff, 0x100_0000, u32::MAX][rng.random_range(0..5)]);
             out.extend_from_slice(&time.to_be_bytes()[1..]);
         }
         if format < 2 {
-            kind = if many { 9 } else { [1, 2, 3, 8, 9, 20][rng.random_range(0..6)] };
+            kind = if many {
+                9
+            } else {
+                [1, 2, 3, 8, 9, 20][rng.random_range(0..6)]
+            };
             length = match kind {
                 1 | 2 => 4,
                 _ if many => 0,
@@ -640,8 +703,8 @@ fn chunks_input(rng: &mut StdRng) -> Vec<u8> {
                 }
                 csid
             } else {
-                let size = [0, 1, 7, 128, 130, 4096, 0x7fff_ffff, 0x8000_0000]
-                    [rng.random_range(0..8)];
+                let size =
+                    [0, 1, 7, 128, 130, 4096, 0x7fff_ffff, 0x8000_0000][rng.random_range(0..8)];
                 if (1..0x8000_0000).contains(&size) {
                     max_chunk = size as usize;
                 }
@@ -685,8 +748,7 @@ fn serializer(bytes: &[u8]) -> Vec<u8> {
         let &[what, options, stream, low, high, time, scale, fill] = step else {
             unreachable!()
         };
-        timestamp =
-            timestamp.wrapping_add(u32::from(time).rotate_right(u32::from(scale % 32)));
+        timestamp = timestamp.wrapping_add(u32::from(time).rotate_right(u32::from(scale % 32)));
         let size = u32::from(low) + u32::from(high) * 256;
         if what % 16 == 0 {
             let size = size | u32::from(options / 128) << 31;

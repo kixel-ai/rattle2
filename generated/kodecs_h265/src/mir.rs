@@ -11874,7 +11874,7 @@ pub unsafe fn f116_unit(mut _0: *mut u8, mut _1: *mut u8, mut _2: *mut u8, mut _
     _16 = f78_byte(_14, _15);
     _22 = f6_data(_0);
     _21 = f32_len(_22);
-    _20 = rt::Int::rem(_21, { const WORD: usize = rt::word(4294967296u64); WORD });
+    _20 = f204_min(_21, 4294967295usize);
     _19 = rt::exact!(_20, usize, u32);
     _18 = _3;
     _23 = f82_number(_18, _19);

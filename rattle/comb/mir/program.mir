@@ -1330,6 +1330,7 @@ fn "comb::impl-TryFrom-a-MaybeNan-f32-for-Window-a::try_from"(_0: t4) -> t2 {
 }
 
 fn "core::option::impl-Option-T::is_some"<t0>(_0: non_null) -> bool {
+    hint inline
     term t1 = core::option::Option<t0>
     let _1: bool
     let _2: non_null
@@ -1356,6 +1357,7 @@ fn "core::option::impl-Option-T::is_some"<t0>(_0: non_null) -> bool {
 }
 
 fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     let _1: usize
     let _2: non_null
@@ -1371,6 +1373,7 @@ fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
 }
 
 fn "core::num::impl-MaybeNan-f32::new"(_0: f32) -> maybe_nan_f32 {
+    hint inline
     term t0 = f32
     term t1 = maybe_nan_f32
     let _1: maybe_nan_f32
@@ -1387,6 +1390,7 @@ fn "core::num::impl-MaybeNan-f32::new"(_0: f32) -> maybe_nan_f32 {
 }
 
 fn "comb::impl-Fade::is_same"(_0: non_null) -> bool {
+    hint inline
     term t0 = comb::Filter
     term t1 = comb::Fade
     term t2 = comb::Tapset
@@ -1449,6 +1453,7 @@ fn "comb::impl-Fade::is_same"(_0: non_null) -> bool {
 }
 
 fn "comb::impl-Filter::taps"(_0: t1) -> t0 {
+    hint inline
     term t0 = comb::Taps
     term t1 = comb::Filter
     term t2 = f32

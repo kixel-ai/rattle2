@@ -43,8 +43,9 @@ const LINTS: &str = "\
 fn module(items: &str) -> String {
     format!(
         "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\n\nuse crate::rt;\n\n\
-         #[cfg(not(all(target_endian = \"little\", any(target_pointer_width = \"64\", target_arch = \"wasm32\"))))]\n\
-         compile_error!(\"mir2rs translates for little-endian targets with 64 bits, and for wasm32\");\n\n{items}"
+         #[cfg(not(all(target_endian = \"little\", any(target_pointer_width = \"64\", target_arch = \"wasm32\", target_arch = \"arm\"))))]\n\
+         compile_error!(\"mir2rs translates for little-endian targets with 64 bits, and for wasm32 and arm\");\n\n\
+         const _: () = {{ rt::check_layout::<u64>(8, 8); rt::check_layout::<f64>(8, 8); }};\n\n{items}"
     )
 }
 

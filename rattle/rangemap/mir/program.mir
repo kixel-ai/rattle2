@@ -366,6 +366,7 @@ impl "std::collections::btree_map::impl-Drop-for-BTreeMap-K-V"<t0, t1, t2, t3, t
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V::new"<t0, t1, t2>() -> t3 {
+    hint inline
     term t3 = std::collections::btree_map::BTreeMap<t0, t1, t2>
     term t4 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
     term t5 = std::collections::btree_map::raw::RawMap<t0, t1>
@@ -495,6 +496,7 @@ fn rangemap::one_sided::before_mut<t0, t1, t2>(_0: non_null, _1: non_null) -> t5
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -526,6 +528,7 @@ fn rangemap::cases::fold(_0: u64, _1: u64) -> u64 {
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t1, t2, t3, t4>(_0: non_null, _1: t0, _2: t1) -> t5 {
+    hint inline
     term t5 = core::option::Option<t1>
     term t6 = std::collections::btree_map::BTreeMap<t0, t1, t2>
     term t7 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
@@ -546,6 +549,7 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t1, t2, t3, t4
 }
 
 fn "core::slice::iter::Iter::impl-Drop::drop"<t0>(_0: non_null) -> unit {
+    hint inline
     term t1 = core::slice::iter::Iter<t0>
     let _1: non_null
     let _2: non_null
@@ -559,6 +563,7 @@ fn "core::slice::iter::Iter::impl-Drop::drop"<t0>(_0: non_null) -> unit {
 }
 
 fn "std::collections::btree_map::impl-Drop-for-BTreeMap-K-V::drop"<t0, t1, t2, t3, t4>(_0: non_null) -> unit {
+    hint inline
     term t5 = std::collections::btree_map::BTreeMap<t0, t1, t4>
     term t6 = std::collections::btree_map::sorted::Sorted<t0, t1, t4>
     term t7 = impl "std::collections::btree_map::sorted::impl-Drop-for-Sorted-K-V"<t0, t1, t2, t3, t4>
@@ -691,6 +696,7 @@ fn "rangemap::set::impl-Set-R::new"<t0, t1>() -> t2 {
 }
 
 fn "core::slice::nested::impl-RefSlice-a-T::as_chunks"<t0, t1>(_0: t4, _1: t6) -> t5 {
+    hint inline
     term t2 = [t0; t1]
     term t3 = core::slice::RefSlice<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -1149,6 +1155,7 @@ fn "core::ops::range::impl-RangeInclusive-T::new"<t0>(_0: t0, _1: t0) -> t1 {
 }
 
 fn "rangemap::set::Set::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
+    hint inline
     term t3 = rangemap::set::Set<t0, t1>
     term t4 = unit
     term t5 = impl "core::cmp::impl-Eq-for"
@@ -1169,6 +1176,7 @@ fn "rangemap::set::Set::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
 }
 
 fn "rangemap::map::Map::impl-Drop::drop"<t0, t1, t2, t3, t4, t5>(_0: non_null) -> unit {
+    hint inline
     term t6 = rangemap::map::Map<t0, t1, t2, t3>
     term t7 = rangemap::runs::Runs<t1, t3>
     term t8 = impl "rangemap::runs::Runs::impl-Drop"<t1, t3, t5>
@@ -1206,6 +1214,7 @@ impl "core::cmp::scalars::impl-PartialOrd-for-u8" {
 }
 
 fn "core::cmp::scalars::impl-Ord-for-u8::cmp"(_0: non_null, _1: non_null) -> t0 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = u8
     term t2 = generated_5515cc7a453fbe40<t1, t1>
@@ -1247,6 +1256,7 @@ fn "core::cmp::scalars::impl-Ord-for-u8::cmp"(_0: non_null, _1: non_null) -> t0 
 }
 
 fn "core::cmp::scalars::impl-Ord-for-u8::cmp_in_bulk"(_0: t4, _1: t4) -> t2 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = bool
     term t2 = core::result::Result<t0, t1>
@@ -1396,6 +1406,7 @@ fn "core::slice::iter::impl-Iterator-for-Iter-a-T::last"<t0, t1, t2>(_0: t5) -> 
 }
 
 fn "core::ops::impl-Drop-for-T::drop"<t0>(_0: non_null) -> unit {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -1408,6 +1419,7 @@ fn "core::ops::impl-Drop-for-T::drop"<t0>(_0: non_null) -> unit {
 }
 
 fn "core::ops::impl-Drop-for-T::drops_nothing"<t0>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -1422,6 +1434,7 @@ fn "core::ops::impl-Drop-for-T::drops_nothing"<t0>() -> bool {
 }
 
 fn core::ops::Drop::drops_nothing<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -1498,6 +1511,7 @@ impl "std::collections::btree_map::iter::impl-Drop-for-RangeMut-a-K-V"<t0, t1> {
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V::range_mut"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> t6 {
+    hint inline
     term t6 = std::collections::btree_map::iter::RangeMut<t0, t1>
     term t7 = std::collections::btree_map::position::Position
     term t8 = generated_5515cc7a453fbe40<t7, t7>
@@ -1536,6 +1550,7 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::range_mut"<t0, t1, t2, t3, t
 }
 
 fn "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-RangeMut-a-K-V::next_back"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -1557,6 +1572,7 @@ fn "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-RangeMut-a-K
 }
 
 fn "std::collections::btree_map::iter::impl-Drop-for-RangeMut-a-K-V::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = std::collections::btree_map::iter::RangeMut<t0, t1>
     term t3 = std::collections::btree_map::lending::EntriesMut<t0, t1>
     term t4 = impl "std::collections::btree_map::lending::impl-Drop-for-EntriesMut-a-K-V"<t0, t1>
@@ -1574,6 +1590,7 @@ fn "std::collections::btree_map::iter::impl-Drop-for-RangeMut-a-K-V::drop"<t0, t
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -1625,6 +1642,7 @@ impl "std::collections::btree_map::sorted::impl-Drop-for-Sorted-K-V"<t0, t1, t2,
 }
 
 fn "std::collections::btree_map::sorted::impl-Drop-for-Sorted-K-V::drop"<t0, t1, t2, t3, t4>(_0: non_null) -> unit {
+    hint inline
     term t5 = std::collections::btree_map::sorted::Sorted<t0, t1, t4>
     term t6 = std::collections::btree_map::raw::RawMap<t0, t1>
     term t7 = impl "std::collections::btree_map::raw::impl-Drop-for-RawMap-K-V"<t0, t1, t2, t3>
@@ -1756,6 +1774,7 @@ fn "rangemap::shape::impl-Shape-for-RangeInclusive-u64::from_closed"(_0: u64, _1
 }
 
 fn "core::ops::range::Range::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::ops::range::Range<t0>
     let _1: non_null
     let _2: non_null
@@ -1773,6 +1792,7 @@ fn "core::ops::range::Range::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "core::ops::range::Range::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -1788,6 +1808,7 @@ fn "core::ops::range::Range::impl-Drop::drops_nothing"<t0, t1>() -> bool {
 }
 
 fn "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::ops::range::RangeInclusive<t0>
     let _1: non_null
     let _2: non_null
@@ -1805,6 +1826,7 @@ fn "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t1>(_0: non_null) -> 
 }
 
 fn "std::string::String::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = std::string::String
     term t1 = u8
     term t2 = alloc::alloc::Global
@@ -1857,6 +1879,7 @@ impl "core::cmp::impl-Eq-for" {
 }
 
 fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     let _1: usize
     let _2: non_null
@@ -1872,6 +1895,7 @@ fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
 }
 
 fn core::slice::nested::whole_chunks(_0: usize, _1: usize, _2: t0) -> usize {
+    hint inline
     term t0 = core::panicking::Location
     term t1 = core::str::RefStr
     term t2 = u8
@@ -1906,6 +1930,7 @@ fn core::slice::nested::whole_chunks(_0: usize, _1: usize, _2: t0) -> usize {
 }
 
 fn "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     term t3 = non_null
@@ -1945,6 +1970,7 @@ fn "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0: t1, _1: usize) -> t2 {
 }
 
 fn core::slice::nested::group<t0, t1>(_0: t4, _1: usize) -> t3 {
+    hint inline
     term t2 = [t0; t1]
     term t3 = core::slice::RefSlice<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -2195,6 +2221,7 @@ static "rangemap::cases::act::string-2": t0 {
 }
 
 fn "std::string::impl-From-str-for-String::from"(_0: t1) -> t0 {
+    hint inline
     term t0 = std::string::String
     term t1 = core::str::RefStr
     let _1: t0
@@ -2520,6 +2547,7 @@ fn "rangemap::iter::impl-Iterator-for-Iter-a-R-V::next"<t0, t1, t2>(_0: non_null
 }
 
 fn "std::string::impl-Clone-for-String::clone"(_0: non_null) -> t0 {
+    hint inline
     term t0 = std::string::String
     term t1 = core::str::RefStr
     let _1: t0
@@ -2627,6 +2655,7 @@ fn "rangemap::map::impl-Extend-R-V-for-Map-R-V::extend"<t0, t1, t2, t3, t4, t5, 
 }
 
 fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::option::Option<t0>
     let _1: non_null
     let _2: non_null
@@ -2653,6 +2682,7 @@ fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "rangemap::iter::Iter::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
+    hint inline
     term t3 = rangemap::iter::Iter<t0, t1, t2>
     term t4 = u64
     term t5 = generated_5515cc7a453fbe40<t4, t1>
@@ -3532,6 +3562,7 @@ impl "rangemap::runs::Runs::impl-Drop"<t0, t1, t2> {
 }
 
 fn "rangemap::runs::Runs::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
+    hint inline
     term t3 = rangemap::runs::Runs<t0, t1>
     term t4 = u64
     term t5 = generated_5515cc7a453fbe40<t4, t0>
@@ -3564,6 +3595,7 @@ impl "core::cmp::scalars::impl-PartialEq-for-u8" {
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-u8::partial_cmp"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u8
@@ -3610,6 +3642,7 @@ fn "core::cmp::scalars::impl-PartialOrd-for-u8::partial_cmp"(_0: non_null, _1: n
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-u8::partial_cmp_in_bulk"(_0: t5, _1: t5) -> t3 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = bool
@@ -3677,6 +3710,7 @@ impl "core::cmp::scalars::impl-Runs-for-u8" {
 }
 
 fn core::cmp::scalars::are_long(_0: t1, _1: t1) -> bool {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     let _2: bool
@@ -3715,6 +3749,7 @@ fn core::cmp::scalars::are_long(_0: t1, _1: t1) -> bool {
 }
 
 fn core::cmp::scalars::cmp_by_blocks<t0, t1>(_0: t5, _1: t5) -> t4 {
+    hint inline
     term t2 = core::cmp::Ordering
     term t3 = bool
     term t4 = core::result::Result<t2, t3>
@@ -3776,6 +3811,7 @@ fn core::cmp::scalars::cmp_by_blocks<t0, t1>(_0: t5, _1: t5) -> t4 {
 }
 
 fn core::slice::comparing::order(_0: t2, _1: t2) -> t0 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = u8
     term t2 = core::slice::RefSlice<t1>
@@ -4003,6 +4039,7 @@ fn "std::collections::btree_map::node::impl-Node-K-V::new"<t0, t1>() -> t2 {
 }
 
 fn std::collections::btree_map::search::NO_TREND() -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::search::Trend
     let _0: t0
     let _1: non_null
@@ -4129,6 +4166,7 @@ fn core::iter::traits::DoubleEndedIterator::nth_back<t0, t1, t2>(_0: non_null, _
 }
 
 fn "std::collections::btree_map::key_range::impl-RawMap-K-V::gaps_of"<t0, t1, t2, t3, t4>(_0: non_null, _1: non_null) -> t6 {
+    hint inline
     term t5 = std::collections::btree_map::position::Position
     term t6 = generated_5515cc7a453fbe40<t5, t5>
     term t7 = std::collections::btree_map::key_range::Ends<t0>
@@ -4171,6 +4209,7 @@ fn "std::collections::btree_map::key_range::impl-RawMap-K-V::gaps_of"<t0, t1, t2
 }
 
 fn "std::collections::btree_map::iter::impl-RawMap-K-V::range_mut_between"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t2 {
+    hint inline
     term t2 = std::collections::btree_map::iter::RangeMut<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = std::collections::btree_map::lending::EntriesMut<t0, t1>
@@ -4193,6 +4232,7 @@ fn "std::collections::btree_map::iter::impl-RawMap-K-V::range_mut_between"<t0, t
 }
 
 fn "std::collections::btree_map::lending::impl-EntriesMut-a-K-V::next_back"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -4225,6 +4265,7 @@ impl "std::collections::btree_map::lending::impl-Drop-for-EntriesMut-a-K-V"<t0, 
 }
 
 fn "std::collections::btree_map::lending::impl-Drop-for-EntriesMut-a-K-V::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = std::collections::btree_map::lending::EntriesMut<t0, t1>
     let _1: non_null
     let _2: non_null
@@ -4249,6 +4290,7 @@ impl "std::collections::ord_key::impl-Order-K-for-ByOrd"<t0, t1> {
 }
 
 fn "std::collections::btree_map::by_key::impl-RawMap-K-V-2::insert_by"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t0, _2: t1, _3: t4) -> t6 {
+    hint inline_never
     term t6 = core::option::Option<t1>
     term t7 = usize
     term t8 = core::result::Result<t7, t7>
@@ -4377,6 +4419,7 @@ impl "std::collections::btree_map::raw::impl-Drop-for-RawMap-K-V"<t0, t1, t2, t3
 }
 
 fn "std::collections::btree_map::raw::impl-Drop-for-RawMap-K-V::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
     term t4 = std::collections::btree_map::raw::RawMap<t0, t1>
     term t5 = std::collections::btree_map::node::Node<t0, t1>
     term t6 = impl "std::collections::btree_map::node::impl-Drop-for-Node-K-V"<t0, t1, t2, t3>
@@ -4433,6 +4476,7 @@ fn "std::collections::btree_map::raw::impl-Drop-for-RawMap-K-V::drop"<t0, t1, t2
 }
 
 fn "std::string::impl-PartialEq-for-String::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     term t0 = core::str::RefStr
     term t1 = impl "core::str::traits::impl-PartialEq-for-str"
     let _2: bool
@@ -4465,6 +4509,7 @@ fn "std::string::impl-PartialEq-for-String::eq"(_0: non_null, _1: non_null) -> b
 }
 
 fn core::cmp::PartialEq::eq_in_bulk<t0, t1>(_0: t4, _1: t4) -> t3 {
+    hint inline
     term t2 = bool
     term t3 = core::result::Result<t2, t2>
     term t4 = core::slice::RefSlice<t0>
@@ -4482,6 +4527,7 @@ fn core::cmp::PartialEq::eq_in_bulk<t0, t1>(_0: t4, _1: t4) -> t3 {
 }
 
 fn core::cmp::PartialEq::contains_in_bulk<t0, t1>(_0: t4, _1: non_null) -> t3 {
+    hint inline
     term t2 = bool
     term t3 = core::option::Option<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -4717,6 +4763,7 @@ static "core::slice::nested::whole_chunks::string-0": t0 {
 }
 
 fn core::panicking::abort(_0: t1, _1: t2) -> t0 {
+    hint inline_never
     term t0 = generated_7f443bcd057b90f4
     term t1 = core::str::RefStr
     term t2 = core::panicking::Location
@@ -4761,6 +4808,7 @@ fn core::panicking::abort(_0: t1, _1: t2) -> t0 {
 }
 
 fn core::slice::element<t0>(_0: non_null, _1: usize) -> non_null {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _2: non_null
@@ -4789,6 +4837,7 @@ fn core::slice::element<t0>(_0: non_null, _1: usize) -> non_null {
 }
 
 fn core::clone::Clone::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
+    hint inline
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -4806,6 +4855,7 @@ fn core::clone::Clone::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
 }
 
 fn core::clone::Clone::fill_in_bulk<t0, t1>(_0: t3, _1: non_null) -> bool {
+    hint inline
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     let _2: bool
@@ -5104,6 +5154,7 @@ fn "core::option::iter::impl-IntoIterator-for-Option-T::into_iter"<t0>(_0: t2) -
 }
 
 fn "core::ops::impl-Drop-for-A-B::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
     term t4 = generated_5515cc7a453fbe40<t0, t1>
     let _1: non_null
     let _2: non_null
@@ -5121,6 +5172,7 @@ fn "core::ops::impl-Drop-for-A-B::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
 }
 
 fn "core::ops::impl-Drop-for-A-B::drops_nothing"<t0, t1, t2, t3>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: bool
@@ -5153,6 +5205,7 @@ fn "core::ops::impl-Drop-for-A-B::drops_nothing"<t0, t1, t2, t3>() -> bool {
 }
 
 fn "core::option::Option::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -5168,6 +5221,7 @@ fn "core::option::Option::impl-Drop::drops_nothing"<t0, t1>() -> bool {
 }
 
 fn "core::option::iter::IntoIter::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::option::iter::IntoIter<t0>
     term t3 = core::option::Option<t0>
     term t4 = impl "core::option::Option::impl-Drop"<t0, t1>
@@ -5275,6 +5329,7 @@ fn "core::iter::traits::impl-IntoIterator-for-I::into_iter"<t0, t1, t2>(_0: t1) 
 }
 
 fn "rangemap::set::Ranges::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = rangemap::set::Ranges<t0, t1>
     term t3 = unit
     term t4 = rangemap::iter::Iter<t0, t3, t1>
@@ -5293,6 +5348,7 @@ fn "rangemap::set::Ranges::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "core::str::impl-RefStr-a::len"(_0: t0) -> usize {
+    hint inline
     term t0 = core::str::RefStr
     term t1 = u8
     term t2 = core::slice::RefSlice<t1>
@@ -5312,6 +5368,7 @@ fn "core::str::impl-RefStr-a::len"(_0: t0) -> usize {
 }
 
 fn "std::string::impl-String::with_capacity"(_0: usize) -> t0 {
+    hint inline
     term t0 = std::string::String
     term t1 = u8
     term t2 = alloc::alloc::Global
@@ -5333,6 +5390,7 @@ fn "std::string::impl-String::with_capacity"(_0: usize) -> t0 {
 }
 
 fn "std::string::impl-String::push_str"(_0: non_null, _1: t0) -> unit {
+    hint inline
     term t0 = core::str::RefStr
     term t1 = u8
     term t2 = core::slice::RefSlice<t1>
@@ -5550,6 +5608,7 @@ impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t0, t1> 
 }
 
 fn "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -5571,6 +5630,7 @@ fn "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t0, 
 }
 
 fn "std::string::impl-String::len"(_0: non_null) -> usize {
+    hint inline
     term t0 = std::string::String
     term t1 = u8
     term t2 = alloc::alloc::Global
@@ -5592,6 +5652,7 @@ fn "std::string::impl-String::len"(_0: non_null) -> usize {
 }
 
 fn "std::string::impl-String::as_str"(_0: non_null) -> t0 {
+    hint inline
     term t0 = core::str::RefStr
     term t1 = u8
     term t2 = core::slice::RefSlice<t1>
@@ -5630,6 +5691,7 @@ impl "std::collections::btree_map::iter::Range::impl-Drop"<t0, t1> {
 }
 
 fn "std::collections::btree_map::iter::Range::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = std::collections::btree_map::iter::Range<t0, t1>
     let _1: non_null
     let _2: non_null
@@ -6223,6 +6285,7 @@ fn core::iter::iterator::Iterator::rev<t0, t1, t2>(_0: t0) -> t3 {
 }
 
 fn "core::iter::order::impl-Iterator-for-Rev-I::next"<t0, t1, t2, t3>(_0: non_null) -> t4 {
+    hint inline
     term t4 = core::option::Option<t0>
     term t5 = core::iter::order::Rev<t1>
     let _1: t4
@@ -6241,6 +6304,7 @@ fn "core::iter::order::impl-Iterator-for-Rev-I::next"<t0, t1, t2, t3>(_0: non_nu
 }
 
 fn "core::iter::order::Rev::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::iter::order::Rev<t0>
     let _1: non_null
     let _2: non_null
@@ -6426,6 +6490,7 @@ fn "rangemap::iter::impl-Iterator-for-Gaps-a-R-V::next"<t0, t1, t2>(_0: non_null
 }
 
 fn "rangemap::iter::Gaps::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
+    hint inline
     term t3 = rangemap::iter::Gaps<t0, t1, t2>
     term t4 = u64
     term t5 = generated_5515cc7a453fbe40<t4, t1>
@@ -6716,6 +6781,7 @@ fn "rangemap::set::impl-Set-R::gaps"<t0, t1>(_0: non_null, _1: non_null) -> t3 {
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-u8::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: u8
     let _4: u8
@@ -6734,6 +6800,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-u8::eq"(_0: non_null, _1: non_null) -
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-u8::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
+    hint inline_always
     term t0 = bool
     term t1 = core::result::Result<t0, t0>
     term t2 = u8
@@ -6786,6 +6853,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-u8::eq_in_bulk"(_0: t3, _1: t3) -> t1
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-u8::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
+    hint inline
     term t0 = bool
     term t1 = core::option::Option<t0>
     term t2 = u8
@@ -6809,6 +6877,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-u8::contains_in_bulk"(_0: t3, _1: non
 }
 
 fn core::cmp::scalars::partial_cmp_by_blocks<t0, t1>(_0: t6, _1: t6) -> t5 {
+    hint inline
     term t2 = core::cmp::Ordering
     term t3 = core::option::Option<t2>
     term t4 = bool
@@ -6875,6 +6944,7 @@ impl "core::cmp::scalars::impl-Scalar-for-u8" {
 }
 
 fn "core::cmp::scalars::impl-Runs-for-u8::are_equal"(_0: t1, _1: t1) -> bool {
+    hint inline_never
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-Scalar-for-u8"
@@ -6900,6 +6970,7 @@ fn "core::cmp::scalars::impl-Runs-for-u8::are_equal"(_0: t1, _1: t1) -> bool {
 }
 
 fn "core::cmp::scalars::impl-Runs-for-u8::partial_order"(_0: t3, _1: t3) -> t1 {
+    hint inline_never
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u8
@@ -6940,6 +7011,7 @@ impl "core::cmp::scalars::impl-Ord-for-i8" {
 }
 
 fn core::slice::comparing::compare_starts(_0: t1, _1: t1, _2: usize) -> i8 {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = non_null
@@ -6970,6 +7042,7 @@ static "core::slice::comparing::order::promoted-0": i8 {
 }
 
 fn "core::cmp::scalars::impl-Ord-for-i8::cmp"(_0: non_null, _1: non_null) -> t0 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = i8
     term t2 = generated_5515cc7a453fbe40<t1, t1>
@@ -7011,6 +7084,7 @@ fn "core::cmp::scalars::impl-Ord-for-i8::cmp"(_0: non_null, _1: non_null) -> t0 
 }
 
 fn core::slice::iter::split_at_most<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     let _2: t2
@@ -7077,6 +7151,7 @@ fn "core::slice::iter::impl-DoubleEndedIterator-for-Iter-a-T::nth_back"<t0, t1>(
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V::new"<t0, t1>() -> t2 {
+    hint inline
     term t2 = std::collections::btree_map::row::Row<t0, t1>
     term t3 = std::collections::btree_map::block::Block<t0, t1>
     let _0: t2
@@ -7095,6 +7170,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V::new"<t0, t1>() -> t2 {
 }
 
 fn "alloc::vec::impl-Vec-T::new"<t0>() -> t3 {
+    hint inline
     term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t3 = alloc::vec::Vec<t0, t1, t2>
@@ -7167,6 +7243,7 @@ fn std::collections::btree_map::key_range::at_key<t0, t1, t2>(_0: non_null) -> t
 }
 
 fn "std::collections::btree_map::iter::impl-Iterator-for-RangeMut-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -7231,6 +7308,7 @@ fn "std::collections::btree_map::raw::impl-RawMap-K-V::len"<t0, t1>(_0: non_null
 }
 
 fn "std::collections::btree_map::by_position::impl-RawMap-K-V::first_gap"<t0, t1>(_0: non_null) -> t2 {
+    hint inline
     term t2 = std::collections::btree_map::position::Position
     let _1: t2
     let _2: non_null
@@ -7246,6 +7324,7 @@ fn "std::collections::btree_map::by_position::impl-RawMap-K-V::first_gap"<t0, t1
 }
 
 fn std::collections::btree_map::key_range::checked_ends<t0, t1, t2, t3>(_0: non_null) -> t4 {
+    hint inline
     term t4 = std::collections::btree_map::key_range::Ends<t0>
     term t5 = non_null
     term t6 = core::ops::bounds::Bound<t5>
@@ -7291,6 +7370,7 @@ fn std::collections::btree_map::key_range::checked_ends<t0, t1, t2, t3>(_0: non_
 }
 
 fn "std::collections::btree_map::key_range::impl-RawMap-K-V::start_at"<t0, t1, t2>(_0: non_null, _1: t5) -> t3 {
+    hint inline
     term t3 = std::collections::btree_map::position::Position
     term t4 = non_null
     term t5 = core::ops::bounds::Bound<t4>
@@ -7331,6 +7411,7 @@ fn "std::collections::btree_map::key_range::impl-RawMap-K-V::start_at"<t0, t1, t
 }
 
 fn "std::collections::btree_map::key_range::impl-RawMap-K-V::end_at"<t0, t1, t2>(_0: non_null, _1: t5) -> t3 {
+    hint inline
     term t3 = std::collections::btree_map::position::Position
     term t4 = non_null
     term t5 = core::ops::bounds::Bound<t4>
@@ -7371,6 +7452,7 @@ fn "std::collections::btree_map::key_range::impl-RawMap-K-V::end_at"<t0, t1, t2>
 }
 
 fn "std::collections::btree_map::lending::impl-EntriesMut-a-K-V::between"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t2 {
+    hint inline_always
     term t2 = std::collections::btree_map::lending::EntriesMut<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = std::collections::btree_map::ranges::Entries<t0, t1>
@@ -7399,6 +7481,7 @@ fn "std::collections::btree_map::lending::impl-EntriesMut-a-K-V::between"<t0, t1
 }
 
 fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::next_back"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -7515,6 +7598,7 @@ fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::next_back"<t0, t1>(
 }
 
 fn "std::collections::ord_key::impl-Order-K-for-ByOrd::compare"<t0, t1>(_0: t3, _1: non_null, _2: non_null) -> t2 {
+    hint inline_always
     term t2 = core::cmp::Ordering
     term t3 = std::collections::ord_key::ByOrd
     let _3: t2
@@ -7543,6 +7627,7 @@ impl "std::collections::ord_key::impl-Sought-K-for-Key-K-O"<t0, t1, t2> {
 }
 
 fn std::collections::btree_map::by_key::find_mut<t0, t1, t2, t3>(_0: non_null, _1: t10, _2: usize, _3: t2) -> t9 {
+    hint inline_always
     term t4 = non_null
     term t5 = usize
     term t6 = core::result::Result<t5, t5>
@@ -7634,6 +7719,7 @@ fn std::collections::btree_map::by_key::find_mut<t0, t1, t2, t3>(_0: non_null, _
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::at_mut"<t0, t1>(_0: non_null, _1: usize) -> t3 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::slot::Slot<t0>
@@ -7705,6 +7791,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::at_mut"<t0, t1>(_0: non_nu
 }
 
 fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
+    hint inline
     let _2: t0
     let _3: raw_pointer
     let _4: t0
@@ -7728,6 +7815,7 @@ fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::len"<t0, t1>(_0: non_null) -> usize {
+    hint inline_always
     term t2 = std::collections::btree_map::row::Row<t0, t1>
     let _1: usize
     let _2: u16
@@ -7745,6 +7833,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::len"<t0, t1>(_0: non_null)
 }
 
 fn "std::collections::btree_map::search::impl-Trend::after"(_0: t0, _1: usize, _2: usize) -> t0 {
+    hint inline_always
     term t0 = std::collections::btree_map::search::Trend
     let _3: t0
     let _4: u16
@@ -7778,6 +7867,7 @@ fn "std::collections::btree_map::search::impl-Trend::after"(_0: t0, _1: usize, _
 }
 
 fn "std::collections::btree_map::by_position::impl-RawMap-K-V::insert_at"<t0, t1>(_0: non_null, _1: t2, _2: t3) -> t2 {
+    hint inline_never
     term t2 = std::collections::btree_map::position::Position
     term t3 = generated_5515cc7a453fbe40<t0, t1>
     term t4 = std::collections::btree_map::raw::RawMap<t0, t1>
@@ -7822,6 +7912,7 @@ fn "std::collections::btree_map::by_position::impl-RawMap-K-V::insert_at"<t0, t1
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::insert"<t0, t1>(_0: non_null, _1: usize, _2: t0, _3: t1) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -7911,6 +8002,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::insert"<t0, t1>(_0: non_nu
 }
 
 fn std::collections::btree_map::raw::one_more(_0: usize) -> usize {
+    hint inline
     term t0 = generated_7f443bcd057b90f4
     let _1: usize
     let _2: bool
@@ -7944,6 +8036,7 @@ impl "std::collections::btree_map::node::impl-Drop-for-Node-K-V"<t0, t1, t2, t3>
 }
 
 fn core::mem::needs_drop<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -8059,6 +8152,7 @@ fn "std::collections::btree_map::node::impl-Node-K-V-3::clear"<t0, t1, t2, t3>(_
 }
 
 fn "std::collections::btree_map::node::impl-Drop-for-Node-K-V::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline_never
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     term t5 = std::collections::btree_map::row::Row<t0, t1>
     term t6 = alloc::alloc::Global
@@ -8094,6 +8188,7 @@ impl "core::str::traits::impl-PartialEq-for-str" {
 }
 
 fn "core::str::traits::impl-PartialEq-for-str::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::str::RefStr
@@ -8129,6 +8224,7 @@ impl "core::cmp::scalars::impl-PartialEq-for-u64" {
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-u64::partial_cmp"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u64
@@ -8175,6 +8271,7 @@ fn "core::cmp::scalars::impl-PartialOrd-for-u64::partial_cmp"(_0: non_null, _1: 
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-u64::partial_cmp_in_bulk"(_0: t5, _1: t5) -> t3 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = bool
@@ -8204,6 +8301,7 @@ fn "core::cmp::scalars::impl-PartialOrd-for-u64::partial_cmp_in_bulk"(_0: t5, _1
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -8226,6 +8324,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::allocate"(_0: non_null, _1: usize, 
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline
     term t0 = alloc::alloc::Ledger
     let _4: non_null
     let _5: non_null
@@ -8245,6 +8344,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::deallocate"(_0: non_null, _1: raw_p
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::allocate_zeroed"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -8267,6 +8367,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::allocate_zeroed"(_0: non_null, _1: 
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -8387,6 +8488,7 @@ impl "core::cmp::scalars::impl-Eq-for-u64" {
 }
 
 fn "core::cmp::scalars::impl-Ord-for-u64::cmp"(_0: non_null, _1: non_null) -> t0 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = u64
     term t2 = generated_5515cc7a453fbe40<t1, t1>
@@ -8428,6 +8530,7 @@ fn "core::cmp::scalars::impl-Ord-for-u64::cmp"(_0: non_null, _1: non_null) -> t0
 }
 
 fn "core::cmp::scalars::impl-Ord-for-u64::cmp_in_bulk"(_0: t4, _1: t4) -> t2 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = bool
     term t2 = core::result::Result<t0, t1>
@@ -8456,6 +8559,7 @@ fn "core::cmp::scalars::impl-Ord-for-u64::cmp_in_bulk"(_0: t4, _1: t4) -> t2 {
 }
 
 fn "core::cmp::impl-PartialEq-for::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: non_null
     let _4: non_null
@@ -8470,6 +8574,7 @@ fn "core::cmp::impl-PartialEq-for::eq"(_0: non_null, _1: non_null) -> bool {
 }
 
 fn core::panicking::aborting_caller(_0: t0) -> t0 {
+    hint inline
     term t0 = core::panicking::Location
     let _1: t0
     let _2: non_null
@@ -8685,6 +8790,7 @@ fn "core::panicking::impl-LocationText::as_bytes"(_0: non_null) -> t1 {
 }
 
 fn core::panicking::abort_at(_0: t1, _1: t3) -> t0 {
+    hint inline_never
     term t0 = generated_7f443bcd057b90f4
     term t1 = core::str::RefStr
     term t2 = u8
@@ -9006,6 +9112,7 @@ fn core::process::abort() -> t0 {
 }
 
 fn "alloc::vec::impl-Vec-T::with_capacity"<t0>(_0: usize) -> t3 {
+    hint inline
     term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t3 = alloc::vec::Vec<t0, t1, t2>
@@ -9031,6 +9138,7 @@ fn "alloc::vec::impl-Vec-T::with_capacity"<t0>(_0: usize) -> t3 {
 }
 
 fn "core::str::impl-RefStr-a::as_bytes"(_0: t2) -> t1 {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::str::RefStr
@@ -9058,6 +9166,7 @@ fn "core::str::impl-RefStr-a::as_bytes"(_0: t2) -> t1 {
 }
 
 fn "alloc::vec::copying::impl-Vec-u8::extend_from_bytes"(_0: non_null, _1: t1) -> unit {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = alloc::alloc::Global
@@ -9426,6 +9535,7 @@ fn rangemap::runs::join_after<t0, t1, t2>(_0: non_null, _1: u64, _2: non_null) -
 }
 
 fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
+    hint inline
     let _1: t0
     let _2: non_null
     let _3: non_null
@@ -9440,6 +9550,7 @@ fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
 }
 
 fn "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>(_0: t2, _1: t3) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t0>
@@ -9466,6 +9577,7 @@ fn "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>(_0: t2, _1: t3) -> bool {
 }
 
 fn "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>(_0: t2, _1: non_null) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     let _2: bool
@@ -9538,6 +9650,7 @@ impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeFull"<t0>
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V::range"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> t6 {
+    hint inline
     term t6 = std::collections::btree_map::iter::Range<t0, t1>
     term t7 = std::collections::btree_map::BTreeMap<t0, t1, t2>
     term t8 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
@@ -9591,6 +9704,7 @@ fn "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::last"<t0, 
 }
 
 fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -9689,6 +9803,7 @@ fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::next"<t0, t1>(_0: n
 }
 
 fn "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0: non_null) -> usize {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     let _1: usize
@@ -9709,6 +9824,7 @@ fn "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0: non_null) -> usize {
 }
 
 fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::slice::RefSlice<t0>
     term t4 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
     let _1: t3
@@ -9733,6 +9849,7 @@ fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
 }
 
 fn core::str::from_utf8_unchecked(_0: t2) -> t0 {
+    hint inline
     term t0 = core::str::RefStr
     term t1 = u8
     term t2 = core::slice::RefSlice<t1>
@@ -10084,6 +10201,7 @@ fn "rangemap::runs::impl-Runs-V::is_empty"<t0, t1>(_0: non_null) -> bool {
 }
 
 fn "core::option::impl-Option-T::is_some"<t0>(_0: non_null) -> bool {
+    hint inline
     term t1 = core::option::Option<t0>
     let _1: bool
     let _2: non_null
@@ -10366,6 +10484,7 @@ fn "rangemap::set::impl-DoubleEndedIterator-for-Ranges-a-R::next_back"<t0, t1>(_
 }
 
 fn core::cmp::scalars::eq_by_blocks<t0, t1>(_0: t4, _1: t4) -> t3 {
+    hint inline
     term t2 = bool
     term t3 = core::result::Result<t2, t2>
     term t4 = core::slice::RefSlice<t0>
@@ -10423,6 +10542,7 @@ fn core::cmp::scalars::eq_by_blocks<t0, t1>(_0: t4, _1: t4) -> t3 {
 }
 
 fn core::slice::comparing::are_equal(_0: t1, _1: t1) -> bool {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     let _2: bool
@@ -10468,6 +10588,7 @@ impl "core::cmp::scalars::impl-Searched-for-u8" {
 }
 
 fn core::cmp::scalars::find_by_blocks<t0, t1>(_0: t4, _1: non_null) -> t3 {
+    hint inline
     term t2 = bool
     term t3 = core::option::Option<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -10500,6 +10621,7 @@ fn core::cmp::scalars::find_by_blocks<t0, t1>(_0: t4, _1: non_null) -> t3 {
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-u8::same"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: u8
     let _4: u8
@@ -10518,6 +10640,7 @@ fn "core::cmp::scalars::impl-Scalar-for-u8::same"(_0: non_null, _1: non_null) ->
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-u8::order"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u8
@@ -10570,6 +10693,7 @@ fn "core::cmp::scalars::impl-Scalar-for-u8::order"(_0: non_null, _1: non_null) -
 }
 
 fn core::cmp::blocks::are_equal<t0, t1>(_0: t2, _1: t2) -> bool {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     term t3 = usize
     term t4 = bool
@@ -10657,6 +10781,7 @@ fn core::cmp::blocks::are_equal<t0, t1>(_0: t2, _1: t2) -> bool {
 }
 
 fn core::cmp::blocks::partial_order<t0, t1>(_0: t4, _1: t4) -> t3 {
+    hint inline
     term t2 = core::cmp::Ordering
     term t3 = core::option::Option<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -10825,6 +10950,7 @@ impl "core::cmp::scalars::impl-PartialOrd-for-i8" {
 }
 
 fn "core::cmp::scalars::impl-Ord-for-i8::cmp_in_bulk"(_0: t4, _1: t4) -> t2 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = bool
     term t2 = core::result::Result<t0, t1>
@@ -10853,6 +10979,7 @@ fn "core::cmp::scalars::impl-Ord-for-i8::cmp_in_bulk"(_0: t4, _1: t4) -> t2 {
 }
 
 fn core::iter::counting::excess(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: bool
     let _4: non_null
@@ -10872,6 +10999,7 @@ fn core::iter::counting::excess(_0: usize, _1: usize) -> usize {
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::empty"<t0, t1>() -> t2 {
+    hint inline
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     term t3 = non_null
     term t4 = u8
@@ -10896,6 +11024,7 @@ fn "std::collections::btree_map::block::impl-Block-K-V::empty"<t0, t1>() -> t2 {
 }
 
 fn alloc::vec::buffer::dangling_address<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: usize
     let _2: bool
@@ -10918,6 +11047,7 @@ fn alloc::vec::buffer::dangling_address<t0>() -> usize {
 }
 
 fn "std::collections::btree_map::lending::impl-EntriesMut-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -10941,6 +11071,7 @@ fn "std::collections::btree_map::lending::impl-EntriesMut-a-K-V::next"<t0, t1>(_
 }
 
 fn "std::collections::btree_map::position::impl-Position::first"() -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     let _0: t0
     let _1: non_null
@@ -10956,6 +11087,7 @@ fn "std::collections::btree_map::position::impl-Position::first"() -> t0 {
 }
 
 fn std::collections::btree_map::key_range::is_backward<t0, t1>(_0: t3, _1: t3) -> bool {
+    hint inline
     term t2 = non_null
     term t3 = core::ops::bounds::Bound<t2>
     term t4 = core::cmp::Ordering
@@ -11049,6 +11181,7 @@ static "std::collections::btree_map::key_range::checked_ends::string-0": t0 {
 }
 
 fn "std::collections::btree_map::key_range::impl-RawMap-K-V::boundary"<t0, t1, t2>(_0: non_null, _1: non_null, _2: bool) -> t3 {
+    hint inline
     term t3 = std::collections::btree_map::position::Position
     term t4 = "std::collections::btree_map::key_range::impl-RawMap-K-V::boundary::closure-1"<t0, t1, t2>
     term t5 = non_null
@@ -11075,6 +11208,7 @@ fn "std::collections::btree_map::key_range::impl-RawMap-K-V::boundary"<t0, t1, t
 }
 
 fn "std::collections::btree_map::by_position::impl-RawMap-K-V::last_gap"<t0, t1>(_0: non_null) -> t2 {
+    hint inline
     term t2 = std::collections::btree_map::position::Position
     let _1: t2
     let _2: non_null
@@ -11090,6 +11224,7 @@ fn "std::collections::btree_map::by_position::impl-RawMap-K-V::last_gap"<t0, t1>
 }
 
 fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::between"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t2 {
+    hint inline_always
     term t2 = std::collections::btree_map::ranges::Entries<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = std::collections::btree_map::position::Path
@@ -11161,6 +11296,7 @@ fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::between"<t0, t1>(_0
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::next_back"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -11230,6 +11366,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::next_back"<t0, t1>(_0: no
 }
 
 fn "std::collections::btree_map::ranges::impl-RawMap-K-V::last_run"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t4 {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -11274,6 +11411,7 @@ fn "std::collections::btree_map::ranges::impl-RawMap-K-V::last_run"<t0, t1>(_0: 
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::empty"<t0, t1>() -> t2 {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = core::slice::RefSlice<t0>
     term t4 = core::slice::RefSlice<t1>
@@ -11303,6 +11441,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::empty"<t0, t1>() -> t2 {
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::is_empty"<t0, t1>(_0: t2) -> bool {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = core::slice::RefSlice<t0>
     let _1: bool
@@ -11325,6 +11464,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::is_empty"<t0, t1>(_0: t2)
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::give_half"<t0, t1>(_0: non_null) -> t2 {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = core::slice::RefSlice<t0>
     term t4 = core::slice::RefSlice<t1>
@@ -11376,6 +11516,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::give_half"<t0, t1>(_0: no
 }
 
 fn "std::collections::ord_key::impl-Sought-K-for-Key-K-O::against"<t0, t1, t2>(_0: t5, _1: non_null) -> t3 {
+    hint inline_always
     term t3 = core::cmp::Ordering
     term t4 = non_null
     term t5 = std::collections::ord_key::Key<t4, t1>
@@ -11397,6 +11538,7 @@ fn "std::collections::ord_key::impl-Sought-K-for-Key-K-O::against"<t0, t1, t2>(_
 }
 
 fn "std::collections::btree_map::position::impl-Path::root"() -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Path
     let _0: t0
     let _1: non_null
@@ -11412,6 +11554,7 @@ fn "std::collections::btree_map::position::impl-Path::root"() -> t0 {
 }
 
 fn std::collections::btree_map::search::search_along<t0, t1, t2, t3>(_0: non_null, _1: t6, _2: usize, _3: t2) -> t5 {
+    hint inline_always
     term t4 = usize
     term t5 = core::result::Result<t4, t4>
     term t6 = std::collections::btree_map::search::Trend
@@ -11436,6 +11579,7 @@ fn std::collections::btree_map::search::search_along<t0, t1, t2, t3>(_0: non_nul
 }
 
 fn "std::collections::btree_map::position::impl-Path::after"(_0: t1, _1: usize) -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     term t1 = std::collections::btree_map::position::Path
     let _2: t0
@@ -11464,6 +11608,7 @@ fn "std::collections::btree_map::position::impl-Path::after"(_0: t1, _1: usize) 
 }
 
 fn alloc::vec::at_mut<t0, t1, t2>(_0: non_null, _1: usize) -> non_null {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = non_null
     term t5 = alloc::vec::Header<t0>
@@ -11489,6 +11634,7 @@ fn alloc::vec::at_mut<t0, t1, t2>(_0: non_null, _1: usize) -> non_null {
 }
 
 fn "std::collections::btree_map::position::impl-Path::to_child"(_0: t0, _1: usize) -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Path
     term t1 = std::collections::btree_map::position::Position
     let _2: t0
@@ -11513,6 +11659,7 @@ fn "std::collections::btree_map::position::impl-Path::to_child"(_0: t0, _1: usiz
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::slots_mut_by"<t0, t1>(_0: non_null, _1: usize, _2: usize, _3: usize) -> t6 {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -11595,6 +11742,7 @@ fn "std::collections::btree_map::block::impl-Block-K-V::slots_mut_by"<t0, t1>(_0
 }
 
 fn "core::slot::impl-Slot-T::get"<t0>(_0: non_null) -> non_null {
+    hint inline
     term t1 = non_null
     let _1: non_null
     let _2: non_null
@@ -11610,6 +11758,7 @@ fn "core::slot::impl-Slot-T::get"<t0>(_0: non_null) -> non_null {
 }
 
 fn "core::slot::impl-Slot-T::get_mut"<t0>(_0: non_null) -> non_null {
+    hint inline
     term t1 = non_null
     let _1: non_null
     let _2: non_null
@@ -11705,6 +11854,7 @@ fn "std::collections::btree_map::editing::impl-Node-K-V-2::insert_at"<t0, t1>(_0
 }
 
 fn "std::collections::btree_map::node::impl-Node-K-V::is_too_full"<t0, t1>(_0: non_null) -> bool {
+    hint inline
     term t2 = std::collections::btree_map::node::Node<t0, t1>
     term t3 = std::collections::btree_map::row::Row<t0, t1>
     let _1: bool
@@ -11725,6 +11875,7 @@ fn "std::collections::btree_map::node::impl-Node-K-V::is_too_full"<t0, t1>(_0: n
 }
 
 fn std::collections::btree_map::editing::cut_for(_0: t0) -> usize {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     term t1 = usize
     term t2 = generated_5515cc7a453fbe40<t1, t0>
@@ -11861,6 +12012,7 @@ fn std::collections::btree_map::editing::after_split(_0: usize, _1: usize, _2: t
 }
 
 fn std::collections::btree_map::room::try_open<t0, t1>(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: usize, _5: usize) -> bool {
+    hint inline_always
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     let _6: bool
     let _7: bool
@@ -11930,6 +12082,7 @@ fn std::collections::btree_map::room::try_open<t0, t1>(_0: non_null, _1: non_nul
 }
 
 fn alloc::alloc::out_of_memory() -> t0 {
+    hint inline_never
     term t0 = generated_7f443bcd057b90f4
     let _0: t0
     let _1: non_null
@@ -11945,6 +12098,7 @@ fn alloc::alloc::out_of_memory() -> t0 {
 }
 
 fn "core::slot::impl-Slot-T::put"<t0>(_0: non_null, _1: t0) -> unit {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _2: raw_pointer
@@ -11983,6 +12137,7 @@ impl "std::collections::btree_map::row::impl-Drop-for-Row-K-V"<t0, t1, t2, t3> {
 }
 
 fn "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::slice::MutSlice<t0>
     term t4 = alloc::vec::Vec<t0, t1, t2>
     term t5 = alloc::vec::Header<t0>
@@ -12024,6 +12179,7 @@ fn "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_0: non_n
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V::pop_first"<t0, t1>(_0: non_null) -> t3 {
+    hint inline
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = core::option::Option<t2>
     term t4 = core::slot::Slot<t0>
@@ -12133,6 +12289,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V::pop_first"<t0, t1>(_0: non_n
 }
 
 fn "std::collections::btree_map::row::impl-Drop-for-Row-K-V::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
     term t4 = std::collections::btree_map::row::Row<t0, t1>
     term t5 = std::collections::btree_map::block::Block<t0, t1>
     term t6 = usize
@@ -12283,6 +12440,7 @@ fn "std::collections::btree_map::row::impl-Drop-for-Row-K-V::drop"<t0, t1, t2, t
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-u64::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: u64
     let _4: u64
@@ -12301,6 +12459,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-u64::eq"(_0: non_null, _1: non_null) 
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-u64::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
+    hint inline
     term t0 = bool
     term t1 = core::result::Result<t0, t0>
     term t2 = u64
@@ -12328,6 +12487,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-u64::eq_in_bulk"(_0: t3, _1: t3) -> t
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-u64::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
+    hint inline
     term t0 = bool
     term t1 = core::option::Option<t0>
     term t2 = u64
@@ -12368,6 +12528,7 @@ static alloc::alloc::LEDGER: t0 {
 }
 
 fn alloc::alloc::take(_0: usize, _1: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -12397,6 +12558,7 @@ fn alloc::alloc::take(_0: usize, _1: usize) -> t2 {
 }
 
 fn alloc::alloc::give_back(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline
     let _3: bool
     let _4: unit
     let _5: non_null
@@ -12416,6 +12578,7 @@ fn alloc::alloc::give_back(_0: raw_pointer, _1: usize, _2: usize) -> unit {
 }
 
 fn alloc::alloc::take_zeroed(_0: usize, _1: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -12445,6 +12608,7 @@ fn alloc::alloc::take_zeroed(_0: usize, _1: usize) -> t2 {
 }
 
 fn alloc::alloc::resize(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -12469,6 +12633,7 @@ fn alloc::alloc::resize(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 
 }
 
 fn alloc::vec::slot<t0>(_0: non_null, _1: usize) -> raw_pointer {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _2: raw_pointer
@@ -12805,6 +12970,7 @@ fn core::panicking::report(_0: t2) -> t0 {
 }
 
 fn "core::option::impl-Option-T::take"<t0>(_0: non_null) -> t1 {
+    hint inline
     term t1 = core::option::Option<t0>
     let _1: t1
     let _2: non_null
@@ -12825,6 +12991,7 @@ fn "core::option::impl-Option-T::take"<t0>(_0: non_null) -> t1 {
 }
 
 fn core::iter::hints::exactly(_0: usize) -> t2 {
+    hint inline
     term t0 = usize
     term t1 = core::option::Option<t0>
     term t2 = generated_5515cc7a453fbe40<t0, t1>
@@ -12900,6 +13067,7 @@ fn alloc::alloc::allocate<t0>(_0: usize) -> non_null {
 }
 
 fn "alloc::vec::shifting::impl-Vec-T-A::copy_in"<t0, t1, t2>(_0: non_null, _1: t3, _2: usize) -> unit {
+    hint inline
     term t3 = core::slice::RefSlice<t0>
     term t4 = alloc::vec::Vec<t0, t1, t2>
     term t5 = alloc::vec::Header<t0>
@@ -13097,6 +13265,7 @@ impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t0, t1> {
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V-2::remove"<t0, t1, t2, t3, t4, t5, t6, t7>(_0: non_null, _1: t5) -> t8 {
+    hint inline
     term t8 = core::option::Option<t1>
     term t9 = std::collections::btree_map::BTreeMap<t0, t1, t2>
     term t10 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
@@ -13117,6 +13286,7 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V-2::remove"<t0, t1, t2, t3, t4
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V::get"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> t7 {
+    hint inline
     term t6 = non_null
     term t7 = core::option::Option<t6>
     term t8 = std::collections::btree_map::BTreeMap<t0, t1, t2>
@@ -13138,6 +13308,7 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::get"<t0, t1, t2, t3, t4, t5>
 }
 
 fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t0>
@@ -13187,6 +13358,7 @@ fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
 }
 
 fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     let _2: bool
@@ -13212,6 +13384,7 @@ fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
 }
 
 fn "core::tuple::impl-Clone-for-A-B::clone"<t0, t1, t2, t3>(_0: non_null) -> t4 {
+    hint inline
     term t4 = generated_5515cc7a453fbe40<t0, t1>
     let _1: non_null
     let _2: t0
@@ -13235,6 +13408,7 @@ fn "core::tuple::impl-Clone-for-A-B::clone"<t0, t1, t2, t3>(_0: non_null) -> t4 
 }
 
 fn "std::collections::btree_map::cloning::impl-RawMap-K-V::duplicate"<t0, t1, t2, t3>(_0: non_null) -> t4 {
+    hint inline
     term t4 = std::collections::btree_map::raw::RawMap<t0, t1>
     term t5 = std::collections::btree_map::node::Node<t0, t1>
     term t6 = std::collections::btree_map::search::Trend
@@ -13292,6 +13466,7 @@ fn "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeFull::ends"
 }
 
 fn "std::collections::btree_map::key_range::impl-RawMap-K-V::range"<t0, t1, t2, t3, t4>(_0: non_null, _1: non_null) -> t5 {
+    hint inline_always
     term t5 = std::collections::btree_map::iter::Range<t0, t1>
     term t6 = std::collections::btree_map::key_range::Ends<t0>
     term t7 = non_null
@@ -13349,6 +13524,7 @@ impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-
 }
 
 fn "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -13370,6 +13546,7 @@ fn "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V:
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::option::Option<t3>
@@ -13426,6 +13603,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::next"<t0, t1>(_0: non_nul
 }
 
 fn "std::collections::btree_map::ranges::impl-RawMap-K-V::first_run"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t4 {
+    hint inline_never
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -13543,6 +13721,7 @@ impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2> {
 }
 
 fn "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::slice::RefSlice<t0>
     term t4 = alloc::vec::Vec<t0, t1, t2>
     term t5 = alloc::vec::Header<t0>
@@ -13584,6 +13763,7 @@ fn "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_0: non_null) ->
 }
 
 fn "core::tuple::impl-PartialEq-for-A-B::eq"<t0, t1, t2, t3>(_0: non_null, _1: non_null) -> bool {
+    hint inline
     term t4 = generated_5515cc7a453fbe40<t0, t1>
     let _2: bool
     let _3: non_null
@@ -13629,6 +13809,7 @@ impl "std::collections::btree_map::impl-PartialEq-for-BTreeMap-K-V::eq::closure-
 }
 
 fn "std::collections::btree_map::leaves::impl-RawMap-K-V::only_leaf"<t0, t1>(_0: non_null) -> t3 {
+    hint inline
     term t2 = non_null
     term t3 = core::option::Option<t2>
     term t4 = std::collections::btree_map::raw::RawMap<t0, t1>
@@ -13664,6 +13845,7 @@ fn "std::collections::btree_map::leaves::impl-RawMap-K-V::only_leaf"<t0, t1>(_0:
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::at"<t0, t1>(_0: non_null, _1: usize) -> t3 {
+    hint inline_always
     term t2 = non_null
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = core::slot::Slot<t0>
@@ -13729,6 +13911,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::at"<t0, t1>(_0: non_null, 
 }
 
 fn "std::collections::btree_map::equality::impl-RawMap-K-V::equals_by"<t0, t1, t2, t3>(_0: non_null, _1: non_null, _2: non_null) -> bool {
+    hint inline
     term t4 = std::collections::btree_map::runs::Run<t0, t1>
     term t5 = std::collections::btree_map::position::Position
     term t6 = std::collections::btree_map::raw::RawMap<t0, t1>
@@ -13845,6 +14028,7 @@ fn "std::collections::btree_map::equality::impl-RawMap-K-V::equals_by"<t0, t1, t
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V::len"<t0, t1, t2>(_0: non_null) -> usize {
+    hint inline
     term t3 = std::collections::btree_map::BTreeMap<t0, t1, t2>
     term t4 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
     term t5 = std::collections::btree_map::raw::RawMap<t0, t1>
@@ -13864,6 +14048,7 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::len"<t0, t1, t2>(_0: non_nul
 }
 
 fn "std::collections::btree_map::impl-BTreeMap-K-V::is_empty"<t0, t1, t2>(_0: non_null) -> bool {
+    hint inline
     let _1: bool
     let _2: usize
     let _3: non_null
@@ -13906,6 +14091,7 @@ impl "core::ops::range::RangeTo::impl-Drop"<t0, t1> {
 }
 
 fn "core::cmp::scalars::impl-Searched-for-u8::has"(_0: t1, _1: non_null) -> bool {
+    hint inline_never
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-InLanes-for-u8"
@@ -13927,6 +14113,7 @@ fn "core::cmp::scalars::impl-Searched-for-u8::has"(_0: t1, _1: non_null) -> bool
 }
 
 fn core::cmp::blocks::start_alike<t0, t1>(_0: t2, _1: t2) -> bool {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     let _2: bool
     let _3: bool
@@ -14044,6 +14231,7 @@ fn core::cmp::blocks::start_alike<t0, t1>(_0: t2, _1: t2) -> bool {
 }
 
 fn core::cmp::blocks::pass_equal<t0, t1>(_0: t5, _1: t5, _2: bool) -> t4 {
+    hint inline
     term t2 = usize
     term t3 = bool
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -14189,6 +14377,7 @@ impl "core::cmp::scalars::impl-Ord-for-usize" {
 }
 
 fn "core::cmp::scalars::impl-Ord-for-usize::cmp"(_0: non_null, _1: non_null) -> t0 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = usize
     term t2 = generated_5515cc7a453fbe40<t1, t1>
@@ -14240,6 +14429,7 @@ impl "core::cmp::scalars::impl-PartialEq-for-i8" {
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-i8::partial_cmp"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = i8
@@ -14286,6 +14476,7 @@ fn "core::cmp::scalars::impl-PartialOrd-for-i8::partial_cmp"(_0: non_null, _1: n
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-i8::partial_cmp_in_bulk"(_0: t5, _1: t5) -> t3 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = bool
@@ -14326,6 +14517,7 @@ impl "core::cmp::scalars::impl-Runs-for-i8" {
 }
 
 fn "core::cmp::impl-Ordering::is_gt"(_0: t0) -> bool {
+    hint inline
     term t0 = core::cmp::Ordering
     let _1: bool
     let _2: non_null
@@ -14349,6 +14541,7 @@ fn "core::cmp::impl-Ordering::is_gt"(_0: t0) -> bool {
 }
 
 fn "core::cmp::impl-Ordering::is_lt"(_0: t0) -> bool {
+    hint inline
     term t0 = core::cmp::Ordering
     let _1: bool
     let _2: non_null
@@ -14410,6 +14603,7 @@ fn "std::collections::btree_map::edges::impl-RawMap-K-V::boundary_by"<t0, t1, t2
 }
 
 fn "std::collections::btree_map::position::impl-Position::last"() -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     let _0: t0
     let _1: non_null
@@ -14425,6 +14619,7 @@ fn "std::collections::btree_map::position::impl-Position::last"() -> t0 {
 }
 
 fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::of_parts"<t0, t1>(_0: t3, _1: non_null, _2: t4, _3: t4, _4: t3) -> t2 {
+    hint inline_always
     term t2 = std::collections::btree_map::ranges::Entries<t0, t1>
     term t3 = std::collections::btree_map::runs::Run<t0, t1>
     term t4 = std::collections::btree_map::position::Position
@@ -14442,6 +14637,7 @@ fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::of_parts"<t0, t1>(_
 }
 
 fn "std::collections::btree_map::position::impl-Path::index_of"(_0: t0, _1: t1, _2: usize) -> usize {
+    hint inline
     term t0 = std::collections::btree_map::position::Path
     term t1 = std::collections::btree_map::position::Position
     let _3: usize
@@ -14472,6 +14668,7 @@ fn "std::collections::btree_map::position::impl-Path::index_of"(_0: t0, _1: t1, 
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> t2 {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = core::slice::RefSlice<t0>
     term t4 = generated_5515cc7a453fbe40<t3, t3>
@@ -14508,6 +14705,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_0: non_null
 }
 
 fn "std::collections::btree_map::edges::impl-RawMap-K-V::end_run"<t0, t1>(_0: non_null, _1: bool) -> t4 {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -14592,6 +14790,7 @@ fn "std::collections::btree_map::edges::impl-RawMap-K-V::end_run"<t0, t1>(_0: no
 }
 
 fn "std::collections::btree_map::ranges::impl-RawMap-K-V::find_last_run"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t4 {
+    hint inline_never
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -14684,6 +14883,7 @@ fn "std::collections::btree_map::ranges::impl-RawMap-K-V::find_last_run"<t0, t1>
 }
 
 fn core::slice::views::empty<t0>() -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::slice::MutSlice<t0>
     let _0: t1
@@ -14708,6 +14908,7 @@ fn core::slice::views::empty<t0>() -> t1 {
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::keys"<t0, t1>(_0: non_null) -> t2 {
+    hint inline_always
     term t2 = core::slice::RefSlice<t0>
     term t3 = core::slot::Slot<t0>
     term t4 = core::slice::RefSlice<t3>
@@ -14773,6 +14974,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::keys"<t0, t1>(_0: non_null
 }
 
 fn std::collections::btree_map::search::follow<t0, t1, t2>(_0: t5, _1: t6, _2: usize, _3: t1) -> t4 {
+    hint inline_always
     term t3 = usize
     term t4 = core::result::Result<t3, t3>
     term t5 = core::slice::RefSlice<t0>
@@ -14893,6 +15095,7 @@ fn std::collections::btree_map::search::follow<t0, t1, t2>(_0: t5, _1: t6, _2: u
 }
 
 fn std::collections::btree_map::block::alignment(_0: usize, _1: usize) -> usize {
+    hint inline_always
     let _2: usize
     let _3: bool
     let _4: non_null
@@ -14913,6 +15116,7 @@ fn std::collections::btree_map::block::alignment(_0: usize, _1: usize) -> usize 
 }
 
 fn std::collections::btree_map::block::usable(_0: usize, _1: usize, _2: usize) -> usize {
+    hint inline_always
     let _3: usize
     let _4: bool
     let _5: bool
@@ -14948,6 +15152,7 @@ fn std::collections::btree_map::block::usable(_0: usize, _1: usize, _2: usize) -
 }
 
 fn std::collections::btree_map::block::distance_by(_0: usize, _1: usize, _2: usize, _3: usize, _4: usize, _5: usize) -> usize {
+    hint inline_always
     let _6: usize
     let _7: bool
     let _8: usize
@@ -14969,6 +15174,7 @@ fn std::collections::btree_map::block::distance_by(_0: usize, _1: usize, _2: usi
 }
 
 fn core::slice::from_raw_parts_mut<t0>(_0: raw_pointer, _1: usize) -> t1 {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = non_null
     term t3 = const 0
@@ -15000,6 +15206,7 @@ fn core::slice::from_raw_parts_mut<t0>(_0: raw_pointer, _1: usize) -> t1 {
 }
 
 fn "std::collections::btree_map::position::impl-Position::split"(_0: t1) -> t2 {
+    hint inline
     term t0 = usize
     term t1 = std::collections::btree_map::position::Position
     term t2 = generated_5515cc7a453fbe40<t0, t1>
@@ -15031,6 +15238,7 @@ fn "std::collections::btree_map::position::impl-Position::split"(_0: t1) -> t2 {
 }
 
 fn "core::cmp::impl-usize::min"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -15046,6 +15254,7 @@ fn "core::cmp::impl-usize::min"(_0: usize, _1: usize) -> usize {
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::insert_seldom"<t0, t1>(_0: non_null, _1: usize, _2: t2) -> unit {
+    hint inline_never
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = std::collections::btree_map::row::Row<t0, t1>
     let _3: t0
@@ -15068,6 +15277,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::insert_seldom"<t0, t1>(_0:
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::wrapping_add"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -15083,6 +15293,7 @@ fn "core::num::unsigned::arithmetic::impl-usize::wrapping_add"(_0: usize, _1: us
 }
 
 fn "std::collections::btree_map::position::impl-Position::join"(_0: usize, _1: t0) -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     let _2: t0
     let _3: u64
@@ -15232,6 +15443,7 @@ fn "std::collections::btree_map::position::impl-Node-K-V::first_leaf"<t0, t1>(_0
 }
 
 fn "std::collections::btree_map::position::impl-Path::is_longest"(_0: t0) -> bool {
+    hint inline
     term t0 = std::collections::btree_map::position::Path
     let _1: bool
     let _2: u32
@@ -15249,6 +15461,7 @@ fn "std::collections::btree_map::position::impl-Path::is_longest"(_0: t0) -> boo
 }
 
 fn "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_0: non_null, _1: t0) -> unit {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     term t5 = non_null
@@ -15298,6 +15511,7 @@ fn "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_0: non_null, _1: t0) -> unit {
 }
 
 fn std::collections::btree_map::shifting::is_light<t0, t1>() -> bool {
+    hint inline_always
     let _0: bool
     let _1: usize
     let _2: usize
@@ -15318,6 +15532,7 @@ fn std::collections::btree_map::shifting::is_light<t0, t1>() -> bool {
 }
 
 fn std::collections::btree_map::room::try_reserve<t0, t1>(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: usize, _5: usize) -> bool {
+    hint inline_always
     term t2 = std::collections::btree_map::room::Spare
     term t3 = std::collections::btree_map::block::Block<t0, t1>
     let _6: bool
@@ -15365,6 +15580,7 @@ fn std::collections::btree_map::room::try_reserve<t0, t1>(_0: non_null, _1: non_
 }
 
 fn std::collections::btree_map::room::try_shift<t0, t1>(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: usize, _5: usize) -> bool {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -15514,6 +15730,7 @@ fn std::collections::btree_map::room::try_shift<t0, t1>(_0: non_null, _1: non_nu
 }
 
 fn "core::slot::impl-Slot-T-2::take"<t0>(_0: non_null) -> t0 {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _1: t0
@@ -15532,6 +15749,7 @@ fn "core::slot::impl-Slot-T-2::take"<t0>(_0: non_null) -> t0 {
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::move_start"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> unit {
+    hint inline_always
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     term t3 = non_null
     term t4 = raw_pointer
@@ -15569,6 +15787,7 @@ fn "std::collections::btree_map::block::impl-Block-K-V::move_start"<t0, t1>(_0: 
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::shortcut"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> usize {
+    hint inline_always
     let _3: usize
     let _4: usize
     let _5: usize
@@ -15598,6 +15817,7 @@ impl "std::collections::btree_map::block::impl-Drop-for-Block-K-V"<t0, t1> {
 }
 
 fn "std::collections::btree_map::block::impl-Drop-for-Block-K-V::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     let _1: non_null
     let _2: non_null
@@ -15611,6 +15831,7 @@ fn "std::collections::btree_map::block::impl-Drop-for-Block-K-V::drop"<t0, t1>(_
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::slots_mut"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> t6 {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -15637,6 +15858,7 @@ fn "std::collections::btree_map::block::impl-Block-K-V::slots_mut"<t0, t1>(_0: n
 }
 
 fn "core::slot::impl-Slot-T-2::clear"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = non_null
     term t3 = raw_pointer
     let _1: raw_pointer
@@ -15656,6 +15878,7 @@ fn "core::slot::impl-Slot-T-2::clear"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::free"<t0, t1>(_0: t2, _1: usize, _2: usize) -> unit {
+    hint inline
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     term t3 = non_null
     term t4 = core::slot::Slot<t0>
@@ -15732,6 +15955,7 @@ impl "core::cmp::scalars::impl-Scalar-for-u64" {
 }
 
 fn "core::cmp::scalars::impl-Runs-for-u64::are_equal"(_0: t1, _1: t1) -> bool {
+    hint inline_never
     term t0 = u64
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-Scalar-for-u64"
@@ -15757,6 +15981,7 @@ fn "core::cmp::scalars::impl-Runs-for-u64::are_equal"(_0: t1, _1: t1) -> bool {
 }
 
 fn "core::cmp::scalars::impl-Runs-for-u64::partial_order"(_0: t3, _1: t3) -> t1 {
+    hint inline_never
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u64
@@ -15784,6 +16009,7 @@ fn "core::cmp::scalars::impl-Runs-for-u64::partial_order"(_0: t3, _1: t3) -> t1 
 }
 
 fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -15807,6 +16033,7 @@ fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
 }
 
 fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline_always
     term t0 = heap::alloc::Heap
     term t1 = impl "heap::alloc::impl-Allocator-for-Heap"
     let _3: non_null
@@ -15827,6 +16054,7 @@ fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
 }
 
 fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -15850,6 +16078,7 @@ fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
 }
 
 fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -15873,6 +16102,7 @@ fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize)
 }
 
 fn "core::num::bits::impl-u64-3::to_le_bytes"(_0: u64) -> t2 {
+    hint inline
     term t0 = u8
     term t1 = const 8
     term t2 = [t0; t1]
@@ -15932,6 +16162,7 @@ fn alloc::alloc::checked_size<t0>(_0: usize) -> usize {
 }
 
 fn alloc::alloc::allocate_bytes(_0: usize, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = alloc::alloc::Ledger
     term t1 = raw_pointer
     term t2 = core::alloc::allocator::AllocError
@@ -15972,6 +16203,7 @@ fn alloc::alloc::allocate_bytes(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn alloc::vec::buffer::make_room<t0, t1, t2>(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
+    hint inline
     term t3 = alloc::vec::Header<t0>
     term t4 = non_null
     let _3: usize
@@ -16006,6 +16238,7 @@ fn alloc::vec::buffer::make_room<t0, t1, t2>(_0: raw_pointer, _1: raw_pointer, _
 }
 
 fn core::slice::copying::copy_to_raw<t0>(_0: t1, _1: raw_pointer) -> unit {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = non_null
     term t3 = raw_pointer
@@ -16062,6 +16295,7 @@ impl "core::cmp::impl-Ord-for-A"<t0, t1> {
 }
 
 fn "std::collections::ord_key::impl-OrdQuery-for-q-T::cmp_at"<t0, t1>(_0: non_null, _1: non_null) -> t2 {
+    hint inline
     term t2 = core::cmp::Ordering
     let _2: t2
     let _3: non_null
@@ -16133,6 +16367,7 @@ fn "std::collections::btree_map::raw::impl-RawMap-K-V-3::remove"<t0, t1, t2, t3,
 }
 
 fn "std::collections::btree_map::raw::impl-RawMap-K-V-2::get"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> t7 {
+    hint inline
     term t6 = non_null
     term t7 = core::option::Option<t6>
     term t8 = generated_5515cc7a453fbe40<t6, t6>
@@ -16172,6 +16407,7 @@ fn "std::collections::btree_map::raw::impl-RawMap-K-V-2::get"<t0, t1, t2, t3, t4
 }
 
 fn core::slice::slots::copy_from<t0>(_0: t2, _1: t3) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t0>
@@ -16282,6 +16518,7 @@ fn core::slice::slots::fill_with_copies<t0>(_0: t2, _1: t0) -> unit {
 }
 
 fn std::collections::btree_map::cloning::duplicate<t0, t1, t2, t3>(_0: non_null) -> t4 {
+    hint inline_always
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     term t5 = alloc::alloc::Global
     term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
@@ -16329,6 +16566,7 @@ impl "std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1:
 }
 
 fn "std::collections::btree_map::iter::impl-RawMap-K-V::range_by"<t0, t1, t2, t3, t4>(_0: non_null, _1: t7, _2: t7, _3: non_null) -> t5 {
+    hint inline_always
     term t5 = std::collections::btree_map::iter::Range<t0, t1>
     term t6 = non_null
     term t7 = core::ops::bounds::Bound<t6>
@@ -16349,6 +16587,7 @@ fn "std::collections::btree_map::iter::impl-RawMap-K-V::range_by"<t0, t1, t2, t3
 }
 
 fn "std::collections::btree_map::position::impl-Path::digit_of"(_0: t0, _1: t1) -> u64 {
+    hint inline
     term t0 = std::collections::btree_map::position::Path
     term t1 = std::collections::btree_map::position::Position
     let _2: u64
@@ -16373,6 +16612,7 @@ fn "std::collections::btree_map::position::impl-Path::digit_of"(_0: t0, _1: t1) 
 }
 
 fn "core::cmp::impl-u64::min"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -16388,6 +16628,7 @@ fn "core::cmp::impl-u64::min"(_0: u64, _1: u64) -> u64 {
 }
 
 fn "std::collections::btree_map::position::impl-Path::last"(_0: t1) -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     term t1 = std::collections::btree_map::position::Path
     let _1: t0
@@ -16414,6 +16655,7 @@ fn "std::collections::btree_map::position::impl-Path::last"(_0: t1) -> t0 {
 }
 
 fn core::hint::select_unpredictable<t0, t1>(_0: bool, _1: t0, _2: t0) -> t0 {
+    hint inline
     let _3: non_null
     let _4: non_null
     let _5: t0
@@ -16458,6 +16700,7 @@ fn core::hint::select_unpredictable<t0, t1>(_0: bool, _1: t0, _2: t0) -> t0 {
 }
 
 fn "std::collections::btree_map::position::impl-Position::after"(_0: t0) -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     let _1: t0
     let _2: u64
@@ -16477,6 +16720,7 @@ fn "std::collections::btree_map::position::impl-Position::after"(_0: t0) -> t0 {
 }
 
 fn alloc::vec::at<t0, t1, t2>(_0: non_null, _1: usize) -> non_null {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = non_null
     term t5 = alloc::vec::Header<t0>
@@ -16502,6 +16746,7 @@ fn alloc::vec::at<t0, t1, t2>(_0: non_null, _1: usize) -> non_null {
 }
 
 fn core::slice::from_raw_parts<t0>(_0: raw_pointer, _1: usize) -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = non_null
     term t3 = raw_pointer
@@ -16573,6 +16818,7 @@ fn "std::collections::btree_map::impl-PartialEq-for-BTreeMap-K-V::eq::closure-1:
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V-2::slots"<t0, t1>(_0: non_null, _1: usize, _2: usize, _3: usize) -> t6 {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::RefSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -16652,6 +16898,7 @@ fn "std::collections::btree_map::block::impl-Block-K-V-2::slots"<t0, t1>(_0: non
 }
 
 fn "std::collections::btree_map::ranges::impl-RawMap-K-V::refilled"<t0, t1>(_0: non_null, _1: t2, _2: t3) -> t4 {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = std::collections::btree_map::position::Position
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -16709,6 +16956,7 @@ fn "std::collections::btree_map::ranges::impl-RawMap-K-V::refilled"<t0, t1>(_0: 
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::len"<t0, t1>(_0: t2) -> usize {
+    hint inline_always
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = core::slice::RefSlice<t0>
     let _1: usize
@@ -16731,6 +16979,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::len"<t0, t1>(_0: t2) -> u
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::take"<t0, t1>(_0: non_null, _1: usize) -> t4 {
+    hint inline_always
     term t2 = core::slice::RefSlice<t0>
     term t3 = core::slice::RefSlice<t1>
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -16792,6 +17041,7 @@ fn "std::collections::btree_map::runs::impl-Run-a-K-V::take"<t0, t1>(_0: non_nul
 }
 
 fn std::collections::btree_map::equality::all_equal<t0, t1, t2, t3>(_0: t6, _1: t6, _2: non_null) -> bool {
+    hint inline_never
     term t4 = core::slice::RefSlice<t0>
     term t5 = core::slice::RefSlice<t1>
     term t6 = generated_5515cc7a453fbe40<t4, t5>
@@ -16927,6 +17177,7 @@ fn "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K::ends"
 }
 
 fn "core::ops::range::RangeTo::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::ops::range::RangeTo<t0>
     let _1: non_null
     let _2: non_null
@@ -16942,6 +17193,7 @@ fn "core::ops::range::RangeTo::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "core::ops::range::RangeTo::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -16968,6 +17220,7 @@ impl "core::cmp::scalars::impl-InLanes-for-u8" {
 }
 
 fn core::cmp::blocks::has_in_lanes<t0, t1>(_0: t2, _1: non_null) -> bool {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     term t3 = usize
     term t4 = generated_5515cc7a453fbe40<t3, t3>
@@ -17112,6 +17365,7 @@ fn core::cmp::blocks::has_in_lanes<t0, t1>(_0: t2, _1: non_null) -> bool {
 }
 
 fn core::cmp::blocks::block_len<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: usize
     let _2: usize
@@ -17140,6 +17394,7 @@ fn core::cmp::blocks::block_len<t0>() -> usize {
 }
 
 fn core::cmp::blocks::is_word<t0>() -> bool {
+    hint inline
     let _0: bool
     let _1: usize
     let _2: non_null
@@ -17156,6 +17411,7 @@ fn core::cmp::blocks::is_word<t0>() -> bool {
 }
 
 fn core::cmp::blocks::any_differs<t0, t1>(_0: t2, _1: t2, _2: usize, _3: usize) -> bool {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = usize
@@ -17275,6 +17531,7 @@ impl "core::cmp::scalars::impl-PartialOrd-for-usize" {
 }
 
 fn "core::cmp::scalars::impl-Ord-for-usize::cmp_in_bulk"(_0: t4, _1: t4) -> t2 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = bool
     term t2 = core::result::Result<t0, t1>
@@ -17303,6 +17560,7 @@ fn "core::cmp::scalars::impl-Ord-for-usize::cmp_in_bulk"(_0: t4, _1: t4) -> t2 {
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-i8::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: i8
     let _4: i8
@@ -17321,6 +17579,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-i8::eq"(_0: non_null, _1: non_null) -
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-i8::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
+    hint inline
     term t0 = bool
     term t1 = core::result::Result<t0, t0>
     term t2 = i8
@@ -17348,6 +17607,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-i8::eq_in_bulk"(_0: t3, _1: t3) -> t1
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-i8::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
+    hint inline
     term t0 = bool
     term t1 = core::option::Option<t0>
     term t2 = i8
@@ -17380,6 +17640,7 @@ impl "core::cmp::scalars::impl-Scalar-for-i8" {
 }
 
 fn "core::cmp::scalars::impl-Runs-for-i8::are_equal"(_0: t1, _1: t1) -> bool {
+    hint inline_never
     term t0 = i8
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-Scalar-for-i8"
@@ -17405,6 +17666,7 @@ fn "core::cmp::scalars::impl-Runs-for-i8::are_equal"(_0: t1, _1: t1) -> bool {
 }
 
 fn "core::cmp::scalars::impl-Runs-for-i8::partial_order"(_0: t3, _1: t3) -> t1 {
+    hint inline_never
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = i8
@@ -17432,6 +17694,7 @@ fn "core::cmp::scalars::impl-Runs-for-i8::partial_order"(_0: t3, _1: t3) -> t1 {
 }
 
 fn "std::collections::btree_map::key_range::impl-RawMap-K-V::boundary::closure-1::Fn::call"<t0, t1, t2>(_0: non_null, _1: t5) -> t3 {
+    hint inline
     term t3 = core::cmp::Ordering
     term t4 = non_null
     term t5 = generated_5515cc7a453fbe40<t4, t4>
@@ -17453,6 +17716,7 @@ fn "std::collections::btree_map::key_range::impl-RawMap-K-V::boundary::closure-1
 }
 
 fn "std::collections::btree_map::edges::impl-RawMap-K-V::edge"<t0, t1, t2, t3, t4>(_0: non_null, _1: t2, _2: bool, _3: non_null) -> t8 {
+    hint inline_always
     term t5 = non_null
     term t6 = std::collections::btree_map::position::Path
     term t7 = usize
@@ -17517,6 +17781,7 @@ fn "std::collections::btree_map::edges::impl-RawMap-K-V::edge"<t0, t1, t2, t3, t
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -17532,6 +17797,7 @@ fn "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_0: u64, _1: u64)
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::values"<t0, t1>(_0: non_null) -> t2 {
+    hint inline_always
     term t2 = core::slice::RefSlice<t1>
     term t3 = core::slot::Slot<t1>
     term t4 = core::slice::RefSlice<t3>
@@ -17597,6 +17863,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::values"<t0, t1>(_0: non_nu
 }
 
 fn std::collections::btree_map::leaves::end_index<t0, t1>(_0: non_null, _1: bool) -> usize {
+    hint inline_always
     let _2: usize
     let _3: non_null
     let _4: non_null
@@ -17615,6 +17882,7 @@ fn std::collections::btree_map::leaves::end_index<t0, t1>(_0: non_null, _1: bool
 }
 
 fn "std::collections::btree_map::position::impl-Path::first"(_0: t1) -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     term t1 = std::collections::btree_map::position::Path
     let _1: t0
@@ -17633,6 +17901,7 @@ fn "std::collections::btree_map::position::impl-Path::first"(_0: t1) -> t0 {
 }
 
 fn "std::collections::btree_map::position::impl-Position::before"(_0: t0) -> t0 {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     let _1: t0
     let _2: u64
@@ -17652,6 +17921,7 @@ fn "std::collections::btree_map::position::impl-Position::before"(_0: t0) -> t0 
 }
 
 fn core::slice::views::empty_mut<t0>() -> t1 {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = non_null
     term t3 = const 0
@@ -17687,6 +17957,7 @@ fn core::slice::views::empty_mut<t0>() -> t1 {
 }
 
 fn core::slice::slots::values<t0>(_0: t3) -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::RefSlice<t2>
@@ -17721,6 +17992,7 @@ fn core::slice::slots::values<t0>(_0: t3) -> t1 {
 }
 
 fn std::collections::btree_map::search::probe<t0, t1, t2>(_0: t4, _1: usize, _2: t1) -> t3 {
+    hint inline_always
     term t3 = core::cmp::Ordering
     term t4 = core::slice::RefSlice<t0>
     let _3: t3
@@ -17748,6 +18020,7 @@ fn std::collections::btree_map::search::probe<t0, t1, t2>(_0: t4, _1: usize, _2:
 }
 
 fn std::collections::btree_map::search::search<t0, t1, t2>(_0: t5, _1: usize, _2: t1) -> t4 {
+    hint inline_always
     term t3 = usize
     term t4 = core::result::Result<t3, t3>
     term t5 = core::slice::RefSlice<t0>
@@ -17879,6 +18152,7 @@ fn std::collections::btree_map::search::search<t0, t1, t2>(_0: t5, _1: usize, _2
 }
 
 fn std::collections::btree_map::block::has_shortcut(_0: usize, _1: usize) -> bool {
+    hint inline_always
     let _2: bool
     let _3: bool
     let _4: bool
@@ -17923,6 +18197,7 @@ fn std::collections::btree_map::block::has_shortcut(_0: usize, _1: usize) -> boo
 }
 
 fn std::collections::btree_map::block::distance(_0: usize, _1: usize, _2: usize, _3: usize, _4: usize) -> usize {
+    hint inline_always
     let _5: usize
     let _6: usize
     let _7: bool
@@ -18057,6 +18332,7 @@ fn "alloc::vec::editing::impl-Vec-T-A::insert"<t0, t1, t2>(_0: non_null, _1: usi
 }
 
 fn "std::collections::btree_map::position::impl-Node-K-V::child"<t0, t1>(_0: non_null, _1: t3, _2: usize) -> t5 {
+    hint inline
     term t2 = non_null
     term t3 = std::collections::btree_map::position::Path
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -18117,6 +18393,7 @@ fn "std::collections::btree_map::position::impl-Node-K-V::child"<t0, t1>(_0: non
 }
 
 fn alloc::vec::buffer::doubled(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: usize
     let _4: usize
@@ -18135,6 +18412,7 @@ fn alloc::vec::buffer::doubled(_0: usize, _1: usize) -> usize {
 }
 
 fn alloc::vec::buffer::grow_to<t0, t1, t2>(_0: raw_pointer, _1: non_null, _2: usize, _3: usize) -> non_null {
+    hint inline
     term t3 = non_null
     term t4 = raw_pointer
     let _4: non_null
@@ -18174,6 +18452,7 @@ fn alloc::vec::buffer::grow_to<t0, t1, t2>(_0: raw_pointer, _1: non_null, _2: us
 }
 
 fn core::mem::size_of<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: non_null
     let _2: non_null
@@ -18188,6 +18467,7 @@ fn core::mem::size_of<t0>() -> usize {
 }
 
 fn std::collections::btree_map::room::try_make_room<t0, t1>(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: usize, _5: usize, _6: t2) -> bool {
+    hint inline_never
     term t2 = std::collections::btree_map::room::Spare
     term t3 = u16
     term t4 = usize
@@ -18349,6 +18629,7 @@ fn std::collections::btree_map::room::try_make_room<t0, t1>(_0: non_null, _1: no
 }
 
 fn std::collections::btree_map::room::opens_front<t0, t1>(_0: usize, _1: usize, _2: usize, _3: usize) -> bool {
+    hint inline_always
     let _4: bool
     let _5: bool
     let _6: bool
@@ -18447,6 +18728,7 @@ fn std::collections::btree_map::room::opens_front<t0, t1>(_0: usize, _1: usize, 
 }
 
 fn std::collections::btree_map::room::open_front<t0, t1>(_0: non_null, _1: non_null, _2: usize, _3: non_null, _4: usize, _5: usize) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -18524,6 +18806,7 @@ fn std::collections::btree_map::room::open_front<t0, t1>(_0: non_null, _1: non_n
 }
 
 fn std::collections::btree_map::room::is_two_sided<t0, t1>(_0: usize) -> bool {
+    hint inline_always
     let _1: bool
     let _2: bool
     let _3: bool
@@ -18565,6 +18848,7 @@ fn std::collections::btree_map::room::is_two_sided<t0, t1>(_0: usize) -> bool {
 }
 
 fn std::collections::btree_map::shifting::open<t0, t1>(_0: t3, _1: t5, _2: usize, _3: usize) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -18654,6 +18938,7 @@ fn std::collections::btree_map::shifting::open<t0, t1>(_0: t3, _1: t5, _2: usize
 }
 
 fn std::collections::btree_map::block::shortcut(_0: usize, _1: usize, _2: usize, _3: usize, _4: usize) -> usize {
+    hint inline_always
     let _5: usize
     let _6: bool
     let _7: bool
@@ -18675,6 +18960,7 @@ fn std::collections::btree_map::block::shortcut(_0: usize, _1: usize, _2: usize,
 }
 
 fn std::collections::btree_map::block::block_size(_0: usize, _1: usize, _2: usize, _3: usize) -> usize {
+    hint inline_always
     let _4: usize
     let _5: usize
     let _6: usize
@@ -18697,6 +18983,7 @@ fn std::collections::btree_map::block::block_size(_0: usize, _1: usize, _2: usiz
 }
 
 fn alloc::alloc::deallocate_bytes(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline
     term t0 = alloc::alloc::Ledger
     let _3: non_null
     let _4: non_null
@@ -18716,6 +19003,7 @@ fn alloc::alloc::deallocate_bytes(_0: raw_pointer, _1: usize, _2: usize) -> unit
 }
 
 fn "core::cmp::scalars::impl-Searched-for-u64::has"(_0: t1, _1: non_null) -> bool {
+    hint inline_never
     term t0 = u64
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-Scalar-for-u64"
@@ -18737,6 +19025,7 @@ fn "core::cmp::scalars::impl-Searched-for-u64::has"(_0: t1, _1: non_null) -> boo
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-u64::same"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: u64
     let _4: u64
@@ -18755,6 +19044,7 @@ fn "core::cmp::scalars::impl-Scalar-for-u64::same"(_0: non_null, _1: non_null) -
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-u64::order"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u64
@@ -18956,6 +19246,7 @@ fn "heap::alloc::impl-Allocator-for-Heap::reallocate"(_0: non_null, _1: raw_poin
 }
 
 fn core::slice::loading::store_u64(_0: non_null, _1: u64) -> u16 {
+    hint inline_always
     term t0 = u8
     term t1 = const 2
     term t2 = [t0; t1]
@@ -18984,6 +19275,7 @@ fn core::slice::loading::store_u64(_0: non_null, _1: u64) -> u16 {
 }
 
 fn "core::num::bits::impl-u64::scatter"(_0: u64) -> t2 {
+    hint inline_never cold
     term t0 = u8
     term t1 = const 8
     term t2 = [t0; t1]
@@ -19032,6 +19324,7 @@ fn "core::num::bits::impl-u64::scatter"(_0: u64) -> t2 {
 }
 
 fn alloc::alloc::max_count<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: usize
     let _2: usize
@@ -19122,6 +19415,7 @@ impl "std::borrow::impl-Reference-for-q-T::At-bounds"<t0> {
 }
 
 fn "std::borrow::impl-Reference-for-q-T::shorten"<t0>(_0: non_null) -> non_null {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: non_null
@@ -19177,6 +19471,7 @@ fn "core::cmp::impl-Ord-for-A::cmp"<t0, t1>(_0: non_null, _1: non_null) -> t2 {
 }
 
 fn core::cmp::Ord::cmp_in_bulk<t0, t1>(_0: t5, _1: t5) -> t4 {
+    hint inline
     term t2 = core::cmp::Ordering
     term t3 = bool
     term t4 = core::result::Result<t2, t3>
@@ -19195,6 +19490,7 @@ fn core::cmp::Ord::cmp_in_bulk<t0, t1>(_0: t5, _1: t5) -> t4 {
 }
 
 fn "std::borrow::impl-Borrow-q-T-for-T::borrow"<t0>(_0: non_null) -> non_null {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: non_null
@@ -19233,6 +19529,7 @@ fn "std::collections::btree_map::methods::impl-RawMap-K-V-3::remove_entry"<t0, t
 }
 
 fn "std::collections::btree_map::methods::impl-RawMap-K-V-2::get_key_value"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> t8 {
+    hint inline
     term t6 = non_null
     term t7 = generated_5515cc7a453fbe40<t6, t6>
     term t8 = core::option::Option<t7>
@@ -19254,6 +19551,7 @@ fn "std::collections::btree_map::methods::impl-RawMap-K-V-2::get_key_value"<t0, 
 }
 
 fn core::slice::slots::fits_lanes(_0: usize) -> bool {
+    hint inline_always
     let _1: bool
     let _2: bool
     let _3: bool
@@ -19313,6 +19611,7 @@ fn core::slice::slots::fits_lanes(_0: usize) -> bool {
 }
 
 fn core::slice::slots::put_copies<t0>(_0: t2, _1: t0) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = usize
@@ -19364,6 +19663,7 @@ fn core::slice::slots::put_copies<t0>(_0: t2, _1: t0) -> unit {
 }
 
 fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -19379,6 +19679,7 @@ fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
 }
 
 fn core::slice::slots::put_first<t0>(_0: t2, _1: t0) -> usize {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t1>
@@ -19446,6 +19747,7 @@ fn core::slice::slots::put_first<t0>(_0: t2, _1: t0) -> usize {
 }
 
 fn core::slice::slots::copy_front<t0>(_0: t2, _1: usize, _2: usize) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -19511,6 +19813,7 @@ fn core::slice::slots::copy_front<t0>(_0: t2, _1: usize, _2: usize) -> unit {
 }
 
 fn "alloc::vec::impl-Vec-T-A::is_empty"<t0, t1, t2>(_0: non_null) -> bool {
+    hint inline
     let _1: bool
     let _2: usize
     let _3: non_null
@@ -19527,6 +19830,7 @@ fn "alloc::vec::impl-Vec-T-A::is_empty"<t0, t1, t2>(_0: non_null) -> bool {
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-3::duplicate"<t0, t1, t2, t3>(_0: non_null) -> t4 {
+    hint inline
     term t4 = std::collections::btree_map::row::Row<t0, t1>
     term t5 = std::collections::btree_map::block::Block<t0, t1>
     term t6 = core::slot::Slot<t0>
@@ -19693,6 +19997,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-3::duplicate"<t0, t1, t2, t3>
 }
 
 fn std::collections::btree_map::cloning::duplicate_inner<t0, t1, t2, t3>(_0: non_null) -> t4 {
+    hint inline_never
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     term t5 = core::slice::RefSlice<t4>
     term t6 = std::collections::btree_map::row::Row<t0, t1>
@@ -19786,6 +20091,7 @@ fn std::collections::btree_map::cloning::duplicate_inner<t0, t1, t2, t3>(_0: non
 }
 
 fn "std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::Fn::call"<t0, t1, t2, t3, t4>(_0: non_null, _1: t7) -> t5 {
+    hint inline
     term t5 = core::cmp::Ordering
     term t6 = non_null
     term t7 = generated_5515cc7a453fbe40<t6, t6>
@@ -19807,6 +20113,7 @@ fn "std::collections::btree_map::key_range::impl-RawMap-K-V::range::closure-1::F
 }
 
 fn "std::collections::btree_map::edges::impl-RawMap-K-V::entries_in"<t0, t1, t2, t3, t4>(_0: non_null, _1: t7, _2: t7, _3: non_null) -> t5 {
+    hint inline_always
     term t5 = std::collections::btree_map::ranges::Entries<t0, t1>
     term t6 = non_null
     term t7 = core::ops::bounds::Bound<t6>
@@ -19896,6 +20203,7 @@ fn "std::collections::btree_map::edges::impl-RawMap-K-V::entries_in"<t0, t1, t2,
 }
 
 fn "std::collections::btree_map::position::impl-Position::is_last"(_0: t0) -> bool {
+    hint inline
     term t0 = std::collections::btree_map::position::Position
     let _1: bool
     let _2: u64
@@ -19913,6 +20221,7 @@ fn "std::collections::btree_map::position::impl-Position::is_last"(_0: t0) -> bo
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -19928,6 +20237,7 @@ fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: 
 }
 
 fn "core::cmp::scalars::impl-InLanes-for-u8::marks_of_step"(_0: t1, _1: non_null, _2: usize) -> u64 {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = const 16
@@ -19978,6 +20288,7 @@ fn "core::cmp::scalars::impl-InLanes-for-u8::marks_of_step"(_0: t1, _1: non_null
 }
 
 fn "core::cmp::scalars::impl-InLanes-for-u8::marks_of_two"(_0: t1, _1: non_null, _2: usize) -> u64 {
+    hint inline
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = const 32
@@ -20028,6 +20339,7 @@ fn "core::cmp::scalars::impl-InLanes-for-u8::marks_of_two"(_0: t1, _1: non_null,
 }
 
 fn core::cmp::blocks::may_have<t0, t1>(_0: t2, _1: non_null, _2: usize) -> bool {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     let _3: bool
     let _4: u64
@@ -20079,6 +20391,7 @@ fn core::cmp::blocks::may_have<t0, t1>(_0: t2, _1: non_null, _2: usize) -> bool 
 }
 
 fn core::cmp::blocks::size<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: non_null
     let _2: non_null
@@ -20103,6 +20416,7 @@ impl "core::cmp::scalars::impl-PartialEq-for-usize" {
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-usize::partial_cmp"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = usize
@@ -20149,6 +20463,7 @@ fn "core::cmp::scalars::impl-PartialOrd-for-usize::partial_cmp"(_0: non_null, _1
 }
 
 fn "core::cmp::scalars::impl-PartialOrd-for-usize::partial_cmp_in_bulk"(_0: t5, _1: t5) -> t3 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = bool
@@ -20199,6 +20514,7 @@ impl "core::cmp::scalars::impl-Searched-for-i8" {
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-i8::same"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: i8
     let _4: i8
@@ -20217,6 +20533,7 @@ fn "core::cmp::scalars::impl-Scalar-for-i8::same"(_0: non_null, _1: non_null) ->
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-i8::order"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = i8
@@ -20269,6 +20586,7 @@ fn "core::cmp::scalars::impl-Scalar-for-i8::order"(_0: non_null, _1: non_null) -
 }
 
 fn std::collections::btree_map::edges::count_before<t0, t1, t2, t3, t4>(_0: non_null, _1: usize, _2: t2, _3: bool, _4: non_null) -> usize {
+    hint inline_always
     term t5 = usize
     term t6 = core::result::Result<t5, t5>
     term t7 = non_null
@@ -20320,6 +20638,7 @@ fn std::collections::btree_map::edges::count_before<t0, t1, t2, t3, t4>(_0: non_
 }
 
 fn std::collections::btree_map::search::is_like_number<t0>() -> bool {
+    hint inline_always
     let _0: bool
     let _1: bool
     let _2: bool
@@ -20366,6 +20685,7 @@ fn std::collections::btree_map::search::is_like_number<t0>() -> bool {
 }
 
 fn std::collections::btree_map::search::narrow<t0, t1, t2>(_0: t5, _1: t1) -> t4 {
+    hint inline_always
     term t3 = usize
     term t4 = core::result::Result<t3, t3>
     term t5 = core::slice::RefSlice<t0>
@@ -20502,6 +20822,7 @@ fn std::collections::btree_map::search::narrow<t0, t1, t2>(_0: t5, _1: t1) -> t4
 }
 
 fn std::collections::btree_map::search::is_like_text<t0>() -> bool {
+    hint inline_always
     let _0: bool
     let _1: bool
     let _2: bool
@@ -20544,6 +20865,7 @@ fn std::collections::btree_map::search::is_like_text<t0>() -> bool {
 }
 
 fn std::collections::btree_map::search::is_spread<t0>(_0: usize) -> bool {
+    hint inline_always
     let _1: bool
     let _2: bool
     let _3: bool
@@ -20589,6 +20911,7 @@ fn std::collections::btree_map::search::is_spread<t0>(_0: usize) -> bool {
 }
 
 fn std::collections::btree_map::search::scan<t0, t1, t2>(_0: t5, _1: t1) -> t4 {
+    hint inline_always
     term t3 = usize
     term t4 = core::result::Result<t3, t3>
     term t5 = core::slice::RefSlice<t0>
@@ -20696,6 +21019,7 @@ fn std::collections::btree_map::search::scan<t0, t1, t2>(_0: t5, _1: t1) -> t4 {
 }
 
 fn std::collections::btree_map::search::is_plain<t0>() -> bool {
+    hint inline_always
     let _0: bool
     let _1: bool
     let _2: bool
@@ -20732,6 +21056,7 @@ fn std::collections::btree_map::search::is_plain<t0>() -> bool {
 }
 
 fn std::collections::btree_map::search::stride<t0, t1, t2>(_0: t6, _1: usize, _2: usize, _3: usize, _4: t1) -> t5 {
+    hint inline_always
     term t3 = usize
     term t4 = generated_5515cc7a453fbe40<t3, t3>
     term t5 = core::result::Result<t3, t4>
@@ -20792,6 +21117,7 @@ fn std::collections::btree_map::search::stride<t0, t1, t2>(_0: t6, _1: usize, _2
 }
 
 fn std::collections::btree_map::search::halve<t0, t1, t2>(_0: t5, _1: t1) -> t4 {
+    hint inline_always
     term t3 = usize
     term t4 = core::result::Result<t3, t3>
     term t5 = core::slice::RefSlice<t0>
@@ -20862,6 +21188,7 @@ fn std::collections::btree_map::search::halve<t0, t1, t2>(_0: t5, _1: t1) -> t4 
 }
 
 fn std::collections::btree_map::block::padding(_0: usize, _1: usize, _2: usize) -> usize {
+    hint inline_always
     let _3: usize
     let _4: bool
     let _5: usize
@@ -20889,6 +21216,7 @@ fn std::collections::btree_map::block::padding(_0: usize, _1: usize, _2: usize) 
 }
 
 fn std::collections::btree_map::node::room_after(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: usize
@@ -20980,6 +21308,7 @@ fn std::collections::btree_map::node::tail<t0>(_0: non_null, _1: usize, _2: usiz
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::pop_last"<t0, t1>(_0: non_null) -> t3 {
+    hint inline
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = core::option::Option<t2>
     term t4 = core::slot::Slot<t0>
@@ -21066,6 +21395,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::pop_last"<t0, t1>(_0: non_
 }
 
 fn "core::option::unchecked::impl-Option-T::unwrap_unchecked"<t0>(_0: t1) -> t0 {
+    hint inline
     term t1 = core::option::Option<t0>
     term t2 = generated_7f443bcd057b90f4
     let _1: t0
@@ -21102,6 +21432,7 @@ static "alloc::vec::editing::impl-Vec-T-A::insert::string-0": t0 {
 }
 
 fn "alloc::vec::shifting::impl-Vec-T-A::insert_at"<t0, t1, t2>(_0: non_null, _1: usize, _2: t0) -> unit {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     term t5 = non_null
@@ -21149,6 +21480,7 @@ fn "alloc::vec::shifting::impl-Vec-T-A::insert_at"<t0, t1, t2>(_0: non_null, _1:
 }
 
 fn alloc::vec::buffer::least_capacity(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: bool
@@ -21175,6 +21507,7 @@ fn alloc::vec::buffer::least_capacity(_0: usize) -> usize {
 }
 
 fn alloc::vec::buffer::resize_or_abort<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize, _5: usize) -> raw_pointer {
+    hint inline_never
     term t2 = raw_pointer
     term t3 = core::alloc::allocator::AllocError
     term t4 = core::result::Result<t2, t3>
@@ -21210,6 +21543,7 @@ fn alloc::vec::buffer::resize_or_abort<t0, t1>(_0: non_null, _1: raw_pointer, _2
 }
 
 fn std::collections::btree_map::room::step_for(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: bool
     let _4: non_null
@@ -21327,6 +21661,7 @@ fn std::collections::btree_map::room::step_for(_0: usize, _1: usize) -> usize {
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::try_new"<t0, t1>(_0: usize) -> t4 {
+    hint inline
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     term t3 = bool
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -21403,6 +21738,7 @@ fn "std::collections::btree_map::block::impl-Block-K-V::try_new"<t0, t1>(_0: usi
 }
 
 fn std::collections::btree_map::room::capacity_for(_0: usize, _1: u16, _2: usize) -> usize {
+    hint inline
     let _3: usize
     let _4: usize
     let _5: bool
@@ -21467,6 +21803,7 @@ fn std::collections::btree_map::room::capacity_for(_0: usize, _1: u16, _2: usize
 }
 
 fn std::collections::btree_map::room::relocate<t0, t1>(_0: non_null, _1: usize, _2: usize, _3: usize, _4: usize, _5: usize) -> bool {
+    hint inline_always
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     term t3 = bool
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -21583,6 +21920,7 @@ fn std::collections::btree_map::room::relocate<t0, t1>(_0: non_null, _1: usize, 
 }
 
 fn std::collections::btree_map::room::is_heavy<t0, t1>() -> bool {
+    hint inline_always
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     let _0: bool
     let _1: usize
@@ -21600,6 +21938,7 @@ fn std::collections::btree_map::room::is_heavy<t0, t1>() -> bool {
 }
 
 fn std::collections::btree_map::room::is_near_front<t0, t1>(_0: usize, _1: usize) -> bool {
+    hint inline_always
     let _2: bool
     let _3: bool
     let _4: bool
@@ -21641,6 +21980,7 @@ fn std::collections::btree_map::room::is_near_front<t0, t1>(_0: usize, _1: usize
 }
 
 fn std::collections::btree_map::shifting::lower<t0, t1>(_0: t3, _1: t5, _2: usize, _3: usize, _4: usize) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -21696,6 +22036,7 @@ fn std::collections::btree_map::shifting::lower<t0, t1>(_0: t3, _1: t5, _2: usiz
 }
 
 fn std::collections::btree_map::shifting::raise_chunks<t0>(_0: t2, _1: usize) -> unit {
+    hint inline_never
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = const 16
@@ -21770,6 +22111,7 @@ fn std::collections::btree_map::shifting::raise_chunks<t0>(_0: t2, _1: usize) ->
 }
 
 fn std::collections::btree_map::shifting::raise<t0, t1>(_0: t3, _1: t5, _2: usize, _3: usize, _4: usize) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -21825,6 +22167,7 @@ fn std::collections::btree_map::shifting::raise<t0, t1>(_0: t3, _1: t5, _2: usiz
 }
 
 fn core::cmp::blocks::has<t0, t1>(_0: t2, _1: non_null) -> bool {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     term t3 = usize
     term t4 = bool
@@ -21889,6 +22232,7 @@ static heap::alloc::HEAPS: t0 {
 }
 
 fn "heap::alloc::impl-Heaps::allocate"(_0: non_null, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_always
     term t0 = u8
     let _3: raw_pointer
     let _4: bool
@@ -21930,6 +22274,7 @@ fn "heap::alloc::impl-Heaps::allocate"(_0: non_null, _1: usize, _2: usize) -> ra
 }
 
 fn "heap::alloc::impl-Heaps::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline_always
     let _4: bool
     let _5: bool
     let _6: unit
@@ -22009,6 +22354,7 @@ fn "heap::alloc::impl-Heaps::allocate_zeroed"(_0: non_null, _1: usize, _2: usize
 }
 
 fn "heap::alloc::impl-Heaps::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _5: raw_pointer
     let _6: bool
@@ -22075,6 +22421,7 @@ fn "heap::alloc::impl-Heaps::reallocate"(_0: non_null, _1: raw_pointer, _2: usiz
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::checked_add"(_0: usize, _1: usize) -> t1 {
+    hint inline
     term t0 = usize
     term t1 = core::option::Option<t0>
     let _2: t1
@@ -22101,6 +22448,7 @@ fn "core::num::unsigned::arithmetic::impl-usize::checked_add"(_0: usize, _1: usi
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -22154,6 +22502,7 @@ fn "core::cmp::impl-PartialOrd-for-A::partial_cmp"<t0, t1>(_0: non_null, _1: non
 }
 
 fn core::cmp::PartialOrd::partial_cmp_in_bulk<t0, t1>(_0: t6, _1: t6) -> t5 {
+    hint inline
     term t2 = core::cmp::Ordering
     term t3 = core::option::Option<t2>
     term t4 = bool
@@ -22184,6 +22533,7 @@ impl "std::collections::ord_key::impl-Sought-K-for-Query-Q"<t0, t1, t2, t3> {
 }
 
 fn "std::collections::btree_map::by_key::impl-RawMap-K-V-2::remove_by"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t4) -> t7 {
+    hint inline
     term t6 = generated_5515cc7a453fbe40<t0, t1>
     term t7 = core::option::Option<t6>
     term t8 = usize
@@ -22298,6 +22648,7 @@ fn "std::collections::btree_map::by_key::impl-RawMap-K-V-2::remove_by"<t0, t1, t
 }
 
 fn "std::collections::btree_map::by_key::impl-RawMap-K-V::get_by"<t0, t1, t2, t3>(_0: non_null, _1: t2) -> t6 {
+    hint inline
     term t4 = non_null
     term t5 = generated_5515cc7a453fbe40<t4, t4>
     term t6 = core::option::Option<t5>
@@ -22321,6 +22672,7 @@ fn "std::collections::btree_map::by_key::impl-RawMap-K-V::get_by"<t0, t1, t2, t3
 }
 
 fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = const 16
@@ -22404,6 +22756,7 @@ fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
 }
 
 fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     term t3 = non_null
@@ -22443,6 +22796,7 @@ fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
 }
 
 fn std::collections::btree_map::room::rounded(_0: usize, _1: usize) -> usize {
+    hint inline_always
     let _2: usize
     let _3: usize
     let _4: usize
@@ -22465,6 +22819,7 @@ fn std::collections::btree_map::room::rounded(_0: usize, _1: usize) -> usize {
 }
 
 fn std::collections::btree_map::room::checked(_0: usize) -> u16 {
+    hint inline_always
     term t0 = generated_7f443bcd057b90f4
     let _1: u16
     let _2: bool
@@ -22489,6 +22844,7 @@ fn std::collections::btree_map::room::checked(_0: usize) -> u16 {
 }
 
 fn "std::collections::btree_map::block::impl-Block-K-V::new"<t0, t1>(_0: usize) -> t2 {
+    hint inline
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     term t3 = bool
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -22520,6 +22876,7 @@ fn "std::collections::btree_map::block::impl-Block-K-V::new"<t0, t1>(_0: usize) 
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::with_capacity"<t0, t1>(_0: usize) -> t2 {
+    hint inline
     term t2 = std::collections::btree_map::row::Row<t0, t1>
     term t3 = std::collections::btree_map::block::Block<t0, t1>
     let _1: t2
@@ -22552,6 +22909,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::with_capacity"<t0, t1>(_0:
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::push"<t0, t1>(_0: non_null, _1: t2) -> unit {
+    hint inline
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = core::slot::Slot<t0>
     term t4 = core::slice::MutSlice<t3>
@@ -22638,6 +22996,7 @@ fn "std::collections::btree_map::row::impl-Row-K-V-2::push"<t0, t1>(_0: non_null
 }
 
 fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::new"<t0, t1>(_0: non_null) -> t2 {
+    hint inline_always
     term t2 = std::collections::btree_map::ranges::Entries<t0, t1>
     term t3 = std::collections::btree_map::runs::Run<t0, t1>
     term t4 = std::collections::btree_map::position::Position
@@ -22670,6 +23029,7 @@ fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::new"<t0, t1>(_0: no
 }
 
 fn "std::collections::btree_map::edges::impl-RawMap-K-V::span"<t0, t1, t2, t3, t4>(_0: non_null, _1: t7, _2: t7, _3: non_null) -> t5 {
+    hint inline_always
     term t5 = std::collections::btree_map::edges::Span<t0, t1>
     term t6 = non_null
     term t7 = core::ops::bounds::Bound<t6>
@@ -22834,6 +23194,7 @@ impl "core::slice::index::impl-SliceIndex-a-T-for-Range-usize"<t0> {
 }
 
 fn "core::slice::index::impl-SliceIndex-a-T-for-Range-usize::index"<t0>(_0: t3, _1: t1) -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = usize
     term t3 = core::ops::range::Range<t2>
@@ -22867,6 +23228,7 @@ fn "core::slice::index::impl-SliceIndex-a-T-for-Range-usize::index"<t0>(_0: t3, 
 }
 
 fn core::slice::copying::read_array<t0, t1>(_0: t3) -> t2 {
+    hint inline
     term t2 = [t0; t1]
     term t3 = core::slice::RefSlice<t0>
     term t4 = core::slice::MutSlice<t0>
@@ -22906,6 +23268,7 @@ fn core::slice::copying::read_array<t0, t1>(_0: t3) -> t2 {
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-usize::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: usize
     let _4: usize
@@ -22924,6 +23287,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-usize::eq"(_0: non_null, _1: non_null
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-usize::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
+    hint inline
     term t0 = bool
     term t1 = core::result::Result<t0, t0>
     term t2 = usize
@@ -22951,6 +23315,7 @@ fn "core::cmp::scalars::impl-PartialEq-for-usize::eq_in_bulk"(_0: t3, _1: t3) ->
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-usize::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
+    hint inline
     term t0 = bool
     term t1 = core::option::Option<t0>
     term t2 = usize
@@ -22983,6 +23348,7 @@ impl "core::cmp::scalars::impl-Scalar-for-usize" {
 }
 
 fn "core::cmp::scalars::impl-Runs-for-usize::are_equal"(_0: t1, _1: t1) -> bool {
+    hint inline_never
     term t0 = usize
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-Scalar-for-usize"
@@ -23008,6 +23374,7 @@ fn "core::cmp::scalars::impl-Runs-for-usize::are_equal"(_0: t1, _1: t1) -> bool 
 }
 
 fn "core::cmp::scalars::impl-Runs-for-usize::partial_order"(_0: t3, _1: t3) -> t1 {
+    hint inline_never
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = usize
@@ -23035,6 +23402,7 @@ fn "core::cmp::scalars::impl-Runs-for-usize::partial_order"(_0: t3, _1: t3) -> t
 }
 
 fn "core::cmp::scalars::impl-Searched-for-i8::has"(_0: t1, _1: non_null) -> bool {
+    hint inline_never
     term t0 = i8
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-InLanes-for-i8"
@@ -23083,6 +23451,7 @@ impl "std::collections::ord_key::impl-Sought-K-for-F"<t0, t1, t2> {
 }
 
 fn std::collections::btree_map::search::search_by<t0, t1, t2, t3>(_0: non_null, _1: usize, _2: t2) -> t5 {
+    hint inline_always
     term t4 = usize
     term t5 = core::result::Result<t4, t4>
     term t6 = core::slice::RefSlice<t0>
@@ -23106,6 +23475,7 @@ fn std::collections::btree_map::search::search_by<t0, t1, t2, t3>(_0: non_null, 
 }
 
 fn core::mem::align_of<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: non_null
     let _2: non_null
@@ -23120,6 +23490,7 @@ fn core::mem::align_of<t0>() -> usize {
 }
 
 fn std::collections::btree_map::search::has_pointer<t0>() -> bool {
+    hint inline_always
     term t1 = core::option::Option<t0>
     term t2 = core::option::Option<t1>
     let _0: bool
@@ -23162,6 +23533,7 @@ fn std::collections::btree_map::search::has_pointer<t0>() -> bool {
 }
 
 fn std::collections::btree_map::search::quarter<t0, t1, t2>(_0: t3, _1: usize, _2: usize, _3: t1) -> usize {
+    hint inline_always
     term t3 = core::slice::RefSlice<t0>
     let _4: usize
     let _5: usize
@@ -23203,6 +23575,7 @@ fn std::collections::btree_map::search::quarter<t0, t1, t2>(_0: t3, _1: usize, _
 }
 
 fn std::collections::btree_map::search::pick<t0, t1, t2>(_0: t3, _1: usize, _2: usize, _3: t1) -> usize {
+    hint inline_always
     term t3 = core::slice::RefSlice<t0>
     term t4 = core::cmp::Ordering
     let _4: usize
@@ -23231,6 +23604,7 @@ fn std::collections::btree_map::search::pick<t0, t1, t2>(_0: t3, _1: usize, _2: 
 }
 
 fn "core::cmp::impl-Ordering::is_eq"(_0: t0) -> bool {
+    hint inline
     term t0 = core::cmp::Ordering
     let _1: bool
     let _2: non_null
@@ -23254,6 +23628,7 @@ fn "core::cmp::impl-Ordering::is_eq"(_0: t0) -> bool {
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::move_tail"<t0, t1>(_0: non_null, _1: usize, _2: non_null) -> unit {
+    hint inline_never
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -23393,6 +23768,7 @@ fn "alloc::vec::editing::impl-Vec-T-A::move_tail"<t0, t1, t2>(_0: non_null, _1: 
 }
 
 fn core::hint::unreachable_unchecked() -> t0 {
+    hint inline
     term t0 = generated_7f443bcd057b90f4
     let _0: t0
     let _1: raw_pointer
@@ -23429,6 +23805,7 @@ fn core::ptr::copy<t0>(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
 }
 
 fn alloc::vec::buffer::resize<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize, _5: usize) -> t4 {
+    hint inline_never
     term t2 = raw_pointer
     term t3 = core::alloc::allocator::AllocError
     term t4 = core::result::Result<t2, t3>
@@ -23495,6 +23872,7 @@ fn alloc::vec::buffer::resize<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, 
 }
 
 fn std::collections::btree_map::block::is_possible(_0: usize, _1: usize, _2: usize, _3: usize) -> bool {
+    hint inline_always
     term t0 = usize
     term t1 = core::option::Option<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
@@ -23590,6 +23968,7 @@ fn std::collections::btree_map::block::is_possible(_0: usize, _1: usize, _2: usi
 }
 
 fn alloc::alloc::try_allocate_bytes(_0: usize, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = alloc::alloc::Ledger
     term t1 = raw_pointer
     term t2 = core::alloc::allocator::AllocError
@@ -23627,6 +24006,7 @@ fn alloc::alloc::try_allocate_bytes(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn std::collections::btree_map::room::slide<t0, t1>(_0: non_null, _1: usize, _2: usize, _3: usize, _4: usize) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -23673,6 +24053,7 @@ fn std::collections::btree_map::room::slide<t0, t1>(_0: non_null, _1: usize, _2:
 }
 
 fn std::collections::btree_map::room::transfer<t0>(_0: t2, _1: usize, _2: t2, _3: usize, _4: usize) -> unit {
+    hint inline_always
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -23739,6 +24120,7 @@ fn std::collections::btree_map::room::transfer<t0>(_0: t2, _1: usize, _2: t2, _3
 }
 
 fn std::collections::btree_map::shifting::carry<t0>(_0: t2, _1: usize, _2: usize, _3: bool) -> unit {
+    hint inline_always
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = const 1
@@ -23825,6 +24207,7 @@ fn std::collections::btree_map::shifting::carry<t0>(_0: t2, _1: usize, _2: usize
 }
 
 fn std::collections::btree_map::shifting::take<t0, t1>(_0: t4, _1: usize) -> t3 {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = [t2; t1]
     term t4 = core::slice::MutSlice<t2>
@@ -23848,6 +24231,7 @@ fn std::collections::btree_map::shifting::take<t0, t1>(_0: t4, _1: usize) -> t3 
 }
 
 fn std::collections::btree_map::shifting::put<t0, t1>(_0: t3, _1: usize, _2: t4) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = [t2; t1]
@@ -23876,6 +24260,7 @@ fn std::collections::btree_map::shifting::put<t0, t1>(_0: t3, _1: usize, _2: t4)
 }
 
 fn core::cmp::blocks::pass_unequal<t0, t1>(_0: t5, _1: non_null) -> t4 {
+    hint inline
     term t2 = usize
     term t3 = bool
     term t4 = generated_5515cc7a453fbe40<t2, t3>
@@ -24002,6 +24387,7 @@ fn core::cmp::blocks::pass_unequal<t0, t1>(_0: t5, _1: non_null) -> t4 {
 }
 
 fn heap::alloc::is_small(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: bool
     let _4: bool
@@ -24034,6 +24420,7 @@ fn heap::alloc::is_small(_0: usize, _1: usize) -> bool {
 }
 
 fn heap::allocate(_0: usize, _1: usize) -> raw_pointer {
+    hint inline_always
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -24071,6 +24458,7 @@ fn heap::allocate(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn "heap::alloc::impl-Heaps::allocate_slowly"(_0: non_null, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _3: raw_pointer
     let _4: raw_pointer
@@ -24108,6 +24496,7 @@ fn "heap::alloc::impl-Heaps::allocate_slowly"(_0: non_null, _1: usize, _2: usize
 }
 
 fn heap::deallocate(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline_always
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -24204,6 +24593,7 @@ fn heap::alloc::kept::keep(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::alloc::gets_new_zeros(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: bool
     let _3: bool
@@ -24268,6 +24658,7 @@ fn heap::alloc::declining(_0: usize) -> usize {
 }
 
 fn "heap::alloc::impl-Heaps::map"(_0: non_null, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _4: raw_pointer
     let _5: usize
@@ -24381,6 +24772,7 @@ fn heap::allocate_zeros(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn core::alloc::zeros::write_zeros(_0: raw_pointer, _1: usize) -> unit {
+    hint inline
     let _2: unit
     let _3: non_null
     let _4: non_null
@@ -24395,6 +24787,7 @@ fn core::alloc::zeros::write_zeros(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::alloc::extending::extend(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::page::Page
     term t1 = u8
     term t2 = heap::stack::Block
@@ -24483,6 +24876,7 @@ fn heap::alloc::extending::extend(_0: raw_pointer, _1: usize, _2: usize, _3: usi
 }
 
 fn heap::alloc::growing::grow(_0: raw_pointer, _1: usize, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     term t1 = raw_pointer
     let _5: raw_pointer
@@ -24556,6 +24950,7 @@ fn heap::alloc::growing::grow(_0: raw_pointer, _1: usize, _2: usize, _3: usize, 
 }
 
 fn "heap::alloc::impl-Heaps::relocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _5: raw_pointer
     let _6: raw_pointer
@@ -24616,6 +25011,7 @@ fn "core::cmp::impl-PartialEq-for-A::eq"<t0, t1>(_0: non_null, _1: non_null) -> 
 }
 
 fn "std::collections::ord_key::impl-Sought-K-for-Query-Q::against"<t0, t1, t2, t3>(_0: t5, _1: non_null) -> t4 {
+    hint inline_always
     term t4 = core::cmp::Ordering
     term t5 = std::collections::ord_key::Query<t1>
     let _2: t4
@@ -24634,6 +25030,7 @@ fn "std::collections::ord_key::impl-Sought-K-for-Query-Q::against"<t0, t1, t2, t
 }
 
 fn "std::collections::btree_map::leaves::impl-Node-K-V::least_in_leaf"<t0, t1>(_0: non_null) -> usize {
+    hint inline_always
     term t2 = std::collections::btree_map::node::Node<t0, t1>
     term t3 = alloc::alloc::Global
     term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
@@ -24662,6 +25059,7 @@ fn "std::collections::btree_map::leaves::impl-Node-K-V::least_in_leaf"<t0, t1>(_
 }
 
 fn std::collections::btree_map::raw::one_fewer(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: non_null
@@ -24682,6 +25080,7 @@ fn std::collections::btree_map::raw::one_fewer(_0: usize) -> usize {
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::remove"<t0, t1>(_0: non_null, _1: usize) -> t2 {
+    hint inline_always
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = core::slot::Slot<t0>
     term t4 = core::slice::MutSlice<t3>
@@ -24802,6 +25201,7 @@ fn "std::collections::btree_map::by_position::impl-RawMap-K-V-2::remove_at"<t0, 
 }
 
 fn std::collections::btree_map::by_key::look_up<t0, t1, t2, t3>(_0: non_null, _1: usize, _2: t2) -> t6 {
+    hint inline_always
     term t4 = non_null
     term t5 = generated_5515cc7a453fbe40<t4, t4>
     term t6 = core::option::Option<t5>
@@ -24873,6 +25273,7 @@ fn std::collections::btree_map::by_key::look_up<t0, t1, t2, t3>(_0: non_null, _1
 }
 
 fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -24924,6 +25325,7 @@ fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
 }
 
 fn std::collections::btree_map::room::reserve<t0, t1>(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: usize, _5: usize) -> unit {
+    hint inline_always
     term t2 = std::collections::btree_map::block::Block<t0, t1>
     term t3 = generated_7f443bcd057b90f4
     let _6: bool
@@ -24958,6 +25360,7 @@ fn std::collections::btree_map::room::reserve<t0, t1>(_0: non_null, _1: non_null
 }
 
 fn std::collections::btree_map::edges::cut_of<t0>(_0: t5, _1: bool) -> t4 {
+    hint inline_always
     term t1 = non_null
     term t2 = bool
     term t3 = generated_5515cc7a453fbe40<t1, t2>
@@ -25001,6 +25404,7 @@ fn std::collections::btree_map::edges::cut_of<t0>(_0: t5, _1: bool) -> t4 {
 }
 
 fn "core::option::impl-Option-T-4::or"<t0, t1>(_0: t2, _1: t2) -> t2 {
+    hint inline
     term t2 = core::option::Option<t0>
     term t3 = impl "core::option::Option::impl-Drop"<t0, t1>
     let _2: non_null
@@ -25056,6 +25460,7 @@ fn "core::option::impl-Option-T-4::or"<t0, t1>(_0: t2, _1: t2) -> t2 {
 }
 
 fn "core::slice::index::impl-SliceIndex-a-T-for-Range-usize::get"<t0>(_0: t4, _1: t1) -> t2 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::option::Option<t1>
     term t3 = usize
@@ -25120,6 +25525,7 @@ fn "core::slice::index::impl-SliceIndex-a-T-for-Range-usize::get"<t0>(_0: t4, _1
 }
 
 fn core::slice::index::between<t0>(_0: t1, _1: usize, _2: usize) -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     let _3: t1
@@ -25152,6 +25558,7 @@ fn core::slice::index::between<t0>(_0: t1, _1: usize, _2: usize) -> t1 {
 }
 
 fn core::slice::views::to_mut_array<t0, t1>(_0: t2) -> non_null {
+    hint inline
     term t2 = core::slice::MutSlice<t0>
     term t3 = non_null
     let _1: non_null
@@ -25170,6 +25577,7 @@ fn core::slice::views::to_mut_array<t0, t1>(_0: t2) -> non_null {
 }
 
 fn core::slice::copying::to_array<t0, t1>(_0: t2) -> non_null {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     term t3 = non_null
     term t4 = [t0; t1]
@@ -25201,6 +25609,7 @@ impl "core::cmp::scalars::impl-Searched-for-usize" {
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-usize::same"(_0: non_null, _1: non_null) -> bool {
+    hint inline
     let _2: bool
     let _3: usize
     let _4: usize
@@ -25219,6 +25628,7 @@ fn "core::cmp::scalars::impl-Scalar-for-usize::same"(_0: non_null, _1: non_null)
 }
 
 fn "core::cmp::scalars::impl-Scalar-for-usize::order"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = usize
@@ -25282,6 +25692,7 @@ impl "core::cmp::scalars::impl-InLanes-for-i8" {
 }
 
 fn "std::collections::btree_map::edges::count_before::closure-1::Fn::call"<t0, t1, t2, t3, t4>(_0: non_null, _1: t7) -> t5 {
+    hint inline
     term t5 = core::cmp::Ordering
     term t6 = non_null
     term t7 = generated_f8fa5e1c5000811a<t6>
@@ -25310,6 +25721,7 @@ fn "std::collections::btree_map::edges::count_before::closure-1::Fn::call"<t0, t
 }
 
 fn "std::collections::ord_key::impl-Sought-K-for-F::against"<t0, t1, t2>(_0: non_null, _1: non_null) -> t3 {
+    hint inline_always
     term t3 = core::cmp::Ordering
     term t4 = non_null
     term t5 = generated_f8fa5e1c5000811a<t4>
@@ -25380,6 +25792,7 @@ fn "alloc::vec::shifting::impl-Vec-T-A::move_tail_to"<t0, t1, t2>(_0: non_null, 
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::checked_mul"(_0: usize, _1: usize) -> t1 {
+    hint inline
     term t0 = usize
     term t1 = core::option::Option<t0>
     term t2 = bool
@@ -25408,6 +25821,7 @@ fn "core::num::unsigned::arithmetic::impl-usize::checked_mul"(_0: usize, _1: usi
 }
 
 fn std::collections::btree_map::room::slide_column<t0>(_0: t2, _1: usize, _2: usize, _3: usize) -> unit {
+    hint inline_never
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     let _4: t2
@@ -25428,6 +25842,7 @@ fn std::collections::btree_map::room::slide_column<t0>(_0: t2, _1: usize, _2: us
 }
 
 fn std::collections::btree_map::room::move_column<t0>(_0: t2, _1: t2) -> unit {
+    hint inline_never
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     let _2: t2
@@ -25453,6 +25868,7 @@ fn std::collections::btree_map::room::move_column<t0>(_0: t2, _1: t2) -> unit {
 }
 
 fn std::collections::btree_map::shifting::carry_across<t0>(_0: t2, _1: usize, _2: t2, _3: usize) -> unit {
+    hint inline_always
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -25519,6 +25935,7 @@ fn std::collections::btree_map::shifting::carry_across<t0>(_0: t2, _1: usize, _2
 }
 
 fn core::slice::arrays::chunk_at_mut<t0, t1>(_0: t2, _1: usize) -> non_null {
+    hint inline
     term t2 = core::slice::MutSlice<t0>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     let _2: non_null
@@ -25562,6 +25979,7 @@ fn core::slice::arrays::chunk_at_mut<t0, t1>(_0: t2, _1: usize) -> non_null {
 }
 
 fn std::collections::btree_map::shifting::take_all<t0, t1>(_0: non_null) -> t3 {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = [t2; t1]
     term t4 = non_null
@@ -25654,6 +26072,7 @@ fn "core::ops::impl-Drop-for-T-N::drop"<t0, t1, t2>(_0: non_null) -> unit {
 }
 
 fn core::cmp::blocks::any_matches<t0, t1>(_0: t2, _1: non_null, _2: usize, _3: usize) -> bool {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = usize
@@ -25736,6 +26155,7 @@ thread_local heap::HEAP: t0 {
 }
 
 fn heap::allocate_first(_0: usize, _1: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     let _2: raw_pointer
     let _3: raw_pointer
@@ -25770,6 +26190,7 @@ fn heap::allocate_first(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::allocate(_0: raw_pointer, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_always
     let _3: raw_pointer
     let _4: bool
     let _5: raw_pointer
@@ -25877,6 +26298,7 @@ fn heap::alloc::kept::take(_0: usize, _1: usize, _2: usize) -> raw_pointer {
 }
 
 fn heap::local::deallocate_remote(_0: raw_pointer) -> unit {
+    hint inline_never
     let _1: raw_pointer
     let _2: raw_pointer
     let _3: raw_pointer
@@ -25899,6 +26321,7 @@ fn heap::local::deallocate_remote(_0: raw_pointer) -> unit {
 }
 
 fn heap::local::deallocate(_0: raw_pointer, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline
     let _4: bool
     let _5: raw_pointer
     let _6: raw_pointer
@@ -26543,6 +26966,7 @@ fn heap::local::zeros::allocate(_0: raw_pointer, _1: usize, _2: usize) -> raw_po
 }
 
 fn heap::segment::of(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _1: raw_pointer
     let _2: raw_pointer
@@ -26572,6 +26996,7 @@ fn heap::segment::of(_0: raw_pointer) -> raw_pointer {
 }
 
 fn heap::segment::page_of(_0: raw_pointer, _1: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::segment::Segment
     term t1 = heap::page::Page
     term t2 = const 32
@@ -26606,6 +27031,7 @@ fn heap::segment::page_of(_0: raw_pointer, _1: raw_pointer) -> raw_pointer {
 }
 
 fn heap::size::is_natural(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: non_null
     let _3: non_null
@@ -26987,6 +27413,7 @@ fn heap::alloc::growing::remap(_0: raw_pointer, _1: usize, _2: usize, _3: usize)
 }
 
 fn "heap::alloc::impl-Heaps::allocate_roomy"(_0: non_null, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _4: raw_pointer
     let _5: bool
@@ -27019,6 +27446,7 @@ fn "heap::alloc::impl-Heaps::allocate_roomy"(_0: non_null, _1: usize, _2: usize,
 }
 
 fn std::collections::ord_key::against<t0, t1, t2, t3>(_0: t1, _1: non_null) -> t4 {
+    hint inline
     term t4 = core::cmp::Ordering
     term t5 = part t2.1
     term t6 = part t5.1
@@ -27042,6 +27470,7 @@ fn std::collections::ord_key::against<t0, t1, t2, t3>(_0: t1, _1: non_null) -> t
 }
 
 fn std::collections::btree_map::room::close<t0, t1>(_0: non_null, _1: non_null, _2: usize, _3: non_null, _4: usize, _5: usize) -> unit {
+    hint inline
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -27219,6 +27648,7 @@ fn "std::collections::btree_map::editing::impl-Node-K-V::remove_at"<t0, t1, t2, 
 }
 
 fn std::collections::btree_map::raw::lose_one<t0, t1, t2, t3>(_0: non_null, _1: non_null) -> unit {
+    hint inline
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     let _2: bool
     let _3: non_null
@@ -27241,6 +27671,7 @@ fn std::collections::btree_map::raw::lose_one<t0, t1, t2, t3>(_0: non_null, _1: 
 }
 
 fn "core::cmp::scalars::impl-Searched-for-usize::has"(_0: t1, _1: non_null) -> bool {
+    hint inline_never
     term t0 = usize
     term t1 = core::slice::RefSlice<t0>
     term t2 = impl "core::cmp::scalars::impl-Scalar-for-usize"
@@ -27262,6 +27693,7 @@ fn "core::cmp::scalars::impl-Searched-for-usize::has"(_0: t1, _1: non_null) -> b
 }
 
 fn "core::cmp::scalars::impl-InLanes-for-i8::marks_of_step"(_0: t1, _1: non_null, _2: usize) -> u64 {
+    hint inline
     term t0 = i8
     term t1 = core::slice::RefSlice<t0>
     term t2 = const 16
@@ -27310,6 +27742,7 @@ fn "core::cmp::scalars::impl-InLanes-for-i8::marks_of_step"(_0: t1, _1: non_null
 }
 
 fn "core::cmp::scalars::impl-InLanes-for-i8::marks_of_two"(_0: t1, _1: non_null, _2: usize) -> u64 {
+    hint inline
     term t0 = i8
     term t1 = core::slice::RefSlice<t0>
     term t2 = const 32
@@ -27358,6 +27791,7 @@ fn "core::cmp::scalars::impl-InLanes-for-i8::marks_of_two"(_0: t1, _1: non_null,
 }
 
 fn core::ptr::copy_nonoverlapping<t0>(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
+    hint inline
     let _3: usize
     let _4: usize
     let _5: unit
@@ -27376,6 +27810,7 @@ fn core::ptr::copy_nonoverlapping<t0>(_0: raw_pointer, _1: raw_pointer, _2: usiz
 }
 
 fn core::slice::slots::move_within<t0>(_0: t2, _1: usize, _2: usize, _3: usize) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = non_null
@@ -27418,6 +27853,7 @@ fn core::slice::slots::move_within<t0>(_0: t2, _1: usize, _2: usize, _3: usize) 
 }
 
 fn core::slice::slots::move_from<t0>(_0: t2, _1: t2) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = non_null
@@ -27450,6 +27886,7 @@ fn core::slice::slots::move_from<t0>(_0: t2, _1: t2) -> unit {
 }
 
 fn "core::slot::impl-Drop-for-Slot-T::drop"<t0>(_0: non_null) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     let _1: non_null
     let _2: non_null
@@ -27463,6 +27900,7 @@ fn "core::slot::impl-Drop-for-Slot-T::drop"<t0>(_0: non_null) -> unit {
 }
 
 fn "core::slot::impl-Drop-for-Slot-T::drops_nothing"<t0>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -27477,6 +27915,7 @@ fn "core::slot::impl-Drop-for-Slot-T::drops_nothing"<t0>() -> bool {
 }
 
 fn "core::ops::impl-Drop-for-T-N::drops_nothing"<t0, t1, t2>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -27579,6 +28018,7 @@ fn heap::local::new() -> raw_pointer {
 }
 
 fn heap::replace_heap(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -27629,6 +28069,7 @@ fn heap::end_with_thread() -> unit {
 }
 
 fn heap::local::allocate_block(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline_always
     term t0 = heap::local::Local
     term t1 = raw_pointer
     term t2 = const 98
@@ -27679,6 +28120,7 @@ fn heap::local::allocate_block(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::allocate_aligned(_0: raw_pointer, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _3: raw_pointer
     let _4: raw_pointer
@@ -27822,6 +28264,7 @@ fn heap::alloc::kept::suits(_0: raw_pointer, _1: usize, _2: usize) -> bool {
 }
 
 fn heap::page::owner(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = usize
     let _1: usize
@@ -27840,6 +28283,7 @@ fn heap::page::owner(_0: raw_pointer) -> usize {
 }
 
 fn heap::run::free_other(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
+    hint inline
     term t0 = heap::segment::Segment
     let _3: bool
     let _4: unit
@@ -27876,6 +28320,7 @@ fn heap::run::free_other(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
 }
 
 fn heap::local::free_quickly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::local::Local
     term t1 = heap::page::Page
     let _3: bool
@@ -27916,6 +28361,7 @@ fn heap::local::free_quickly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) 
 }
 
 fn heap::local::free_slowly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: usize, _4: bool) -> unit {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::recent::Recent
     term t2 = heap::run::Run
@@ -28283,6 +28729,7 @@ fn heap::alloc::padding(_0: usize) -> usize {
 }
 
 fn heap::local::trim(_0: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::lent::Lent
     let _1: unit
@@ -28375,6 +28822,7 @@ fn heap::abandoned::reclaim_all() -> unit {
 }
 
 fn heap::size::bin_of(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: usize
@@ -28539,6 +28987,7 @@ fn heap::page::cut_zeros(_0: raw_pointer) -> raw_pointer {
 }
 
 fn heap::run::end(_0: raw_pointer) -> unit {
+    hint inline
     term t0 = heap::run::Run
     let _1: usize
     let _2: bool
@@ -28567,6 +29016,7 @@ fn heap::run::end(_0: raw_pointer) -> unit {
 }
 
 fn heap::local::finding::reuse(_0: raw_pointer, _1: usize, _2: bool) -> raw_pointer {
+    hint inline_always
     term t0 = heap::stack::Block
     let _3: raw_pointer
     let _4: raw_pointer
@@ -28798,6 +29248,7 @@ fn heap::page::extend(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::pop(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     let _1: raw_pointer
@@ -28840,6 +29291,7 @@ static heap::alloc::lent::LAST_SIZE: t1 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::store"(_0: non_null, _1: usize, _2: t0) -> unit {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -28995,6 +29447,7 @@ fn heap::alloc::growing::move_up(_0: raw_pointer, _1: usize, _2: usize) -> unit 
 }
 
 fn heap::alloc::outgrows(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: bool
     let _4: bool
@@ -29027,6 +29480,7 @@ fn heap::alloc::outgrows(_0: usize, _1: usize) -> bool {
 }
 
 fn std::collections::btree_map::shifting::close<t0, t1>(_0: t3, _1: t5, _2: usize, _3: usize) -> unit {
+    hint inline_always
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slot::Slot<t1>
@@ -29145,6 +29599,7 @@ fn std::collections::btree_map::shifting::close<t0, t1>(_0: t3, _1: t5, _2: usiz
 }
 
 fn "alloc::vec::impl-Vec-T-A-2::as_mut_slice"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::slice::MutSlice<t0>
     term t4 = alloc::vec::Vec<t0, t1, t2>
     term t5 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2>
@@ -29172,6 +29627,7 @@ fn "alloc::vec::impl-Vec-T-A-2::as_mut_slice"<t0, t1, t2>(_0: non_null) -> t3 {
 }
 
 fn core::slice::checked_index_mut<t0>(_0: t1, _1: usize) -> non_null {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = core::slice::RefSlice<t0>
     term t3 = core::str::RefStr
@@ -29220,6 +29676,7 @@ fn core::slice::checked_index_mut<t0>(_0: t1, _1: usize) -> non_null {
 }
 
 fn "std::collections::btree_map::node::impl-Node-K-V-2::mend"<t0, t1, t2, t3>(_0: non_null, _1: usize) -> unit {
+    hint inline
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     let _2: bool
     let _3: non_null
@@ -29289,6 +29746,7 @@ fn std::collections::btree_map::node::take_own<t0, t1, t2, t3>(_0: non_null, _1:
 }
 
 fn "std::collections::btree_map::node::impl-Node-K-V-2::shrink"<t0, t1, t2, t3>(_0: non_null) -> bool {
+    hint inline
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     term t5 = std::collections::btree_map::row::Row<t0, t1>
     term t6 = alloc::alloc::Global
@@ -29514,6 +29972,7 @@ fn heap::replace_ending(_0: t1) -> t1 {
 }
 
 fn core::mem::forget<t0, t1>(_0: t0) -> unit {
+    hint inline
     let _1: unit
     let _2: non_null
     let _3: non_null
@@ -29528,6 +29987,7 @@ fn core::mem::forget<t0, t1>(_0: t0) -> unit {
 }
 
 fn heap::local::allocate_generic(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::recent::Recent
     term t2 = heap::run::Run
@@ -29764,6 +30224,7 @@ fn heap::run::free_left(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: u
 }
 
 fn heap::page::remote::free_remote(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::stack::Block
     term t1 = heap::page::Page
     term t2 = usize
@@ -29838,6 +30299,7 @@ fn heap::page::remote::free_remote(_0: raw_pointer, _1: raw_pointer, _2: raw_poi
 }
 
 fn heap::page::word::had_count(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: usize
     let _3: usize
@@ -29856,6 +30318,7 @@ fn heap::page::word::had_count(_0: usize) -> bool {
 }
 
 fn heap::abandoned::reclaim_known(_0: usize) -> unit {
+    hint inline_never
     let _1: usize
     let _2: unit
     let _3: bool
@@ -29880,6 +30343,7 @@ fn heap::abandoned::reclaim_known(_0: usize) -> unit {
 }
 
 fn heap::page::free_local(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     let _2: raw_pointer
@@ -29903,6 +30367,7 @@ fn heap::page::free_local(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::local::retire(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::page::Page
     let _2: bool
     let _3: unit
@@ -29949,6 +30414,7 @@ fn heap::local::retire(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::recent::push(_0: raw_pointer, _1: usize, _2: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = usize
     term t2 = const 65
@@ -29996,6 +30462,7 @@ fn heap::recent::push(_0: raw_pointer, _1: usize, _2: raw_pointer) -> bool {
 }
 
 fn heap::recent::take(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = raw_pointer
     term t2 = const 65
@@ -30040,6 +30507,7 @@ fn heap::recent::take(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::free_kept(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::stack::Block
     let _2: raw_pointer
     let _3: bool
@@ -30082,6 +30550,7 @@ fn heap::local::free_kept(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::run::join(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: bool) -> bool {
+    hint inline
     term t0 = heap::run::Run
     term t1 = heap::stack::Block
     term t2 = heap::page::Page
@@ -30167,6 +30636,7 @@ fn heap::run::join(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: bool) 
 }
 
 fn heap::local::free_block(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: raw_pointer, _4: usize) -> unit {
+    hint inline
     term t0 = heap::local::Local
     term t1 = heap::segment::Segment
     term t2 = heap::page::Page
@@ -30233,6 +30703,7 @@ fn heap::local::free_block(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::load"(_0: non_null, _1: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -30261,6 +30732,7 @@ fn "core::sync::atomic::plain::impl-Atomic-usize::load"(_0: non_null, _1: t0) ->
 }
 
 fn "core::sync::atomic::updates::impl-Atomic-usize-2::compare_exchange"(_0: non_null, _1: usize, _2: usize, _3: t2, _4: t2) -> t1 {
+    hint inline
     term t0 = usize
     term t1 = core::result::Result<t0, t0>
     term t2 = core::sync::atomic::Ordering
@@ -30297,6 +30769,7 @@ fn "core::sync::atomic::updates::impl-Atomic-usize-2::compare_exchange"(_0: non_
 }
 
 fn "core::result::impl-Result-T-E::is_ok"<t0, t1>(_0: non_null) -> bool {
+    hint inline
     term t2 = core::result::Result<t0, t1>
     let _1: bool
     let _2: non_null
@@ -30380,6 +30853,7 @@ fn heap::lent::hand_back(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::hints::is_any_filled() -> bool {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = usize
     term t2 = core::sync::atomic::plain::Atomic<t1>
@@ -30906,6 +31380,7 @@ fn heap::size::spaced_bin_of(_0: usize) -> usize {
 }
 
 fn heap::page::word::has_all(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: usize
     let _4: usize
@@ -31084,6 +31559,7 @@ fn heap::local::finding::search(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::finding::search_left(_0: raw_pointer, _1: usize, _2: bool) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::page::Page
     term t2 = heap::stack::Block
@@ -31225,6 +31701,7 @@ fn heap::size::block_size(_0: usize) -> usize {
 }
 
 fn heap::segment::map(_0: usize, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::segment::Segment
     term t1 = heap::page::Page
     term t2 = const 32
@@ -31491,6 +31968,7 @@ fn heap::local::size_to_map(_0: raw_pointer, _1: usize) -> usize {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -31506,6 +31984,7 @@ fn "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_0: usize, _1: 
 }
 
 fn std::collections::btree_map::shifting::lower_chunks<t0>(_0: t2, _1: usize) -> unit {
+    hint inline_never
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = const 16
@@ -31585,6 +32064,7 @@ static "core::slice::checked_index_mut::string-0": t0 {
 }
 
 fn "core::slice::impl-MutSlice-a-T-3::index_mut"<t0>(_0: t1, _1: usize) -> non_null {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = non_null
     let _2: non_null
@@ -31605,6 +32085,7 @@ fn "core::slice::impl-MutSlice-a-T-3::index_mut"<t0>(_0: t1, _1: usize) -> non_n
 }
 
 fn "std::collections::btree_map::node::impl-Node-K-V-2::is_sparse"<t0, t1, t2, t3>(_0: non_null, _1: usize) -> bool {
+    hint inline
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     term t5 = alloc::alloc::Global
     term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
@@ -31654,6 +32135,7 @@ fn "std::collections::btree_map::node::impl-Node-K-V-2::is_sparse"<t0, t1, t2, t
 }
 
 fn "std::collections::btree_map::node::impl-Node-K-V-2::refill"<t0, t1, t2, t3>(_0: non_null, _1: usize) -> usize {
+    hint inline_never
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     let _2: usize
     let _3: bool
@@ -31711,6 +32193,7 @@ fn "std::collections::btree_map::node::impl-Node-K-V-2::refill"<t0, t1, t2, t3>(
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::remove_seldom"<t0, t1>(_0: non_null, _1: usize) -> t2 {
+    hint inline_never
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = std::collections::btree_map::row::Row<t0, t1>
     let _2: t2
@@ -31800,6 +32283,7 @@ fn "std::collections::btree_map::node::impl-Node-K-V-2::pop_last"<t0, t1, t2, t3
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::replace"<t0, t1>(_0: non_null, _1: usize, _2: t2) -> t2 {
+    hint inline
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = core::slot::Slot<t0>
     term t4 = core::slice::MutSlice<t3>
@@ -32103,6 +32587,7 @@ fn os::thread_local::replace<t0>(_0: raw_pointer, _1: t1, _2: non_null, _3: u64)
 }
 
 fn heap::recent::pop(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = raw_pointer
     term t2 = const 65
@@ -32279,6 +32764,7 @@ fn heap::hints::room_in(_0: usize, _1: bool, _2: bool) -> usize {
 }
 
 fn heap::page::remote::free_counted(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: usize) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     term t2 = usize
@@ -32616,6 +33102,7 @@ fn heap::local::free_page(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::run::restart(_0: raw_pointer, _1: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::run::Run
     let _2: bool
     let _3: usize
@@ -32647,6 +33134,7 @@ fn heap::run::restart(_0: raw_pointer, _1: raw_pointer) -> bool {
 }
 
 fn heap::page::remote::out(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = usize
     let _1: usize
@@ -32667,6 +33155,7 @@ fn heap::page::remote::out(_0: raw_pointer) -> usize {
 }
 
 fn heap::page::was_free(_0: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::page::Page
     let _1: bool
     let _2: non_null
@@ -32682,6 +33171,7 @@ fn heap::page::was_free(_0: raw_pointer) -> bool {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::exchange"(_0: non_null, _1: usize, _2: usize, _3: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -33289,6 +33779,7 @@ fn heap::hints::note_visit(_0: usize, _1: bool) -> unit {
 }
 
 fn heap::page::word::offset(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: usize
@@ -33948,6 +34439,7 @@ static "alloc::vec::editing::impl-Vec-T-A::swap_remove::string-0": t0 {
 }
 
 fn "alloc::vec::impl-Vec-T-A::remove_last"<t0, t1, t2>(_0: non_null) -> t0 {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     term t5 = non_null
@@ -33982,6 +34474,7 @@ fn "alloc::vec::impl-Vec-T-A::remove_last"<t0, t1, t2>(_0: non_null) -> t0 {
 }
 
 fn "alloc::vec::impl-Vec-T-A::replace"<t0, t1, t2>(_0: non_null, _1: usize, _2: t0) -> t0 {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = non_null
     term t5 = alloc::vec::Header<t0>
@@ -34153,6 +34646,7 @@ fn os::thread_local::drop_if_any<t0, t1>(_0: t2) -> unit {
 }
 
 fn "core::cell::impl-UnsafeCell-T::new"<t0>(_0: t0) -> t1 {
+    hint inline
     term t1 = core::cell::UnsafeCell<t0>
     let _1: t1
     let _2: non_null
@@ -34264,6 +34758,7 @@ fn heap::vacant::give_up(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::word::pushed(_0: usize, _1: usize, _2: usize) -> usize {
+    hint inline
     let _3: usize
     let _4: usize
     let _5: usize
@@ -34298,6 +34793,7 @@ fn heap::page::word::pushed(_0: usize, _1: usize, _2: usize) -> usize {
 }
 
 fn heap::page::word::out(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: usize
@@ -34372,6 +34868,7 @@ fn heap::page::clear(_0: raw_pointer) -> bool {
 }
 
 fn heap::segment::owner(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::segment::Segment
     term t1 = usize
     let _1: usize
@@ -34472,6 +34969,7 @@ fn heap::segment::return_page(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::segment::unmap(_0: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::segment::Segment
     let _1: usize
     let _2: bool
@@ -34691,6 +35189,7 @@ static heap::hints::MARKS: t2 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::load"(_0: non_null, _1: t0) -> u32 {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -34719,6 +35218,7 @@ fn "core::sync::atomic::plain::impl-Atomic-u32::load"(_0: non_null, _1: t0) -> u
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::store"(_0: non_null, _1: u32, _2: t0) -> unit {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -34748,6 +35248,7 @@ fn "core::sync::atomic::plain::impl-Atomic-u32::store"(_0: non_null, _1: u32, _2
 }
 
 fn "core::sync::atomic::updates::impl-Atomic-u32-2::compare_exchange"(_0: non_null, _1: u32, _2: u32, _3: t2, _4: t2) -> t1 {
+    hint inline
     term t0 = u32
     term t1 = core::result::Result<t0, t0>
     term t2 = core::sync::atomic::Ordering
@@ -35678,6 +36179,7 @@ fn heap::mapping::unmap(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
 }
 
 fn "core::cell::impl-UnsafeCell-T::into_inner"<t0>(_0: t1) -> t0 {
+    hint inline
     term t1 = core::cell::UnsafeCell<t0>
     let _1: t0
     let _2: non_null
@@ -35804,6 +36306,7 @@ fn heap::vacant::keep(_0: raw_pointer) -> unit {
 }
 
 fn "core::num::bits::impl-u32-2::trailing_zeros"(_0: u32) -> u32 {
+    hint inline
     term t0 = u32
     let _1: u32
     let _2: u32
@@ -35821,6 +36324,7 @@ fn "core::num::bits::impl-u32-2::trailing_zeros"(_0: u32) -> u32 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::exchange"(_0: non_null, _1: u32, _2: u32, _3: t0) -> u32 {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -36416,6 +36920,7 @@ static "alloc::vec::editing::impl-Vec-T-A::remove::string-0": t0 {
 }
 
 fn "alloc::vec::shifting::impl-Vec-T-A::remove_at"<t0, t1, t2>(_0: non_null, _1: usize) -> t0 {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     term t5 = non_null
@@ -36813,6 +37318,7 @@ fn heap::abandoned::visits::tidy_page(_0: raw_pointer, _1: raw_pointer, _2: usiz
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize-2::fetch_add"(_0: non_null, _1: usize, _2: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -36927,6 +37433,7 @@ fn heap::stack::push(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn "core::num::direct::impl-usize::trailing_zeros"(_0: usize) -> u32 {
+    hint inline
     term t0 = usize
     term t1 = u32
     let _1: u32
@@ -37166,6 +37673,7 @@ fn heap::segment::lending::park(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::word::is_in_doubt(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: bool
     let _3: bool
@@ -37365,6 +37873,7 @@ fn heap::abandoned::visits::take_free(_0: raw_pointer, _1: usize, _2: raw_pointe
 }
 
 fn heap::page::word::more(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: non_null
@@ -37381,6 +37890,7 @@ fn heap::page::word::more(_0: usize) -> usize {
 }
 
 fn heap::page::word::out_with(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: bool
     let _4: usize
@@ -37411,6 +37921,7 @@ fn heap::page::word::out_with(_0: usize, _1: usize) -> usize {
 }
 
 fn heap::page::word::less(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: usize

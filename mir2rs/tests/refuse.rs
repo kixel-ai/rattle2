@@ -1,6 +1,6 @@
 //! That each construct with no translation is refused, by name.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str) -> Result<String, String> {
@@ -74,6 +74,13 @@ fn layouts_without_a_rule() {
 
 /// Writes a crate with one function `c::f` whose source and MIR are these.
 fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
+    let api = |(path, _): &(PathBuf, String)| path.ends_with("src/api.rs");
+    let files = export_all(interface, mir, extra)?;
+    let (_, text) = files.into_iter().find(api).expect("the safe functions");
+    Ok(text)
+}
+
+fn export_all(interface: &str, mir: &str, extra: &str) -> Result<Vec<(PathBuf, String)>, String> {
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
@@ -85,12 +92,7 @@ fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     write("program.mir", mir);
     write("interface.txt", interface);
     write("sources.sha256", "");
-    let files = mir2rs::generate(&folder.path().join("mir2rs.toml"))?;
-    let (_, api) = files
-        .into_iter()
-        .find(|(path, _)| path.ends_with(Path::new("src/api.rs")))
-        .expect("the safe functions");
-    Ok(api)
+    mir2rs::generate(&folder.path().join("mir2rs.toml"))
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";
@@ -416,4 +418,55 @@ fn other_crates() {
         error.contains("a stand-in takes and gives only numbers"),
         "{error}"
     );
+}
+
+/// Rust aligns a `u128` to only 8 bytes there, and what Rattle proved loads it from 16.
+#[test]
+fn a_slice_of_u128_on_armv7() {
+    let builds = |element: &str, target: &str| {
+        let mir = format!(
+            "fn c::f(_0: t1) -> u32 {{ term t0 = {element} term t1 = core::slice::RefSlice<t0> return 1:u32 }}
+             type core::slice::RefSlice<t0> {{ term t1 = non_null variant(non_null, usize) }}"
+        );
+        let interface = function(&format!("parameter \"&[{element}]\"\nresult \"u32\""));
+        let folder = tempfile::tempdir().expect("a folder");
+        let write = |name: &str, text: &str| {
+            std::fs::write(folder.path().join(name), text).expect("a file");
+        };
+        for (path, text) in export_all(&interface, &mir, "").expect(element) {
+            write(
+                path.file_name().and_then(|it| it.to_str()).expect("a name"),
+                &text,
+            );
+        }
+        write(
+            "lib.rs",
+            "mod api;\nmod mir;\n#[allow(warnings)]\nmod rt;\npub use api::*;\n",
+        );
+        let output = std::process::Command::new("rustc")
+            .args([
+                "--edition",
+                "2024",
+                "--crate-type",
+                "lib",
+                "--emit",
+                "metadata",
+                "--target",
+                target,
+                "lib.rs",
+            ])
+            .current_dir(folder.path())
+            .output()
+            .expect("it starts");
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        match output.status.success() {
+            true => Ok(()),
+            false => Err(errors),
+        }
+    };
+    let arm = "armv7-unknown-linux-gnueabihf";
+    assert_eq!(builds("u64", arm), Ok(()));
+    assert_eq!(builds("u128", "wasm32-wasip1"), Ok(()));
+    let error = builds("u128", arm).expect_err("it has another alignment");
+    assert!(error.contains("another alignment"), "{error}");
 }

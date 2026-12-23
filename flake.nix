@@ -97,6 +97,7 @@
           shell.packages =
             lib.optionals isLinux [
               pkgs.bubblewrap
+              pkgs.qemu-user
               pkgs.zstd
             ]
             ++ [

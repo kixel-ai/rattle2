@@ -451,6 +451,7 @@ impl Parser {
         self.expect("->")?;
         let result = self.ty()?;
         self.expect("{")?;
+        let hint = self.hint()?;
         let generics = self.generics(parameters)?;
         let start = self.at;
         let parameters = locals.len();
@@ -465,12 +466,34 @@ impl Parser {
             (Err(error), None) => return Err(error),
         };
         Ok(Function {
+            hint,
             generics,
             locals: locals.into_iter().map(|local| local.1).collect(),
             parameters,
             result,
             body,
         })
+    }
+
+    fn hint(&mut self) -> Result<Hint> {
+        let mut hint = Hint::default();
+        if !self.takes("hint") {
+            return Ok(hint);
+        }
+        hint.inline = if self.takes("inline") {
+            Some(Inline::Hint)
+        } else if self.takes("inline_always") {
+            Some(Inline::Always)
+        } else if self.takes("inline_never") {
+            Some(Inline::Never)
+        } else {
+            None
+        };
+        hint.is_cold = self.takes("cold");
+        if hint == Hint::default() {
+            return Err(self.error("a hint has no rule"));
+        }
+        Ok(hint)
     }
 
     fn function_body(&mut self, locals: &mut Vec<(usize, Ty)>) -> Result<Vec<Statement>> {

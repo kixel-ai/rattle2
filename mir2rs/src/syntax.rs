@@ -344,6 +344,7 @@ pub struct Opened {
 
 #[derive(Debug)]
 pub struct Function {
+    pub hint: Hint,
     pub generics: Generics,
     /// The parameters, and then the variables.
     pub locals: Vec<Ty>,
@@ -351,6 +352,20 @@ pub struct Function {
     pub result: Ty,
     /// The construct that has no translation, if there is one. The program may not reach this function.
     pub body: Result<Vec<Statement>, String>,
+}
+
+/// What a function's attributes ask of the optimizer. They change nothing that it computes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hint {
+    pub inline: Option<Inline>,
+    pub is_cold: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Inline {
+    Hint,
+    Always,
+    Never,
 }
 
 #[derive(Debug)]

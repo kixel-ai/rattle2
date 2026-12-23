@@ -613,9 +613,11 @@ mod arch {
                 match kind {
                     I8 | U8 => {
                         let bits = vandq_u8(vcltzq_s8(transmute(a)), transmute(EACH_8));
-                        let (low, high) =
-                            (vaddv_u8(vget_low_u8(bits)), vaddv_u8(vget_high_u8(bits)));
-                        low as u64 | (high as u64) << 8
+                        // Each adds neighbors, until those of a half are in one byte.
+                        let pairs = vpaddq_u8(bits, bits);
+                        let fours = vpaddq_u8(pairs, pairs);
+                        let halves = vpaddq_u8(fours, fours);
+                        vgetq_lane_u16::<0>(vreinterpretq_u16_u8(halves)) as u64
                     }
                     I16 | U16 => {
                         vaddvq_u16(vandq_u16(vcltzq_s16(transmute(a)), transmute(EACH_16))) as u64
@@ -1108,10 +1110,17 @@ const fn half(kind: Kind) -> Kind {
 /// A register of lanes from the one with this number, each extended to `size` bytes.
 #[inline(always)]
 fn widened<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Option<Narrow> {
-    let mut lanes: Narrow = load(a, first * size_of::<T>());
+    let at = first * size_of::<T>();
+    // Each step widens one half of a register, so all that come from the same half share it.
+    let mut lanes: Narrow = load(a, at / 16 * 16);
+    let mut within = at % 16;
     let (mut kind, mut own) = (T::KIND, size_of::<T>());
     while own < size {
+        if within >= 8 {
+            lanes = moved_down::<8>(lanes);
+        }
         lanes = Narrow::widen(kind, lanes)?;
+        within = within % 8 * 2;
         (kind, own) = (double(kind), own * 2);
     }
     // One of the same size takes no instruction, but this has to be `None` where there are none.
@@ -1224,14 +1233,19 @@ fn folded<T: Lane, const N: usize>(op: Op, a: &[T; N]) -> Option<T> {
 /// Combines the first bytes with as many that follow them.
 #[inline(always)]
 fn halved<const LEFT: usize>(op: Op, kind: Kind, all: Narrow) -> Option<Narrow> {
+    Narrow::zip(op, kind, all, moved_down::<LEFT>(all))
+}
+
+/// The register's bytes from this one on, and then those before it.
+#[inline(always)]
+fn moved_down<const FROM: usize>(all: Narrow) -> Narrow {
     let mut bytes = [0u8; 16];
     // SAFETY: the arrays are as large as the registers.
-    let upper = unsafe {
+    unsafe {
         all.store(bytes.as_mut_ptr());
-        let moved: [u8; 16] = core::array::from_fn(|i| bytes[(i + LEFT) % 16]);
+        let moved: [u8; 16] = core::array::from_fn(|i| bytes[(i + FROM) % 16]);
         Narrow::load(moved.as_ptr())
-    };
-    Narrow::zip(op, kind, all, upper)
+    }
 }
 
 /// The byte of the table at each index, or 0 if it is past the end.

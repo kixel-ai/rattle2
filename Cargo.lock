@@ -166,6 +166,7 @@ name = "h264_transform"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "swole",
 ]
 
 [[package]]
@@ -928,4 +929,5 @@ name = "wire_simd"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "swole",
 ]

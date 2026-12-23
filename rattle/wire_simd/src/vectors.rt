@@ -4,13 +4,15 @@ use crate::{Read, scalar};
 use std::simd::{cmp::*, num::*, prelude::*};
 use core::slice::{chunk_at_mut, copy_chunk_at};
 
-/// Where the next eight varints take one byte each, it reads them at once.
+/// Where the next eight varints take one byte each, it reads them at once. Where they don't, it reads eight one at a time
+/// before it looks again, since a run of longer ones would pay for each look.
 pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
     ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
 {
     let (mut count, mut used) = (0, 0);
+    let mut alone: u8 = 0;
     'read: while count < values.len() {
-        if bytes.len() - used >= 8 && values.len() - count >= 8 {
+        if alone == 0 && bytes.len() - used >= 8 && values.len() - count >= 8 {
             let block = u8x8::from_array(copy_chunk_at(bytes, used));
             // The two highest bits are the length.
             if block.simd_lt(u8x8::splat(64)).all() {
@@ -19,7 +21,9 @@ pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
                 used += 8;
                 continue;
             }
+            alone = 8;
         }
+        alone = alone.saturating_sub(1);
         let Some((value, end)) = scalar::next(bytes, used) else { break };
         values[count] = value;
         count += 1;

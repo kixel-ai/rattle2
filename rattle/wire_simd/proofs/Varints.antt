@@ -105,7 +105,7 @@ vectors-read_varints-read-preserved known =
       (omega (known.count.is, known.if-len-ge8-then-len-ge8.is, known.len-then-len-ge8.ensures.value))
       found.0
       (ap (λ n. take n bytes) ends ∙ take-add used 8 bytes ∙ ap (λ it. take used bytes ++ it) (sym known.copy_chunk_at.ensures.value))
-      (omega (ends, known.if-len-ge8.is, known.len-2.ensures.value))
+      (omega (ends, known.if-len-ge8.is, known.len-then-alone-eq0.ensures.value))
 
 pub scalar-next-returns {𝓁} : scalar-next-returns-goal {𝓁}
 scalar-next-returns known =

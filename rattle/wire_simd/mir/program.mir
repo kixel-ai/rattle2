@@ -153,130 +153,142 @@ fn wire_simd::vectors::read_varints(_0: t2, _1: t4) -> t0 {
     let _2: t0
     let _3: usize
     let _4: usize
-    let _5: t6
-    let _6: bool
-    let _7: usize
+    let _5: u8
+    let _6: t6
+    let _7: bool
     let _8: usize
-    let _9: t7
-    let _10: u64
-    let _11: usize
-    let _12: bool
+    let _9: usize
+    let _10: t7
+    let _11: u64
+    let _12: usize
     let _13: bool
-    let _14: usize
-    let _15: usize
+    let _14: bool
+    let _15: bool
     let _16: usize
     let _17: usize
-    let _18: t7
-    let _19: t9
-    let _20: t10
-    let _21: t2
-    let _22: bool
-    let _23: t12
-    let _24: t9
-    let _25: t9
-    let _26: t13
-    let _27: t14
-    let _28: non_null
-    let _29: t4
+    let _18: usize
+    let _19: usize
+    let _20: t7
+    let _21: t9
+    let _22: t10
+    let _23: t2
+    let _24: bool
+    let _25: t12
+    let _26: t9
+    let _27: t9
+    let _28: t13
+    let _29: t14
     let _30: non_null
-    let _31: t2
-    let _32: t16
-    let _33: usize
-    let _34: non_null
-    let _35: non_null
+    let _31: t4
+    let _32: u8
+    let _33: non_null
+    let _34: t2
+    let _35: t16
     let _36: usize
-    let _37: u32
-    let _38: unit
-    let _39: raw_pointer
-    let _40: non_null
-    let _41: non_null
-    _5 = construct t6.0(0:usize, 0:usize)
-    _3 = extract _5.0.0
-    _4 = extract _5.0.1
+    let _37: non_null
+    let _38: non_null
+    let _39: usize
+    let _40: u32
+    let _41: unit
+    let _42: raw_pointer
+    let _43: non_null
+    let _44: non_null
+    _6 = construct t6.0(0:usize, 0:usize)
+    _3 = extract _6.0.0
+    _4 = extract _6.0.1
+    _5 = 0:u8
     block {
         loop {
-            _7 = _3
-            _36 = extract _1.0.1
-            _34 = extract _1.0.0
-            _9 = construct t7.0(_34, _36)
-            _8 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_9)
-            _6 = lt usize _7, _8
-            cond _6 {
+            _8 = _3
+            _39 = extract _1.0.1
+            _37 = extract _1.0.0
+            _10 = construct t7.0(_37, _39)
+            _9 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_10)
+            _7 = lt usize _8, _9
+            cond _7 {
                 block {
                     block {
-                        _15 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_0)
-                        _14 = sub.strict usize _15, _4
-                        _12 = ge usize _14, 8:usize
-                        cond _12 {
-                        } else {
-                            exit 0
-                        }
-                        _36 = extract _1.0.1
-                        _34 = extract _1.0.0
-                        _18 = construct t7.0(_34, _36)
-                        _17 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_18)
-                        _16 = sub.strict usize _17, _3
-                        _13 = ge usize _16, 8:usize
+                        _13 = eq u8 _5, 0:u8
                         cond _13 {
                         } else {
                             exit 0
                         }
-                        _36 = extract _0.0.1
-                        _34 = extract _0.0.0
-                        _21 = construct t2.0(_34, _36)
-                        _20 = call core::slice::arrays::copy_chunk_at<t1, t8>(_21, _4)
-                        _19 = call "core::simd::vector::impl-Simd-T-N::from_array"<t1, t8, t17>(_20)
-                        _24 = _19
-                        _25 = call "core::simd::vector::impl-Simd-T-N::splat"<t1, t8, t17>(64:u8)
-                        _23 = call "core::simd::lanes::impl-SimdPartialOrd-for-Simd-u8-N::simd_lt"<t8>(_24, _25)
-                        _22 = call "core::simd::mask::impl-Mask-T-N::all"<t11, t8, t19>(_23)
-                        cond _22 {
-                            _27 = call "core::simd::casts::impl-Simd-T-N::cast"<t1, t8, t3, t20>(_19)
-                            _26 = call "core::simd::vector::impl-Simd-T-N::to_array"<t3, t8, t21>(_27)
-                            _36 = extract _1.0.1
-                            _34 = extract _1.0.0
-                            _29 = construct t4.0(_34, _36)
-                            _28 = call core::slice::arrays::chunk_at_mut<t3, t8>(_29, _3)
-                            store *(_28: t13) = _26
+                        _17 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_0)
+                        _16 = sub.strict usize _17, _4
+                        _14 = ge usize _16, 8:usize
+                        cond _14 {
+                        } else {
+                            exit 0
+                        }
+                        _39 = extract _1.0.1
+                        _37 = extract _1.0.0
+                        _20 = construct t7.0(_37, _39)
+                        _19 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_20)
+                        _18 = sub.strict usize _19, _3
+                        _15 = ge usize _18, 8:usize
+                        cond _15 {
+                        } else {
+                            exit 0
+                        }
+                        _39 = extract _0.0.1
+                        _37 = extract _0.0.0
+                        _23 = construct t2.0(_37, _39)
+                        _22 = call core::slice::arrays::copy_chunk_at<t1, t8>(_23, _4)
+                        _21 = call "core::simd::vector::impl-Simd-T-N::from_array"<t1, t8, t17>(_22)
+                        _26 = _21
+                        _27 = call "core::simd::vector::impl-Simd-T-N::splat"<t1, t8, t17>(64:u8)
+                        _25 = call "core::simd::lanes::impl-SimdPartialOrd-for-Simd-u8-N::simd_lt"<t8>(_26, _27)
+                        _24 = call "core::simd::mask::impl-Mask-T-N::all"<t11, t8, t19>(_25)
+                        cond _24 {
+                            _29 = call "core::simd::casts::impl-Simd-T-N::cast"<t1, t8, t3, t20>(_21)
+                            _28 = call "core::simd::vector::impl-Simd-T-N::to_array"<t3, t8, t21>(_29)
+                            _39 = extract _1.0.1
+                            _37 = extract _1.0.0
+                            _31 = construct t4.0(_37, _39)
+                            _30 = call core::slice::arrays::chunk_at_mut<t3, t8>(_31, _3)
+                            store *(_30: t13) = _28
                             _3 = add.strict usize _3, 8:usize
                             _4 = add.strict usize _4, 8:usize
                             exit 2
                         }
+                        _5 = 8:u8
                         exit 1
                     }
                 }
+                _32 = call "core::num::unsigned::arithmetic::impl-u8::saturating_sub"(_5, 1:u8)
+                _5 = _32
                 block {
                     block {
-                        with_storage _30: t16 {
-                            _36 = extract _0.0.1
-                            _34 = extract _0.0.0
-                            _31 = construct t2.0(_34, _36)
-                            _32 = call wire_simd::scalar::next(_31, _4)
-                            store *(_30: t16) = _32
-                            _37 = variant_at *(_30: t16)
-                            switch _37 {
+                        with_storage _33: t16 {
+                            _39 = extract _0.0.1
+                            _37 = extract _0.0.0
+                            _34 = construct t2.0(_37, _39)
+                            _35 = call wire_simd::scalar::next(_34, _4)
+                            store *(_33: t16) = _35
+                            _40 = variant_at *(_33: t16)
+                            switch _40 {
                                 1 => {
                                 }
                                 otherwise => {
                                     exit 0
                                 }
                             }
-                            _10 = load *(_30: t16).1.0.0.0
-                            _11 = load *(_30: t16).1.0.0.1
+                            _11 = load *(_33: t16).1.0.0.0
+                            _12 = load *(_33: t16).1.0.0.1
                         }
                         exit 1
                     }
                     exit 2
                 }
-                _33 = _3
-                _36 = extract _1.0.1
-                _34 = extract _1.0.0
-                _36 = sub.strict usize _36, _33
-                _36 = sub.strict usize _36, 1:usize
-                _40 = address_of *(_34: u64).further(_33)
-                store *(_40: u64) = _10
+                _36 = _3
+                _39 = extract _1.0.1
+                _37 = extract _1.0.0
+                _39 = sub.strict usize _39, _36
+                _39 = sub.strict usize _39, 1:usize
+                _43 = address_of *(_37: u64).further(_36)
+                store *(_43: u64) = _11
                 _3 = add.strict usize _3, 1:usize
-                _4 = _11
+                _4 = _12
             } else {
                 exit 1
             }
@@ -839,6 +851,22 @@ fn core::slice::arrays::chunk_at_mut<t0, t1>(_0: t2, _1: usize) -> non_null {
             _2 = call core::slice::views::to_mut_array<t0, t1>(_9)
         }
     }
+    return _2
+}
+
+fn "core::num::unsigned::arithmetic::impl-u8::saturating_sub"(_0: u8, _1: u8) -> u8 {
+    hint inline
+    term t0 = u8
+    let _2: u8
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = sub.saturating u8 _0, _1
     return _2
 }
 

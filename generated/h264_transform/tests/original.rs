@@ -65,7 +65,7 @@ fn compare_levels(coefficients: &Coefficients, qp: u8, skip_dc: bool) {
 }
 
 #[test]
-fn matches_kodecs() {
+fn blocks_match_kodecs() {
     let mut random = Random(1);
     for round in 0..if cfg!(miri) { 60 } else { 200_000 } {
         let strides = [4 + random.below(20) as usize, 4 + random.below(20) as usize];
@@ -89,7 +89,7 @@ fn matches_kodecs() {
 
 /// The blocks with the largest coefficient at each place, which are where 16 bits have the least left.
 #[test]
-fn matches_kodecs_on_the_largest_coefficients() {
+fn the_largest_coefficients_match_kodecs() {
     const CORE: [[i32; 4]; 4] = [[1, 1, 1, 1], [2, 1, -1, -2], [1, -1, -1, 1], [1, -2, 2, -1]];
     for place in 0..16 {
         for flip in [false, true] {

@@ -47,6 +47,67 @@ fn constructs_without_a_rule() {
 }
 
 #[test]
+fn vectors_that_do_not_fit() {
+    let translate = |statement: &str| {
+        let mir = format!(
+            "fn f(_0: u64) -> u64 {{
+                 term t0 = simd [u8; 8] term t1 = simd [u8; 16] term t2 = simd [i32; 8] term t3 = simd [f32; 8] term t4 = simd [u8; 128]
+                 let _1: t0 let _2: t1 let _3: t2 let _4: t3 let _5: t4 let _6: u8
+                 {statement} return _0
+             }}"
+        );
+        mir2rs::translate(&mir, &["f".to_string()])
+    };
+    for statement in [
+        "_1 = vector shuffle _2, _2, [31, 0, 1, 2, 3, 4, 5, 6]",
+        "_1 = vector select top_bits _3, _1, _1",
+        "_1 = vector select set_bits _6, _1, _1",
+        "_1 = vector swizzle _2, _1",
+        "_6 = vector fold bit_and _6, _5",
+        "_0 = vector to_bitmask _3",
+    ] {
+        if let Err(error) = translate(statement) {
+            panic!("{statement}: {error}");
+        }
+    }
+    for (statement, message) in [
+        (
+            "_1 = vector shuffle _2, _2, [32, 0, 1, 2, 3, 4, 5, 6]",
+            "a shuffle has no such lane",
+        ),
+        (
+            "_1 = vector shuffle _2, _2, [0, 1, 2, 3]",
+            "another number of lanes",
+        ),
+        (
+            "_1 = vector shuffle _2, _3, [0, 1, 2, 3, 4, 5, 6, 7]",
+            "i32",
+        ),
+        (
+            "_2 = vector select top_bits _3, _2, _2",
+            "a mask isn't what its kind says",
+        ),
+        (
+            "_1 = vector select top_bits _4, _1, _1",
+            "a mask's lanes aren't integers",
+        ),
+        (
+            "_2 = vector select set_bits _6, _2, _2",
+            "a mask has too few bits",
+        ),
+        ("_1 = vector select set_bits _6, _2, _2", "u8"),
+        ("_3 = vector swizzle _3, _3", "u8"),
+        ("_1 = vector swizzle _2, _2", "other numbers of lanes"),
+        ("_6 = vector fold bit_and _6, _3", "i32"),
+        ("_0 = vector to_bitmask _4", "too many, or have no top bit"),
+        ("_0 = vector to_bitmask _5", "too many, or have no top bit"),
+    ] {
+        let error = translate(statement).expect_err(statement);
+        assert!(error.contains(message), "{statement}: {error}");
+    }
+}
+
+#[test]
 fn text_that_no_compiler_would_print() {
     refuses("_2 = _0", "u32");
     refuses("_2 = 4294967296:u32", "doesn't fit");

@@ -12,7 +12,7 @@ pub const NORM_CLASS: [u8; 16] = [0, 2, 0, 2, 2, 1, 2, 1, 0, 2, 0, 2, 2, 1, 2, 1
 /// The quantization multipliers by `qP % 6` and coefficient class, as `NORM_CLASS` numbers
 /// them: `2^15 / (LevelScale4x4 / 16)` scaled by the core transform's norms, so that a level
 /// times the decoder's scale gives back the coefficient.
-const QUANT: [[i32; 3]; 6] = [
+pub const QUANT: [[i32; 3]; 6] = [
 	[13107, 5243, 8066],
 	[11916, 4660, 7490],
 	[10082, 4194, 6554],

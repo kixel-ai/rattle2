@@ -201,3 +201,15 @@ kuic-base-record:
 # Check that Rattle refuses planted bugs in rattle/kuic_base. `just mir kuic_base` proves it.
 kuic-base-bugs: toolchain
     quest gate python3 -I rattle/kuic_base/bugs.py
+
+# Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
+h264-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py h264_transform
+
+# Check that Rattle refuses planted bugs in rattle/wire_simd. `just mir wire_simd` proves it.
+wire-simd-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py wire_simd
+
+# Compare the kernels on vectors with hand-written Rust, and with themselves on each set of registers (sim or bench).
+simd-bench mode *args:
+    nix develop .#bench --command quest gate mir2rs/tests/simd_bench.sh {{ mode }} {{ args }}

@@ -528,6 +528,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rangemap"
+version = "0.0.0"
+dependencies = [
+ "rangemap 1.10.0",
+]
+
+[[package]]
+name = "rangemap"
+version = "1.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
 name = "rattle-wait"
 version = "0.0.0"
 dependencies = [

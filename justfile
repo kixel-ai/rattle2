@@ -66,6 +66,10 @@ wait: toolchain
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
 
+# Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
+rangemap-bugs: toolchain
+    quest gate python3 -I rattle/rangemap/bugs.py
+
 # Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
 comb-bugs: toolchain
     quest gate python3 -I rattle/comb/bugs.py

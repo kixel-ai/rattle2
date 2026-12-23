@@ -1,0 +1,5 @@
+-- The numbers of `flate.rt`.
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+
+abbrev pub bound : ℕ → ℕ
+bound len = min (len + len / 8 + len / 256 + len / 512 + 13) (2 ^ 64 - 1)

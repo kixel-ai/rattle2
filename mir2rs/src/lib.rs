@@ -8,6 +8,7 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
+mod arms;
 mod body;
 mod boundary;
 mod config;
@@ -23,6 +24,8 @@ mod parse;
     reason = "translations use the rest"
 )]
 mod rt;
+#[cfg(test)]
+mod simd;
 mod surface;
 mod syntax;
 #[cfg(test)]
@@ -31,8 +34,11 @@ mod types;
 
 pub use config::{build, generate, write};
 
-/// The support code that each translation has a copy of.
-pub const RUNTIME: &str = include_str!("rt.rs");
+/// The files of support code that each translation has a copy of.
+pub const RUNTIME: [(&str, &str); 2] = [
+    ("rt.rs", include_str!("rt.rs")),
+    ("simd.rs", include_str!("simd.rs")),
+];
 
 /// The translation is written for rustc, and these lints are for what people write.
 const LINTS: &str = "\
@@ -42,14 +48,15 @@ const LINTS: &str = "\
 
 fn module(items: &str) -> String {
     format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\n\nuse crate::rt;\n\n\
+        "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\n\nuse crate::{{rt, simd}};\n\n\
          #[cfg(not(all(target_endian = \"little\", any(target_pointer_width = \"64\", target_arch = \"wasm32\", target_arch = \"arm\"))))]\n\
          compile_error!(\"mir2rs translates for little-endian targets with 64 bits, and for wasm32 and arm\");\n\n\
          const _: () = {{ rt::check_layout::<u64>(8, 8); rt::check_layout::<f64>(8, 8); }};\n\n{items}"
     )
 }
 
-/// Translates the functions at these paths, and all that they call, to one Rust module beside [`RUNTIME`] as `rt`.
+/// Translates the functions at these paths, and all that they call, to one Rust module beside the files of
+/// [`RUNTIME`].
 /// Its functions are `unsafe`, and nothing says what they ask of a caller.
 pub fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
     let program = parse::parse(mir)?;

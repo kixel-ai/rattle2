@@ -1,0 +1,9 @@
+//! When a parked read has to look again, and how far a group's writer goes ahead of its readers: moq-net's
+//! `model/{expiry,pace}.rs`.
+//!
+//! One owner has these. A `W` names a waiter: where moq-net wakes one, a call here gives it, and the caller wakes it.
+
+#![total]
+
+pub mod expiry;
+pub mod pace;

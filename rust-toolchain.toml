@@ -2,6 +2,7 @@
 channel = "1.100.1"
 components = ["rustfmt", "clippy", "rust-src", "rust-analyzer", "llvm-tools"]
 targets = [
+  "aarch64-unknown-linux-musl",
   "armv7-unknown-linux-gnueabihf",
   "armv7-unknown-linux-musleabihf",
   "wasm32-unknown-unknown",

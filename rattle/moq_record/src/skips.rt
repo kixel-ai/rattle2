@@ -1,0 +1,200 @@
+//! The skips that any copy of a track declared, kept for the track itself: moq-net's `model/skips.rs`.
+//!
+//! A copy that says a group was never made says so of the track, so no other copy will deliver it either. The runs are paid
+//! for from an [`Account`], and pay their own debt: the lowest go first, but never what was just learned. In a full account,
+//! which moq-net doesn't have, they make room for a new run in the same order. A run that went is unknown again, never
+//! absent, so a reader that gets there asks.
+
+use crate::account::Account;
+use crate::cover::clip;
+use rangemap::set::RangeSet;
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+/// What moq-net bills for a run on a 64-bit target: twice the run and its two entries in [`Changes`].
+pub const RUN_OVERHEAD: u64 = 112;
+
+/// The last change of each run, by run and by change. A run that is gone leaves nothing, so a reader that never looks
+/// costs nothing.
+#[derive(Drop)]
+struct Changes {
+    /// By the run's first key.
+    runs: BTreeMap<u64, u64>,
+    changed: BTreeMap<u64, Range<u64>>,
+    revision: u64,
+}
+
+impl Changes {
+    fn remove(&mut self, start: u64) {
+        if let Some(revision) = self.runs.remove(&start) {
+            self.changed.remove(&revision);
+        }
+    }
+
+    /// Says whether there was a revision left, which there is for 2^64 - 1 changes.
+    fn insert(&mut self, run: Range<u64>) -> bool {
+        let Some(revision) = self.revision.checked_add(1) else { return false };
+        self.revision = revision;
+        self.remove(run.start);
+        self.runs.insert(run.start, revision);
+        self.changed.insert(revision, run);
+        true
+    }
+
+    fn changed_since(&self, start: u64, revision: u64) -> bool {
+        match self.runs.get(&start) {
+            Some(changed) => *changed > revision,
+            None => false,
+        }
+    }
+}
+
+/// What a pool says of a write to it.
+pub trait Pool {
+    /// The debt that these bytes take on, or `None` if the pool isn't over its target.
+    fn accrue(&self, account: &Account, written: u64) -> Option<u64>;
+}
+
+/// The skips that any copy of one track declared.
+#[derive(Drop)]
+pub struct Skips {
+    runs: RangeSet,
+    changes: Changes,
+    /// What the runs still have to pay.
+    debt: u64,
+}
+
+impl Skips {
+    pub fn new() -> Skips {
+        Skips { runs: RangeSet::new(), changes: Changes { runs: BTreeMap::new(), changed: BTreeMap::new(), revision: 0 }, debt: 0 }
+    }
+
+    /// What the runs cost.
+    pub fn billed(&self) -> u64
+        ensures { result ≡ min (length self.now.runs * types.skips-RUN_OVERHEAD) (2 ^ 64 - 1) }
+    {
+        (self.runs.len() as u64).saturating_mul(RUN_OVERHEAD)
+    }
+
+    /// Keeps these as skipped, and says whether any is new, so that the caller wakes the readers. Then the older runs pay
+    /// what the pool asks.
+    pub fn learn<P: Pool>(&mut self, runs: &RangeSet, account: &mut Account, pool: &P) -> bool {
+        let before = self.billed();
+        let floor = self.changes.revision;
+        let mut learned = false;
+        for run in runs.iter() {
+            if self.runs.gaps(&run).next().is_some() && self.insert(&run, floor, account) {
+                learned = true;
+            }
+        }
+        if !learned {
+            return false;
+        }
+        // A pool under its target is owed nothing, whatever was left to pay.
+        self.debt = match pool.accrue(account, self.billed().saturating_sub(before)) {
+            Some(debt) => self.debt.saturating_add(debt),
+            None => 0,
+        };
+        self.pay(floor, account);
+        true
+    }
+
+    /// Adds the run, and pays for it. It becomes one with the runs that it touches.
+    fn insert(&mut self, run: &Range<u64>, floor: u64, account: &mut Account) -> bool {
+        let touching = run.start.saturating_sub(1)..run.end.saturating_add(1);
+        let joins = self.runs.overlapping(&touching).next().is_some();
+        if !joins && !account.charge(RUN_OVERHEAD) {
+            self.shed(RUN_OVERHEAD, floor, account);
+            if !account.charge(RUN_OVERHEAD) {
+                return false;
+            }
+        }
+        for merged in self.runs.overlapping(&touching) {
+            self.changes.remove(merged.start);
+        }
+        let before = self.billed();
+        self.runs.insert(run);
+        // Those that became one pay for one.
+        account.release(before.saturating_sub(self.billed()));
+        match self.runs.get(run.start) {
+            Some(joined) => self.changes.insert(joined),
+            None => false,
+        }
+    }
+
+    /// Pays the debt from the runs that didn't change after `floor`. What they can't pay stays.
+    fn pay(&mut self, floor: u64, account: &mut Account) {
+        if self.debt == 0 {
+            return;
+        }
+        let paid = self.shed(self.debt, floor, account);
+        self.debt = self.debt.saturating_sub(paid);
+    }
+
+    /// Forgets the lowest runs that didn't change after `floor`, until they gave this many bytes. Says how many they gave.
+    fn shed(&mut self, bytes: u64, floor: u64, account: &mut Account) -> u64 {
+        let mut shed = Vec::new();
+        let mut paid = 0_u64;
+        for run in self.runs.iter() {
+            if paid >= bytes {
+                break;
+            }
+            if !self.changes.changed_since(run.start, floor) {
+                paid = paid.saturating_add(RUN_OVERHEAD);
+                shed.push(run);
+            }
+        }
+        for run in shed.iter() {
+            self.runs.remove(run);
+            self.changes.remove(run.start);
+            account.release(RUN_OVERHEAD);
+        }
+        paid
+    }
+
+    /// Where the run that has the key ends.
+    pub fn hole_end(&self, key: u64) -> Option<u64> {
+        Some(self.runs.get(key)?.end)
+    }
+
+    /// The parts of these that were skipped. If that isn't all, the caller waits for a new run.
+    pub fn skipped_in(&self, groups: &Range<u64>) -> RangeSet {
+        let mut found = RangeSet::new();
+        for run in self.runs.overlapping(groups) {
+            found.insert(&clip(&run, groups));
+        }
+        found
+    }
+
+    /// How many keys just below this one were skipped.
+    pub fn skipped_below(&self, key: u64) -> u64 {
+        let Some(below) = key.checked_sub(1) else { return 0 };
+        match self.runs.get(below) {
+            Some(run) => key.saturating_sub(run.start),
+            None => 0,
+        }
+    }
+
+    /// The runs in `span` that changed after a reader last looked, or all of them, and moves `seen` to now.
+    pub fn since(&self, seen: &mut u64, all: bool, span: &Range<u64>) -> RangeSet {
+        let last = *seen;
+        *seen = self.changes.revision;
+        // A reader that never looked needs just its span.
+        if all || last == 0 {
+            return self.skipped_in(span);
+        }
+        let mut found = RangeSet::new();
+        for (revision, run) in self.changes.changed.iter().rev() {
+            if *revision <= last {
+                break;
+            }
+            found.insert(&clip(run, span));
+        }
+        found
+    }
+
+    /// The first part of these that is still skipped.
+    pub fn held(&self, run: &Range<u64>) -> Option<Range<u64>> {
+        Some(clip(&self.runs.overlapping(run).next()?, run))
+    }
+}

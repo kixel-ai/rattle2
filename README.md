@@ -813,28 +813,28 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 
 What differs from `moq-net`:
 
-- It has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so.
+- It has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. A track forgets its oldest gaps and evicted groups if there is no room to remember them.
 - A reader of a group that two tracks show leaves it once its own track lets go of it, though the other one still has it.
 - A frame has no timestamp, so a reader gives up on a late group by the time that passed since, and not by how far the media is ahead. There are no subscriptions that change, no datagrams, no limit on the pace, and no fetches that move to another route.
 - `moq-net` reads frames in batches, and counts them as read before it gives them. The scripts read whole groups, where both count the same.
 
-**The Rust is tested** on [240 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`'s cache, and on 240 inputs that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes the short ones.
+**The Rust is tested** on [240 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`'s cache, and on 240 inputs that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes ten of the recorded ones.
 
-**It sees mistakes.** `just track-bugs` plants 19 bugs. Rattle refuses 16, such as a chunk that is written and wakes nobody, a group that lands and strands who waited for it, a gap that is dropped with its readers, a budget that leaks, and a bill that is lost. Seven of these are no failed proof but an error of the compiler, mostly `a value that can't be dropped is lost here`. The other three are proven all the same: evicting a pinned group, a deadline that nobody notes, and a live edge on the wrong account. The scripts find each of them.
+**It sees mistakes.** `just track-bugs` plants 20 bugs. Rattle refuses 17, such as a chunk that is written and wakes nobody, a group that lands and strands who waited for it, a gap that is dropped with its readers, a budget that leaks, and a bill that is lost. Seven of these are no failed proof but an error of the compiler, mostly `a value that can't be dropped is lost here`. The other three are proven all the same: evicting a pinned group, a deadline that nobody notes, and a live edge on the wrong account. The scripts find each of them.
 
 **It takes fewer instructions than `moq-net`**, also for one reader. `just track-sim` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 57,424 | 7,452 | −87% |
-| 1 of 64 B | 64 | 1,566,682 | 78,119 | −95% |
-| 1 of 64 B | 512 | 12,338,663 | 564,413 | −95% |
-| 30 of 64 B | 1 | 190,178 | 37,336 | −80% |
-| 30 of 64 B | 64 | 5,317,617 | 922,262 | −83% |
-| 30 of 64 B | 512 | 41,053,276 | 7,209,710 | −82% |
-| 30 of 1200 B | 1 | 178,255 | 38,074 | −79% |
-| 30 of 1200 B | 64 | 5,304,150 | 922,191 | −83% |
-| 30 of 1200 B | 512 | 40,795,535 | 7,196,465 | −82% |
+| 1 of 64 B | 1 | 57,424 | 7,438 | −87% |
+| 1 of 64 B | 64 | 1,566,682 | 79,555 | −95% |
+| 1 of 64 B | 512 | 12,338,663 | 578,194 | −95% |
+| 30 of 64 B | 1 | 190,178 | 37,697 | −80% |
+| 30 of 64 B | 64 | 5,317,617 | 948,075 | −82% |
+| 30 of 64 B | 512 | 41,053,276 | 7,408,017 | −82% |
+| 30 of 1200 B | 1 | 178,255 | 38,410 | −78% |
+| 30 of 1200 B | 64 | 5,304,150 | 947,979 | −82% |
+| 30 of 1200 B | 512 | 40,795,535 | 7,403,245 | −82% |
 
 These don't do the same work. `moq-net` judges a reader by timestamps, and locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. For threads there would be [one engine each](quest/m5/per-worker-engines-spike.md).
 

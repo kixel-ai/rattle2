@@ -2,6 +2,7 @@
 //! translates it for wasm32.
 
 pub mod crossing;
+mod lanes;
 mod numbers;
 pub mod owned;
 pub mod values;
@@ -203,6 +204,10 @@ pub fn operators(bytes: &[u8]) -> u64 {
     numbers::numbers(bytes)
 }
 
+pub fn vectors(bytes: &[u8]) -> u64 {
+    lanes::lanes(bytes)
+}
+
 /// Each takes its numbers from bytes, for the interpreter to run too.
 pub fn remaining_cases(bytes: &[u8]) -> u64 {
     remaining(number(bytes, 0), number(bytes, 8), number(bytes, 16))
@@ -263,7 +268,7 @@ fn main() -> u8 {
     let column = Column::try_from(3).map_or(0, |it| u32::from(it) ^ mask(it) as u32);
     let sum = remaining(1, 2, 3) ^ deposit(4) ^ count_if(&bytes, &mut |it: u8| it == 2) as u64 ^ digit as u64;
     let cases = count_cases(&bytes) ^ deposit_cases(&bytes) ^ digit_cases(&bytes) ^ reverse_cases(&bytes);
-    let tested = zoo(&bytes) ^ remaining_cases(&bytes) ^ mask_cases(&bytes) ^ operators(&bytes) ^ levels(&bytes) ^ cases;
+    let tested = zoo(&bytes) ^ remaining_cases(&bytes) ^ mask_cases(&bytes) ^ operators(&bytes) ^ vectors(&bytes) ^ levels(&bytes) ^ cases;
     let ticket = owned::redeem(owned::ticket(5));
     let tested = tested ^ owned::owned_cases(&bytes) ^ ticket as u64 ^ crossing::crossing_cases(&bytes);
     let small = matches!(crossing::small(7), crossing::Small::Other);

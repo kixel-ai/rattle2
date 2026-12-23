@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [83 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [92 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -43,6 +43,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
 | [`moq_model`](#groups-and-frames), what `moq-net` decides about groups and frames, never panics or overflows, always ends, and stays within its byte budgets | **Proven** by Rattle, about its MIR, [as below](#groups-and-frames) |
 | `moq_model` answers as `moq-net` does | **Tested**, [as below](#groups-and-frames) |
+| [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
+| [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
+| Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
@@ -226,12 +229,13 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
+- **Vectors**: [`simd.rs`](mir2rs/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
 - **Platforms**: little-endian ones with 64 bits, wasm32 and armv7. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones. Rust aligns a `u128` to 8 bytes on armv7 and Rattle to 16, so there we align it ourselves, and a function that takes a `&[u128]` doesn't compile.
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
 - **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them.
 
-It refuses anything else and names it, such as spawning a thread, files, the network and other system calls.
+It refuses anything else and names it, such as spawning a thread, files, the network and other system calls, coroutines, foreign functions, and code that needs a copy for each of endlessly many types.
 
 All 26 of [Rattle's first programs](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs) translate, so `mir2rs` refuses none, and each prints what Rattle expects. Six of them are meant to panic, and those abort.
 
@@ -343,6 +347,29 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 
 `just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). It needs no Rattle: only the MIR is committed, and [each crate's build](generated/boundary/build.rs) translates it. So it also checks that the [hashes](rattle/boundary/mir/sources.sha256) of the sources behind that MIR still match.
 
+### Rattle's own tests
+
+`just mir2rs-corpus` runs Rattle's `language`, `library` and `programs` tests through `mir2rs`, and random programs from its generator, 15 for each of 21 topics. `rustc` compiles each with debug assertions. Its status and all it writes have to be what [Rattle's interpreter](rattle/corpus/answers.py) gives with three seeds. This is **tested**, and proves nothing: the programs are compiled without their proofs.
+
+| | Programs | The same | Refused by name | Skipped | Wrong |
+|---|---|---|---|---|---|
+| `language` | 157 | 133 | 24 | | 0 |
+| `library` | 353 | 276 | 77 | | 0 |
+| `programs` | 128 | 71 | 55 | 2 | 0 |
+| Random | 315 | 254 | 56 | 5 | 0 |
+| All | 953 | 734 | 212 | 7 | 0 |
+
+- **The same**: for 26 of them the interpreter lacks a system call or takes too many steps. Those are compared with the status and output that Rattle's own test expects.
+- **Refused**: 81 for spawning a thread, 58 for a system call, 38 for a coroutine and 35 for the rest. [`corpus.py`](rattle/corpus.py) lists every reason it allows, and fails on any other.
+- **Skipped**: Rattle refuses five random programs, and two link C.
+- **Files**: these are 714 of the 821 sources. The others are never run: they have to fail to compile, or are libraries that are only proven.
+
+It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.rs) and a planted mistake or a [refusal](mir2rs/tests/refuse.rs):
+
+- **Wrong answers**: a program's own `#[global_allocator]` was ignored, and Rust's used instead.
+- **Endless work**: a type's name could double with each level, and a function could need a copy for each of endlessly many types. The first now has a bound, and the second is refused.
+- **Refused for nothing**: a `dyn` whose code is written for each table that could be behind it, also calls what only some of them have. The others are now left out.
+
 ## The comb filter
 
 [`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/comb/mir2rs.toml) checks only how long the slices are:
@@ -365,6 +392,51 @@ comb::filter_in_place(&mut right, comb)?;
 | Encoding `celt-fb-stereo` | -0.7% | No change that we can measure |
 
 With no bounds checks to stop at, LLVM filters four samples at a time, in both the cross-fade and the rest. The filter was under 2% of the decoder's instructions, and takes about 38% fewer.
+
+## Kernels on vectors
+
+[`rattle/h264_transform`](rattle/h264_transform/src/main.rt) has the SATD, the forward transform and the quantization of a 4x4 block from [`kodecs-h264`](https://github.com/moq-dev/kodecs/blob/df83e17e3e0e6193c0e7d907cd8e5b763989aae9/kodecs-h264/src/encode/transform.rs). [`rattle/wire_simd`](rattle/wire_simd/src/main.rt) reads runs of QUIC varints, and does the XOR with four repeating bytes that masks a WebSocket payload or a QUIC packet number. Only the payload is long enough for vectors. Each kernel is there twice, with `Simd<T, N>` and one element at a time.
+
+| Claim | How we know |
+|---|---|
+| No kernel panics, overflows or reads out of bounds, and each ends (`#![never_panics]`, `#![total]`) | **Proven** |
+| **SATD, transform and quantization give what [the matrices](rattle/h264_transform/specs/Lib.antt) say,** with vectors and without, so the two are equal | **Proven** |
+| **A run of varints** has as many values as fit, each as `kuic_base` [specifies it](#quic-base), and stops only at the end of either slice, with vectors and without | **Proven** ([`ReadsAll`](rattle/wire_simd/specs/Lib.antt)). The values after the run can be anything |
+| **A mask** changes each byte by the right one of the key, with vectors and without | **Proven** (`masked`) |
+| Rattle sees a mistake | It refuses [11 planted bugs](rattle/h264_transform/bugs.py) in the first, such as two lanes swapped, and [5](rattle/wire_simd/bugs.py) in the second |
+| The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 151 and 238 inputs with SSE2, AVX2, NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
+| It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks, and against other varint and mask code on 50,000 runs and 2,000 lengths. The RFCs' examples pass too |
+| Our tests see a wrong instruction | **Tested** by six planted mistakes in `mir2rs`, such as lanes in another order |
+
+**Rattle's proof says nothing about the instructions.** They are ours, and only tested.
+
+`just simd-bench` compares them with loops over the lanes, which is all that `mir2rs` wrote before. LLVM still turns many of those into vectors. All are medians of five runs in turn. A macroblock is 16 blocks, and a run is 1,000 varints. "By hand" is kodecs-h264's scalar source for the first four, the usual `match` on the length for varints, and [tungstenite](https://github.com/snapview/tungstenite-rs)'s mask.
+
+| x86-64, Ryzen 9 9950X | Loops | SSE2 | Loops, AVX2 | AVX2 | By hand |
+|---|---:|---:|---:|---:|---:|
+| SATD of a macroblock | 157 ns | 63 ns | 94 ns | 59 ns | 181 ns |
+| Transform | 212 ns | 71 ns | 98 ns | 119 ns | 163 ns |
+| Quantization | 171 ns | 124 ns | 126 ns | 97 ns | 193 ns |
+| Transform and quantization | 505 ns | 279 ns | 270 ns | 360 ns | |
+| Varints, all of one byte | 506 ns | 131 ns | 313 ns | 151 ns | 454 ns |
+| Varints, 95% of one byte | 570 ns | 329 ns | 415 ns | 311 ns | 584 ns |
+| Varints, half of one byte | 1,053 ns | 956 ns | 984 ns | 927 ns | 672 ns |
+| Mask of 1,200 bytes | 16.2 ns | 14.9 ns | 9.6 ns | 9.6 ns | 14.8 ns |
+
+| | ARM64, Azure: loops | NEON | By hand | wasm32, in wasmtime: loops | `simd128` | By hand |
+|---|---:|---:|---:|---:|---:|---:|
+| SATD of a macroblock | 189 ns | 80 ns | 186 ns | 1,604 cycles | 1,365 | 1,384 |
+| Transform | 201 ns | 99 ns | 178 ns | 1,426 | 1,981 | 1,220 |
+| Quantization | 259 ns | 203 ns | 246 ns | 1,526 | 1,102 | 1,451 |
+| Transform and quantization | 546 ns | 305 ns | | 3,074 | 3,814 | |
+| Varints, all of one byte | 225 ns | 436 ns | 478 ns | 2,386 | 1,267 | 3,645 |
+| Varints, 95% of one byte | 597 ns | 497 ns | 481 ns | 6,394 | 5,349 | 5,283 |
+| Varints, half of one byte | 1,719 ns | 1,500 ns | 883 ns | 14,730 | 14,489 | 6,007 |
+| Mask of 1,200 bytes | 28.5 ns | 26.9 ns | 19.3 ns | 2,221 | 160 | 93 |
+
+- **`kodecs-h264` is still faster.** Since [we took its source](https://github.com/moq-dev/kodecs/pull/456), it does four blocks at once by hand. That SATD takes 14 ns on x86-64 and 43 ns on ARM64. Both steps together take 164 ns on x86-64, and on ARM64 320 ns, which ours beats. Ours takes one block, as the original did.
+- **AVX2 and `simd128` lose to the loops in the transform,** though they execute fewer instructions. On AVX2 the caller loads 32 bytes right after the kernel stored them as two halves, and we think that it waits there.
+- **NEON loses to the loops if every varint is of one byte.** We don't know why.
 
 ## Ranges
 
@@ -848,6 +920,9 @@ just route-algebra              # translate the rule and cases of kixel-net's Ag
 just route-algebra-bugs         # check that Rattle refuses planted differences between that rule and ours
 just route-record               # record their answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
+just h264-bugs                  # check that Rattle refuses planted bugs in rattle/h264_transform
+just wire-simd-bugs             # check that Rattle refuses planted bugs in rattle/wire_simd
+just simd-bench bench           # time the kernels on each set of registers beside hand-written Rust, or count instructions (sim), or both in wasmtime (wasm)
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
 just kuic-base                  # compare the QUIC base with kuic's own files on random inputs
 just kuic-base-record           # record kuic's answers again, for `just ci` to compare with
@@ -856,6 +931,7 @@ just moq lockstep debug         # run moq's own tests on the translated kongest,
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
 just first-programs             # translate Rattle's first programs, and compare what they print
+just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes

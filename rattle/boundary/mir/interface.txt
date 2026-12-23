@@ -641,6 +641,10 @@ public_fn boundary::operators {
     parameter "&[u8]"
     result "u64"
 }
+public_fn boundary::vectors {
+    parameter "&[u8]"
+    result "u64"
+}
 public_fn boundary::remaining_cases {
     parameter "&[u8]"
     result "u64"

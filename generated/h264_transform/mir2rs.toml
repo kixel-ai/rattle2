@@ -1,0 +1,18 @@
+# Rattle's MIR, which `build.rs` has `mir2rs` translate. `just mir` proves the crate and runs it.
+mir = "../../rattle/h264_transform/mir"
+
+# What safe Rust can call.
+exports = [
+  "h264_transform::satd4x4",
+  "h264_transform::forward4x4",
+  "h264_transform::quant4x4",
+  "h264_transform::scalar_satd4x4",
+  "h264_transform::scalar_forward4x4",
+  "h264_transform::scalar_quant4x4",
+  "h264_transform::impl-Coefficients::raster",
+  "h264_transform::impl-Levels::scan",
+  "h264_transform::impl-Levels::nonzero",
+]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = ["h264_transform::cases::transform_cases"]

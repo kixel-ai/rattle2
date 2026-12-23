@@ -1,0 +1,13 @@
+-- When a key is met.
+from Prim.Native.Nat use ℕ
+from Rattle.wait.types use
+    AtLeast, Closed, RoomFor, VersionGt, state-State as State, state-WaitKey as WaitKey
+from native.Bool use leb, ltb
+from std.Bool use Bool, false, ◌||◌
+
+
+abbrev pub eval : WaitKey → State → Bool
+eval Closed state = state.closed
+eval (VersionGt version) state = state.closed || ltb version state.version
+eval (AtLeast items) state = state.closed || leb items state.items
+eval (RoomFor room) state = state.closed || leb room state.room

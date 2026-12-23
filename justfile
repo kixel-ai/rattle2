@@ -44,3 +44,7 @@ stdlib:
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
     rattle/on.sh {{ host }} just {{ recipe }}
+
+# Prove rattle/wait with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
+wait: toolchain
+    quest gate rattle/wait.sh

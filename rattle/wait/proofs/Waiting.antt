@@ -1,0 +1,143 @@
+-- The laws of `specs/Waiters.antt`: a change wakes everyone whose key it meets, and nobody else.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, written_next
+from Rattle.wait.crate.proofs.Histories use starts_same_length
+from Rattle.wait.specs.History use starts
+from Rattle.wait.specs.State use eval
+from Rattle.wait.specs.Waiters use AllUnsatisfied, CountsTo, Ends, UnmetAt, waiting_from, without, woken_from
+from Rattle.wait.types use state-State as State, state-WaitKey as WaitKey, table-Waiter as Waiter
+from RattleGenerated.Prelude use min
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use drop, drop-set_of_lt, get_elem?, length, length-append, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, Mem, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The invariant
+
+pub all_unsatisfied_append : (state : State) (front : List Waiter) (last : Waiter)
+    → AllUnsatisfied state front
+    → eval last.key state ≡ false
+    → AllUnsatisfied state (front ++ [ last ])
+all_unsatisfied_append _ [] _ _ unmet = (unmet, tt)
+all_unsatisfied_append state (_ ∷ rest) last (first, others) unmet =
+    (first, all_unsatisfied_append state rest last others unmet)
+
+-- Whoever goes on waiting waits for what isn't so.
+pub waiting_unsatisfied : (state : State) (waiters : List Waiter)
+    → AllUnsatisfied state (waiting_from state waiters)
+waiting_unsatisfied _ [] = tt
+waiting_unsatisfied state (w ∷ rest) = by_answer (eval w.key state) refl (waiting_unsatisfied state rest)
+  where
+    by_answer : (b : Bool) → eval w.key state ≡ b
+        → AllUnsatisfied state (waiting_from state rest)
+        → AllUnsatisfied state (cond b [] [ w ] ++ waiting_from state rest)
+    by_answer true _ others = others
+    by_answer false unmet others = (unmet, others)
+
+-- ---- One waiter at a time
+
+pub woken_next : (state : State) (w : Waiter) (rest : List Waiter) → eval w.key state ≡ true
+    → (woken_from state (w ∷ rest) ≡ w.waker ∷ woken_from state rest)
+      × (waiting_from state (w ∷ rest) ≡ waiting_from state rest)
+woken_next state w rest met =
+    (ap (λ b. cond b [ w.waker ] [] ++ woken_from state rest) met,
+      ap (λ b. cond b [] [ w ] ++ waiting_from state rest) met)
+
+pub waiting_next : (state : State) (w : Waiter) (rest : List Waiter) → eval w.key state ≡ false
+    → (woken_from state (w ∷ rest) ≡ woken_from state rest)
+      × (waiting_from state (w ∷ rest) ≡ w ∷ waiting_from state rest)
+waiting_next state w rest unmet =
+    (ap (λ b. cond b [ w.waker ] [] ++ woken_from state rest) unmet,
+      ap (λ b. cond b [] [ w ] ++ waiting_from state rest) unmet)
+
+-- What a loop keeps, whose items from `i` on are left, and whose first `kept` go on waiting.
+mod _ (state : State) (all : List Waiter) (i : ℕ) (w : Waiter) (at : get_elem? all i ≡ some w) where
+  pub wakes_at : eval w.key state ≡ true
+      → (woken_from state (drop i all) ≡ [ w.waker ] ++ woken_from state (drop (i + 1) all))
+        × (waiting_from state (drop i all) ≡ waiting_from state (drop (i + 1) all))
+  wakes_at met =
+      let next = woken_next state w (drop (i + 1) all) met in
+      (ap (woken_from state) (drop_next all i at) ∙ next.0,
+        ap (waiting_from state) (drop_next all i at) ∙ next.1)
+
+  pub waits_at : (kept : ℕ) → kept ≤ i → eval w.key state ≡ false
+      → (woken_from state (drop i all) ≡ woken_from state (drop (i + 1) (set all kept w)))
+        × (take kept all ++ waiting_from state (drop i all)
+          ≡ take (kept + 1) (set all kept w) ++ waiting_from state (drop (i + 1) (set all kept w)))
+  waits_at kept before unmet =
+      let next = waiting_next state w (drop (i + 1) all) unmet in
+      let same_rest : drop (i + 1) (set all kept w) ≡ drop (i + 1) all =
+        drop-set_of_lt (i + 1) all kept w (omega only before) in
+      let written = written_next all kept w (omega only (before, at_bound all i at)) in
+      (ap (woken_from state) (drop_next all i at) ∙ next.0 ∙ ap (woken_from state) (sym same_rest),
+        ap (λ rest. take kept all ++ rest) (ap (waiting_from state) (drop_next all i at) ∙ next.1)
+        ∙ sym (append_assoc (take kept all) [ w ] _)
+        ∙ (λ j. sym written j ++ waiting_from state (sym same_rest j)))
+
+-- The same for `without`.
+mod _ (waker : ℕ) (all : List Waiter) (i : ℕ) (w : Waiter) (at : get_elem? all i ≡ some w) where
+  pub drops_at : w.waker ≡ waker
+      → without waker (drop i all) ≡ without waker (drop (i + 1) all)
+  drops_at is =
+      ap (without waker) (drop_next all i at)
+      ∙ ap (λ b. cond b [] [ w ] ++ without waker (drop (i + 1) all)) ((eqb-eq-true_iff w.waker waker).1 is)
+
+  pub keeps_at : (kept : ℕ) → kept ≤ i → w.waker ≢ waker
+      → take kept all ++ without waker (drop i all)
+        ≡ take (kept + 1) (set all kept w) ++ without waker (drop (i + 1) (set all kept w))
+  keeps_at kept before is_other =
+      let same_rest : drop (i + 1) (set all kept w) ≡ drop (i + 1) all =
+        drop-set_of_lt (i + 1) all kept w (omega only before) in
+      let written = written_next all kept w (omega only (before, at_bound all i at)) in
+      ap (λ rest. take kept all ++ rest) (
+        ap (without waker) (drop_next all i at)
+        ∙ ap (λ b. cond b [] [ w ] ++ without waker (drop (i + 1) all)) ((eqb-eq-false_iff w.waker waker).1 is_other))
+      ∙ sym (append_assoc (take kept all) [ w ] _)
+      ∙ (λ j. sym written j ++ without waker (sym same_rest j))
+
+pub without_unsatisfied : (state : State) (waker : ℕ) (waiters : List Waiter)
+    → AllUnsatisfied state waiters → AllUnsatisfied state (without waker waiters)
+without_unsatisfied _ _ [] _ = tt
+without_unsatisfied state waker (w ∷ rest) (first, others) =
+    by_answer (eqb w.waker waker) (without_unsatisfied state waker rest others)
+  where
+    by_answer : (b : Bool) → AllUnsatisfied state (without waker rest)
+        → AllUnsatisfied state (cond b [] [ w ] ++ without waker rest)
+    by_answer true kept = kept
+    by_answer false kept = (first, kept)
+
+-- ---- Histories
+
+pub counts_next : (generation : ℕ) (states : List State) (next : State)
+    → CountsTo generation states
+    → CountsTo (min (generation + 1) (2 ^ 64 - 1)) (states ++ [ next ])
+counts_next generation states next counts = grind (length-append states [ next ], counts)
+
+pub ends_append : (states : List State) (next : State) → Ends (states ++ [ next ]) next
+ends_append [] _ = refl
+ends_append (_ ∷ []) _ = refl
+ends_append (_ ∷ s ∷ rest) next = ends_append (s ∷ rest) next
+
+pub ends_once : (states : List State) (one other : State) → Ends states one → Ends states other → one ≡ other
+ends_once [] _ _ h _ = absurd h
+ends_once (_ ∷ []) _ _ h k = sym h ∙ k
+ends_once (_ ∷ s ∷ rest) one other h k = ends_once (s ∷ rest) one other h k
+
+-- A wait of this history, at this generation, was unmet by this very state. So it still is.
+pub still_unmet : (generation seen_gen : ℕ) (key : WaitKey) (old states : List State) (state : State)
+    → starts old states ≡ true
+    → CountsTo generation states
+    → CountsTo seen_gen old
+    → seen_gen ≡ generation
+    → generation < 2 ^ 64 - 1
+    → UnmetAt key old
+    → Ends states state
+    → eval key state ≡ false
+still_unmet generation seen_gen key old states state prefix counts seen_counts same small (was, ends, unmet) now =
+    let lengths : length old ≡ length states = omega only (counts, seen_counts, same, small) in
+    let is_same = starts_same_length old states prefix lengths in
+    let is_state = ends_once states was state (subst (λ list. Ends list was) is_same ends) now in
+    subst (λ it. eval key it ≡ false) is_state unmet

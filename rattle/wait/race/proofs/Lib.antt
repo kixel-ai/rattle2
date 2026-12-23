@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.race.crate.needs use
+    poll-close-ends-goal, poll-poll_push-ends-goal, poll-select!poll_pop-ends-goal, poll-send-ends-goal
+from Rattle.wait.specs.Waiters use Delivered
+from std.List use List, [], ◌∷◌
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- Waking tasks leaves a shared scheduler where it is, so each wake takes the same lock.
+same_place : {D : Type 0} (woken : List ℕ) (old new : D) → Delivered (λ from _ to. to ≡ from) old woken new → old ≡ new
+same_place [] _ _ same = same
+same_place (_ ∷ rest) old new (between, stays, later) = sym stays ∙ same_place rest between new later
+
+pub poll-close-ends {𝓁} : poll-close-ends-goal {𝓁}
+poll-close-ends known below = (grind, λ woken now _ reached. grind (same_place woken _ now.old reached))
+
+pub poll-send-ends {𝓁} : poll-send-ends-goal {𝓁}
+poll-send-ends known below =
+    let (_, (_, _, told)) = known.close.ensures.value in
+    let same = same_place _ _ known.borrow-close.new told in
+    (grind, (λ woken now _ reached. grind (same, same_place woken _ now.old reached)), λ _. grind)
+
+pub poll-poll_push-ends {𝓁} : poll-poll_push-ends-goal {𝓁}
+poll-poll_push-ends known below = (grind, λ woken now _ reached. grind (same_place woken _ now.old reached))
+
+pub poll-select!poll_pop-ends {𝓁} : poll-select!poll_pop-ends-goal {𝓁}
+poll-select!poll_pop-ends known below = (grind, λ woken now _ reached. grind (same_place woken _ now.old reached))

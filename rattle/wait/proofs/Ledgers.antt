@@ -1,0 +1,66 @@
+-- `history.rt`: each step of a ledger suits whoever has a prefix of it.
+from RattleGenerated.Prelude use ThisTarget
+mod Ledgers ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wait.crate.needs use
+    history-impl-Ledger-append-needs, history-impl-Ledger-new-needs, history-impl-Ledger-witness-needs
+from Rattle.wait.crate.proofs.Histories use
+    as_owner, as_seen, compared, fits_appended, fits_same, laws
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.wait.specs.History use Log, listed_in, log_of, owner, seen, starts
+from Rattle.wait.types use state-State as State
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+part_of : {one other : Owned} → one ≡ other → one.part ≡ other.part
+part_of e = ap (λ (it : Owned). it.part) e
+
+-- A contract's view of an element whose name and part are known.
+owner_seen : {it : Owned} {name : _} {states : List State}
+    → it ≡ record { name = name; part = owner states }
+    → log_of it ≡ record { name = name; states = states }
+owner_seen e = λ i. record { name = (e i).name; states = (as_owner (part_of e)).1 i }
+
+prefix_seen : {it : Owned} {name : _} {states : List State}
+    → it ≡ record { name = name; part = seen states }
+    → log_of it ≡ record { name = name; states = states }
+prefix_seen e = λ i. record { name = (e i).name; states = (as_seen (part_of e)).1 i }
+
+moved : {one other : Owned} → one ≡ other
+    → other.part ≡ owner (listed_in other.part)
+    → one.part ≡ owner (listed_in one.part)
+moved e is = subst (λ (it : Owned). it.part ≡ owner (listed_in it.part)) (sym e) is
+
+moved_part : {one other : _} → one ≡ other → other ≡ owner (listed_in other) → one ≡ owner (listed_in one)
+moved_part e is = subst (λ it. it ≡ owner (listed_in it)) (sym e) is
+
+pub history-impl-Ledger-new {𝓁} : (ghosts : _) → history-impl-Ledger-new-needs {𝓁} ghosts
+history-impl-Ledger-new ghosts = record {
+  invariant_of-result = λ known. record { owns = (as_owner {s = [ ghosts.first ]} known.new.ensures.value).0 };
+  returns = λ known. (as_owner known.new.ensures.value).1;
+}
+
+pub history-impl-Ledger-append {𝓁} : (ghosts : _) → history-impl-Ledger-append-needs {𝓁} ghosts
+history-impl-Ledger-append ghosts = record {
+  split-whole-requires-clause-laws = λ _. laws;
+  split-whole-requires-clause-fits = λ known.
+      fits_appended _ ghosts.next (moved known.swap.ensures.unnamed-2 known.invariant_of-self.owns);
+  invariant_of-self = λ known. record { owns = (as_owner (part_of known.split-whole.ensures.left)).0 };
+  returns = λ known. grind only (
+      known.end-self, known.fields_of-self.is, known.swap.ensures.unnamed-2,
+      owner_seen known.split-whole.ensures.left);
+}
+
+pub history-impl-Ledger-witness {𝓁} : history-impl-Ledger-witness-needs {𝓁}
+history-impl-Ledger-witness = record {
+  split-whole-requires-clause-laws = λ _. laws;
+  split-whole-requires-clause-fits = λ known.
+      fits_same _ (moved known.swap.ensures.unnamed-2 known.invariant_of-self.owns);
+  invariant_of-result = λ known. record { keeps = (as_seen (part_of known.split-whole.ensures.right)).0 };
+  invariant_of-self = λ known. record { owns = (as_owner (part_of known.split-whole.ensures.left)).0 };
+  returns-clause-same = λ known. grind only (
+      known.end-self, known.fields_of-self.is, known.swap.ensures.unnamed-2,
+      owner_seen known.split-whole.ensures.left);
+  returns-clause-seen = λ known. grind only (
+      known.fields_of-self.is, known.swap.ensures.unnamed-2, prefix_seen known.split-whole.ensures.right);
+}

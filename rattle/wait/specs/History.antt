@@ -1,0 +1,95 @@
+-- Append-only lists of which one owner has the whole, and any number of others a prefix.
+from Prim.Native.Nat use zero, ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
+from Rattle.wait.types use state-State as State
+from RattleOwnership.Model use Model, number, pair
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+pub data Part : Type 0 where
+  broken : Part
+  whole : List State → Part
+  prefix : List State → Part
+
+abbrev pub bool_eqb : Bool → Bool → Bool
+bool_eqb true b = b
+bool_eqb false b = cond b false true
+
+abbrev pub same : State → State → Bool
+same a b =
+    eqb a.version b.version && (eqb a.items b.items && (eqb a.room b.room && bool_eqb a.closed b.closed))
+
+abbrev pub starts : List State → List State → Bool
+starts [] _ = true
+starts (_ ∷ _) [] = false
+starts (a ∷ s) (b ∷ t) = same a b && starts s t
+
+abbrev pub join : Part → Part → Part
+join broken _ = broken
+join (whole _) broken = broken
+join (whole _) (whole _) = broken
+join (whole t) (prefix s) = cond (starts s t) (whole t) broken
+join (prefix _) broken = broken
+join (prefix s) (whole t) = cond (starts s t) (whole t) broken
+join (prefix s) (prefix t) = cond (starts s t) (prefix t) (cond (starts t s) (prefix s) broken)
+
+-- ---- As models, which are trees of numbers
+
+abbrev pub from_bool : Bool → ℕ
+from_bool true = 1
+from_bool false = 0
+
+abbrev pub to_bool : ℕ → Bool
+to_bool n = eqb n 1
+
+abbrev pub from_state : State → Model
+from_state s = pair (pair (number s.version) (number s.items)) (pair (number s.room) (number (from_bool s.closed)))
+
+abbrev pub to_state : Model → State
+to_state (pair (pair (number version) (number items)) (pair (number room) (number closed))) =
+    record { version = version; items = items; room = room; closed = to_bool closed }
+to_state _ = record { version = 0; items = 0; room = 0; closed = false }
+
+abbrev pub from_states : List State → Model
+from_states [] = number 0
+from_states (s ∷ rest) = pair (from_state s) (from_states rest)
+
+abbrev pub to_states : Model → List State
+to_states (pair s rest) = to_state s ∷ to_states rest
+to_states (number _) = []
+
+abbrev pub encode : Part → Model
+encode broken = invalid
+encode (whole states) = pair (number 0) (from_states states)
+encode (prefix states) = pair (number 1) (from_states states)
+
+abbrev pub decode : Model → Part
+decode (pair (number zero) states) = whole (to_states states)
+decode (pair (number _) states) = prefix (to_states states)
+decode _ = broken
+
+abbrev pub composition : Composition
+composition = composing λ a b. encode (join (decode a) (decode b))
+
+-- ---- What contracts see
+
+abbrev pub owner : List State → Model
+owner states = encode (whole states)
+
+abbrev pub seen : List State → Model
+seen states = encode (prefix states)
+
+abbrev pub listed_in : Model → List State
+listed_in (pair _ states) = to_states states
+listed_in _ = []
+
+pub record Log : Type 0 where
+  pub name : ℕ
+  pub states : List State
+
+abbrev pub log_of : Owned → Log
+log_of it = record { name = it.name; states = listed_in it.part }
+
+abbrev pub appended : Log → State → Log
+appended log next = record { name = log.name; states = log.states ++ [ next ] }

@@ -1,11 +1,13 @@
-"""steps.py stdlib | prove [--executable] CRATE... | mirtext
+"""steps.py stdlib | prove [--executable | --tests | --unproved] CRATE... | mirtext
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl).
 
   stdlib   checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
   prove    proves the crates at /crates/CRATE with /stdlib, into /proofs. Each can use those before it. If the last one
            has a src/main.rt, it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
-           --executable, a second verdict writes /proofs/CRATE
+           --executable, a second verdict writes /proofs/CRATE. With --tests, the last one is a library, which is
+           proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
+           /proofs/CRATE-unproved, and proves nothing
   mirtext  compiles /ours/mirtext, which no proof covers, into /proofs/mirtext
 
 Modeled on scripts/prove of https://github.com/omnet-systems/rattle-http (MIT).
@@ -43,6 +45,7 @@ class Crate:
     is_library: bool = False
     depth: int | None = None
     const_eval: bool = False
+    keeps_tests: bool = False
     unproved: list[str] = field(default_factory=list)
 
     @property
@@ -130,7 +133,8 @@ def specs(crate):
 
 def names(crate, library):
     library = [it.name for it in library]
-    return ["--crate-name", crate.name, *(["--library-crates", ",".join(library)] if library else [])]
+    tests = ["--tests"] if crate.keeps_tests else []
+    return ["--crate-name", crate.name, *(["--library-crates", ",".join(library)] if library else []), *tests]
 
 
 def prove(crate, pool):
@@ -214,19 +218,68 @@ def once(name, key, make, later=()):
     record.write_text(key)
 
 
+def build_unproved(crates, known):
+    """Compiles the crates with no proofs."""
+    program = crates[-1]
+    if not program.is_program:
+        sys.exit(f"error: {program.name} is not a program")
+
+    def make():
+        library = [f"{it.name}={it.file('rti')}" for it in known.values()]
+        own = [f"{it.name}={it.root}" for it in crates]
+        inputs = [",".join([word, *(dep.name for dep in it.deps)]) for word, it in zip(library + own, [*known.values(), *crates])]
+        rattle("build", program.out, "--unproved", "-O3", "--crate-name", program.name, "--library-crates", ",".join(known), *inputs)
+
+    read = sorted(it for crate in crates for it in crate.source.glob("**/*") if it.is_file())
+    once(program.out.name, key_of(read), make)
+
+
+def prove_harness(crate, pool):
+    """Proves Rattle's own program that runs one of the crate's tests, and lists them."""
+    source = Path("/tmp/harness")
+    (source / "src").mkdir(parents=True)
+    shutil.copyfile("bazel/harness/plain.rt", source / "src/main.rt")
+    shutil.copyfile("bazel/harness/protocol.rt", source / "src/protocol.rt")
+    harness = Crate(f"{crate.name}_harness", source, Path(crate.file("harness")), [*crate.deps, crate], const_eval=True)
+    prove(harness, pool).result()
+    verdict(harness, harness.out)
+    interfaces = each("--interface", [it.file("rti") for it in crate.deps])
+    layouts = each("--codegen-interface", [it.file("rtc") for it in crate.deps])
+    rattle("test-list", crate.file("test-list"), *names(crate, []), *interfaces, *layouts, crate.root)
+
+
+def run_tests(crate):
+    # The second program is for tests with `io` clauses, which we don't support. An empty one fails them.
+    Path("/tmp/no-io-harness").touch()
+    command = ["bash", "bazel/run_tests.sh", crate.file("harness"), "/tmp/no-io-harness", crate.file("test-list")]
+    if subprocess.run(command).returncode != 0:
+        sys.exit(f"error: the tests of {crate.name} failed")
+
+
 def prove_crates(words, pool):
-    has_executable = "--executable" in words
+    options = [it for it in words if it.startswith("--")]
+    if len(options) > 1 or not set(options) <= {"--executable", "--tests", "--unproved"}:
+        sys.exit(__doc__)
+    has_executable, has_tests, is_unproved = (it in options for it in ("--executable", "--tests", "--unproved"))
     known = standard_library(Path("/none"))
     deps = [known["core"], known["std"]]
-    crates = [it for it in words if it != "--executable"]
+    crates = [it for it in words if it not in options]
+    # Each kind of output has a name of its own, so nothing without a proof has the name of what has one.
+    outputs = crates[:-1] + [crates[-1] + ("-tests" if has_tests else "-unproved" if is_unproved else "")]
     for index, name in enumerate(crates):
-        crate = Crate(name, Path("/crates") / name, PROOFS / name, list(deps), const_eval=True)
+        is_tested = has_tests and index == len(crates) - 1
+        crate = Crate(name, Path("/crates") / name, PROOFS / outputs[index], list(deps), const_eval=True, keeps_tests=is_tested)
         if name in known or not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or name in [it.name for it in deps]:
             sys.exit(f"error: {name} is not a new name for a crate")
         if not crate.root.exists():
             sys.exit(f"error: {name} has neither src/lib.rt nor src/main.rt")
         if deps[-1].is_program:
             sys.exit(f"error: {deps[-1].name} is a program, so it has to be the last crate")
+        if is_tested and crate.is_program:
+            sys.exit(f"error: {name} is a program, and --tests needs a library")
+        if is_unproved:
+            deps.append(crate)
+            continue
 
         # All that the sandbox has of the crate, and what its steps read of those before it.
         read = sorted(it for it in crate.source.glob("**/*") if it.is_file())
@@ -242,9 +295,15 @@ def prove_crates(words, pool):
                     verdicts.append(pool.submit(verdict, crate, crate.out))
                 for it in verdicts:
                     it.result()
+            if is_tested:
+                prove_harness(crate, pool)
 
-        once(name, key_of(read, *words), make, crates[index + 1 :])
+        once(outputs[index], key_of(read, *words), make, outputs[index + 1 :])
+        if is_tested:
+            run_tests(crate)
         deps.append(crate)
+    if is_unproved:
+        build_unproved(deps[2:], known)
 
 
 def add_library(name, folder):

@@ -49,6 +49,18 @@ prove "${crates[@]}" || fail "another body for the same contract"
 [ ! -e "$proofs/test_double.theorem.cache/planted" ] || fail "a step started with an old cache"
 grep -q test_program.mir "$work/log" || fail "a verdict was kept, though a body below it changed"
 
+prove --unproved "${crates[@]}" || fail "a build without proofs"
+status=0
+rattle/sandbox.sh --offline --proofs /proofs/test_program-unproved 2>/dev/null || status=$?
+[ "$status" = 6 ] || fail "the unproved program exits with $status"
+
+printf '#[test]\nfn doubles() {\n    assert!(double(3) == 6);\n}\n' >>"$work/test_double/src/lib.rt"
+prove --tests "$work/test_double" || fail "a passing test"
+grep -q "1 passed, 0 failed" "$work/log" || fail "the test didn't run"
+sed -i 's/double(3) == 6/double(3) == 7/' "$work/test_double/src/lib.rt"
+if prove --tests "$work/test_double"; then fail "a failing test passed"; fi
+grep -q "0 passed, 1 failed" "$work/log" || fail "the tests failed elsewhere"
+
 sed -i 's/result ≡ 6/result ≡ 7/' "$work/test_program/src/main.rt"
 if prove "${crates[@]}"; then fail "a false contract was proven"; fi
 [ ! -e "$proofs/test_program.mir" ] || fail "a false contract left an older verdict"

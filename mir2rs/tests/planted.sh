@@ -82,15 +82,13 @@ plant() {
 	export CARGO_TARGET_DIR=$copy/target
 	# With more threads, chance decides which of two crashes is the one that is reported.
 	export RUST_TEST_THREADS=1
-	configs=() arguments=(test --no-fail-fast)
+	arguments=(test --no-fail-fast)
 	read -ra selected <<<"$test"
 	arguments+=(--test "${selected[@]}")
 	for crate in $crates; do
-		if [ "$crate" != mir2rs ]; then configs+=("generated/$crate/mir2rs.toml"); fi
 		# Rust's `rangemap`, which ours is compared with, has the same name.
 		if [ "$crate" = rangemap ]; then arguments+=(-p rangemap@0.0.0); else arguments+=(-p "$crate"); fi
 	done
-	if [ ${#configs[@]} -gt 0 ]; then cargo run -q -p mir2rs -- "${configs[@]}"; fi
 	case $build in
 	asan | tsan | armv7) cargo=mir2rs/tests/$build.sh ;;
 	*) cargo=cargo ;;

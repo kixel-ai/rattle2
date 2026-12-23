@@ -29,7 +29,7 @@ mod syntax;
 mod test;
 mod types;
 
-pub use config::generate;
+pub use config::{build, generate, write};
 
 /// The support code that each translation has a copy of.
 pub const RUNTIME: &str = include_str!("rt.rs");

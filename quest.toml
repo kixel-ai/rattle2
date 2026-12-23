@@ -32,7 +32,6 @@ paths = [
 ]
 run = """
 rattle/crates.sh | while read -r it; do rattle/sources.sh "$it" | diff "rattle/$(rattle/crates.sh "$it" | tail -n 1)/mir/sources.sha256" -; done
-cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 # Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
@@ -42,14 +41,14 @@ cargo test --workspace
 cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire
 """
 
-# AddressSanitizer, also for leaks.
+# AddressSanitizer, also for leaks. Each crate in generated/ is what mir2rs/ makes of its MIR, so this reads all of these.
 [tests.asan]
 tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
-  "mir2rs/tests/asan.sh",
+  "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
@@ -67,7 +66,8 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/hls/**",
-  "mir2rs/tests/tsan.sh",
+  "mir2rs/**",
+  "rattle/hls/mir/**",
 ]
 run = "mir2rs/tests/tsan.sh test -p hls --test threads"
 
@@ -78,7 +78,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
-  "mir2rs/tests/wasm32.sh",
+  "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
@@ -96,7 +96,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
-  "mir2rs/tests/armv7.sh",
+  "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
@@ -131,6 +131,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/spike/**",
+  "mir2rs/**",
   "python/**",
   "rattle/spike/mir/**",
 ]

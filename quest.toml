@@ -23,6 +23,7 @@ paths = [
   "generated/**",
   "migrate/**",
   "mir2rs/**",
+  "model/**",
   "parity/**",
   "python/**",
   "rattle/**",
@@ -36,10 +37,12 @@ cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 # Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
+# `parity/wire` runs the scripts of both with one.
+cmp rattle/{moq_wire,moq_model}/src/script.rt
 for it in parity/wire/{src,benches,moq-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire
+cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire -p moq_model -p rattle-model
 """
 
 # AddressSanitizer, also for leaks.
@@ -50,6 +53,7 @@ paths = [
   "rust-toolchain.toml",
   "generated/**",
   "mir2rs/tests/asan.sh",
+  "model/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
@@ -58,7 +62,7 @@ paths = [
   "stand-ins/**",
   "wait/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p kongest -p moq_wire -p moq_model -p rattle-model --tests"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.
 [tests.wasm32]
@@ -68,6 +72,7 @@ paths = [
   "rust-toolchain.toml",
   "generated/**",
   "mir2rs/tests/wasm32.sh",
+  "model/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
@@ -86,6 +91,7 @@ paths = [
   "rust-toolchain.toml",
   "generated/**",
   "mir2rs/tests/armv7.sh",
+  "model/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",
@@ -104,6 +110,7 @@ paths = [
   "rust-toolchain.toml",
   "generated/**",
   "mir2rs/**",
+  "model/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
   "rattle/kongest/facade/mir/**",

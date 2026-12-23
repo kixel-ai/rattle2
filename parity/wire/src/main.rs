@@ -1,4 +1,5 @@
 mod codec;
+mod flate;
 mod record;
 mod scripts;
 
@@ -21,7 +22,10 @@ fn main() {
             scripts::fuzz_announces(number(count) / 8);
             codec::fuzz(number(count));
         }
-        ["model", count] => scripts::fuzz(scripts::MODEL, number(count)),
+        ["model", count] => {
+            scripts::fuzz(scripts::MODEL, number(count));
+            flate::fuzz(number(count) / 32);
+        }
         _ => panic!("`wire` or `model`, and a count or `record`"),
     }
 }

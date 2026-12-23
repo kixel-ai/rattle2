@@ -13,6 +13,7 @@ moq_model = { path = "../../generated/moq_model" }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+rattle-model = { path = "../../model" }
 serde_json = "1"
 
 [dev-dependencies]

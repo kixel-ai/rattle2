@@ -131,7 +131,7 @@ wire-sim:
 
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
-    quest gate python3 -I rattle/moq_wire/bugs.py
+    quest gate python3 -I rattle/planted.py moq_wire
 
 # Compare rattle/moq_model with moq-net's own model, on an eighth of this many random scripts of each kind.
 model count="4000000":
@@ -146,4 +146,4 @@ model-record:
 
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_model. `just mir moq_model` proves them.
 model-bugs: toolchain
-    quest gate python3 -I rattle/moq_model/bugs.py
+    quest gate python3 -I rattle/planted.py moq_model

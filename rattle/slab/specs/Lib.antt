@@ -158,11 +158,19 @@ Adds old before new after bytes =
     (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (before ++ others)
     → Accounts new lost (after ++ others) × Unmoved old new others × (contents new after ≡ contents old before ++ bytes)
 
--- Each group that eviction spares is still there, and reads the same.
-abbrev pub Spares : List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
-Spares slabs groups slabs' groups' =
-    (i : ℕ) (group : arena-Group) → get_elem? groups i ≡ Some group → kept group.meta ≡ true
+-- Each of these groups is still there, and reads the same.
+abbrev pub SparesIf : (arena-Meta → Bool) → List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
+SparesIf spared slabs groups slabs' groups' =
+    (i : ℕ) (group : arena-Group) → get_elem? groups i ≡ Some group → spared group.meta ≡ true
     → (get_elem? groups' i ≡ Some group) × Unmoved slabs slabs' group.frames.pieces
+
+-- And so are those that eviction spares.
+abbrev pub Spares : List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
+Spares = SparesIf kept
+
+-- Expiry spares only each track's newest group.
+abbrev pub SparesEdges : List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
+SparesEdges = SparesIf (λ meta. meta.edge)
 
 abbrev pub IsChunk : List store-Slab → List arena-Group → (slot index : ℕ) → List ℕ → Type 0
 IsChunk slabs groups slot index bytes =

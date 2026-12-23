@@ -4,6 +4,11 @@ mod Caches ⦃this_target : ThisTarget⦄ where
 
 from Rattle.slab.contracts use cache-Cache-invariant-as-written
 from Rattle.slab.crate.needs use
+    cache-impl-Cache-step-returns-else-id_at-goal,
+    cache-impl-Cache-step-returns-else-meta-goal,
+    cache-impl-Cache-step-returns-then-stamp-limit-goal,
+    cache-impl-Cache-step-invariant_of-self-2-goal,
+    cache-impl-Cache-step-returns-goal,
     cache-impl-Cache-resize-rounds-init-goal,
     cache-impl-Cache-resize-tracks-preserved-goal,
     cache-impl-Cache-expire-scan-init-goal,
@@ -13,10 +18,10 @@ from Rattle.slab.crate.needs use
     cache-impl-Cache-new-invariant_of-result-goal, cache-impl-Cache-close-invariant_of-self-in-Some-goal,
     cache-impl-Cache-touch-invariant_of-self-goal, cache-impl-Cache-pin-invariant_of-self-goal,
     cache-impl-Cache-unpin-invariant_of-self-goal, cache-impl-Cache-grew-invariant_of-self-goal,
-    cache-impl-Cache-unpin-invariant_of-self-2-goal, cache-impl-Cache-begin-invariant_of-self-2-goal,
+    cache-impl-Cache-begin-invariant_of-self-2-goal,
     cache-impl-Cache-try_append-invariant_of-self-then-count-gt0-goal, cache-impl-Cache-try_append-invariant_of-self-2-goal,
     cache-impl-Cache-trim-invariant_of-self-goal, cache-impl-Cache-trim-returns-goal, cache-impl-Cache-resize-returns-goal,
-    cache-impl-Cache-step-returns-else-at-goal, cache-impl-Cache-step-returns-goal, cache-impl-Cache-grew-invariant_of-self-2-goal,
+   
     cache-impl-Cache-try_push-invariant_of-self-else-write_whole-goal,
     cache-impl-Cache-try_push-invariant_of-self-2-goal, cache-impl-Cache-finish-invariant_of-self-else-try_from-goal,
     cache-impl-Cache-finish-invariant_of-self-2-goal, cache-impl-Cache-evict-returns-else-take-clause-spares-goal,
@@ -27,12 +32,12 @@ from Rattle.slab.crate.needs use
     cache-write_whole-returns-in_err-before-goal, cache-write_whole-returns-in_err-end-goal,
     cache-write_whole-returns-in_err-piece-goal, cache-write_whole-returns-goal
 from Rattle.slab.crate.proofs.Groups use
-    adds_grown, adds_none, adds_piece, adds_still, begun, out_added, out_frames, out_released, out_same, out_taken, remet, spares_still,
+    adds_grown, adds_none, adds_piece, adds_still, begun, edges_still, edges_stepped, edges_then, out_added, out_frames, out_released, out_same, out_taken, remet, spares_still,
     out_moved, spares_moved, spares_taken, spares_then
 from Rattle.slab.crate.proofs.Lending use lent
 from Rattle.slab.crate.proofs.Steps use unmoved
 from Rattle.slab.specs use
-    Accounts, Adds, AllOut, Follows, LendsFrames, Spares, TakenFrom, Unmoved, content, pieces_of
+    Accounts, Adds, AllOut, Follows, IsAt, LendsFrames, Remet, Spares, SparesEdges, TakenFrom, Unmoved, content, pieces_of
 from Rattle.slab.types use arena-Arena, arena-Frames, arena-Group, arena-Taken, cache-Cache, store-Slab, store-SliceRef
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌
@@ -114,34 +119,6 @@ cache-impl-Cache-grew-invariant_of-self known =
         out_same _ known.args.self.old.arena.groups known.borrow-set.new.groups
           (remet known.args.self.old.arena.groups known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
     }
-
-pub cache-impl-Cache-grew-invariant_of-self-2 {𝓁} : cache-impl-Cache-grew-invariant_of-self-2-goal {𝓁}
-cache-impl-Cache-grew-invariant_of-self-2 known =
-    let old = known.args.self.old.arena.groups in
-    elim known.not-then-not-closed.branch [
-      | inl way ↦
-        subst (cache-Cache-invariant-as-written {𝓁}) (sym way.self-is)
-          (record {
-            held =
-              out_same _ old known.borrow-set.new.groups
-                (remet old known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
-          })
-      | inr way ↦ subst (cache-Cache-invariant-as-written {𝓁}) (sym way.self-is) way.ranges-returned-self.self-invariant
-      ]
-
-pub cache-impl-Cache-unpin-invariant_of-self-2 {𝓁} : cache-impl-Cache-unpin-invariant_of-self-2-goal {𝓁}
-cache-impl-Cache-unpin-invariant_of-self-2 known =
-    let set = known.args.self.old.arena.groups in
-    elim known.if-closed.branch [
-      | inl way ↦ subst (cache-Cache-invariant-as-written {𝓁}) (sym way.self-is) way.ranges-returned-self.self-invariant
-      | inr way ↦
-        subst (cache-Cache-invariant-as-written {𝓁}) (sym way.self-is)
-          (record {
-            held =
-              out_same _ known.args.self.old.arena.groups known.borrow-set.new.groups
-                (remet known.args.self.old.arena.groups known.borrow-set.new.groups known.args.id.slot known.set.ensures.value) known.ranges.self-invariant.held;
-          })
-      ]
 
 pub cache-impl-Cache-begin-invariant_of-self-2 {𝓁} : cache-impl-Cache-begin-invariant_of-self-2-goal {𝓁}
 cache-impl-Cache-begin-invariant_of-self-2 known =
@@ -430,28 +407,51 @@ cache-impl-Cache-trim-returns known =
       (spares_moved old.store.slabs known.borrow-trim.new.slabs old.arena.groups known.trim.ensures.value
         known.ranges.self-invariant.held)
 
-pub cache-impl-Cache-step-returns-else-at {𝓁} : cache-impl-Cache-step-returns-else-at-goal {𝓁}
-cache-impl-Cache-step-returns-else-at known =
+pub cache-impl-Cache-step-returns-else-id_at {𝓁} : cache-impl-Cache-step-returns-else-id_at-goal {𝓁}
+cache-impl-Cache-step-returns-else-id_at known =
     let old = known.args.self.old in
-    subst (λ (it : cache-Cache). Spares old.store.slabs old.arena.groups it.store.slabs it.arena.groups) (sym known.end-self)
-      (spares_still old.store.slabs old.arena.groups)
+    subst (λ (it : cache-Cache). SparesEdges old.store.slabs old.arena.groups it.store.slabs it.arena.groups) (sym known.end-self)
+      (edges_still old.store.slabs old.arena.groups)
+
+pub cache-impl-Cache-step-returns-else-meta {𝓁} : cache-impl-Cache-step-returns-else-meta-goal {𝓁}
+cache-impl-Cache-step-returns-else-meta known =
+    let old = known.args.self.old in
+    subst (λ (it : cache-Cache). SparesEdges old.store.slabs old.arena.groups it.store.slabs it.arena.groups) (sym known.end-self)
+      (edges_still old.store.slabs old.arena.groups)
+
+pub cache-impl-Cache-step-returns-then-stamp-limit {𝓁} : cache-impl-Cache-step-returns-then-stamp-limit-goal {𝓁}
+cache-impl-Cache-step-returns-then-stamp-limit known =
+    let old = known.args.self.old in
+    subst (λ (it : cache-Cache). SparesEdges old.store.slabs old.arena.groups it.store.slabs it.arena.groups) (sym known.end-self)
+      (edges_still old.store.slabs old.arena.groups)
+
+pub cache-impl-Cache-step-invariant_of-self-2 {𝓁} : cache-impl-Cache-step-invariant_of-self-2-goal {𝓁}
+cache-impl-Cache-step-invariant_of-self-2 known =
+    let old = known.args.self.old.arena.groups in
+    record {
+      held =
+        out_same _ old known.borrow-set.new.groups
+          (remet old known.borrow-set.new.groups known.in-Some.field-0.slot known.set.ensures.value) known.ranges.self-invariant.held;
+    }
 
 pub cache-impl-Cache-step-returns {𝓁} : cache-impl-Cache-step-returns-goal {𝓁}
 cache-impl-Cache-step-returns known =
     let old = known.args.self.old in
-    let stays : cache-Cache → Type 0 = λ it. Spares old.store.slabs old.arena.groups it.store.slabs it.arena.groups in
-    subst stays (sym known.end-self) (elim known.after-if-stamp-limit.branch [
-        | inl way ↦ subst stays (sym way.self-is) way.evict.ensures.spares
-        | inr way ↦ subst stays (sym way.self-is) (elim way.not-then-stamp-limit.branch [
-            | inl spared ↦ subst stays (sym spared.self-is) (spares_still old.store.slabs old.arena.groups)
-            | inr tried ↦ subst stays (sym tried.self-is) tried.evict.ensures.spares
-            ])
-        ])
+    let mid = known.borrow-set.new.groups in
+    let slot = known.if-next-slots.slot in
+    let is : known.in-Some.field-0.slot ≡ slot = known.id_at-id.ensures.value _ known.in-Some.is in
+    let there : IsAt old.arena.groups slot known.in-Some-meta.field-0 =
+      subst (λ i. IsAt old.arena.groups i known.in-Some-meta.field-0) is
+        (known.meta-meta.ensures.value _ known.in-Some-meta.is) in
+    let changed : Remet old.arena.groups slot mid = subst (λ i. Remet old.arena.groups i mid) is known.set.ensures.value in
+    subst (λ (it : cache-Cache). SparesEdges old.store.slabs old.arena.groups it.store.slabs it.arena.groups) (sym known.end-self)
+      (edges_stepped old.store.slabs _ old.arena.groups mid _ slot known.in-Some-meta.field-0 there known.if-edge.is changed
+        known.evict.ensures.spares)
 
 pub cache-impl-Cache-expire-scan-init {𝓁} : cache-impl-Cache-expire-scan-init-goal {𝓁}
 cache-impl-Cache-expire-scan-init known = record {
   held = known.ranges.self-invariant.held;
-  spares = spares_still known.args.self.old.store.slabs known.args.self.old.arena.groups;
+  spares = edges_still known.args.self.old.store.slabs known.args.self.old.arena.groups;
   few = omega;
 }
 
@@ -464,7 +464,7 @@ cache-impl-Cache-expire-scan-preserved known =
     record {
       held = known.ranges-returned-self.self-invariant.held;
       spares =
-        spares_then old.store.slabs now.store.slabs next.store.slabs old.arena.groups now.arena.groups next.arena.groups
+        edges_then old.store.slabs now.store.slabs next.store.slabs old.arena.groups now.arena.groups next.arena.groups
           sofar.spares known.step.ensures.value;
       few = elim known.if-step.branch [
         | inl way ↦ omega (way.gone-is, way.gone.is, sofar.few, known.left.is, known.scan-test.is)

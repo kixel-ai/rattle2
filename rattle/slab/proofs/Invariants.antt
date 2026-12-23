@@ -5,7 +5,7 @@ from Rattle.slab.crate.given use
     cache-impl-Cache-close-given, cache-impl-Cache-evict-given, cache-impl-Cache-expire-given,
     cache-impl-Cache-forget-given, cache-impl-Cache-pay-given, cache-impl-Cache-make_room-given,
     cache-impl-Cache-resize-given, store-impl-StreamSlab-trim-given, store-impl-StreamSlab-reuse-given
-from Rattle.slab.specs use Accounts, AllOut, Follows, Spares, Unmoved, pieces_of
+from Rattle.slab.specs use Accounts, AllOut, Follows, Spares, SparesEdges, Unmoved, pieces_of
 from RattleGenerated.Prelude use [], length, min, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub store-impl-StreamSlab-trim {𝓁} : store-impl-StreamSlab-trim-given {𝓁, _}
@@ -42,7 +42,7 @@ cache-impl-Cache-expire = record {
   scan = λ now. record {
     held : AllOut now.self.old.store.slabs now.self.old.arena.groups;
     spares :
-      Spares now.args.self.old.store.slabs now.args.self.old.arena.groups now.self.old.store.slabs now.self.old.arena.groups;
+      SparesEdges now.args.self.old.store.slabs now.args.self.old.arena.groups now.self.old.store.slabs now.self.old.arena.groups;
     few : now.gone + now.left ≤ now.args.scan;
   };
   scan-measure = λ now. now.left;

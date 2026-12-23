@@ -5,12 +5,14 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other
 from Rattle.slab.crate.proofs.Lending use Changed, set_same
 from Rattle.slab.crate.proofs.Steps use unmoved, unmoved_then
 from Rattle.slab.specs use
-    Accounts, Adds, All, AllHeld, AllOut, Begun, Follows, Held, LendsFrames, Remet, Spares, TakenFrom, Unmoved, content, contents,
+    Accounts, Adds, All, AllHeld, AllOut, Begun, Follows, Held, IsAt, LendsFrames, Remet, Spares, SparesEdges,
+    SparesIf, TakenFrom, Unmoved, content, contents,
     kept, pieces_of, readers_of
 from Rattle.slab.types use arena-Frames, arena-Group, arena-Meta, store-Slab, store-SliceRef
 from RattleGenerated.Prelude use
-    List, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+    Bool, List, Some, [], cond, drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
 from RattleOwnership.References use MutValue
+from native.Bool use ltb
 from native.List use get_elem?, set
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
@@ -215,11 +217,33 @@ pub spares_moved : (slabs slabs' : Slabs) (groups : Groups) → Follows slabs []
 spares_moved slabs slabs' groups follows out i group at _ =
     (at, of_group _ groups i group at (follows None (pieces_of groups) out).1)
 
-pub spares_then : (a b c : Slabs) (ga gb gc : Groups) → Spares a ga b gb → Spares b gb c gc → Spares a ga c gc
-spares_then a b c ga gb gc one two i group at is =
+pub then_if : (spared : arena-Meta → Bool) (a b c : Slabs) (ga gb gc : Groups) → SparesIf spared a ga b gb
+    → SparesIf spared b gb c gc → SparesIf spared a ga c gc
+then_if spared a b c ga gb gc one two i group at is =
     let first = one i group at is in
     let second = two i group first.0 is in
     (second.0, unmoved_then a b c group.frames.pieces first.1 second.1)
+
+pub spares_then : (a b c : Slabs) (ga gb gc : Groups) → Spares a ga b gb → Spares b gb c gc → Spares a ga c gc
+spares_then = then_if kept
+
+pub edges_then : (a b c : Slabs) (ga gb gc : Groups) → SparesEdges a ga b gb → SparesEdges b gb c gc → SparesEdges a ga c gc
+edges_then = then_if (λ meta. meta.edge)
+
+pub edges_still : (slabs : Slabs) (groups : Groups) → SparesEdges slabs groups slabs groups
+edges_still slabs groups i group at _ = (at, unmoved slabs group.frames.pieces)
+
+-- A group that isn't its track's newest changed what it counts for, and then eviction spared the others.
+pub edges_stepped : (slabs slabs' : Slabs) (old mid new : Groups) (slot : ℕ) (meta : arena-Meta) → IsAt old slot meta
+    → meta.edge ≡ false → Remet old slot mid → Spares slabs mid slabs' new → SparesEdges slabs old slabs' new
+edges_stepped slabs slabs' old mid new slot meta there older changed spares i group at newest =
+    let other : i ≢ slot = λ here. absurd (grind only (at, here, there.1, there.3, older, newest)) in
+    let still : get_elem? mid i ≡ Some group =
+      elim changed [
+        | inl same ↦ ap (λ all. get_elem? all i) same ∙ at
+        | inr it ↦ ap (λ all. get_elem? all i) it.3 ∙ at_set_other old slot i _ other ∙ at
+        ] in
+    spares i group still (ap (λ edge. cond edge true (ltb 0 group.meta.pins)) newest)
 
 pub spares_taken : (slabs slabs' : Slabs) (old new : Groups) (slot : ℕ) (pieces : Pieces) → TakenFrom old new slot pieces
     → Unmoved slabs slabs' (pieces_of new) → Spares slabs old slabs' new

@@ -175,6 +175,18 @@ fn matches(cache: &Cache, group: &Written) -> Option<bool> {
     Some(false)
 }
 
+/// Expiry and closing evict groups with pins too, and nothing else does.
+#[total]
+fn forget_pins(cache: &Cache, groups: &mut Vec<Written>) {
+    for index in 0..groups.len() {
+        if let Some(group) = groups.get_mut(index) {
+            if !cache.contains(group.id) {
+                group.pins = 0;
+            }
+        }
+    }
+}
+
 /// Does what the bytes say to a cache of 4 slabs of 64 bytes, and 3 tracks. A track that is closed is followed by another.
 #[total]
 pub fn cache_cases(bytes: &[u8]) -> u64 {
@@ -258,11 +270,16 @@ pub fn cache_cases(bytes: &[u8]) -> u64 {
                 cache.advance(tick);
                 0
             }
-            13 => cache.expire(tick, number as u32) as u64,
+            13 => {
+                let gone = cache.expire(tick, number as u32);
+                forget_pins(&cache, &mut groups);
+                gone as u64
+            }
             14 if number > 13 => match tracks.get(number % 2) {
                 Some(track) => {
                     let old = *track;
                     cache.close(old);
+                    forget_pins(&cache, &mut groups);
                     let is_gone = cache.begin(old).is_none();
                     if let Some(new) = cache.open() {
                         tracks.push(new);

@@ -25,8 +25,6 @@ pub(crate) struct Meta {
     pub track: u32,
     /// The track's newest group. New readers start from it, so it stays.
     pub edge: bool,
-    /// The track is closed, so it goes with its last pin.
-    pub closed: bool,
     pub pins: u32,
     pub cost: u64,
     /// When it was used last.
@@ -121,6 +119,14 @@ impl Arena {
     {
         let group = self.groups.get(id.slot as usize)?;
         if group.live && group.serial == id.serial { Some(group.meta) } else { None }
+    }
+
+    #[total]
+    pub fn id_at(&self, slot: u32) -> Option<GroupId>
+        ensures { (id : _) → result ≡ Some id → id.slot ≡ slot }
+    {
+        let group = self.groups.get(slot as usize)?;
+        Some(GroupId { slot, serial: group.serial })
     }
 
     /// Whichever group is in the slot.

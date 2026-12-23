@@ -171,7 +171,7 @@ impl Cache {
         Some(TrackId { slot, serial })
     }
 
-    /// Evicts all of a track, but what has a pin only once that is gone.
+    /// Evicts all of a track, also what has a pin.
     #[total]
     pub fn close(&mut self, track: TrackId) {
         let Some(state) = self.tracks.get_mut(track.slot as usize) else { return };
@@ -186,7 +186,7 @@ impl Cache {
         let mut order = std::mem::replace(&mut state.order, VecDeque::new());
         'closed: while let Some(id) = order.pop_front() {
             if let Some(meta) = self.arena.meta(id) {
-                self.arena.set(id, Meta { edge: false, closed: true, ..meta });
+                self.arena.set(id, Meta { edge: false, pins: 0, ..meta });
                 self.evict(id.slot());
             }
         }
@@ -202,7 +202,7 @@ impl Cache {
         let track = track.slot;
         let cost = Arena::overhead();
         let stamp = self.arena.pool().stamp(0);
-        let id = self.arena.begin(Meta { track, edge: true, closed: false, pins: 0, cost, stamp })?;
+        let id = self.arena.begin(Meta { track, edge: true, pins: 0, cost, stamp })?;
         let state = self.tracks.get_mut(track as usize)?;
         if let Some(before) = state.edge.replace(id) {
             state.order.push_back(before);
@@ -320,7 +320,8 @@ impl Cache {
         self.arena.set(id, Meta { stamp, ..meta });
     }
 
-    /// Keeps a group until as many `unpin`, such as while the kernel sends from it.
+    /// Keeps a group when the cache is too full, until as many `unpin`. It still goes when it expires or its track closes,
+    /// so that whoever stalls with a pin doesn't keep it forever.
     #[total]
     pub fn pin(&mut self, id: GroupId) -> bool {
         let Some(meta) = self.arena.meta(id) else { return false };
@@ -332,9 +333,6 @@ impl Cache {
     pub fn unpin(&mut self, id: GroupId) {
         let Some(meta) = self.arena.meta(id) else { return };
         self.arena.set(id, Meta { pins: meta.pins.saturating_sub(1), ..meta });
-        if meta.closed {
-            self.evict(id.slot());
-        }
     }
 
     /// Changes the capacity, and evicts down to it at once, for no later write may come.
@@ -367,11 +365,11 @@ impl Cache {
         self.store.trim();
     }
 
-    /// Looks at the next `scan` groups, and evicts those that nobody used since `since`. It spares what `kept` does.
-    /// Returns how many went.
+    /// Looks at the next `scan` groups, and evicts those that nobody used since `since`, also with a pin. It spares
+    /// each track's newest one. Returns how many went.
     #[total]
     pub fn expire(&mut self, since: u64, scan: u32) -> u32
-        ensures { specs.Spares self.old.store.slabs self.old.arena.groups self.new.store.slabs self.new.arena.groups }
+        ensures { specs.SparesEdges self.old.store.slabs self.old.arena.groups self.new.store.slabs self.new.arena.groups }
     {
         let mut gone = 0;
         let mut left = scan.min(self.arena.slots());
@@ -388,12 +386,17 @@ impl Cache {
     /// Looks at the next group, and evicts it if it was stamped before `limit`. Returns whether it did.
     #[total]
     fn step(&mut self, limit: u64) -> bool
-        ensures { specs.Spares self.old.store.slabs self.old.arena.groups self.new.store.slabs self.new.arena.groups }
+        ensures { specs.SparesEdges self.old.store.slabs self.old.arena.groups self.new.store.slabs self.new.arena.groups }
     {
         let slot = if self.next < self.arena.slots() { self.next } else { 0 };
         self.next = slot.saturating_add(1);
-        let Some(meta) = self.arena.at(slot) else { return false };
-        meta.stamp < limit && self.evict(slot) > 0
+        let Some(id) = self.arena.id_at(slot) else { return false };
+        let Some(meta) = self.arena.meta(id) else { return false };
+        if meta.edge || meta.stamp >= limit {
+            return false;
+        }
+        self.arena.set(id, Meta { pins: 0, ..meta });
+        self.evict(slot) > 0
     }
 
     /// Evicts groups until fewer than `slabs` slabs have readers, or until none can come free. Then a write to this group
@@ -503,8 +506,7 @@ impl Cache {
         let Some(meta) = self.arena.meta(id) else { return };
         let stamp = self.arena.pool().stamp(WRITE_BOOST).max(meta.stamp);
         self.arena.set(id, Meta { cost: meta.cost.saturating_add(cost), stamp, ..meta });
-        // Another track may have its slot by now.
-        if !meta.closed && self.wrote(meta.track, cost) >= SETTLE_BYTES {
+        if self.wrote(meta.track, cost) >= SETTLE_BYTES {
             self.settle(meta.track);
         }
     }

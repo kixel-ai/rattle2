@@ -15,7 +15,6 @@ struct Group {
     track: usize,
     is_live: bool,
     is_edge: bool,
-    is_closed: bool,
     pins: u64,
     cost: u64,
     stamp: u64,
@@ -120,10 +119,6 @@ impl Model {
         let cost = len + PIECE + FRAME;
         it.cost += cost;
         it.stamp = it.stamp.max(self.tick * 4 + 1);
-        // Its slot may be another track's by now.
-        if it.is_closed {
-            return true;
-        }
         let track = it.track;
         self.tracks[track].written += cost;
         if self.tracks[track].written >= SETTLE {
@@ -216,7 +211,7 @@ impl Model {
         for group in 0..self.groups.len() {
             if self.groups[group].track == track {
                 self.groups[group].is_edge = false;
-                self.groups[group].is_closed = true;
+                self.groups[group].pins = 0;
                 self.evict(group);
             }
         }
@@ -226,8 +221,10 @@ impl Model {
     fn expire(&mut self, since: u64) -> u32 {
         let mut gone = 0;
         for group in 0..self.groups.len() {
-            if self.groups[group].stamp < since * 4 && self.evict(group) > 0 {
-                gone += 1;
+            let it = &mut self.groups[group];
+            if it.stamp < since * 4 && !it.is_edge {
+                it.pins = 0;
+                gone += u32::from(self.evict(group) > 0);
             }
         }
         gone
@@ -299,9 +296,6 @@ fn run(seed: u64, steps: usize, largest: usize) -> usize {
                 if let Some(group) = model.groups.iter().position(|it| it.is_live && it.pins > 0) {
                     cache.unpin(ids[group]);
                     model.groups[group].pins -= 1;
-                    if model.groups[group].is_closed {
-                        model.evict(group);
-                    }
                 }
             }
             (16 | 17, _) => {
@@ -538,4 +532,27 @@ fn a_shrink_frees_slabs() {
     assert_eq!(cache.used(), 0);
     cache.trim();
     assert_eq!(cache.allocated(), 0);
+}
+
+/// A pin is only against pressure, so whoever stalls with one can't keep a group forever.
+#[test]
+fn a_pin_ends_with_its_group() {
+    let mut cache = Cache::new(64, 4, 1 << 20);
+    let track = cache.open().expect("a track");
+    let mut groups = Vec::new();
+    for _ in 0..3 {
+        let group = cache.begin(track).expect("a group");
+        assert!(cache.push(group, b"frame"));
+        assert!(cache.pin(group));
+        groups.push(group);
+    }
+    cache.resize(0);
+    assert!(groups.iter().all(|group| cache.contains(*group)));
+    cache.advance(10);
+    assert_eq!(cache.expire(5, 3), 2);
+    assert!(cache.contains(groups[2]), "the newest one stays");
+    cache.unpin(groups[0]);
+    cache.close(track);
+    assert!(!cache.contains(groups[2]));
+    assert_eq!((cache.used(), cache.kept()), (0, 0));
 }

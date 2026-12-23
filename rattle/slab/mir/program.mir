@@ -210,31 +210,30 @@ fn "slab::cache::impl-Cache::begin"(_0: non_null, _1: t2) -> t1 {
     let _47: t0
     let _48: t12
     let _49: u32
-    let _50: bool
-    let _51: u32
+    let _50: u32
+    let _51: u64
     let _52: u64
-    let _53: u64
-    let _54: non_null
-    let _55: unit
-    let _56: u64
+    let _53: non_null
+    let _54: unit
+    let _55: u64
+    let _56: non_null
     let _57: non_null
-    let _58: non_null
-    let _59: unit
+    let _58: unit
+    let _59: non_null
     let _60: non_null
-    let _61: non_null
-    let _62: usize
-    let _63: u32
-    let _64: unit
-    let _65: raw_pointer
+    let _61: usize
+    let _62: u32
+    let _63: unit
+    let _64: raw_pointer
+    let _65: non_null
     let _66: non_null
-    let _67: non_null
     _11 = address_of *(_0: t7).0.3
     _10 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t5, t8, t9>(_11)
     _13 = extract _1.0.0
     _12 = cast u32 -> usize _13
     _9 = call "core::slice::impl-RefSlice-a-T::get"<t5, t17, t18>(_10, _12)
-    _63 = variant_of _9
-    switch _63 {
+    _62 = variant_of _9
+    switch _62 {
         1 => {
             _14 = extract _9.1.0
             _3 = _14
@@ -276,11 +275,11 @@ fn "slab::cache::impl-Cache::begin"(_0: non_null, _1: t2) -> t1 {
     _23 = address_of *(_0: t7).0.2
     _22 = call "slab::arena::impl-Arena::pool"(_23)
     _6 = call "slab::policy::impl-Pool::stamp"(_22, 0:u64)
-    _27 = construct t12.0(_4, 1:bool, 0:bool, 0:u32, _5, _6)
+    _27 = construct t12.0(_4, 1:bool, 0:u32, _5, _6)
     _26 = address_of *(_0: t7).0.2
     _24 = call "slab::arena::impl-Arena::begin"(_26, _27)
-    _63 = variant_of _24
-    switch _63 {
+    _62 = variant_of _24
+    switch _62 {
         1 => {
             _28 = extract _24.1.0
             _7 = _28
@@ -297,8 +296,8 @@ fn "slab::cache::impl-Cache::begin"(_0: non_null, _1: t2) -> t1 {
     _31 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t5, t8, t9>(_32)
     _33 = cast u32 -> usize _4
     _30 = call "core::slice::impl-MutSlice-a-T::get_mut"<t5, t17, t20>(_31, _33)
-    _63 = variant_of _30
-    switch _63 {
+    _62 = variant_of _30
+    switch _62 {
         1 => {
             _34 = extract _30.1.0
             _8 = _34
@@ -315,8 +314,8 @@ fn "slab::cache::impl-Cache::begin"(_0: non_null, _1: t2) -> t1 {
         block {
             _37 = address_of *(_8: t5).0.2
             _36 = call "core::option::impl-Option-T::replace"<t0>(_37, _7)
-            _63 = variant_of _36
-            switch _63 {
+            _62 = variant_of _36
+            switch _62 {
                 1 => {
                 }
                 otherwise => {
@@ -330,8 +329,8 @@ fn "slab::cache::impl-Cache::begin"(_0: non_null, _1: t2) -> t1 {
                 block {
                     _42 = address_of *(_0: t7).0.2
                     _41 = call "slab::arena::impl-Arena::meta"(_42, _38)
-                    _63 = variant_of _41
-                    switch _63 {
+                    _62 = variant_of _41
+                    switch _62 {
                         1 => {
                         }
                         otherwise => {
@@ -344,8 +343,7 @@ fn "slab::cache::impl-Cache::begin"(_0: non_null, _1: t2) -> t1 {
                     _50 = extract _43.0.2
                     _51 = extract _43.0.3
                     _52 = extract _43.0.4
-                    _53 = extract _43.0.5
-                    _48 = construct t12.0(_49, 0:bool, _50, _51, _52, _53)
+                    _48 = construct t12.0(_49, 0:bool, _50, _51, _52)
                     _46 = address_of *(_0: t7).0.2
                     _44 = call "slab::arena::impl-Arena::set"(_46, _47, _48)
                     exit 1
@@ -354,12 +352,12 @@ fn "slab::cache::impl-Cache::begin"(_0: non_null, _1: t2) -> t1 {
             exit 1
         }
     }
-    _54 = address_of *(_0: t7)
-    _55 = call "slab::cache::impl-Cache::forget"(_54, _4)
+    _53 = address_of *(_0: t7)
+    _54 = call "slab::cache::impl-Cache::forget"(_53, _4)
+    _56 = address_of *(_0: t7)
+    _55 = call "slab::cache::impl-Cache::wrote"(_56, _4, _5)
     _57 = address_of *(_0: t7)
-    _56 = call "slab::cache::impl-Cache::wrote"(_57, _4, _5)
-    _58 = address_of *(_0: t7)
-    _59 = call "slab::cache::impl-Cache::settle"(_58, _4)
+    _58 = call "slab::cache::impl-Cache::settle"(_57, _4)
     _2 = construct t1.1(_7)
     return _2
 }
@@ -505,22 +503,21 @@ fn "slab::cache::impl-Cache::close"(_0: non_null, _1: t0) -> unit {
     let _37: t1
     let _38: t14
     let _39: u32
-    let _40: u32
+    let _40: u64
     let _41: u64
     let _42: u64
-    let _43: u64
+    let _43: non_null
     let _44: non_null
-    let _45: non_null
-    let _46: u32
+    let _45: u32
+    let _46: non_null
     let _47: non_null
     let _48: non_null
-    let _49: non_null
-    let _50: usize
-    let _51: u32
-    let _52: unit
-    let _53: raw_pointer
+    let _49: usize
+    let _50: u32
+    let _51: unit
+    let _52: raw_pointer
+    let _53: non_null
     let _54: non_null
-    let _55: non_null
     with_storage _3: t2 {
         block {
             block {
@@ -529,8 +526,8 @@ fn "slab::cache::impl-Cache::close"(_0: non_null, _1: t0) -> unit {
                 _8 = extract _1.0.0
                 _7 = cast u32 -> usize _8
                 _4 = call "core::slice::impl-MutSlice-a-T::get_mut"<t5, t18, t19>(_5, _7)
-                _51 = variant_of _4
-                switch _51 {
+                _50 = variant_of _4
+                switch _50 {
                     1 => {
                     }
                     otherwise => {
@@ -573,8 +570,8 @@ fn "slab::cache::impl-Cache::close"(_0: non_null, _1: t0) -> unit {
             block {
                 _19 = address_of *(_2: t5).0.2
                 _18 = call "core::option::impl-Option-T::take"<t1>(_19)
-                _51 = variant_of _18
-                switch _51 {
+                _50 = variant_of _18
+                switch _50 {
                     1 => {
                     }
                     otherwise => {
@@ -598,8 +595,8 @@ fn "slab::cache::impl-Cache::close"(_0: non_null, _1: t0) -> unit {
                         with_storage _28: t1 {
                             _27 = address_of *(_3: t2)
                             _26 = call "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t1>(_27)
-                            _51 = variant_of _26
-                            switch _51 {
+                            _50 = variant_of _26
+                            switch _50 {
                                 1 => {
                                 }
                                 otherwise => {
@@ -613,8 +610,8 @@ fn "slab::cache::impl-Cache::close"(_0: non_null, _1: t0) -> unit {
                                     _31 = address_of *(_0: t7).0.2
                                     _33 = load *(_28: t1)
                                     _30 = call "slab::arena::impl-Arena::meta"(_31, _33)
-                                    _51 = variant_of _30
-                                    switch _51 {
+                                    _50 = variant_of _30
+                                    switch _50 {
                                         1 => {
                                         }
                                         otherwise => {
@@ -626,14 +623,13 @@ fn "slab::cache::impl-Cache::close"(_0: non_null, _1: t0) -> unit {
                                     _39 = extract _32.0.0
                                     _40 = extract _32.0.3
                                     _41 = extract _32.0.4
-                                    _42 = extract _32.0.5
-                                    _38 = construct t14.0(_39, 0:bool, 1:bool, _40, _41, _42)
+                                    _38 = construct t14.0(_39, 0:bool, 0:u32, _40, _41)
                                     _36 = address_of *(_0: t7).0.2
                                     _34 = call "slab::arena::impl-Arena::set"(_36, _37, _38)
-                                    _47 = address_of *(_28: t1)
-                                    _46 = call "slab::arena::impl-GroupId::slot"(_47)
-                                    _45 = address_of *(_0: t7)
-                                    _43 = call "slab::cache::impl-Cache::evict"(_45, _46)
+                                    _46 = address_of *(_28: t1)
+                                    _45 = call "slab::arena::impl-GroupId::slot"(_46)
+                                    _44 = address_of *(_0: t7)
+                                    _42 = call "slab::cache::impl-Cache::evict"(_44, _45)
                                     exit 1
                                 }
                             }
@@ -644,8 +640,8 @@ fn "slab::cache::impl-Cache::close"(_0: non_null, _1: t0) -> unit {
                 }
             }
         }
-        _48 = address_of *(_3: t2)
-        _52 = call "std::collections::vec_deque::impl-Drop-for-VecDeque-T::drop"<t1, t20>(_48)
+        _47 = address_of *(_3: t2)
+        _51 = call "std::collections::vec_deque::impl-Drop-for-VecDeque-T::drop"<t1, t20>(_47)
     }
     return 0:unit
 }
@@ -1197,23 +1193,22 @@ fn "slab::cache::impl-Cache::pin"(_0: non_null, _1: t0) -> bool {
     let _12: t1
     let _13: u32
     let _14: bool
-    let _15: bool
+    let _15: u64
     let _16: u64
-    let _17: u64
+    let _17: non_null
     let _18: non_null
-    let _19: non_null
-    let _20: usize
-    let _21: u32
-    let _22: unit
-    let _23: raw_pointer
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
     let _24: non_null
-    let _25: non_null
     block {
         block {
             _6 = address_of *(_0: t3).0.2
             _5 = call "slab::arena::impl-Arena::meta"(_6, _1)
-            _21 = variant_of _5
-            switch _21 {
+            _20 = variant_of _5
+            switch _20 {
                 1 => {
                 }
                 otherwise => {
@@ -1227,10 +1222,10 @@ fn "slab::cache::impl-Cache::pin"(_0: non_null, _1: t0) -> bool {
     }
     block {
         block {
-            _8 = extract _3.0.3
+            _8 = extract _3.0.2
             _7 = call "core::num::unsigned::arithmetic::impl-u32::checked_add"(_8, 1:u32)
-            _21 = variant_of _7
-            switch _21 {
+            _20 = variant_of _7
+            switch _20 {
                 1 => {
                 }
                 otherwise => {
@@ -1245,10 +1240,9 @@ fn "slab::cache::impl-Cache::pin"(_0: non_null, _1: t0) -> bool {
     _11 = _1
     _13 = extract _3.0.0
     _14 = extract _3.0.1
-    _15 = extract _3.0.2
+    _15 = extract _3.0.3
     _16 = extract _3.0.4
-    _17 = extract _3.0.5
-    _12 = construct t1.0(_13, _14, _15, _4, _16, _17)
+    _12 = construct t1.0(_13, _14, _4, _15, _16)
     _10 = address_of *(_0: t3).0.2
     _2 = call "slab::arena::impl-Arena::set"(_10, _11, _12)
     return _2
@@ -1452,23 +1446,22 @@ fn "slab::cache::impl-Cache::touch"(_0: non_null, _1: t0) -> unit {
     let _14: t1
     let _15: u32
     let _16: bool
-    let _17: bool
-    let _18: u32
-    let _19: u64
+    let _17: u32
+    let _18: u64
+    let _19: non_null
     let _20: non_null
-    let _21: non_null
-    let _22: usize
-    let _23: u32
-    let _24: unit
-    let _25: raw_pointer
+    let _21: usize
+    let _22: u32
+    let _23: unit
+    let _24: raw_pointer
+    let _25: non_null
     let _26: non_null
-    let _27: non_null
     block {
         block {
             _5 = address_of *(_0: t3).0.2
             _4 = call "slab::arena::impl-Arena::meta"(_5, _1)
-            _23 = variant_of _4
-            switch _23 {
+            _22 = variant_of _4
+            switch _22 {
                 1 => {
                 }
                 otherwise => {
@@ -1483,15 +1476,14 @@ fn "slab::cache::impl-Cache::touch"(_0: non_null, _1: t0) -> unit {
     _8 = address_of *(_0: t3).0.2
     _7 = call "slab::arena::impl-Arena::pool"(_8)
     _6 = call "slab::policy::impl-Pool::stamp"(_7, 2:u64)
-    _9 = extract _2.0.5
+    _9 = extract _2.0.4
     _3 = call "core::cmp::impl-u64::max"(_6, _9)
     _13 = _1
     _15 = extract _2.0.0
     _16 = extract _2.0.1
     _17 = extract _2.0.2
     _18 = extract _2.0.3
-    _19 = extract _2.0.4
-    _14 = construct t1.0(_15, _16, _17, _18, _19, _3)
+    _14 = construct t1.0(_15, _16, _17, _18, _3)
     _12 = address_of *(_0: t3).0.2
     _10 = call "slab::arena::impl-Arena::set"(_12, _13, _14)
     return 0:unit
@@ -1521,77 +1513,56 @@ fn "slab::cache::impl-Cache::unpin"(_0: non_null, _1: t0) -> unit {
     term t2 = core::option::Option<t1>
     term t3 = slab::cache::Cache
     term t4 = slab::arena::Arena
-    let _2: non_null
-    let _3: t1
-    let _4: t2
-    let _5: non_null
-    let _6: t0
-    let _7: bool
-    let _8: non_null
-    let _9: non_null
-    let _10: t0
-    let _11: t1
+    let _2: t1
+    let _3: t2
+    let _4: non_null
+    let _5: bool
+    let _6: non_null
+    let _7: non_null
+    let _8: t0
+    let _9: t1
+    let _10: u32
+    let _11: u32
     let _12: u32
-    let _13: u32
-    let _14: u32
-    let _15: bool
-    let _16: bool
-    let _17: u64
-    let _18: u64
-    let _19: bool
-    let _20: u64
-    let _21: non_null
+    let _13: bool
+    let _14: u64
+    let _15: u64
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
     let _22: non_null
-    let _23: u32
-    let _24: non_null
-    let _25: non_null
-    let _26: non_null
-    let _27: usize
-    let _28: u32
-    let _29: unit
-    let _30: raw_pointer
-    let _31: non_null
-    let _32: non_null
-    with_storage _2: t0 {
-        store *(_2: t0) = _1
+    let _23: non_null
+    block {
         block {
-            block {
-                _5 = address_of *(_0: t3).0.2
-                _6 = load *(_2: t0)
-                _4 = call "slab::arena::impl-Arena::meta"(_5, _6)
-                _28 = variant_of _4
-                switch _28 {
-                    1 => {
-                    }
-                    otherwise => {
-                        exit 0
-                    }
+            _4 = address_of *(_0: t3).0.2
+            _3 = call "slab::arena::impl-Arena::meta"(_4, _1)
+            _19 = variant_of _3
+            switch _19 {
+                1 => {
                 }
-                _3 = extract _4.1.0
-                exit 1
+                otherwise => {
+                    exit 0
+                }
             }
-            return 0:unit
-        }
-        _10 = load *(_2: t0)
-        _13 = extract _3.0.3
-        _12 = call "core::num::unsigned::arithmetic::impl-u32::saturating_sub"(_13, 1:u32)
-        _14 = extract _3.0.0
-        _15 = extract _3.0.1
-        _16 = extract _3.0.2
-        _17 = extract _3.0.4
-        _18 = extract _3.0.5
-        _11 = construct t1.0(_14, _15, _16, _12, _17, _18)
-        _9 = address_of *(_0: t3).0.2
-        _7 = call "slab::arena::impl-Arena::set"(_9, _10, _11)
-        _19 = extract _3.0.2
-        cond _19 {
-            _24 = address_of *(_2: t0)
-            _23 = call "slab::arena::impl-GroupId::slot"(_24)
-            _22 = address_of *(_0: t3)
-            _20 = call "slab::cache::impl-Cache::evict"(_22, _23)
+            _2 = extract _3.1.0
+            exit 1
         }
         return 0:unit
     }
+    _8 = _1
+    _11 = extract _2.0.2
+    _10 = call "core::num::unsigned::arithmetic::impl-u32::saturating_sub"(_11, 1:u32)
+    _12 = extract _2.0.0
+    _13 = extract _2.0.1
+    _14 = extract _2.0.3
+    _15 = extract _2.0.4
+    _9 = construct t1.0(_12, _13, _10, _14, _15)
+    _7 = address_of *(_0: t3).0.2
+    _5 = call "slab::arena::impl-Arena::set"(_7, _8, _9)
+    return 0:unit
 }
 
 fn "slab::cache::impl-Cache::used"(_0: non_null) -> u64 {
@@ -2948,100 +2919,106 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
     let _135: u64
     let _136: u32
     let _137: non_null
-    let _138: bool
-    let _139: t12
-    let _140: t14
-    let _141: non_null
-    let _142: usize
-    let _143: non_null
-    let _144: t7
-    let _145: bool
+    let _138: non_null
+    let _139: unit
+    let _140: non_null
+    let _141: bool
+    let _142: t12
+    let _143: t14
+    let _144: non_null
+    let _145: usize
     let _146: non_null
-    let _147: unit
-    let _148: non_null
+    let _147: t7
+    let _148: bool
     let _149: non_null
-    let _150: non_null
-    let _151: t16
-    let _152: t9
-    let _153: non_null
-    let _154: t7
+    let _150: unit
+    let _151: non_null
+    let _152: non_null
+    let _153: unit
+    let _154: non_null
     let _155: non_null
-    let _156: unit
-    let _157: t7
-    let _158: non_null
+    let _156: non_null
+    let _157: t16
+    let _158: t9
     let _159: non_null
-    let _160: usize
-    let _161: t20
-    let _162: non_null
-    let _163: bool
+    let _160: t7
+    let _161: non_null
+    let _162: unit
+    let _163: t7
     let _164: non_null
-    let _165: unit
-    let _166: non_null
-    let _167: non_null
-    let _168: u64
-    let _169: u64
-    let _170: unit
-    let _171: t12
-    let _172: t19
+    let _165: non_null
+    let _166: usize
+    let _167: t20
+    let _168: non_null
+    let _169: bool
+    let _170: non_null
+    let _171: unit
+    let _172: non_null
     let _173: non_null
-    let _174: non_null
-    let _175: t22
-    let _176: non_null
-    let _177: t15
-    let _178: non_null
-    let _179: t21
-    let _180: u64
-    let _181: u64
-    let _182: u64
-    let _183: u32
+    let _174: u64
+    let _175: u64
+    let _176: unit
+    let _177: t12
+    let _178: t19
+    let _179: non_null
+    let _180: non_null
+    let _181: t22
+    let _182: non_null
+    let _183: t15
     let _184: non_null
-    let _185: u64
-    let _186: u32
-    let _187: non_null
+    let _185: t21
+    let _186: u64
+    let _187: u64
     let _188: u64
-    let _189: u64
-    let _190: bool
-    let _191: non_null
-    let _192: u64
-    let _193: u64
+    let _189: u32
+    let _190: non_null
+    let _191: u64
+    let _192: u32
+    let _193: non_null
     let _194: u64
-    let _195: non_null
-    let _196: u64
-    let _197: u64
+    let _195: u64
+    let _196: bool
+    let _197: non_null
     let _198: u64
     let _199: u64
-    let _200: non_null
-    let _201: u64
-    let _202: non_null
-    let _203: bool
-    let _204: usize
-    let _205: non_null
+    let _200: u64
+    let _201: non_null
+    let _202: u64
+    let _203: u64
+    let _204: u64
+    let _205: u64
     let _206: non_null
-    let _207: non_null
-    let _208: t20
-    let _209: t3
-    let _210: t23
-    let _211: t19
+    let _207: u64
+    let _208: non_null
+    let _209: bool
+    let _210: usize
+    let _211: non_null
     let _212: non_null
     let _213: non_null
-    let _214: t12
-    let _215: non_null
-    let _216: non_null
-    let _217: u64
-    let _218: t25
+    let _214: t20
+    let _215: t3
+    let _216: t23
+    let _217: t19
+    let _218: non_null
     let _219: non_null
-    let _220: bool
-    let _221: bool
-    let _222: u32
+    let _220: t12
+    let _221: non_null
+    let _222: non_null
     let _223: u64
-    let _224: non_null
+    let _224: t25
     let _225: non_null
-    let _226: usize
-    let _227: u32
-    let _228: unit
-    let _229: raw_pointer
+    let _226: bool
+    let _227: bool
+    let _228: u32
+    let _229: u64
     let _230: non_null
     let _231: non_null
+    let _232: usize
+    let _233: u32
+    let _234: unit
+    let _235: raw_pointer
+    let _236: non_null
+    let _237: non_null
     with_storage _2: t2 {
         with_storage _3: t6 {
             with_storage _7: t8 {
@@ -3073,8 +3050,8 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                 block {
                                                     _19 = address_of *(_2: t2)
                                                     _18 = call "slab::cache::impl-Cache::open"(_19)
-                                                    _227 = variant_of _18
-                                                    switch _227 {
+                                                    _233 = variant_of _18
+                                                    switch _233 {
                                                         1 => {
                                                         }
                                                         otherwise => {
@@ -3107,8 +3084,8 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                 loop {
                                     _26 = address_of *(_24: t10)
                                     _25 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_26)
-                                    _227 = variant_of _25
-                                    switch _227 {
+                                    _233 = variant_of _25
+                                    switch _233 {
                                         1 => {
                                             _27 = extract _25.1.0
                                             _32 = load *(_27: u8)
@@ -3120,14 +3097,14 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                 _36 = call "core::cmp::impl-usize::min"(_37, 1:usize)
                                                 _38 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_35, _36)
                                                 store *(_34: t13) = _38
-                                                _226 = load *(_34: t13).0.1.0.1
-                                                _224 = load *(_34: t13).0.1.0.0
-                                                _33 = construct t1.0(_224, _226)
+                                                _232 = load *(_34: t13).0.1.0.1
+                                                _230 = load *(_34: t13).0.1.0.0
+                                                _33 = construct t1.0(_230, _232)
                                                 _6 = _33
                                             }
-                                            _226 = extract _6.0.1
-                                            _224 = extract _6.0.0
-                                            _39 = construct t1.0(_224, _226)
+                                            _232 = extract _6.0.1
+                                            _230 = extract _6.0.0
+                                            _39 = construct t1.0(_230, _232)
                                             _40 = mul.strict usize _28, 5:usize
                                             _29 = call slab::cases::payload(_39, _40)
                                             _43 = load *(_27: u8)
@@ -3141,15 +3118,15 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _45 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t7, t4, t5>(_46)
                                                             _47 = rem.strict usize _28, 4:usize
                                                             _44 = call "core::slice::impl-RefSlice-a-T::get"<t7, t29, t30>(_45, _47)
-                                                            _227 = variant_of _44
-                                                            switch _227 {
+                                                            _233 = variant_of _44
+                                                            switch _233 {
                                                                 1 => {
                                                                     _48 = extract _44.1.0
                                                                     _52 = load *(_48: t7)
                                                                     _51 = address_of *(_2: t2)
                                                                     _49 = call "slab::cache::impl-Cache::begin"(_51, _52)
-                                                                    _227 = variant_of _49
-                                                                    switch _227 {
+                                                                    _233 = variant_of _49
+                                                                    switch _233 {
                                                                         1 => {
                                                                             _53 = extract _49.1.0
                                                                             _57 = _53
@@ -3182,24 +3159,24 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _62 = address_of *(_3: t6)
                                                             _61 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t3, t4, t5>(_62)
                                                             _60 = call "core::slice::ends::impl-MutSlice-a-T::last_mut"<t3>(_61)
-                                                            _227 = variant_of _60
-                                                            switch _227 {
+                                                            _233 = variant_of _60
+                                                            switch _233 {
                                                                 1 => {
                                                                     _63 = extract _60.1.0
                                                                     _67 = load *(_63: t3).0.0
-                                                                    _226 = extract _29.0.1
-                                                                    _224 = extract _29.0.0
-                                                                    _68 = construct t1.0(_224, _226)
+                                                                    _232 = extract _29.0.1
+                                                                    _230 = extract _29.0.0
+                                                                    _68 = construct t1.0(_230, _232)
                                                                     _66 = address_of *(_2: t2)
                                                                     _64 = call "slab::cache::impl-Cache::append"(_66, _67, _68)
-                                                                    _226 = extract _29.0.1
-                                                                    _224 = extract _29.0.0
-                                                                    _73 = construct t1.0(_224, _226)
+                                                                    _232 = extract _29.0.1
+                                                                    _230 = extract _29.0.0
+                                                                    _73 = construct t1.0(_230, _232)
                                                                     _74 = cast u32 -> usize _64
                                                                     _72 = call slab::cases::payload(_73, _74)
-                                                                    _226 = extract _72.0.1
-                                                                    _224 = extract _72.0.0
-                                                                    _71 = construct t1.0(_224, _226)
+                                                                    _232 = extract _72.0.1
+                                                                    _230 = extract _72.0.0
+                                                                    _71 = construct t1.0(_230, _232)
                                                                     _70 = address_of *(_63: t3).0.1
                                                                     _75 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t0, t4, t5, t32>(_70, _71)
                                                                     _30 = cast u32 -> u64 _64
@@ -3219,20 +3196,20 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _78 = address_of *(_3: t6)
                                                             _77 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t3, t4, t5>(_78)
                                                             _76 = call "core::slice::impl-MutSlice-a-T::get_mut"<t3, t29, t33>(_77, _28)
-                                                            _227 = variant_of _76
-                                                            switch _227 {
+                                                            _233 = variant_of _76
+                                                            switch _233 {
                                                                 1 => {
                                                                     _79 = extract _76.1.0
                                                                     _83 = load *(_79: t3).0.0
-                                                                    _226 = extract _29.0.1
-                                                                    _224 = extract _29.0.0
-                                                                    _84 = construct t1.0(_224, _226)
+                                                                    _232 = extract _29.0.1
+                                                                    _230 = extract _29.0.0
+                                                                    _84 = construct t1.0(_230, _232)
                                                                     _82 = address_of *(_2: t2)
                                                                     _80 = call "slab::cache::impl-Cache::push"(_82, _83, _84)
                                                                     cond _80 {
-                                                                        _226 = extract _29.0.1
-                                                                        _224 = extract _29.0.0
-                                                                        _87 = construct t1.0(_224, _226)
+                                                                        _232 = extract _29.0.1
+                                                                        _230 = extract _29.0.0
+                                                                        _87 = construct t1.0(_230, _232)
                                                                         _86 = address_of *(_79: t3).0.1
                                                                         _88 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t0, t4, t5, t32>(_86, _87)
                                                                     }
@@ -3253,8 +3230,8 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _91 = address_of *(_3: t6)
                                                             _90 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_91)
                                                             _89 = call "core::slice::ends::impl-RefSlice-a-T::last"<t3>(_90)
-                                                            _227 = variant_of _89
-                                                            switch _227 {
+                                                            _233 = variant_of _89
+                                                            switch _233 {
                                                                 1 => {
                                                                     _92 = extract _89.1.0
                                                                     _96 = load *(_92: t3).0.0
@@ -3277,8 +3254,8 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _99 = address_of *(_3: t6)
                                                             _98 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_99)
                                                             _97 = call "core::slice::impl-RefSlice-a-T::get"<t3, t29, t35>(_98, _28)
-                                                            _227 = variant_of _97
-                                                            switch _227 {
+                                                            _233 = variant_of _97
+                                                            switch _233 {
                                                                 1 => {
                                                                     _100 = extract _97.1.0
                                                                     _103 = load *(_100: t3).0.0
@@ -3301,8 +3278,8 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _107 = address_of *(_3: t6)
                                                             _106 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t3, t4, t5>(_107)
                                                             _105 = call "core::slice::impl-MutSlice-a-T::get_mut"<t3, t29, t33>(_106, _28)
-                                                            _227 = variant_of _105
-                                                            switch _227 {
+                                                            _233 = variant_of _105
+                                                            switch _233 {
                                                                 1 => {
                                                                     _108 = extract _105.1.0
                                                                     _112 = load *(_108: t3).0.0
@@ -3330,8 +3307,8 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _117 = address_of *(_3: t6)
                                                             _116 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t3, t4, t5>(_117)
                                                             _115 = call "core::slice::impl-MutSlice-a-T::get_mut"<t3, t29, t33>(_116, _28)
-                                                            _227 = variant_of _115
-                                                            switch _227 {
+                                                            _233 = variant_of _115
+                                                            switch _233 {
                                                                 1 => {
                                                                     _118 = extract _115.1.0
                                                                     _120 = load *(_118: t3).0.2
@@ -3374,58 +3351,64 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             _136 = cast usize -> u32 _28
                                                             _134 = address_of *(_2: t2)
                                                             _132 = call "slab::cache::impl-Cache::expire"(_134, _135, _136)
+                                                            _137 = address_of *(_2: t2)
+                                                            _138 = address_of *(_3: t6)
+                                                            _139 = call slab::cases::forget_pins(_137, _138)
                                                             _30 = cast u32 -> u64 _132
                                                             exit 1
                                                         }
                                                     }
                                                     14 => {
                                                         block {
-                                                            _138 = gt usize _28, 13:usize
-                                                            cond _138 {
+                                                            _141 = gt usize _28, 13:usize
+                                                            cond _141 {
                                                             } else {
                                                                 exit 0
                                                             }
-                                                            _141 = address_of *(_7: t8)
-                                                            _140 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t7, t4, t5>(_141)
-                                                            _142 = rem.strict usize _28, 2:usize
-                                                            _139 = call "core::slice::impl-RefSlice-a-T::get"<t7, t29, t30>(_140, _142)
-                                                            _227 = variant_of _139
-                                                            switch _227 {
+                                                            _144 = address_of *(_7: t8)
+                                                            _143 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t7, t4, t5>(_144)
+                                                            _145 = rem.strict usize _28, 2:usize
+                                                            _142 = call "core::slice::impl-RefSlice-a-T::get"<t7, t29, t30>(_143, _145)
+                                                            _233 = variant_of _142
+                                                            switch _233 {
                                                                 1 => {
-                                                                    _143 = extract _139.1.0
-                                                                    _144 = load *(_143: t7)
-                                                                    _146 = address_of *(_2: t2)
-                                                                    _147 = call "slab::cache::impl-Cache::close"(_146, _144)
-                                                                    with_storage _149: t16 {
-                                                                        _150 = address_of *(_2: t2)
-                                                                        _151 = call "slab::cache::impl-Cache::begin"(_150, _144)
-                                                                        store *(_149: t16) = _151
-                                                                        _148 = address_of *(_149: t16)
-                                                                        _145 = call "core::option::impl-Option-T::is_none"<t15>(_148)
+                                                                    _146 = extract _142.1.0
+                                                                    _147 = load *(_146: t7)
+                                                                    _149 = address_of *(_2: t2)
+                                                                    _150 = call "slab::cache::impl-Cache::close"(_149, _147)
+                                                                    _151 = address_of *(_2: t2)
+                                                                    _152 = address_of *(_3: t6)
+                                                                    _153 = call slab::cases::forget_pins(_151, _152)
+                                                                    with_storage _155: t16 {
+                                                                        _156 = address_of *(_2: t2)
+                                                                        _157 = call "slab::cache::impl-Cache::begin"(_156, _147)
+                                                                        store *(_155: t16) = _157
+                                                                        _154 = address_of *(_155: t16)
+                                                                        _148 = call "core::option::impl-Option-T::is_none"<t15>(_154)
                                                                     }
                                                                     block {
                                                                         block {
-                                                                            _153 = address_of *(_2: t2)
-                                                                            _152 = call "slab::cache::impl-Cache::open"(_153)
-                                                                            _227 = variant_of _152
-                                                                            switch _227 {
+                                                                            _159 = address_of *(_2: t2)
+                                                                            _158 = call "slab::cache::impl-Cache::open"(_159)
+                                                                            _233 = variant_of _158
+                                                                            switch _233 {
                                                                                 1 => {
                                                                                 }
                                                                                 otherwise => {
                                                                                     exit 0
                                                                                 }
                                                                             }
-                                                                            _154 = extract _152.1.0
-                                                                            _155 = address_of *(_7: t8)
-                                                                            _156 = call "alloc::vec::impl-Vec-T-A::push"<t7, t4, t5>(_155, _154)
-                                                                            _160 = rem.strict usize _28, 2:usize
-                                                                            _159 = address_of *(_7: t8)
-                                                                            _161 = construct t20.0()
-                                                                            _157 = call "alloc::vec::editing::impl-Vec-T-A::swap_remove"<t7, t4, t5>(_159, _160, _161)
+                                                                            _160 = extract _158.1.0
+                                                                            _161 = address_of *(_7: t8)
+                                                                            _162 = call "alloc::vec::impl-Vec-T-A::push"<t7, t4, t5>(_161, _160)
+                                                                            _166 = rem.strict usize _28, 2:usize
+                                                                            _165 = address_of *(_7: t8)
+                                                                            _167 = construct t20.0()
+                                                                            _163 = call "alloc::vec::editing::impl-Vec-T-A::swap_remove"<t7, t4, t5>(_165, _166, _167)
                                                                             exit 1
                                                                         }
                                                                     }
-                                                                    _30 = cast bool -> u64 _145
+                                                                    _30 = cast bool -> u64 _148
                                                                 }
                                                                 0 => {
                                                                     _30 = 1000:u64
@@ -3437,21 +3420,21 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                             exit 1
                                                         }
                                                         block {
-                                                            _163 = eq usize _28, 13:usize
-                                                            cond _163 {
+                                                            _169 = eq usize _28, 13:usize
+                                                            cond _169 {
                                                             } else {
                                                                 exit 0
                                                             }
-                                                            _164 = address_of *(_2: t2)
-                                                            _165 = call "slab::cache::impl-Cache::trim"(_164)
+                                                            _170 = address_of *(_2: t2)
+                                                            _171 = call "slab::cache::impl-Cache::trim"(_170)
                                                             _30 = 0:u64
                                                             exit 1
                                                         }
                                                         block {
-                                                            _169 = cast usize -> u64 _28
-                                                            _168 = mul.strict u64 _169, 100:u64
-                                                            _167 = address_of *(_2: t2)
-                                                            _170 = call "slab::cache::impl-Cache::resize"(_167, _168)
+                                                            _175 = cast usize -> u64 _28
+                                                            _174 = mul.strict u64 _175, 100:u64
+                                                            _173 = address_of *(_2: t2)
+                                                            _176 = call "slab::cache::impl-Cache::resize"(_173, _174)
                                                             _30 = 0:u64
                                                             exit 1
                                                         }
@@ -3460,35 +3443,35 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                     }
                                                 }
                                                 block {
-                                                    _173 = address_of *(_3: t6)
-                                                    _172 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_173)
-                                                    _171 = call "core::slice::impl-RefSlice-a-T::get"<t3, t29, t35>(_172, _28)
-                                                    _227 = variant_of _171
-                                                    switch _227 {
+                                                    _179 = address_of *(_3: t6)
+                                                    _178 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_179)
+                                                    _177 = call "core::slice::impl-RefSlice-a-T::get"<t3, t29, t35>(_178, _28)
+                                                    _233 = variant_of _177
+                                                    switch _233 {
                                                         1 => {
-                                                            _174 = extract _171.1.0
-                                                            _176 = address_of *(_2: t2)
-                                                            _177 = load *(_174: t3).0.0
-                                                            _175 = call "slab::cache::impl-Cache::frame"(_176, _177, 1:u32)
-                                                            _227 = variant_of _175
-                                                            switch _227 {
+                                                            _180 = extract _177.1.0
+                                                            _182 = address_of *(_2: t2)
+                                                            _183 = load *(_180: t3).0.0
+                                                            _181 = call "slab::cache::impl-Cache::frame"(_182, _183, 1:u32)
+                                                            _233 = variant_of _181
+                                                            switch _233 {
                                                                 1 => {
-                                                                    with_storage _178: t21 {
-                                                                        _179 = extract _175.1.0
-                                                                        store *(_178: t21) = _179
-                                                                        _184 = address_of *(_178: t21)
-                                                                        _183 = call "slab::cache::impl-Frame::first"(_184)
-                                                                        _182 = cast u32 -> u64 _183
-                                                                        _181 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_182, 1000:u64)
-                                                                        _187 = address_of *(_178: t21)
-                                                                        _186 = call "slab::cache::impl-Frame::end"(_187)
-                                                                        _185 = cast u32 -> u64 _186
-                                                                        _180 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_181, _185)
-                                                                        _188 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_180, 2:u64)
-                                                                        _191 = address_of *(_178: t21)
-                                                                        _190 = call "slab::cache::impl-Frame::is_finished"(_191)
-                                                                        _189 = cast bool -> u64 _190
-                                                                        _30 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_188, _189)
+                                                                    with_storage _184: t21 {
+                                                                        _185 = extract _181.1.0
+                                                                        store *(_184: t21) = _185
+                                                                        _190 = address_of *(_184: t21)
+                                                                        _189 = call "slab::cache::impl-Frame::first"(_190)
+                                                                        _188 = cast u32 -> u64 _189
+                                                                        _187 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_188, 1000:u64)
+                                                                        _193 = address_of *(_184: t21)
+                                                                        _192 = call "slab::cache::impl-Frame::end"(_193)
+                                                                        _191 = cast u32 -> u64 _192
+                                                                        _186 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_187, _191)
+                                                                        _194 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_186, 2:u64)
+                                                                        _197 = address_of *(_184: t21)
+                                                                        _196 = call "slab::cache::impl-Frame::is_finished"(_197)
+                                                                        _195 = cast bool -> u64 _196
+                                                                        _30 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_194, _195)
                                                                     }
                                                                 }
                                                                 0 => {
@@ -3509,93 +3492,93 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                     exit 1
                                                 }
                                             }
-                                            _193 = call slab::cases::fold(_4, _30)
-                                            _195 = address_of *(_2: t2)
-                                            _194 = call "slab::cache::impl-Cache::used"(_195)
-                                            _192 = call slab::cases::fold(_193, _194)
-                                            _4 = _192
-                                            _198 = _4
-                                            _200 = address_of *(_2: t2)
-                                            _199 = call "slab::cache::impl-Cache::kept"(_200)
-                                            _197 = call slab::cases::fold(_198, _199)
-                                            _202 = address_of *(_2: t2)
-                                            _201 = call "slab::cache::impl-Cache::allocated"(_202)
-                                            _196 = call slab::cases::fold(_197, _201)
-                                            _4 = _196
-                                            _205 = address_of *(_3: t6)
-                                            _204 = call "alloc::vec::impl-Vec-T-A-2::len"<t3, t4, t5>(_205)
-                                            _203 = gt usize _204, 15:usize
-                                            cond _203 {
-                                                with_storage _206: t3 {
-                                                    _207 = address_of *(_3: t6)
-                                                    _208 = construct t20.0()
-                                                    _209 = call "alloc::vec::editing::impl-Vec-T-A::swap_remove"<t3, t4, t5>(_207, 0:usize, _208)
-                                                    store *(_206: t3) = _209
-                                                    _224 = address_of *(_206: t3)
-                                                    _228 = call "slab::cases::Written::impl-Drop::drop"(_224)
+                                            _199 = call slab::cases::fold(_4, _30)
+                                            _201 = address_of *(_2: t2)
+                                            _200 = call "slab::cache::impl-Cache::used"(_201)
+                                            _198 = call slab::cases::fold(_199, _200)
+                                            _4 = _198
+                                            _204 = _4
+                                            _206 = address_of *(_2: t2)
+                                            _205 = call "slab::cache::impl-Cache::kept"(_206)
+                                            _203 = call slab::cases::fold(_204, _205)
+                                            _208 = address_of *(_2: t2)
+                                            _207 = call "slab::cache::impl-Cache::allocated"(_208)
+                                            _202 = call slab::cases::fold(_203, _207)
+                                            _4 = _202
+                                            _211 = address_of *(_3: t6)
+                                            _210 = call "alloc::vec::impl-Vec-T-A-2::len"<t3, t4, t5>(_211)
+                                            _209 = gt usize _210, 15:usize
+                                            cond _209 {
+                                                with_storage _212: t3 {
+                                                    _213 = address_of *(_3: t6)
+                                                    _214 = construct t20.0()
+                                                    _215 = call "alloc::vec::editing::impl-Vec-T-A::swap_remove"<t3, t4, t5>(_213, 0:usize, _214)
+                                                    store *(_212: t3) = _215
+                                                    _230 = address_of *(_212: t3)
+                                                    _234 = call "slab::cases::Written::impl-Drop::drop"(_230)
                                                 }
                                             }
-                                            _212 = address_of *(_3: t6)
-                                            _211 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_212)
-                                            _210 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t3>(_211)
+                                            _218 = address_of *(_3: t6)
+                                            _217 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_218)
+                                            _216 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t3>(_217)
                                             block {
                                                 block {
-                                                    with_storage _213: t23 {
-                                                        store *(_213: t23) = _210
+                                                    with_storage _219: t23 {
+                                                        store *(_219: t23) = _216
                                                         block {
                                                             loop {
-                                                                _215 = address_of *(_213: t23)
-                                                                _214 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_215)
-                                                                _227 = variant_of _214
-                                                                switch _227 {
+                                                                _221 = address_of *(_219: t23)
+                                                                _220 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_221)
+                                                                _233 = variant_of _220
+                                                                switch _233 {
                                                                     1 => {
-                                                                        _216 = extract _214.1.0
-                                                                        _219 = address_of *(_2: t2)
-                                                                        _218 = call slab::cases::matches(_219, _216)
-                                                                        _227 = variant_of _218
-                                                                        switch _227 {
+                                                                        _222 = extract _220.1.0
+                                                                        _225 = address_of *(_2: t2)
+                                                                        _224 = call slab::cases::matches(_225, _222)
+                                                                        _233 = variant_of _224
+                                                                        switch _233 {
                                                                             1 => {
-                                                                                _220 = extract _218.1.0
-                                                                                cond _220 {
-                                                                                    _217 = 1:u64
+                                                                                _226 = extract _224.1.0
+                                                                                cond _226 {
+                                                                                    _223 = 1:u64
                                                                                 } else {
-                                                                                    _224 = address_of *(_213: t23)
-                                                                                    _228 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_224)
-                                                                                    _224 = address_of *(_24: t10)
-                                                                                    _228 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_224)
-                                                                                    _224 = address_of *(_7: t8)
-                                                                                    _228 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t40, t5, t41>(_224)
-                                                                                    _224 = address_of *(_3: t6)
-                                                                                    _228 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t36, t5, t41>(_224)
-                                                                                    _224 = address_of *(_2: t2)
-                                                                                    _228 = call "slab::cache::Cache::impl-Drop::drop"(_224)
+                                                                                    _230 = address_of *(_219: t23)
+                                                                                    _234 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_230)
+                                                                                    _230 = address_of *(_24: t10)
+                                                                                    _234 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_230)
+                                                                                    _230 = address_of *(_7: t8)
+                                                                                    _234 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t40, t5, t41>(_230)
+                                                                                    _230 = address_of *(_3: t6)
+                                                                                    _234 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t36, t5, t41>(_230)
+                                                                                    _230 = address_of *(_2: t2)
+                                                                                    _234 = call "slab::cache::Cache::impl-Drop::drop"(_230)
                                                                                     return 0:u64
                                                                                 }
                                                                             }
                                                                             0 => {
-                                                                                _222 = load *(_216: t3).0.2
-                                                                                _221 = gt u32 _222, 0:u32
-                                                                                cond _221 {
-                                                                                    _224 = address_of *(_213: t23)
-                                                                                    _228 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_224)
-                                                                                    _224 = address_of *(_24: t10)
-                                                                                    _228 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_224)
-                                                                                    _224 = address_of *(_7: t8)
-                                                                                    _228 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t40, t5, t41>(_224)
-                                                                                    _224 = address_of *(_3: t6)
-                                                                                    _228 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t36, t5, t41>(_224)
-                                                                                    _224 = address_of *(_2: t2)
-                                                                                    _228 = call "slab::cache::Cache::impl-Drop::drop"(_224)
+                                                                                _228 = load *(_222: t3).0.2
+                                                                                _227 = gt u32 _228, 0:u32
+                                                                                cond _227 {
+                                                                                    _230 = address_of *(_219: t23)
+                                                                                    _234 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_230)
+                                                                                    _230 = address_of *(_24: t10)
+                                                                                    _234 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_230)
+                                                                                    _230 = address_of *(_7: t8)
+                                                                                    _234 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t40, t5, t41>(_230)
+                                                                                    _230 = address_of *(_3: t6)
+                                                                                    _234 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t36, t5, t41>(_230)
+                                                                                    _230 = address_of *(_2: t2)
+                                                                                    _234 = call "slab::cache::Cache::impl-Drop::drop"(_230)
                                                                                     return 0:u64
                                                                                 }
-                                                                                _217 = 2:u64
+                                                                                _223 = 2:u64
                                                                             }
                                                                             otherwise => {
                                                                                 unreachable
                                                                             }
                                                                         }
-                                                                        _223 = call slab::cases::fold(_4, _217)
-                                                                        _4 = _223
+                                                                        _229 = call slab::cases::fold(_4, _223)
+                                                                        _4 = _229
                                                                     }
                                                                     0 => {
                                                                         exit 1
@@ -3606,8 +3589,8 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                                                 }
                                                             }
                                                         }
-                                                        _224 = address_of *(_213: t23)
-                                                        _228 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_224)
+                                                        _230 = address_of *(_219: t23)
+                                                        _234 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_230)
                                                     }
                                                     exit 1
                                                 }
@@ -3622,19 +3605,19 @@ fn slab::cases::cache_cases(_0: t1) -> u64 {
                                     }
                                 }
                             }
-                            _224 = address_of *(_24: t10)
-                            _228 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_224)
+                            _230 = address_of *(_24: t10)
+                            _234 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_230)
                         }
                         exit 1
                     }
                 }
                 _1 = bit_or u64 _4, 1:u64
-                _224 = address_of *(_7: t8)
-                _228 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t40, t5, t41>(_224)
-                _224 = address_of *(_3: t6)
-                _228 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t36, t5, t41>(_224)
-                _224 = address_of *(_2: t2)
-                _228 = call "slab::cache::Cache::impl-Drop::drop"(_224)
+                _230 = address_of *(_7: t8)
+                _234 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t40, t5, t41>(_230)
+                _230 = address_of *(_3: t6)
+                _234 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t36, t5, t41>(_230)
+                _230 = address_of *(_2: t2)
+                _234 = call "slab::cache::Cache::impl-Drop::drop"(_230)
             }
         }
     }
@@ -6280,81 +6263,124 @@ fn "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_0: u64, _1: u64)
 }
 
 fn "slab::cache::impl-Cache::step"(_0: non_null, _1: u64) -> bool {
-    term t0 = slab::arena::Meta
-    term t1 = slab::cache::Cache
-    term t2 = slab::arena::Arena
-    term t3 = core::option::Option<t0>
+    term t0 = slab::arena::GroupId
+    term t1 = slab::arena::Meta
+    term t2 = slab::cache::Cache
+    term t3 = slab::arena::Arena
+    term t4 = core::option::Option<t0>
+    term t5 = core::option::Option<t1>
     let _2: bool
     let _3: u32
     let _4: t0
-    let _5: bool
-    let _6: u32
+    let _5: t1
+    let _6: bool
     let _7: u32
-    let _8: non_null
-    let _9: u32
-    let _10: t3
-    let _11: non_null
-    let _12: bool
-    let _13: bool
-    let _14: u64
-    let _15: u64
-    let _16: non_null
-    let _17: non_null
-    let _18: non_null
-    let _19: usize
-    let _20: u32
-    let _21: unit
-    let _22: raw_pointer
-    let _23: non_null
-    let _24: non_null
-    _6 = load *(_0: t1).0.6
-    _8 = address_of *(_0: t1).0.2
-    _7 = call "slab::arena::impl-Arena::slots"(_8)
-    _5 = lt u32 _6, _7
-    cond _5 {
-        _3 = load *(_0: t1).0.6
+    let _8: u32
+    let _9: non_null
+    let _10: u32
+    let _11: t4
+    let _12: non_null
+    let _13: t5
+    let _14: non_null
+    let _15: bool
+    let _16: bool
+    let _17: u64
+    let _18: bool
+    let _19: non_null
+    let _20: non_null
+    let _21: t0
+    let _22: t1
+    let _23: u32
+    let _24: bool
+    let _25: u64
+    let _26: u64
+    let _27: u64
+    let _28: non_null
+    let _29: non_null
+    let _30: non_null
+    let _31: usize
+    let _32: u32
+    let _33: unit
+    let _34: raw_pointer
+    let _35: non_null
+    let _36: non_null
+    _7 = load *(_0: t2).0.6
+    _9 = address_of *(_0: t2).0.2
+    _8 = call "slab::arena::impl-Arena::slots"(_9)
+    _6 = lt u32 _7, _8
+    cond _6 {
+        _3 = load *(_0: t2).0.6
     } else {
         _3 = 0:u32
     }
-    _9 = call "core::num::unsigned::arithmetic::impl-u32::saturating_add"(_3, 1:u32)
-    store *(_0: t1).0.6 = _9
+    _10 = call "core::num::unsigned::arithmetic::impl-u32::saturating_add"(_3, 1:u32)
+    store *(_0: t2).0.6 = _10
     block {
         block {
-            _11 = address_of *(_0: t1).0.2
-            _10 = call "slab::arena::impl-Arena::at"(_11, _3)
-            _20 = variant_of _10
-            switch _20 {
+            _12 = address_of *(_0: t2).0.2
+            _11 = call "slab::arena::impl-Arena::id_at"(_12, _3)
+            _32 = variant_of _11
+            switch _32 {
                 1 => {
                 }
                 otherwise => {
                     exit 0
                 }
             }
-            _4 = extract _10.1.0
+            _4 = extract _11.1.0
             exit 1
         }
         return 0:bool
     }
     block {
         block {
-            _14 = extract _4.0.5
-            _12 = lt u64 _14, _1
-            cond _12 {
-            } else {
-                exit 0
+            _14 = address_of *(_0: t2).0.2
+            _13 = call "slab::arena::impl-Arena::meta"(_14, _4)
+            _32 = variant_of _13
+            switch _32 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
             }
-            _16 = address_of *(_0: t1)
-            _15 = call "slab::cache::impl-Cache::evict"(_16, _3)
-            _13 = gt u64 _15, 0:u64
-            cond _13 {
-            } else {
-                exit 0
-            }
-            _2 = 1:bool
+            _5 = extract _13.1.0
             exit 1
         }
-        _2 = 0:bool
+        return 0:bool
     }
+    block {
+        block {
+            block {
+                block {
+                    _15 = extract _5.0.1
+                    cond _15 {
+                    } else {
+                        exit 0
+                    }
+                    exit 1
+                }
+                _17 = extract _5.0.4
+                _16 = ge u64 _17, _1
+                cond _16 {
+                } else {
+                    exit 1
+                }
+            }
+            return 0:bool
+        }
+    }
+    _21 = _4
+    _23 = extract _5.0.0
+    _24 = extract _5.0.1
+    _25 = extract _5.0.3
+    _26 = extract _5.0.4
+    _22 = construct t1.0(_23, _24, 0:u32, _25, _26)
+    _20 = address_of *(_0: t2).0.2
+    _18 = call "slab::arena::impl-Arena::set"(_20, _21, _22)
+    _28 = address_of *(_0: t2)
+    _27 = call "slab::cache::impl-Cache::evict"(_28, _3)
+    _2 = gt u64 _27, 0:u64
     return _2
 }
 
@@ -6526,33 +6552,30 @@ fn "slab::cache::impl-Cache::grew"(_0: non_null, _1: t0, _2: u64) -> unit {
     let _17: u64
     let _18: u32
     let _19: bool
-    let _20: bool
-    let _21: u32
-    let _22: bool
-    let _23: bool
-    let _24: bool
-    let _25: u64
+    let _20: u32
+    let _21: bool
+    let _22: u64
+    let _23: non_null
+    let _24: non_null
+    let _25: u32
     let _26: non_null
     let _27: non_null
     let _28: u32
-    let _29: non_null
+    let _29: unit
     let _30: non_null
-    let _31: u32
-    let _32: unit
-    let _33: non_null
-    let _34: non_null
-    let _35: usize
-    let _36: u32
-    let _37: unit
-    let _38: raw_pointer
-    let _39: non_null
-    let _40: non_null
+    let _31: non_null
+    let _32: usize
+    let _33: u32
+    let _34: unit
+    let _35: raw_pointer
+    let _36: non_null
+    let _37: non_null
     block {
         block {
             _6 = address_of *(_0: t3).0.2
             _5 = call "slab::arena::impl-Arena::meta"(_6, _1)
-            _36 = variant_of _5
-            switch _36 {
+            _33 = variant_of _5
+            switch _33 {
                 1 => {
                 }
                 otherwise => {
@@ -6567,39 +6590,25 @@ fn "slab::cache::impl-Cache::grew"(_0: non_null, _1: t0, _2: u64) -> unit {
     _9 = address_of *(_0: t3).0.2
     _8 = call "slab::arena::impl-Arena::pool"(_9)
     _7 = call "slab::policy::impl-Pool::stamp"(_8, 1:u64)
-    _10 = extract _3.0.5
+    _10 = extract _3.0.4
     _4 = call "core::cmp::impl-u64::max"(_7, _10)
     _14 = _1
-    _17 = extract _3.0.4
+    _17 = extract _3.0.3
     _16 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_17, _2)
     _18 = extract _3.0.0
     _19 = extract _3.0.1
     _20 = extract _3.0.2
-    _21 = extract _3.0.3
-    _15 = construct t1.0(_18, _19, _20, _21, _16, _4)
+    _15 = construct t1.0(_18, _19, _20, _16, _4)
     _13 = address_of *(_0: t3).0.2
     _11 = call "slab::arena::impl-Arena::set"(_13, _14, _15)
-    block {
-        block {
-            _24 = extract _3.0.2
-            _22 = not bool _24
-            cond _22 {
-            } else {
-                exit 0
-            }
-            _28 = extract _3.0.0
-            _27 = address_of *(_0: t3)
-            _25 = call "slab::cache::impl-Cache::wrote"(_27, _28, _2)
-            _23 = ge u64 _25, 262144:u64
-            cond _23 {
-            } else {
-                exit 0
-            }
-            _31 = extract _3.0.0
-            _30 = address_of *(_0: t3)
-            _32 = call "slab::cache::impl-Cache::settle"(_30, _31)
-            exit 1
-        }
+    _25 = extract _3.0.0
+    _24 = address_of *(_0: t3)
+    _22 = call "slab::cache::impl-Cache::wrote"(_24, _25, _2)
+    _21 = ge u64 _22, 262144:u64
+    cond _21 {
+        _28 = extract _3.0.0
+        _27 = address_of *(_0: t3)
+        _29 = call "slab::cache::impl-Cache::settle"(_27, _28)
     }
     return 0:unit
 }
@@ -7222,7 +7231,7 @@ fn "slab::cache::impl-Cache::pay"(_0: non_null, _1: usize, _2: u64, _3: u64, _4:
                                                 }
                                                 exit 1
                                             }
-                                            _41 = load *(_29: t14).0.5
+                                            _41 = load *(_29: t14).0.4
                                             _39 = gt u64 _41, _6
                                             cond _39 {
                                             } else {
@@ -7237,7 +7246,7 @@ fn "slab::cache::impl-Cache::pay"(_0: non_null, _1: usize, _2: u64, _3: u64, _4:
                                 }
                                 block {
                                     block {
-                                        _47 = load *(_29: t14).0.4
+                                        _47 = load *(_29: t14).0.3
                                         _45 = gt u64 _47, _7
                                         cond _45 {
                                         } else {
@@ -8385,6 +8394,94 @@ fn "core::slice::ends::impl-RefSlice-a-T::last"<t0>(_0: t3) -> t2 {
     return _1
 }
 
+fn slab::cases::forget_pins(_0: non_null, _1: non_null) -> unit {
+    term t0 = slab::cases::Written
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = non_null
+    term t5 = core::option::Option<t4>
+    term t6 = core::slice::MutSlice<t0>
+    term t7 = slab::arena::GroupId
+    term t8 = usize
+    term t9 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2>
+    term t10 = impl "core::slice::index::impl-SliceIndex-a-mut-T-for-usize"<t0>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: non_null
+    let _6: usize
+    let _7: bool
+    let _8: usize
+    let _9: usize
+    let _10: t5
+    let _11: t6
+    let _12: non_null
+    let _13: non_null
+    let _14: bool
+    let _15: bool
+    let _16: t7
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
+    _2 = 0:usize
+    block {
+        block {
+            _3 = _2
+            _5 = address_of *(_1: t3)
+            _4 = call "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_5)
+            block {
+                block {
+                    _6 = _4
+                    block {
+                        loop {
+                            _7 = lt usize _3, _6
+                            cond _7 {
+                                _8 = _3
+                                _9 = add.wrapping usize _3, 1:usize
+                                _3 = _9
+                                block {
+                                    block {
+                                        _12 = address_of *(_1: t3)
+                                        _11 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_12)
+                                        _10 = call "core::slice::impl-MutSlice-a-T::get_mut"<t0, t8, t10>(_11, _8)
+                                        _20 = variant_of _10
+                                        switch _20 {
+                                            1 => {
+                                            }
+                                            otherwise => {
+                                                exit 0
+                                            }
+                                        }
+                                        _13 = extract _10.1.0
+                                        _16 = load *(_13: t0).0.0
+                                        _15 = call "slab::cache::impl-Cache::contains"(_0, _16)
+                                        _14 = not bool _15
+                                        cond _14 {
+                                            store *(_13: t0).0.2 = 0:u32
+                                        }
+                                        exit 1
+                                    }
+                                }
+                            } else {
+                                exit 1
+                            }
+                        }
+                    }
+                    exit 1
+                }
+            }
+            exit 1
+        }
+    }
+    return 0:unit
+}
+
 fn "core::option::impl-Option-T::is_none"<t0>(_0: non_null) -> bool {
     hint inline
     term t1 = core::option::Option<t0>
@@ -9444,7 +9541,7 @@ fn "slab::cache::impl-Cache::tenants"(_0: non_null, _1: u32) -> t3 {
                                                                             }
                                                                             _48 = extract _43.1.0
                                                                             _50 = load *(_48: t0).0.0
-                                                                            _51 = load *(_25: t7).0.5
+                                                                            _51 = load *(_25: t7).0.4
                                                                             _49 = call "core::cmp::impl-u64::max"(_50, _51)
                                                                             store *(_48: t0).0.0 = _49
                                                                             store *(_48: t0).0.1 = 1:bool
@@ -10094,13 +10191,13 @@ fn "slab::arena::impl-Meta::weight"(_0: non_null) -> t0 {
     let _15: non_null
     _2 = call "slab::arena::impl-Meta::is_kept"(_0)
     cond _2 {
-        _4 = load *(_0: t1).0.4
-        _5 = load *(_0: t1).0.4
+        _4 = load *(_0: t1).0.3
+        _5 = load *(_0: t1).0.3
         _3 = construct t0.0(_4, _5, 0:u64, 0:u64)
         return _3
     }
-    _6 = load *(_0: t1).0.4
-    _7 = load *(_0: t1).0.5
+    _6 = load *(_0: t1).0.3
+    _7 = load *(_0: t1).0.4
     _1 = construct t0.0(_6, 0:u64, _7, 1:u64)
     return _1
 }
@@ -10501,7 +10598,7 @@ fn "slab::cache::impl-Cache::is_stale"(_0: non_null, _1: u32) -> bool {
     switch _23 {
         1 => {
             _18 = extract _15.1.0
-            _19 = extract _18.0.5
+            _19 = extract _18.0.4
             _2 = le u64 _19, _3
         }
         0 => {
@@ -10918,7 +11015,7 @@ fn "slab::arena::impl-Arena::take"(_0: non_null, _1: u32) -> t1 {
     _5 = call core::mem::replace<t6>(_26, _27)
     _28 = address_of *(_0: t11).0.1
     _29 = call "alloc::vec::impl-Vec-T-A::push"<t15, t4, t5>(_28, _1)
-    _31 = load *(_3: t9).0.2.0.4
+    _31 = load *(_3: t9).0.2.0.3
     _30 = construct t0.0(_31, _5)
     _2 = construct t1.1(_30)
     return _2
@@ -10990,8 +11087,8 @@ fn "alloc::vec::block::impl-Drop-for-Slots-T::drop"<t0>(_0: non_null) -> unit {
     return 0:unit
 }
 
-fn "slab::arena::impl-Arena::at"(_0: non_null, _1: u32) -> t1 {
-    term t0 = slab::arena::Meta
+fn "slab::arena::impl-Arena::id_at"(_0: non_null, _1: u32) -> t1 {
+    term t0 = slab::arena::GroupId
     term t1 = core::option::Option<t0>
     term t2 = non_null
     term t3 = core::option::Option<t2>
@@ -11012,8 +11109,8 @@ fn "slab::arena::impl-Arena::at"(_0: non_null, _1: u32) -> t1 {
     let _7: usize
     let _8: non_null
     let _9: t1
-    let _10: bool
-    let _11: t0
+    let _10: t0
+    let _11: u64
     let _12: non_null
     let _13: non_null
     let _14: usize
@@ -11040,13 +11137,9 @@ fn "slab::arena::impl-Arena::at"(_0: non_null, _1: u32) -> t1 {
             unreachable
         }
     }
-    _10 = load *(_3: t4).0.1
-    cond _10 {
-        _11 = load *(_3: t4).0.2
-        _2 = construct t1.1(_11)
-    } else {
-        _2 = construct t1.0()
-    }
+    _11 = load *(_3: t4).0.0
+    _10 = construct t0.0(_1, _11)
+    _2 = construct t1.1(_10)
     return _2
 }
 
@@ -11480,7 +11573,7 @@ fn "slab::arena::impl-Meta::is_kept"(_0: non_null) -> bool {
                     }
                     exit 1
                 }
-                _4 = load *(_0: t0).0.3
+                _4 = load *(_0: t0).0.2
                 _3 = gt u32 _4, 0:u32
                 cond _3 {
                 } else {
@@ -12714,6 +12807,66 @@ fn "slab::store::impl-StreamSlab::slabs"(_0: non_null) -> usize {
     _2 = address_of *(_0: t0).0.0
     _1 = call "alloc::vec::impl-Vec-T-A-2::len"<t1, t2, t3>(_2)
     return _1
+}
+
+fn "slab::arena::impl-Arena::at"(_0: non_null, _1: u32) -> t1 {
+    term t0 = slab::arena::Meta
+    term t1 = core::option::Option<t0>
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = slab::arena::Group
+    term t5 = core::slice::RefSlice<t4>
+    term t6 = slab::arena::Arena
+    term t7 = alloc::alloc::Global
+    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t9 = alloc::vec::Vec<t4, t7, t8>
+    term t10 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t4, t7, t8>
+    term t11 = usize
+    term t12 = impl "core::slice::index::impl-SliceIndex-a-T-for-usize"<t4>
+    let _2: t1
+    let _3: non_null
+    let _4: t3
+    let _5: t5
+    let _6: non_null
+    let _7: usize
+    let _8: non_null
+    let _9: t1
+    let _10: bool
+    let _11: t0
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _6 = address_of *(_0: t6).0.0
+    _5 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t4, t7, t8>(_6)
+    _7 = cast u32 -> usize _1
+    _4 = call "core::slice::impl-RefSlice-a-T::get"<t4, t11, t12>(_5, _7)
+    _15 = variant_of _4
+    switch _15 {
+        1 => {
+            _8 = extract _4.1.0
+            _3 = _8
+        }
+        0 => {
+            _9 = construct t1.0()
+            return _9
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _10 = load *(_3: t4).0.1
+    cond _10 {
+        _11 = load *(_3: t4).0.2
+        _2 = construct t1.1(_11)
+    } else {
+        _2 = construct t1.0()
+    }
+    return _2
 }
 
 fn "slab::arena::impl-Arena::frames_at"(_0: non_null, _1: u32) -> t1 {
@@ -31600,8 +31753,8 @@ type alloc::vec::Vec<t0, t1, t2> {
 }
 
 type slab::arena::Meta {
-    variant(u32, bool, bool, u32, u64, u64)
-    order [4, 5, 0, 3, 1, 2]
+    variant(u32, bool, u32, u64, u64)
+    order [3, 4, 0, 2, 1]
 }
 
 type core::slice::MutSlice<t0> {

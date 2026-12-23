@@ -1,0 +1,17 @@
+# [M] Port and prove kuic::connection::mux (qmux core) for Rust and TypeScript
+
+## Goal
+
+Port and prove the sans-IO `kuic::connection::mux` / `qmux` core (~2,023 LOC: QUIC stream/datagram framing, flow-control credit conservation, stream scheduler, and terminal close latch — currently duplicated across 4,945 LOC of TypeScript in `moq/js/qmux`) in single-owner native Rattle so one verified core can serve both Rust and Web/Node TypeScript via `mir2rs` + `rust2-ffi`.
+
+## Plan
+
+- Port `kuic/src/connection/mux` (`frame`, `credit`, `scheduler`, `recv`, `send`, and `qmux`'s terminal close latch) into a target-independent single-owner (`&mut self`) native Rattle crate (`rattle/qmux`).
+- Prove `#![never_panics]`, `#[total]` termination on arbitrary peer frames, stream and connection flow-control credit conservation (sent/received offsets never exceed granted credit), and terminal close monotonicity (once closed, no new streams or frames are admitted).
+- Plant credit-overflow, frame-truncation, and post-close-resurrection bugs and confirm Rattle refuses each.
+- Translate via `mir2rs` for 64-bit, `wasm32-wasip1`, and `armv7`, verify against Rattle's interpreter and differentially against `moq`'s `kuic::connection::mux` / `qmux` tests in debug (`ub_checks`), release, ASan, and Miri, and track upstream files in `rattle/moq.tsv`.
+
+## Hosts
+
+- linux - Rattle only runs on x86-64 Linux
+- x86_64

@@ -1,8 +1,8 @@
-# Wild Rattle moonshot spikes (32-bit stdlib proofs, real SIMD SATD, Track Engine perf battle, proven MIR->WASM)
+# Wild Rattle moonshot spikes (32-bit stdlib proofs, real SIMD SATD, Track Engine perf battle, proven MIR->WASM, Lean proof of compiled WASM)
 
 ## Goal
 
-Run four high-upside empirical spikes exploiting Rattle's deepest capabilities: proving Rattle's own `core`/`alloc` for 32-bit (`wasm32`/`armv7`), which [failed](/rattle/stdlib32), real target SIMD lowering in `mir2rs` benchmarked on H.264 SATD and SIMD wire kernels, pushing a zero-copy Track Engine past hand-written `moq-net` via `Arena`/`Half`/`noalias`, and [the finished spike](/README.md#straight-to-webassembly) of a proven `MIR -> WASM` compiler written in native Rattle.
+Run five high-upside empirical spikes exploiting Rattle's deepest capabilities: proving Rattle's own `core`/`alloc` for 32-bit (`wasm32`/`armv7`), which [failed](/rattle/stdlib32), real target SIMD lowering in `mir2rs` benchmarked on H.264 SATD and SIMD wire kernels, pushing a zero-copy Track Engine past hand-written `moq-net` via `Arena`/`Half`/`noalias`, [the finished spike](/README.md#straight-to-webassembly) of a proven `MIR -> WASM` compiler written in native Rattle, and proving one compiled varint reader in Lean from its `.wasm` bytes.
 
 ## Plan
 

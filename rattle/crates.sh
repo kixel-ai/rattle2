@@ -2,7 +2,7 @@
 # crates.sh [PROGRAM]
 #
 # Prints the folders in rattle/ of the crates that a program is proved with, in order, and then its own. Without one, prints
-# the programs that we translate, whose names are their folders in generated/. `mir2wasm` is ours but isn't one of them.
+# the programs that we translate, whose names are their folders in generated/.
 set -euo pipefail
 
 case ${1-} in
@@ -12,7 +12,6 @@ boundary) printf '%s\n' clock boundary ;;
 kongest) printf '%s\n' kio rand_pcg kongest kongest/facade ;;
 kuic_base) printf '%s\n' rangemap kuic_base ;;
 varint) printf '%s\n' kio paths kixel_net moq_coding varint ;;
-mir2wasm) printf '%s\n' wasm mir2wasm ;;
 moq_auth) printf '%s\n' kio paths kixel_net moq_auth ;;
 moq_wire) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite moq_wire ;;
 moq_route) printf '%s\n' kio paths kixel_net kixel_route kixel_relay kixel_node moq_coding moq_net moq_route ;;

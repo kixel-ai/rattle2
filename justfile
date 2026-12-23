@@ -139,6 +139,16 @@ fanout-bench mode *args:
     parity/fanout/fetch.sh
     nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
 
+# Compare moq's relay on one chat track with the fanout ring, an engine per worker and what moq has (sim), or test the seam (test). It gets moq from GitHub.
+relay-bench mode *args:
+    parity/relay/fetch.sh
+    nix develop .#bench --command quest gate parity/relay/bench.sh {{ mode }} {{ args }}
+
+# Count a real moq-relay's instructions for each frame with each of these designs, by moq's own harness over QUIC. It takes rounds and numbers of workers.
+relay-process *args:
+    parity/relay/fetch.sh
+    cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/slab, and that a run without proofs notices each. `just mir` proves it.
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py

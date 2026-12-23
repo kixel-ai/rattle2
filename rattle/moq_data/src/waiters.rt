@@ -1,0 +1,83 @@
+//! Tasks that wait for one thing: what kio's `WaiterList` keeps for moq-net.
+//!
+//! A task that is polled again waits on, so it is here once however often it asks. One may also leave without a word. Those
+//! go once there are twice as many as were left, so there is no crowd of them, and each pays for its own part of the look.
+
+use std::collections::BTreeSet;
+
+/// Fewer aren't worth a look.
+const SWEEP_MIN: usize = 16;
+
+/// What the caller knows of its waiters.
+pub trait Waiting<W> {
+    /// Whether the read is still parked. One that returned or was dropped tells nobody.
+    fn is_parked(&self, waiter: &W) -> bool;
+}
+
+/// How many an index has when it is next swept, if it has this many now. Twice as many, so those that were added since pay
+/// for each sweep.
+pub fn sweep_at(len: usize) -> usize
+    ensures { len ≤ result }
+{
+    len.saturating_mul(2).max(SWEEP_MIN)
+}
+
+#[derive(Drop)]
+#[keyed_by(Ord)]
+pub struct Waiters<W: Ord> {
+    waiting: BTreeSet<W>,
+    /// How many there are at the next look.
+    sweep: usize,
+}
+
+impl<W: Ord + Copy + Drop> Waiters<W> {
+    pub fn new() -> Waiters<W> {
+        Waiters { waiting: BTreeSet::new(), sweep: SWEEP_MIN }
+    }
+
+    /// Also counts those that left since the last look.
+    pub fn len(&self) -> usize {
+        self.waiting.len()
+    }
+
+    /// The task waits, if it didn't already.
+    pub fn park<P: Waiting<W>>(&mut self, waiter: W, waiting: &P) {
+        if self.waiting.len() >= self.sweep {
+            self.sweep(waiting);
+        }
+        self.waiting.insert(waiter);
+    }
+
+    #[cold]
+    fn sweep<P: Waiting<W>>(&mut self, waiting: &P) {
+        let mut left = Vec::new();
+        for waiter in self.waiting.iter() {
+            if !waiting.is_parked(waiter) {
+                left.push(*waiter);
+            }
+        }
+        for waiter in left.iter() {
+            self.waiting.remove(waiter);
+        }
+        self.sweep = sweep_at(self.waiting.len());
+    }
+
+    /// Whether any didn't leave.
+    pub fn is_parked<P: Waiting<W>>(&self, waiting: &P) -> bool {
+        for waiter in self.waiting.iter() {
+            if waiting.is_parked(waiter) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Takes all of them, to wake them.
+    pub fn take(&mut self, woken: &mut Vec<W>) {
+        for waiter in self.waiting.iter() {
+            woken.push(*waiter);
+        }
+        self.waiting.clear();
+        self.sweep = SWEEP_MIN;
+    }
+}

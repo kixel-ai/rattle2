@@ -1,0 +1,162 @@
+//! What moq-net's `model/flate.rs` decides around the DEFLATE codec, which itself stays in Rust.
+//!
+//! Each group is one raw DEFLATE stream with a sync flush after every frame. The four bytes that each flush ends in don't
+//! go on the wire. The codec writes into the room that [`Output`] gives it and says how much it read and wrote, which are
+//! checked here. So a slice that says too little of itself never costs more than what it said, and one that says too much
+//! costs only what it gives.
+
+/// What a sync flush ends in, and what isn't sent.
+pub const SYNC_FLUSH_TAIL: [u8; 4] = [0x00, 0x00, 0xff, 0xff];
+
+/// A segment of a frame.
+pub const SEGMENT: usize = 1024 * 1024;
+
+/// The room that the codec has at first.
+pub const CHUNK: usize = 8 * 1024;
+
+/// The most bytes that a frame of `len` can take on the wire, at any setting: zlib's `deflateBound`. Fixed blocks with
+/// literals of 9 bits cost 13% at most, and the constant is for the headers and the flush.
+///
+/// A receiver refuses a longer slice, so a slice costs no more than its frame. The sum stops at the highest `u64`, which
+/// no frame comes near.
+pub fn bound(len: u64) -> u64
+    ensures is { result ≡ specs.bound len }
+    ensures holds { (len < 2 ^ 64 - 1) → len < result }
+{
+    len.saturating_add(len >> 3).saturating_add(len >> 8).saturating_add(len >> 9).saturating_add(13)
+}
+
+/// Why a slice is refused.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Refused {
+    /// It gives another size than it said.
+    WrongSize,
+    /// It isn't DEFLATE, or it ends the stream, which a group never does.
+    Malformed,
+}
+
+/// Cuts the flush's end off a frame, or says that it isn't there: then the codec stopped early, and the frame isn't whole.
+pub fn strip(frame: &mut Vec<u8>) -> bool
+    ensures {
+        cond result (frame.old ≡ frame.new ++ [ 0, 0, 255, 255 ]) (frame.new ≡ frame.old)
+    }
+{
+    if !frame.ends_with(&SYNC_FLUSH_TAIL) {
+        return false;
+    }
+    let len = frame.len() - SYNC_FLUSH_TAIL.len();
+    frame.truncate(len);
+    true
+}
+
+/// What a call of the codec did.
+#[derive(Clone, Copy, Drop)]
+pub struct Did {
+    /// Bytes read of the input.
+    pub consumed: usize,
+    /// Bytes written to the room.
+    pub produced: usize,
+    /// The stream ended.
+    pub ended: bool,
+}
+
+/// Whether to call the codec again.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Next {
+    /// Again, with what is left of the input.
+    More,
+    /// It gave everything that this input has.
+    Done,
+}
+
+/// A frame as the codec writes it. It has as much room as the frame said, or less.
+#[derive(Drop)]
+pub struct Output {
+    size: usize,
+    /// Full segments.
+    sealed: Vec<Vec<u8>>,
+    /// The segment that is being filled, which grows as that gets to its end.
+    part: Vec<u8>,
+    /// How much of it is written.
+    filled: usize,
+    ghost fits: { length sealed * types.flate-SEGMENT + length part ≤ size },
+    ghost within: { filled ≤ length part },
+}
+
+impl Output {
+    pub fn new(size: usize) -> Output {
+        Output { size, sealed: Vec::new(), part: Vec::new(), filled: 0 }
+    }
+
+    /// How many bytes are written.
+    pub fn written(&self) -> usize
+        ensures is { result ≡ length self.now.sealed * types.flate-SEGMENT + self.now.filled }
+        ensures fits { result ≤ self.now.size }
+    {
+        self.sealed.len() * SEGMENT + self.filled
+    }
+
+    /// How long the open segment gets: a whole one, or what is left of the frame.
+    fn segment_len(&self) -> usize
+        ensures { result ≡ min (self.now.size - length self.now.sealed * types.flate-SEGMENT) types.flate-SEGMENT }
+    {
+        (self.size - self.sealed.len() * SEGMENT).min(SEGMENT)
+    }
+
+    /// Where the codec may write next. There is nothing once the frame is whole: then give it one byte to see whether it
+    /// has more, which is too much.
+    ///
+    /// The segment doubles as it fills. So a slice that says a lot and gives little costs what it gives.
+    pub fn spare(&mut self) -> Option<&mut [u8]> {
+        if self.filled == self.part.len() {
+            if self.written() == self.size {
+                return None;
+            }
+            if self.filled == self.segment_len() {
+                self.sealed.push(std::mem::replace(&mut self.part, Vec::new()));
+                self.filled = 0;
+            }
+            let full = self.segment_len();
+            let len = (self.part.len() * 2).max(CHUNK).min(full);
+            if len > self.part.len() {
+                // More room than that would stay with the frame.
+                self.part.reserve_exact(len - self.part.len());
+                self.part.resize(len, 0);
+            }
+        }
+        Some(&mut self.part[self.filled..])
+    }
+
+    /// Checks what the codec did with this much input, and the room that [`Self::spare`] gave.
+    pub fn advance(&mut self, input: usize, did: Did) -> Result<Next, Refused> {
+        // With a last block, the bytes after it and every later frame would go unread.
+        if did.ended || did.consumed > input {
+            return Err(Refused::Malformed);
+        }
+        let room = self.part.len() - self.filled;
+        if did.produced > room {
+            return Err(Refused::WrongSize);
+        }
+        self.filled += did.produced;
+        let read_all = did.consumed == input;
+        if read_all && did.produced < room.max(1) || did.consumed == 0 && did.produced == 0 {
+            return Ok(Next::Done);
+        }
+        Ok(Next::More)
+    }
+
+    /// The frame's segments. Each is full but the last.
+    pub fn finish(mut self) -> Result<Vec<Vec<u8>>, Refused>
+        ensures {
+            elim result [ Ok _ ↦ length self.sealed * types.flate-SEGMENT + self.filled ≡ self.size | Err _ ↦ ⊤ ]
+        }
+    {
+        if self.written() != self.size {
+            return Err(Refused::WrongSize);
+        }
+        if self.filled > 0 {
+            self.sealed.push(self.part);
+        }
+        Ok(self.sealed)
+    }
+}

@@ -58,6 +58,10 @@ stdlib:
     mkdir -p .tmp
     quest gate rattle/stdlib.sh .tmp/stdlib.tar.zst
 
+# Try to prove the standard library for pointers of 32 bits, and rewrite rattle/stdlib32/catalog.txt with what fails. Takes 20 to 30 minutes.
+stdlib32: toolchain
+    quest gate --timeout 2h rattle/stdlib32/run.sh
+
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
     rattle/on.sh {{ host }} just {{ recipe }}
@@ -148,10 +152,15 @@ route count="100000":
     parity/wire/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- $(({{ count }} * 8)) route
 
-# Write the cases that tie kixel-net's router to its Agda proof as proofs about our rule, which `just prove` checks.
+# Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.
 route-algebra:
     parity/wire/fetch.sh
     python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+
+# Check that Rattle refuses planted differences between our route rule and Agda's, and planted mistakes in its translation.
+route-algebra-bugs: toolchain
+    parity/wire/fetch.sh
+    quest gate python3 -I rattle/kixel_route/bugs.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
 
 # Record what kixel-net and moq-net answer, which `just ci` compares with rattle/moq_route. Then run `just mir moq_route`.
 route-record:
@@ -162,6 +171,21 @@ route-record:
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_route.
 route-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_route
+
+# Compare rattle/moq_model with moq-net's own model, on an eighth of this many random scripts of each kind.
+model count="4000000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }} model
+
+# Record what moq-net's own model answers, which `just ci` compares with rattle/moq_model. Then run `just mir moq_model`.
+model-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record model >.tmp/wire/model.txt
+    mv .tmp/wire/model.txt rattle/moq_model/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_model. `just mir moq_model` proves them.
+model-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_model
 
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":

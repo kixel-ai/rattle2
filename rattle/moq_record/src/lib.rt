@@ -1,0 +1,16 @@
+//! What a reader did with each group key, as runs: moq-net's `model/{record,delivered,skipped,skips}.rs`, and the parts of
+//! `model/subscription` and `model/track` that they need.
+//!
+//! One owner has all of these, and nothing here locks, wakes a task or talks to the cache's pool. The caller gives the pool's
+//! answers, and wakes the readers when a call says that something is new.
+
+#![total]
+
+pub mod account;
+pub mod budget;
+pub mod cover;
+pub mod delivered;
+pub mod hole;
+pub mod record;
+pub mod skipped;
+pub mod skips;

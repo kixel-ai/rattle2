@@ -160,7 +160,7 @@ impl Cubic {
     }
 
     /// Where the curves are at `now`, `t` after congestion avoidance began.
-    #[inline(never)]
+    #[inline(always)]
     fn target_at(&self, now: Instant, t: Duration) -> Target {
         let rtt = self.rtt;
         // w_cubic(t + rtt)

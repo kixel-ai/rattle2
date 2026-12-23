@@ -11419,7 +11419,7 @@ fn "kio::clock::impl-Instant::saturating_duration_since"(_0: non_null, _1: t1) -
 }
 
 fn "kongest::cubic::impl-Cubic::target_at"(_0: non_null, _1: t1, _2: t2) -> t0 {
-    hint inline_never
+    hint inline_always
     term t0 = kongest::cubic::Target
     term t1 = kio::clock::Instant
     term t2 = core::time::Duration

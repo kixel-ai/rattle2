@@ -10643,7 +10643,7 @@ pub unsafe fn f287_saturating_duration_since(mut _0: *mut u8, mut _1: T4_Instant
 }
 
 /// `kongest::cubic::impl-Cubic::target_at`
-#[inline(never)]
+#[inline(always)]
 pub unsafe fn f288_target_at(mut _0: *mut u8, mut _1: T4_Instant, mut _2: T1_Duration) -> T71_Target {
     let mut _3: T71_Target;
     let mut _4: *mut u8;

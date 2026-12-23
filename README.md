@@ -473,7 +473,7 @@ We ran that in a copy of moq at [`7274b5e`](https://github.com/moq-dev/moq/tree/
 |---|---|
 | `kuic`'s 166 benchmarks, whose controller does nothing, so only `Delivery` differs | -0.2% to +0.1%, median 0 |
 | 8 of those with BBR3 as moq configures it | -2.1% to 0%, median -1.0% |
-| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | BBR3: -30% to -16%. CUBIC: -17% to -1% |
+| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | BBR3: -30% to -16%. CUBIC: -17% to -5% |
 
 Most of that is not from Rattle: before the port kept those values, it took 3% fewer to 2% more. moq's own Rust could keep them too.
 

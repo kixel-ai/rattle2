@@ -1,0 +1,241 @@
+//! Opus's pitch comb filter, from `kodecs-opus/src/safe/celt/comb.rs` of moq-dev/kodecs, which ported it from libopus's
+//! celt/celt.c. See LICENSE.
+//!
+//! Every index is proved to be in bounds and every function to end. What the samples come out as is only tested.
+
+#![total]
+
+mod cases;
+
+ghost { from std.Option use none };
+
+use std::num::MaybeNan;
+
+type Sample = MaybeNan<f32>;
+
+/// The samples that a cross-fade takes.
+const OVERLAP: usize = 120;
+const MIN_PERIOD: usize = 15;
+
+/// How the filter spreads over the five samples around one period ago, from the widest to the narrowest.
+#[derive(Clone, Copy)]
+pub enum Tapset {
+    Wide,
+    Middle,
+    Narrow,
+}
+
+/// By the number that the bitstream has for it.
+impl TryFrom<u8> for Tapset {
+    type Error = ();
+
+    fn try_from(number: u8) -> Result<Tapset, ()> {
+        match number {
+            0 => Ok(Tapset::Wide),
+            1 => Ok(Tapset::Middle),
+            2 => Ok(Tapset::Narrow),
+            _ => Err(()),
+        }
+    }
+}
+
+impl From<Tapset> for u8 {
+    fn from(it: Tapset) -> u8 {
+        match it {
+            Tapset::Wide => 0,
+            Tapset::Middle => 1,
+            Tapset::Narrow => 2,
+        }
+    }
+}
+
+/// The pitch filter of one frame.
+#[derive(Clone, Copy)]
+pub struct Filter {
+    period: usize,
+    gain: Sample,
+    tapset: Tapset,
+    ghost reads_the_past: { 15 ≤ period },
+}
+
+/// A period below 15 becomes 15, as in libopus. One of zero comes with a gain of zero.
+pub fn filter(period: usize, gain: MaybeNan<f32>, tapset: Tapset) -> Filter {
+    Filter { period: if period < MIN_PERIOD { MIN_PERIOD } else { period }, gain, tapset }
+}
+
+/// The 120 weights of a cross-fade.
+#[derive(Clone, Copy)]
+pub struct Window<'a> {
+    weights: &'a [Sample],
+    ghost covers_overlap: { length weights.now ≡ 120 },
+}
+
+impl<'a> TryFrom<&'a [MaybeNan<f32>]> for Window<'a> {
+    type Error = ();
+
+    fn try_from(weights: &'a [MaybeNan<f32>]) -> Result<Window<'a>, ()> {
+        if weights.len() == OVERLAP { Ok(Window { weights }) } else { Err(()) }
+    }
+}
+
+/// From one filter to another over the window, or at once without one.
+#[derive(Clone, Copy)]
+pub struct Fade<'a> {
+    old: Filter,
+    new: Filter,
+    window: Option<Window<'a>>,
+}
+
+pub fn fade<'a>(old: Filter, new: Filter, window: Option<Window<'a>>) -> Fade<'a> {
+    Fade { old, new, window }
+}
+
+/// A fade over the `n` samples from `at`, with enough samples before them for both periods.
+#[derive(Clone, Copy)]
+pub struct Comb<'a> {
+    fade: Fade<'a>,
+    at: usize,
+    n: usize,
+    ghost has_old: { fade.old.period + 2 ≤ at },
+    ghost has_new: { fade.new.period + 2 ≤ at },
+    ghost has_overlap: { fade.window ≡ none ⊎ 120 ≤ n },
+}
+
+/// None if there are too few samples before `at`, or if `n` is less than a window's 120.
+pub fn comb<'a>(fade: Fade<'a>, at: usize, n: usize) -> Option<Comb<'a>> {
+    if at < 2 || at - 2 < fade.old.period || at - 2 < fade.new.period {
+        return None;
+    }
+    if fade.window.is_some() && n < OVERLAP {
+        return None;
+    }
+    Some(Comb { fade, at, n })
+}
+
+/// How much of each tap a filter adds, for the sample one period ago, for its two neighbors and for theirs.
+#[derive(Clone, Copy)]
+struct Taps {
+    center: Sample,
+    near: Sample,
+    far: Sample,
+}
+
+impl Filter {
+    #[inline]
+    fn taps(self) -> Taps {
+        let (center, near, far) = match self.tapset {
+            Tapset::Wide => (0.306_640_63, 0.217_041_02, 0.129_638_67),
+            Tapset::Middle => (0.463_867_2, 0.268_066_4, 0.0),
+            Tapset::Narrow => (0.799_804_7, 0.100_097_656, 0.0),
+        };
+        Taps {
+            center: self.gain * Sample::new(center),
+            near: self.gain * Sample::new(near),
+            far: self.gain * Sample::new(far),
+        }
+    }
+}
+
+impl Fade<'_> {
+    #[inline]
+    fn is_same(&self) -> bool {
+        let Fade { old, new, window: _ } = *self;
+        old.gain == new.gain && old.period == new.period && u8::from(old.tapset) == u8::from(new.tapset)
+    }
+}
+
+/// The filter's two loops, which differ only in where they write. A tap reads what was written before it if both are in
+/// `buf`, as in libopus.
+macro_rules! run {
+    ($buf:ident, $comb:ident, $i:ident, $value:ident => $write:expr) => {
+        let Comb { fade, at, n } = $comb;
+        let zero = Sample::new(0.0);
+        let (t0, t1) = (fade.old.period, fade.new.period);
+        let mut $i: usize = 0;
+        if let Some(window) = fade.window && !fade.is_same() {
+            let weights = window.weights;
+            let from = fade.old.taps();
+            let to = fade.new.taps();
+            let one = Sample::new(1.0);
+            let mut x1 = $buf[at + 1 - t1];
+            let mut x2 = $buf[at - t1];
+            let mut x3 = $buf[at - t1 - 1];
+            let mut x4 = $buf[at - t1 - 2];
+            while $i < OVERLAP {
+                let x0 = $buf[at + $i - (t1 - 2)];
+                let f = weights[$i] * weights[$i];
+                let old = at + $i - t0;
+                let $value = $buf[at + $i]
+                    + (one - f) * from.center * $buf[old]
+                    + (one - f) * from.near * ($buf[old + 1] + $buf[old - 1])
+                    + (one - f) * from.far * ($buf[old + 2] + $buf[old - 2])
+                    + f * to.center * x2
+                    + f * to.near * (x1 + x3)
+                    + f * to.far * (x0 + x4);
+                $write;
+                x4 = x3;
+                x3 = x2;
+                x2 = x1;
+                x1 = x0;
+                $i += 1;
+            }
+        }
+        if fade.new.gain != zero {
+            let to = fade.new.taps();
+            let mut x4 = $buf[at + $i - t1 - 2];
+            let mut x3 = $buf[at + $i - t1 - 1];
+            let mut x2 = $buf[at + $i - t1];
+            let mut x1 = $buf[at + $i - (t1 - 1)];
+            while $i < n {
+                let x0 = $buf[at + $i - (t1 - 2)];
+                let $value = $buf[at + $i] + to.center * x2 + to.near * (x1 + x3) + to.far * (x0 + x4);
+                $write;
+                x4 = x3;
+                x3 = x2;
+                x2 = x1;
+                x1 = x0;
+                $i += 1;
+            }
+        }
+    };
+}
+
+/// Filters the samples in place. It fails, and changes nothing, if `buf` ends before the last of them.
+pub fn filter_in_place(buf: &mut [MaybeNan<f32>], comb: Comb<'_>) -> Result<(), ()> {
+    if buf.len() < comb.at || buf.len() - comb.at < comb.n {
+        return Err(());
+    }
+    let zero = Sample::new(0.0);
+    if comb.fade.old.gain == zero && comb.fade.new.gain == zero {
+        return Ok(());
+    }
+    run!(buf, comb, i, value => buf[comb.at + i] = value);
+    Ok(())
+}
+
+/// Writes the filtered samples to the start of `out`. It fails, and changes nothing, if either slice is too short.
+pub fn filter_into(buf: &[MaybeNan<f32>], comb: Comb<'_>, out: &mut [MaybeNan<f32>]) -> Result<(), ()> {
+    if buf.len() < comb.at || buf.len() - comb.at < comb.n || out.len() < comb.n {
+        return Err(());
+    }
+    let mut done = 0;
+    let zero = Sample::new(0.0);
+    if comb.fade.old.gain != zero || comb.fade.new.gain != zero {
+        run!(buf, comb, i, value => out[i] = value);
+        done = i;
+    }
+    while done < comb.n {
+        out[done] = buf[comb.at + done];
+        done += 1;
+    }
+    Ok(())
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+#[partial]
+fn main() -> u8 {
+    // No window, both of `Tapset::Wide`, periods of 15, and 10 samples from 20.
+    let case = [2, 0, 0, 15, 0, 15, 0, 20, 0, 10, 0, 0, 63, 0, 63, 1, 2, 3, 4];
+    let tapset = Tapset::try_from(2).map_or(3, u8::from);
+    if tapset == 2 && cases::comb_cases(&case) > 3 { 0 } else { 1 }
+}

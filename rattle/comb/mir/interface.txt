@@ -1,0 +1,73 @@
+public_type comb::Tapset {
+    derive "Clone"
+    derive "Copy"
+    enum
+}
+public_impl comb "TryFrom<u8>" for "Tapset"
+public_impl comb "From<Tapset>" for "u8"
+public_type comb::Filter {
+    derive "Clone"
+    derive "Copy"
+    field "period" "usize" private invariant
+    field "gain" "Sample" private
+    field "tapset" "Tapset" private
+    ghost "reads_the_past"
+}
+public_fn comb::filter {
+    parameter "usize"
+    parameter "MaybeNan<f32>"
+    parameter "Tapset"
+    result "Filter"
+}
+public_type comb::Window {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "weights" "&'a [Sample]" private
+    ghost "covers_overlap"
+}
+public_impl comb "TryFrom<&'a [MaybeNan<f32>]>" for "Window<'a>"
+public_type comb::Fade {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "old" "Filter" private
+    field "new" "Filter" private
+    field "window" "Option<Window<'a>>" private
+}
+public_fn comb::fade {
+    lifetime "'a"
+    parameter "Filter"
+    parameter "Filter"
+    parameter "Option<Window<'a>>"
+    result "Fade<'a>"
+}
+public_type comb::Comb {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "fade" "Fade<'a>" private
+    field "at" "usize" private invariant
+    field "n" "usize" private invariant
+    ghost "has_old"
+    ghost "has_new"
+    ghost "has_overlap"
+}
+public_fn comb::comb {
+    lifetime "'a"
+    parameter "Fade<'a>"
+    parameter "usize"
+    parameter "usize"
+    result "Option<Comb<'a>>"
+}
+public_fn comb::filter_in_place {
+    parameter "&mut [MaybeNan<f32>]"
+    parameter "Comb<'_>"
+    result "Result<(), ()>"
+}
+public_fn comb::filter_into {
+    parameter "&[MaybeNan<f32>]"
+    parameter "Comb<'_>"
+    parameter "&mut [MaybeNan<f32>]"
+    result "Result<(), ()>"
+}

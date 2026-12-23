@@ -1,0 +1,262 @@
+//! One group's stream to a subscriber.
+//!
+//! The engine keeps the group in chunks, which don't always end with a frame, and a frame starts with its length. Then a
+//! second reader goes ahead to add that up.
+
+use crate::publish::Lost;
+use crate::wire::{VERSION, ticks};
+use moq_coding::StreamError;
+use moq_lite::{Group, Groups};
+use moq_track::engine::Engine;
+use moq_track::read::Step;
+use session_parts::talk::{Frames, HEAD_MAX};
+use std::time::Duration;
+use track_parts::table::Id;
+
+/// A chunk of up to so many bytes is copied behind its length, so that small frames go out in one write.
+const SMALL: usize = 512;
+
+/// How many chunks one step takes.
+const CHUNKS: u32 = 64;
+
+/// The number of a Group Stream.
+const KIND: u64 = 0;
+
+/// A frame whose length isn't known yet.
+#[derive(Clone, Copy)]
+struct Measure {
+    /// Its first chunk.
+    first: usize,
+    /// What it has so far.
+    sum: u64,
+}
+
+pub struct GroupOut {
+    pub frames: Frames,
+    /// The stream of its subscription.
+    pub publication: Id,
+    track: Id,
+    key: u64,
+    max_age: Option<Duration>,
+    reader: Id,
+    /// How many chunks the reader gave.
+    seen: u64,
+    scout: Option<Id>,
+    /// How many the scout gave.
+    ahead: u64,
+    measure: Option<Measure>,
+    /// What is written next of the reader's last chunk: where it starts, and how much is left.
+    at: usize,
+    left: usize,
+    /// What the subscriber has to hear of on its Subscribe Stream.
+    pub lost: Option<Lost>,
+}
+
+impl GroupOut {
+    /// Starts a group's stream. False if that can't be written.
+    pub fn new(frames: Frames, publication: Id, track: Id, key: u64, max_age: Option<Duration>, reader: Id) -> GroupOut {
+        GroupOut {
+            frames,
+            publication,
+            track,
+            key,
+            max_age,
+            reader,
+            seen: 0,
+            scout: None,
+            ahead: 0,
+            measure: None,
+            at: 0,
+            left: 0,
+            lost: None,
+        }
+    }
+
+    /// Says which group it is.
+    pub fn name(&mut self, subscribe: u64) {
+        if !self.frames.is_named() && self.frames.pipe().is_open() {
+            if !self.frames.group(KIND, &Group { subscribe, key: self.key, frame_start: 0 }, VERSION) {
+                self.give_up(StreamError::Internal);
+            }
+        }
+    }
+
+    /// Resets it. The reset may overtake the GROUP, so the Subscribe Stream names the group too.
+    fn give_up(&mut self, error: StreamError) {
+        self.left = 0;
+        if self.frames.pipe().is_open() {
+            let max_age = if error == StreamError::Old { self.max_age } else { None };
+            self.lost = Some(Lost { groups: Groups { start: self.key, end: self.key.saturating_add(1) }, max_age });
+            self.frames.pipe_mut().reset(error.to_code());
+        }
+    }
+
+    /// The subscriber or the session wants no more of it.
+    pub fn cancel(&mut self, code: u32) {
+        self.left = 0;
+        self.frames.pipe_mut().reset(code);
+    }
+
+    /// Why the reader didn't get all of the group.
+    fn cause(&self, engine: &Engine) -> StreamError {
+        // It is still there, so its time was up.
+        if self.max_age.is_some() && engine.group_size(self.track, self.key) > 0 {
+            StreamError::Old
+        } else {
+            StreamError::Evicted
+        }
+    }
+
+    /// The bytes to write next. None if there are none, or if the group went, which `wrote` finds out.
+    #[inline]
+    pub fn bytes<'a>(&'a self, engine: &'a Engine) -> &'a [u8] {
+        let pending = self.frames.pipe().pending();
+        if !pending.is_empty() || self.left == 0 {
+            return pending;
+        }
+        let Some(chunk) = engine.bytes(self.reader) else { return &[] };
+        match chunk.get(self.at..) {
+            Some(rest) => rest.split_at(rest.len().min(self.left)).0,
+            None => &[],
+        }
+    }
+
+    #[inline]
+    pub fn has_bytes(&self) -> bool {
+        self.left > 0 || self.frames.pipe().len() > 0
+    }
+
+    /// So many of `bytes` were written.
+    pub fn wrote(&mut self, engine: &Engine, count: usize) {
+        let first = count.min(self.frames.pipe().len());
+        self.frames.pipe_mut().wrote(first);
+        let rest = (count - first).min(self.left);
+        if rest as u64 <= self.frames.left() {
+            self.frames.lend(rest as u64);
+        }
+        self.at = self.at.saturating_add(rest);
+        self.left -= rest;
+        if self.left > 0 && engine.bytes(self.reader).is_none() {
+            let cause = self.cause(engine);
+            self.give_up(cause);
+        }
+    }
+
+    /// Starts a frame, or gives up.
+    fn start(&mut self, len: u64) {
+        let is_ready = self.frames.is_named() && self.frames.left() == 0 && self.frames.pipe().is_open();
+        if !is_ready || !self.frames.frame(len, VERSION) {
+            self.give_up(StreamError::Internal);
+        }
+    }
+
+    /// The reader's last chunk goes out.
+    fn lend(&mut self, engine: &Engine, len: usize) {
+        if len as u64 > self.frames.left() || !self.frames.pipe().is_open() {
+            return self.give_up(StreamError::Internal);
+        }
+        if len <= SMALL {
+            if let Some(bytes) = engine.bytes(self.reader) {
+                if bytes.len() as u64 <= self.frames.left() && self.frames.copy(bytes) {
+                    return;
+                }
+            }
+        }
+        self.at = 0;
+        self.left = len;
+    }
+
+    /// Goes on with the group for as long as there is room. Whether there may be more to do at once.
+    pub fn pump(&mut self, engine: &mut Engine, waker: u64) -> bool {
+        'chunks: for _ in 0..CHUNKS {
+            // Lent bytes go out before anything behind them.
+            if self.left > 0 || !self.frames.pipe().is_open() || self.frames.pipe().room() < HEAD_MAX {
+                return false;
+            }
+            if let Some(measure) = self.measure {
+                let step = match self.scout(engine) {
+                    Some(scout) => engine.poll(scout, waker),
+                    None => Step::End,
+                };
+                match step {
+                    Step::Wait(_) => return false,
+                    Step::Group(_) => {}
+                    Step::Chunk { len, last } => {
+                        self.ahead = self.ahead.saturating_add(1);
+                        if self.ahead > self.seen {
+                            let sum = measure.sum.saturating_add(len as u64);
+                            self.measure = if last { None } else { Some(Measure { first: measure.first, sum }) };
+                            if last {
+                                self.start(sum);
+                                self.lend(engine, measure.first);
+                            }
+                        }
+                    }
+                    _ => {
+                        let cause = self.cause(engine);
+                        self.give_up(cause);
+                    }
+                }
+                continue;
+            }
+            match engine.poll(self.reader, waker) {
+                Step::Wait(_) => return false,
+                Step::Chunk { len, last } => {
+                    self.seen = self.seen.saturating_add(1);
+                    if self.frames.left() == 0 && !last {
+                        self.measure = Some(Measure { first: len as usize, sum: len as u64 });
+                        continue;
+                    }
+                    if self.frames.left() == 0 {
+                        self.start(len as u64);
+                    }
+                    self.lend(engine, len as usize);
+                }
+                Step::Finished(_) => {
+                    if self.frames.is_named() && self.frames.left() == 0 {
+                        self.frames.finish();
+                    } else {
+                        self.give_up(StreamError::Internal);
+                    }
+                    return false;
+                }
+                _ => {
+                    let cause = self.cause(engine);
+                    self.give_up(cause);
+                }
+            }
+        }
+        true
+    }
+
+    fn scout(&mut self, engine: &mut Engine) -> Option<Id> {
+        if self.scout.is_none() {
+            self.scout = engine.open_reader(self.track, Some(self.key), self.key.saturating_add(1), ticks(self.max_age));
+        }
+        self.scout
+    }
+
+    /// The engine's readers go. Gives the stream back.
+    pub fn close(self, engine: &mut Engine) -> Frames {
+        let GroupOut {
+            frames,
+            publication: _,
+            track: _,
+            key: _,
+            max_age: _,
+            reader,
+            seen: _,
+            scout,
+            ahead: _,
+            measure: _,
+            at: _,
+            left: _,
+            lost: _,
+        } = self;
+        engine.close_reader(reader);
+        if let Some(scout) = scout {
+            engine.close_reader(scout);
+        }
+        frames
+    }
+}

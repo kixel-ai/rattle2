@@ -34,18 +34,29 @@ pub struct Table<T> {
     places: Vec<Option<Place<T>>>,
     free: Vec<u32>,
     serial: u64,
+    max: u32,
+    ghost bounded: { length places ≤ max },
 }
 
 impl<T> Table<T> {
     #[total]
     pub fn new() -> Table<T> {
-        Table { places: Vec::new(), free: Vec::new(), serial: 0 }
+        Table::bounded(u32::MAX)
     }
 
-    /// Gives a value back if there is no room: 2^32 are there, or 2^64 were.
+    /// One that never has more than `max` values.
+    #[total]
+    pub fn bounded(max: u32) -> Table<T>
+        ensures { result.max ≡ max }
+    {
+        Table { places: Vec::new(), free: Vec::new(), serial: 0, max }
+    }
+
+    /// Gives a value back if there is no room: `max` are there, or 2^64 were.
     #[total]
     pub fn insert(&mut self, value: T) -> Result<Id, T>
         ensures { elim result [ Ok _ ↦ ⊤ | Err it ↦ it ≡ value ] }
+        ensures bound { self.new.max ≡ self.old.max }
     {
         let serial = self.serial;
         let Some(next) = serial.checked_add(1) else { return Err(value) };
@@ -61,7 +72,10 @@ impl<T> Table<T> {
                 }
             }
         }
-        let Ok(slot) = u32::try_from(self.places.len()) else { return Err(value) };
+        let slot = u32::try_from(self.places.len()).unwrap_or(u32::MAX);
+        if slot >= self.max {
+            return Err(value);
+        }
         self.places.push(Some(Place { serial, value }));
         Ok(Id { slot, serial })
     }
@@ -77,7 +91,9 @@ impl<T> Table<T> {
 
     #[inline]
     #[total]
-    pub fn get_mut(&mut self, id: Id) -> Option<&mut T> {
+    pub fn get_mut(&mut self, id: Id) -> Option<&mut T>
+        ensures bound { self.new.max ≡ self.old.max }
+    {
         match self.places.get_mut(id.slot as usize) {
             Some(Some(place)) => if place.serial == id.serial { Some(&mut place.value) } else { None },
             _ => None,
@@ -85,7 +101,9 @@ impl<T> Table<T> {
     }
 
     #[total]
-    pub fn take(&mut self, id: Id) -> Option<T> {
+    pub fn take(&mut self, id: Id) -> Option<T>
+        ensures bound { self.new.max ≡ self.old.max }
+    {
         let place = self.places.get_mut(id.slot as usize)?;
         match place {
             Some(it) => {
@@ -102,7 +120,9 @@ impl<T> Table<T> {
 
     /// How many slots there are, to look at each with `at`.
     #[total]
-    pub fn slots(&self) -> u32 {
+    pub fn slots(&self) -> u32
+        ensures { (result ≡ length self.now.places) × (result ≤ self.now.max) }
+    {
         u32::try_from(self.places.len()).unwrap_or(u32::MAX)
     }
 
@@ -134,7 +154,7 @@ impl<T> Table<T> {
     pub fn destroy_empty(self)
         requires { self.places ≡ [] }
     {
-        let Table { places, free: _, serial: _ } = self;
+        let Table { places, free: _, serial: _, max: _ } = self;
         places.destroy_empty();
     }
 }

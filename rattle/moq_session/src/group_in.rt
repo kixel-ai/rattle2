@@ -1,0 +1,168 @@
+//! One group's stream from a publisher, which goes to the engine as it comes.
+
+use crate::wire::VERSION;
+use moq_coding::StreamError;
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_track::engine::{Engine, Taken};
+use session_parts::inbox::Inbox;
+use track_parts::table::Id;
+
+/// Where the stream is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum At {
+    /// Before a frame.
+    Frame,
+    /// So many bytes of a frame are missing.
+    Body(u64),
+    /// Before how far the group reaches.
+    Span,
+    /// After that.
+    Over,
+}
+
+#[derive(Drop)]
+pub struct GroupIn {
+    /// The stream of its subscription.
+    pub subscription: Id,
+    pub group: Id,
+    pub key: u64,
+    /// How many keys it covers.
+    pub span: u64,
+    at: At,
+    is_finished: bool,
+}
+
+/// Why a group's stream can't go on.
+pub enum Broken {
+    /// Only this group is lost.
+    Group(StreamError),
+    /// The publisher broke the track.
+    Track,
+}
+
+/// Reads a number that may come in pieces. Gives what is left of the bytes, too, and no number if there aren't enough.
+#[inline]
+pub fn number<'a>(inbox: &mut Inbox, bytes: &'a [u8]) -> (Option<u64>, &'a [u8]) {
+    if inbox.is_empty() {
+        let mut r = Decoder::new(bytes, VERSION.form());
+        if let Ok(it) = r.varint() {
+            return (Some(it), r.rest());
+        }
+    }
+    pieces(inbox, bytes)
+}
+
+/// Goes on with a number byte by byte.
+#[cold]
+fn pieces<'a>(inbox: &mut Inbox, bytes: &'a [u8]) -> (Option<u64>, &'a [u8]) {
+    let mut rest = bytes;
+    'bytes: while let Some((first, more)) = rest.split_first() {
+        rest = more;
+        inbox.take(&[*first]);
+        let mut r = Decoder::new(inbox.unread(), VERSION.form());
+        if let Ok(it) = r.varint() {
+            inbox.skip(r.position());
+            return (Some(it), rest);
+        }
+    }
+    (None, rest)
+}
+
+impl GroupIn {
+    pub fn new(subscription: Id, group: Id, key: u64) -> GroupIn {
+        GroupIn { subscription, group, key, span: 1, at: At::Frame, is_finished: false }
+    }
+
+    /// Writes what came into the engine.
+    pub fn hear(&mut self, engine: &mut Engine, inbox: &mut Inbox, bytes: &[u8]) -> Result<(), Broken> {
+        let mut rest = bytes;
+        let mut left = bytes.len();
+        // Each round takes a byte at least.
+        'rest: while left > 0 && !rest.is_empty() {
+            left -= 1;
+            match self.at {
+                At::Frame => {
+                    let (record, more) = number(inbox, rest);
+                    rest = more;
+                    match record {
+                        None => {}
+                        Some(0) => self.at = At::Span,
+                        Some(1) => self.write(engine, &[], true)?,
+                        Some(record) => self.at = At::Body(record - 1),
+                    }
+                }
+                At::Body(len) => {
+                    let count = rest.len().min(usize::try_from(len).unwrap_or(usize::MAX));
+                    let (body, more) = rest.split_at(count);
+                    rest = more;
+                    let len = len.saturating_sub(count as u64);
+                    self.write(engine, body, len == 0)?;
+                    self.at = if len == 0 { At::Frame } else { At::Body(len) };
+                }
+                At::Span => {
+                    let (delta, more) = number(inbox, rest);
+                    rest = more;
+                    if let Some(delta) = delta {
+                        self.span = delta.max(1);
+                        self.at = At::Over;
+                    }
+                }
+                At::Over => return Err(Broken::Track),
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, engine: &mut Engine, bytes: &[u8], last: bool) -> Result<(), Broken> {
+        match engine.write(self.group, bytes, last) {
+            Some(Taken::All) => Ok(()),
+            // The engine doesn't say when it has room again.
+            Some(Taken::Part(_)) => Err(Broken::Group(StreamError::Evicted)),
+            None => Err(Broken::Group(StreamError::Evicted)),
+        }
+    }
+
+    /// The rest of the group doesn't come. Nothing happens to one that is finished.
+    pub fn close(&mut self, engine: &mut Engine) {
+        if !self.is_finished {
+            self.is_finished = true;
+            engine.abort(self.group);
+        }
+    }
+
+    /// All of the group came.
+    pub fn finish(&mut self, engine: &mut Engine) {
+        self.is_finished = true;
+        engine.finish(self.group);
+    }
+
+    /// The stream ended. False if that was in the middle of something.
+    pub fn is_whole(&self, inbox: &Inbox) -> bool {
+        inbox.is_empty() && matches!(self.at, At::Frame | At::Over)
+    }
+}
+
+/// Reads the GROUP that starts a stream, which may come in pieces.
+pub fn head<'a>(inbox: &mut Inbox, bytes: &'a [u8]) -> (Result<Option<moq_lite::Group>, DecodeError>, &'a [u8]) {
+    let mut rest = bytes;
+    if inbox.is_empty() {
+        let mut r = Decoder::new(rest, VERSION.form());
+        if let Ok(it) = moq_lite::message::decode(&mut r, VERSION) {
+            return (Ok(Some(it)), r.rest());
+        }
+    }
+    'bytes: while let Some((first, more)) = rest.split_first() {
+        rest = more;
+        inbox.take(&[*first]);
+        let mut r = Decoder::new(inbox.unread(), VERSION.form());
+        match moq_lite::message::decode(&mut r, VERSION) {
+            Ok(it) => {
+                inbox.skip(r.position());
+                return (Ok(Some(it)), rest);
+            }
+            Err(DecodeError::Short) => {}
+            Err(error) => return (Err(error), rest),
+        }
+    }
+    (Ok(None), rest)
+}

@@ -1,0 +1,232 @@
+//! The subscriber's half: one subscription of ours, which writes a track's groups into the engine.
+
+use crate::wire::{VERSION, place};
+use moq_coding::StreamError;
+use moq_coding::coding::DecodeError;
+use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeResponse, SubscribeUpdate};
+use moq_track::engine::Engine;
+use session_parts::cover::Cover;
+use session_parts::pipe::Pipe;
+use session_parts::talk::Asks;
+use std::collections::BTreeMap;
+use track_parts::table::Id;
+
+/// Why a subscription is over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Every group came, or was given up by name.
+    Complete,
+    /// This side wants no more of it.
+    Unsubscribed,
+    /// The peer refused or ended it, or broke its rules, with this code.
+    Refused(u32),
+}
+
+pub struct Subscription {
+    pub asks: Asks,
+    /// Our name for it.
+    pub id: u64,
+    /// Where its groups go.
+    pub track: Id,
+    /// The Track Stream that asks for its properties.
+    pub info: Option<Id>,
+    /// They came, so its frames can be read.
+    pub has_info: bool,
+    ranges: LiveRanges,
+    /// The one live range, and the first group it asked for if that is known.
+    range: u64,
+    asked: Option<u64>,
+    is_resolved: bool,
+    /// Some range was answered, maybe one that was replaced meanwhile.
+    is_started: bool,
+    /// Where the publisher started. What is before that isn't owed.
+    from: Option<u64>,
+    /// Before this group.
+    until: u64,
+    /// The publisher's end of the track.
+    end: Option<u64>,
+    cover: Cover,
+    pub outcome: Option<Outcome>,
+}
+
+/// The first group that a range names.
+fn first(range: &Range) -> Option<u64> {
+    place(range)?.start
+}
+
+impl Subscription {
+    /// The caller says SUBSCRIBE.
+    pub fn new(asks: Asks, id: u64, track: Id, range: Range) -> Subscription {
+        let mut ranges = Vec::new();
+        ranges.push(range);
+        Subscription {
+            asks,
+            id,
+            track,
+            info: None,
+            has_info: false,
+            ranges: LiveRanges::new(VERSION, ranges.as_slice()),
+            range: 0,
+            asked: first(&range),
+            is_resolved: false,
+            is_started: false,
+            from: None,
+            until: until(&range),
+            end: None,
+            cover: Cover::new(),
+            outcome: None,
+        }
+    }
+
+    /// Asks for another priority or another end. False if there is nothing to change any more, or no room to say so.
+    pub fn update(&mut self, priority: i8, end: Option<u64>) -> bool {
+        if self.outcome.is_some() || !self.asks.is_asked() || !self.asks.pipe().is_open() {
+            return false;
+        }
+        let Some(live) = self.ranges.get(self.range).copied() else { return false };
+        let mut range = Range { priority, ..live };
+        if end != place(&live).map(|it| it.end).filter(|it| *it != u64::MAX) {
+            range.end = match end {
+                Some(group) => Some(Anchor::Absolute(Position { group, frame: 0 })),
+                None => None,
+            };
+            // What came isn't asked for again.
+            if let Some(from) = self.from {
+                range.start = Some(Anchor::Absolute(Position { group: self.cover.first_missing(from), frame: 0 }));
+            }
+        }
+        let mut ranges = self.ranges.clone();
+        let mut keys = BTreeMap::new();
+        keys.insert(self.range, 0);
+        let Ok((edit, added)) = ranges.edit_keyed(&[(0, range)], &keys) else { return false };
+        let policy = range.policy();
+        let msg = SubscribeUpdate {
+            wanted_group: None,
+            priority: policy.priority,
+            max_delay: None,
+            ranges: edit,
+            order: policy.order,
+        };
+        if !self.asks.update(&msg, VERSION) {
+            return false;
+        }
+        self.ranges = ranges;
+        if let [(id, _)] = added.as_slice() {
+            self.range = *id;
+            self.asked = first(&range);
+            self.is_resolved = false;
+            self.until = until(&range);
+        }
+        true
+    }
+
+    /// Accounts for groups, so that they aren't waited for.
+    pub fn account(&mut self, start: u64, end: u64) {
+        // If there are too many gaps, the lowest is given up.
+        let _ = self.cover.insert(start, end);
+    }
+
+    /// Whether the track has such a group. One that is accounted for may still come, as an earlier range got it.
+    pub fn has(&self, key: u64) -> bool {
+        match self.end {
+            Some(end) => key < end,
+            None => true,
+        }
+    }
+
+    /// Hears an answer. An error closes the session.
+    pub fn hear(&mut self, answer: SubscribeResponse) -> Result<(), DecodeError> {
+        match answer {
+            SubscribeResponse::Start(it) => {
+                if !self.ranges.assigned(it.id) || (it.id == self.range && self.is_resolved) {
+                    return Err(DecodeError::InvalidValue);
+                }
+                self.is_started = true;
+                if it.id != self.range {
+                    return Ok(());
+                }
+                let follows = match self.ranges.get(it.id) {
+                    Some(range) => range.follows_live(),
+                    None => false,
+                };
+                if follows && it.largest == Edge::Unknown {
+                    return Err(DecodeError::InvalidValue);
+                }
+                self.is_resolved = true;
+                let start = it.start.unwrap_or(self.until);
+                match self.from {
+                    None => self.from = Some(start),
+                    Some(from) => {
+                        if let Some(asked) = self.asked {
+                            self.account(asked.max(from), start);
+                        }
+                    }
+                }
+            }
+            SubscribeResponse::End(it) => {
+                if self.end.is_some() {
+                    return Err(DecodeError::InvalidValue);
+                }
+                self.end = Some(it.group);
+            }
+            SubscribeResponse::Drop(it) => self.lose(it.groups)?,
+            SubscribeResponse::Skip(it) => self.lose(it.groups)?,
+            SubscribeResponse::Old(it) => self.lose(it.groups)?,
+            SubscribeResponse::Ok(_) => return Err(DecodeError::Version),
+        }
+        Ok(())
+    }
+
+    fn lose(&mut self, groups: Groups) -> Result<(), DecodeError> {
+        if !self.is_started {
+            return Err(DecodeError::InvalidValue);
+        }
+        self.account(groups.start, groups.end);
+        Ok(())
+    }
+
+    /// No more groups come to its track. Those that did stay, until the caller closes it.
+    pub fn close(self, engine: &mut Engine) -> Pipe {
+        let Subscription {
+            asks,
+            id: _,
+            track,
+            info: _,
+            has_info: _,
+            ranges: _,
+            range: _,
+            asked: _,
+            is_resolved: _,
+            is_started: _,
+            from: _,
+            until: _,
+            end: _,
+            cover: _,
+            outcome,
+        } = self;
+        if outcome.is_none() {
+            engine.finish_track(track);
+        }
+        asks.into_pipe()
+    }
+
+    /// Whether nothing more is owed.
+    pub fn is_settled(&self) -> bool {
+        if self.end == Some(0) {
+            return true;
+        }
+        let bound = self.end.unwrap_or(u64::MAX).min(self.until);
+        match self.from {
+            Some(from) => self.is_resolved && bound != u64::MAX && self.cover.has_all(from, bound),
+            None => false,
+        }
+    }
+}
+
+/// The group before which a range ends.
+fn until(range: &Range) -> u64 {
+    match place(range) {
+        Some(it) => it.end,
+        None => u64::MAX,
+    }
+}

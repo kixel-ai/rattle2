@@ -1,0 +1,341 @@
+//! The publisher's half: one subscription of the peer's, which finds a track's groups and opens a stream for each.
+
+use crate::wire::{Placed, VERSION, place, ticks};
+use moq_coding::StreamError;
+use moq_coding::coding::DecodeError;
+use moq_lite::{Edge, Groups, Largest, LiveRanges, Policy, Position, Range, RangeEdit};
+use moq_track::engine::Engine;
+use moq_track::read::Step;
+use session_parts::cover::{Cover, RUNS_MAX};
+use session_parts::talk::{ANSWER_MAX, Answers};
+use std::time::Duration;
+use track_parts::table::Id;
+
+/// How many groups of a subscription are open or not yet named as lost, at once.
+pub const GROUPS_MAX: usize = 32;
+
+/// Groups that the subscriber won't get, and how old they could be if that is why.
+#[derive(Clone, Copy)]
+pub struct Lost {
+    pub groups: Groups,
+    pub max_age: Option<Duration>,
+}
+
+/// What came of looking for more to do.
+pub enum Pumped {
+    /// Nothing, until something changes.
+    Idle,
+    /// There may be more.
+    Again,
+    /// This group needs a stream, on which the reader has its frames.
+    Open { reader: Id, key: u64 },
+    /// The subscription can't go on.
+    Failed(StreamError),
+}
+
+pub struct Publication {
+    pub answers: Answers,
+    /// The subscriber's name for it.
+    pub id: u64,
+    pub track: Id,
+    ranges: LiveRanges,
+    /// The one live range.
+    range: u64,
+    placed: Placed,
+    pub policy: Policy,
+    /// Waits for the next group.
+    finder: Option<Id>,
+    /// Where the range starts.
+    from: u64,
+    /// What is before this group was found or is lost.
+    next: u64,
+    /// The range has its answer.
+    is_resolved: bool,
+    /// All of its groups were found.
+    is_done: bool,
+    /// The groups that got a stream, or were given up.
+    sent: Cover,
+    lost: Vec<Lost>,
+    /// Its groups' streams.
+    live: usize,
+    ghost few: { length lost ≤ types.publish-GROUPS_MAX },
+}
+
+/// The newest group of a track, how many frames it has, and whether it ended.
+fn largest(engine: &mut Engine, track: Id) -> Edge {
+    let Some(newest) = engine.next_key(track).unwrap_or(0).checked_sub(1) else { return Edge::Empty };
+    let mut frames: u64 = 0;
+    let mut ended = false;
+    if let Some(reader) = engine.open_reader(track, Some(newest), newest.saturating_add(1), u64::MAX) {
+        let mut left = u64::MAX;
+        'frames: while left > 0 {
+            left -= 1;
+            match engine.poll(reader, 0) {
+                Step::Chunk { len: _, last } => frames = frames.saturating_add(last as u64),
+                Step::Group(_) | Step::Shed(_) => {}
+                Step::Finished(_) => {
+                    ended = true;
+                    break;
+                }
+                _ => break,
+            }
+        }
+        engine.close_reader(reader);
+    }
+    Edge::Largest(Largest { position: Position { group: newest, frame: frames.saturating_sub(1) }, ended })
+}
+
+/// The one live range, if there is one and the engine has such.
+fn only(ranges: &LiveRanges) -> Option<(u64, Range, Placed)> {
+    let numbered = ranges.numbered();
+    let [(id, range)] = numbered.as_slice() else { return None };
+    Some((*id, *range, place(range)?))
+}
+
+impl Publication {
+    /// Serves the ranges of a SUBSCRIBE. Gives the stream back if it can't.
+    pub fn new(engine: &Engine, answers: Answers, id: u64, track: Id, ranges: &[Range]) -> Result<Publication, Answers> {
+        let ranges = LiveRanges::new(VERSION, ranges);
+        let Some((range, asked, placed)) = only(&ranges) else { return Err(answers) };
+        let mut it = Publication {
+            answers,
+            id,
+            track,
+            ranges,
+            range,
+            placed,
+            policy: asked.policy(),
+            finder: None,
+            from: 0,
+            next: 0,
+            is_resolved: false,
+            is_done: false,
+            sent: Cover::new(),
+            lost: Vec::new(),
+            live: 0,
+        };
+        it.restart(engine);
+        Ok(it)
+    }
+
+    /// Looks for groups from where the range starts.
+    fn restart(&mut self, engine: &Engine) {
+        self.from = match self.placed.start {
+            Some(start) => start,
+            None => engine.next_key(self.track).unwrap_or(0).saturating_sub(1),
+        };
+        self.next = self.from;
+        self.is_resolved = false;
+        self.is_done = false;
+    }
+
+    /// Changes the ranges. An error of the message closes the session, and one of the stream only ends this subscription.
+    pub fn update(&mut self, engine: &mut Engine, edit: RangeEdit) -> Result<Result<(), StreamError>, DecodeError> {
+        self.ranges.apply(edit)?;
+        let Some((id, range, placed)) = only(&self.ranges) else { return Ok(Err(StreamError::NotSupported)) };
+        self.policy = range.policy();
+        self.placed = placed;
+        // It has the old age, or looks elsewhere.
+        self.stop(engine);
+        if id != self.range {
+            self.range = id;
+            self.restart(engine);
+        }
+        Ok(Ok(()))
+    }
+
+    /// Finds no more groups.
+    pub fn stop(&mut self, engine: &mut Engine) {
+        if let Some(finder) = self.finder.take() {
+            engine.close_reader(finder);
+        }
+    }
+
+    /// One of its groups' streams ended, and maybe not with all of the group.
+    pub fn end_group(&mut self, lost: Option<Lost>) {
+        self.live = self.live.saturating_sub(1);
+        if let Some(lost) = lost {
+            // `pump` leaves room for each that is open.
+            if self.lost.len() < GROUPS_MAX {
+                self.lost.push(lost);
+            }
+        }
+    }
+
+    /// Whether it named all that was lost, or has no room for that.
+    fn name_lost(&mut self) -> Result<bool, StreamError> {
+        'lost: while let Some(lost) = self.lost.last().copied() {
+            if !self.answers.is_started() || !self.answers.pipe().is_open() || self.answers.pipe().room() < ANSWER_MAX {
+                return Ok(false);
+            }
+            if !self.answers.give_up(lost.groups, lost.max_age, VERSION) {
+                return Err(StreamError::Internal);
+            }
+            self.lost.pop();
+        }
+        Ok(true)
+    }
+
+    /// Says where the range starts: at `found`, or before that at a group which an earlier range got, as its stream may still
+    /// be on its way. The groups before that are accounted for with it.
+    fn resolve(&mut self, found: Option<u64>, end: u64, largest: Edge) -> Result<(), StreamError> {
+        if self.is_resolved {
+            return Ok(());
+        }
+        let start = self.sent.first(self.from, found.unwrap_or(end)).or(found);
+        if !self.answers.owes(self.range) || !self.answers.pipe().is_open() {
+            return Err(StreamError::Internal);
+        }
+        if !self.answers.start(self.range, start, largest, VERSION) {
+            return Err(StreamError::Internal);
+        }
+        self.is_resolved = true;
+        self.next = start.unwrap_or(end);
+        Ok(())
+    }
+
+    /// The groups up to `end` won't get a stream. Names those that didn't get one, and weren't named before.
+    fn pass(&mut self, end: u64) -> Result<(), StreamError> {
+        let start = self.next;
+        self.next = start.max(end);
+        if !self.is_resolved {
+            // The answer's start accounts for them.
+            return Ok(());
+        }
+        'runs: for _ in 0..=RUNS_MAX {
+            let Some((start, end)) = self.sent.missing(start, end) else { return Ok(()) };
+            if self.lost.len() >= GROUPS_MAX {
+                break;
+            }
+            self.lost.push(Lost { groups: Groups { start, end }, max_age: None });
+            self.account(start, end)?;
+        }
+        Err(StreamError::TooFarBehind)
+    }
+
+    /// Accounts for groups that got a stream or a name.
+    fn account(&mut self, start: u64, end: u64) -> Result<(), StreamError> {
+        // Too many updates left too many pieces.
+        if self.sent.insert(start, end).is_some() { Err(StreamError::TooFarBehind) } else { Ok(()) }
+    }
+
+    /// Takes one step: names what is lost, answers a range, finds a group, or ends the stream.
+    pub fn pump(&mut self, engine: &mut Engine, waker: u64) -> Pumped {
+        match self.pump_or_fail(engine, waker) {
+            Ok(it) => it,
+            Err(error) => Pumped::Failed(error),
+        }
+    }
+
+    fn pump_or_fail(&mut self, engine: &mut Engine, waker: u64) -> Result<Pumped, StreamError> {
+        if !self.answers.pipe().is_open() || !self.name_lost()? {
+            return Ok(Pumped::Idle);
+        }
+        if self.is_done {
+            if self.live == 0 && self.answers.is_heard() && (self.answers.is_started() || self.answers.is_ended()) {
+                self.answers.finish();
+            }
+            return Ok(Pumped::Idle);
+        }
+        // For a START and an END.
+        if self.live >= GROUPS_MAX || self.answers.pipe().room() < 2 * ANSWER_MAX {
+            return Ok(Pumped::Idle);
+        }
+        let finder = match self.finder {
+            Some(it) => it,
+            None => {
+                let budget = ticks(self.placed.max_age);
+                let Some(it) = engine.open_reader(self.track, Some(self.next), self.placed.end, budget) else {
+                    return Err(StreamError::NotFound);
+                };
+                self.finder = Some(it);
+                it
+            }
+        };
+        match engine.poll(finder, waker) {
+            Step::Wait(_) => {
+                if self.placed.is_oldest && engine.next_key(self.track) == Some(0) {
+                    self.resolve(Some(0), 0, Edge::Empty)?;
+                }
+                Ok(Pumped::Idle)
+            }
+            Step::Group(key) => {
+                if !self.is_resolved {
+                    let largest = largest(engine, self.track);
+                    self.resolve(Some(key), key, largest)?;
+                }
+                self.pass(key)?;
+                self.next = key.saturating_add(1);
+                if self.sent.contains(key) {
+                    self.stop(engine);
+                    return Ok(Pumped::Again);
+                }
+                self.account(key, key.saturating_add(1))?;
+                self.finder = None;
+                self.live = self.live.saturating_add(1);
+                Ok(Pumped::Open { reader: finder, key })
+            }
+            Step::Skipped(last) | Step::Dropped(last) => {
+                self.pass(last.saturating_add(1).min(self.placed.end))?;
+                Ok(Pumped::Again)
+            }
+            Step::End => {
+                self.end(engine)?;
+                Ok(Pumped::Again)
+            }
+            // It is in no group.
+            _ => Err(StreamError::Internal),
+        }
+    }
+
+    /// The track or the range has no more groups.
+    fn end(&mut self, engine: &mut Engine) -> Result<(), StreamError> {
+        self.stop(engine);
+        if self.next < self.placed.end {
+            // It was closed, with all that it had.
+            let Some(end) = engine.next_key(self.track) else { return Err(StreamError::Evicted) };
+            if end > 0 {
+                let largest = largest(engine, self.track);
+                self.resolve(None, end, largest)?;
+                self.pass(end)?;
+            }
+            if !self.answers.is_ended() && self.answers.pipe().is_open() && (end == 0 || self.answers.is_started()) {
+                if !self.answers.end(end, VERSION) {
+                    return Err(StreamError::Internal);
+                }
+            }
+        } else {
+            let largest = largest(engine, self.track);
+            self.resolve(None, self.placed.end, largest)?;
+            self.pass(self.placed.end)?;
+        }
+        self.is_done = true;
+        Ok(())
+    }
+
+    pub fn max_age(&self) -> Option<Duration> {
+        self.placed.max_age
+    }
+
+    /// What is left of it once it ended.
+    pub fn into_answers(self) -> Answers {
+        let Publication {
+            answers,
+            id: _,
+            track: _,
+            ranges: _,
+            range: _,
+            placed: _,
+            policy: _,
+            finder: _,
+            from: _,
+            next: _,
+            is_resolved: _,
+            is_done: _,
+            sent: _,
+            lost: _,
+            live: _,
+        } = self;
+        answers
+    }
+}

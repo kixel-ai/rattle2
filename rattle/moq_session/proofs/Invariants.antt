@@ -1,0 +1,88 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_session.crate.given use
+    group_in-head-given, group_in-impl-GroupIn-hear-given, group_in-pieces-given, group_out-impl-GroupOut-pump-given,
+    hear-impl-Session-hear_info-given, hear-impl-Session-recv_message-given, hear-impl-Session-withdraw-given,
+    publish-impl-Publication-name_lost-given, publish-largest-given, session-impl-Session-close-given,
+    session-impl-Session-conclude-given, session-impl-Session-held-given, session-impl-Session-is_quiet-given,
+    session-impl-Session-offer-given, session-impl-Session-unpublish-given, track_parts-table-Table-is_parametric-goal
+from Rattle.moq_session.specs use Whole
+from Rattle.moq_session.types use publish-GROUPS_MAX
+from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
+from native.List use length-map
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+
+-- A bound on how many there are says nothing of what they are.
+pub track_parts-table-Table-is_parametric {𝓁} : track_parts-table-Table-is_parametric-goal {𝓁}
+track_parts-table-Table-is_parametric = grind length-map
+
+abbrev pub group_in-pieces {𝓁} : group_in-pieces-given {𝓁, _}
+group_in-pieces = record {
+  bytes = λ _. 0 ≤ 0;
+  bytes-measure = λ now. length now.rest;
+}
+
+abbrev pub group_in-head {𝓁} : group_in-head-given {𝓁, _}
+group_in-head = record {
+  bytes = λ _. 0 ≤ 0;
+  bytes-measure = λ now. length now.rest;
+}
+
+abbrev pub group_in-impl-GroupIn-hear {𝓁} : group_in-impl-GroupIn-hear-given {𝓁, _}
+group_in-impl-GroupIn-hear = record {
+  rest = λ _. 0 ≤ 0;
+  rest-measure = λ now. now.left;
+}
+
+abbrev pub group_out-impl-GroupOut-pump {𝓁} : group_out-impl-GroupOut-pump-given {𝓁, _}
+group_out-impl-GroupOut-pump = record { chunks = λ _. 0 ≤ 0; }
+
+abbrev pub hear-impl-Session-hear_info {𝓁} : hear-impl-Session-hear_info-given {𝓁, _}
+hear-impl-Session-hear_info = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub hear-impl-Session-recv_message {𝓁} : hear-impl-Session-recv_message-given {𝓁, _}
+hear-impl-Session-recv_message = record {
+  messages = λ now. Whole now.self.old;
+  messages-measure = λ now. now.left;
+}
+
+abbrev pub hear-impl-Session-withdraw {𝓁} : hear-impl-Session-withdraw-given {𝓁, _}
+hear-impl-Session-withdraw = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub publish-impl-Publication-name_lost {𝓁} : publish-impl-Publication-name_lost-given {𝓁, _}
+publish-impl-Publication-name_lost = record {
+  lost = λ now. length now.self.old.lost ≤ publish-GROUPS_MAX;
+  lost-measure = λ now. length now.self.lost;
+}
+
+abbrev pub publish-largest {𝓁} : publish-largest-given {𝓁, _}
+publish-largest = record {
+  frames = λ _. 0 ≤ 0;
+  frames-measure = λ now. now.left;
+}
+
+abbrev pub session-impl-Session-close {𝓁} : session-impl-Session-close-given {𝓁, _}
+session-impl-Session-close = record {
+  streams = λ _. 0 ≤ 0;
+  streams-measure = λ now. length now.streams.places;
+}
+
+abbrev pub session-impl-Session-conclude {𝓁} : session-impl-Session-conclude-given {𝓁, _}
+session-impl-Session-conclude = record { streams = λ now. Whole now.self.old; }
+
+-- Each stream holds no more than its share.
+abbrev pub session-impl-Session-held {𝓁} : session-impl-Session-held-given {𝓁, _}
+session-impl-Session-held = record { streams = λ now. now.held ≤ now.slot * (inbox-IN_MAX + pipe-OUT_MAX); }
+
+abbrev pub session-impl-Session-is_quiet {𝓁} : session-impl-Session-is_quiet-given {𝓁, _}
+session-impl-Session-is_quiet = record { streams = λ _. 0 ≤ 0; }
+
+abbrev pub session-impl-Session-offer {𝓁} : session-impl-Session-offer-given {𝓁, _}
+session-impl-Session-offer = record { offers = λ _. 0 ≤ 0; }
+
+abbrev pub session-impl-Session-unpublish {𝓁} : session-impl-Session-unpublish-given {𝓁, _}
+session-impl-Session-unpublish = record {
+  offers = λ now. Whole now.self.old;
+  offers-measure = λ now. length now.self.offers - now.at;
+}

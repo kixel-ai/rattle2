@@ -1,0 +1,24 @@
+//! One path of a moq-lite session, for one owner and without IO: a track is subscribed to and published.
+//!
+//! It is a program because Rattle gives only a program a verdict, and only a verdict has the MIR that `mir2rs` translates
+//! to `generated/moq_session`.
+#![total]
+
+pub mod cases;
+pub mod edge;
+mod group_in;
+mod group_out;
+mod hear;
+mod publish;
+pub mod session;
+mod stream;
+pub mod subscribe;
+mod wire;
+
+pub use cases::{pair_cases, peer_cases};
+
+/// 0 if the cases find nothing wrong.
+fn main() -> u8 {
+    let bytes = &[80, 73, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
+    if pair_cases(bytes) == 0 || peer_cases(bytes) == 0 { 1 } else { 0 }
+}

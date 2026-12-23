@@ -105,3 +105,39 @@ fn conditions_are_names_or_features() {
     assert!(conditions(&["--off", "unix"]).is_err());
     assert!(conditions(&["--on", "test"]).is_err());
 }
+
+#[test]
+fn neither_lints_of_other_builds_nor_sized_stay() {
+    let stripped = |text: &str| {
+        let conditions = conditions(&["--off", "feature=async"]).unwrap();
+        let options = conditions::Options {
+            conditions: &conditions,
+            removes_debug_asserts: true,
+        };
+        without_lints_and_sized(&conditions::run(text, &options).unwrap().unwrap()).unwrap()
+    };
+    // As in moq-net.
+    let lint =
+        "#[cfg_attr(not(any(feature = \"async\", test)), expect(dead_code, reason = \"a\"))]\n";
+    assert_eq!(stripped(&format!("{lint}fn f() {{}}\n")), "fn f() {}\n");
+    assert_eq!(
+        stripped("#![cfg_attr(not(test), warn(clippy::panic))]\nfn f() {}\n"),
+        "fn f() {}\n"
+    );
+    assert_eq!(
+        stripped("#[cfg_attr(test, allow(dead_code), derive(Clone))]\nstruct A;\n"),
+        "#[cfg_attr(test, derive(Clone))]\nstruct A;\n"
+    );
+
+    for (old, new) in [
+        ("trait A<V>: Sized {}", "trait A<V> {}"),
+        ("trait A: Sized + B {}", "trait A: B {}"),
+        ("trait A: B + Sized + C + Sized {}", "trait A: B + C {}"),
+        ("trait A: Sized + Sized {}", "trait A {}"),
+        ("fn f<T: Sized>() {}", "fn f<T>() {}"),
+        ("fn f<T: ?Sized>() {}", "fn f<T: ?Sized>() {}"),
+        ("fn f() where A: Sized {}", "fn f() where A: Sized {}"),
+    ] {
+        assert_eq!(stripped(old), new);
+    }
+}

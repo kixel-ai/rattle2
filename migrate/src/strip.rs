@@ -1,13 +1,14 @@
-//! A `.rt` file has no condition but `cfg(test)`, and always runs a `debug_assert!`.
+//! A `.rt` file has no condition but `cfg(test)`, always runs a `debug_assert!`, and has neither lints nor `Sized`.
 
 use crate::Outcome;
 use crate::cfg::{Conditions, Target};
-use crate::conditions;
+use crate::conditions::{self, Condition};
 use crate::edit::{self, Edit};
 use crate::files;
 use crate::layout;
 use crate::view::{Source, SyntaxProblem};
-use ra_ap_syntax::SyntaxKind;
+use ra_ap_syntax::ast::{self, AstNode};
+use ra_ap_syntax::{Direction, SyntaxKind, TextRange};
 use std::path::{Path, PathBuf};
 
 /// The lints, which Rattle doesn't have.
@@ -79,7 +80,51 @@ fn conditions(options: &[&str]) -> Result<Conditions, String> {
     Ok(all)
 }
 
-fn without_lints(text: &str) -> Result<String, SyntaxProblem> {
+/// Whether an attribute's text, without its brackets, is this one.
+fn is(written: &str, name: &str) -> bool {
+    written
+        .strip_prefix(name)
+        .is_some_and(|rest| rest.is_empty() || rest.trim_start().starts_with(['(', ']', '=']))
+}
+
+fn is_lint(written: &str) -> bool {
+    LINTS.iter().any(|it| is(written, it))
+}
+
+/// What to delete of a list of bounds so that it doesn't have `Sized`, which each type is in Rattle.
+fn sized(list: &ast::TypeBoundList) -> Vec<TextRange> {
+    let bounds: Vec<_> = list.bounds().map(|it| it.syntax().clone()).collect();
+    let is_sized: Vec<_> = bounds.iter().map(|it| it.text() == "Sized").collect();
+    let range = |it: usize| bounds[it].text_range();
+    let Some(last) = is_sized.iter().rposition(|it| !it) else {
+        // Elsewhere a bound has to be there, so Rattle names those.
+        let parent = list.syntax().parent().map(|it| it.kind());
+        if !matches!(parent, Some(SyntaxKind::TRAIT | SyntaxKind::TYPE_PARAM)) {
+            return Vec::new();
+        }
+        let colon = list
+            .syntax()
+            .siblings_with_tokens(Direction::Prev)
+            .find(|it| it.kind() == SyntaxKind::COLON);
+        let end = list.syntax().text_range().end();
+        return colon
+            .map(|it| TextRange::new(it.text_range().start(), end))
+            .into_iter()
+            .collect();
+    };
+    let mut ranges: Vec<_> = (0..last)
+        .filter(|&it| is_sized[it])
+        .map(|it| TextRange::new(range(it).start(), range(it + 1).start()))
+        .collect();
+    ranges.push(TextRange::new(
+        range(last).end(),
+        range(bounds.len() - 1).end(),
+    ));
+    ranges.retain(|it| !it.is_empty());
+    ranges
+}
+
+fn without_lints_and_sized(text: &str) -> Result<String, SyntaxProblem> {
     let source = Source::parse(text)?;
     let mut edits = Vec::new();
     for view in &source.views {
@@ -88,12 +133,7 @@ fn without_lints(text: &str) -> Result<String, SyntaxProblem> {
                 .range_of(&node)
                 .expect("a view gives nodes of the file");
             let written = text[range.clone()].trim_start_matches(['#', '!', '[', ' ']);
-            let is = |name: &str| {
-                written
-                    .strip_prefix(name)
-                    .is_some_and(|rest| rest.trim_start().starts_with(['(', ']', '=']))
-            };
-            if is("path") {
+            if is(written, "path") {
                 let message =
                     "a .rt file can't have `#[path]`, so move the module to its own place"
                         .to_owned();
@@ -102,8 +142,31 @@ fn without_lints(text: &str) -> Result<String, SyntaxProblem> {
                     message,
                 });
             }
-            if LINTS.iter().any(|it| is(it)) {
+            if is_lint(written) {
                 edits.push(Edit::delete(layout::lines(text, range)).tidy());
+            } else if let Some(Condition::Attributes(predicate, attributes)) =
+                conditions::condition(&node)
+            {
+                // Its condition is about tests, or it would be gone.
+                let kept: Vec<_> = attributes.iter().filter(|it| !is_lint(it)).collect();
+                if kept.is_empty() {
+                    edits.push(Edit::delete(layout::lines(text, range)).tidy());
+                } else if kept.len() < attributes.len() {
+                    let open = if text[range.start..].starts_with("#!") {
+                        "#!["
+                    } else {
+                        "#["
+                    };
+                    let kept: Vec<_> = kept.iter().map(|it| it.as_str()).collect();
+                    let new = format!("{open}cfg_attr({predicate}, {})]", kept.join(", "));
+                    edits.push(Edit::replace(range, new));
+                }
+            }
+        }
+        for list in view.nodes().filter_map(ast::TypeBoundList::cast) {
+            for range in sized(&list) {
+                let range = view.range(range).expect("a view gives nodes of the file");
+                edits.push(Edit::delete(range));
             }
         }
     }
@@ -147,7 +210,8 @@ pub fn run(from: &Path, to: &Path, options: &[&str]) -> Result<Outcome, String> 
             left.push(format!("{}: its `#![cfg]` is false", path.display()));
             continue;
         };
-        let resolved = without_lints(&resolved).map_err(|it| files::at(&path, &resolved, &it))?;
+        let resolved =
+            without_lints_and_sized(&resolved).map_err(|it| files::at(&path, &resolved, &it))?;
         new.push((path.clone(), to.join(place(inside)), Some(resolved)));
     }
     let mut places: Vec<_> = new.iter().map(|it| &it.1).collect();

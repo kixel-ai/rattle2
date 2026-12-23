@@ -66,12 +66,12 @@ enum Step {
 }
 
 /// The text of a condition's attribute, `cfg(..)` or `cfg_attr(.., ..)`.
-enum Condition {
+pub enum Condition {
     On(String),
     Attributes(String, Vec<String>),
 }
 
-fn condition(attribute: &SyntaxNode) -> Option<Condition> {
+pub fn condition(attribute: &SyntaxNode) -> Option<Condition> {
     match ast::Attr::cast(attribute.clone())?.meta()? {
         ast::Meta::CfgMeta(meta) => Some(Condition::On(
             meta.cfg_predicate()?.syntax().text().to_string(),

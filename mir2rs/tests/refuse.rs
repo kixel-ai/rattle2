@@ -24,8 +24,12 @@ fn constructs_without_a_rule() {
         "no translation for the operator `Neg` on `u32`",
     );
     refuses(
-        "_2 = vector other swizzle",
-        "no translation for `vector swizzle`",
+        "_2 = vector other gather",
+        "no translation for `vector gather`",
+    );
+    refuses(
+        "_2 = vector select first_lanes _2, _2, _2",
+        "no translation for `vector select first_lanes`",
     );
     refuses(
         "_2 = intrinsic spawn(_1, _2)",
@@ -84,7 +88,7 @@ fn export_all(
     interface: &str,
     mir: &str,
     extra: &str,
-) -> Result<[(&'static str, String); 4], String> {
+) -> Result<[(&'static str, String); 5], String> {
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");

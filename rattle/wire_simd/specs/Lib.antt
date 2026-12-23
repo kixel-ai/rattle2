@@ -23,9 +23,9 @@ Ends bytes = (first rest : List ℕ) (value : ℕ) → ReadsVarint first value �
 -- The value of the varint that starts at `used`, and where it ends.
 abbrev pub ReadsNext : (bytes : List ℕ) (used : ℕ) → Option (ℕ × ℕ) → Type 0
 ReadsNext bytes used none = Ends (drop used bytes)
-ReadsNext bytes used (some (value, end)) =
-    (first : List ℕ) × ReadsVarint first value × (drop used bytes ≡ first ++ drop end bytes) × (end ≡ used + length first)
-    × end ≤ length bytes
+ReadsNext bytes used (some next) =
+    (first : List ℕ) × ReadsVarint first next.0 × (drop used bytes ≡ first ++ drop next.1 bytes)
+    × (next.1 ≡ used + length first) × next.1 ≤ length bytes
 
 -- The first `used` bytes are the first `count` values, and there are more only if there is no room or no whole varint.
 abbrev pub ReadsAll : (bytes old new : List ℕ) (count used : ℕ) → Type 0

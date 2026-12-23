@@ -26,20 +26,19 @@ vectors-read_varints = record {
   read-measure = λ now. length now.values - now.count;
 }
 
+-- What is masked before place `at`, and is still to be masked after it.
+abbrev pub Masking : (key old new : List ℕ) (start at : ℕ) → Type 0
+Masking key old new start at =
+    (start ≤ at) × (at ≤ length new) × (take at new ++ masked key at (drop at new) ≡ take start old ++ masked key start (drop start old))
+
 abbrev pub scalar-mask {𝓁} : scalar-mask-given {𝓁, _}
 scalar-mask = record {
-  mask = λ now.
-    (now.args.at ≤ now.at) × (now.at ≤ length now.bytes.old) × (length now.bytes.old ≡ length now.args.bytes.old)
-    × (now.bytes.old ≡ take now.args.at now.args.bytes.old
-      ++ (masked now.key now.args.at (take (now.at - now.args.at) (drop now.args.at now.args.bytes.old))
-        ++ drop now.at now.args.bytes.old));
+  mask = λ now. Masking now.key now.args.bytes.old now.bytes.old now.args.at now.at;
   mask-measure = λ now. length now.bytes - now.at;
 }
 
 abbrev pub vectors-mask {𝓁} : vectors-mask-given {𝓁, _}
 vectors-mask = record {
-  mask = λ now.
-    (now.at ≤ length now.bytes.old) × (now.at % 4 ≡ 0) × (length now.bytes.old ≡ length now.args.bytes.old)
-    × (now.bytes.old ≡ masked now.key 0 (take now.at now.args.bytes.old) ++ drop now.at now.args.bytes.old);
+  mask = λ now. (now.at % 4 ≡ 0) × Masking now.key now.args.bytes.old now.bytes.old 0 now.at;
   mask-measure = λ now. length now.bytes - now.at;
 }

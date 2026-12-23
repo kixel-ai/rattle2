@@ -31,7 +31,7 @@ tests() {
 		;;
 	esac
 	RUSTFLAGS=$flags cargo test -p mir2rs --lib "${target[@]}" -- simd
-	RUSTFLAGS=$flags cargo test -p boundary -p h264_transform --tests "${target[@]}"
+	RUSTFLAGS=$flags cargo test -p boundary -p h264_transform -p wire_simd --tests "${target[@]}"
 }
 
 sets=("$@")

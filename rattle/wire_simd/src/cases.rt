@@ -15,7 +15,7 @@ impl Hash {
     fn read(&mut self, read: Read, values: &[u64]) {
         self.add(read.count() as u64);
         self.add(read.used() as u64);
-        for it in values.split_at(read.count()).0.iter() {
+        for it in values.iter().take(read.count()) {
             self.add(*it);
         }
     }

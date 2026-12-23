@@ -53,30 +53,34 @@ pub(crate) use varint::VarInt;
 use harness::Script;
 
 fn main() {
-    harness::run(&[
-        Script {
-            name: "frames",
-            kuic: script::frames_cases,
-            port: kuic_wire::frames_cases,
-            distinct: 50,
-        },
-        Script {
-            name: "writes",
-            kuic: script::writes_cases,
-            port: kuic_wire::writes_cases,
-            distinct: 50,
-        },
-        Script {
-            name: "packets",
-            kuic: script::packets_cases,
-            port: kuic_wire::packets_cases,
-            distinct: 50,
-        },
-        Script {
-            name: "parameters",
-            kuic: script::parameters_cases,
-            port: kuic_wire::parameters_cases,
-            distinct: 50,
-        },
-    ]);
+    let work = std::env::args().nth(1);
+    harness::run(
+        &[
+            Script {
+                name: "frames",
+                kuic: script::frames_cases,
+                port: kuic_wire::frames_cases,
+                distinct: 50,
+            },
+            Script {
+                name: "writes",
+                kuic: script::writes_cases,
+                port: kuic_wire::writes_cases,
+                distinct: 50,
+            },
+            Script {
+                name: "packets",
+                kuic: script::packets_cases,
+                port: kuic_wire::packets_cases,
+                distinct: 50,
+            },
+            Script {
+                name: "parameters",
+                kuic: script::parameters_cases,
+                port: kuic_wire::parameters_cases,
+                distinct: 50,
+            },
+        ],
+        work.as_deref(),
+    );
 }

@@ -1,0 +1,319 @@
+-- The goals of `pad`, `write`, `take`, `keep` and `spread` in `assembler.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Window ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_set_other, at_set_same, drop_at, has_some, take_at
+from Rattle.kuic_buffer.crate.needs use
+    assembler-keep-cells-preserved-goal,
+    assembler-keep-overflow_add-count-goal,
+    assembler-keep-returns-goal,
+    assembler-pad-cells-preserved-goal,
+    assembler-pad-returns-goal,
+    assembler-spread-bytes-2-init-goal,
+    assembler-spread-bytes-2-preserved-goal,
+    assembler-spread-overflow_sub-start-goal,
+    assembler-spread-pieces-preserved-goal,
+    assembler-spread-returns-goal,
+    assembler-take-cells-preserved-goal,
+    assembler-write-bytes-init-goal,
+    assembler-write-bytes-preserved-goal,
+    assembler-write-overflow_add-buffered-else-at-len-goal,
+    assembler-write-overflow_add-buffered-goal
+from Rattle.kuic_buffer.crate.proofs.Cells use
+    Cells, at_padded, cells_join, filled_cells_of, filled_fits, filled_join, filled_last, filled_nones, filled_put, left_at,
+    length_cells_of, length_nones, pad_done, pad_next, push_some, right_at, somes_join
+from Rattle.kuic_buffer.crate.proofs.Look use
+    beyond, byte_after, byte_before, byte_from, byte_join, byte_none, cases, or_none, or_or, or_same
+from Rattle.kuic_buffer.crate.proofs.Slabs use inside
+from Rattle.kuic_buffer.crate.proofs.Stream use last_at, last_join, ordered_last, ordered_split
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, byte_at, end_of, last_end, or_else, total
+from Rattle.kuic_buffer.specs.State use cells_of, filled, flat, nones, one_if, somes
+from RattleLanguage.Target use address_space
+from RattleStatements.ThisTarget use usize_bits_cases
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, inl, inr, length, max, min, refl, take, true, usize_bits, ℕ, ◌%◌, ◌^◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌,
+    ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, length-append, length-set, length-take_of_le, set, take-append-drop, take-take, take_of_length-le
+from std.List use append_assoc, append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A `usize` has 64 bits at most.
+pub narrow : 2 ^ usize_bits ≤ 2 ^ 64
+narrow = elim usize_bits_cases [ inl e ↦ grind (e) | inr e ↦ grind (e) ]
+
+pub assembler-pad-cells-preserved {𝓁} : assembler-pad-cells-preserved-goal {𝓁}
+assembler-pad-cells-preserved known =
+    let was = known.cells.cells in
+    let now : known.borrow-push_back.new ≡ was ++ [ None ] = known.push_back.ensures.value in
+    ap (λ (it : Cells). it ++ nones (known.args.len - length it)) now
+      ∙ pad_next was known.args.len (omega (known.cells-test.is, known.len.ensures.value)) ∙ known.cells.invariant
+
+pub assembler-pad-returns {𝓁} : assembler-pad-returns-goal {𝓁}
+assembler-pad-returns known =
+    known.end-cells ∙ sym (pad_done known.cells.cells known.args.len (omega (known.cells-test.is, known.len.ensures.value)))
+      ∙ known.cells.invariant
+
+pub assembler-take-cells-preserved {𝓁} : assembler-take-cells-preserved-goal {𝓁}
+assembler-take-cells-preserved known =
+    let was = known.cells.cells in
+    let byte = known.in-Some-front.field-0 in
+    let front = (rw known.in-Some.is at known.front-byte.ensures.value).1 in
+    let whole : was ≡ Some byte ∷ drop 1 was = drop_at was 0 (front ∙ ap (λ (it : Option ℕ). Some it) known.in-Some-front.is) in
+    let out = known.push.ensures.value in
+    (ap (λ (it : List ℕ). somes it ++ known.borrow-pop_front.new) out
+        ∙ ap (λ (it : Cells). somes (known.cells.out ++ [ byte ]) ++ it) known.pop_front.ensures.rest
+        ∙ ap (λ (it : Cells). it ++ drop 1 was) (somes_join known.cells.out [ byte ])
+        ∙ append_assoc (somes known.cells.out) [ Some byte ] (drop 1 was)
+        ∙ ap (λ (it : Cells). somes known.cells.out ++ it) (sym whole) ∙ known.cells.invariant.0,
+      omega (ap (λ (it : List ℕ). length it) out, length-append known.cells.out [ byte ], known.cells-test.is, known.len.ensures.value))
+
+pub assembler-keep-overflow_add-count {𝓁} : assembler-keep-overflow_add-count-goal {𝓁}
+assembler-keep-overflow_add-count known =
+    let all : length known.args.cells.old < address_space known.target = known.ranges.cells-facts.0 in
+    omega (known.cells.invariant.2, known.cells-test.is, known.len.ensures.value, all, narrow, known.target-width)
+
+pub assembler-keep-cells-preserved {𝓁} : assembler-keep-cells-preserved-goal {𝓁}
+assembler-keep-cells-preserved known =
+    let was = known.cells.cells in
+    let i = length was - 1 in
+    let long : known.args.len < length was = omega (known.cells-test.is, known.len.ensures.value) in
+    let rest = known.pop_back.ensures.rest in
+    let shorter : length known.borrow-pop_back.new ≡ i =
+      ap (λ (it : Cells). length it) rest ∙ length-take_of_le i was omega in
+    let less : min known.args.len i ≡ known.args.len = omega long in
+    let same = ap (take known.args.len) rest ∙ take-take known.args.len i was ∙ ap (λ n. take n was) less ∙ known.cells.invariant.0 in
+    let left = ap filled rest in
+    let last : (cell : Option ℕ) → known.pop_back.result ≡ Some cell → filled known.borrow-pop_back.new + one_if cell ≡ filled was =
+      λ cell is. omega (left, filled_last was cell (sym known.pop_back.ensures.last ∙ is)) in
+    elim known.after-match-pop_back.branch [
+      | inl way ↦
+        let had = last (Some way.in-Some-pop_back.field-0) (way.in-Some.is ∙ ap (λ (it : Option ℕ). Some it) way.in-Some-pop_back.is) in
+        (same, omega (had, way.count-is, way.count.is, known.cells.invariant.1),
+          omega (way.count-is, way.count.is, shorter, long, known.cells.invariant.2))
+      | inr way ↦ (elim way.not-in-Some.branch [
+          | inl none ↦ absurd (some was long (sym known.pop_back.ensures.last ∙ none.in-None.is))
+          | inr none ↦
+            let had = last None (none.in-Some.is ∙ ap (λ (it : Option ℕ). Some it) none.in-None-pop_back.is) in
+            (same, omega (had, way.count-is, known.cells.invariant.1), omega (way.count-is, shorter, long, known.cells.invariant.2))
+        ])
+    ]
+  where
+    some : {len : ℕ} (cells : Cells) → len < length cells → get_elem? cells (length cells - 1) ≡ None → ⊥
+    some cells long none =
+        let found = has_some cells (length cells - 1) (omega long) in absurd (grind only (found.1, none))
+
+pub assembler-keep-returns {𝓁} : assembler-keep-returns-goal {𝓁}
+assembler-keep-returns known =
+    known.end-cells
+      ∙ sym (take_of_length-le known.cells.cells {i = known.args.len} (omega (known.cells-test.is, known.len.ensures.value)))
+      ∙ known.cells.invariant.0
+
+-- ---- The window that the pieces make
+
+-- One more of them.
+abbrev Next : (read : ℕ) (spans : Spans) (index : ℕ) (span : Span) → Type 0
+Next read spans index span =
+    (last_end read (take index spans) ≤ span.0) × (read ≤ last_end read (take index spans))
+    × (cells_of read (take (suc index) spans)
+      ≡ cells_of read (take index spans) ++ (nones (span.0 - last_end read (take index spans)) ++ somes span.1))
+
+next : (read : ℕ) (spans : Spans) (index : ℕ) (span : Span) → get_elem? spans index ≡ Some span → Ordered read spans → Next read spans index span
+next read spans index span at ordered =
+    let front = take index spans in
+    let parts = ordered_split read front (drop index spans) (subst (Ordered read) (sym (take-append-drop index spans)) ordered) in
+    let here = subst (Ordered (last_end read front)) (drop_at spans index at) parts.1 in
+    (here.0, omega (ordered_last read front parts.0),
+      ap (cells_of read) (take_at spans index at) ∙ cells_join read front [ span ]
+        ∙ ap (λ more. cells_of read front ++ (nones (span.0 - last_end read front) ++ more)) (append-nil (somes span.1)))
+
+pub assembler-spread-overflow_sub-start {𝓁} : assembler-spread-overflow_sub-start-goal {𝓁}
+assembler-spread-overflow_sub-start known =
+    let (span, at, start, _, _) = rw known.in-Some.is at known.span-start.ensures.value in
+    let more = next known.args.read known.args.pieces.now known.pieces.index span at known.requires in
+    omega (more.0, more.1, start)
+
+pub assembler-spread-bytes-2-init {𝓁} : assembler-spread-bytes-2-init-goal {𝓁}
+assembler-spread-bytes-2-init known =
+    let read = known.args.read in
+    let spans = known.args.pieces.now in
+    let index = known.pieces.index in
+    let front = take index spans in
+    let (span, at, start, _, _) = rw known.in-Some.is at known.span-start.ensures.value in
+    let more = next read spans index span at known.requires in
+    let was = known.pieces.invariant.2 in
+    let ordered = ordered_split read front (drop index spans) (subst (Ordered read) (sym (take-append-drop index spans)) known.requires) in
+    let gap : known.in-Some.field-0.0 - read - length known.pieces.cells ≡ span.0 - last_end read front =
+      omega (ap (λ (it : Cells). length it) was, length_cells_of read front ordered.0, start, more.0, more.1) in
+    let bytes : known.into_iter.result ≡ span.1 = known.into_iter.ensures.value ∙ known.bytes.ensures.value span at in
+    ap (λ (it : List ℕ). known.borrow-pad.new ++ somes it) bytes
+      ∙ ap (λ (it : Cells). it ++ somes span.1) (known.pad.ensures.value ∙ ap (λ n. known.pieces.cells ++ nones n) gap
+        ∙ ap (λ (it : Cells). it ++ nones (span.0 - last_end read front)) was)
+      ∙ append_assoc (cells_of read front) (nones (span.0 - last_end read front)) (somes span.1)
+      ∙ sym more.2
+
+pub assembler-spread-bytes-2-preserved {𝓁} : assembler-spread-bytes-2-preserved-goal {𝓁}
+assembler-spread-bytes-2-preserved known =
+    let first = (rw known.in-Some-next.is at known.next.ensures.value).lower in
+    ap (λ (it : Cells). it ++ somes known.borrow-next.new) known.push_back.ensures.value
+      ∙ push_some known.bytes-2.cells known.in-Some-next.field-0.now known.borrow-next.new
+      ∙ ap (λ (it : List ℕ). known.bytes-2.cells ++ somes it) (sym first) ∙ known.bytes-2.invariant
+
+-- An index below a length doesn't wrap around.
+wrap : (index len : ℕ) {space : ℕ} → index < len → len < space → (index + 1) % space ≡ suc index
+wrap index len below fits = grind only (below, fits)
+
+pub assembler-spread-pieces-preserved {𝓁} : assembler-spread-pieces-preserved-goal {𝓁}
+assembler-spread-pieces-preserved known =
+    let index = known.pieces.index in
+    let next = wrap index known.len.result known.pieces-test.is known.len.range in
+    let none = (rw known.in-None-next.is at known.next.ensures.value).lower in
+    (known.pieces.invariant.0, omega (next, known.pieces-test.is, known.pieces.invariant.0),
+      sym (append-nil known.bytes-2.cells) ∙ ap (λ (it : List ℕ). known.bytes-2.cells ++ somes it) (sym none.0) ∙ known.bytes-2.invariant
+        ∙ ap (λ n. cells_of known.args.read (take n known.args.pieces.now)) (sym next))
+
+pub assembler-spread-returns {𝓁} : assembler-spread-returns-goal {𝓁}
+assembler-spread-returns known =
+    known.pieces.invariant.2
+      ∙ ap (cells_of known.args.read) (take_of_length-le known.args.pieces.now {i = known.pieces.index}
+        (omega (known.pieces-test.is, known.pieces.invariant.0)))
+
+-- ---- Bytes into cells
+
+is_empty : (cell : Option ℕ) → elim cell [ Some _ ↦ false | None ↦ true ] ≡ true → cell ≡ None
+is_empty None _ = refl
+is_empty (Some _) is = absurd (grind only is)
+
+has_byte : (cell : Option ℕ) → elim cell [ Some _ ↦ false | None ↦ true ] ≡ false → (byte : ℕ) × (cell ≡ Some byte)
+has_byte None is = absurd (grind only is)
+has_byte (Some byte) _ = (byte, refl)
+
+pub assembler-write-bytes-init {𝓁} : assembler-write-bytes-init-goal {𝓁}
+assembler-write-bytes-init known =
+    let old = known.args.cells.old in
+    let start = known.args.start in
+    let gap = start - length old in
+    let is = known.pad.ensures.value in
+    record {
+      ends = omega (known.at.is, ap (λ (it : List ℕ). length it) known.into_iter.ensures.value);
+      len = omega (ap (λ (it : Cells). length it) is, length-append old (nones gap), length_nones gap, known.at.is);
+      exact = known.requires.exact ∙ omega (ap filled is, filled_join old (nones gap), filled_nones gap);
+      holds = λ i.
+        ap (λ (it : Cells). or_else (flat (get_elem? it i)) (byte_at known.at.result known.into_iter.result i)) is
+          ∙ ap (λ it. or_else it (byte_at known.at.result known.into_iter.result i)) (at_padded old gap i)
+          ∙ ap (λ n. or_else (flat (get_elem? old i)) (byte_at n known.into_iter.result i)) known.at.is
+          ∙ ap (λ (it : List ℕ). or_else (flat (get_elem? old i)) (byte_at start it i)) known.into_iter.ensures.value;
+    }
+
+pub assembler-write-overflow_add-buffered {𝓁} : assembler-write-overflow_add-buffered-goal {𝓁}
+assembler-write-overflow_add-buffered known =
+    let old = known.bytes.cells in
+    let empty = known.index-cells.ensures.value ∙ ap (λ (it : Option ℕ). Some it)
+      (is_empty known.index-cells.result.now (sym known.is_none.ensures.value ∙ known.if-is_none.is)) in
+    omega (known.bytes.invariant.exact, filled_put old known.bytes.at 0 empty, filled_fits (set old known.bytes.at (Some 0)),
+      length-set old known.bytes.at (Some 0), known.len.ensures.value, known.len.range, narrow, known.target-width)
+
+pub assembler-write-overflow_add-buffered-else-at-len {𝓁} : assembler-write-overflow_add-buffered-else-at-len-goal {𝓁}
+assembler-write-overflow_add-buffered-else-at-len known =
+    let first = (rw known.in-Some.is at known.next.ensures.value).lower in
+    omega (known.bytes.invariant.exact, filled_fits known.bytes.cells, known.bytes.invariant.len, known.bytes.invariant.ends,
+      ap (λ (it : List ℕ). length it) first, known.requires.fits)
+
+-- What a step writes, in each of its cases.
+abbrev Wrote : (old new : Cells) (at byte : ℕ) → Type 0
+Wrote old new at byte = (i : ℕ) → flat (get_elem? new i) ≡ or_else (flat (get_elem? old i)) (byte_at at [ byte ] i)
+
+only_at : (at byte i : ℕ) → i ≢ at → byte_at at [ byte ] i ≡ None
+only_at at byte i other = elim (sides i at) [
+    | inl lt ↦ byte_before at [ byte ] i lt
+    | inr (inl is) ↦ absurd (other is)
+    | inr (inr gt) ↦ byte_after at [ byte ] i gt
+  ]
+  where
+    sides : (i at : ℕ) → (i < at) ⊎ ((i ≡ at) ⊎ (at + 1 ≤ i))
+    sides i at = omega
+
+here_at : (at byte : ℕ) → byte_at at [ byte ] at ≡ Some byte
+here_at at byte = let none : at - at ≡ 0 = omega in byte_from at [ byte ] at omega ∙ ap (get_elem? [ byte ]) none
+
+same_or_other : (i at : ℕ) → (i ≡ at) ⊎ (i ≢ at)
+same_or_other i at = omega
+
+wrote_set : (old : Cells) (at byte : ℕ) → get_elem? old at ≡ Some None → Wrote old (set old at (Some byte)) at byte
+wrote_set old at byte was i = elim (same_or_other i at) [
+    | inl is ↦ subst (λ n. flat (get_elem? (set old at (Some byte)) n) ≡ or_else (flat (get_elem? old n)) (byte_at at [ byte ] n)) (sym is)
+        (ap flat (at_set_same old at (Some byte) (at_bound old at was))
+          ∙ sym (ap (λ it. or_else (flat it) (byte_at at [ byte ] at)) was ∙ here_at at byte))
+    | inr other ↦ ap flat (at_set_other old at i (Some byte) other)
+        ∙ sym (ap (or_else (flat (get_elem? old i))) (only_at at byte i other) ∙ or_none (flat (get_elem? old i)))
+  ]
+
+wrote_nothing : (old : Cells) (at byte had : ℕ) → get_elem? old at ≡ Some (Some had) → Wrote old old at byte
+wrote_nothing old at byte had was i = elim (same_or_other i at) [
+    | inl is ↦ subst (λ n. flat (get_elem? old n) ≡ or_else (flat (get_elem? old n)) (byte_at at [ byte ] n)) (sym is)
+        (ap flat was ∙ sym (ap (λ it. or_else (flat it) (byte_at at [ byte ] at)) was))
+    | inr other ↦ sym (ap (or_else (flat (get_elem? old i))) (only_at at byte i other) ∙ or_none (flat (get_elem? old i)))
+  ]
+
+wrote_behind : (old : Cells) (byte : ℕ) → Wrote old (old ++ [ Some byte ]) (length old) byte
+wrote_behind old byte i = elim (cases i (length old)) [
+    | inl lt ↦ left_at old [ Some byte ] i lt
+        ∙ sym (ap (or_else (flat (get_elem? old i))) (byte_before (length old) [ byte ] i lt) ∙ or_none (flat (get_elem? old i)))
+    | inr ge ↦ right_at old [ Some byte ] i (i - length old) (omega ge) ∙ behind (i - length old)
+        ∙ sym (byte_from (length old) [ byte ] i ge) ∙ sym (ap (λ it. or_else (flat it) (byte_at (length old) [ byte ] i)) (beyond old i ge))
+  ]
+  where
+    behind : (n : ℕ) → flat (get_elem? [ Some byte ] n) ≡ get_elem? [ byte ] n
+    behind zero = refl
+    behind (suc _) = refl
+
+-- What is so before a step is so after it.
+abbrev Step : (old new : Cells) (at byte had has : ℕ) → Type 0
+Step old new at byte had has = Wrote old new at byte × (length new ≡ max (length old) (at + 1)) × (has + filled old ≡ had + filled new)
+
+pub assembler-write-bytes-preserved {𝓁} : assembler-write-bytes-preserved-goal {𝓁}
+assembler-write-bytes-preserved known =
+    let was = known.bytes.invariant in
+    let old = known.bytes.cells in
+    let new = known.if-at-len.cells in
+    let at = known.bytes.at in
+    let byte = known.in-Some.field-0.now in
+    let more = known.borrow-next.new in
+    let first : known.bytes.bytes-iterator ≡ byte ∷ more = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let len = known.len.ensures.value in
+    let step : Step old new at byte known.bytes.buffered known.if-at-len.buffered = elim known.if-at-len.branch [
+      | inl way ↦
+        let here : get_elem? old at ≡ Some way.index-cells.result.now = way.index-cells.ensures.value in
+        subst (λ (it : Cells). Step old it at byte known.bytes.buffered known.if-at-len.buffered) (sym way.cells-is)
+          (elim way.if-is_none.branch [
+            | inl none ↦
+              let empty = here ∙ ap (λ (it : Option ℕ). Some it) (is_empty way.index-cells.result.now (sym way.is_none.ensures.value ∙ none.if-is_none.is)) in
+              let is : way.if-is_none.cells ≡ set old at (Some byte) =
+                none.cells-is ∙ none.index_mut-cells.ensures.value.1 ∙ ap (set old at) none.end-value in
+              subst (λ (it : Cells). Step old it at byte known.bytes.buffered known.if-at-len.buffered) (sym is)
+                (wrote_set old at byte empty, omega (length-set old at (Some byte), way.if-at-len.is, len),
+                  omega (filled_put old at byte empty, way.buffered-is, none.buffered-is))
+            | inr some ↦
+              let (had, is) = has_byte way.index-cells.result.now (sym way.is_none.ensures.value ∙ some.if-is_none.is) in
+              subst (λ (it : Cells). Step old it at byte known.bytes.buffered known.if-at-len.buffered) (sym some.cells-is)
+                (wrote_nothing old at byte had (here ∙ ap (λ (it : Option ℕ). Some it) is), omega (way.if-at-len.is, len),
+                  omega (way.buffered-is, some.buffered-is))
+          ])
+      | inr way ↦
+        let ends : length old ≡ at = omega (way.if-at-len.is, len, was.len) in
+        subst (λ (it : Cells). Step old it at byte known.bytes.buffered known.if-at-len.buffered) (sym (way.cells-is ∙ way.push_back.ensures.value))
+          (subst (λ n. Wrote old (old ++ [ Some byte ]) n byte) ends (wrote_behind old byte),
+            omega (length-append old [ Some byte ], ends), omega (filled_join old [ Some byte ], way.buffered-is))
+    ] in
+    let next = known.at-2.is in
+    record {
+      ends = omega (was.ends, ap (λ (it : List ℕ). length it) first, next);
+      len = omega (step.1, was.len, next);
+      exact = omega (step.2, was.exact);
+      holds = λ i.
+        ap (λ n. or_else (flat (get_elem? new i)) (byte_at n more i)) next
+          ∙ ap (λ it. or_else it (byte_at (at + 1) more i)) (step.0 i)
+          ∙ or_or (flat (get_elem? old i)) (byte_at at [ byte ] i) (byte_at (at + 1) more i)
+          ∙ ap (or_else (flat (get_elem? old i))) (sym (byte_join at [ byte ] more i) ∙ ap (λ (it : List ℕ). byte_at at it i) (sym first))
+          ∙ was.holds i;
+    }

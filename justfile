@@ -326,19 +326,40 @@ mux-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_mux_core
 
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
-kuic-base count="2000000":
+kuic-base count="2000000": (kuic "base" count)
+
+# The same for rattle/kuic_buffer.
+kuic-buffer count="500000": (kuic "buffer" count)
+
+# Compare what the buffers and kuic's own cost, with swole (sim counts instructions, bench times).
+kuic-buffer-bench mode *args:
     parity/kuic/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- {{ count }}
+    cd parity/kuic && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench buffer
+
+[private]
+kuic crate count:
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- {{ crate }} {{ count }}
 
 # Record what kuic itself answers, which `just ci` compares with rattle/kuic_base. Then run `just mir kuic_base`.
-kuic-base-record:
+kuic-base-record: (kuic-record "base")
+
+# The same for rattle/kuic_buffer.
+kuic-buffer-record: (kuic-record "buffer")
+
+[private]
+kuic-record crate:
     parity/kuic/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- record >.tmp/kuic/moq.txt
-    mv .tmp/kuic/moq.txt rattle/kuic_base/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic/Cargo.toml -- {{ crate }} record >.tmp/kuic/{{ crate }}.txt
+    mv .tmp/kuic/{{ crate }}.txt rattle/kuic_{{ crate }}/moq.txt
 
 # Check that Rattle refuses planted bugs in rattle/kuic_base. `just mir kuic_base` proves it.
 kuic-base-bugs: toolchain
-    quest gate python3 -I rattle/kuic_base/bugs.py
+    quest gate python3 -I rattle/rounds.py kuic_base
+
+# Check that Rattle refuses planted bugs in rattle/kuic_buffer. `just mir kuic_buffer` proves it.
+kuic-buffer-bugs: toolchain
+    quest gate python3 -I rattle/rounds.py kuic_buffer
 
 # Compare rattle/kodecs_h265 and rattle/kodecs_rtmp_wire with kodecs' own crates, on random inputs for this many seconds. It gets kodecs from GitHub.
 kodecs seconds="20":

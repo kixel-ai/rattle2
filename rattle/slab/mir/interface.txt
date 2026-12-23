@@ -186,6 +186,12 @@ public_fn "slab::store::impl-SliceRef::len" {
     result "u32"
     clause "ensures"
 }
+public_fn "slab::store::impl-SliceRef::truncate" {
+    on "SliceRef" "slab::store::SliceRef"
+    receiver "&mut self" "slab::store::SliceRef"
+    parameter "u32"
+    clause "ensures"
+}
 public_type slab::store::StreamSlab {
     derive "Drop"
     field "slabs" "Vec<Slab>" private
@@ -224,6 +230,7 @@ public_fn "slab::store::impl-StreamSlab::append" {
     parameter "&[u8]"
     result "Option<SliceRef>" "slab::store::SliceRef"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::append_whole" {
     on "StreamSlab" "slab::store::StreamSlab"
@@ -240,12 +247,20 @@ public_fn "slab::store::impl-StreamSlab::extend" {
     result "u32"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::get" {
     on "StreamSlab" "slab::store::StreamSlab"
     receiver "&self" "slab::store::StreamSlab"
     parameter "&SliceRef" "slab::store::SliceRef"
     result "Option<&[u8]>"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::advance" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&self" "slab::store::StreamSlab"
+    parameter "&mut SliceRef" "slab::store::SliceRef"
+    parameter "u32"
     clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::slice" {
@@ -258,6 +273,12 @@ public_fn "slab::store::impl-StreamSlab::slice" {
     clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::release" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "SliceRef" "slab::store::SliceRef"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::release_and_free" {
     on "StreamSlab" "slab::store::StreamSlab"
     receiver "&mut self" "slab::store::StreamSlab"
     parameter "SliceRef" "slab::store::SliceRef"

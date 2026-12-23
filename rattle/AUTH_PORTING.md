@@ -80,7 +80,7 @@ These are all that was left. Lines are of the source above. Number 6 is only in 
 | `kio::Shared`, wakers, `Drop` of `Producer` and `Consumer` | `State::{end, renew}` and the re-check flag, on `&mut self` |
 | `Display` of errors with a cause, `Debug` of `Grant` | Error enums |
 
-- **Two `Wall`s must not disagree.** `Grant::validate` and `Grant::deadline` each read the clock. Pass one reading to both.
+- **Read the `Instant` first, then the `Wall`, and pass that one pair to both `Grant::validate` and the deadline.** `Grant::deadline` reads them in that order, so that a pause shortens the grant. A later `Instant` with an older `Wall` would extend it, and the contract on `Clock::deadline` would still hold. No proof here covers the order: it is trusted Rust.
 - **No hash map is inside.** `mounts` is a `BTreeMap`. If `set` moves in later, its `kid` index needs a [`SeededState`](GUIDE.md#collections-and-lawful-traits) with keys from Rust, and so do the session tables in `serve`. Neither is worth moving now: a wrong `kid` only picks a key whose signature then fails.
 - **serde stays trusted.** That an unknown field is refused is `deny_unknown_fields`, which no proof here would cover, and it is what stops a misspelled `root` from widening a token. Keep moq's fuzz targets and corpus on it.
 
@@ -178,7 +178,7 @@ Prove them in this order:
 
 `normalize` and `strip_prefix` disagree in one known case, which [`paths`](paths/README.md#argument-for-all-strings) calls `Remainder`: a final separator leaves an empty part. `authorize` normalizes both sides first, so state theorem 6 over normalized paths.
 
-A malformed root fails closed: `rooted` gives an `Err`, so `allows` is false and `authorize` refuses.
+**A malformed root doesn't always fail closed.** `rooted` refuses it for a set that isn't empty, so `allows` is false, and so does `authorize` from a path above the root. But at the root or beneath it, `authorize` uses `rebase`, which never parses the root: with root `demo/*` and `publish: [""]`, moq's own code refuses the path `""` and grants all of `demo/*`, read literally. `Key::sign` refuses such a root and `Key::verify` doesn't check it. A port must keep that, or check the root first and say that it differs.
 
 ### Leases and the wire
 
@@ -186,7 +186,7 @@ We wrote these as contracts on the slice. **`auto` proved each with no help, on 
 
 | Function | Contract |
 |---|---|
-| `Clock::deadline` | If it gives an instant, that is `now + (expires - wall)`, where a past expiry counts as now |
+| `Clock::deadline` | If it gives an instant, that is `now + (expires - wall)`, where a past expiry counts as now. That `now` was read before `wall` is assumed. |
 | `Clock::due` | Once the expiry has come, the answer is `Expired`, also if a re-check is due. Neither it nor `failed` moves the expiry. |
 | `Clock::failed` | With a jitter of at most 1,250 thousandths, the delay is at most 75 seconds |
 | `State::end` | The first reason stays. The grant doesn't change. |

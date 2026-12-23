@@ -526,7 +526,9 @@ just migrate path/to/rust path/to/new --off feature=lab
 |---|---|---|
 | The first time | 2.0 to 2.5 s | 5.3 to 6.5 s |
 | After an edit | 2.0 to 2.1 s | 5.2 to 6.0 s |
-| Nothing changed | 0.1 s | 0.3 s |
+| Nothing changed | 0.1 s | 0.4 to 0.6 s |
+
+The times on Ubuntu are from before each run hashed the compiler, which adds 0.1 to 0.2 s.
 
 `just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
 

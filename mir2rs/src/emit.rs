@@ -7,7 +7,7 @@ use crate::body;
 use crate::interface::Interface;
 use crate::layout::{Layout, Width};
 use crate::ops::{self, Scalar};
-use crate::surface::{Callback, Wrapped};
+use crate::surface::{Callback, Kind, Wrapped};
 use crate::syntax::{Constant, Inline, Term, Ty};
 use crate::types::{Environment, HEAP, Held, Id, Result, Type, Types, pick};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -80,7 +80,11 @@ pub struct Emitter<'t, 'p> {
     pub wrapped: Vec<Wrapped>,
     /// The impls in the interface that have become Rust.
     pub converted: BTreeSet<usize>,
+    /// Rust's closures. Each has a function in the library that calls it, once MIR does.
     pub externals: Vec<Callback>,
+    pub callers: BTreeMap<usize, String>,
+    /// What each public type of the crate is in Rust. `None` while that is being decided.
+    pub kinds: HashMap<Id, Option<Result<Rc<Kind>>>>,
     /// The functions that keep their names, for unsafe Rust to call.
     entries: &'t [String],
     functions: Names<Instance>,
@@ -124,6 +128,8 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             wrapped: Vec::new(),
             converted: BTreeSet::new(),
             externals: Vec::new(),
+            callers: BTreeMap::new(),
+            kinds: HashMap::new(),
             entries: request.entries,
             functions: Names(HashMap::new()),
             dispatches: Names(HashMap::new()),
@@ -136,7 +142,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             definitions: String::new(),
             items: String::new(),
         };
-        let library = emitter.library(request.exports)?;
+        let mut library = emitter.library(request.exports)?;
         for path in request.entries {
             emitter.function(path, &[])?;
         }
@@ -149,6 +155,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             [] => String::new(),
             _ => emitter.target_check()?,
         };
+        library.extend(emitter.callers.values().map(String::as_str));
         let mir = check + &emitter.definitions + &emitter.items;
         if tables.len() == before {
             return Ok(Output { library, mir });

@@ -1,0 +1,581 @@
+public_impl moq_track::cases "Drop" for "Script<'a>"
+public_fn moq_track::cases::engine_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type moq_track::config::Config {
+    derive "Clone"
+    derive "Copy"
+    field "capacity" "u64" private
+    field "max" "u64" private
+    field "slab" "u32" private
+    field "slabs" "u32" private
+    field "expiry" "u64" private
+    field "floor" "u64" private
+    field "grace" "u64" private
+    field "pins" "u64" private
+    field "tail" "u64" private
+    field "warm" "u64" private
+    field "entry" "u64" private
+    field "lost" "u64" private
+    field "gap" "u64" private
+    field "price" "Price" private
+    field "segment" "u64" private
+    send
+    sync
+}
+public_fn "moq_track::config::impl-Config::new" {
+    on "Config" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_max" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_slabs" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u32"
+    parameter "u32"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_expiry" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_floor" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_grace" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_pins" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_tail" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_warm" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_fn "moq_track::config::impl-Config::with_costs" {
+    on "Config" "moq_track::config::Config"
+    receiver "self" "moq_track::config::Config"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    result "Config" "moq_track::config::Config"
+}
+public_type moq_track::edge::Track {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_track::edge::Group {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_track::edge::Reader {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_track::edge::Session {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_track::edge::Pin {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_track::edge::Event {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Fetch" named
+    field "track" "Track" private
+    field "key" "u64" private
+    variant "Evicted" named
+    field "track" "Track" private
+    field "key" "u64" private
+    variant "Fold" named
+    field "track" "Track" private
+    field "bytes" "u64" private
+    send
+    sync
+}
+public_type moq_track::edge::Step {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    variant "Chunk" named
+    field "len" "u32" private
+    field "last" "bool" private
+    variant "Group" tuple
+    field "0" "u64" private
+    variant "Finished" tuple
+    field "0" "u64" private
+    variant "Shed" tuple
+    field "0" "u64" private
+    variant "Dropped" tuple
+    field "0" "u64" private
+    variant "Skipped" tuple
+    field "0" "u64" private
+    variant "End" unit
+    send
+    sync
+}
+public_type moq_track::edge::Engine {
+    field "slot" "Slot<engine::Engine>" private invariant
+    field "is_open" "bool" private invariant
+    field "left" "Vec<u64>" private
+    ghost "full"
+    send
+    sync
+    drop "moq_track::edge::impl-Drop-for-Engine::drop"
+}
+public_impl moq_track::edge "Drop" for "Engine"
+public_fn "moq_track::edge::impl-Engine::new" {
+    on "Engine" "moq_track::edge::Engine"
+    parameter "Config" "moq_track::config::Config"
+    result "Engine" "moq_track::edge::Engine"
+}
+public_fn "moq_track::edge::impl-Engine::end" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+}
+public_fn "moq_track::edge::impl-Engine::pop_woken" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    result "Option<u64>"
+}
+public_fn "moq_track::edge::impl-Engine::pop_event" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    result "Option<Event>" "moq_track::edge::Event"
+}
+public_fn "moq_track::edge::impl-Engine::used" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    result "u64"
+}
+public_fn "moq_track::edge::impl-Engine::pinned" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    result "u64"
+}
+public_fn "moq_track::edge::impl-Engine::allocated" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    result "u64"
+}
+public_fn "moq_track::edge::impl-Engine::tab" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    parameter "Session" "moq_track::edge::Session"
+    result "u64"
+}
+public_fn "moq_track::edge::impl-Engine::group_size" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+    parameter "u64"
+    result "u64"
+}
+public_fn "moq_track::edge::impl-Engine::open_session" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Option<u64>"
+    parameter "bool"
+    result "Option<Session>" "moq_track::edge::Session"
+}
+public_fn "moq_track::edge::impl-Engine::close_session" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Session" "moq_track::edge::Session"
+}
+public_fn "moq_track::edge::impl-Engine::open_track" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Option<Session>" "moq_track::edge::Session"
+    parameter "u64"
+    parameter "bool"
+    result "Option<Track>" "moq_track::edge::Track"
+}
+public_fn "moq_track::edge::impl-Engine::set_rank" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+    parameter "u64"
+}
+public_fn "moq_track::edge::impl-Engine::finish_track" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+}
+public_fn "moq_track::edge::impl-Engine::close_track" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+}
+public_fn "moq_track::edge::impl-Engine::next_key" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+    result "Option<u64>"
+}
+public_fn "moq_track::edge::impl-Engine::begin" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+    parameter "u64"
+    result "Option<Group>" "moq_track::edge::Group"
+}
+public_fn "moq_track::edge::impl-Engine::refuse" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+    parameter "u64"
+}
+public_fn "moq_track::edge::impl-Engine::write" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Group" "moq_track::edge::Group"
+    parameter "&[u8]"
+    parameter "bool"
+    result "Option<Taken>" "moq_track::engine::Taken"
+}
+public_fn "moq_track::edge::impl-Engine::finish" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Group" "moq_track::edge::Group"
+    result "bool"
+}
+public_fn "moq_track::edge::impl-Engine::abort" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Group" "moq_track::edge::Group"
+}
+public_fn "moq_track::edge::impl-Engine::open_reader" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+    parameter "Option<u64>"
+    parameter "u64"
+    parameter "u64"
+    result "Option<Reader>" "moq_track::edge::Reader"
+}
+public_fn "moq_track::edge::impl-Engine::close_reader" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Reader" "moq_track::edge::Reader"
+}
+public_fn "moq_track::edge::impl-Engine::poll" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Reader" "moq_track::edge::Reader"
+    parameter "u64"
+    result "Step" "moq_track::edge::Step"
+}
+public_fn "moq_track::edge::impl-Engine::bytes" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    parameter "Reader" "moq_track::edge::Reader"
+    result "Option<&[u8]>"
+}
+public_fn "moq_track::edge::impl-Engine::record" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Reader" "moq_track::edge::Reader"
+    parameter "u64"
+    result "bool"
+}
+public_fn "moq_track::edge::impl-Engine::pin" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Track" "moq_track::edge::Track"
+    parameter "u64"
+    parameter "u64"
+    result "Option<Pin>" "moq_track::edge::Pin"
+}
+public_fn "moq_track::edge::impl-Engine::unpin" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Pin" "moq_track::edge::Pin"
+}
+public_fn "moq_track::edge::impl-Engine::park_encoder" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "u64"
+    result "bool"
+}
+public_fn "moq_track::edge::impl-Engine::take_encoder" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    result "bool"
+}
+public_fn "moq_track::edge::impl-Engine::resize" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "u64"
+}
+public_fn "moq_track::edge::impl-Engine::advance" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "u64"
+}
+public_fn "moq_track::edge::impl-Engine::due" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&self" "moq_track::edge::Engine"
+    result "u64"
+}
+public_fn "moq_track::edge::impl-Engine::sweep" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+}
+public_type moq_track::engine::Event {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Fetch" named
+    field "track" "Id" private
+    field "key" "u64" private
+    variant "Evicted" named
+    field "track" "Id" private
+    field "key" "u64" private
+    variant "Fold" named
+    field "track" "Id" private
+    field "bytes" "u64" private
+    send
+    sync
+}
+public_type moq_track::engine::Engine {
+    field "config" "Config" private
+    field "store" "StreamSlab" private
+    field "ledger" "Ledger" private
+    field "groups" "Table<Cached>" private
+    field "tracks" "Table<Track>" private
+    field "readers" "Table<Reader>" private
+    field "sessions" "Table<Session>" private
+    field "pins" "Table<Pinned>" private
+    field "spares" "Vec<Bill>" private
+    field "tabs" "Vec<u32>" private
+    field "woken" "Vec<u64>" private
+    field "events" "VecDeque<Event>" private
+    field "now" "u64" private
+    field "due" "u64" private
+    send
+    sync
+}
+public_type moq_track::engine::Taken {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "All" unit
+    variant "Part" tuple
+    field "0" "usize" private
+    send
+    sync
+}
+public_fn "moq_track::engine::impl-Engine::new" {
+    on "Engine" "moq_track::engine::Engine"
+    parameter "Config" "moq_track::config::Config"
+    result "Engine" "moq_track::engine::Engine"
+}
+public_fn "moq_track::engine::impl-Engine::pop_woken" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    result "Option<u64>"
+}
+public_fn "moq_track::engine::impl-Engine::pop_event" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    result "Option<Event>" "moq_track::engine::Event"
+}
+public_fn "moq_track::engine::impl-Engine::ledger" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    result "&Ledger"
+}
+public_fn "moq_track::engine::impl-Engine::tab" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    parameter "Id"
+    result "u64"
+}
+public_fn "moq_track::engine::impl-Engine::group_size" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+    result "u64"
+}
+public_fn "moq_track::engine::impl-Engine::allocated" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    result "u64"
+}
+public_fn "moq_track::engine::impl-Engine::open_session" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Option<u64>"
+    parameter "bool"
+    result "Option<Id>"
+}
+public_fn "moq_track::engine::impl-Engine::close_session" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+}
+public_fn "moq_track::engine::impl-Engine::open_track" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Option<Id>"
+    parameter "u64"
+    parameter "bool"
+    result "Option<Id>"
+}
+public_fn "moq_track::engine::impl-Engine::finish_track" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+}
+public_fn "moq_track::engine::impl-Engine::close_track" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+}
+public_fn "moq_track::engine::impl-Engine::set_rank" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+}
+public_fn "moq_track::engine::impl-Engine::begin" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+    result "Option<Id>"
+}
+public_fn "moq_track::engine::impl-Engine::next_key" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    parameter "Id"
+    result "Option<u64>"
+}
+public_fn "moq_track::engine::impl-Engine::write" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "&[u8]"
+    parameter "bool"
+    result "Option<Taken>" "moq_track::engine::Taken"
+}
+public_fn "moq_track::engine::impl-Engine::finish" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    result "bool"
+}
+public_fn "moq_track::engine::impl-Engine::abort" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+}
+public_fn "moq_track::engine::impl-Engine::refuse" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+}
+public_fn "moq_track::engine::impl-Engine::park_encoder" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "u64"
+    result "bool"
+}
+public_fn "moq_track::engine::impl-Engine::spares" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    result "u64"
+}
+public_fn "moq_track::engine::impl-Engine::take_encoder" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_track::engine::impl-Engine::end" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    clause "ensures"
+}
+public_fn "moq_track::engine::impl-Engine::close" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "self" "moq_track::engine::Engine"
+    result "Vec<u64>" "alloc::vec::Vec"
+}
+public_fn moq_track::script::cache_trace {
+    parameter "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_track::script::cache_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+crate slab
+crate rangemap
+crate track_parts

@@ -30,6 +30,7 @@ paths = [
   "rattle/**",
   "slab/**",
   "stand-ins/**",
+  "track/**",
   "wait/**",
   "worker/**",
 ]
@@ -43,7 +44,7 @@ cmp rattle/{moq_wire,moq_model}/src/script.rt
 for it in parity/{kodecs,kuic}/src/*.rs parity/kuic_wire/src/{,api/}*.rs parity/wire/{src,benches,moq-net,kixel-net}/*.rs parity/auth/{src,moq-auth}/*.rs parity/size/src/*.rs parity/size/src/bin/*.rs parity/archive/*.rs parity/mux/{src,moq-mux}/*.rs parity/worker/{src,benches,tests}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux
+cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux
 """
 
 # AddressSanitizer, also for leaks. Each crate in generated/ is what mir2rs/ makes of its MIR, so this reads all of these.
@@ -66,10 +67,11 @@ paths = [
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
+  "track/**",
   "wait/**",
   "worker/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux --tests"
 
 # ThreadSanitizer, for what threads share.
 [tests.tsan]
@@ -106,6 +108,7 @@ paths = [
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
+  "track/**",
   "wait/**",
   "worker/**",
 ]
@@ -131,6 +134,7 @@ paths = [
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
+  "track/**",
   "wait/**",
   "worker/**",
 ]
@@ -175,6 +179,7 @@ paths = [
   "rattle/wire_simd/src/cases.rt",
   "slab/**",
   "stand-ins/**",
+  "track/**",
   "wait/**",
   "worker/**",
 ]

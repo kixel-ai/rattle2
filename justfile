@@ -230,6 +230,26 @@ model-record:
 model-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_model
 
+# Compare the cache of rattle/moq_track with moq-net's own, on an eighth of this many random scripts.
+track count="4000000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- {{ count }} track
+
+# Record what moq-net's own cache answers, which `just ci` compares with rattle/moq_track. Then run `just mir moq_track`.
+track-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- record track >.tmp/wire/track.txt
+    mv .tmp/wire/track.txt rattle/moq_track/moq.txt
+
+# Compare how many instructions a group takes in rattle/moq_track and in moq-net, for 1, 64 and 512 readers, with swole.
+track-sim:
+    parity/wire/fetch.sh
+    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench track
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_track and rattle/track_parts. `just mir moq_track` proves them.
+track-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_track
+
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":
     parity/auth/fetch.sh

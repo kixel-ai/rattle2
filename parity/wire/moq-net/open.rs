@@ -1,7 +1,7 @@
 //! The scripts that `rattle/moq_wire` and `rattle/moq_model`, and `moved` of `rattle/moq_route`, run on their ports, here on
 //! moq-net's own code. `../fetch.sh` makes this a module of it.
 
-pub use crate::facade::{deflated, inflated};
+pub use crate::facade::{cached, deflated, inflated};
 
 #[path = "../../../rattle/moq_wire/src/adverts.rt"]
 pub mod adverts;

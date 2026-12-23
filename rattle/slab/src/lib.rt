@@ -1,8 +1,7 @@
-//! The same crate as `main.rt`, as a library for others in Rattle, such as `rattle/worker`.
+//! moq's frame storage and the policy of its cache, for one owner, as a library for other crates of Rattle.
 #![never_panics]
 
 pub mod arena;
 pub mod cache;
 mod policy;
 pub mod store;
-pub mod cases;

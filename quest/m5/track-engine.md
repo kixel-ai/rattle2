@@ -1,15 +1,21 @@
-# [L] Spike and prove single-owner MoQ Track Engine with linear Owed tokens
+# [M] Show one group in two tracks of the track engine
 
 ## Goal
 
-Replace the lock-heavy Stage 5 `moq-net/model` copy with a single-owner (`&mut self`: commands in, effects out) native-Rattle Track Engine built on `rattle/slab` where every parked read/reply holds a linear `Owed<T>` token (making stranded readers and missed wakes a compile error), covering groups, live readers, fills, expiry, and the remaining `model/cache` track/session policies, benchmarked with `swole sim` against `moq-net` at 1, 64, and 512 readers.
+[The track engine](/README.md#tracks) shows one group in several tracks, also of different sessions, without a copy. Each session pays for what it shows, no reader is stranded or gets a deadline from another track, and evictions are those of `moq-net` where it shares groups.
 
 ## Plan
 
-- Design a single-owner `&mut self` track engine (commands in, typed wake/deliver/evict effects out; zero internal `Mutex`/`Arc`) over [`rattle/slab`](/rattle/slab) and [`rattle/rangemap`](/rattle/rangemap), with a linear `Owed<T>` obligation type (no `Drop` inside Rattle; settled cleanly by an explicit close/cancel or boundary `Drop` at the Rust edge) so forgetting to wake or resolve a parked reader does not compile.
-- Cover the Stage 5 `model/cache` and track/group mechanics deferred from `rattle/slab` (session edge-group budgets, floors, fill holds, reader records, warm heads, sibling pools, arrivals/lost groups, and dropping the front of a growing group) and compare cache eviction decisions directly against `moq-net`'s real `model/cache` (not just a hand-written model).
-- Prove `#![never_panics]`, `#[total]`, byte-budget invariants (`used <= max`), and linear `Owed<T>` accounting (plus planted stranded-reader and budget-leak bugs that Rattle refuses).
-- Compile via `mir2rs` (64-bit and `wasm32`), verify interpreter parity in debug (`ub_checks`), release, ASan, and Miri, and benchmark instructions/frame with `swole sim` against `moq-net` at **1, 64, and 512 readers** (paying particular attention to the 1-reader case that defeated `moq#13065`).
+- A first version was taken out of https://github.com/kixel-ai/rattle2/pull/65, in which reviews kept finding bugs in it. A group had one bill, for the session of its first track, while several tracks could have it as their live edge. So a session could pay for a live edge that it couldn't shed, or shed one that another paid for.
+- First settle who pays. Either each session that shows a group has a bill for it in the `Ledger`, or only tracks of one session share, or the bill moves on when the track that pays lets go or moves on.
+- Whether a group is the live edge, when a later one landed, its floor and its pins belong to a track and a group together, and not to the group.
+- Compare it with `moq-net` in `just track`, with sharing in both scripts, and plant a bug for each rule.
+
+## Waiting
+
+- Maintainer: Should the engine show one group in two tracks at all? Nothing in this repository uses it, and neither [an engine for each worker](/README.md#workers) nor [the comparison with `moq-net`](/quest/m6/track-engine-perf-battle.md) asks for it.
+  - Drop this quest (Recommended) - it can be planned again once something needs it
+  - Build it now - a relay that offers a broadcast under two names would then keep one copy
 
 ## Closes
 

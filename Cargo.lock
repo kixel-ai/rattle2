@@ -397,6 +397,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_track"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
@@ -617,6 +624,13 @@ dependencies = [
  "bytes",
  "slab",
  "swole",
+]
+
+[[package]]
+name = "rattle-track"
+version = "0.0.0"
+dependencies = [
+ "moq_track",
 ]
 
 [[package]]

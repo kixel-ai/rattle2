@@ -423,7 +423,7 @@ impl Engine {
         let Some(it) = self.tracks.get_mut(track) else { return };
         let start = it.cursor;
         it.cursor = it.cursor.wrapping_add(SCAN);
-        self.expire(track, start, SCAN, false);
+        self.expire(track, start, Some(SCAN), false);
         self.forget_dead(track);
     }
 
@@ -436,7 +436,7 @@ impl Engine {
         }
         'tracks: for slot in 0..self.tracks.slots() {
             if let Some(track) = self.tracks.at(slot) {
-                self.expire(track, 0, usize::MAX, true);
+                self.expire(track, 0, None, true);
                 self.forget_dead(track);
             }
         }
@@ -456,14 +456,18 @@ impl Engine {
     }
 
     #[total]
-    fn expire(&mut self, track: Id, start: usize, width: usize, dates: bool) {
+    fn expire(&mut self, track: Id, start: usize, width: Option<usize>, dates: bool) {
         let now = self.now;
         let expiry = self.config.expiry;
         let Some(it) = self.tracks.get_mut(track) else { return };
         let order = std::mem::replace(&mut it.order, VecDeque::new());
         let len = order.len();
         let start = if len == 0 { 0 } else { start % len };
-        'entries: for step in 0..len.min(width) {
+        let count = match width {
+            Some(width) => len.min(width),
+            None => len,
+        };
+        'entries: for step in 0..count {
             let at = if step < len - start { start + step } else { step - (len - start) };
             let Some(id) = order.get(at) else { break };
             let id = *id;

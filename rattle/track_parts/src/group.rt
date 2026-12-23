@@ -272,10 +272,12 @@ impl Group {
             }
             return if self.grows { Found::Pending } else { Found::End };
         }
-        match self.head.get(usize::try_from(position).unwrap_or(usize::MAX)) {
-            Some(chunk) => Found::Chunk(chunk),
-            None => Found::Shed(self.base),
+        if position < self.head.len() as u64 {
+            if let Some(chunk) = self.head.get(position as usize) {
+                return Found::Chunk(chunk);
+            }
         }
+        Found::Shed(self.base)
     }
 
     /// Drops whole frames from the front. A group that still grows keeps its newest one unless `Shed::end` says that it

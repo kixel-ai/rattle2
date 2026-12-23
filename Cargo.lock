@@ -577,6 +577,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattle-track"
+version = "0.0.0"
+dependencies = [
+ "moq_track",
+]
+
+[[package]]
 name = "rattle-wait"
 version = "0.0.0"
 dependencies = [

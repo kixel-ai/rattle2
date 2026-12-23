@@ -1,6 +1,8 @@
 //! The messages of the Subscribe Stream.
 
 ghost { use Rattle.moq_coding.specs as coding };
+ghost { from Rattle.moq_coding.specs use since_7 };
+ghost { from std.Option use none };
 
 use std::time::Duration;
 
@@ -52,6 +54,11 @@ struct Asked {
 
 fn decode_asked(r: &mut Decoder<'_>, version: Version) -> Result<Asked, DecodeError>
     ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ specs.ranges r.old.form it.ranges ++ rest
+        → specs.RangesFit r.old.form it.ranges → 1 ≤ length it.ranges → it.policy ≡ specs.asked it.ranges
+        → it.max_delay ≡ none → coding.Gives r result it rest
+    }
 {
     if matches!(version, Version::Lite01 | Version::Lite02) {
         let policy = Policy { priority: priority::from_wire(r.u8()?), order: Order::Descending };
@@ -76,11 +83,20 @@ fn decode_asked(r: &mut Decoder<'_>, version: Version) -> Result<Asked, DecodeEr
 /// earlier wire always asks for the payload.
 fn decode_meta(r: &mut Decoder<'_>, version: Version) -> Result<bool, DecodeError>
     ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : Bool) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ coding.flag it ∷ rest
+        → coding.Gives r result it rest
+    }
 {
     if version.has_meta() { r.bool() } else { Ok(false) }
 }
 
 impl<'a> Message<'a> for Subscribe<'a> {
+    ghost Proven = { λ version. since_7 version ≡ true };
+    ghost wire = { specs.subscribe };
+    ghost Keeps = { specs.KeepsSubscribe };
+    ghost Carries = { specs.IsSubscribe };
+
     fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
         w.varint(self.id)?;
         encode_path(w, &self.broadcast)?;
@@ -277,7 +293,7 @@ fn decode_edge(r: &mut Decoder<'_>) -> Result<Edge, DecodeError>
 }
 
 impl<'a> Message<'a> for SubscribeStart {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.subscribe_start };
     ghost Carries = { specs.IsSubscribeStart };
 
@@ -325,7 +341,7 @@ pub struct SubscribeEnd {
 }
 
 impl<'a> Message<'a> for SubscribeEnd {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.subscribe_end };
     ghost Carries = { specs.IsSubscribeEnd };
 
@@ -536,7 +552,7 @@ fn encode_groups(w: &mut Encoder, groups: Groups, version: Version) -> Result<()
 }
 
 impl<'a> Message<'a> for SubscribeDrop {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.subscribe_drop };
     ghost Carries = { specs.IsSubscribeDrop };
 
@@ -563,7 +579,7 @@ impl<'a> Message<'a> for SubscribeDrop {
 }
 
 impl<'a> Message<'a> for SubscribeSkip {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.subscribe_skip };
     ghost Carries = { specs.IsSubscribeSkip };
 

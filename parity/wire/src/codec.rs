@@ -93,6 +93,31 @@ pub fn mutate(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
     data.truncate(400);
 }
 
+/// A lite-07 SUBSCRIBE of a few ranges, which changes to others rarely give: a range has up to nine values that depend on each
+/// other.
+pub fn subscribe(random: &mut Pcg64Mcg) -> Vec<u8> {
+    let mut below = |end: u8| random.random_range(0..end);
+    // An id, the path `a/b`, no identity, no node, and the track `video`.
+    let mut body = b"\x07\x03a/b\0\0\0\x05video".to_vec();
+    let count = 1 + below(4);
+    body.push(count);
+    for _ in 0..count {
+        body.extend([96 + below(64), below(2)]);
+        // Nothing, a time, a position, a live join, and a placed one, of which only the first three are ends.
+        for (kinds, values) in [(5, [0, 1, 2, 2, 3]), (3, [0, 1, 2, 0, 0])] {
+            let kind = below(kinds);
+            body.push(kind);
+            for _ in 0..values[usize::from(kind)] {
+                body.push(below(64));
+            }
+        }
+    }
+    body.push(below(2));
+    let mut data = vec![6, 6, body.len() as u8];
+    data.extend(body);
+    data
+}
+
 /// Messages by target and kind.
 pub type Pool = BTreeMap<(&'static str, u8), Vec<Vec<u8>>>;
 
@@ -158,6 +183,11 @@ pub fn explore(count: u64, seed: u64) -> (Pool, Counts, u64) {
                 pool.entry(kind).or_default().push(seed.data);
             }
         }
+    }
+    for _ in 0..count / 100 {
+        let data = subscribe(&mut random);
+        assert!(check("lite", &data), "a valid message: {}", hex(&data));
+        *counts.entry(("lite", 6)).or_default() += 1;
     }
     let kinds: Vec<_> = pool.keys().copied().collect();
     for _ in 0..count {

@@ -47,7 +47,7 @@ fn decode_frames(r: &mut Decoder<'_>, version: Version) -> Result<Frames, Decode
 }
 
 impl<'a> Message<'a> for Fetch<'a> {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.fetch };
     ghost Keeps = { specs.KeepsFetch };
     ghost Carries = { specs.IsFetch };

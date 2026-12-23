@@ -10,13 +10,13 @@ pub const MAX_MESSAGE_SIZE: usize = 0xffff;
 
 /// A message of moq-lite.
 ///
-/// `Proven` says that reading what was written gives the same message. By default it is empty: such a message is only
-/// proved to be read and written without a panic or a read out of bounds, in a time that is bounded.
+/// `Proven` says in which versions reading what was written gives the same message. By default it is none: such a message is
+/// only proved to be read and written without a panic or a read out of bounds, in a time that is bounded.
 pub trait Message<'a> {
     /// The most bytes that the body has.
     const MAX_SIZE: usize = MAX_MESSAGE_SIZE;
 
-    ghost Proven: { Type 0 } = { ⊥ };
+    ghost Proven: { specs.Version → Type 0 } = { λ _. ⊥ };
     /// The body's bytes.
     ghost wire: { Self → specs.Version → coding.Form → List ℕ } = { λ _ _ _. [] };
     /// What encoding doesn't check: that the receiver takes the message, and that this version has all of its fields.
@@ -27,8 +27,8 @@ pub trait Message<'a> {
     /// Writes the body.
     fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
         ensures grew { coding.Grew w }
-        ensures wrote { Proven → coding.Encoded w result (wire self.now version w.old.form) }
-        ensures carries { Proven → Keeps self.now version → result ≡ Ok tt → Carries self.now version w.old.form };
+        ensures wrote { Proven version → coding.Encoded w result (wire self.now version w.old.form) }
+        ensures carries { Proven version → Keeps self.now version → result ≡ Ok tt → Carries self.now version w.old.form };
 
     /// Reads the body, which is all that the decoder has.
     fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Self, DecodeError>
@@ -76,7 +76,7 @@ pub fn decode_size(r: &mut Decoder<'_>, max: usize) -> Result<usize, DecodeError
 pub fn encode<'a, M: Message<'a>>(msg: &M, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
     ensures grew { coding.Grew w }
     ensures wrote {
-        M-Message.Proven → result ≡ Ok tt
+        M-Message.Proven version → result ≡ Ok tt
         → (w.new.buf ≡ w.old.buf ++ coding.prefixed w.old.form (M-Message.wire msg.now version w.old.form))
           × specs.IsBody M-Message.MAX_SIZE w.old.form (M-Message.wire msg.now version w.old.form)
           × (M-Message.Keeps msg.now version → M-Message.Carries msg.now version w.old.form)

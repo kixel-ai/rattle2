@@ -56,7 +56,7 @@ impl<'a> Message<'a> for Group {
     // fields, in a shorter varint form.
     const MAX_SIZE: usize = Group::FIELDS * varint::MAX_LEN;
 
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.group };
     ghost Carries = { specs.IsGroup };
 

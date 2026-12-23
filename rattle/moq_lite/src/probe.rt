@@ -41,7 +41,7 @@ fn decode_rtt(r: &mut Decoder<'_>, version: Version) -> Result<Option<u64>, Deco
 }
 
 impl<'a> Message<'a> for Probe {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.probe };
     ghost Keeps = { specs.KeepsProbe };
     ghost Carries = { specs.IsProbe };

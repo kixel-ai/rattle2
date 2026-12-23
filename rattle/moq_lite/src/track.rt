@@ -51,7 +51,7 @@ pub struct Track<'a> {
 }
 
 impl<'a> Message<'a> for Track<'a> {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.track };
     ghost Keeps = { specs.KeepsTrack };
     ghost Carries = { specs.IsTrack };

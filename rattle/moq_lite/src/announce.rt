@@ -685,7 +685,7 @@ fn decode_exclude(r: &mut Decoder<'_>, version: Version) -> Result<Hop, DecodeEr
 }
 
 impl<'a> Message<'a> for AnnounceRequest {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.announce_request };
     ghost Keeps = { specs.KeepsAnnounceRequest };
     ghost Carries = { specs.IsAnnounceRequest };
@@ -788,7 +788,7 @@ pub struct AnnounceOk {
 }
 
 impl<'a> Message<'a> for AnnounceOk {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.announce_ok };
     ghost Keeps = { specs.KeepsAnnounceOk };
     ghost Carries = { specs.IsAnnounceOk };

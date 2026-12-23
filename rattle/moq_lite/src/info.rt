@@ -21,7 +21,7 @@ pub fn nonzero(value: u64) -> Option<u64>
 }
 
 impl<'a> Message<'a> for SessionInfo {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.session_info };
     ghost Keeps = { specs.KeepsSessionInfo };
     ghost Carries = { specs.IsSessionInfo };

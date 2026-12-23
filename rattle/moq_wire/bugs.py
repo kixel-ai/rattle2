@@ -72,6 +72,9 @@ BUGS = {
         # Has a time that is one too far back.
         ("group.rt", "let behind = self.prev - timestamp - 1;", "let behind = self.prev - timestamp;",
          "group-impl-Clock-encode_delta", "returns-clause-delta", "objects"),
+        # Swaps how far a live join may lag with when its groups expire.
+        ("ranges.rt", "first: Some(wire_millis(min)), second: Some(wire_millis(max))",
+         "first: Some(wire_millis(max)), second: Some(wire_millis(min))", "ranges-wire_anchor", "returns-clause-wrote", "lite"),
         # Lets the peer choose how large a message is.
         ("message.rt",
          "Ok(size) if size <= max => Ok(size),\n        Ok(size) => Err(DecodeError::MessageTooLarge { size, max }),",

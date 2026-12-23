@@ -28,7 +28,7 @@ impl fmt::Debug for Auth<'_> {
 }
 
 impl<'a> Message<'a> for Auth<'a> {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.auth };
     ghost Carries = { specs.IsAuth };
 
@@ -115,7 +115,7 @@ impl AuthError<'_> {
 const MAX_REASON: usize = 8192;
 
 impl<'a> Message<'a> for AuthError<'a> {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.auth_error };
     ghost Carries = { specs.IsAuthError };
 

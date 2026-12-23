@@ -1,6 +1,8 @@
 //! The spans of a track that a subscription asks for, and how its versions write them.
 
 ghost { use Rattle.moq_coding.specs as coding };
+ghost { from Rattle.moq_coding.specs use since_7 };
+ghost { from std.Option use none, some };
 
 use std::time::Duration;
 
@@ -29,6 +31,8 @@ pub struct Policy {
 }
 
 impl Default for Policy {
+    ghost is_default = { λ it. it ≡ specs.or_default none };
+
     fn default() -> Policy {
         Policy { priority: 0, order: Order::Descending }
     }
@@ -37,7 +41,9 @@ impl Default for Policy {
 impl Policy {
     /// What `ranges` ask as a whole, as a wire without a policy per range carries it: the highest priority, newest first if
     /// any at that priority is. The default without any.
-    pub fn of(ranges: &[Range]) -> Policy {
+    pub fn of(ranges: &[Range]) -> Policy
+        ensures { result ≡ specs.asked ranges.now }
+    {
         let mut top: Option<Policy> = None;
         for range in ranges {
             let policy = range.policy();
@@ -51,7 +57,9 @@ impl Policy {
 
     /// Whether a group sent at this policy already serves one asked at `other`, so a range at `other` that this one's ranges
     /// cover adds nothing: a higher priority, or the same one in the same order or newest first, which wins a tie.
-    pub fn covers(&self, other: &Policy) -> bool {
+    pub fn covers(&self, other: &Policy) -> bool
+        ensures { result ≡ specs.covers self.now other.now }
+    {
         self.priority > other.priority
             || (self.priority == other.priority && (self.order == other.order || self.order == Order::Descending))
     }
@@ -72,7 +80,8 @@ impl Policy {
 
     /// Writes the priority, then the order, as lite-07 does.
     pub(crate) fn encode(self, w: &mut Encoder)
-        ensures grew { coding.Grew w }
+        ensures wrote { coding.Wrote w (specs.policy self) }
+        ensures fits { specs.IsPriority self.priority }
     {
         w.u8(priority::to_wire(self.priority));
         encode_order(w, Version::Lite07, self.order)
@@ -81,6 +90,10 @@ impl Policy {
     /// Reads what [`Policy::encode`] writes.
     pub(crate) fn decode(r: &mut Decoder<'_>) -> Result<Policy, DecodeError>
         ensures took { coding.Took r result }
+        ensures inverse {
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.policy it ++ rest → specs.IsPriority it.priority
+            → coding.Gives r result it rest
+        }
     {
         let priority = priority::from_wire(r.u8()?);
         Ok(Policy { priority, order: decode_order(r, Version::Lite07)? })
@@ -89,7 +102,9 @@ impl Policy {
 
 /// A live join's lag in whole milliseconds, rounded up, as the wire carries it, so a start is never newer than the lag
 /// allows.
-pub fn live_millis(lag: Duration) -> u64 {
+pub fn live_millis(lag: Duration) -> u64
+    ensures { result ≡ min (specs.millis_up lag) 0xffffffffffffffff }
+{
     let millis = lag.as_secs().saturating_mul(1000);
     millis.saturating_add(lag.subsec_nanos().div_ceil(1_000_000) as u64)
 }
@@ -144,7 +159,9 @@ impl Range {
     }
 
     /// This range's priority and order.
-    pub fn policy(&self) -> Policy {
+    pub fn policy(&self) -> Policy
+        ensures { result ≡ specs.policy_of self.now }
+    {
         Policy { priority: self.priority, order: self.order }
     }
 
@@ -198,6 +215,10 @@ pub(crate) fn stamped(ranges: Vec<Range>, policy: Policy) -> Vec<Range> {
 /// [`Range`].
 pub(crate) fn decode_ranges(r: &mut Decoder<'_>, version: Version) -> Result<Vec<Range>, DecodeError>
     ensures kept { coding.Kept r }
+    ensures inverse {
+        (all : _) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ specs.ranges r.old.form all ++ rest
+        → specs.RangesFit r.old.form all → 1 ≤ length all → coding.Gives r result all rest
+    }
 {
     if version.has_ranges() {
         let ranges = decode_range_list(r)?;
@@ -240,6 +261,11 @@ fn after(group: u64, frame: Option<u64>) -> Result<Position, DecodeError> {
 /// anything else is refused for the caller to narrow first.
 pub(crate) fn encode_ranges(w: &mut Encoder, version: Version, ranges: &[Range]) -> Result<(), EncodeError>
     ensures grew { coding.Grew w }
+    ensures wrote { since_7 version ≡ true → coding.Encoded w result (specs.ranges w.old.form ranges.now) }
+    ensures fits {
+        since_7 version ≡ true → result ≡ Ok tt → coding.Every specs.KeepsRange ranges.now
+        → specs.RangesFit w.old.form ranges.now × (1 ≤ length ranges.now)
+    }
 {
     if version.has_ranges() {
         if ranges.is_empty() {
@@ -295,6 +321,10 @@ pub(crate) fn encode_ranges(w: &mut Encoder, version: Version, ranges: &[Range])
 /// Reads a lite-07 `Range Count` and its ranges, which may be none.
 pub(crate) fn decode_range_list(r: &mut Decoder<'_>) -> Result<Vec<Range>, DecodeError>
     ensures took { coding.Took r result }
+    ensures inverse {
+        (all : _) (rest : List ℕ) → r.old.buf.now ≡ specs.ranges r.old.form all ++ rest
+        → specs.RangesFit r.old.form all → coding.Gives r result all rest
+    }
 {
     let count = r.varint()?;
     // Not preallocated: each range costs at least two bytes of the bounded message, so a count the bytes can't back runs out
@@ -311,7 +341,10 @@ pub(crate) fn decode_range_list(r: &mut Decoder<'_>) -> Result<Vec<Range>, Decod
 
 /// Writes what [`decode_range_list`] reads.
 pub(crate) fn encode_range_list(w: &mut Encoder, ranges: &[Range]) -> Result<(), EncodeError>
-    ensures grew { coding.Grew w }
+    ensures wrote { coding.Encoded w result (specs.ranges w.old.form ranges.now) }
+    ensures fits {
+        result ≡ Ok tt → coding.Every specs.KeepsRange ranges.now → specs.RangesFit w.old.form ranges.now
+    }
 {
     w.varint(ranges.len() as u64)?;
     for range in ranges {
@@ -329,21 +362,33 @@ pub(crate) fn encode_range_list(w: &mut Encoder, ranges: &[Range]) -> Result<(),
 /// placed: its group's start, a frame that may be 0, then its max age as type 3 carries it.
 fn decode_anchor(r: &mut Decoder<'_>, end: bool) -> Result<Option<Anchor>, DecodeError>
     ensures took { coding.Took r result }
-{
-    match r.varint()? {
-        0 => Ok(None),
-        1 => Ok(Some(Anchor::Time(r.varint()?))),
-        2 => Ok(Some(Anchor::Absolute(decode_position(r)?))),
-        3 if !end => {
-            let min = decode_limit(r)?;
-            Ok(Some(Anchor::Live { min, max: decode_limit(r)? }))
-        }
-        4 if !end => {
-            let at = decode_position(r)?;
-            Ok(Some(Anchor::Joined { at, max: decode_limit(r)? }))
-        }
-        _ => Err(DecodeError::InvalidValue),
+    ensures inverse {
+        (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.anchor r.old.form it ++ rest
+        → specs.IsAnchor r.old.form end it → coding.Gives r result it rest
     }
+{
+    let kind = r.varint()?;
+    if kind == 0 {
+        return Ok(None);
+    }
+    if kind == 1 {
+        return Ok(Some(Anchor::Time(r.varint()?)));
+    }
+    if kind == 2 {
+        return Ok(Some(Anchor::Absolute(decode_position(r)?)));
+    }
+    if end {
+        return Err(DecodeError::InvalidValue);
+    }
+    if kind == 3 {
+        let min = decode_limit(r)?;
+        return Ok(Some(Anchor::Live { min, max: decode_limit(r)? }));
+    }
+    if kind != 4 {
+        return Err(DecodeError::InvalidValue);
+    }
+    let at = decode_position(r)?;
+    Ok(Some(Anchor::Joined { at, max: decode_limit(r)? }))
 }
 
 /// Reads a group's start, then a frame.
@@ -362,6 +407,10 @@ pub(crate) fn decode_position(r: &mut Decoder<'_>) -> Result<Position, DecodeErr
 /// Reads an age limit in milliseconds plus one, where 0 says no limit.
 pub(crate) fn decode_limit(r: &mut Decoder<'_>) -> Result<Option<Duration>, DecodeError>
     ensures took { coding.Took r result }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (specs.limit it) ++ rest
+        → specs.LimitFits r.old.form it → coding.Gives r result it rest
+    }
 {
     match r.varint_opt()? {
         Some(millis) => Ok(Some(Duration::from_millis(millis))),
@@ -370,7 +419,9 @@ pub(crate) fn decode_limit(r: &mut Decoder<'_>) -> Result<Option<Duration>, Deco
 }
 
 /// A lite-07 age limit in whole milliseconds, rounded up, plus one so zero says no limit.
-fn wire_millis(limit: Option<Duration>) -> u64 {
+fn wire_millis(limit: Option<Duration>) -> u64
+    ensures { result ≡ specs.limit limit }
+{
     match limit {
         None => 0,
         Some(limit) => live_millis(limit).saturating_add(1),
@@ -396,7 +447,19 @@ impl Clone for WireAnchor {
 /// group/frame, an exclusive end just before it. A time anchor goes out as type 1 (containment lookup, inclusive as an end). A
 /// live join goes out as its lag then its max age, each in milliseconds rounded up, plus one so zero says no limit, and one
 /// already placed as its position then its max age, each only as a start.
-fn wire_anchor(anchor: Option<Anchor>, end: bool) -> Option<WireAnchor> {
+fn wire_anchor(anchor: Option<Anchor>, end: bool) -> Option<WireAnchor>
+    ensures wrote {
+        (form : coding.Form) (wire : _) → result ≡ some wire
+        → coding.varint form wire.kind
+            ++ (coding.optional form wire.first ++ (coding.optional form wire.second ++ coding.optional form wire.third))
+          ≡ specs.anchor form anchor
+    }
+    ensures fits {
+        (form : coding.Form) (wire : _) → result ≡ some wire → coding.OptionFits form wire.first
+        → coding.OptionFits form wire.second → coding.OptionFits form wire.third → specs.KeepsAnchor anchor
+        → specs.IsAnchor form end anchor
+    }
+{
     let wire = match anchor {
         None => WireAnchor { kind: 0, first: None, second: None, third: None },
         Some(Anchor::Time(time)) => WireAnchor { kind: 1, first: Some(time), second: None, third: None },
@@ -420,23 +483,14 @@ fn wire_anchor(anchor: Option<Anchor>, end: bool) -> Option<WireAnchor> {
 }
 
 fn encode_anchor(w: &mut Encoder, anchor: Option<Anchor>, end: bool) -> Result<(), EncodeError>
-    ensures grew { coding.Grew w }
+    ensures wrote { coding.Encoded w result (specs.anchor w.old.form anchor) }
+    ensures fits { result ≡ Ok tt → specs.KeepsAnchor anchor → specs.IsAnchor w.old.form end anchor }
 {
     let Some(wire) = wire_anchor(anchor, end) else { return Err(EncodeError::InvalidState) };
     w.varint(wire.kind)?;
-    encode_some(w, wire.first)?;
-    encode_some(w, wire.second)?;
-    encode_some(w, wire.third)
-}
-
-/// Writes a value that is there, and nothing otherwise.
-fn encode_some(w: &mut Encoder, value: Option<u64>) -> Result<(), EncodeError>
-    ensures grew { coding.Grew w }
-{
-    match value {
-        Some(value) => w.varint(value),
-        None => Ok(()),
-    }
+    w.varint_if(wire.first)?;
+    w.varint_if(wire.second)?;
+    w.varint_if(wire.third)
 }
 
 fn anchor_size(anchor: Option<Anchor>, end: bool, form: Form) -> Option<usize> {
@@ -459,6 +513,10 @@ fn some_size(value: Option<u64>, form: Form) -> Option<usize> {
 /// retired `Ordered` byte an older layout still carries.
 pub(crate) fn decode_order(r: &mut Decoder<'_>, version: Version) -> Result<Order, DecodeError>
     ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ specs.order_byte it ∷ rest
+        → coding.Gives r result it rest
+    }
 {
     if !version.has_order() {
         skip_group_order(r, version)?;
@@ -475,6 +533,7 @@ pub(crate) fn decode_order(r: &mut Decoder<'_>, version: Version) -> Result<Orde
 /// falls back to descending.
 pub(crate) fn encode_order(w: &mut Encoder, version: Version, order: Order)
     ensures grew { coding.Grew w }
+    ensures wrote { since_7 version ≡ true → coding.Wrote w [ specs.order_byte order ] }
 {
     if version.has_order() {
         w.u8(match order {
@@ -527,6 +586,7 @@ const MAX_SAFE_DELAY_MS: u64 = 0x1f_ffff_ffff_ffff;
 /// Lite-07 carries none: each live start has its own.
 pub(crate) fn decode_max_delay(r: &mut Decoder<'_>, version: Version) -> Result<Option<Duration>, DecodeError>
     ensures kept { coding.Kept r }
+    ensures none { since_7 version ≡ true → coding.Gives r result none r.old.buf.now }
 {
     if version.has_ranges() {
         return Ok(None);
@@ -538,6 +598,7 @@ pub(crate) fn decode_max_delay(r: &mut Decoder<'_>, version: Version) -> Result<
 /// Writes what [`decode_max_delay`] reads: no limit goes out as [`MAX_SAFE_DELAY_MS`].
 pub(crate) fn encode_max_delay(w: &mut Encoder, version: Version, limit: Option<Duration>) -> Result<(), EncodeError>
     ensures grew { coding.Grew w }
+    ensures wrote { since_7 version ≡ true → coding.Encoded w result [] }
 {
     if version.has_ranges() {
         return Ok(());

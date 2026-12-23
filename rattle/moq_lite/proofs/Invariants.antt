@@ -14,9 +14,16 @@ from Rattle.moq_lite.crate.given use
     parameters-impl-Parameters-encode-given,
     ranges-decode_range_list-given,
     ranges-encode_range_list-given,
+    ranges-impl-Policy-of-given,
     subscribe-decode_edit-given,
     subscribe-encode_edit-given
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.moq_coding.specs use Every, Fits, Reading, each
+from Rattle.moq_lite.specs use IsRange, KeepsRange, RangesFit, range, ranges, urgent
+from Rattle.moq_lite.types use ranges-Range as Range
 from native.List use length
+from std.List use List, ◌++◌
+from std.Option use none
 from std.Path use ◌≡◌
 
 abbrev pub announce-encode_offer {𝓁} : announce-encode_offer-given {𝓁, _}
@@ -52,13 +59,29 @@ parameters-impl-Parameters-decode = record {
 
 abbrev pub ranges-encode_range_list {𝓁} : ranges-encode_range_list-given {𝓁, _}
 ranges-encode_range_list = record {
-  loop-range = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+  loop-range = λ now. (now.w.old.form ≡ now.args.w.old.form)
+      × (length now.args.w.old.buf ≤ length now.w.old.buf)
+      × (now.w.old.buf ++ each (range now.args.w.old.form) now.range-iterator
+          ≡ now.args.w.old.buf ++ ranges now.args.w.old.form now.args.ranges.now)
+      × Fits now.args.w.old.form (length now.args.ranges.now)
+      × (Every KeepsRange now.args.ranges.now → Every KeepsRange now.range-iterator)
+      × (Every KeepsRange now.args.ranges.now → Every (IsRange now.args.w.old.form) now.range-iterator
+         → Every (IsRange now.args.w.old.form) now.args.ranges.now);
 }
 
 abbrev pub ranges-decode_range_list {𝓁} : ranges-decode_range_list-given {𝓁, _}
 ranges-decode_range_list = record {
-  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form) × (length now.r.old.buf.now < length now.args.r.old.buf.now);
+  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form)
+      × (length now.r.old.buf.now < length now.args.r.old.buf.now)
+      × (now.for-counter ≤ now.for-end)
+      × ((all : List Range) (rest : List ℕ) → now.args.r.old.buf.now ≡ ranges now.args.r.old.form all ++ rest
+         → RangesFit now.args.r.old.form all
+         → Reading (range now.args.r.old.form) (IsRange now.args.r.old.form) all rest
+             now.ranges now.r.old.buf.now (now.for-end - now.for-counter));
 }
+
+abbrev pub ranges-impl-Policy-of {𝓁} : ranges-impl-Policy-of-given {𝓁, _}
+ranges-impl-Policy-of = record { loop-range = λ now. urgent now.top now.range-iterator ≡ urgent none now.args.ranges.now; }
 
 abbrev pub subscribe-encode_edit {𝓁} : subscribe-encode_edit-given {𝓁, _}
 subscribe-encode_edit = record {

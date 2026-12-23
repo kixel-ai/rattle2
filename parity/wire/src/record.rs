@@ -6,7 +6,7 @@ use std::path::Path;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
-use crate::codec::{Pool, hex, mutate_message, real};
+use crate::codec::{Pool, hex, mutate_message, real, subscribe};
 use crate::scripts::{SCRIPTS, announce_stream, announces};
 
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
@@ -124,6 +124,9 @@ pub fn print() {
             data.truncate(100);
             inputs.insert((target, data));
         }
+    }
+    for _ in 0..12 {
+        inputs.insert(("lite", subscribe(&mut random)));
     }
     for (target, data) in &inputs {
         println!("{target} {} {}", hex(data), answer(target, data));

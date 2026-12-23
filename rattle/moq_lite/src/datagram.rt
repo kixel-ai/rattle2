@@ -95,7 +95,7 @@ pub struct Datagrams<'a> {
 }
 
 impl<'a> Message<'a> for Datagrams<'a> {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.datagrams };
     ghost Keeps = { specs.KeepsDatagrams };
     ghost Carries = { specs.IsDatagrams };
@@ -135,7 +135,7 @@ pub struct DatagramsUpdate {
 }
 
 impl<'a> Message<'a> for DatagramsUpdate {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.datagrams_update };
     ghost Carries = { specs.IsDatagramsUpdate };
 
@@ -168,7 +168,7 @@ pub struct DatagramsInfo {
 }
 
 impl<'a> Message<'a> for DatagramsInfo {
-    ghost Proven = { Unit {0} };
+    ghost Proven = { λ _. Unit {0} };
     ghost wire = { specs.datagrams_info };
     ghost Keeps = { specs.KeepsDatagramsInfo };
     ghost Carries = { specs.IsDatagramsInfo };

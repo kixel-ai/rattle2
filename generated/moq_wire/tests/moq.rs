@@ -61,6 +61,47 @@ fn real_crates_agree() {
     }
 }
 
+/// A message that leaves the crate as a value and comes back is the one that `lite` keeps inside.
+#[test]
+fn values_cross() {
+    use moq_wire::{Kind, Version};
+    let versions = [
+        Version::Lite01,
+        Version::Lite02,
+        Version::Lite03,
+        Version::Lite04,
+        Version::Lite05,
+        Version::Lite06,
+        Version::Lite07,
+    ];
+    let kinds = [
+        (13, Kind::Group),
+        (17, Kind::Probe),
+        (18, Kind::Datagram),
+        (25, Kind::AuthError),
+    ];
+    let mut count = 0;
+    for case in cases().filter(|it| it.target == "lite") {
+        let bytes: Box<[u8]> = case.bytes.get(2..).unwrap_or_default().into();
+        for (number, version) in (1..).zip(versions) {
+            for (kind, it) in kinds {
+                let whole = moq_wire::lite(number, kind, &bytes);
+                let value = moq_wire::read(version, it, &bytes).ok();
+                assert_eq!(
+                    value.as_ref().map(|it| it.consumed),
+                    whole.as_ref().map(|it| it.consumed())
+                );
+                if let (Some(value), Some(whole)) = (value, whole) {
+                    let written = moq_wire::write(version, &value.message).ok();
+                    assert_eq!(written.as_deref(), whole.written());
+                    count += 1;
+                }
+            }
+        }
+    }
+    assert!(cfg!(miri) || count > 1000, "{count}");
+}
+
 /// What it wrote, it reads as the same message, which is proven for some messages only.
 #[test]
 fn messages_come_back() {

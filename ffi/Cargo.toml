@@ -1,0 +1,15 @@
+[package]
+name = "rattle2-moq"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+moq_wire = { path = "../generated/moq_wire" }
+slab = { path = "../generated/slab" }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

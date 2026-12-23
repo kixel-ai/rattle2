@@ -1,0 +1,15 @@
+-- Values under numbers that go up.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.std.specs.Collections.BTree use lookup
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+mod _ {V : Type 0} where
+  abbrev pub found : List (ℕ × V) → ℕ → Option V
+  found map key = lookup (nat_cmp key) map
+
+  abbrev pub AllBelow : ℕ → List (ℕ × V) → Type 0
+  AllBelow next map = (key : ℕ) (value : V) → found map key ≡ some value → key < next

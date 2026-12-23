@@ -36,7 +36,7 @@ UNSUPPORTED = [
     r"no translation for the system call `\w+`",
     r"no translation for `intrinsic (spawn|map_pages)`",
     r"no translation for `a coroutine`",
-    r"no translation for `vector (select|shuffle|swizzle|fold)`",
+    r"no translation for `vector (shuffle|swizzle|fold)`",
     r"no translation for a static of Rattle's runtime",
     r"no translation for a call of foreign code",
     # Rattle shares code between types, and we don't.

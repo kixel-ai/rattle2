@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [68 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [73 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -41,8 +41,10 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
+| [`moq_model`](#groups-and-frames), what `moq-net` decides about groups and frames, never panics or overflows, always ends, and stays within its byte budgets | **Proven** by Rattle, about its MIR, [as below](#groups-and-frames) |
+| `moq_model` answers as `moq-net` does | **Tested**, [as below](#groups-and-frames) |
 
-**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
 `tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
@@ -229,7 +231,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
 - **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them.
 
-It refuses anything else and names it, such as spawning a thread, files, the network and other system calls, coroutines, foreign functions, four operations on vectors (`select`, `shuffle`, `swizzle`, `fold`), and code that needs a copy for each of endlessly many types.
+It refuses anything else and names it, such as spawning a thread, files, the network and other system calls, coroutines, foreign functions, three operations on vectors (`shuffle`, `swizzle`, `fold`), and code that needs a copy for each of endlessly many types.
 
 All 26 of [Rattle's first programs](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs) translate, so `mir2rs` refuses none, and each prints what Rattle expects. Six of them are meant to panic, and those abort.
 
@@ -325,14 +327,14 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 
 | | Programs | The same | Refused by name | Skipped | Wrong |
 |---|---|---|---|---|---|
-| `language` | 157 | 129 | 28 | | 0 |
-| `library` | 353 | 233 | 120 | | 0 |
-| `programs` | 128 | 70 | 56 | 2 | 0 |
-| Random | 315 | 253 | 57 | 5 | 0 |
-| All | 953 | 685 | 261 | 7 | 0 |
+| `language` | 157 | 133 | 24 | | 0 |
+| `library` | 353 | 269 | 84 | | 0 |
+| `programs` | 128 | 71 | 55 | 2 | 0 |
+| Random | 315 | 254 | 56 | 5 | 0 |
+| All | 953 | 727 | 219 | 7 | 0 |
 
-- **The same**: for 24 of them the interpreter lacks a system call or takes too many steps. Those are compared with the status and output that Rattle's own test expects.
-- **Refused**: 81 for spawning a thread, 59 for a system call, 49 for a vector operation, 38 for a coroutine and 34 for the rest. [`corpus.py`](rattle/corpus.py) lists every reason it allows, and fails on any other.
+- **The same**: for 26 of them the interpreter lacks a system call or takes too many steps. Those are compared with the status and output that Rattle's own test expects.
+- **Refused**: 81 for spawning a thread, 59 for a system call, 7 for a vector operation, 38 for a coroutine and 34 for the rest. [`corpus.py`](rattle/corpus.py) lists every reason it allows, and fails on any other.
 - **Skipped**: Rattle refuses five random programs, and two link C.
 - **Files**: these are 714 of the 821 sources. The others are never run: they have to fail to compile, or are libraries that are only proven.
 
@@ -379,7 +381,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 | The Rust that we translate it to does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
 | It answers as Rust's `rangemap` 1.10 does | **Tested** on the same inputs and on [3,000 random ones](generated/rangemap/tests/cases.rs) of up to 200 operations each, 200 of them in debug |
 
-The goals hold for a 32-bit and a 64-bit `usize`, but `alloc`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
+The goals hold for a 32-bit and a 64-bit `usize`, but `core`'s proof is only about 64 bits. Rattle refuses [16 planted bugs](rattle/rangemap/bugs.py) in what is joined, where a range ends and which entry is next to a key.
 
 It differs from Rust's `rangemap` in what it does with an empty range, which has no keys: Rust's panics. It gives ranges by value, and has no `union`, `intersection` or `into_iter`, which moq doesn't use. Rattle crates use it directly. `mir2rs` exports no type parameters, so [`generated/rangemap`](generated/rangemap) has only the test cases for Rust to call, and a Rust user would need a concrete wrapper first.
 
@@ -676,11 +678,36 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 | Each step on a route or a claim is [the rule](rattle/kixel_route/specs/Rule.antt): offering, taking, exporting, adopting, joining and ordering | **Proven**, for paths of any length. `kixel-net`'s Kani harnesses say it up to a few hops, and at the limit |
 | No route that follows the rule meets a node twice or crosses more than 32, even if every node acts on old news, and no relay is twice on a claim's chain | **Proven** [of the rule](rattle/kixel_route/proofs/Rule.antt): `walk-has-no-loop`, `walk-is-short` and `adopted-has-no-loop` |
 | No link improves a route, and one that costs something makes it worse | **Proven** of the rule. It's what `kixel-net`'s Agda proof of convergence needs of it |
-| Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. We wrote its rule again by hand. The two agree on [the 649 cases](rattle/kixel_route/proofs/Vectors.antt) that tie `kixel-net`'s router to that proof, which Agda and Rattle's prover each compute |
+| Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. But [its rule is ours](#the-rule-of-the-agda-proof) |
 | `below`, `below_set` and `has_below` find what a scan of the whole map does | **Proven**. The other lookups by prefix are only **tested**, against `kixel-net`'s and some a scan ([quest](quest/m3/kixel-net-route.md)) |
 | The router and the node keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end, don't panic and keep no route through themselves that a neighbour sent ([quest](quest/m3/kixel-net-route.md)) |
 | Restating claims stops because nothing is left, and not after its limit of turns | **Tested**: `Router::is_settled`. `kixel-net` has no limit |
 | All of it does the same as `kixel-net` and `moq-net` | **Tested** by `just route`: 500,000 random scripts for each of five parts. They reach 96% of the router's lines, 91% of the node's and 89% of the outbox's |
+
+### The rule of the Agda proof
+
+`kixel-net` proves in Agda that relays settle, for a rule that it states there. `just route-algebra` translates that rule to AnTT, and Rattle's prover checks that ours equals it.
+
+| Step | How we know |
+|---|---|
+| Agda's rule converges | **Proven** by `kixel-net` in Agda. We don't run Agda |
+| [`AgdaRoute.antt`](rattle/kixel_route/proofs/AgdaRoute.antt) and [`AgdaClaim.antt`](rattle/kixel_route/proofs/AgdaClaim.antt) are Agda's rule | **Tested**. [`agda.py`](rattle/agda.py) writes them from `Route.agda`, `Claim.agda` and `Increasing.agda`, and refuses what it doesn't know. What Agda's libraries and `Order.agda` define is [by hand](rattle/kixel_route/proofs/Agda.antt). The translation gives Agda's result in all 649 cases that tie the proof to `kixel-net`'s router |
+| Our rule for a route is that one: a node's own, each step, and the better of two | **Proven** for [every route that nodes can hold](rattle/kixel_route/proofs/BridgeRoute.antt), of any length and over any link |
+| Our rule for a claim is that one: given by its publisher or across a grant, taken over a route in a domain, and the better of two | **Proven** for [every claim within the limits below](rattle/kixel_route/proofs/BridgeClaim.antt) |
+| The code's steps are our rule | **Proven**, as above. That the router calls them as the rule says is **tested** |
+
+The proofs that the rules are equal assume, and don't show of the router, that:
+
+- A session that is closed by name is below a floor too. Agda knows only floors. `kixel-net` tests this.
+- No next hop is in use yet. The router prefers that one among equals, and the order in `Route.agda` has no such thing. `kixel-net` proves in `Sticky.agda` that the rule still settles with it, which we don't translate.
+- Two routes to choose from come from different neighbours, and two claims differ in their claimant or giver.
+- A priority is at most 127, as an `i8` is.
+- A claim's cost stays below its cap of 2^62 - 1, where ours saturates and Agda's goes on.
+- A claim's chain names no relay twice, and one taken within a domain ends with its announcer and doesn't name the receiver, which Agda refuses and ours doesn't.
+
+Agda has no unavailable claims, so nothing here speaks of those. Its down links and the step in which a publisher sets a claim's run have no counterpart in our rule.
+
+**It sees differences that the cases miss.** `just route-algebra-bugs` plants six, such as a cost that stops one short of the limit, or a loop that is allowed past 16 links. All 649 cases still pass, and only the proofs that the rules are equal refuse them. Of four mistakes in the translation, a case shows each.
 
 **The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
@@ -688,6 +715,30 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 
 `kixel-net` has since added leaving a session for another, which this [doesn't have](quest/m5/kixel-relay-leave.md).
 
+## Groups and frames
+
+What `moq-net` decides about groups and frames, apart from its cache, at the same commit. [`moq_data`](rattle/moq_data) has its tables, [`moq_record`](rattle/moq_record) which groups a reader got, skipped or lost, and [`moq_pace`](rattle/moq_pace) how fast a frame is read and when a group expires. All of it has one owner and no lock, clock or I/O. [`moq_model`](rattle/moq_model) is what Rust can call. [`rattle-model`](model) wraps that in safe Rust, with the DEFLATE codec, and with random hash keys for maps that a peer fills. The rest is only called by test scripts so far.
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the calls and their order | **Proven** by Rattle, for `usize` of 32 and 64 bits |
+| An account never holds more than its maximum. It takes a charge just when that fits | **Proven** ([`Account`](rattle/moq_record/src/account.rt)) |
+| The map and the list behind an ordered map agree: every key has its own node, and that node has the key | **Proven** ([`Ordered`](rattle/moq_data/specs/Ordered.antt)). That the list goes from the newest entry to the oldest is only **tested** |
+| A slot's key is never used again, and finds the value that was put there | **Proven** ([`Slots`](rattle/moq_data/src/slots.rt)) |
+| A group is handed out once, unless it was given back | **Proven** ([`Delivered`](rattle/moq_record/src/delivered.rt)), over the proven [ranges](#ranges) |
+| Inflating never writes beyond the size that a frame declared, and only a frame of exactly that size is whole | **Proven** of [`Output`](rattle/moq_data/src/flate.rt), which `rattle-model` asks before and after each call of the codec. The codec, `zlib-rs`, and that code around it are only **tested** |
+| A peer can't pick keys that collide | **Trusted** to SipHash and the system's random numbers. Rattle's `HashMap` promises nothing of a hasher with keys, so a map hashes [a tag](rattle/moq_data/src/seeds.rt) that SipHash made. That equal keys have equal tags is only **tested** |
+| What it reports as skipped or lost, which reads it wakes, and every other answer is `moq-net`'s | **Tested** by `just model`: 500,000 random scripts for each of eight parts, and 125,000 groups of compressed frames |
+
+What differs from `moq-net`:
+
+- An account has a hard maximum. Once it is full, a new skip takes the room of the lowest older one. `moq-net` has no such maximum, so the scripts compare accounts with room, and check that a full one keeps what is new.
+- Of tasks that a driver runs in one pass, `kio` picks the order. The scripts compare which ran.
+- Some of `moq-net`'s accessors aren't here, as nothing calls them yet.
+
+**The Rust is tested** on [481 recorded scripts](rattle/moq_model/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs half of them, and Miri the short ones.
+
+**It sees mistakes.** `just model-bugs` plants 28 bugs. Rattle refuses 16, such as an account that takes too much, or a node that is used twice. The recorded scripts find eight of these too. The other 12, such as a read that parks again though something woke it, are proven all the same, and the scripts find each.
 ## Authorization
 
 What moq's [`moq-auth`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-auth) decides, in [`moq_auth`](rattle/moq_auth): what a token, a key's scope and an auth server's grant allow, and when a lease is due or over. It stands on [`kixel_net`](rattle/kixel_net)'s prefixes, which the wire codecs use too.
@@ -791,7 +842,11 @@ just auth-bugs                  # check that Rattle refuses planted bugs in moq_
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
 just route                      # compare the route layer with kixel-net and moq-net on random scripts
 just route-bugs                 # check that Rattle refuses planted bugs in the route layer, and that its interpreter sees them
-just route-algebra              # write the cases of kixel-net's Agda proof again, which `just prove` checks
+just model                      # compare what moq-net decides about groups and frames with moq-net on random scripts
+just model-bugs                 # check that Rattle refuses planted bugs in it, and that its interpreter sees them
+just model-record               # record moq-net's answers again, for `just ci` to compare with
+just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
+just route-algebra-bugs         # check that Rattle refuses planted differences between that rule and ours
 just route-record               # record their answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
@@ -806,6 +861,7 @@ just mir2rs-corpus              # run Rattle's own tests and random programs thr
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes
+just stdlib32                   # see what fails of it for pointers of 32 bits
 just bootstrap                  # build the compiler from source instead, which takes hours
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```

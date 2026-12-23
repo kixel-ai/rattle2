@@ -129,7 +129,7 @@ walk-is-short _ (crossed link me route next walk plain is) =
 -- ---- What the port runs is the algebra's step
 
 -- One node offers what it holds, and the next takes it. Between two relays, that is one step of the algebra.
-abbrev offers-then : (you me : NodeName) (session : ℕ) (link : Link) → Offer → Option Offer
+abbrev pub offers-then : (you me : NodeName) (session : ℕ) (link : Link) → Offer → Option Offer
 offers-then you me session link route = elim (onward route you session me.relay.id link.marked_there) [
   | None ↦ None
   | Some offer ↦ elim (arrive link.known link.cost link.priority link.marked_here link.drains offer) [

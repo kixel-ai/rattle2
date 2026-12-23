@@ -402,7 +402,7 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 - A close's reason stays bytes, where `kuic` replaces what isn't UTF-8.
 - Transport parameters are a table of 26 [slots](rattle/kuic_params/src/slot.rt), so one proof covers them all. That takes about 1.8 KB, a few times what `kuic`'s struct does.
 - `ResetToken` has no `==`. Comparing two in constant time is the crypto provider's job, as Rattle proves nothing about time.
-- Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` could pick them as its random one, though it practically never does. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
+- Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
 
 Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug` of a frame and `Display` of a close. We haven't compared speeds.
 

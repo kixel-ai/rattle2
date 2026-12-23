@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "ffi",
   "generated/*",
   "kuic_buffer",
   "migrate",

@@ -55,7 +55,7 @@ impl Assembler {
     }
 
     /// Takes the next bytes to the front of `out`, and returns how many: fewer than it has only if the next one didn't come
-    /// yet. Unlike `read` it allocates nothing, but while a peer's many gaps have the bytes in one window.
+    /// yet. Unlike `read` it doesn't allocate for each piece, except while a peer's many gaps have the bytes in one window.
     #[must_use = "says how many bytes of `out` are the stream's"]
     pub fn read_into(&mut self, out: &mut [u8]) -> usize {
         self.0.read_into(out)

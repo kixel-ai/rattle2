@@ -113,7 +113,7 @@ impl Assembler {
     }
 
     /// Takes the next bytes to the front of `out`, and returns how many: fewer than `out` has only if the next one didn't
-    /// come yet. It allocates only while the bytes are in one window.
+    /// come yet. It allocates only while the bytes are in one window, and when the list of free slabs must grow.
     #[total]
     pub fn read_into(&mut self, out: &mut [u8]) -> usize
         ensures count { result ≤ length out.old }

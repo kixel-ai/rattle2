@@ -1,0 +1,160 @@
+//! One reader's place in the log.
+
+ghost { from Rattle.fanout.types use Closed, Empty, Item };
+
+use crate::entry::{Entry, Name};
+use crate::home::Home;
+use crate::segment::{After, Segment, Slot};
+use std::sync::Arc;
+
+#[derive(Drop)]
+pub enum Next {
+    Item(Arc<Entry>),
+    /// Everything so far was read, or missed.
+    Empty,
+    /// The writer is gone, and everything was read, or missed.
+    Closed,
+}
+
+#[derive(Drop)]
+pub struct Reader {
+    home: Arc<Home>,
+    name: Arc<Name>,
+    segment: Segment,
+    /// The position that it reads next.
+    cursor: u64,
+    /// How many entries were evicted before it came to them.
+    missed: u64,
+    /// How many entries were older than `max_age` when it came to them.
+    expired: u64,
+    max_age: u64,
+    ghost counts: { missed + expired ≤ cursor },
+}
+
+impl Reader {
+    /// It reads from the oldest entry that the writer keeps.
+    pub(crate) fn from_oldest(home: Arc<Home>, name: Arc<Name>, max_age: u64) -> Reader
+        ensures { result.name ≡ name }
+        panics_only_if { ⊥ }
+    {
+        let segment = home.oldest();
+        let base = segment.base();
+        let mut at = 0;
+        'evicted: while at < 32 {
+            match segment.look(at) {
+                Slot::Evicted => at += 1,
+                _ => break,
+            }
+        }
+        Reader { home, name, segment, cursor: base + at as u64, missed: 0, expired: 0, max_age }
+    }
+
+    /// It reads what is published from now on.
+    pub(crate) fn from_now(home: Arc<Home>, name: Arc<Name>, max_age: u64) -> Reader
+        ensures { result.name ≡ name }
+        panics_only_if { ⊥ }
+        total_if { 1 < this-call.lock_limit }
+    {
+        let segment = home.newest();
+        let base = segment.base();
+        let mut at = 0;
+        'full: while at < 32 {
+            if segment.is_empty(at) {
+                break;
+            }
+            at += 1;
+        }
+        Reader { home, name, segment, cursor: base + at as u64, missed: 0, expired: 0, max_age }
+    }
+
+    #[total]
+    pub fn missed(&self) -> u64
+        ensures { result ≡ self.now.missed }
+    {
+        self.missed
+    }
+
+    #[total]
+    pub fn expired(&self) -> u64
+        ensures { result ≡ self.now.expired }
+    {
+        self.expired
+    }
+
+    /// The next entry that is still there, and not too old at `now`.
+    pub fn next(&mut self, now: u64) -> Next
+        ensures same { (self.new.name ≡ self.old.name) × (self.new.max_age ≡ self.old.max_age) }
+        ensures counted {
+            elim result [
+                Item it ↦ specs.Passed (specs.place self.old.cursor self.old.missed self.old.expired) (specs.place self.new.cursor self.new.missed self.new.expired) it.stamp.seq × (self.new.cursor ≡ it.stamp.seq + 1)
+                | Empty ↦ specs.Passed (specs.place self.old.cursor self.old.missed self.old.expired) (specs.place self.new.cursor self.new.missed self.new.expired) self.new.cursor
+                | Closed ↦ specs.Passed (specs.place self.old.cursor self.old.missed self.old.expired) (specs.place self.new.cursor self.new.missed self.new.expired) self.new.cursor
+            ]
+        }
+        ensures ours { elim result [ Item it ↦ it.name ≡ self.old.name | Empty ↦ ⊤ | Closed ↦ ⊤ ] }
+        ensures fresh { elim result [ Item it ↦ now ≤ it.stamp.time + self.old.max_age | Empty ↦ ⊤ | Closed ↦ ⊤ ] }
+        panics_only_if { ⊥ }
+    {
+        let mut was_closed = false;
+        'entries: loop {
+            let at = self.cursor.wrapping_sub(self.segment.base());
+            if at < 32 {
+                match self.segment.look(at as usize) {
+                    Slot::Filled(entry) => {
+                        // Its address says that it is of this log, which its slot can't tell a proof.
+                        if entry.stamp.seq == self.cursor && Arc::ptr_eq(&entry.name, &self.name) {
+                            self.cursor += 1;
+                            if now.saturating_sub(entry.stamp.time) <= self.max_age {
+                                return Next::Item(entry);
+                            }
+                            self.expired += 1;
+                        } else {
+                            self.cursor += 1;
+                            self.missed += 1;
+                        }
+                        continue;
+                    }
+                    Slot::Evicted => {
+                        self.cursor += 1;
+                        self.missed += 1;
+                        continue;
+                    }
+                    Slot::Unfilled => {}
+                }
+            } else if self.advance() {
+                continue;
+            }
+            if was_closed {
+                return Next::Closed;
+            }
+            if !self.home.is_closed() {
+                return Next::Empty;
+            }
+            // Something may have been published between the look and the close.
+            was_closed = true;
+        }
+    }
+
+    /// Goes on to the segment behind this one, or if that is gone to the oldest one that isn't.
+    #[cold]
+    #[inline(never)]
+    fn advance(&mut self) -> bool
+        ensures same {
+            (self.new.name ≡ self.old.name) × (self.new.max_age ≡ self.old.max_age) × (self.new.expired ≡ self.old.expired)
+        }
+        ensures passed { specs.Passed (specs.place self.old.cursor self.old.missed self.old.expired) (specs.place self.new.cursor self.new.missed self.new.expired) self.new.cursor }
+        panics_only_if { ⊥ }
+    {
+        self.segment = match self.segment.after() {
+            After::Unmade => return false,
+            After::Linked(next) => next,
+            After::Retired => self.home.oldest(),
+        };
+        let base = self.segment.base();
+        if self.cursor < base {
+            self.missed += base - self.cursor;
+            self.cursor = base;
+        }
+        true
+    }
+}

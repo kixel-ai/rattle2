@@ -1,0 +1,119 @@
+//! A piece of the log. Its slots are each filled once, in order, so a reader takes no lock to look.
+
+use crate::entry::Entry;
+use core::sync::SetOnce;
+use std::sync::{Arc, Weak};
+
+/// It keeps neither its entries nor the block behind it: only the writer does, or `Home` after a close. So until
+/// then, a reader that never comes back holds on to one block, and to no payload. Contracts see nothing of a type that links to itself.
+#[derive(Drop)]
+struct Block {
+    slots: [SetOnce<Weak<Entry>>; 32],
+    next: SetOnce<Weak<Block>>,
+}
+
+/// 32 slots, and the position of the first.
+#[derive(Drop)]
+pub struct Segment {
+    base: u64,
+    block: Arc<Block>,
+    ghost fits: { base + 32 < 2 ^ 64 },
+}
+
+/// What a slot has.
+#[derive(Drop)]
+pub enum Slot {
+    /// Not yet published.
+    Unfilled,
+    Evicted,
+    Filled(Arc<Entry>),
+}
+
+#[derive(Drop)]
+pub enum After {
+    /// Not yet made.
+    Unmade,
+    /// The writer let go of it.
+    Retired,
+    Linked(Segment),
+}
+
+impl Segment {
+    #[total]
+    pub(crate) fn new(base: u64) -> Segment
+        requires { base + 32 < 2 ^ 64 }
+        ensures { result.base ≡ base }
+    {
+        Segment { base, block: Arc::new(Block { slots: core::array::from_fn(|_| SetOnce::new()), next: SetOnce::new() }) }
+    }
+
+    /// The same one, for another owner.
+    #[total]
+    pub(crate) fn share(&self) -> Segment
+        ensures { result ≡ self.now }
+    {
+        Segment { base: self.base, block: self.block.clone() }
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn base(&self) -> u64
+        ensures is { result ≡ self.now.base }
+        ensures fits { result + 32 < 2 ^ 64 }
+    {
+        self.base
+    }
+
+    #[inline]
+    pub(crate) fn look(&self, at: usize) -> Slot
+        requires { at < 32 }
+        panics_only_if { ⊥ }
+    {
+        match self.block.slots[at].get() {
+            None => Slot::Unfilled,
+            Some(entry) => match entry.upgrade() {
+                Some(entry) => Slot::Filled(entry),
+                None => Slot::Evicted,
+            },
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn is_empty(&self, at: usize) -> bool
+        requires { at < 32 }
+    {
+        self.block.slots[at].get().is_none()
+    }
+
+    pub(crate) fn after(&self) -> After
+        panics_only_if { ⊥ }
+    {
+        // There is no segment that these positions run out in.
+        if self.base >= u64::MAX - 64 {
+            return After::Unmade;
+        }
+        match self.block.next.get() {
+            None => After::Unmade,
+            Some(next) => match next.upgrade() {
+                Some(block) => After::Linked(Segment { base: self.base + 32, block }),
+                None => After::Retired,
+            },
+        }
+    }
+
+    /// Only the writer calls this, once for each slot.
+    #[inline]
+    #[total]
+    pub(crate) fn publish(&self, at: usize, entry: &Arc<Entry>)
+        requires { at < 32 }
+    {
+        let _ = self.block.slots[at].set(Arc::downgrade(entry));
+    }
+
+    /// Only the writer calls this, once, with the segment whose base is 32 more.
+    #[total]
+    pub(crate) fn link(&self, next: &Segment) {
+        let _ = self.block.next.set(Arc::downgrade(&next.block));
+    }
+}

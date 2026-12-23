@@ -149,6 +149,7 @@ public_fn kuic_base::coding::get_var {
     result "Result<u64>" "kuic_base::coding::UnexpectedEnd"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn kuic_base::coding::write_var {
     parameter "&mut Vec<u8>" "alloc::vec::Vec"

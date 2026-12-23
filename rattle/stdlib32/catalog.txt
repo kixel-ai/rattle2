@@ -1,13 +1,18 @@
-# Functions by crate, and whether their theorems hold at any width or only at 64 bits, with the reason
-    533 alloc any
-  10550 core any
+# Functions by crate, and whether its theorem has them at any width, only at 64 bits (with the reason), or leaves them out
+    516 alloc any
+     17 alloc left-out
+  10184 core any
      10 core atomic
+    371 core left-out
       1 core static
-     25 core word
-    336 heap any
-     53 os any
-   7936 std any
-     20 std word
+     20 core word
+    256 heap any
+     80 heap left-out
+     37 os any
+     16 os left-out
+   7675 std any
+    267 std left-out
+     14 std word
 
 # Those that hold only at 64 bits
 atomic core::sync-atomic-plain-impl-Atomic-i64-2-fetch_add
@@ -26,12 +31,7 @@ word core::iter-step-integers-impl-Step-for-usize-greatest
 word core::num-elementary-faithful-next_one
 word core::num-limits-impl-isize-2-max_value
 word core::num-limits-impl-isize-2-min_value
-word core::num-limits-impl-isize-MAX
-word core::num-limits-impl-isize-MIN
 word core::num-limits-impl-usize-2-max_value
-word core::num-limits-modules-isize-MAX
-word core::num-limits-modules-isize-MIN
-word core::num-limits-modules-usize-MAX
 word core::num-signed-dividing-impl-isize-saturating_div
 word core::num-signed-dividing-impl-isize-wrapping_div
 word core::num-signed-dividing-impl-isize-wrapping_rem
@@ -47,24 +47,18 @@ word core::ops-neg-impl-Neg-for-isize-neg
 word core::ops-rem-impl-Rem-for-isize-rem
 word core::ptr-addresses-steps_to_alignment
 word std::collections-btree_map-merging-patience_for
-word std::collections-hash_map-random_state-INTERRUPTED
 word std::collections-hash_map-random_state-random_key
 word std::fs-file-access-impl-File-seek_once
 word std::fs-file-other_calls-to_position
 word std::lang-rust-sync-mpsc-channel
-word std::lang-rust-sync-mpsc-channel-UNBOUNDED
 word std::lang-rust-sync-mpsc-channel-impl-Channel-T-2-refill
 word std::lang-rust-sync-mpsc-channel-impl-Channel-T-2-take
-word std::net-socket-ALREADY_CONNECTED
-word std::net-socket-INTERRUPTED
-word std::net-socket-IN_PROGRESS
 word std::net-socket-impl-Socket-accept
 word std::net-socket-impl-Socket-becomes_writable
 word std::net-socket-impl-Socket-connect
 word std::net-socket-impl-Socket-connect_timeout
 word std::os-fd-owned-checked
 word std::thread-parallelism-available_parallelism
-word std::thread-sleeping-INTERRUPTED
 word std::thread-sleeping-try_sleep
 
 # What our programs have of those, and of their own

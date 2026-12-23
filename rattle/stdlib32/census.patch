@@ -51,16 +51,23 @@
              }
              calls.insert(function.id, ranked_callees(function.uses()));
              self.functions.insert(function.id, function);
-@@ -39,6 +40,16 @@
+@@ -39,6 +40,23 @@
          }
      }
  
-+    /// Prints each function with whether it is proved only at 64 bits, and why.
++    /// Prints each function with whether the theorem has it at any width or only at 64 bits, and then why, or leaves
++    /// it out.
 +    #[unconfined]
-+    pub fn census(&self) {
++    pub fn census(&self, left_out: &BTreeSet<ItemId>) {
 +        for function in self.functions.values() {
 +            let host = &function.of_the_host;
-+            let why = if host.has_wide_word { host.why.join("+") } else { String::from("any") };
++            let why = if left_out.contains(&function.id) {
++                String::from("left-out")
++            } else if host.has_wide_word {
++                host.why.join("+")
++            } else {
++                String::from("any")
++            };
 +            println!("{} {}::{}", why, self.krate, function.name);
 +        }
 +    }
@@ -68,7 +75,7 @@
      /// A function that passes on an impl may call its methods, through whatever it passes the impl to.
      fn with_uses(&self, function: &Added) -> Planned {
          // A destructor has to end, even if its accessor needn't.
-@@ -72,9 +83,10 @@
+@@ -72,9 +90,10 @@
              || reached.iter().any(|id| self.is_changing_closure(*id));
          let thread_locals = self.own_thread_locals(&reached);
          let mut of_the_host = function.of_the_host.clone();
@@ -82,13 +89,14 @@
  
          let mut planned = Planned {
              id: function.id,
---- a/rattle/compiler/proving/prover/src/theorem/planning.rt
-+++ b/rattle/compiler/proving/prover/src/theorem/planning.rt
-@@ -128,5 +128,6 @@
-         }
-     }
-     plan.finish();
--    Ok(plan)
-+    plan.census();
-+    std::process::exit(1)
- }
+--- a/rattle/compiler/proving/prover/src/theorem.rt
++++ b/rattle/compiler/proving/prover/src/theorem.rt
+@@ -274,6 +274,8 @@
+             bodies,
+             &mut inferred,
+         )?;
++        plan.census(&selected.left_out.iter().map(|it| it.id()).collect());
++        std::process::exit(1);
+         let opaque = opaque_among(&plan, &selected, &headers)?;
+         if selection.is_trial && !selection.only.is_empty() {
+             keep_checks_of(

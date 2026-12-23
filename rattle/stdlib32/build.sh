@@ -7,6 +7,7 @@ set -euo pipefail
 
 # shellcheck source=/dev/null
 source bootstrap/steps.sh
+: "${image:?}"
 case $1 in
 compile)
 	mkdir -p build/stage2 build/compiler/{backend/abi/tables/listings,proving/logic-hashes,cli/source-hash}/src
@@ -22,7 +23,11 @@ image)
 	build_image
 	;;
 link)
-	# shellcheck disable=SC2154 # steps.sh sets it.
+	# It may be another checkout's, if AnTT is linked to the same there.
+	if [ -e /census ]; then
+		for it in antt.shims rattle.imports; do cmp /census/rattle/build/stage2/$it build/stage2/$it; done
+		install -D "/census/rattle/$image" "$image"
+	fi
 	link /stdlib/rattle build/stage2 rattle --image "$image"
 	;;
 esac

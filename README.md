@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [122 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [127 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -33,6 +33,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `rangemap` answers as Rust's [`rangemap`](https://github.com/jeffparsons/rangemap) does | **Tested**, [as below](#ranges) |
 | [`kuic_base`](#quic-base), QUIC's varints and range sets, reads back what it writes, and holds the numbers that its operations say | **Proven** by Rattle, about its MIR, [as below](#quic-base) |
 | `kuic_base` answers as moq's own `kuic` does | **Tested**, [as below](#quic-base) |
+| [`kuic_buffer`](#quic-buffers), what QUIC keeps of a stream on each side, gives back each byte that came, once and in order, and buffers no more than its window | **Proven** by Rattle, about its MIR, [as below](#quic-buffers) |
+| `kuic_buffer` answers as moq's own `kuic` does | **Tested**, [as below](#quic-buffers) |
 | [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
 | A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
 | They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
@@ -272,13 +274,13 @@ What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes
 
 | | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
 |---|---|---|---|
-| [`moq_wire`](#wire-codecs) | 449,104 and 157,326 | 405,766 and 143,373 | 1,079,257 and 273,605 |
+| [`moq_wire`](#wire-codecs) | 449,104 and 157,326 | 404,239 and 144,226 | 1,079,257 and 273,605 |
 | [`moq_route`](#routes) | 1,192,263 and 369,617 | 761,143 and 224,479 | 873,863 and 322,689 |
 | [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,839 | 68,955 and 19,337 |
 | [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,623 | 15,989 and 6,038 |
 | [`slab`](#slabs), its store | 6,647 and 3,016 | 6,508 and 2,965 | 2,909 and 1,280 |
 
-At `"s"`, `moq_wire` went from 501,300 to 463,723, `moq_route` from 1,310,905 to 919,044, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
+At `"s"`, `moq_wire` went from 501,300 to 461,430, `moq_route` from 1,310,905 to 919,044, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
 
 - **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
 - **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.
@@ -409,6 +411,21 @@ It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.
 - **Endless work**: a type's name could double with each level, and a function could need a copy for each of endlessly many types. The first now has a bound, and the second is refused.
 - **Refused for nothing**: a `dyn` whose code is written for each table that could be behind it, also calls what only some of them have. The others are now left out.
 
+### Programs that others wrote
+
+`just mir2rs-third-party` does the same with Rattle programs that neither we nor Anthropic wrote: [`rattle-http1`](https://github.com/mikekelly/rattle-http1), [`rattle-cat`](https://github.com/mikekelly/rattle-cat) and the ten repositories that it uses, each at [a pinned commit](rattle/corpus/third_party.tsv). They are MIT, and none of their code is here.
+
+| | Programs | The same | Refused by name | Skipped | Wrong |
+|---|---|---|---|---|---|
+| `rattle-http1` | 1 | 0 | 1 | 0 | 0 |
+| `rattle-cat` | 6 | 0 | 6 | 0 | 0 |
+| The ten others | 10 | 0 | 10 | 0 | 0 |
+| All | 17 | 0 | 17 | 0 | 0 |
+
+**`mir2rs` can't run any of them yet, because of how they read their input.** That is the first run, and it found no bug to fix. `mir2rs` translates only one system call, `write`. It stops at the first thing that it can't translate: 13 times at `read`, twice at the program's arguments, and once each at `close` and `getrandom`. So this says nothing of whether it would get their HTTP, TLS or cryptography right, and what their authors proved doesn't carry over to it.
+
+We don't trust these programs, or their `BUILD.bazel` files, which run as Python. So they are compiled, translated and run only in [the sandbox](rattle/sandbox.sh), with no network, home directory or credentials, and can't write to our proofs. Only `git` runs outside it, to fetch them.
+
 ## The comb filter
 
 [`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/comb/mir2rs.toml) checks only how long the slices are:
@@ -512,6 +529,59 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 `just kuic-base-bugs` plants 21 bugs, such as a varint limit that is off by one, a merge that forgets how far a range went, and ranges that touch but stay two. Rattle refuses each in the function that has it.
 
 **It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. As with `rangemap`, [`generated/kuic_base`](generated/kuic_base) only has the test scripts for Rust to call, and we haven't compared speeds.
+
+## QUIC buffers
+
+[`rattle/kuic_buffer`](rattle/kuic_buffer) is what `kuic` keeps of each stream, for one owner, on [`rattle/slab`](#slabs). [`assembler.rt`](rattle/kuic_buffer/src/assembler.rt) puts what a peer sends back in order, and [`send_buffer.rt`](rattle/kuic_buffer/src/send_buffer.rt) keeps what the peer doesn't have yet and says what to send next. Neither does IO.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer sends, and every method always ends (`#![never_panics]`, `#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
+| **`insert` adds exactly the bytes that are new** and in the window, and changes no other. What comes twice counts once. If it is beyond the window, nothing changes | **Proven**, for each offset ([`stored`](rattle/kuic_buffer/specs/State.antt)) |
+| **`read` gives the next bytes in order,** moves by as many, and stops only at a gap, a piece's end or `max`. `read_into` does the same into a reader's own buffer, leaves what is after them as it was, and stops only at a gap or once that is full | **Proven** (`Reads`) |
+| **Pieces are in order and never overlap,** and `buffered` is exactly how many bytes came and weren't read, at most the window | **Proven** (`Ordered`, `counted`) |
+| **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
+| **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame's bytes, offset and length fit in the space that its caller gives, if that is 16 bytes at least. The caller leaves room for the type and the stream's ID | **Proven** |
+| A peer's gaps make at most 2,048 pieces, and then one window of cells | **Proven** |
+| What an assembler keeps of a peer's bytes takes at most four windows of memory and 8 slabs, not counting its list of pieces. A send buffer has no window, and keeps what its caller wrote. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. If `truncate` leaves only gaps in the one window of cells, that stays until the missing bytes come and are read, or until `clear`. A slab is freed once its bytes are gone, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just kuic-buffer` on 300,000 random inputs of each kind |
+| [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
+
+`just kuic-buffer-bugs` plants 34 bugs, such as a frame that overlaps a later piece, a read cursor that is off by one, and bytes that count twice or not at all. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` inside.**
+
+- **Pieces.** `kuic` keeps frames that overlap, sorted by a handwritten order, and skips what is double as it reads or compacts. Ours stores only the gaps that a frame fills, so the count is exact and there is no order to define. The first byte that came for an offset stays, which matters only for a peer that breaks QUIC.
+- **The window.** `kuic` has a bitmap beside its dense bytes, about 1.125 bytes for each offset. Ours has a `VecDeque<Option<u8>>`, which takes 2. Both leave it once it is empty.
+- **Limits.** `Assembler::new` takes the window, and `insert` refuses what is beyond it. `kuic` relies on its caller for both. `ack` and `retransmit` also ignore what wasn't sent.
+- **Copies.** Each byte is copied into a slab, and out of it on a read, where `kuic` keeps the datagram's `Bytes`. `read` allocates for each piece, and `read_into` only while the bytes are in one window, and now and then for its list of free slabs, which doubles and is kept.
+- **One answer.** For an end that was already read, `kuic`'s `is_contiguous_to` says no in one mode if a gap follows, and yes in the other. Ours says yes. `kuic` never asks, so the comparison doesn't either.
+
+### What the buffers cost
+
+`just kuic-buffer-bench sim` counts instructions and `just kuic-buffer-bench bench` takes times. Both run the translation beside `kuic`'s own `assembler.rs` and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it freed its last slab each time a stream was empty, so that every packet in order allocated and zeroed another, and when it only had `read`. Instructions are `swole sim`'s. Times are on a shared Xeon 6973P-C without LTO, the median of three runs, but one run for "before".
+
+| 64 frames of 1,200 bytes | `kuic` | Before | Now |
+|---|---:|---:|---:|
+| In order, each copied to the reader's buffer, window of 64 KiB | 33,005, 2.85 µs | 386,143, 7.17 µs | **45,293, 2.83 µs** |
+| The same, 4 MiB | 33,005, 2.85 µs | 648,287, 8.33 µs | **45,293, 2.59 µs** |
+| The same, 16 MiB | 33,005, 2.85 µs | 2,221,471, 15.3 µs | **45,293, 2.56 µs** |
+| In order, each taken as `Bytes`, 64 KiB | 20,845, 2.34 µs | 375,330, 6.76 µs | 68,578, 3.37 µs |
+| The same, 4 MiB | 20,845, 2.34 µs | 637,474, 7.99 µs | 68,578, 3.46 µs |
+| The same, 16 MiB | 20,845, 2.33 µs | 2,210,658, 15.0 µs | 72,034, 3.63 µs |
+| The first is lost and comes last | 28,738, 3.24 µs | 135,971, 4.82 µs | 112,417, 4.50 µs |
+| Shuffled | 42,980, 3.74 µs | 186,354, 7.66 µs | 142,750, 5.71 µs |
+| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,635, 9.00 µs |
+| The same, from writes of 200 bytes | 140,527, 14.5 µs | 247,603, 12.4 µs | 241,265, 11.1 µs |
+
+| 4,200 frames, every other one first, so that both buffers use one window | `kuic` | Before | Now |
+|---|---:|---:|---:|
+| Of 1 byte | 2,763,055, 225 µs | 1,153,008, 71.0 µs | **1,157,004, 66.6 µs** |
+| Of 600 bytes | 59,991,330, 4.13 ms | 148,432,831, 11.4 ms | 150,950,571, 10.8 ms |
+
+- **A reader that keeps up** costs about as much as in `kuic`, whatever the window, if it calls `read_into`. `read` allocates for each packet. Neither side counts what a datagram's own allocation costs, which only `kuic` keeps past the packet.
+- **What waits for a gap or an acknowledgement** fills several slabs, and all but one are freed and zeroed again each time. That is half of the port's cycles there. To keep more would cost memory on each idle stream.
+- **The window of large frames** takes 2.6 times as long, as it checks and copies one `Option<u8>` at a time.
 
 ## QUIC wire
 
@@ -924,21 +994,21 @@ Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_O
 
 **The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th.
 
-**It sees mistakes.** `just wire-bugs` plants 17 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other five, such as a wrong default or a credential in a log, are proven all the same, as no contract speaks of them. The recorded inputs find those five and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
+**It sees mistakes.** `just wire-bugs` plants 19 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other seven, such as a wrong default or a credential in a log, are proven all the same, as no contract speaks of them. The recorded inputs find those seven and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
 
-**Some of it is faster, and some slower.** By `just wire-sim`:
+**It takes fewer instructions**, by `just wire-sim`:
 
-| Against moq's own | Instructions |
-|---|---|
-| Reading and writing five moq-lite messages | 6,634 to 6,510 (-2%) |
-| Three moq-transport messages | 6,672 to 6,790 (+2%) |
-| Scripts of paths and prefixes | -8% |
-| Live ranges | -17% |
-| The ledger | -7% |
-| Object properties | +30% |
-| Namespace requests | +45% |
+| | moq's own | port | |
+|---|---:|---:|---:|
+| Reading and writing five moq-lite messages | 6,640 | 6,567 | −1% |
+| Three moq-transport messages | 6,684 | 6,477 | −3% |
+| Scripts of paths and prefixes | 4,371,469 | 3,945,270 | −10% |
+| Live ranges | 10,303,754 | 8,490,087 | −18% |
+| The ledger | 5,662,498 | 5,291,501 | −7% |
+| Object properties | 5,492,464 | 4,032,679 | −27% |
+| Namespace requests | 6,628,572 | 6,359,130 | −4% |
 
-The `#[inline]` hints of Rattle's own library make the ledger and live ranges faster by 19% and 15%, and object properties slower by 5%. The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
+The last two took 30% and 45% more than moq's until [the port stopped allocating for them](#what-each-lever-is-worth). It still allocates each path, where moq keeps short ones inline.
 
 A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState` and `PeerImplementation` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
 
@@ -1101,25 +1171,56 @@ What differs from `moq-net`:
 
 **The Rust is tested** on [240 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`'s cache, and on 240 inputs that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes ten of the recorded ones.
 
-**It sees mistakes.** `just track-bugs` plants 20 bugs. Rattle refuses 17, such as a chunk that is written and wakes nobody, a group that lands and strands who waited for it, a gap that is dropped with its readers, a budget that leaks, and a bill that is lost. Seven of these are no failed proof but an error of the compiler, mostly `a value that can't be dropped is lost here`. The other three are proven all the same: evicting a pinned group, a deadline that nobody notes, and a live edge on the wrong account. The scripts find each of them.
+**It sees mistakes.** `just track-bugs` plants 21 bugs. Rattle refuses 17, such as a chunk that is written and wakes nobody, a group that lands and strands who waited for it, a gap that is dropped with its readers, a budget that leaks, and a bill that is lost. Seven of these are no failed proof but an error of the compiler, mostly `a value that can't be dropped is lost here`. The other four are proven all the same: evicting a pinned group, a deadline that nobody notes, a token left behind by a reader that came back, and a live edge on the wrong account. The scripts find each of them.
 
 **It takes fewer instructions than `moq-net`**, also for one reader. `just track-sim` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 55,101 | 7,354 | −87% |
-| 1 of 64 B | 64 | 1,431,520 | 77,345 | −95% |
-| 1 of 64 B | 512 | 14,022,222 | 560,161 | −96% |
-| 30 of 64 B | 1 | 187,961 | 37,988 | −80% |
-| 30 of 64 B | 64 | 5,230,407 | 905,776 | −83% |
-| 30 of 64 B | 512 | 43,233,341 | 7,064,447 | −84% |
-| 30 of 1200 B | 1 | 176,002 | 38,859 | −78% |
-| 30 of 1200 B | 64 | 5,211,421 | 906,029 | −83% |
-| 30 of 1200 B | 512 | 43,024,752 | 7,059,807 | −84% |
+| 1 of 64 B | 1 | 55,101 | 7,229 | −87% |
+| 1 of 64 B | 64 | 1,431,520 | 68,589 | −95% |
+| 1 of 64 B | 512 | 14,022,222 | 490,029 | −97% |
+| 30 of 64 B | 1 | 187,961 | 35,397 | −81% |
+| 30 of 64 B | 64 | 5,230,407 | 739,196 | −86% |
+| 30 of 64 B | 512 | 43,233,341 | 5,731,723 | −87% |
+| 30 of 1200 B | 1 | 176,002 | 36,268 | −79% |
+| 30 of 1200 B | 64 | 5,211,421 | 739,449 | −86% |
+| 30 of 1200 B | 512 | 43,024,752 | 5,727,083 | −87% |
 
 These don't do the same work. `moq-net` judges a reader by timestamps, and locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
+
+### What each lever is worth
+
+Each change alone, by `swole sim`. A row of the first table is measured on top of the one before it. These are in the Rattle source, so the proofs above are about the code with them:
+
+| Change in Rattle | Where | Instructions |
+|---|---|---:|
+| Read an object's properties where they are, and write what stays to one buffer, with no list of them | Object properties | 7,117,722 to 5,172,682 (−27%) |
+| Our benchmark's own script appends a varint without a buffer for each, as moq's does. This makes no codec faster | Object properties | 5,172,682 to 4,032,679 (−22%) |
+| Look a path's heads up by their text, once, and not by a new `Path` that is taken out and put back | Namespace requests | 9,608,457 to 7,483,680 (−22%) |
+| Keep the newest announcement of a head beside its set, which is then mostly empty | Namespace requests | 7,483,680 to 6,844,497 (−9%) |
+| Share a path's text with its last head, and work out a size before making the text | Namespace requests | 6,844,497 to 6,359,130 (−7%) |
+| Write a namespace's fields from the path, with no `Vec` for each | moq-transport messages | 6,777 to 6,477 (−4%) |
+| Look a reader and its group up fewer times for each frame | Tracks with 1, 64 and 512 readers | −2% to −7%, −11% to −18%, −12% to −19% |
+
+Without the script's change, object properties would take 6% fewer than moq's. The ledger, `kongest` and `slab` have none of these, and take what they took.
+
+What we tried and left out:
+
+| Lever | Wire codecs | `kongest` | `slab` | Tracks |
+|---|---:|---:|---:|---:|
+| `noalias` on every pointer that a function takes, before the changes above | −1.6% to +0.5% | ±0.0% | −0.9% to +1.2% | −4.1% to −2.4% |
+| The same, after them | −1.6% to +2.3% | ±0.0% | the same | −2.4% to −0.7% |
+| Move large values rather than copy them | ±0.0% | not measured | ±0.0% | ±0.0% |
+| `select_unpredictable` for how far a group was read | | | | 0.0% to +0.5% |
+
+- **`noalias` isn't sound that way**, and is only here as the most that a sound pass could add. MIR doesn't say which pointers were a `&mut`, so `mir2rs` would have to take that from elsewhere, and a mistake would be undefined behavior. The compiler can't know it, but the source can: fewer lookups gave the engine up to five times as much, and that is proven.
+- **Moves** are sound, since `rustc` checks them, but changed nothing, so LLVM seems to leave those copies out already.
+- **`arena::Arena`** has nothing left to hold. Only `Vec` and `Box` take an allocator, and a path is an `Arc<str>`. The one list that lived as long as a call, an object's properties, is gone.
+- **`extend_zeroed`** saves clearing memory, which none of these paths do.
+- **`std::algebra::Half`** is only there for proofs, and is no code. The engine has one owner, so there is nobody to agree with.
 
 ## Authorization
 
@@ -1441,6 +1542,10 @@ just rangemap-bugs              # check that Rattle refuses planted bugs in ratt
 just kuic-base                  # compare the QUIC base with kuic's own files on random inputs
 just kuic-base-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-base-bugs             # check that Rattle refuses planted bugs in rattle/kuic_base
+just kuic-buffer                # the same three for the QUIC buffers
+just kuic-buffer-record
+just kuic-buffer-bugs
+just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or count instructions (sim)
 just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
 just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
@@ -1452,6 +1557,7 @@ just mir2wasm-bugs              # check that Rattle or the engines see planted b
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
+just mir2rs-third-party         # do the same with programs that others wrote, from GitHub
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it

@@ -117,6 +117,7 @@ if "$snek" check rattle/test_program --only no_such >"$work/log" 2>&1; then fail
 
 touch "${mir%.mir}"
 if prove; then fail "a false contract was proven"; fi
+# shellcheck disable=SC2016 # They quote a name.
 says 'rattle/test_program/src/main.rt:3:1: `main` has goals'
 says 'rattle/test_program: FAILED at test_program.theorem'
 none_proven

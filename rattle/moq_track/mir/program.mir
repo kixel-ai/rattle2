@@ -4942,41 +4942,51 @@ fn "moq_track::read::impl-Engine::poll"(_0: non_null, _1: t1, _2: u64) -> t0 {
     term t7 = moq_track::parts::Parked
     term t8 = core::option::Option<t7>
     term t9 = track_parts::owed::Ticket
-    term t10 = core::option::Option<t1>
+    term t10 = moq_track::parts::Place
+    term t11 = core::option::Option<t1>
     let _3: t0
     let _4: non_null
     let _5: non_null
     let _6: t3
     let _7: non_null
     let _8: t0
-    let _9: t7
-    let _10: t1
-    let _11: bool
-    let _12: non_null
-    let _13: t0
-    let _14: t9
-    let _15: non_null
-    let _16: unit
-    let _17: t3
-    let _18: non_null
-    let _19: t0
-    let _20: t1
-    let _21: non_null
-    let _22: non_null
+    let _9: non_null
+    let _10: t7
+    let _11: t1
+    let _12: bool
+    let _13: non_null
+    let _14: t7
+    let _15: bool
+    let _16: u64
+    let _17: t0
+    let _18: t9
+    let _19: bool
+    let _20: non_null
+    let _21: unit
+    let _22: t3
     let _23: non_null
     let _24: non_null
-    let _25: usize
-    let _26: u32
-    let _27: unit
-    let _28: raw_pointer
-    let _29: non_null
+    let _25: t8
+    let _26: t3
+    let _27: non_null
+    let _28: t0
+    let _29: t1
     let _30: non_null
+    let _31: non_null
+    let _32: non_null
+    let _33: non_null
+    let _34: usize
+    let _35: u32
+    let _36: unit
+    let _37: raw_pointer
+    let _38: non_null
+    let _39: non_null
     block {
         block {
             _7 = address_of *(_0: t4).0.5
             _6 = call "track_parts::table::impl-Table-T::get_mut"<t5>(_7, _1)
-            _26 = variant_of _6
-            switch _26 {
+            _35 = variant_of _6
+            switch _35 {
                 1 => {
                 }
                 otherwise => {
@@ -4991,56 +5001,117 @@ fn "moq_track::read::impl-Engine::poll"(_0: non_null, _1: t1, _2: u64) -> t0 {
     }
     block {
         block {
-            _26 = variant_at *(_4: t5).0.6
-            switch _26 {
-                1 => {
+            with_storage _9: t7 {
+                _35 = variant_at *(_4: t5).0.6
+                switch _35 {
+                    1 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
                 }
-                otherwise => {
-                    exit 0
+                _10 = load *(_4: t5).0.6.1.0
+                store *(_9: t7) = _10
+                _11 = load *(_4: t5).0.0
+                _13 = address_of *(_0: t4)
+                _14 = load *(_9: t7)
+                _12 = call "moq_track::read::impl-Engine::is_parked"(_13, _11, _14)
+                block {
+                    block {
+                        cond _12 {
+                        } else {
+                            exit 0
+                        }
+                        _16 = load *(_9: t7).0.2
+                        _15 = eq u64 _16, _2
+                        cond _15 {
+                        } else {
+                            exit 0
+                        }
+                        _18 = load *(_9: t7).0.1
+                        _17 = construct t0.0(_18)
+                        return _17
+                    }
+                }
+                block {
+                    block {
+                        block {
+                            block {
+                                cond _12 {
+                                } else {
+                                    exit 0
+                                }
+                                exit 1
+                            }
+                            _35 = variant_at *(_9: t7).0.0
+                            switch _35 {
+                                1 => {
+                                    _19 = 1:bool
+                                }
+                                otherwise => {
+                                    _19 = 0:bool
+                                }
+                            }
+                            cond _19 {
+                            } else {
+                                exit 1
+                            }
+                        }
+                        _20 = address_of *(_0: t4)
+                        _21 = call "moq_track::read::impl-Engine::unpark"(_20, _1)
+                        exit 1
+                    }
+                    block {
+                        block {
+                            _23 = address_of *(_0: t4).0.5
+                            _22 = call "track_parts::table::impl-Table-T::get_mut"<t5>(_23, _1)
+                            _35 = variant_of _22
+                            switch _35 {
+                                1 => {
+                                }
+                                otherwise => {
+                                    exit 0
+                                }
+                            }
+                            _24 = extract _22.1.0
+                            _25 = construct t8.0()
+                            store *(_24: t5).0.6 = _25
+                            exit 1
+                        }
+                    }
                 }
             }
-            _9 = load *(_4: t5).0.6.1.0
-            _10 = load *(_4: t5).0.0
-            _12 = address_of *(_0: t4)
-            _11 = call "moq_track::read::impl-Engine::is_parked"(_12, _10, _9, _2)
-            cond _11 {
-                _14 = extract _9.0.1
-                _13 = construct t0.0(_14)
-                return _13
-            }
-            _15 = address_of *(_0: t4)
-            _16 = call "moq_track::read::impl-Engine::unpark"(_15, _1)
             exit 1
         }
     }
     block {
         block {
-            _18 = address_of *(_0: t4).0.5
-            _17 = call "track_parts::table::impl-Table-T::get_mut"<t5>(_18, _1)
-            _26 = variant_of _17
-            switch _26 {
+            _27 = address_of *(_0: t4).0.5
+            _26 = call "track_parts::table::impl-Table-T::get_mut"<t5>(_27, _1)
+            _35 = variant_of _26
+            switch _35 {
                 1 => {
                 }
                 otherwise => {
                     exit 0
                 }
             }
-            _5 = extract _17.1.0
+            _5 = extract _26.1.0
             exit 1
         }
-        _19 = construct t0.7()
-        return _19
+        _28 = construct t0.7()
+        return _28
     }
-    _26 = variant_at *(_5: t5).0.4
-    switch _26 {
+    _35 = variant_at *(_5: t5).0.4
+    switch _35 {
         1 => {
-            _20 = load *(_5: t5).0.4.1.0
-            _21 = address_of *(_0: t4)
-            _3 = call "moq_track::read::impl-Engine::poll_group"(_21, _1, _20, _2)
+            _29 = load *(_5: t5).0.4.1.0
+            _30 = address_of *(_0: t4)
+            _3 = call "moq_track::read::impl-Engine::poll_group"(_30, _1, _29, _2)
         }
         0 => {
-            _22 = address_of *(_0: t4)
-            _3 = call "moq_track::read::impl-Engine::poll_track"(_22, _1, _2)
+            _31 = address_of *(_0: t4)
+            _3 = call "moq_track::read::impl-Engine::poll_track"(_31, _1, _2)
         }
         otherwise => {
             unreachable
@@ -12988,7 +13059,7 @@ fn "moq_track::policy::impl-Engine::floors_fit"(_0: non_null) -> bool {
     return _1
 }
 
-fn "moq_track::read::impl-Engine::is_parked"(_0: non_null, _1: t0, _2: t1, _3: u64) -> bool {
+fn "moq_track::read::impl-Engine::is_parked"(_0: non_null, _1: t0, _2: t1) -> bool {
     hint inline
     term t0 = track_parts::table::Id
     term t1 = moq_track::parts::Parked
@@ -13007,71 +13078,64 @@ fn "moq_track::read::impl-Engine::is_parked"(_0: non_null, _1: t0, _2: t1, _3: u
     term t14 = core::option::Option<t13>
     term t15 = impl "core::cmp::scalars::impl-PartialEq-for-u64"
     term t16 = impl "core::option::Option::impl-PartialEq"<t13, t15>
-    let _4: non_null
-    let _5: bool
-    let _6: bool
-    let _7: u64
-    let _8: t0
-    let _9: t4
+    let _3: non_null
+    let _4: bool
+    let _5: t0
+    let _6: t4
+    let _7: non_null
+    let _8: non_null
+    let _9: u64
     let _10: non_null
-    let _11: non_null
-    let _12: u64
-    let _13: non_null
-    let _14: u64
+    let _11: u64
+    let _12: non_null
+    let _13: t4
+    let _14: non_null
     let _15: non_null
-    let _16: t4
+    let _16: u64
     let _17: non_null
-    let _18: non_null
-    let _19: u64
-    let _20: non_null
-    let _21: u64
+    let _18: u64
+    let _19: non_null
+    let _20: u64
+    let _21: t4
     let _22: non_null
-    let _23: u64
-    let _24: t4
+    let _23: non_null
+    let _24: non_null
     let _25: non_null
     let _26: non_null
     let _27: non_null
     let _28: non_null
-    let _29: non_null
+    let _29: u64
     let _30: non_null
-    let _31: non_null
-    let _32: u64
+    let _31: t14
+    let _32: t14
     let _33: non_null
-    let _34: t14
-    let _35: t14
-    let _36: non_null
-    let _37: non_null
-    let _38: usize
-    let _39: u32
-    let _40: unit
-    let _41: raw_pointer
-    let _42: non_null
-    let _43: non_null
-    with_storage _4: t1 {
-        store *(_4: t1) = _2
-        _7 = load *(_4: t1).0.2
-        _6 = ne u64 _7, _3
-        cond _6 {
-            return 0:bool
-        }
-        _39 = variant_at *(_4: t1).0.0
-        switch _39 {
+    let _34: non_null
+    let _35: usize
+    let _36: u32
+    let _37: unit
+    let _38: raw_pointer
+    let _39: non_null
+    let _40: non_null
+    with_storage _3: t1 {
+        store *(_3: t1) = _2
+        _36 = variant_at *(_3: t1).0.0
+        switch _36 {
             2 => {
-                _8 = load *(_4: t1).0.0.2.0
-                _10 = address_of *(_0: t5).0.3
-                _9 = call "track_parts::table::impl-Table-T::get"<t6>(_10, _8)
-                _39 = variant_of _9
-                switch _39 {
+                _5 = load *(_3: t1).0.0.2.0
+                _7 = address_of *(_0: t5).0.3
+                _6 = call "track_parts::table::impl-Table-T::get"<t6>(_7, _5)
+                _36 = variant_of _6
+                switch _36 {
                     1 => {
-                        _11 = extract _9.1.0
-                        _13 = address_of *(_11: t6).0.0
-                        _12 = call "track_parts::group::impl-Group::epoch"(_13)
-                        _15 = address_of *(_4: t1).0.1
-                        _14 = call "track_parts::owed::impl-Ticket::epoch"(_15)
-                        _5 = eq u64 _12, _14
+                        _8 = extract _6.1.0
+                        _10 = address_of *(_8: t6).0.0
+                        _9 = call "track_parts::group::impl-Group::epoch"(_10)
+                        _12 = address_of *(_3: t1).0.1
+                        _11 = call "track_parts::owed::impl-Ticket::epoch"(_12)
+                        _4 = eq u64 _9, _11
                     }
                     0 => {
-                        _5 = 0:bool
+                        _4 = 0:bool
                     }
                     otherwise => {
                         unreachable
@@ -13079,20 +13143,20 @@ fn "moq_track::read::impl-Engine::is_parked"(_0: non_null, _1: t0, _2: t1, _3: u
                 }
             }
             0 => {
-                _17 = address_of *(_0: t5).0.4
-                _16 = call "track_parts::table::impl-Table-T::get"<t10>(_17, _1)
-                _39 = variant_of _16
-                switch _39 {
+                _14 = address_of *(_0: t5).0.4
+                _13 = call "track_parts::table::impl-Table-T::get"<t10>(_14, _1)
+                _36 = variant_of _13
+                switch _36 {
                     1 => {
-                        _18 = extract _16.1.0
-                        _20 = address_of *(_18: t10).0.8
-                        _19 = call "track_parts::timeline::impl-Timeline::epoch"(_20)
-                        _22 = address_of *(_4: t1).0.1
-                        _21 = call "track_parts::owed::impl-Ticket::epoch"(_22)
-                        _5 = eq u64 _19, _21
+                        _15 = extract _13.1.0
+                        _17 = address_of *(_15: t10).0.8
+                        _16 = call "track_parts::timeline::impl-Timeline::epoch"(_17)
+                        _19 = address_of *(_3: t1).0.1
+                        _18 = call "track_parts::owed::impl-Ticket::epoch"(_19)
+                        _4 = eq u64 _16, _18
                     }
                     0 => {
-                        _5 = 0:bool
+                        _4 = 0:bool
                     }
                     otherwise => {
                         unreachable
@@ -13100,30 +13164,30 @@ fn "moq_track::read::impl-Engine::is_parked"(_0: non_null, _1: t0, _2: t1, _3: u
                 }
             }
             1 => {
-                _23 = load *(_4: t1).0.0.1.0
-                _25 = address_of *(_0: t5).0.4
-                _24 = call "track_parts::table::impl-Table-T::get"<t10>(_25, _1)
-                _39 = variant_of _24
-                switch _39 {
+                _20 = load *(_3: t1).0.0.1.0
+                _22 = address_of *(_0: t5).0.4
+                _21 = call "track_parts::table::impl-Table-T::get"<t10>(_22, _1)
+                _36 = variant_of _21
+                switch _36 {
                     1 => {
-                        _26 = extract _24.1.0
-                        with_storage _28: t14 {
-                            with_storage _31: t14 {
-                                _29 = address_of *(_26: t10).0.8
-                                _34 = call "track_parts::timeline::impl-Timeline::late_epoch"(_29, _23)
-                                store *(_28: t14) = _34
+                        _23 = extract _21.1.0
+                        with_storage _25: t14 {
+                            with_storage _28: t14 {
+                                _26 = address_of *(_23: t10).0.8
+                                _31 = call "track_parts::timeline::impl-Timeline::late_epoch"(_26, _20)
+                                store *(_25: t14) = _31
+                                _24 = address_of *(_25: t14)
+                                _30 = address_of *(_3: t1).0.1
+                                _29 = call "track_parts::owed::impl-Ticket::epoch"(_30)
+                                _32 = construct t14.1(_29)
+                                store *(_28: t14) = _32
                                 _27 = address_of *(_28: t14)
-                                _33 = address_of *(_4: t1).0.1
-                                _32 = call "track_parts::owed::impl-Ticket::epoch"(_33)
-                                _35 = construct t14.1(_32)
-                                store *(_31: t14) = _35
-                                _30 = address_of *(_31: t14)
-                                _5 = call "core::option::Option::impl-PartialEq::eq"<t13, t15>(_27, _30)
+                                _4 = call "core::option::Option::impl-PartialEq::eq"<t13, t15>(_24, _27)
                             }
                         }
                     }
                     0 => {
-                        _5 = 0:bool
+                        _4 = 0:bool
                     }
                     otherwise => {
                         unreachable
@@ -13134,7 +13198,7 @@ fn "moq_track::read::impl-Engine::is_parked"(_0: non_null, _1: t0, _2: t1, _3: u
                 unreachable
             }
         }
-        return _5
+        return _4
     }
 }
 
@@ -13152,11 +13216,12 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
     term t9 = core::option::Option<t1>
     term t10 = track_parts::group::Found
     term t11 = track_parts::group::Group
-    term t12 = track_parts::owed::Ticket
-    term t13 = core::option::Option<t12>
-    term t14 = moq_track::parts::Parked
-    term t15 = core::option::Option<t14>
-    term t16 = moq_track::parts::Place
+    term t12 = track_parts::ledger::Ledger
+    term t13 = track_parts::owed::Ticket
+    term t14 = core::option::Option<t13>
+    term t15 = moq_track::parts::Parked
+    term t16 = core::option::Option<t15>
+    term t17 = moq_track::parts::Place
     let _4: non_null
     let _5: t0
     let _6: non_null
@@ -13188,46 +13253,49 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
     let _32: u64
     let _33: u64
     let _34: non_null
-    let _35: unit
-    let _36: non_null
-    let _37: unit
-    let _38: u64
-    let _39: t12
-    let _40: u64
+    let _35: non_null
+    let _36: u64
+    let _37: non_null
+    let _38: unit
+    let _39: non_null
+    let _40: unit
     let _41: u64
-    let _42: bool
+    let _42: t13
     let _43: u64
     let _44: u64
-    let _45: non_null
-    let _46: unit
-    let _47: t1
-    let _48: t0
-    let _49: t13
-    let _50: non_null
-    let _51: non_null
-    let _52: u32
+    let _45: bool
+    let _46: u64
+    let _47: u64
+    let _48: non_null
+    let _49: unit
+    let _50: t1
+    let _51: t0
+    let _52: t14
     let _53: non_null
-    let _54: t0
-    let _55: t15
-    let _56: t14
-    let _57: t16
-    let _58: bool
-    let _59: t1
-    let _60: non_null
-    let _61: unit
-    let _62: u64
-    let _63: u64
-    let _64: non_null
-    let _65: unit
-    let _66: t1
+    let _54: non_null
+    let _55: u32
+    let _56: non_null
+    let _57: t0
+    let _58: t16
+    let _59: t15
+    let _60: t17
+    let _61: bool
+    let _62: t1
+    let _63: non_null
+    let _64: unit
+    let _65: u64
+    let _66: u64
     let _67: non_null
-    let _68: non_null
-    let _69: usize
-    let _70: u32
-    let _71: unit
-    let _72: raw_pointer
-    let _73: non_null
-    let _74: non_null
+    let _68: unit
+    let _69: t1
+    let _70: non_null
+    let _71: non_null
+    let _72: usize
+    let _73: u32
+    let _74: unit
+    let _75: raw_pointer
+    let _76: non_null
+    let _77: non_null
     with_storage _4: t1 {
         store *(_4: t1) = _1
         block {
@@ -13235,8 +13303,8 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
                 _9 = address_of *(_0: t4).0.5
                 _10 = load *(_4: t1)
                 _8 = call "track_parts::table::impl-Table-T::get_mut"<t5>(_9, _10)
-                _70 = variant_of _8
-                switch _70 {
+                _73 = variant_of _8
+                switch _73 {
                     1 => {
                     }
                     otherwise => {
@@ -13253,8 +13321,8 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
             block {
                 _13 = address_of *(_0: t4).0.3
                 _12 = call "track_parts::table::impl-Table-T::get_mut"<t7>(_13, _2)
-                _70 = variant_of _12
-                switch _70 {
+                _73 = variant_of _12
+                switch _73 {
                     1 => {
                     }
                     otherwise => {
@@ -13275,8 +13343,8 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
         _19 = address_of *(_7: t7).0.0
         _20 = load *(_6: t5).0.5
         _18 = call "track_parts::group::impl-Group::at"(_19, _20)
-        _70 = variant_of _18
-        switch _70 {
+        _73 = variant_of _18
+        switch _73 {
             0 => {
                 _21 = extract _18.0.0
                 _26 = call "track_parts::group::impl-Chunk::piece"(_21)
@@ -13295,71 +13363,73 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
                     store *(_7: t7).0.16 = _33
                 }
                 _24 = load *(_6: t5).0.0
-                _34 = address_of *(_0: t4)
-                _35 = call "moq_track::engine::impl-Engine::touch"(_34, _2)
+                _36 = load *(_0: t4).0.12
+                _37 = address_of *(_0: t4).0.2
+                _35 = address_of *(_7: t7)
+                _38 = call "moq_track::parts::impl-Cached::touch"(_35, _36, _37)
                 cond _23 {
-                    _36 = address_of *(_0: t4)
-                    _37 = call "moq_track::read::impl-Engine::took"(_36, _24)
+                    _39 = address_of *(_0: t4)
+                    _40 = call "moq_track::read::impl-Engine::took"(_39, _24)
                 }
                 _5 = _22
             }
             2 => {
-                _40 = load *(_7: t7).0.5
-                _41 = load *(_6: t5).0.3
-                _38 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_40, _41)
-                _43 = load *(_0: t4).0.12
-                _42 = le u64 _38, _43
-                cond _42 {
-                    _44 = load *(_6: t5).0.1
-                    _45 = address_of *(_0: t4)
-                    _47 = load *(_4: t1)
-                    _46 = call "moq_track::read::impl-Engine::leave"(_45, _47)
-                    _48 = construct t0.5(_44)
-                    return _48
+                _43 = load *(_7: t7).0.5
+                _44 = load *(_6: t5).0.3
+                _41 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_43, _44)
+                _46 = load *(_0: t4).0.12
+                _45 = le u64 _41, _46
+                cond _45 {
+                    _47 = load *(_6: t5).0.1
+                    _48 = address_of *(_0: t4)
+                    _50 = load *(_4: t1)
+                    _49 = call "moq_track::read::impl-Engine::leave"(_48, _50)
+                    _51 = construct t0.5(_47)
+                    return _51
                 }
                 block {
                     block {
-                        _53 = address_of *(_4: t1)
-                        _52 = call "track_parts::table::impl-Id::slot"(_53)
-                        _51 = address_of *(_7: t7).0.0
-                        _49 = call "track_parts::group::impl-Group::park"(_51, _52, _3, _38)
-                        _70 = variant_of _49
-                        switch _70 {
+                        _56 = address_of *(_4: t1)
+                        _55 = call "track_parts::table::impl-Id::slot"(_56)
+                        _54 = address_of *(_7: t7).0.0
+                        _52 = call "track_parts::group::impl-Group::park"(_54, _55, _3, _41)
+                        _73 = variant_of _52
+                        switch _73 {
                             1 => {
                             }
                             otherwise => {
                                 exit 0
                             }
                         }
-                        _39 = extract _49.1.0
+                        _42 = extract _52.1.0
                         exit 1
                     }
-                    _54 = construct t0.7()
-                    return _54
+                    _57 = construct t0.7()
+                    return _57
                 }
-                _57 = construct t16.2(_2)
-                _56 = construct t14.0(_57, _39, _3)
-                _55 = construct t15.1(_56)
-                store *(_6: t5).0.6 = _55
-                _58 = ne u64 _38, 18446744073709551615:u64
-                cond _58 {
-                    _59 = load *(_6: t5).0.0
-                    _60 = address_of *(_0: t4)
-                    _61 = call "moq_track::read::impl-Engine::wait_until"(_60, _59, _38)
+                _60 = construct t17.2(_2)
+                _59 = construct t15.0(_60, _42, _3)
+                _58 = construct t16.1(_59)
+                store *(_6: t5).0.6 = _58
+                _61 = ne u64 _41, 18446744073709551615:u64
+                cond _61 {
+                    _62 = load *(_6: t5).0.0
+                    _63 = address_of *(_0: t4)
+                    _64 = call "moq_track::read::impl-Engine::wait_until"(_63, _62, _41)
                 }
-                _5 = construct t0.0(_39)
+                _5 = construct t0.0(_42)
             }
             1 => {
-                _62 = extract _18.1.0
-                store *(_6: t5).0.5 = _62
-                _5 = construct t0.4(_62)
+                _65 = extract _18.1.0
+                store *(_6: t5).0.5 = _65
+                _5 = construct t0.4(_65)
             }
             3 => {
-                _63 = load *(_6: t5).0.1
-                _64 = address_of *(_0: t4)
-                _66 = load *(_4: t1)
-                _65 = call "moq_track::read::impl-Engine::leave"(_64, _66)
-                _5 = construct t0.3(_63)
+                _66 = load *(_6: t5).0.1
+                _67 = address_of *(_0: t4)
+                _69 = load *(_4: t1)
+                _68 = call "moq_track::read::impl-Engine::leave"(_67, _69)
+                _5 = construct t0.3(_66)
             }
             otherwise => {
                 unreachable
@@ -14992,21 +15062,11 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
     term t6 = core::result::Result<t0, t5>
     term t7 = slab::store::Slab
     term t8 = alloc::vec::Vec<t7, t1, t2>
-    term t9 = non_null
-    term t10 = core::option::Option<t9>
-    term t11 = core::slice::MutSlice<t7>
-    term t12 = u8
-    term t13 = alloc::vec::Vec<t12, t1, t2>
-    term t14 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t15 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t16 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t14, t2, t15>
-    term t17 = impl "core::convert::fallible::impl-TryFrom-usize-for-u32"
-    term t18 = impl "core::ops::impl-Drop-for-T"<t5>
-    term t19 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t7, t1, t2>
-    term t20 = usize
-    term t21 = impl "core::slice::index::impl-SliceIndex-a-mut-T-for-usize"<t7>
-    term t22 = impl "core::ops::impl-Drop-for-T"<t12>
-    term t23 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t12, t1, t22, t2, t15>
+    term t9 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t10 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t11 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t9, t2, t10>
+    term t12 = impl "core::convert::fallible::impl-TryFrom-usize-for-u32"
+    term t13 = impl "core::ops::impl-Drop-for-T"<t5>
     let _1: t3
     let _2: u32
     let _3: u32
@@ -15018,30 +15078,22 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
     let _9: bool
     let _10: u32
     let _11: u32
-    let _12: t10
-    let _13: t11
+    let _12: bool
+    let _13: non_null
     let _14: non_null
-    let _15: usize
+    let _15: unit
     let _16: non_null
-    let _17: bool
-    let _18: u32
-    let _19: t13
-    let _20: non_null
-    let _21: unit
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
     let _22: non_null
-    let _23: unit
-    let _24: non_null
-    let _25: non_null
-    let _26: usize
-    let _27: u32
-    let _28: unit
-    let _29: raw_pointer
-    let _30: non_null
-    let _31: non_null
+    let _23: non_null
     _1 = call "alloc::vec::impl-Vec-T::new"<t0>()
-    _24 = address_of *(_0: t4).0.1
-    _28 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t14, t2, t15>(_24)
-    store *(_24: t3) = _1
+    _16 = address_of *(_0: t4).0.1
+    _20 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t9, t2, t10>(_16)
+    store *(_16: t3) = _1
     _2 = 0:u32
     block {
         block {
@@ -15049,7 +15101,7 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
             _7 = address_of *(_0: t4).0.0
             _6 = call "alloc::vec::impl-Vec-T-A-2::len"<t7, t1, t2>(_7)
             _5 = call "core::convert::fallible::impl-TryFrom-usize-for-u32::try_from"(_6)
-            _4 = call "core::result::impl-Result-T-E::unwrap_or"<t0, t5, t14, t18>(_5, 4294967295:u32)
+            _4 = call "core::result::impl-Result-T-E::unwrap_or"<t0, t5, t9, t13>(_5, 4294967295:u32)
             block {
                 block {
                     _8 = _4
@@ -15060,36 +15112,11 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
                                 _10 = _3
                                 _11 = add.wrapping u32 _3, 1:u32
                                 _3 = _11
-                                block {
-                                    block {
-                                        _14 = address_of *(_0: t4).0.0
-                                        _13 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t7, t1, t2>(_14)
-                                        _15 = cast u32 -> usize _10
-                                        _12 = call "core::slice::impl-MutSlice-a-T::get_mut"<t7, t20, t21>(_13, _15)
-                                        _27 = variant_of _12
-                                        switch _27 {
-                                            1 => {
-                                            }
-                                            otherwise => {
-                                                exit 0
-                                            }
-                                        }
-                                        _16 = extract _12.1.0
-                                        _18 = load *(_16: t7).0.2
-                                        _17 = eq u32 _18, 0:u32
-                                        cond _17 {
-                                            _19 = call "alloc::vec::impl-Vec-T::new"<t12>()
-                                            _24 = address_of *(_16: t7).0.0
-                                            _28 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t12, t1, t22, t2, t15>(_24)
-                                            store *(_24: t13) = _19
-                                            store *(_16: t7).0.1 = 0:usize
-                                            _20 = address_of *(_0: t4)
-                                            _21 = call "slab::store::impl-StreamSlab::leave"(_20, _10)
-                                            _22 = address_of *(_0: t4).0.1
-                                            _23 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_22, _10)
-                                        }
-                                        exit 1
-                                    }
+                                _13 = address_of *(_0: t4)
+                                _12 = call "slab::store::impl-StreamSlab::discard"(_13, _10)
+                                cond _12 {
+                                    _14 = address_of *(_0: t4).0.1
+                                    _15 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_14, _10)
                                 }
                             } else {
                                 exit 1
@@ -21802,68 +21829,42 @@ fn "track_parts::group::impl-Chunk::is_last"(_0: non_null) -> bool {
     return _1
 }
 
-fn "moq_track::engine::impl-Engine::touch"(_0: non_null, _1: t0) -> unit {
+fn "moq_track::parts::impl-Cached::touch"(_0: non_null, _1: u64, _2: non_null) -> unit {
     hint inline
-    term t0 = track_parts::table::Id
-    term t1 = moq_track::engine::Engine
-    term t2 = non_null
-    term t3 = core::option::Option<t2>
-    term t4 = moq_track::parts::Cached
-    term t5 = track_parts::table::Table<t4>
-    term t6 = track_parts::ledger::Entry
-    term t7 = track_parts::ledger::Ledger
-    term t8 = track_parts::ledger::Bill
-    let _2: u64
+    term t0 = moq_track::parts::Cached
+    term t1 = track_parts::ledger::Entry
+    term t2 = track_parts::ledger::Ledger
+    term t3 = track_parts::ledger::Bill
     let _3: u64
     let _4: u64
-    let _5: t3
-    let _6: non_null
-    let _7: non_null
-    let _8: bool
-    let _9: u64
-    let _10: bool
-    let _11: non_null
+    let _5: bool
+    let _6: u64
+    let _7: bool
+    let _8: non_null
+    let _9: non_null
+    let _10: non_null
+    let _11: t1
     let _12: non_null
     let _13: non_null
-    let _14: t6
-    let _15: non_null
-    let _16: non_null
-    let _17: non_null
-    let _18: usize
-    let _19: u32
-    let _20: unit
-    let _21: raw_pointer
-    let _22: non_null
-    let _23: non_null
-    _4 = load *(_0: t1).0.12
-    _3 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_4, 4:u64)
-    _2 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_3, 2:u64)
-    block {
-        block {
-            _6 = address_of *(_0: t1).0.3
-            _5 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_6, _1)
-            _19 = variant_of _5
-            switch _19 {
-                1 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _7 = extract _5.1.0
-            store *(_7: t4).0.14 = 18446744073709551615:u64
-            _9 = load *(_7: t4).0.13
-            _8 = lt u64 _9, _2
-            cond _8 {
-                store *(_7: t4).0.13 = _2
-                _13 = address_of *(_7: t4).0.2
-                _15 = address_of *(_7: t4)
-                _14 = call "moq_track::parts::impl-Cached::content_entry"(_15)
-                _12 = address_of *(_0: t1).0.2
-                _10 = call "track_parts::ledger::impl-Ledger::change"(_12, _13, _14)
-            }
-            exit 1
-        }
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    _4 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_1, 4:u64)
+    _3 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_4, 2:u64)
+    store *(_0: t0).0.14 = 18446744073709551615:u64
+    _6 = load *(_0: t0).0.13
+    _5 = lt u64 _6, _3
+    cond _5 {
+        store *(_0: t0).0.13 = _3
+        _10 = address_of *(_0: t0).0.2
+        _12 = address_of *(_0: t0)
+        _11 = call "moq_track::parts::impl-Cached::content_entry"(_12)
+        _9 = address_of *(_2: t2)
+        _7 = call "track_parts::ledger::impl-Ledger::change"(_9, _10, _11)
     }
     return 0:unit
 }
@@ -23095,59 +23096,75 @@ fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
     return _2
 }
 
-fn "slab::store::impl-StreamSlab::leave"(_0: non_null, _1: u32) -> unit {
-    term t0 = u32
+fn "slab::store::impl-StreamSlab::discard"(_0: non_null, _1: u32) -> bool {
+    term t0 = non_null
     term t1 = core::option::Option<t0>
-    term t2 = slab::store::StreamSlab
-    term t3 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
-    term t4 = impl "core::option::Option::impl-PartialEq"<t0, t3>
+    term t2 = slab::store::Slab
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = slab::store::StreamSlab
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t2, t5, t6>
+    term t8 = u8
+    term t9 = alloc::vec::Vec<t8, t5, t6>
+    term t10 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t2, t5, t6>
+    term t11 = usize
+    term t12 = impl "core::slice::index::impl-SliceIndex-a-mut-T-for-usize"<t2>
+    term t13 = impl "core::ops::impl-Drop-for-T"<t8>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t8, t5, t13, t6, t14>
     let _2: bool
     let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: t1
-    let _7: t1
+    let _4: t1
+    let _5: t3
+    let _6: non_null
+    let _7: usize
     let _8: bool
-    let _9: non_null
-    let _10: non_null
+    let _9: u32
+    let _10: t9
     let _11: non_null
-    let _12: t1
-    let _13: t1
+    let _12: unit
+    let _13: non_null
     let _14: non_null
-    let _15: unit
-    let _16: non_null
-    let _17: non_null
-    let _18: usize
-    let _19: u32
-    let _20: unit
-    let _21: raw_pointer
-    let _22: non_null
-    let _23: non_null
-    with_storage _5: t1 {
-        _3 = address_of *(_0: t2).0.2
-        _6 = construct t1.1(_1)
-        store *(_5: t1) = _6
-        _4 = address_of *(_5: t1)
-        _2 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_3, _4)
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    block {
+        block {
+            _6 = address_of *(_0: t4).0.0
+            _5 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t2, t5, t6>(_6)
+            _7 = cast u32 -> usize _1
+            _4 = call "core::slice::impl-MutSlice-a-T::get_mut"<t2, t11, t12>(_5, _7)
+            _16 = variant_of _4
+            switch _16 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _3 = extract _4.1.0
+            exit 1
+        }
+        return 0:bool
     }
-    cond _2 {
-        _7 = construct t1.0()
-        store *(_0: t2).0.2 = _7
-    }
-    with_storage _11: t1 {
-        _9 = address_of *(_0: t2).0.3
-        _12 = construct t1.1(_1)
-        store *(_11: t1) = _12
-        _10 = address_of *(_11: t1)
-        _8 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_9, _10)
-    }
+    _9 = load *(_3: t2).0.2
+    _8 = ne u32 _9, 0:u32
     cond _8 {
-        _13 = construct t1.0()
-        store *(_0: t2).0.3 = _13
+        return 0:bool
     }
-    _14 = address_of *(_0: t2)
-    _15 = call "slab::store::impl-StreamSlab::forget_tail"(_14, _1)
-    return 0:unit
+    _10 = call "alloc::vec::impl-Vec-T::new"<t8>()
+    _13 = address_of *(_3: t2).0.0
+    _17 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t8, t5, t13, t6, t14>(_13)
+    store *(_13: t9) = _10
+    store *(_3: t2).0.1 = 0:usize
+    _11 = address_of *(_0: t4)
+    _12 = call "slab::store::impl-StreamSlab::leave"(_11, _1)
+    _2 = 1:bool
+    return _2
 }
 
 fn "track_parts::group::impl-Group::write"(_0: non_null, _1: non_null, _2: t5, _3: bool, _4: non_null) -> t3 {
@@ -29063,6 +29080,54 @@ fn "track_parts::tail::impl-Gap::first"(_0: non_null) -> u64 {
     return _1
 }
 
+fn "moq_track::engine::impl-Engine::touch"(_0: non_null, _1: t0) -> unit {
+    hint inline
+    term t0 = track_parts::table::Id
+    term t1 = non_null
+    term t2 = core::option::Option<t1>
+    term t3 = moq_track::engine::Engine
+    term t4 = moq_track::parts::Cached
+    term t5 = track_parts::table::Table<t4>
+    term t6 = track_parts::ledger::Ledger
+    let _2: t2
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: u64
+    let _8: non_null
+    let _9: unit
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    block {
+        block {
+            _3 = address_of *(_0: t3).0.3
+            _2 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_3, _1)
+            _13 = variant_of _2
+            switch _13 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _4 = extract _2.1.0
+            _7 = load *(_0: t3).0.12
+            _8 = address_of *(_0: t3).0.2
+            _6 = address_of *(_4: t4)
+            _9 = call "moq_track::parts::impl-Cached::touch"(_6, _7, _8)
+            exit 1
+        }
+    }
+    return 0:unit
+}
+
 fn "track_parts::tail::impl-Tail::park"(_0: non_null, _1: u64, _2: u32, _3: u64) -> t1 {
     term t0 = track_parts::owed::Ticket
     term t1 = core::option::Option<t0>
@@ -29540,52 +29605,58 @@ fn "moq_track::policy::impl-Engine::lose"(_0: non_null, _1: t0, _2: u64) -> unit
     return 0:unit
 }
 
-impl "core::cmp::scalars::impl-PartialEq-for-u32" {
-    trait #b93b52f7a5b1a4ee
+fn "slab::store::impl-StreamSlab::leave"(_0: non_null, _1: u32) -> unit {
     term t0 = u32
-    term t1 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
-    part t0
-    method "core::cmp::scalars::impl-PartialEq-for-u32::eq"
-    method "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"
-    method "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"
-}
-
-fn "slab::store::impl-StreamSlab::forget_tail"(_0: non_null, _1: u32) -> unit {
-    term t0 = slab::store::Tail
-    term t1 = slab::store::StreamSlab
-    term t2 = core::option::Option<t0>
-    let _2: t0
-    let _3: bool
-    let _4: u32
-    let _5: t2
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    block {
-        block {
-            _9 = variant_at *(_0: t1).0.4
-            switch _9 {
-                1 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _2 = load *(_0: t1).0.4.1.0
-            _4 = extract _2.0.0
-            _3 = eq u32 _4, _1
-            cond _3 {
-                _5 = construct t2.0()
-                store *(_0: t1).0.4 = _5
-            }
-            exit 1
-        }
+    term t1 = core::option::Option<t0>
+    term t2 = slab::store::StreamSlab
+    term t3 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
+    term t4 = impl "core::option::Option::impl-PartialEq"<t0, t3>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: t1
+    let _7: t1
+    let _8: bool
+    let _9: non_null
+    let _10: non_null
+    let _11: non_null
+    let _12: t1
+    let _13: t1
+    let _14: non_null
+    let _15: unit
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
+    let _22: non_null
+    let _23: non_null
+    with_storage _5: t1 {
+        _3 = address_of *(_0: t2).0.2
+        _6 = construct t1.1(_1)
+        store *(_5: t1) = _6
+        _4 = address_of *(_5: t1)
+        _2 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_3, _4)
     }
+    cond _2 {
+        _7 = construct t1.0()
+        store *(_0: t2).0.2 = _7
+    }
+    with_storage _11: t1 {
+        _9 = address_of *(_0: t2).0.3
+        _12 = construct t1.1(_1)
+        store *(_11: t1) = _12
+        _10 = address_of *(_11: t1)
+        _8 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_9, _10)
+    }
+    cond _8 {
+        _13 = construct t1.0()
+        store *(_0: t2).0.3 = _13
+    }
+    _14 = address_of *(_0: t2)
+    _15 = call "slab::store::impl-StreamSlab::forget_tail"(_14, _1)
     return 0:unit
 }
 
@@ -34146,75 +34217,53 @@ fn "rangemap::set::impl-Set-R::insert"<t0, t1>(_0: non_null, _1: non_null) -> un
     return 0:unit
 }
 
-fn "core::cmp::scalars::impl-PartialEq-for-u32::eq"(_0: non_null, _1: non_null) -> bool {
-    hint inline
-    let _2: bool
-    let _3: u32
+impl "core::cmp::scalars::impl-PartialEq-for-u32" {
+    trait #b93b52f7a5b1a4ee
+    term t0 = u32
+    term t1 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
+    part t0
+    method "core::cmp::scalars::impl-PartialEq-for-u32::eq"
+    method "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"
+    method "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"
+}
+
+fn "slab::store::impl-StreamSlab::forget_tail"(_0: non_null, _1: u32) -> unit {
+    term t0 = slab::store::Tail
+    term t1 = slab::store::StreamSlab
+    term t2 = core::option::Option<t0>
+    let _2: t0
+    let _3: bool
     let _4: u32
-    let _5: non_null
+    let _5: t2
     let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
     let _12: non_null
-    _3 = load *(_0: u32)
-    _4 = load *(_1: u32)
-    _2 = eq u32 _3, _4
-    return _2
-}
-
-fn "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
-    hint inline
-    term t0 = bool
-    term t1 = core::result::Result<t0, t0>
-    term t2 = u32
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = impl "core::cmp::scalars::impl-Runs-for-u32"
-    let _2: t1
-    let _3: t3
-    let _4: t3
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _7 = extract _0.0.1
-    _5 = extract _0.0.0
-    _3 = construct t3.0(_5, _7)
-    _7 = extract _1.0.1
-    _5 = extract _1.0.0
-    _4 = construct t3.0(_5, _7)
-    _2 = call core::cmp::scalars::eq_by_blocks<t2, t4>(_3, _4)
-    return _2
-}
-
-fn "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
-    hint inline
-    term t0 = bool
-    term t1 = core::option::Option<t0>
-    term t2 = u32
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = impl "core::cmp::scalars::impl-Searched-for-u32"
-    let _2: t1
-    let _3: t3
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _6 = extract _0.0.1
-    _4 = extract _0.0.0
-    _3 = construct t3.0(_4, _6)
-    _2 = call core::cmp::scalars::find_by_blocks<t2, t4>(_3, _1)
-    return _2
+    let _13: non_null
+    block {
+        block {
+            _9 = variant_at *(_0: t1).0.4
+            switch _9 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _2 = load *(_0: t1).0.4.1.0
+            _4 = extract _2.0.0
+            _3 = eq u32 _4, _1
+            cond _3 {
+                _5 = construct t2.0()
+                store *(_0: t1).0.4 = _5
+            }
+            exit 1
+        }
+    }
+    return 0:unit
 }
 
 fn "slab::store::impl-StreamSlab::fits"(_0: non_null, _1: usize) -> bool {
@@ -38738,25 +38787,75 @@ fn "rangemap::map::impl-Map-R-V-3::insert"<t0, t1, t2, t3, t4, t5, t6>(_0: non_n
     }
 }
 
-impl "core::cmp::scalars::impl-Runs-for-u32" {
-    trait #12e938a999386d67
-    term t0 = u32
-    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    term t2 = impl "core::cmp::scalars::impl-Runs-for-u32"
-    part t0
-    part t1
-    method "core::cmp::scalars::impl-Runs-for-u32::are_equal"
-    method "core::cmp::scalars::impl-Runs-for-u32::partial_order"
+fn "core::cmp::scalars::impl-PartialEq-for-u32::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
+    let _2: bool
+    let _3: u32
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = load *(_0: u32)
+    _4 = load *(_1: u32)
+    _2 = eq u32 _3, _4
+    return _2
 }
 
-impl "core::cmp::scalars::impl-Searched-for-u32" {
-    trait #173d6e6a7ca9b8a6
-    term t0 = u32
-    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    term t2 = impl "core::cmp::scalars::impl-Searched-for-u32"
-    part t0
-    part t1
-    method "core::cmp::scalars::impl-Searched-for-u32::has"
+fn "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
+    hint inline
+    term t0 = bool
+    term t1 = core::result::Result<t0, t0>
+    term t2 = u32
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = impl "core::cmp::scalars::impl-Runs-for-u32"
+    let _2: t1
+    let _3: t3
+    let _4: t3
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _3 = construct t3.0(_5, _7)
+    _7 = extract _1.0.1
+    _5 = extract _1.0.0
+    _4 = construct t3.0(_5, _7)
+    _2 = call core::cmp::scalars::eq_by_blocks<t2, t4>(_3, _4)
+    return _2
+}
+
+fn "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
+    hint inline
+    term t0 = bool
+    term t1 = core::option::Option<t0>
+    term t2 = u32
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = impl "core::cmp::scalars::impl-Searched-for-u32"
+    let _2: t1
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _6 = extract _0.0.1
+    _4 = extract _0.0.0
+    _3 = construct t3.0(_4, _6)
+    _2 = call core::cmp::scalars::find_by_blocks<t2, t4>(_3, _1)
+    return _2
 }
 
 fn "slab::store::impl-StreamSlab::writable"(_0: non_null, _1: t2, _2: usize) -> t1 {
@@ -42330,89 +42429,25 @@ fn "rangemap::runs::impl-Runs-V-2::insert"<t0, t1, t2, t3, t4>(_0: non_null, _1:
     }
 }
 
-impl "core::cmp::scalars::impl-Scalar-for-u32" {
-    trait #775c1ac5628707e6
+impl "core::cmp::scalars::impl-Runs-for-u32" {
+    trait #12e938a999386d67
     term t0 = u32
     term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    term t2 = impl "core::cmp::scalars::impl-Runs-for-u32"
     part t0
-    method "core::cmp::scalars::impl-Scalar-for-u32::same"
-    method "core::cmp::scalars::impl-Scalar-for-u32::order"
+    part t1
+    method "core::cmp::scalars::impl-Runs-for-u32::are_equal"
+    method "core::cmp::scalars::impl-Runs-for-u32::partial_order"
 }
 
-fn "core::cmp::scalars::impl-Runs-for-u32::are_equal"(_0: t1, _1: t1) -> bool {
-    hint inline_never
+impl "core::cmp::scalars::impl-Searched-for-u32" {
+    trait #173d6e6a7ca9b8a6
     term t0 = u32
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    let _2: bool
-    let _3: t1
-    let _4: t1
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _7 = extract _0.0.1
-    _5 = extract _0.0.0
-    _3 = construct t1.0(_5, _7)
-    _7 = extract _1.0.1
-    _5 = extract _1.0.0
-    _4 = construct t1.0(_5, _7)
-    _2 = call core::cmp::blocks::are_equal<t0, t2>(_3, _4)
-    return _2
-}
-
-fn "core::cmp::scalars::impl-Runs-for-u32::partial_order"(_0: t3, _1: t3) -> t1 {
-    hint inline_never
-    term t0 = core::cmp::Ordering
-    term t1 = core::option::Option<t0>
-    term t2 = u32
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    let _2: t1
-    let _3: t3
-    let _4: t3
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _7 = extract _0.0.1
-    _5 = extract _0.0.0
-    _3 = construct t3.0(_5, _7)
-    _7 = extract _1.0.1
-    _5 = extract _1.0.0
-    _4 = construct t3.0(_5, _7)
-    _2 = call core::cmp::blocks::partial_order<t2, t4>(_3, _4)
-    return _2
-}
-
-fn "core::cmp::scalars::impl-Searched-for-u32::has"(_0: t1, _1: non_null) -> bool {
-    hint inline_never
-    term t0 = u32
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    let _2: bool
-    let _3: t1
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _6 = extract _0.0.1
-    _4 = extract _0.0.0
-    _3 = construct t1.0(_4, _6)
-    _2 = call core::cmp::blocks::has<t0, t2>(_3, _1)
-    return _2
+    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    term t2 = impl "core::cmp::scalars::impl-Searched-for-u32"
+    part t0
+    part t1
+    method "core::cmp::scalars::impl-Searched-for-u32::has"
 }
 
 fn "slab::store::impl-Slab::room"(_0: non_null) -> usize {
@@ -46326,11 +46361,23 @@ fn rangemap::runs::join_after<t0, t1, t2>(_0: non_null, _1: u64, _2: non_null) -
     return _3
 }
 
-fn "core::cmp::scalars::impl-Scalar-for-u32::same"(_0: non_null, _1: non_null) -> bool {
-    hint inline
+impl "core::cmp::scalars::impl-Scalar-for-u32" {
+    trait #775c1ac5628707e6
+    term t0 = u32
+    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    part t0
+    method "core::cmp::scalars::impl-Scalar-for-u32::same"
+    method "core::cmp::scalars::impl-Scalar-for-u32::order"
+}
+
+fn "core::cmp::scalars::impl-Runs-for-u32::are_equal"(_0: t1, _1: t1) -> bool {
+    hint inline_never
+    term t0 = u32
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
     let _2: bool
-    let _3: u32
-    let _4: u32
+    let _3: t1
+    let _4: t1
     let _5: non_null
     let _6: non_null
     let _7: usize
@@ -46339,62 +46386,63 @@ fn "core::cmp::scalars::impl-Scalar-for-u32::same"(_0: non_null, _1: non_null) -
     let _10: raw_pointer
     let _11: non_null
     let _12: non_null
-    _3 = load *(_0: u32)
-    _4 = load *(_1: u32)
-    _2 = eq u32 _3, _4
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _3 = construct t1.0(_5, _7)
+    _7 = extract _1.0.1
+    _5 = extract _1.0.0
+    _4 = construct t1.0(_5, _7)
+    _2 = call core::cmp::blocks::are_equal<t0, t2>(_3, _4)
     return _2
 }
 
-fn "core::cmp::scalars::impl-Scalar-for-u32::order"(_0: non_null, _1: non_null) -> t1 {
-    hint inline
+fn "core::cmp::scalars::impl-Runs-for-u32::partial_order"(_0: t3, _1: t3) -> t1 {
+    hint inline_never
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u32
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = impl "core::cmp::scalars::impl-Scalar-for-u32"
     let _2: t1
-    let _3: u32
-    let _4: u32
-    let _5: t3
-    let _6: u32
+    let _3: t3
+    let _4: t3
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _3 = construct t3.0(_5, _7)
+    _7 = extract _1.0.1
+    _5 = extract _1.0.0
+    _4 = construct t3.0(_5, _7)
+    _2 = call core::cmp::blocks::partial_order<t2, t4>(_3, _4)
+    return _2
+}
+
+fn "core::cmp::scalars::impl-Searched-for-u32::has"(_0: t1, _1: non_null) -> bool {
+    hint inline_never
+    term t0 = u32
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    let _2: bool
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
     let _7: u32
-    let _8: bool
-    let _9: t0
-    let _10: bool
-    let _11: t0
-    let _12: bool
-    let _13: t0
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
-    let _20: non_null
-    let _21: non_null
-    _6 = load *(_0: u32)
-    _7 = load *(_1: u32)
-    _5 = construct t3.0(_6, _7)
-    _3 = extract _5.0.0
-    _4 = extract _5.0.1
-    _8 = lt u32 _3, _4
-    cond _8 {
-        _9 = construct t0.0()
-        _2 = construct t1.1(_9)
-    } else {
-        _10 = lt u32 _4, _3
-        cond _10 {
-            _11 = construct t0.2()
-            _2 = construct t1.1(_11)
-        } else {
-            _12 = eq u32 _3, _4
-            cond _12 {
-                _13 = construct t0.1()
-                _2 = construct t1.1(_13)
-            } else {
-                _2 = construct t1.0()
-            }
-        }
-    }
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _6 = extract _0.0.1
+    _4 = extract _0.0.0
+    _3 = construct t1.0(_4, _6)
+    _2 = call core::cmp::blocks::has<t0, t2>(_3, _1)
     return _2
 }
 
@@ -49916,6 +49964,78 @@ fn std::collections::btree_map::shifting::open<t0, t1>(_0: t3, _1: t5, _2: usize
     _17 = construct t3.0(_20, _22)
     _19 = call std::collections::btree_map::shifting::raise<t0, t1>(_17, _18, _5, _2, _3)
     return 0:unit
+}
+
+fn "core::cmp::scalars::impl-Scalar-for-u32::same"(_0: non_null, _1: non_null) -> bool {
+    hint inline
+    let _2: bool
+    let _3: u32
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = load *(_0: u32)
+    _4 = load *(_1: u32)
+    _2 = eq u32 _3, _4
+    return _2
+}
+
+fn "core::cmp::scalars::impl-Scalar-for-u32::order"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
+    term t0 = core::cmp::Ordering
+    term t1 = core::option::Option<t0>
+    term t2 = u32
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    let _2: t1
+    let _3: u32
+    let _4: u32
+    let _5: t3
+    let _6: u32
+    let _7: u32
+    let _8: bool
+    let _9: t0
+    let _10: bool
+    let _11: t0
+    let _12: bool
+    let _13: t0
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _6 = load *(_0: u32)
+    _7 = load *(_1: u32)
+    _5 = construct t3.0(_6, _7)
+    _3 = extract _5.0.0
+    _4 = extract _5.0.1
+    _8 = lt u32 _3, _4
+    cond _8 {
+        _9 = construct t0.0()
+        _2 = construct t1.1(_9)
+    } else {
+        _10 = lt u32 _4, _3
+        cond _10 {
+            _11 = construct t0.2()
+            _2 = construct t1.1(_11)
+        } else {
+            _12 = eq u32 _3, _4
+            cond _12 {
+                _13 = construct t0.1()
+                _2 = construct t1.1(_13)
+            } else {
+                _2 = construct t1.0()
+            }
+        }
+    }
+    return _2
 }
 
 fn "slab::store::impl-StreamSlab::reuse"(_0: non_null) -> t1 {
@@ -61634,6 +61754,13 @@ type track_parts::owed::Ticket {
     variant(u64)
 }
 
+type moq_track::parts::Place {
+    term t0 = track_parts::table::Id
+    variant()
+    variant(u64)
+    variant(t0)
+}
+
 type moq_track::engine::Wrote {
     variant(u32)
     variant()
@@ -61700,13 +61827,6 @@ type track_parts::group::Chunk {
 
 type slab::store::SliceRef {
     variant(u32, u32, u32)
-}
-
-type moq_track::parts::Place {
-    term t0 = track_parts::table::Id
-    variant()
-    variant(u64)
-    variant(t0)
 }
 
 type std::collections::btree_map::sorted::Sorted<t0, t1, t2> {

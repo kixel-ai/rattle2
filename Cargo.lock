@@ -507,6 +507,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_buffer"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kuic_wire"
 version = "0.0.0"
 dependencies = [
@@ -867,6 +874,14 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rattle-kuic-buffer"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "kuic_buffer",
+]
 
 [[package]]
 name = "rattle-model"

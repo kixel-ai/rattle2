@@ -1,0 +1,382 @@
+-- The goals of `SendBuffer` on what the peer has and what was lost.
+from RattleGenerated.Prelude use ThisTarget
+mod Acks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_base.specs.Sets use All, Apart, Intervals, covers, within
+from Rattle.kuic_base.specs.Trees use first_start, meeting
+from Rattle.kuic_buffer.crate.needs use
+    send_buffer-impl-SendBuffer-ack-invariant_of-self-2-goal,
+    send_buffer-impl-SendBuffer-ack-invariant_of-self-goal,
+    send_buffer-impl-SendBuffer-ack-returns-clause-bytes-goal,
+    send_buffer-impl-SendBuffer-ack-returns-then-end-start-clause-bytes-goal,
+    send_buffer-impl-SendBuffer-ack-returns-then-not-eq-clause-bytes-goal,
+    send_buffer-impl-SendBuffer-poll_transmit-fit-frame-requires-goal,
+    send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-lost-goal,
+    send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-sent-goal,
+    send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-goal,
+    send_buffer-impl-SendBuffer-retransmit-acked-finite-goal,
+    send_buffer-impl-SendBuffer-retransmit-acked-init-goal,
+    send_buffer-impl-SendBuffer-truncate-cut-requires-clause-ordered-goal,
+    send_buffer-impl-SendBuffer-truncate-invariant_of-self-goal,
+    send_buffer-impl-SendBuffer-truncate-returns-clause-bytes-goal,
+    send_buffer-impl-SendBuffer-truncate-returns-then-end-offset-clause-bytes-goal
+from Rattle.kuic_buffer.crate.proofs.Look use
+    cases, cond_same, cut_before, if_ge, if_lt, look_after, look_before, look_cut, look_skip, tiles_cut, tiles_last, tiles_ordered, tiles_skip
+from Rattle.kuic_buffer.crate.proofs.Ranges use
+    all_from_zero, covers_meeting, either_way, fewer, first_in, first_least, in_range, inside_range, later_than, length_meeting
+from Rattle.kuic_buffer.crate.proofs.Slabs use inside
+from Rattle.kuic_buffer.crate.proofs.Stream use ordered_from
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Spans, Tiles, cut, look, skip
+from Rattle.kuic_buffer.types use send_buffer-SendBuffer
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, max, min, not, refl, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌,
+    ◌⊎◌, ◌^◌, ◌||◌
+from native.Bool use eqb, leb, ltb
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Truth tables
+
+or_cases : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+or_cases true _ _ = inl refl
+or_cases false _ is = inr is
+
+and_both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+and_both true _ is = (refl, is)
+and_both false _ is = absurd (grind only is)
+
+not_true : (a : Bool) → not a ≡ true → a ≡ false
+not_true true is = absurd (grind only is)
+not_true false _ = refl
+
+none_there : (list : Intervals) {got : Bool} → got ≡ eqb (length list) 0 → got ≡ true → list ≡ []
+none_there [] _ _ = refl
+none_there (_ ∷ _) says is = absurd (grind only (says, is))
+
+outside : (range : ℕ × ℕ) (x : ℕ) → within range x ≡ false → range.0 ≤ x → range.1 ≤ x
+outside range x apart_ low = elim (cases x range.1) [
+    | inl lt ↦ absurd (grind only (inside_range range x low lt, apart_))
+    | inr ge ↦ ge
+  ]
+
+-- ---- What is acknowledged
+
+-- All bytes are at `acked` or later.
+all_after : (acked end : ℕ) (pieces : Spans) (o : ℕ) → Tiles acked end pieces → look pieces o ≡ cond (ltb o acked) None (look pieces o)
+all_after acked end pieces o tiles = elim (cases o acked) [
+    | inl lt ↦ look_before acked pieces o (tiles_ordered acked end pieces tiles) lt ∙ sym (if_lt o acked None (look pieces o) lt)
+    | inr ge ↦ sym (if_ge o acked None (look pieces o) ge)
+  ]
+
+pub send_buffer-impl-SendBuffer-ack-returns-then-end-start-clause-bytes {𝓁} : send_buffer-impl-SendBuffer-ack-returns-then-end-start-clause-bytes-goal {𝓁}
+send_buffer-impl-SendBuffer-ack-returns-then-end-start-clause-bytes known o =
+    let it = known.args.self.old in
+    subst (λ (new : send_buffer-SendBuffer Spans). look new.pieces o ≡ cond (ltb o new.acked) None (look it.pieces o)) (sym known.end-self)
+      (all_after it.acked it.offset it.pieces o known.ranges.self-invariant.whole)
+
+pub send_buffer-impl-SendBuffer-ack-returns-then-not-eq-clause-bytes {𝓁} : send_buffer-impl-SendBuffer-ack-returns-then-not-eq-clause-bytes-goal {𝓁}
+send_buffer-impl-SendBuffer-ack-returns-then-not-eq-clause-bytes known o =
+    let it = known.args.self.old in
+    subst (λ (new : send_buffer-SendBuffer Spans). look new.pieces o ≡ cond (ltb o new.acked) None (look it.pieces o)) (sym known.end-self)
+      (all_after it.acked it.offset it.pieces o known.ranges.self-invariant.whole)
+
+pub send_buffer-impl-SendBuffer-ack-returns-clause-bytes {𝓁} : send_buffer-impl-SendBuffer-ack-returns-clause-bytes-goal {𝓁}
+send_buffer-impl-SendBuffer-ack-returns-clause-bytes known o =
+    let it = known.args.self.old in
+    let to = known.after-if-start-acked.self-acked in
+    subst (λ (new : send_buffer-SendBuffer Spans). look new.pieces o ≡ cond (ltb o new.acked) None (look it.pieces o)) (sym known.end-self)
+      (ap (λ (pieces : Spans). look pieces o) known.skip.ensures.value
+        ∙ look_skip to it.acked it.pieces o (tiles_ordered it.acked it.offset it.pieces known.ranges.self-invariant.whole))
+
+-- What the peer has once a range between `acked` and `unsent` is added.
+abbrev Among : (acked unsent : ℕ) → Intervals → Type 0
+Among acked unsent acks = (x : ℕ) → covers acks x ≡ true → (acked ≤ x) × (x < unsent)
+
+among : (acked unsent start end : ℕ) (old new : Intervals) → acked ≤ start → end ≤ unsent
+    → ((x : ℕ) → covers old x ≡ true → (acked < x) × (x < unsent))
+    → ((x : ℕ) → covers new x ≡ within (start, end) x || covers old x) → Among acked unsent new
+among acked unsent start end old new low high was adds x is = elim (or_cases (within (start, end) x) (covers old x) (sym (adds x) ∙ is)) [
+    | inl here ↦ let both = in_range (start, end) x here in (omega (both, low), omega (both, high))
+    | inr there ↦ let both = was x there in (omega both, both.1)
+  ]
+
+-- What is lost and wasn't acknowledged before is still lost if it apart_ in the range.
+still_lost : (acked unsent start end : ℕ) (acks more old new : Intervals)
+    → ((x : ℕ) → covers old x ≡ true → (acked ≤ x) × (x < unsent) × (covers acks x ≡ false))
+    → ((x : ℕ) → covers more x ≡ within (start, end) x || covers acks x)
+    → ((x : ℕ) → covers new x ≡ not (within (start, end) x) && covers old x)
+    → (x : ℕ) → covers new x ≡ true → (acked ≤ x) × (x < unsent) × (covers more x ≡ false) × (within (start, end) x ≡ false)
+still_lost acked unsent start end acks more old new was adds removes x is =
+    let (out, had) = and_both (not (within (start, end) x)) (covers old x) (sym (removes x) ∙ is) in
+    let apart_ = not_true (within (start, end) x) out in
+    let it = was x had in
+    (it.0, it.1, adds x ∙ ap (λ a. a || covers acks x) apart_ ∙ it.2, apart_)
+
+pub send_buffer-impl-SendBuffer-ack-invariant_of-self {𝓁} : send_buffer-impl-SendBuffer-ack-invariant_of-self-goal {𝓁}
+send_buffer-impl-SendBuffer-ack-invariant_of-self known =
+    let it = known.args.self.old in
+    let was = known.ranges.self-invariant in
+    let start = known.max-start.result in
+    let end = known.min-end.result in
+    let new = known.borrow-insert.new in
+    let adds = known.insert.ensures.value.0 in
+    let all = among it.acked it.unsent start end it.acks new (omega known.max-start.ensures.value) (omega known.min-end.ensures.value) was.ahead adds in
+    let gap : covers new it.acked ≡ true → ⊥ = λ is.
+      let first = first_least new it.acked known.insert.ensures.apart is (λ y at. (all y at).0) in
+      grind_qf only (known.if-not-eq.is, known.eq.ensures.value, known.min.ensures.value, first) in
+    record {
+      whole = was.whole;
+      ordered = was.ordered;
+      apart = (known.insert.ensures.apart, known.remove.ensures.apart);
+      ahead = λ x is.
+        let both = all x is in
+        (elim (split it.acked x both.0) [ inl lt ↦ lt | inr same ↦ absurd (gap (ap (covers new) same ∙ is)) ], both.1);
+      lost = λ x is.
+        let left = still_lost it.acked it.unsent start end it.acks new it.retransmits known.borrow-remove.new was.lost adds known.remove.ensures.value.0 x is in
+        (left.0, left.1, left.2);
+    }
+  where
+    split : (a b : ℕ) → a ≤ b → (a < b) ⊎ (a ≡ b)
+    split a b le = omega
+
+-- What is so of the front once it moved.
+abbrev Moved : (acked unsent to : ℕ) (acks lost : Intervals) → Type 0
+Moved acked unsent to acks lost =
+    (acked ≤ to) × (to ≤ unsent) × Apart acks
+    × ((x : ℕ) → covers acks x ≡ true → (to < x) × (x < unsent))
+    × ((x : ℕ) → covers lost x ≡ true → (to ≤ x) × (x < unsent) × (covers acks x ≡ false))
+
+pub send_buffer-impl-SendBuffer-ack-invariant_of-self-2 {𝓁} : send_buffer-impl-SendBuffer-ack-invariant_of-self-2-goal {𝓁}
+send_buffer-impl-SendBuffer-ack-invariant_of-self-2 known =
+    let it = known.args.self.old in
+    let was = known.ranges.self-invariant in
+    let start = known.max-start.result in
+    let end = known.min-end.result in
+    let to = known.after-if-start-acked.self-acked in
+    let left = known.borrow-remove.new in
+    let removes = known.remove.ensures.value.0 in
+    let low : it.acked ≤ start = omega known.max-start.ensures.value in
+    let high : end ≤ it.unsent = omega known.min-end.ensures.value in
+    let moved : Moved it.acked it.unsent to known.after-if-start-acked.self-acks left = elim known.after-if-start-acked.branch [
+      | inl way ↦
+        let none = none_there it.acks way.is_empty.ensures.value way.if-is_empty.is in
+        let is = way.self-acks-is ∙ none in
+        subst (λ (acks : Intervals). Moved it.acked it.unsent to acks left) (sym is)
+          (omega (way.self-acked-is, low, known.if-end-start.is), omega (way.self-acked-is, high), _, (λ x is. absurd (grind only is)),
+            λ x is.
+              let (out, had) = and_both (not (within (start, end) x)) (covers it.retransmits x) (sym (removes x) ∙ is) in
+              let there = was.lost x had in
+              let past = outside (start, end) x (not_true (within (start, end) x) out) (omega (way.if-start-acked.is, there.0)) in
+              (omega (past, way.self-acked-is), there.1, refl))
+      | inr way ↦
+        let whole = way.borrow-insert.new in
+        let rest = way.borrow-pop_min.new in
+        let front = way.in-Some.field-0 in
+        let adds = way.insert.ensures.value.0 in
+        let all = among it.acked it.unsent start end it.acks whole low high was.ahead adds in
+        let (is, some) = rw way.in-Some.is at way.pop_min-front.ensures.value in
+        let apart = subst Apart is way.insert.ensures.apart in
+        let first : front.start ≡ it.acked = grind_qf only (way.if-not-eq.is, way.eq.ensures.value, way.min.ensures.value, is) in
+        let last = all (front.end - 1) (ap (λ (acks : Intervals). covers acks (front.end - 1)) is
+          ∙ first_in (front.start, front.end) rest (front.end - 1) (inside_range (front.start, front.end) (front.end - 1) (omega some) (omega some))) in
+        subst (λ (acks : Intervals). Moved it.acked it.unsent to acks left) (sym way.self-acks-is)
+          (omega (way.self-acked-is, first, some), omega (way.self-acked-is, last, some), apart.2,
+            (λ x at.
+              let later = later_than front.end rest x apart.1 at in
+              let more = all x (ap (λ (acks : Intervals). covers acks x) is ∙ behind (within (front.start, front.end) x) (covers rest x) at) in
+              (omega (way.self-acked-is, later), more.1)),
+            λ x at.
+              let there = still_lost it.acked it.unsent start end it.acks whole it.retransmits left was.lost adds removes x at in
+              let neither = none_of (within (front.start, front.end) x) (covers rest x) (sym (ap (λ (acks : Intervals). covers acks x) is) ∙ there.2) in
+              (omega (way.self-acked-is, outside (front.start, front.end) x neither.0 (omega (first, there.0))), there.1, neither.1))
+    ] in
+    record {
+      whole = subst (Tiles to it.offset) (sym known.skip.ensures.value) (tiles_skip to it.acked it.offset it.pieces was.whole moved.0 (omega (moved.1, was.ordered)));
+      ordered = (moved.1, was.ordered.1, was.ordered.2);
+      apart = (moved.2, known.remove.ensures.apart);
+      ahead = moved.3;
+      lost = moved.4;
+    }
+  where
+    behind : (a b : Bool) → b ≡ true → a || b ≡ true
+    behind true _ _ = refl
+    behind false _ is = is
+    none_of : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+    none_of true _ is = absurd (grind only is)
+    none_of false _ is = (refl, is)
+
+-- ---- What to send
+
+pub send_buffer-impl-SendBuffer-poll_transmit-fit-frame-requires {𝓁} : send_buffer-impl-SendBuffer-poll_transmit-fit-frame-requires-goal {𝓁}
+send_buffer-impl-SendBuffer-poll_transmit-fit-frame-requires known =
+    let it = known.args.self.old in
+    let was = known.ranges.self-invariant in
+    let range = known.in-Some.field-0 in
+    let (is, some) = rw known.in-Some.is at known.pop_min.ensures.value in
+    let last = was.lost (range.end - 1) (ap (λ (lost : Intervals). covers lost (range.end - 1)) is
+      ∙ first_in (range.start, range.end) known.borrow-pop_min.new (range.end - 1)
+        (inside_range (range.start, range.end) (range.end - 1) (omega some) (omega some))) in
+    (omega some, omega (last.1, was.ordered, some))
+
+pub send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some {𝓁} : send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-goal {𝓁}
+send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some known =
+    let range = known.in-Some.field-0 in
+    let (is, some) = rw known.in-Some.is at known.pop_min.ensures.value in
+    let last = known.ranges.self-invariant.lost (range.end - 1) (ap (λ (lost : Intervals). covers lost (range.end - 1)) is
+      ∙ first_in (range.start, range.end) known.borrow-pop_min.new (range.end - 1)
+        (inside_range (range.start, range.end) (range.end - 1) (omega some) (omega some))) in
+    let fits = known.fit-frame.ensures.value in
+    (omega (fits.0, fits.1), omega (ap (λ (self : send_buffer-SendBuffer Spans). self.unsent) known.end-self, fits.2, last.1, some))
+
+pub send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-sent {𝓁} : send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-sent-goal {𝓁}
+send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-sent known =
+    let range = known.in-Some.field-0 in
+    let (is, some) = rw known.in-Some.is at known.pop_min.ensures.value in
+    let last = known.ranges.self-invariant.lost (range.end - 1) (ap (λ (lost : Intervals). covers lost (range.end - 1)) is
+      ∙ first_in (range.start, range.end) known.borrow-pop_min.new (range.end - 1)
+        (inside_range (range.start, range.end) (range.end - 1) (omega some) (omega some))) in
+    omega (ap (λ (self : send_buffer-SendBuffer Spans). self.unsent) known.end-self, known.fit-frame.ensures.value.2, last.1, some)
+
+-- The first range without its front.
+less_front : (start middle end : ℕ) (rest : Intervals) (o : ℕ) → start ≤ middle → middle ≤ end → Apart ((start, end) ∷ rest)
+    → within (middle, end) o || covers rest o ≡ not (within (start, middle) o) && (within (start, end) o || covers rest o)
+less_front start middle end rest o low high apart = elim (either_way (covers rest o)) [
+    | inl there ↦
+      let past = later_than end rest o apart.1 there in
+      let out : within (start, middle) o ≡ false = grind only (past, high) in
+      ap (λ b. within (middle, end) o || b) there ∙ last (within (middle, end) o)
+        ∙ sym (ap (λ a. not a && (within (start, end) o || covers rest o)) out ∙ ap (λ b. within (start, end) o || b) there ∙ last (within (start, end) o))
+    | inr gone ↦
+      let same : within (middle, end) o ≡ not (within (start, middle) o) && within (start, end) o = grind only (low, high) in
+      ap (λ b. within (middle, end) o || b) gone ∙ right (within (middle, end) o) ∙ same
+        ∙ sym (ap (λ b. not (within (start, middle) o) && (within (start, end) o || b)) gone ∙ ap (λ b. not (within (start, middle) o) && b) (right (within (start, end) o)))
+  ]
+  where
+    last : (a : Bool) → a || true ≡ true
+    last true = refl
+    last false = refl
+    right : (a : Bool) → a || false ≡ a
+    right true = refl
+    right false = refl
+
+pub send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-lost {𝓁} : send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-lost-goal {𝓁}
+send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-lost known o =
+    let it = known.args.self.old in
+    let range = known.in-Some.field-0 in
+    let rest = known.borrow-pop_min.new in
+    let frame = known.fit-frame.result in
+    let (is, some) = rw known.in-Some.is at known.pop_min.ensures.value in
+    let fits = known.fit-frame.ensures.value in
+    ap (λ (self : send_buffer-SendBuffer Spans). covers self.retransmits o) known.end-self ∙ known.insert.ensures.value.0 o
+      ∙ less_front range.start frame.end range.end rest o fits.1 fits.2 (subst Apart is known.ranges.self-invariant.apart.1)
+      ∙ ap (λ n. not (within (n, frame.end) o) && (within (range.start, range.end) o || covers rest o)) (sym fits.0)
+      ∙ ap (λ (lost : Intervals). not (within (frame.start, frame.end) o) && covers lost o) (sym is)
+
+-- ---- A stream that ends earlier
+
+pub send_buffer-impl-SendBuffer-truncate-returns-then-end-offset-clause-bytes {𝓁} : send_buffer-impl-SendBuffer-truncate-returns-then-end-offset-clause-bytes-goal {𝓁}
+send_buffer-impl-SendBuffer-truncate-returns-then-end-offset-clause-bytes known o =
+    let it = known.args.self.old in
+    let whole = known.ranges.self-invariant.whole in
+    ap (λ (self : send_buffer-SendBuffer Spans). look self.pieces o) known.end-self ∙ (elim (cases o known.args.end) [
+      | inl lt ↦ sym (if_lt o known.args.end (look it.pieces o) None lt)
+      | inr ge ↦ look_after it.acked it.pieces o (tiles_ordered it.acked it.offset it.pieces whole)
+            (omega (tiles_last it.acked it.offset it.pieces whole, ge, known.if-end-offset.is))
+          ∙ sym (if_ge o known.args.end (look it.pieces o) None ge)
+    ])
+
+pub send_buffer-impl-SendBuffer-truncate-cut-requires-clause-ordered {𝓁} : send_buffer-impl-SendBuffer-truncate-cut-requires-clause-ordered-goal {𝓁}
+send_buffer-impl-SendBuffer-truncate-cut-requires-clause-ordered known =
+    let it = known.args.self.old in
+    ordered_from it.acked 0 it.pieces omega (tiles_ordered it.acked it.offset it.pieces known.ranges.self-invariant.whole)
+
+pub send_buffer-impl-SendBuffer-truncate-returns-clause-bytes {𝓁} : send_buffer-impl-SendBuffer-truncate-returns-clause-bytes-goal {𝓁}
+send_buffer-impl-SendBuffer-truncate-returns-clause-bytes known o =
+    let it = known.args.self.old in
+    ap (λ (self : send_buffer-SendBuffer Spans). look self.pieces o) known.end-self ∙ ap (λ (pieces : Spans). look pieces o) known.cut.ensures.value
+      ∙ look_cut known.args.end it.acked it.pieces o (tiles_ordered it.acked it.offset it.pieces known.ranges.self-invariant.whole)
+
+-- What is left of a set after all from `end` on is removed.
+kept_below : (end top x : ℕ) (old new : Intervals) → x < top → covers new x ≡ not (within (end, top) x) && covers old x → covers new x ≡ true
+    → (x < end) × (covers old x ≡ true)
+kept_below end top x old new below is has =
+    let (out, had) = and_both (not (within (end, top) x)) (covers old x) (sym is ∙ has) in
+    let apart_ = not_true (within (end, top) x) out in
+    (elim (cases x end) [
+      | inl lt ↦ lt
+      | inr ge ↦ absurd (grind only (inside_range (end, top) x ge below, apart_))
+    ], had)
+
+had_before : (a b : Bool) → a && b ≡ true → b ≡ true
+had_before a b is = (and_both a b is).1
+
+pub send_buffer-impl-SendBuffer-truncate-invariant_of-self {𝓁} : send_buffer-impl-SendBuffer-truncate-invariant_of-self-goal {𝓁}
+send_buffer-impl-SendBuffer-truncate-invariant_of-self known =
+    let it = known.args.self.old in
+    let was = known.ranges.self-invariant in
+    let end = known.args.end in
+    let top = 2 ^ 64 - 1 in
+    let removes = known.remove.ensures.value.0 in
+    let removes2 = known.remove-2.ensures.value.0 in
+    let unsent = known.min-unsent.ensures.value in
+    let acked = known.min-acked.ensures.value in
+    record {
+      whole = subst (Tiles known.min-acked.result end) (sym known.cut.ensures.value) (elim (cases it.acked end) [
+        | inl lt ↦
+          let same : it.acked ≡ known.min-acked.result = omega (acked, lt) in
+          subst (λ n. Tiles n end (cut end it.pieces)) same (tiles_cut end it.acked it.offset it.pieces was.whole (omega lt) (omega known.if-end-offset.is))
+        | inr ge ↦ subst (Tiles known.min-acked.result end) (sym (cut_before end it.acked it.offset it.pieces was.whole ge)) (omega (acked, ge))
+      ]);
+      ordered = (omega (acked, unsent, was.ordered.0), omega unsent, omega (known.if-end-offset.is, was.ordered.2));
+      apart = (known.remove.ensures.apart, known.remove-2.ensures.apart);
+      ahead = λ x is.
+        let had = was.ahead x (had_before (not (within (end, top) x)) (covers it.acks x) (sym (removes x) ∙ is)) in
+        let low = kept_below end top x it.acks known.borrow-remove.new (omega (had.1, was.ordered)) (removes x) is in
+        (omega (acked, had.0), omega (unsent, had.1, low.0));
+      lost = λ x is.
+        let had = was.lost x (had_before (not (within (end, top) x)) (covers it.retransmits x) (sym (removes2 x) ∙ is)) in
+        let low = kept_below end top x it.retransmits known.borrow-remove-2.new (omega (had.1, was.ordered)) (removes2 x) is in
+        (omega (acked, had.0), omega (unsent, had.1, low.0),
+          removes x ∙ ap (λ b. not (within (end, top) x) && b) had.2 ∙ no_more (not (within (end, top) x)));
+    }
+  where
+    no_more : (a : Bool) → a && false ≡ false
+    no_more true = refl
+    no_more false = refl
+
+-- ---- Lost again
+
+pub send_buffer-impl-SendBuffer-retransmit-acked-finite {𝓁} : send_buffer-impl-SendBuffer-retransmit-acked-finite-goal {𝓁}
+send_buffer-impl-SendBuffer-retransmit-acked-finite known =
+    let it = known.args.self.old in
+    let was = known.ranges.self-invariant in
+    let range : ℕ × ℕ = (known.max-start.result, known.min-end.result) in
+    let few = fewer 0 it.unsent it.acks was.apart.0 (all_from_zero it.acks) (λ x is. (was.ahead x is).1) in
+    let is : known.overlapping.result ≡ meeting range it.acks = known.overlapping.ensures.value ∙ if_lt range.0 range.1 (meeting range it.acks) [] known.if-end-start.is in
+    omega (ap (λ (list : Intervals). length list) is, length_meeting range it.acks, few, known.ranges.self-unsent)
+
+pub send_buffer-impl-SendBuffer-retransmit-acked-init {𝓁} : send_buffer-impl-SendBuffer-retransmit-acked-init-goal {𝓁}
+send_buffer-impl-SendBuffer-retransmit-acked-init known =
+    let it = known.args.self.old in
+    let was = known.ranges.self-invariant in
+    let range : ℕ × ℕ = (known.max-start.result, known.min-end.result) in
+    let is : known.overlapping.result ≡ meeting range it.acks = known.overlapping.ensures.value ∙ if_lt range.0 range.1 (meeting range it.acks) [] known.if-end-start.is in
+    record {
+      apart = known.insert.ensures.apart;
+      left = λ x.
+        let both = covers_meeting range it.acks x in
+        ap (λ (list : Intervals). covers known.borrow-insert.new x && not (covers list x)) is
+          ∙ ap (λ a. a && not (covers (meeting range it.acks) x)) (known.insert.ensures.value.0 x)
+          ∙ table (within range x) (covers it.retransmits x) (covers (meeting range it.acks) x) (covers it.acks x) both.0 both.1 (λ had. (was.lost x had).2);
+    }
+  where
+    -- What was lost isn't acknowledged, so only the new range can lose any.
+    table : (new old met acked : Bool) → met && new ≡ acked && new → (acked ≡ false → met ≡ false) → (old ≡ true → acked ≡ false)
+      → (new || old) && not met ≡ (new || old) && not (acked && new)
+    table true _ true true _ _ _ = refl
+    table true _ false false _ _ _ = refl
+    table true _ true false is _ _ = absurd (grind only is)
+    table true _ false true is _ _ = absurd (grind only is)
+    table false false _ _ _ _ _ = refl
+    table false true met acked _ less free =
+      let none = free refl in ap (λ m. not m) (less none) ∙ sym (ap (λ a. not (a && false)) none)

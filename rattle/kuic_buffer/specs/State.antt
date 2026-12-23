@@ -1,0 +1,87 @@
+-- What the two buffers hold, by offset.
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_base.specs.Sets use Intervals, covers
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_buffer.specs.Bytes use Spans, byte_at, end_of, look, or_else
+from Rattle.kuic_buffer.types use assembler-Assembler, send_buffer-Frame, send_buffer-SendBuffer
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, length, not, take, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?, replicate
+from std.List use map
+
+-- ---- The window
+
+abbrev pub flat : Option (Option ℕ) → Option ℕ
+flat None = None
+flat (Some cell) = cell
+
+-- The byte at an offset, if the first cell is for `read`.
+abbrev pub cell_at : (read : ℕ) → List (Option ℕ) → (at : ℕ) → Option ℕ
+cell_at read cells at = cond (ltb at read) None (flat (get_elem? cells (at - read)))
+
+abbrev pub one_if : Option ℕ → ℕ
+one_if None = 0
+one_if (Some _) = 1
+
+-- How many cells have a byte.
+abbrev pub filled : List (Option ℕ) → ℕ
+filled [] = 0
+filled (cell ∷ rest) = one_if cell + filled rest
+
+abbrev pub somes : List ℕ → List (Option ℕ)
+somes bytes = map (λ byte. Some byte) bytes
+
+abbrev pub nones : ℕ → List (Option ℕ)
+nones count = replicate count None
+
+abbrev pub cells_of : (from_ : ℕ) → Spans → List (Option ℕ)
+cells_of _ [] = []
+cells_of from_ (span ∷ rest) = nones (span.0 - from_) ++ (somes span.1 ++ cells_of (end_of span) rest)
+
+-- ---- The assembler
+
+-- The byte that it has at an offset, and that wasn't read yet.
+abbrev pub stored : assembler-Assembler Spans → ℕ → Option ℕ
+stored it at = or_else (look it.pieces at) (cell_at it.read it.cells at)
+
+-- What a frame brings that isn't read yet.
+abbrev pub arrives : (read offset : ℕ) → List ℕ → ℕ → Option ℕ
+arrives read offset bytes at = cond (ltb at read) None (byte_at offset bytes at)
+
+-- These bytes are the next ones, and are gone after that.
+abbrev pub Reads : (old new : ℕ → Option ℕ) (from_ to : ℕ) → List ℕ → Type 0
+Reads old new from_ to bytes =
+    (to ≡ from_ + length bytes)
+    × ((at : ℕ) → at < to → old at ≡ byte_at from_ bytes at)
+    × ((at : ℕ) → new at ≡ cond (ltb at to) None (old at))
+
+-- A list with these bytes over its own from `at` on.
+abbrev pub patch : (list : List ℕ) (at : ℕ) → List ℕ → List ℕ
+patch list at bytes = take at list ++ (bytes ++ drop (at + length bytes) list)
+
+-- How many of the `count` offsets from `from` on have a byte.
+abbrev pub counted : (ℕ → Option ℕ) → (from_ count : ℕ) → ℕ
+counted _ _ zero = 0
+counted has from_ (suc count) = one_if (has from_) + counted has (suc from_) count
+
+-- ---- The send buffer
+
+-- The peer has it.
+abbrev pub is_acked : send_buffer-SendBuffer Spans → ℕ → Bool
+is_acked it at = ltb at it.acked || covers it.acks at
+
+abbrev pub SameAcks : (old new : send_buffer-SendBuffer Spans) → Type 0
+SameAcks old new = (new.acked ≡ old.acked) × (new.acks ≡ old.acks)
+
+abbrev pub has_unsent : send_buffer-SendBuffer Spans → Bool
+has_unsent it = not (eqb it.unsent it.offset) || not (eqb (length it.retransmits) 0)
+
+abbrev pub varint_size : ℕ → ℕ
+varint_size value = length (varint value)
+
+-- What a STREAM frame takes with its offset, its length and its bytes, but without its type and stream.
+abbrev pub frame_size : send_buffer-Frame → ℕ
+frame_size it =
+    cond (eqb it.start 0) 0 (varint_size it.start)
+    + (cond it.encode_length (varint_size (it.end - it.start)) 0 + (it.end - it.start))

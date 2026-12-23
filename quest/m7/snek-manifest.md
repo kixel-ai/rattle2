@@ -27,11 +27,6 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 - Update `AGENTS.md`, `justfile`, `quest.toml`, the README and `rattle/GUIDE.md`. `AGENTS.md` says today that `just ci` never needs Rattle.
 - Decided 2026-12-23: ✅ drop committed MIR (~41 MB) from git, run snek prove in x86-64 CI with shared cache, and fetch pre-built MIR bundles on non-x86-64 hosts (rejected: keep program.mir.zst in git, keep uncompressed program.mir).
 
-## Required
-
-- [kuic's stream buffers](/quest/m5/kuic-assembler.md) - adds a crate to every list that this deletes
-- [Third-party programs](/quest/m4/mir2rs-third-party-corpus.md) - changes the same scripts
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

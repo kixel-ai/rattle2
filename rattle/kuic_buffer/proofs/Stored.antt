@@ -1,0 +1,131 @@
+-- What the assembler has at each offset, whether in pieces or in the window. No goal is cited here.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take, drop_at
+from Rattle.kuic_buffer.crate.proofs.Cells use
+    Cells, at_somes, filled_cells_of, filled_fits, left_at, length_cells_of, length_somes, right_at, spread_looks
+from Rattle.kuic_buffer.crate.proofs.Look use
+    beyond, byte_after, byte_before, byte_drop, byte_from, byte_join, byte_none, cases, cond_same, either, if_ge, if_lt, look_before, or_none,
+    or_or
+from Rattle.kuic_buffer.crate.proofs.Slabs use inside
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, byte_at, end_of, last_end, look, or_else, total
+from Rattle.kuic_buffer.specs.State use arrives, cell_at, cells_of, counted, filled, flat, one_if, somes
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.Bool use ltb
+from native.List use get_elem?, length-append, length-take, take-append-drop
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub cell_none : (read at : ℕ) → cell_at read [] at ≡ None
+cell_none read at = cond_same (ltb at read) None
+
+pub cell_from : (read : ℕ) (cells : Cells) (at : ℕ) → read ≤ at → cell_at read cells at ≡ flat (get_elem? cells (at - read))
+cell_from read cells at = if_ge at read None (flat (get_elem? cells (at - read)))
+
+pub cell_before : (read : ℕ) (cells : Cells) (at : ℕ) → at < read → cell_at read cells at ≡ None
+cell_before read cells at = if_lt at read None (flat (get_elem? cells (at - read)))
+
+pub cell_after : (read : ℕ) (cells : Cells) (at : ℕ) → read + length cells ≤ at → cell_at read cells at ≡ None
+cell_after read cells at after = cell_from read cells at (omega after) ∙ ap flat (beyond cells (at - read) (omega after))
+
+-- The same bytes again change nothing.
+pub again : (start done : ℕ) (bytes : List ℕ) (at : ℕ)
+    → or_else (byte_at start (take done bytes) at) (byte_at start bytes at) ≡ byte_at start bytes at
+again start done bytes at =
+    let first = byte_at start (take done bytes) at in
+    let whole = ap (λ (it : List ℕ). byte_at start it at) (sym (take-append-drop done bytes)) ∙ byte_join start (take done bytes) (drop done bytes) at in
+    ap (or_else first) whole ∙ twice first (byte_at (start + length (take done bytes)) (drop done bytes) at) ∙ sym whole
+  where
+    twice : (a b : Option ℕ) → or_else a (or_else a b) ≡ or_else a b
+    twice None _ = refl
+    twice (Some _) _ = refl
+
+-- The part of a frame that isn't read yet.
+pub clipped : (read offset : ℕ) (bytes : List ℕ) (at : ℕ) → offset ≤ read → byte_at read (drop (read - offset) bytes) at ≡ arrives read offset bytes at
+clipped read offset bytes at before = byte_drop offset read bytes at before
+
+pub unclipped : (read offset : ℕ) (bytes : List ℕ) (at : ℕ) → read ≤ offset → byte_at offset bytes at ≡ arrives read offset bytes at
+unclipped read offset bytes at after = elim (cases at read) [
+    | inl lt ↦ byte_before offset bytes at (omega (lt, after)) ∙ sym (if_lt at read None (byte_at offset bytes at) lt)
+    | inr ge ↦ sym (if_ge at read None (byte_at offset bytes at) ge)
+  ]
+
+pub shifted : (read offset : ℕ) (bytes : List ℕ) (at : ℕ) → read ≤ offset → read ≤ at
+    → byte_at (offset - read) bytes (at - read) ≡ byte_at offset bytes at
+shifted read offset bytes at one two = elim (cases at offset) [
+    | inl lt ↦ byte_before (offset - read) bytes (at - read) (omega (lt, one, two)) ∙ sym (byte_before offset bytes at lt)
+    | inr ge ↦
+      let same : at - read - (offset - read) ≡ at - offset = omega (ge, one) in
+      byte_from (offset - read) bytes (at - read) (omega (ge, one)) ∙ ap (get_elem? bytes) same ∙ sym (byte_from offset bytes at ge)
+  ]
+
+-- ---- A read
+
+pub first_span : (spans : Spans) (span : Span) → get_elem? spans 0 ≡ Some span → spans ≡ span ∷ drop 1 spans
+first_span spans span at = drop_at spans 0 at
+
+-- The cells after some bytes at the front.
+pub cells_front : (read : ℕ) (out : List ℕ) (rest : Cells) (at : ℕ) → at < read + length out
+    → cell_at read (somes out ++ rest) at ≡ byte_at read out at
+cells_front read out rest at before = elim (cases at read) [
+    | inl lt ↦ cell_before read (somes out ++ rest) at lt ∙ sym (byte_before read out at lt)
+    | inr ge ↦ cell_from read (somes out ++ rest) at ge ∙ left_at (somes out) rest (at - read) (omega (length_somes out, before, ge))
+        ∙ at_somes out (at - read) ∙ sym (byte_from read out at ge)
+  ]
+
+pub cells_back : (read : ℕ) (out : List ℕ) (rest : Cells) (at : ℕ)
+    → cell_at (read + length out) rest at ≡ cond (ltb at (read + length out)) None (cell_at read (somes out ++ rest) at)
+cells_back read out rest at =
+    let to = read + length out in
+    let old = cell_at read (somes out ++ rest) at in
+    elim (cases at to) [
+      | inl lt ↦ cell_before to rest at lt ∙ sym (if_lt at to None old lt)
+      | inr ge ↦ cell_from to rest at ge ∙ sym (right_at (somes out) rest (at - read) (at - to) (omega (length_somes out, ge)))
+          ∙ sym (cell_from read (somes out ++ rest) at (omega ge)) ∙ sym (if_ge at to None old ge)
+    ]
+
+-- Without the last cells.
+pub cells_cut : (read end : ℕ) (cells : Cells) (at : ℕ)
+    → cell_at read (take (end - read) cells) at ≡ cond (ltb at end) (cell_at read cells at) None
+cells_cut read end cells at = elim (cases at read) [
+    | inl lt ↦ cell_before read (take (end - read) cells) at lt ∙ sym (cond_same (ltb at end) None)
+        ∙ ap (λ it. cond (ltb at end) it None) (sym (cell_before read cells at lt))
+    | inr ge ↦ (elim (cases at end) [
+        | inl lt ↦ cell_from read (take (end - read) cells) at ge ∙ ap flat (at_take cells (end - read) (at - read) (omega (lt, ge)))
+            ∙ sym (cell_from read cells at ge) ∙ sym (if_lt at end (cell_at read cells at) None lt)
+        | inr past ↦ cell_after read (take (end - read) cells) at (omega (length-take (end - read) cells, past, ge))
+            ∙ sym (if_ge at end (cell_at read cells at) None past)
+      ])
+  ]
+
+-- ---- How many there are
+
+one_same : {a b : Option ℕ} → a ≡ b → one_if a ≡ one_if b
+one_same is = ap one_if is
+
+pub counted_same : (a b : ℕ → Option ℕ) (from_ count : ℕ) → ((at : ℕ) → from_ ≤ at → a at ≡ b at) → counted a from_ count ≡ counted b from_ count
+counted_same _ _ _ zero _ = refl
+counted_same a b from_ (suc count) same =
+    omega (one_same (same from_ omega), counted_same a b (suc from_) count (λ at after. same at (omega after)))
+
+counted_none : (from_ count : ℕ) → counted (λ _. None) from_ count ≡ 0
+counted_none _ zero = refl
+counted_none from_ (suc count) = omega (counted_none (suc from_) count)
+
+pub counted_cells : (read : ℕ) (cells : Cells) (count : ℕ) → length cells ≤ count → counted (cell_at read cells) read count ≡ filled cells
+counted_cells read [] count _ = counted_same (cell_at read []) (λ _. None) read count (λ at _. cell_none read at) ∙ counted_none read count
+counted_cells _ (_ ∷ _) zero within = absurd (omega within)
+counted_cells read (cell ∷ rest) (suc count) within =
+    let zero_ : read - read ≡ 0 = omega in
+    let first : cell_at read (cell ∷ rest) read ≡ cell = cell_from read (cell ∷ rest) read omega ∙ ap (λ n. flat (get_elem? (cell ∷ rest) n)) zero_ in
+    omega (one_same first,
+      counted_same (cell_at read (cell ∷ rest)) (cell_at (suc read) rest) (suc read) count
+        (λ at after.
+          let next : at - read ≡ suc (at - suc read) = omega after in
+          cell_from read (cell ∷ rest) at (omega after) ∙ ap (λ n. flat (get_elem? (cell ∷ rest) n)) next ∙ sym (cell_from (suc read) rest at after)),
+      counted_cells (suc read) rest count (omega within))
+
+pub counted_spans : (read : ℕ) (spans : Spans) (count : ℕ) → Ordered read spans → last_end read spans ≤ read + count
+    → counted (look spans) read count ≡ total spans
+counted_spans read spans count ordered within =
+    counted_same (look spans) (cell_at read (cells_of read spans)) read count (λ at _. sym (spread_looks read spans at ordered))
+      ∙ counted_cells read (cells_of read spans) count (omega (length_cells_of read spans ordered, within)) ∙ filled_cells_of read spans

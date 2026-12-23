@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sandbox.sh [--offline] [--build CHECKOUT] [--proofs] [--bind | --ro-bind FROM TO]... COMMAND...
+# sandbox.sh [--offline] [--build CHECKOUT] [--proofs | --read-proofs] [--bind | --ro-bind FROM TO]... COMMAND...
 # sandbox.sh --sealed ROOT [--ro-bind FROM TO]... COMMAND...
 # sandbox.sh --root
 #
@@ -7,7 +7,9 @@
 # /rattle and this folder at /ours (all read-only) and a home directory of its own, but not ours, our environment or the
 # sockets in our folders. Without --offline it shares our network, so it can also reach what listens on localhost.
 # With --build it gets that checkout instead, and can write to it. With --proofs it also gets the proven standard library
-# at /stdlib, and .tmp/proofs at /proofs, which only one such command uses at a time. The last two add a folder of ours.
+# at /stdlib, and .tmp/proofs at /proofs, which only one such command uses at a time. --read-proofs is the same for code
+# that mustn't write proofs, or files that later commands see: its /proofs is read-only, and its home directory is empty.
+# The last two add a folder of ours.
 #
 # With --sealed, which is for the steps of `snek`, it has no network, no checkout, nothing of this folder and an empty home:
 # only what follows, and an empty /proofs. Its output has to leave through a pipe. ROOT is what --root prints, which takes
@@ -38,10 +40,14 @@ while :; do
 		;;
 	--offline) network=(--unshare-net) && shift ;;
 	--build) checkout=(--bind "$2" /rattle) && shift 2 ;;
-	--proofs)
+	--proofs | --read-proofs)
 		proofs=$repo/.tmp/proofs
 		mkdir -p "$proofs"
-		folders+=(--ro-bind "$STDLIB" /stdlib --bind "$proofs" /proofs)
+		if [ "$1" = --proofs ]; then
+			folders+=(--ro-bind "$STDLIB" /stdlib --bind "$proofs" /proofs)
+		else
+			folders+=(--ro-bind "$STDLIB" /stdlib --ro-bind "$proofs" /proofs --tmpfs /home/build)
+		fi
 		exec 7>"$proofs.lock"
 		flock 7
 		shift

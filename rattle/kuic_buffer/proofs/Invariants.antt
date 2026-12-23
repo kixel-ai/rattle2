@@ -1,0 +1,156 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from Rattle.kuic_buffer.crate.given use
+    assembler-impl-Assembler-is_contiguous_to-given, assembler-impl-Assembler-read_into-given, assembler-keep-given, assembler-pad-given, assembler-place-given,
+    assembler-spread-given, assembler-take-given, assembler-write-given,
+    pieces-impl-Pieces-cut-given, pieces-impl-Pieces-find-given, pieces-impl-Pieces-skip-given,
+    send_buffer-impl-SendBuffer-retransmit-given, send_buffer-impl-SendBuffer-write-given
+from Rattle.kuic_base.specs.Sets use Apart, covers, within
+from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Tiles, byte_at, cut, end_of, last_end, look, or_else, skip, total
+from Rattle.kuic_buffer.specs.Chunks use Kept, spans_of
+from Rattle.kuic_buffer.specs.State use Reads, cells_of, filled, flat, nones, somes, stored
+from RattleGenerated.Prelude use
+    None, Some, drop, not, length, max, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌, ◌&&◌, ◌||◌
+from native.List use get_elem?
+
+abbrev pub pieces-impl-Pieces-find {𝓁} : pieces-impl-Pieces-find-given {𝓁, _}
+pieces-impl-Pieces-find = record {
+  search = λ now.
+      let spans = spans_of now.fields_of-self.slab.slabs now.fields_of-self.chunks in
+      record {
+        within : (now.low ≤ now.high) × (now.high ≤ length spans);
+        before : last_end 0 (take now.low spans) ≤ now.offset;
+        after : (span : Span) → get_elem? spans now.high ≡ Some span → now.offset < end_of span;
+      };
+  search-measure = λ now. now.high - now.low;
+}
+
+abbrev pub pieces-impl-Pieces-skip {𝓁} : pieces-impl-Pieces-skip-given {𝓁, _}
+pieces-impl-Pieces-skip = record {
+  skip = λ now. record {
+    kept : Kept now.fields_of-self.slab.slabs now.fields_of-self.chunks;
+    same : skip now.to (spans_of now.fields_of-self.slab.slabs now.fields_of-self.chunks) ≡ skip now.to now.args.self.old;
+  };
+  skip-measure = λ now. length now.fields_of-self.chunks;
+}
+
+abbrev pub pieces-impl-Pieces-cut {𝓁} : pieces-impl-Pieces-cut-given {𝓁, _}
+pieces-impl-Pieces-cut = record {
+  cut = λ now.
+      let spans = spans_of now.fields_of-self.slab.slabs now.fields_of-self.chunks in
+      record {
+        kept : Kept now.fields_of-self.slab.slabs now.fields_of-self.chunks;
+        ordered : Ordered 0 spans;
+        same : cut now.end spans ≡ cut now.end now.args.self.old;
+        count : total spans + now.count ≡ total now.args.self.old;
+      };
+  cut-measure = λ now. length now.fields_of-self.chunks;
+}
+
+-- ---- The assembler
+
+abbrev pub assembler-take {𝓁} : assembler-take-given {𝓁, _}
+assembler-take = record {
+  cells = λ now. (somes now.out ++ now.cells.old ≡ now.args.cells.old) × (length now.out ≤ now.most);
+  cells-measure = λ now. now.most - length now.out;
+}
+
+abbrev pub assembler-keep {𝓁} : assembler-keep-given {𝓁, _}
+assembler-keep = record {
+  cells = λ now. (take now.len now.cells.old ≡ take now.len now.args.cells.old) × (filled now.cells.old + now.count ≡ filled now.args.cells.old)
+      × (now.count + length now.cells.old ≤ length now.args.cells.old);
+  cells-measure = λ now. length now.cells;
+}
+
+abbrev pub assembler-pad {𝓁} : assembler-pad-given {𝓁, _}
+assembler-pad = record {
+  cells = λ now. now.cells.old ++ nones (now.len - length now.cells.old) ≡ now.args.cells.old ++ nones (now.len - length now.args.cells.old);
+  cells-measure = λ now. now.len - length now.cells;
+}
+
+abbrev pub assembler-spread {𝓁} : assembler-spread-given {𝓁, _}
+assembler-spread = record {
+  pieces = λ now.
+      (now.pieces-end ≡ length now.pieces.now) × (now.index ≤ length now.pieces.now)
+      × (now.cells ≡ cells_of now.read (take now.index now.pieces.now));
+  bytes-2 = λ now. now.cells ++ somes now.bytes-iterator ≡ cells_of now.read (take (suc now.index) now.pieces.now);
+}
+
+abbrev pub assembler-write {𝓁} : assembler-write-given {𝓁, _}
+assembler-write = record {
+  bytes = λ now. record {
+    ends : now.at + length now.bytes-iterator ≡ now.start + length now.args.bytes.now;
+    len : length now.cells.old ≡ max (length now.args.cells.old) now.at;
+    exact : now.buffered.old ≡ filled now.cells.old;
+    holds : (i : ℕ) → or_else (flat (get_elem? now.cells.old i)) (byte_at now.at now.bytes-iterator i)
+      ≡ or_else (flat (get_elem? now.args.cells.old i)) (byte_at now.start now.args.bytes.now i);
+  };
+}
+
+abbrev pub assembler-place {𝓁} : assembler-place-given {𝓁, _}
+assembler-place = record {
+  gaps = λ now. record {
+    ends : (now.args.offset ≤ now.at) × (now.at + length now.rest.now ≡ now.args.offset + length now.args.bytes.now);
+    rest : now.rest.now ≡ drop (now.at - now.args.offset) now.args.bytes.now;
+    exact : now.buffered.old ≡ total now.pieces.old;
+    ordered : (from_ : ℕ) → Ordered from_ now.args.pieces.old → from_ ≤ now.args.offset
+      → Ordered from_ now.pieces.old × (last_end from_ now.pieces.old ≤ max (last_end from_ now.args.pieces.old) now.at);
+    holds : (o : ℕ) → look now.pieces.old o
+      ≡ or_else (look now.args.pieces.old o) (byte_at now.args.offset (take (now.at - now.args.offset) now.args.bytes.now) o);
+  };
+  gaps-measure = λ now. length now.rest;
+}
+
+abbrev pub assembler-impl-Assembler-read_into {𝓁} : assembler-impl-Assembler-read_into-given {𝓁, _}
+assembler-impl-Assembler-read_into = record {
+  fill = λ now. record {
+    within : now.done ≤ length now.out.old;
+    len : length now.out.old ≡ length now.args.out.old;
+    reads : Reads (stored now.args.self.old) (stored now.self.old) now.args.self.old.read now.self.old.read (take now.done now.out.old);
+    rest : drop now.done now.out.old ≡ drop now.done now.args.out.old;
+    window : now.self.old.window ≡ now.args.self.old.window;
+  };
+  fill-measure = λ now. length now.out - now.done;
+}
+
+abbrev pub assembler-impl-Assembler-is_contiguous_to {𝓁} : assembler-impl-Assembler-is_contiguous_to-given {𝓁, _}
+assembler-impl-Assembler-is_contiguous_to = record {
+  cells = λ now.
+      let self = now.self.now in
+      (self.read ≤ now.cursor) × (now.cursor ≤ self.read + length self.cells)
+      × ((o : ℕ) → self.read ≤ o → o < now.cursor → stored self o ≢ None);
+  cells-measure = λ now. now.end - now.cursor;
+  pieces = λ now.
+      let self = now.self.now in
+      (now.index ≤ length self.pieces) × (now.cursor ≡ last_end self.read (take now.index self.pieces))
+      × ((o : ℕ) → self.read ≤ o → o < now.cursor → stored self o ≢ None);
+  pieces-measure = λ now. length now.self.pieces - now.index;
+}
+
+-- ---- The send buffer
+
+abbrev pub send_buffer-impl-SendBuffer-write {𝓁} : send_buffer-impl-SendBuffer-write-given {𝓁, _}
+send_buffer-impl-SendBuffer-write = record {
+  write = λ now.
+      let old = now.args.self.old in
+      record {
+        ends : now.done + length now.rest.now ≡ length now.args.bytes.now;
+        rest : now.rest.now ≡ drop now.done now.args.bytes.now;
+        offset : (now.self.old.offset ≡ old.offset + now.done) × (now.self.old.offset < 2 ^ 62);
+        whole : Tiles old.acked now.self.old.offset now.self.old.pieces;
+        holds : (o : ℕ) → look now.self.old.pieces o ≡ or_else (look old.pieces o) (byte_at old.offset (take now.done now.args.bytes.now) o);
+      };
+  write-measure = λ now. length now.rest;
+}
+
+abbrev pub send_buffer-impl-SendBuffer-retransmit {𝓁} : send_buffer-impl-SendBuffer-retransmit-given {𝓁, _}
+send_buffer-impl-SendBuffer-retransmit = record {
+  acked = λ now. record {
+    apart : Apart now.self.old.retransmits;
+    left : (x : ℕ) → covers now.self.old.retransmits x && not (covers now.acked-iterator x)
+      ≡ (within (now.start, now.end) x || covers now.args.self.old.retransmits x)
+        && not (covers now.args.self.old.acks x && within (now.start, now.end) x);
+  };
+}

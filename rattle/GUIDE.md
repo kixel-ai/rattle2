@@ -16,7 +16,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 
 | Carries over to our Rust | Doesn't |
 |---|---|
-| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals |
+| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: [that gave more](../README.md#what-each-lever-is-worth) than `noalias` could |
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
 | `core::hint::select_unpredictable`, which Rattle's own compiler makes an ordinary `if` for now | |
 

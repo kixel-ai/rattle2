@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements.** The first three targets [below](#6-what-to-prove-first) are since ported and proven, in [`rattle/kuic_base`](kuic_base) and [the crates of the wire](../README.md#quic-wire).
+**This records compiler and prover measurements.** The first five targets [below](#6-what-to-prove-first) are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire) and [`rattle/kuic_buffer`](kuic_buffer).
 
 ## Summary
 
@@ -224,11 +224,11 @@ In order. Each takes a peer's bytes or numbers, and is small enough to prove on 
 | **1. `varint`, `coding`** ([done](kuic_base)) | 3 / 3 | Never panics; decoding what was encoded gives it back; at most 8 bytes are read | `VarInt` with an invariant. `from_be_bytes` in place of casts. |
 | **2. `range_set`** ([done](kuic_base)) | 6 / 18 | Ranges stay sorted, disjoint and apart; `insert` and `remove` are union and difference; the array and tree versions agree | [`rangemap`](/quest/m3/rangemap.md)'s invariants, which are the same ones. The tree version should be that crate. The array one is an inline array that spills to a `Vec`, as its ranges are plain numbers. |
 | **3. `frame`, `packet`, `transport_parameters`** ([done](../README.md#quic-wire)) | 40 / 140 | Never panics on any bytes, always ends, reads only its input; what `scan_*` accepts, the iterators can walk | Borrowed slices, with `#[total]` on each decoder. `chunks` for "the rest of the input". `zlib`'s pattern of checking the slack once suits writing a packet, not parsing. |
-| **4. `assembler`** | 20 / 62 | Bytes come out in order, once, and are those that arrived; memory stays within the granted window; both stores behave alike | `Slots` for the dense store's bytes, which then needn't be zeroed. Its bitmap stays, as code has to ask what has arrived, and is proved to match the full slots. `chunks` for merging runs, `zlib`'s slack loop for copying them. |
-| **5. `send_buffer`** | 9 / 26 | Sent, unsent and acknowledged ranges partition the stream; `get` returns only what is retained; an acknowledgement frees only what it covers | `rangemap` for `acks` and `retransmits`, the slab for segments |
+| **4. `assembler`** ([done](kuic_buffer)) | 20 / 62 | Bytes come out in order, once, and are those that arrived; memory stays within the granted window; both stores behave alike | `Slots` for the dense store's bytes, which then needn't be zeroed. Its bitmap stays, as code has to ask what has arrived, and is proved to match the full slots. `chunks` for merging runs, `zlib`'s slack loop for copying them. |
+| **5. `send_buffer`** ([done](kuic_buffer)) | 9 / 26 | Sent, unsent and acknowledged ranges partition the stream; `get` returns only what is retained; an acknowledgement frees only what it covers | `rangemap` for `acks` and `retransmits`, the slab for segments |
 | **6. `spaces`, `slots`, `sent_packets`** | 28 / 50 | A packet number is accepted at most once; numbers sent only grow; the bytes in flight are the sum of what is outstanding | `Slots` for each 64-entry chunk, with its mask proved to match. `Dedup` is pure bit arithmetic, so prove its window against a set of numbers. |
 | **7. `cid_queue`, `endpoint` maps** | 39 / 115 | The queue always has an active ID; an ID routes to one connection | An array of `Slot`s for the queue, `SeededState` for peers' keys |
 
-`assembler` is the best single target: a peer picks the order, overlap and size of what goes in, its goals are the most of any small module, and it has no Kani proof or `klaw` model today. The first two come before it because every other crate needs them.
+`assembler` is the best single target: a peer picks the order, overlap and size of what goes in, its goals are the most of any small module, and it had no Kani proof or `klaw` model. The first two come before it because every other crate needs them.
 
 These would replace Kani harnesses that `kuic` has for `varint`, `range_set`, `packet`, `frame`, `token`, `transport_parameters`, `send_buffer::fit`, `paths`, `spaces` and `keep_alive`, most of which bound their inputs. The `klaw` models of `cid_queue`, `cid_state`, `send_buffer`, `paths` and `streams` give ready statements of what to prove.

@@ -527,12 +527,22 @@ impl Emitter<'_, '_> {
             Surface::Unit | Surface::Scalar(_) | Surface::Float(_) | Surface::MaybeNan(_) => {
                 place.to_string()
             }
-            // The length comes first, since a use of a `&mut` ends the pointer from it.
-            Surface::Slice { is_mut: true, .. } => {
-                format!("{ty} {{ f1: {place}.len(), f0: {place}.as_mut_ptr().cast() }}")
-            }
-            Surface::Slice { is_mut: false, .. } => {
-                format!("{ty} {{ f1: {place}.len(), f0: {place}.as_ptr().cast_mut().cast() }}")
+            Surface::Slice {
+                is_mut, element, ..
+            } => {
+                let start = match is_mut {
+                    true => format!("{place}.as_mut_ptr()"),
+                    false => format!("{place}.as_ptr().cast_mut()"),
+                };
+                // The length comes first, since a use of a `&mut` ends the pointer from it.
+                let own = format!("{ty} {{ f1: {place}.len(), f0: {start}.cast() }}");
+                match &**element {
+                    // On armv7, Rust aligns these less than Rattle does.
+                    Surface::Scalar(name) if name.ends_with("128") => {
+                        format!("{{ const _: () = rt::check_layout::<{name}>(16, 16); {own} }}")
+                    }
+                    _ => own,
+                }
             }
             Surface::Str { .. } => {
                 let bytes = self.only_field(id)?;

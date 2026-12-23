@@ -197,6 +197,7 @@ fn "spike::impl-TryFrom-a-u8-for-Summable-a::try_from"(_0: t4) -> t2 {
 }
 
 fn "spike::Packet::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = spike::Packet
     term t1 = u8
     term t2 = alloc::alloc::Global
@@ -266,6 +267,7 @@ fn spike::sum(_0: t1) -> u64 {
 }
 
 fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     let _1: usize
     let _2: non_null
@@ -281,6 +283,7 @@ fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
 }
 
 fn "core::num::unsigned::arithmetic::impl-u8::wrapping_add"(_0: u8, _1: u8) -> u8 {
+    hint inline
     term t0 = u8
     let _2: u8
     let _3: non_null
@@ -296,6 +299,7 @@ fn "core::num::unsigned::arithmetic::impl-u8::wrapping_add"(_0: u8, _1: u8) -> u
 }
 
 fn "core::num::unsigned::arithmetic::impl-u16::wrapping_mul"(_0: u16, _1: u16) -> u16 {
+    hint inline
     term t0 = u16
     let _2: u16
     let _3: non_null
@@ -311,6 +315,7 @@ fn "core::num::unsigned::arithmetic::impl-u16::wrapping_mul"(_0: u16, _1: u16) -
 }
 
 fn "core::num::unsigned::arithmetic::impl-u32::wrapping_sub"(_0: u32, _1: u32) -> u32 {
+    hint inline
     term t0 = u32
     let _2: u32
     let _3: non_null
@@ -326,6 +331,7 @@ fn "core::num::unsigned::arithmetic::impl-u32::wrapping_sub"(_0: u32, _1: u32) -
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -417,6 +423,7 @@ fn "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t2, t3, t4>(_0: non_null) -
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -439,6 +446,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::allocate"(_0: non_null, _1: usize, 
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline
     term t0 = alloc::alloc::Ledger
     let _4: non_null
     let _5: non_null
@@ -458,6 +466,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::deallocate"(_0: non_null, _1: raw_p
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::allocate_zeroed"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -480,6 +489,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::allocate_zeroed"(_0: non_null, _1: 
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -502,6 +512,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::reallocate"(_0: non_null, _1: raw_p
 }
 
 fn "core::ops::impl-Drop-for-T::drop"<t0>(_0: non_null) -> unit {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -514,6 +525,7 @@ fn "core::ops::impl-Drop-for-T::drop"<t0>(_0: non_null) -> unit {
 }
 
 fn "core::ops::impl-Drop-for-T::drops_nothing"<t0>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -528,6 +540,7 @@ fn "core::ops::impl-Drop-for-T::drops_nothing"<t0>() -> bool {
 }
 
 fn core::ops::Drop::drops_nothing<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -637,6 +650,7 @@ static alloc::alloc::LEDGER: t0 {
 }
 
 fn alloc::alloc::take(_0: usize, _1: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -666,6 +680,7 @@ fn alloc::alloc::take(_0: usize, _1: usize) -> t2 {
 }
 
 fn alloc::alloc::give_back(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline
     let _3: bool
     let _4: unit
     let _5: non_null
@@ -685,6 +700,7 @@ fn alloc::alloc::give_back(_0: raw_pointer, _1: usize, _2: usize) -> unit {
 }
 
 fn alloc::alloc::take_zeroed(_0: usize, _1: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -714,6 +730,7 @@ fn alloc::alloc::take_zeroed(_0: usize, _1: usize) -> t2 {
 }
 
 fn alloc::alloc::resize(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -738,6 +755,7 @@ fn alloc::alloc::resize(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 
 }
 
 fn alloc::vec::slot<t0>(_0: non_null, _1: usize) -> raw_pointer {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _2: raw_pointer
@@ -764,6 +782,7 @@ fn alloc::vec::slot<t0>(_0: non_null, _1: usize) -> raw_pointer {
 }
 
 fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -787,6 +806,7 @@ fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
 }
 
 fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline_always
     term t0 = heap::alloc::Heap
     term t1 = impl "heap::alloc::impl-Allocator-for-Heap"
     let _3: non_null
@@ -807,6 +827,7 @@ fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
 }
 
 fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -830,6 +851,7 @@ fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
 }
 
 fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -1008,6 +1030,7 @@ static heap::alloc::HEAPS: t0 {
 }
 
 fn "heap::alloc::impl-Heaps::allocate"(_0: non_null, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_always
     term t0 = u8
     let _3: raw_pointer
     let _4: bool
@@ -1049,6 +1072,7 @@ fn "heap::alloc::impl-Heaps::allocate"(_0: non_null, _1: usize, _2: usize) -> ra
 }
 
 fn "heap::alloc::impl-Heaps::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline_always
     let _4: bool
     let _5: bool
     let _6: unit
@@ -1128,6 +1152,7 @@ fn "heap::alloc::impl-Heaps::allocate_zeroed"(_0: non_null, _1: usize, _2: usize
 }
 
 fn "heap::alloc::impl-Heaps::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _5: raw_pointer
     let _6: bool
@@ -1194,6 +1219,7 @@ fn "heap::alloc::impl-Heaps::reallocate"(_0: non_null, _1: raw_pointer, _2: usiz
 }
 
 fn heap::alloc::is_small(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: bool
     let _4: bool
@@ -1226,6 +1252,7 @@ fn heap::alloc::is_small(_0: usize, _1: usize) -> bool {
 }
 
 fn heap::allocate(_0: usize, _1: usize) -> raw_pointer {
+    hint inline_always
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -1263,6 +1290,7 @@ fn heap::allocate(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn "heap::alloc::impl-Heaps::allocate_slowly"(_0: non_null, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _3: raw_pointer
     let _4: raw_pointer
@@ -1300,6 +1328,7 @@ fn "heap::alloc::impl-Heaps::allocate_slowly"(_0: non_null, _1: usize, _2: usize
 }
 
 fn heap::deallocate(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline_always
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -1396,6 +1425,7 @@ fn heap::alloc::kept::keep(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::alloc::gets_new_zeros(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: bool
     let _3: bool
@@ -1460,6 +1490,7 @@ fn heap::alloc::declining(_0: usize) -> usize {
 }
 
 fn "heap::alloc::impl-Heaps::map"(_0: non_null, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _4: raw_pointer
     let _5: usize
@@ -1573,6 +1604,7 @@ fn heap::allocate_zeros(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn core::alloc::zeros::write_zeros(_0: raw_pointer, _1: usize) -> unit {
+    hint inline
     let _2: unit
     let _3: non_null
     let _4: non_null
@@ -1587,6 +1619,7 @@ fn core::alloc::zeros::write_zeros(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::alloc::extending::extend(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::page::Page
     term t1 = u8
     term t2 = heap::stack::Block
@@ -1675,6 +1708,7 @@ fn heap::alloc::extending::extend(_0: raw_pointer, _1: usize, _2: usize, _3: usi
 }
 
 fn heap::alloc::growing::grow(_0: raw_pointer, _1: usize, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     term t1 = raw_pointer
     let _5: raw_pointer
@@ -1748,6 +1782,7 @@ fn heap::alloc::growing::grow(_0: raw_pointer, _1: usize, _2: usize, _3: usize, 
 }
 
 fn "heap::alloc::impl-Heaps::relocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _5: raw_pointer
     let _6: raw_pointer
@@ -1794,6 +1829,7 @@ thread_local heap::HEAP: t0 {
 }
 
 fn heap::allocate_first(_0: usize, _1: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     let _2: raw_pointer
     let _3: raw_pointer
@@ -1828,6 +1864,7 @@ fn heap::allocate_first(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::allocate(_0: raw_pointer, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_always
     let _3: raw_pointer
     let _4: bool
     let _5: raw_pointer
@@ -1935,6 +1972,7 @@ fn heap::alloc::kept::take(_0: usize, _1: usize, _2: usize) -> raw_pointer {
 }
 
 fn heap::local::deallocate_remote(_0: raw_pointer) -> unit {
+    hint inline_never
     let _1: raw_pointer
     let _2: raw_pointer
     let _3: raw_pointer
@@ -1957,6 +1995,7 @@ fn heap::local::deallocate_remote(_0: raw_pointer) -> unit {
 }
 
 fn heap::local::deallocate(_0: raw_pointer, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline
     let _4: bool
     let _5: raw_pointer
     let _6: raw_pointer
@@ -2601,6 +2640,7 @@ fn heap::local::zeros::allocate(_0: raw_pointer, _1: usize, _2: usize) -> raw_po
 }
 
 fn heap::segment::of(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _1: raw_pointer
     let _2: raw_pointer
@@ -2630,6 +2670,7 @@ fn heap::segment::of(_0: raw_pointer) -> raw_pointer {
 }
 
 fn heap::segment::page_of(_0: raw_pointer, _1: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::segment::Segment
     term t1 = heap::page::Page
     term t2 = const 32
@@ -2664,6 +2705,7 @@ fn heap::segment::page_of(_0: raw_pointer, _1: raw_pointer) -> raw_pointer {
 }
 
 fn heap::size::is_natural(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: non_null
     let _3: non_null
@@ -3045,6 +3087,7 @@ fn heap::alloc::growing::remap(_0: raw_pointer, _1: usize, _2: usize, _3: usize)
 }
 
 fn "heap::alloc::impl-Heaps::allocate_roomy"(_0: non_null, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _4: raw_pointer
     let _5: bool
@@ -3165,6 +3208,7 @@ fn heap::local::new() -> raw_pointer {
 }
 
 fn heap::replace_heap(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -3215,6 +3259,7 @@ fn heap::end_with_thread() -> unit {
 }
 
 fn heap::local::allocate_block(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline_always
     term t0 = heap::local::Local
     term t1 = raw_pointer
     term t2 = const 98
@@ -3265,6 +3310,7 @@ fn heap::local::allocate_block(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::allocate_aligned(_0: raw_pointer, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _3: raw_pointer
     let _4: raw_pointer
@@ -3408,6 +3454,7 @@ fn heap::alloc::kept::suits(_0: raw_pointer, _1: usize, _2: usize) -> bool {
 }
 
 fn heap::page::owner(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = usize
     let _1: usize
@@ -3426,6 +3473,7 @@ fn heap::page::owner(_0: raw_pointer) -> usize {
 }
 
 fn heap::run::free_other(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
+    hint inline
     term t0 = heap::segment::Segment
     let _3: bool
     let _4: unit
@@ -3462,6 +3510,7 @@ fn heap::run::free_other(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
 }
 
 fn heap::local::free_quickly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::local::Local
     term t1 = heap::page::Page
     let _3: bool
@@ -3502,6 +3551,7 @@ fn heap::local::free_quickly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) 
 }
 
 fn heap::local::free_slowly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: usize, _4: bool) -> unit {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::recent::Recent
     term t2 = heap::run::Run
@@ -3869,6 +3919,7 @@ fn heap::alloc::padding(_0: usize) -> usize {
 }
 
 fn heap::local::trim(_0: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::lent::Lent
     let _1: unit
@@ -3961,6 +4012,7 @@ fn heap::abandoned::reclaim_all() -> unit {
 }
 
 fn heap::size::bin_of(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: usize
@@ -4125,6 +4177,7 @@ fn heap::page::cut_zeros(_0: raw_pointer) -> raw_pointer {
 }
 
 fn heap::run::end(_0: raw_pointer) -> unit {
+    hint inline
     term t0 = heap::run::Run
     let _1: usize
     let _2: bool
@@ -4153,6 +4206,7 @@ fn heap::run::end(_0: raw_pointer) -> unit {
 }
 
 fn heap::local::finding::reuse(_0: raw_pointer, _1: usize, _2: bool) -> raw_pointer {
+    hint inline_always
     term t0 = heap::stack::Block
     let _3: raw_pointer
     let _4: raw_pointer
@@ -4384,6 +4438,7 @@ fn heap::page::extend(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::pop(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     let _1: raw_pointer
@@ -4426,6 +4481,7 @@ static heap::alloc::lent::LAST_SIZE: t1 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::store"(_0: non_null, _1: usize, _2: t0) -> unit {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -4581,6 +4637,7 @@ fn heap::alloc::growing::move_up(_0: raw_pointer, _1: usize, _2: usize) -> unit 
 }
 
 fn heap::alloc::outgrows(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: bool
     let _4: bool
@@ -4787,6 +4844,7 @@ fn heap::replace_ending(_0: t1) -> t1 {
 }
 
 fn core::mem::forget<t0, t1>(_0: t0) -> unit {
+    hint inline
     let _1: unit
     let _2: non_null
     let _3: non_null
@@ -4801,6 +4859,7 @@ fn core::mem::forget<t0, t1>(_0: t0) -> unit {
 }
 
 fn heap::local::allocate_generic(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::recent::Recent
     term t2 = heap::run::Run
@@ -5037,6 +5096,7 @@ fn heap::run::free_left(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: u
 }
 
 fn heap::page::remote::free_remote(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::stack::Block
     term t1 = heap::page::Page
     term t2 = usize
@@ -5111,6 +5171,7 @@ fn heap::page::remote::free_remote(_0: raw_pointer, _1: raw_pointer, _2: raw_poi
 }
 
 fn heap::page::word::had_count(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: usize
     let _3: usize
@@ -5129,6 +5190,7 @@ fn heap::page::word::had_count(_0: usize) -> bool {
 }
 
 fn heap::abandoned::reclaim_known(_0: usize) -> unit {
+    hint inline_never
     let _1: usize
     let _2: unit
     let _3: bool
@@ -5153,6 +5215,7 @@ fn heap::abandoned::reclaim_known(_0: usize) -> unit {
 }
 
 fn heap::page::free_local(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     let _2: raw_pointer
@@ -5176,6 +5239,7 @@ fn heap::page::free_local(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::local::retire(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::page::Page
     let _2: bool
     let _3: unit
@@ -5222,6 +5286,7 @@ fn heap::local::retire(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::recent::push(_0: raw_pointer, _1: usize, _2: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = usize
     term t2 = const 65
@@ -5269,6 +5334,7 @@ fn heap::recent::push(_0: raw_pointer, _1: usize, _2: raw_pointer) -> bool {
 }
 
 fn heap::recent::take(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = raw_pointer
     term t2 = const 65
@@ -5313,6 +5379,7 @@ fn heap::recent::take(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::free_kept(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::stack::Block
     let _2: raw_pointer
     let _3: bool
@@ -5355,6 +5422,7 @@ fn heap::local::free_kept(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::run::join(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: bool) -> bool {
+    hint inline
     term t0 = heap::run::Run
     term t1 = heap::stack::Block
     term t2 = heap::page::Page
@@ -5440,6 +5508,7 @@ fn heap::run::join(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: bool) 
 }
 
 fn heap::local::free_block(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: raw_pointer, _4: usize) -> unit {
+    hint inline
     term t0 = heap::local::Local
     term t1 = heap::segment::Segment
     term t2 = heap::page::Page
@@ -5506,6 +5575,7 @@ fn heap::local::free_block(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::load"(_0: non_null, _1: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -5534,6 +5604,7 @@ fn "core::sync::atomic::plain::impl-Atomic-usize::load"(_0: non_null, _1: t0) ->
 }
 
 fn "core::sync::atomic::updates::impl-Atomic-usize-2::compare_exchange"(_0: non_null, _1: usize, _2: usize, _3: t2, _4: t2) -> t1 {
+    hint inline
     term t0 = usize
     term t1 = core::result::Result<t0, t0>
     term t2 = core::sync::atomic::Ordering
@@ -5570,6 +5641,7 @@ fn "core::sync::atomic::updates::impl-Atomic-usize-2::compare_exchange"(_0: non_
 }
 
 fn "core::result::impl-Result-T-E::is_ok"<t0, t1>(_0: non_null) -> bool {
+    hint inline
     term t2 = core::result::Result<t0, t1>
     let _1: bool
     let _2: non_null
@@ -5653,6 +5725,7 @@ fn heap::lent::hand_back(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::hints::is_any_filled() -> bool {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = usize
     term t2 = core::sync::atomic::plain::Atomic<t1>
@@ -6179,6 +6252,7 @@ fn heap::size::spaced_bin_of(_0: usize) -> usize {
 }
 
 fn heap::page::word::has_all(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: usize
     let _4: usize
@@ -6357,6 +6431,7 @@ fn heap::local::finding::search(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::finding::search_left(_0: raw_pointer, _1: usize, _2: bool) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::page::Page
     term t2 = heap::stack::Block
@@ -6498,6 +6573,7 @@ fn heap::size::block_size(_0: usize) -> usize {
 }
 
 fn heap::segment::map(_0: usize, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::segment::Segment
     term t1 = heap::page::Page
     term t2 = const 32
@@ -6764,6 +6840,7 @@ fn heap::local::size_to_map(_0: raw_pointer, _1: usize) -> usize {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -6779,6 +6856,7 @@ fn "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_0: usize, _1: 
 }
 
 fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -6794,6 +6872,7 @@ fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
 }
 
 fn "core::cmp::impl-usize::min"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -6853,6 +6932,7 @@ fn "heap::impl-Drop-for-Ending::drop"(_0: non_null) -> unit {
 }
 
 fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::option::Option<t0>
     let _1: non_null
     let _2: non_null
@@ -6879,6 +6959,7 @@ fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "core::option::Option::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -7026,6 +7107,7 @@ fn os::thread_local::replace<t0>(_0: raw_pointer, _1: t1, _2: non_null, _3: u64)
 }
 
 fn heap::recent::pop(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = raw_pointer
     term t2 = const 65
@@ -7202,6 +7284,7 @@ fn heap::hints::room_in(_0: usize, _1: bool, _2: bool) -> usize {
 }
 
 fn heap::page::remote::free_counted(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: usize) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     term t2 = usize
@@ -7539,6 +7622,7 @@ fn heap::local::free_page(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::run::restart(_0: raw_pointer, _1: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::run::Run
     let _2: bool
     let _3: usize
@@ -7570,6 +7654,7 @@ fn heap::run::restart(_0: raw_pointer, _1: raw_pointer) -> bool {
 }
 
 fn heap::page::remote::out(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = usize
     let _1: usize
@@ -7590,6 +7675,7 @@ fn heap::page::remote::out(_0: raw_pointer) -> usize {
 }
 
 fn heap::page::was_free(_0: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::page::Page
     let _1: bool
     let _2: non_null
@@ -7605,6 +7691,7 @@ fn heap::page::was_free(_0: raw_pointer) -> bool {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::exchange"(_0: non_null, _1: usize, _2: usize, _3: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -8212,6 +8299,7 @@ fn heap::hints::note_visit(_0: usize, _1: bool) -> unit {
 }
 
 fn heap::page::word::offset(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: usize
@@ -8915,6 +9003,7 @@ fn heap::local::ending::end(_0: raw_pointer) -> unit {
 }
 
 fn core::mem::needs_drop<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -8981,6 +9070,7 @@ fn os::thread_local::drop_if_any<t0, t1>(_0: t2) -> unit {
 }
 
 fn "core::cell::impl-UnsafeCell-T::new"<t0>(_0: t0) -> t1 {
+    hint inline
     term t1 = core::cell::UnsafeCell<t0>
     let _1: t1
     let _2: non_null
@@ -9107,6 +9197,7 @@ fn heap::vacant::give_up(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::word::pushed(_0: usize, _1: usize, _2: usize) -> usize {
+    hint inline
     let _3: usize
     let _4: usize
     let _5: usize
@@ -9141,6 +9232,7 @@ fn heap::page::word::pushed(_0: usize, _1: usize, _2: usize) -> usize {
 }
 
 fn heap::page::word::out(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: usize
@@ -9215,6 +9307,7 @@ fn heap::page::clear(_0: raw_pointer) -> bool {
 }
 
 fn heap::segment::owner(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::segment::Segment
     term t1 = usize
     let _1: usize
@@ -9315,6 +9408,7 @@ fn heap::segment::return_page(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::segment::unmap(_0: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::segment::Segment
     let _1: usize
     let _2: bool
@@ -9429,6 +9523,7 @@ fn heap::lent::uncount(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -9549,6 +9644,7 @@ static heap::hints::MARKS: t2 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::load"(_0: non_null, _1: t0) -> u32 {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -9577,6 +9673,7 @@ fn "core::sync::atomic::plain::impl-Atomic-u32::load"(_0: non_null, _1: t0) -> u
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::store"(_0: non_null, _1: u32, _2: t0) -> unit {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -9606,6 +9703,7 @@ fn "core::sync::atomic::plain::impl-Atomic-u32::store"(_0: non_null, _1: u32, _2
 }
 
 fn "core::sync::atomic::updates::impl-Atomic-u32-2::compare_exchange"(_0: non_null, _1: u32, _2: u32, _3: t2, _4: t2) -> t1 {
+    hint inline
     term t0 = u32
     term t1 = core::result::Result<t0, t0>
     term t2 = core::sync::atomic::Ordering
@@ -10432,6 +10530,7 @@ fn heap::mapping::unmap(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
 }
 
 fn "core::cell::impl-UnsafeCell-T::into_inner"<t0>(_0: t1) -> t0 {
+    hint inline
     term t1 = core::cell::UnsafeCell<t0>
     let _1: t0
     let _2: non_null
@@ -10558,6 +10657,7 @@ fn heap::vacant::keep(_0: raw_pointer) -> unit {
 }
 
 fn "core::num::bits::impl-u32-2::trailing_zeros"(_0: u32) -> u32 {
+    hint inline
     term t0 = u32
     let _1: u32
     let _2: u32
@@ -10575,6 +10675,7 @@ fn "core::num::bits::impl-u32-2::trailing_zeros"(_0: u32) -> u32 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::exchange"(_0: non_null, _1: u32, _2: u32, _3: t0) -> u32 {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -11033,6 +11134,7 @@ fn heap::hints::next_start() -> usize {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::wrapping_add"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -11491,6 +11593,7 @@ fn heap::abandoned::visits::tidy_page(_0: raw_pointer, _1: raw_pointer, _2: usiz
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize-2::fetch_add"(_0: non_null, _1: usize, _2: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -11605,6 +11708,7 @@ fn heap::stack::push(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn "core::num::direct::impl-usize::trailing_zeros"(_0: usize) -> u32 {
+    hint inline
     term t0 = usize
     term t1 = u32
     let _1: u32
@@ -11844,6 +11948,7 @@ fn heap::segment::lending::park(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::word::is_in_doubt(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: bool
     let _3: bool
@@ -12043,6 +12148,7 @@ fn heap::abandoned::visits::take_free(_0: raw_pointer, _1: usize, _2: raw_pointe
 }
 
 fn heap::page::word::more(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: non_null
@@ -12059,6 +12165,7 @@ fn heap::page::word::more(_0: usize) -> usize {
 }
 
 fn heap::page::word::out_with(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: bool
     let _4: usize
@@ -12089,6 +12196,7 @@ fn heap::page::word::out_with(_0: usize, _1: usize) -> usize {
 }
 
 fn heap::page::word::less(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: usize

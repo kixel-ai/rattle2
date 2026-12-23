@@ -1,0 +1,115 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Slots ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.std.specs.Collections.BTree use Ascends, Lends, altered, keyed, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed, lookup-replaced
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+from Rattle.moq_data.crate.needs use
+    slots-impl-Slots-T-insert-invariant_of-self-goal, slots-impl-Slots-T-insert-returns-goal,
+    slots-impl-Slots-T-remove-invariant_of-self-goal, slots-impl-Slots-T-remove-returns-clause-keeps-goal,
+    slots-impl-Slots-T-get_mut-invariant_of-self-goal
+from Rattle.moq_data.specs.Slots use AllBelow, found
+from RattleOwnership.References use MutValue
+from RattleGenerated.Prelude use None, Option, Some, cond, false, true, refl
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {V : Type 0} where
+  other_key : (a b : ℕ) → a ≢ b → is_eq (nat_cmp a b) ≡ false
+  other_key a b apart = by_bool (is_eq (nat_cmp a b)) (λ same. absurd (apart (same_nat a b same))) λ e. e
+
+  put_other : (key : ℕ) (value : V) (old new : List (ℕ × V)) → Ascends nat_cmp old
+      → new ≡ altered (nat_cmp key) (Some (key, value)) (Some value) old
+      → (other : ℕ) → other ≢ key → found new other ≡ found old other
+  put_other key value old new sorted is other apart =
+      ap (lookup (nat_cmp other)) is ∙ lookup-inserted nat_total key value other old sorted
+      ∙ ap (λ it. cond it (Some value) (found old other)) (other_key other key apart)
+
+  put_here : (key : ℕ) (value : V) (old new : List (ℕ × V)) → Ascends nat_cmp old
+      → new ≡ altered (nat_cmp key) (Some (key, value)) (Some value) old
+      → found new key ≡ Some value
+  put_here key value old new sorted is =
+      ap (lookup (nat_cmp key)) is ∙ lookup-inserted nat_total key value key old sorted
+      ∙ grind
+
+  put_below : (next : ℕ) (value : V) (old new : List (ℕ × V)) → Ascends nat_cmp old
+      → new ≡ altered (nat_cmp next) (Some (next, value)) (Some value) old
+      → AllBelow next old → AllBelow (next + 1) new
+  put_below next value old new sorted is below key held has =
+      by_bool (is_eq (nat_cmp key next))
+        (λ same. omega (same_nat key next same))
+        λ differs. omega (below key held (sym (put_other next value old new sorted is key λ e. absurd (grind only (differs, e))) ∙ has))
+
+  cut_other : (key : ℕ) (old new : List (ℕ × V)) → Ascends nat_cmp old
+      → new ≡ altered (nat_cmp key) None None old
+      → (other : ℕ) → other ≢ key → found new other ≡ found old other
+  cut_other key old new sorted is other apart =
+      ap (lookup (nat_cmp other)) is ∙ lookup-removed nat_total key other old sorted
+      ∙ ap (λ it. cond it None (found old other)) (other_key other key apart)
+
+  cut_below : (next key : ℕ) (old new : List (ℕ × V)) → Ascends nat_cmp old
+      → new ≡ altered (nat_cmp key) None None old
+      → AllBelow next old → AllBelow next new
+  cut_below next key old new sorted is below at held has =
+      by_bool (is_eq (nat_cmp at key))
+        (λ same. absurd (grind only (same, has, ap (lookup (nat_cmp at)) is ∙ lookup-removed nat_total key at old sorted)))
+        λ differs. below at held (sym (cut_other key old new sorted is at λ e. absurd (grind only (differs, e))) ∙ has)
+
+  lent_below : (next key : ℕ) (old new : List (ℕ × V)) (it : V) (after : V) → Ascends nat_cmp old
+      → lookup (nat_cmp key) old ≡ Some it
+      → new ≡ altered (nat_cmp key) None (Some after) old
+      → AllBelow next old → AllBelow next new
+  lent_below next key old new it after sorted there is below at held has =
+      let gives = ap (lookup (nat_cmp at)) is ∙ lookup-replaced nat_total key it after at old sorted there in
+      by_bool (is_eq (nat_cmp at key))
+        (λ same. below at it (ap (λ k. lookup (nat_cmp k) old) (same_nat at key same) ∙ there))
+        λ differs. below at held (sym (gives ∙ ap (λ b. cond b (Some after) (found old at)) differs) ∙ has)
+
+mod _ {𝓁} ⦃the-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub slots-impl-Slots-T-insert-invariant_of-self : slots-impl-Slots-T-insert-invariant_of-self-goal {𝓁}
+  slots-impl-Slots-T-insert-invariant_of-self _ known =
+      let alters = known.insert.ensures.value.1 in
+      record { fresh = put_below known.args.self.old.next known.args.value _ known.borrow-insert.new alters.0.0.ascends alters.1
+          known.ranges.self-invariant.fresh }
+
+  pub slots-impl-Slots-T-remove-invariant_of-self : slots-impl-Slots-T-remove-invariant_of-self-goal {𝓁}
+  slots-impl-Slots-T-remove-invariant_of-self _ known =
+      let alters = known.remove.ensures.removes.1 in
+      record { fresh = cut_below known.args.self.old.next known.args.key _ known.borrow-remove.new alters.0.0.ascends alters.1
+          known.ranges.self-invariant.fresh }
+
+  pub slots-impl-Slots-T-remove-returns-clause-keeps : slots-impl-Slots-T-remove-returns-clause-keeps-goal {𝓁}
+  slots-impl-Slots-T-remove-returns-clause-keeps _ known =
+      let alters = known.remove.ensures.removes.1 in
+      λ other apart. ap (λ it. found it other) (ap (λ s. s.slots) known.end-self)
+        ∙ cut_other known.args.key _ known.borrow-remove.new alters.0.0.ascends alters.1 other apart
+
+  pub slots-impl-Slots-T-insert-returns : slots-impl-Slots-T-insert-returns-goal {𝓁}
+  slots-impl-Slots-T-insert-returns _ known =
+      let alters = known.insert.ensures.value.1 in
+      let old = known.args.self.old in
+      let slots = ap (λ s. s.slots) known.end-self in
+      (refl, ap (λ s. s.next) known.end-self,
+        sym known.insert.ensures.value.0 ∙ known.in-None.is,
+        ap (λ it. found it old.next) slots ∙ put_here old.next known.args.value old.slots known.borrow-insert.new alters.0.0.ascends alters.1,
+        λ other apart. ap (λ it. found it other) slots
+          ∙ put_other old.next known.args.value old.slots known.borrow-insert.new alters.0.0.ascends alters.1 other apart)
+
+  lent : {V : Type 0} (next key : ℕ) (old new : List (ℕ × V)) (it : Option (MutValue V))
+      → Lends nat_cmp old new (nat_cmp key) it → AllBelow next old → AllBelow next new
+  lent next _ old new None gives below = subst (AllBelow next) (sym gives.1) below
+  lent next key old new (Some it) gives below =
+      lent_below next key old new it.old it.new gives.1.0.0.ascends gives.0 gives.1.1 below
+
+  pub slots-impl-Slots-T-get_mut-invariant_of-self : slots-impl-Slots-T-get_mut-invariant_of-self-goal {𝓁}
+  slots-impl-Slots-T-get_mut-invariant_of-self _ known = record {
+    fresh = lent known.args.self.old.next known.args.key _ known.borrow-get_mut.new known.get_mut.result
+        known.get_mut.ensures.value known.ranges.self-invariant.fresh;
+  }

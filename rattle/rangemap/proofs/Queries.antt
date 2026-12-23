@@ -12,6 +12,7 @@ from Rattle.rangemap.crate.needs use
     map-impl-Map-R-V-overlaps-returns-goal,
     map-impl-Map-R-V-gaps-new-requires-clause-searches-goal,
     map-impl-Map-R-V-gaps-returns-goal,
+    map-impl-Map-R-V-gaps-returns-clause-ends-goal,
     map-impl-Map-R-V-last_range_value-returns-goal,
     map-impl-Map-R-V-3-insert-invariant_of-self-goal,
     map-impl-Map-R-V-3-remove-invariant_of-self-goal,
@@ -23,7 +24,7 @@ from Rattle.rangemap.crate.proofs.Runs use Before
 from Rattle.rangemap.specs.Lemmas.Queries use
     Begins, all_fit, are_gaps, begins_at_run, begins_before_all, begins_past_run, bounded_by_keys, fit_last, follows,
     in_all, last_of, overlapping_fit, overlapping_none, overlapping_some, past_limit, two_sided, walks
-from Rattle.rangemap.specs.Queries use AllFit, AreGaps, Searches, gaps_left, holds, last, overlapping, run_of
+from Rattle.rangemap.specs.Queries use AllFit, AreGaps, Searches, gaps_from, gaps_left, holds, last, overlapping, run_of
 from Rattle.rangemap.specs.Ranges use Bounded, Kept, NonAdjacent, Runs, Same, at, covers, within
 from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
 from Rattle.std.specs.Collections.BTree use both_now
@@ -32,8 +33,21 @@ from Rattle.core.specs.Traits.Clone use same
 from RattleGenerated.Prelude use
     None, Option, Some, cond, false, inl, inr, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
 from std.Bool use Bool
-from std.List use [], ◌++◌
+from std.List use [], ◌++◌, ◌∷◌
+from native.Bool use ltb
+from native.List use length
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- There is at most one gap before each run, and one after the last.
+few_gaps : {V : Type 0} (last : ℕ) (runs : Runs V) (next : ℕ) → length (gaps_from last runs next) ≤ length runs + 1
+few_gaps last [] next = grind auto
+few_gaps last (run ∷ rest) next =
+    let more = few_gaps last rest (run.1.0 + 1) in
+    by_bool (ltb next run.0)
+      (λ before. by_bool (ltb run.1.0 last) (λ goes_on. grind auto) (λ ends. grind auto))
+      (λ after. by_bool (ltb run.1.0 last) (λ goes_on. grind auto) (λ ends. grind auto))
 
 -- What equals no value is none.
 nothing_there : {V : Type 0} (eq : V → V → Bool) (one : Option V) {other : Option V} → other ≡ None → Same eq one other
@@ -142,6 +156,19 @@ mod _ {𝓁} ⦃the-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
         known.in-Some.is known.closed.ensures.holds in
       subst (Searches generics.R-Shape.limit (Some it)) (sym known.overlapping.ensures.all)
         (bounds.0, bounds.1, known.ranges-last.last, follows it.0 it.1 runs inv.kept)
+
+  pub map-impl-Map-R-V-gaps-returns-clause-ends : map-impl-Map-R-V-gaps-returns-clause-ends-goal {𝓁}
+  map-impl-Map-R-V-gaps-returns-clause-ends generics known =
+      elim known.match-closed.branch [
+        inl way ↦
+          let few = few_gaps way.in-Some.field-0.1 way.overlapping.result way.in-Some.field-0.0 in
+          let short = way.overlapping.ensures.ends in
+          let is = ap length (way.value-is ∙ way.new.ensures.value) in
+          omega (few, short, is)
+        | inr way ↦
+          let is = ap length (way.value-is ∙ way.new-in-None.ensures.value) in
+          omega is
+      ]
 
   pub map-impl-Map-R-V-gaps-returns : map-impl-Map-R-V-gaps-returns-goal {𝓁}
   map-impl-Map-R-V-gaps-returns generics known =

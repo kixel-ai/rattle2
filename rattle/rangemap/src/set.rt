@@ -73,6 +73,7 @@ impl<R: Shape> Set<R> {
     #[total]
     pub fn iter(&self) -> Ranges<'_, R>
         ensures { result ≡ self.now }
+        ensures ends { length result < specs.endless }
     {
         Ranges { entries: self.map.iter() }
     }
@@ -84,6 +85,7 @@ impl<R: Shape> Set<R> {
             result
             ≡ elim (R-Shape.closed range.now) [ Some it ↦ specs.overlapping it.0 it.1 self.now | None ↦ [] ]
         }
+        ensures ends { length result < specs.endless }
     {
         Ranges { entries: self.map.overlapping(range) }
     }
@@ -106,6 +108,7 @@ impl<R: Shape> Set<R> {
         ensures {
             elim (R-Shape.closed range.now) [ Some it ↦ specs.AreGaps it.0 it.1 self.now result | None ↦ result ≡ [] ]
         }
+        ensures ends { length result < specs.endless }
     {
         self.map.gaps(range)
     }
@@ -209,6 +212,7 @@ impl<R: Shape> Clone for Set<R> {
 impl<R: Shape> PartialEq for Set<R> {
     ghost eq = { specs.runs_eq λ _ _. true };
 
+    #[total]
     fn eq(&self, other: &Set<R>) -> bool {
         self.map == other.map
     }

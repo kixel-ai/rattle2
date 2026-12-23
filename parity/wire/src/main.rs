@@ -1,15 +1,17 @@
 mod codec;
+mod flate;
 mod record;
 mod scripts;
 
 /// With a number, compares that many random inputs. With `record`, writes inputs and what the real crates
 /// answer, for the tests that can't download them: `rattle/moq_wire/moq.txt`, or with `record route`
-/// `rattle/moq_route/moq.txt`. With a script's name and bytes, compares that one.
+/// `rattle/moq_route/moq.txt`, and with `record model` `rattle/moq_model/moq.txt`. With a script's name and bytes, compares that one.
 fn main() {
     let argument = std::env::args().nth(1);
     if argument.as_deref() == Some("record") {
         return match std::env::args().nth(2).as_deref() {
             Some("route") => record::print_routes(),
+            Some("model") => record::print_model(),
             _ => record::print(),
         };
     }
@@ -17,6 +19,7 @@ fn main() {
     if let (Some(name), Some(script)) = (&argument, std::env::args().nth(2))
         && let Some((_, real, port)) = (scripts::SCRIPTS.iter())
             .chain(&scripts::ROUTES)
+            .chain(&scripts::MODEL)
             .find(|it| it.0 == name)
     {
         let script = record::unhex(&script);
@@ -29,6 +32,10 @@ fn main() {
     let runs = |group: &str| only.as_deref().is_none_or(|it| it == group);
     if runs("route") {
         scripts::fuzz(&scripts::ROUTES, count, 400);
+    }
+    if runs("model") {
+        scripts::fuzz(&scripts::MODEL, count, 160);
+        flate::fuzz(count / 32);
     }
     if runs("wire") {
         scripts::fuzz(&scripts::SCRIPTS, count, 160);

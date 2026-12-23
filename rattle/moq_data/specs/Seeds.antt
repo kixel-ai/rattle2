@@ -1,0 +1,16 @@
+-- A key with its tag, of which only the tag is hashed.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Hash use both, same_nat
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.core.specs.Traits.Hash use State, unsigned
+from std.Bool use Bool, true, ◌&&◌
+from std.Path use ap, ◌≡◌
+
+abbrev pub hash_tag : ℕ → State → State
+hash_tag tag = unsigned 8 tag
+
+pub same_tag : (x y : ℕ) (rest : Bool) → (is_eq (nat_cmp x y) && rest) ≡ true → (state : State) → hash_tag x state ≡ hash_tag y state
+same_tag x y rest e state = ap (λ tag. hash_tag tag state) (same_nat x y (both (is_eq (nat_cmp x y)) rest e).0)
+
+pub same_eq : {tag one other : Bool} → one ≡ other → (tag && (one && true)) ≡ (tag && (other && true))
+same_eq {tag = tag} e = ap (λ it. tag && (it && true)) e

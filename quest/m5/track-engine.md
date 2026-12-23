@@ -11,10 +11,6 @@ Replace the lock-heavy Stage 5 `moq-net/model` copy with a single-owner (`&mut s
 - Prove `#![never_panics]`, `#[total]`, byte-budget invariants (`used <= max`), and linear `Owed<T>` accounting (plus planted stranded-reader and budget-leak bugs that Rattle refuses).
 - Compile via `mir2rs` (64-bit and `wasm32`), verify interpreter parity in debug (`ub_checks`), release, ASan, and Miri, and benchmark instructions/frame with `swole sim` against `moq-net` at **1, 64, and 512 readers** (paying particular attention to the 1-reader case that defeated `moq#13065`).
 
-## Required
-
-- [Port and prove Stage 4c moq-model-data in single-owner native Rattle](/quest/m3/moq-model-data.md)
-
 ## Closes
 
 - https://github.com/kixel-ai/rattle2/issues/35

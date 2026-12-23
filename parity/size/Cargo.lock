@@ -479,6 +479,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_route"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
@@ -531,7 +538,9 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "kio 0.7.3",
+ "kixel-net",
  "moq-net",
+ "moq_route",
  "moq_wire",
  "rangemap 0.0.0",
  "rangemap 1.10.0",

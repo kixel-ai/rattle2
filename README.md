@@ -256,12 +256,13 @@ What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes
 
 | | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
 |---|---|---|---|
-| [`moq_wire`](#wire-codecs) | 448,795 and 157,113 | 405,765 and 143,394 | 1,079,206 and 273,361 |
-| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,830 | 68,955 and 19,337 |
-| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,593 | 7,876 and 3,619 | 15,989 and 6,042 |
-| [`slab`](#slabs), its store | 6,647 and 3,012 | 6,508 and 2,965 | 2,909 and 1,280 |
+| [`moq_wire`](#wire-codecs) | 449,104 and 157,326 | 405,766 and 143,373 | 1,079,257 and 273,605 |
+| [`moq_route`](#routes) | 1,192,263 and 369,617 | 761,143 and 224,479 | 873,863 and 322,689 |
+| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,839 | 68,955 and 19,337 |
+| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,623 | 15,989 and 6,038 |
+| [`slab`](#slabs), its store | 6,647 and 3,016 | 6,508 and 2,965 | 2,909 and 1,280 |
 
-At `"s"`, `moq_wire` went from 501,250 to 463,723, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be.
+At `"s"`, `moq_wire` went from 501,300 to 463,723, `moq_route` from 1,310,905 to 919,044, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
 
 - **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
 - **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.

@@ -1,0 +1,79 @@
+-- What a varint's bytes make up is the one number that they can be read as.
+from RattleGenerated.Prelude use ThisTarget
+mod Decode ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_base.crate.needs use varint-impl-Codec-for-VarInt-decode-returns-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_base.specs.Lemmas.Varints use read1, read2, read4, read8, unique
+from Rattle.kuic_base.specs.Varints use ReadsVarint
+from RattleGenerated.Prelude use List, Some, [], inl, inr, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- What `decode` found, and that it's all there is to find.
+abbrev Found : (old new : List ℕ) (value : ℕ) → Type 0
+Found old new value = (bytes : List ℕ) × ReadsVarint bytes value × (old ≡ bytes ++ new)
+
+pub varint-impl-Codec-for-VarInt-decode-returns {𝓁} : varint-impl-Codec-for-VarInt-decode-returns-goal {𝓁}
+varint-impl-Codec-for-VarInt-decode-returns known =
+    let first = known.array-first.ensures.value in
+    let head = known.element-value.value in
+    let one : known.in_ok-first.field-0 ≡ [ head ] = grind_qf only (known.element-value.is, known.ranges-value-field-0.value-length) in
+    let found : Found known.args.buf.old.rest.now known.args.buf.new.rest.now known.if-first-lt64.value =
+      elim known.if-first-lt64.branch [
+        inl way ↦
+          ([ head ], subst (ReadsVarint [ head ]) (sym (way.value-is ∙ known.high.is)) (read1 head way.if-first-lt64.is),
+            grind_qf only (first, one, known.in_ok-first.is, way.end-buf))
+        | inr way ↦ elim way.if-first-lt128.branch [
+          inl next ↦
+            let a = next.element-value-2.value in
+            let more : next.in_ok-a.field-0 ≡ [ a ] =
+              grind_qf only (next.element-value-2.is, next.ranges-value-field-0-2.value-length) in
+            let is : known.if-first-lt64.value ≡ head % 64 * 256 + a =
+              grind_qf only (way.value-is, next.value-is, next.value.is, known.high.is) in
+            ([ head, a ], subst (ReadsVarint [ head, a ]) (sym is) (read2 head a way.if-first-lt64.is next.if-first-lt128.is next.ranges-a.a),
+              grind_qf only (first, one, known.in_ok-first.is, next.array-a.ensures.value, more, next.in_ok-a.is))
+          | inr next ↦ elim next.if-first-lt192.branch [
+            inl last ↦
+              let a = last.element-value-2.value in
+              let b = last.element-value-3.value in
+              let c = last.element-value-4.value in
+              let more : last.in_ok-a-2.field-0 ≡ [ a, b, c ] =
+                grind_qf only (last.element-value-2.is, last.element-value-3.is, last.element-value-4.is,
+                  last.ranges-value-field-0-2.value-length) in
+              let is : known.if-first-lt64.value ≡ ((head % 64 * 256 + a) * 256 + b) * 256 + c =
+                grind_qf only (way.value-is, next.value-is, last.value-is, last.value.is, known.high.is) in
+              ([ head, a, b, c ],
+                subst (ReadsVarint [ head, a, b, c ]) (sym is)
+                  (read4 head a b c next.if-first-lt128.is last.if-first-lt192.is last.ranges-a.a last.ranges-b.b last.ranges-c.c),
+                grind_qf only (first, one, known.in_ok-first.is, last.array-a-then-first-lt192.ensures.value, more, last.in_ok-a-2.is))
+            | inr last ↦
+              let a = last.element-value-2.value in
+              let b = last.element-value-3.value in
+              let c = last.element-value-4.value in
+              let d = last.element-value-5.value in
+              let e = last.element-value-6.value in
+              let f = last.element-value-7.value in
+              let g = last.element-value-8.value in
+              let bytes : List ℕ = [ head, a, b, c, d, e, f, g ] in
+              let more : last.in_ok-a-3.field-0 ≡ [ a, b, c, d, e, f, g ] =
+                grind_qf only (last.element-value-2.is, last.element-value-3.is, last.element-value-4.is, last.element-value-5.is,
+                  last.element-value-6.is, last.element-value-7.is, last.element-value-8.is, last.ranges-value-field-0-2.value-length) in
+              let is : known.if-first-lt64.value
+                  ≡ ((((((head % 64 * 256 + a) * 256 + b) * 256 + c) * 256 + d) * 256 + e) * 256 + f) * 256 + g =
+                grind_qf only (way.value-is, next.value-is, last.value-is, last.value.is, last.upper.is, known.high.is) in
+              (bytes,
+                subst (ReadsVarint bytes) (sym is)
+                  (read8 head a b c d e f g last.if-first-lt192.is known.ranges-first.first last.ranges-a.a last.ranges-b.b last.ranges-c.c
+                    last.ranges-d.d last.ranges-e.e last.ranges-f.f last.ranges-g.g),
+                grind_qf only (first, one, known.in_ok-first.is, last.array-a-else-first-lt192.ensures.value, more, last.in_ok-a-3.is))
+          ]
+        ]
+      ] in
+    record {
+      reads = λ value is. 
+        let same : known.if-first-lt64.value ≡ value = grind_qf only is in
+        subst (Found known.args.buf.old.rest.now known.args.buf.new.rest.now) same found;
+      finds = λ bytes rest value is whole. 
+        let same = unique found.0 bytes known.args.buf.new.rest.now rest known.if-first-lt64.value value found.1 is (sym found.2 ∙ whole) in
+        (grind_qf only (same.1), same.2)
+    }

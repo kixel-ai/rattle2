@@ -1,0 +1,144 @@
+//! Reading and writing the primitives of QUIC's wire.
+
+use crate::varint::VarInt;
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+/// The buffer was too small.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Drop)]
+pub struct UnexpectedEnd;
+
+pub type Result<T> = std::result::Result<T, UnexpectedEnd>;
+
+/// Bytes that are read from the front.
+#[derive(Drop)]
+pub struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    #[total]
+    pub fn new(rest: &'a [u8]) -> Reader<'a>
+        ensures { result.rest ≡ rest }
+    {
+        Reader { rest }
+    }
+
+    #[total]
+    pub fn remaining(&self) -> usize
+        ensures { result ≡ length self.now.rest.now }
+    {
+        self.rest.len()
+    }
+
+    /// Reads `N` bytes, or none if there are fewer.
+    #[total]
+    pub fn array<const N: usize>(&mut self) -> Result<[u8; N]>
+        ensures {
+            elim result [
+                Ok bytes ↦ self.old.rest.now ≡ bytes ++ self.new.rest.now × (length bytes ≡ N)
+                | Err _ ↦ (length self.old.rest.now < N) × (self.new ≡ self.old)
+            ]
+        }
+    {
+        let Some((bytes, rest)) = self.rest.split_first_chunk::<N>() else { return Err(UnexpectedEnd) };
+        self.rest = rest;
+        Ok(*bytes)
+    }
+}
+
+/// A primitive that QUIC writes.
+pub trait Codec {
+    /// The bytes that a value is written as.
+    ghost wire: { Self → List ℕ };
+
+    /// All bytes that are read as it. Only a varint has more than one form.
+    ghost Reads: { List ℕ → Self → Type 0 };
+
+    /// Reads a value, if the bytes are enough.
+    fn decode(buf: &mut Reader<'_>) -> Result<Self>
+        ensures reads {
+            (value : _) → result ≡ Ok value
+            → (bytes : List ℕ) × Reads bytes value × (buf.old.rest.now ≡ bytes ++ buf.new.rest.now)
+        }
+        ensures finds {
+            (bytes rest : List ℕ) (value : Self) → Reads bytes value → buf.old.rest.now ≡ bytes ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        };
+
+    /// Appends the shortest bytes of the value.
+    fn encode(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ wire self.now };
+}
+
+macro_rules! numbers {
+    ($($T:ident $bytes:literal)*) => {$(
+        impl Codec for $T {
+            ghost wire = { specs.big_endian $bytes };
+            ghost Reads = { λ bytes value. bytes ≡ specs.big_endian $bytes value × value < 256 ^ $bytes };
+
+            #[total]
+            fn decode(buf: &mut Reader<'_>) -> Result<$T> {
+                Ok($T::from_be_bytes(buf.array::<$bytes>()?))
+            }
+
+            #[total]
+            fn encode(&self, out: &mut Vec<u8>) {
+                out.extend_from_copies(&self.to_be_bytes());
+            }
+        }
+    )*};
+}
+
+numbers! { u8 1 u16 2 u32 4 u64 8 u128 16 }
+
+impl Codec for Ipv4Addr {
+    ghost wire = { specs.big_endian 4 };
+    ghost Reads = { λ bytes value. bytes ≡ specs.big_endian 4 value × value < 256 ^ 4 };
+
+    #[total]
+    fn decode(buf: &mut Reader<'_>) -> Result<Ipv4Addr> {
+        Ok(Ipv4Addr::from_bits(u32::decode(buf)?))
+    }
+
+    #[total]
+    fn encode(&self, out: &mut Vec<u8>) {
+        self.to_bits().encode(out);
+    }
+}
+
+impl Codec for Ipv6Addr {
+    ghost wire = { specs.big_endian 16 };
+    ghost Reads = { λ bytes value. bytes ≡ specs.big_endian 16 value × value < 256 ^ 16 };
+
+    #[total]
+    fn decode(buf: &mut Reader<'_>) -> Result<Ipv6Addr> {
+        Ok(Ipv6Addr::from_bits(u128::decode(buf)?))
+    }
+
+    #[total]
+    fn encode(&self, out: &mut Vec<u8>) {
+        self.to_bits().encode(out);
+    }
+}
+
+/// Reads a varint as a plain number.
+#[total]
+pub fn get_var(buf: &mut Reader<'_>) -> Result<u64>
+    ensures finds {
+        (bytes rest : List ℕ) (value : ℕ) → specs.ReadsVarint bytes value → buf.old.rest.now ≡ bytes ++ rest
+        → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+    }
+    ensures fits { (value : ℕ) → result ≡ Ok value → value < 2 ^ 62 }
+{
+    Ok(VarInt::decode(buf)?.into_inner())
+}
+
+/// Writes a number that is known to fit a varint.
+#[total]
+pub fn write_var(out: &mut Vec<u8>, value: u64)
+    requires { value < 2 ^ 62 }
+    ensures { out.new ≡ out.old ++ specs.varint value }
+{
+    let Ok(value) = VarInt::from_u64(value) else { unreachable!() };
+    value.encode(out);
+}

@@ -1,0 +1,105 @@
+-- The store's and the reader's goals that split a list.
+from RattleGenerated.Prelude use ThisTarget
+mod Rest ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_base.crate.needs use
+    coding-impl-Reader-a-array-returns-goal, store-impl-Store-cut-returns-goal, store-impl-Store-cut-returns-then-start-end-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleGenerated.Prelude use List, Some, [], drop, inl, inr, length, min, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use
+    drop_of_length-le, get_elem?, length-append, length-drop, length-take_of_le, set, take-append-drop, take-take, take_left
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub coding-impl-Reader-a-array-returns {𝓁} : coding-impl-Reader-a-array-returns-goal {𝓁}
+coding-impl-Reader-a-array-returns generics known =
+    let whole = take-append-drop generics.N known.args.self.old.rest.now in
+    grind_qf (whole, known.ranges-bytes.bytes-length)
+
+pub store-impl-Store-cut-returns-then-start-end {𝓁} : store-impl-Store-cut-returns-then-start-end-goal {𝓁}
+store-impl-Store-cut-returns-then-start-end known =
+    let whole = take-append-drop known.args.start known.args.self.old in
+    grind_qf only (whole, known.if-start-end.is, known.end-self)
+
+-- Moving what is after a cut to its start, and then forgetting as many at the end.
+moved : {A : Type 0} (list : List A) (start end : ℕ) → start ≤ end → end ≤ length list
+    → take (length list - (end - start))
+        (take start list ++ (take (length list - end) (drop end list) ++ drop (start + (length list - end)) list))
+      ≡ take start list ++ drop end list
+moved {A = A} list start end ordered within =
+    let size = length list - end in
+    let all : take size (drop end list) ≡ drop end list =
+      ap (λ n. take n (drop end list)) (sym (length-drop end list)) ∙ whole (drop end list) in
+    let front = take start list ++ drop end list in
+    let long : length front ≡ length list - (end - start) =
+      omega (length-append (take start list) (drop end list), length-take_of_le start list (omega (ordered, within)), length-drop end list, ordered, within) in
+    ap (λ it. take (length list - (end - start)) (take start list ++ (it ++ drop (start + size) list))) all
+    ∙ ap (take (length list - (end - start))) (sym (append_assoc (take start list) (drop end list) (drop (start + size) list)))
+    ∙ ap (λ n. take n (front ++ drop (start + size) list)) (sym long) ∙ take_left front (drop (start + size) list)
+  where
+    whole : (some : List A) → take (length some) some ≡ some
+    whole [] = refl
+    whole (x ∷ rest) = ap (λ it. x ∷ it) (whole rest)
+
+
+-- With room for two, a cut that isn't at the end takes the first of two.
+short_front : (list : List (ℕ × ℕ)) (len start end : ℕ) (second : ℕ × ℕ) → length list ≡ 2 → len ≤ 2 → start < end → end < len
+    → get_elem? list 1 ≡ Some second
+    → take (len - (end - start)) (set list 0 second) ≡ take start (take len list) ++ drop end (take len list)
+short_front [] len start end second sized _ _ _ _ = absurd (omega sized)
+short_front (_ ∷ []) len start end second sized _ _ _ _ = absurd (omega sized)
+short_front (_ ∷ (_ ∷ (_ ∷ _))) len start end second sized _ _ _ _ = absurd (omega sized)
+short_front (a ∷ (b ∷ [])) len start end second _ fits less inside has =
+    let is : (len ≡ 2) × (start ≡ 0) × (end ≡ 1) = omega in
+    let same : b ≡ second = grind_qf only has in
+    subst (λ len. take (len - (end - start)) [ second, b ] ≡ take start (take len [ a, b ]) ++ drop end (take len [ a, b ])) (sym is.0)
+      (subst (λ start. take (2 - (end - start)) [ second, b ] ≡ take start [ a, b ] ++ drop end [ a, b ]) (sym is.1)
+        (subst (λ end. take (2 - (end - 0)) [ second, b ] ≡ drop end [ a, b ]) (sym is.2) (ap (λ it. [ it ]) (sym same))))
+
+short_back : (list : List (ℕ × ℕ)) (len start end : ℕ) → start ≤ end → end ≤ length (take len list) → len ≤ end → len ≤ length list
+    → take (len - (end - start)) list ≡ take start (take len list) ++ drop end (take len list)
+short_back list len start end ordered within past fits =
+    let sized : length (take len list) ≡ len = length-take_of_le len list fits in
+    let left : len - (end - start) ≡ min start len = grind only (sized, ordered, within, past) in
+    ap (λ n. take n list) left ∙ sym (take-take start len list) ∙ sym (append-nil (take start (take len list)))
+    ∙ ap (λ (it : List (ℕ × ℕ)). take start (take len list) ++ it) (sym (drop_of_length-le (take len list) (omega (sized, past))))
+
+pub store-impl-Store-cut-returns {𝓁} : store-impl-Store-cut-returns-goal {𝓁}
+store-impl-Store-cut-returns known = elim known.match-self.branch [
+      inl way ↦
+        let list = way.in-Inline.ranges in
+        let len = way.in-Inline.len in
+        let start = known.args.start in
+        let end = known.args.end in
+        let was : known.args.self.old ≡ take len list = way.in-Inline.is in
+        let within : end ≤ length (take len list) = subst (λ (it : List (ℕ × ℕ)). end ≤ length it) was known.requires.within in
+        let fits : len ≤ 2 = way.invariant_of-self.fits in
+        let done : take way.borrow-len.new way.borrow-ranges.new ≡ take start (take len list) ++ drop end (take len list) =
+          ap (λ n. take n way.borrow-ranges.new) way.end-len ∙ elim way.if-end-len.branch [
+            inl front ↦ ap (take (len - (end - start))) front.end-ranges
+              ∙ short_front list len start end front.element-ranges.value way.ranges-ranges.ranges-length fits
+                (omega (known.requires.ordered, known.if-start-end.is)) front.if-end-len.is front.element-ranges.is
+            | inr back ↦ ap (take (len - (end - start))) back.end-ranges
+              ∙ short_back list len start end known.requires.ordered within back.if-end-len.is (omega (fits, way.ranges-ranges.ranges-length))
+          ] in
+        known.end-self ∙ way.self-is ∙ done ∙ ap (λ (it : List (ℕ × ℕ)). take start it ++ drop end it) (sym was)
+      | inr way ↦
+        let list = way.in-Heap.field-0 in
+        let start = known.args.start in
+        let end = known.args.end in
+        let was : known.args.self.old ≡ list = way.in-Heap.is in
+        let within : end ≤ length list = subst (λ (it : List (ℕ × ℕ)). end ≤ length it) was known.requires.within in
+        let copied : way.deref_mut.result.new
+              ≡ take start list ++ (take (length list - end) (drop end list) ++ drop (start + (length list - end)) list) =
+          grind_qf only (way.copy_within.ensures.value, way.deref_mut.ensures.before) in
+        let long : length way.deref_mut.result.new ≡ length list =
+          way.deref_mut.range-last_length ∙ ap (λ (it : List (ℕ × ℕ)). length it) way.deref_mut.ensures.before in
+        let after = way.deref_mut.ensures.after in
+        let left : way.len.result ≡ length list =
+          way.len.ensures.value ∙ sym (ap (λ (it : List (ℕ × ℕ)). length it) after) ∙ long in
+        let done : way.borrow-ranges-in-Heap.new ≡ take start list ++ drop end list =
+          way.truncate.ensures.keeps ∙ ap (λ n. take (n - (end - start)) way.borrow-deref_mut.new) left
+          ∙ ap (λ (it : List (ℕ × ℕ)). take (length list - (end - start)) it) (sym after ∙ copied)
+          ∙ moved list start end known.requires.ordered within in
+        known.end-self ∙ way.self-is ∙ done ∙ ap (λ (it : List (ℕ × ℕ)). take start it ++ drop end it) (sym was)
+    ]

@@ -1,0 +1,59 @@
+-- The binary searches of the array.
+from RattleGenerated.Prelude use ThisTarget
+mod Searches ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from Rattle.kuic_base.crate.needs use
+    array_range_set-ending_before-search-preserved-goal, array_range_set-starting_before-search-preserved-goal
+from Rattle.kuic_base.specs.Lemmas.Ranges use from, upto
+from Rattle.kuic_base.specs.Sets use All, passes
+from RattleGenerated.Prelude use drop, false, take, true, Bool, inl, inr, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use subst, sym
+
+pub array_range_set-ending_before-search-preserved {𝓁} : array_range_set-ending_before-search-preserved-goal {𝓁}
+array_range_set-ending_before-search-preserved known =
+    let here = known.element-ranges in
+    let inv = known.search.invariant in
+    let P : Bool → ℕ × ℕ → Type 0 = λ is it. passes known.args.with it.1 known.args.at ≡ is in
+    elim known.after-if-end-at.branch [
+      inl way ↦
+        let all = upto (P true) (P false) known.args.ranges.now known.middle.result here.value
+          (λ one later a b c. grind only (a, b, c)) known.requires here.is (grind only (way.after-if-end-at-2.branch)) in
+        record {
+          within = grind only (inv.within, known.search-test.is, known.middle.is, way.low.is, way.low-is, way.high-is);
+          front = subst (λ at. All (P true) (take at known.args.ranges.now)) (let is : suc known.middle.result ≡ known.after-if-end-at.low = grind only (way.low.is, way.low-is) in is) all;
+          rest = subst (λ at. All (P false) (drop at known.args.ranges.now)) (sym way.high-is) inv.rest;
+        }
+      | inr way ↦
+        let all = from (P true) (P false) known.args.ranges.now known.middle.result here.value
+          (λ one later a b c. grind only (a, b, c)) known.requires here.is (grind only (way.if-end-at.is, way.not-then-with.branch)) in
+        record {
+          within = grind only (inv.within, known.search-test.is, known.middle.is, way.low-is, way.high-is);
+          front = subst (λ at. All (P true) (take at known.args.ranges.now)) (sym way.low-is) inv.front;
+          rest = subst (λ at. All (P false) (drop at known.args.ranges.now)) (sym way.high-is) all;
+        }
+    ]
+
+pub array_range_set-starting_before-search-preserved {𝓁} : array_range_set-starting_before-search-preserved-goal {𝓁}
+array_range_set-starting_before-search-preserved known =
+    let here = known.element-ranges in
+    let inv = known.search.invariant in
+    let P : Bool → ℕ × ℕ → Type 0 = λ is it. passes known.args.with it.0 known.args.at ≡ is in
+    elim known.after-if-start-at.branch [
+      inl way ↦
+        let all = upto (P true) (P false) known.args.ranges.now known.middle.result here.value
+          (λ one later a b c. grind only (a, b, c)) known.requires here.is (grind only (way.after-if-start-at-2.branch)) in
+        record {
+          within = grind only (inv.within, known.search-test.is, known.middle.is, way.low.is, way.low-is, way.high-is);
+          front = subst (λ at. All (P true) (take at known.args.ranges.now)) (let is : suc known.middle.result ≡ known.after-if-start-at.low = grind only (way.low.is, way.low-is) in is) all;
+          rest = subst (λ at. All (P false) (drop at known.args.ranges.now)) (sym way.high-is) inv.rest;
+        }
+      | inr way ↦
+        let all = from (P true) (P false) known.args.ranges.now known.middle.result here.value
+          (λ one later a b c. grind only (a, b, c)) known.requires here.is (grind only (way.if-start-at.is, way.not-then-with.branch)) in
+        record {
+          within = grind only (inv.within, known.search-test.is, known.middle.is, way.low-is, way.high-is);
+          front = subst (λ at. All (P true) (take at known.args.ranges.now)) (sym way.low-is) inv.front;
+          rest = subst (λ at. All (P false) (drop at known.args.ranges.now)) (sym way.high-is) all;
+        }
+    ]

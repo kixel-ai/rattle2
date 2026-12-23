@@ -1,0 +1,59 @@
+-- Varints are read back as they were written, and no other number or length fits the same bytes.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.kuic_base.specs.Varints use ReadsVarint, form1, form2, form4, form8, varint
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What is written can be read.
+pub written : (value : ℕ) → value < 2 ^ 62 → ReadsVarint (varint value) value
+written value fits =
+    let cases : (value < 2 ^ 6) ⊎ (((2 ^ 6 ≤ value) × (value < 2 ^ 14)) ⊎ (((2 ^ 14 ≤ value) × (value < 2 ^ 30)) ⊎ (2 ^ 30 ≤ value))) = omega in
+    elim cases [
+      inl one ↦ inl (one, grind_qf only one)
+      | inr (inl two) ↦ inr (inl (two.1, grind_qf only two))
+      | inr (inr (inl four)) ↦ inr (inr (inl (four.1, grind_qf only four)))
+      | inr (inr (inr eight)) ↦ inr (inr (inr (fits, grind_qf only eight)))
+    ]
+
+-- No form of a number is shorter.
+pub shortest : (bytes : List ℕ) (value : ℕ) → ReadsVarint bytes value → length (varint value) ≤ length bytes
+shortest bytes value reads = grind_qf only reads
+
+-- Bytes start with at most one varint.
+pub unique : (x y r s : List ℕ) (v w : ℕ) → ReadsVarint x v → ReadsVarint y w → x ++ r ≡ y ++ s → (x ≡ y) × (v ≡ w) × (r ≡ s)
+unique x y r s v w (inl a) (inl b) same = grind_qf only (a, b, same)
+unique x y r s v w (inl a) (inr (inl b)) same = grind_qf only (a, b, same)
+unique x y r s v w (inl a) (inr (inr (inl b))) same = grind_qf only (a, b, same)
+unique x y r s v w (inl a) (inr (inr (inr b))) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inl a)) (inl b) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inl a)) (inr (inl b)) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inl a)) (inr (inr (inl b))) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inl a)) (inr (inr (inr b))) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inl a))) (inl b) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inl a))) (inr (inl b)) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inl a))) (inr (inr (inl b))) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inl a))) (inr (inr (inr b))) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inr a))) (inl b) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inr a))) (inr (inl b)) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inr a))) (inr (inr (inl b))) same = grind_qf only (a, b, same)
+unique x y r s v w (inr (inr (inr a))) (inr (inr (inr b))) same = grind_qf only (a, b, same)
+
+-- What the digits after each tag make up.
+pub read1 : (a : ℕ) → a < 64 → ReadsVarint [ a ] (a % 64)
+read1 a small = inl (omega, grind_qf only small)
+
+pub read2 : (a b : ℕ) → 64 ≤ a → a < 128 → b < 256 → ReadsVarint [ a, b ] (a % 64 * 256 + b)
+read2 a b low high small = inr (inl (omega, grind_qf only (low, high, small)))
+
+pub read4 : (a b c d : ℕ) → 128 ≤ a → a < 192 → b < 256 → c < 256 → d < 256
+    → ReadsVarint [ a, b, c, d ] (((a % 64 * 256 + b) * 256 + c) * 256 + d)
+read4 a b c d low high sb sc sd = inr (inr (inl (omega, grind_qf only (low, high, sb, sc, sd))))
+
+pub read8 : (a b c d e f g h : ℕ) → 192 ≤ a → a < 256 → b < 256 → c < 256 → d < 256 → e < 256 → f < 256 → g < 256 → h < 256
+    → ReadsVarint [ a, b, c, d, e, f, g, h ]
+        (((((((a % 64 * 256 + b) * 256 + c) * 256 + d) * 256 + e) * 256 + f) * 256 + g) * 256 + h)
+read8 a b c d e f g h low high sb sc sd se sf sg sh = inr (inr (inr (omega, grind_qf only (low, high, sb, sc, sd, se, sf, sg, sh))))

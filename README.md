@@ -20,10 +20,11 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [113 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [122 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
-| rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
+| rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
+| [TypeScript, Python and C](#other-languages) get the same from the codecs and the frame cache as Rust does | **Tested**, [as below](#other-languages) |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
 | [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
@@ -49,6 +50,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
+| [`fanout`](#fanout), a log that many threads read without a lock, tells each reader exactly how many messages it missed, and never gives it one that isn't what the log has there | **Proven** by Rattle, about its MIR, [as below](#fanout) |
+| `fanout` loses no wake, and calls a message missed only if it was evicted | **Tested**, [as below](#fanout) |
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
 | [`worker`](#workers), a relay's state with an engine for each thread and no lock, never panics, loses no reference to its bytes, and counts each group that a reader misses | **Proven** by Rattle, about its MIR, [as below](#workers) |
 | [`rattle-worker`](worker), the queues between those engines, has no data race, and every reader gets the newest group | **Tested**, [as below](#workers) |
@@ -299,6 +302,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
 | `Box`, `Duration` and others of the library | Refused |
+| A type of another Rattle crate, even a public one | Refused. Give the crate one of its own, as [`messages.rt`](rattle/moq_wire/src/messages.rt) does |
 | A generic function or a trait whose laws a proof uses | Refused |
 
 ```rust
@@ -331,7 +335,7 @@ message.push(7);           // which proven code grows
 assert_eq!(message.body, [5, 6, 7]);
 ```
 
-- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that, and the crate has no such impl of its own.
+- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that, and the crate has no such impl of its own. A `derive(Debug)` in Rattle counts as one, so leave it out.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
@@ -657,6 +661,52 @@ There, a rendition's last owner may let go of it under the feed's lock, and its 
 | Reading a playlist | Locks and reads | Needs a published snapshot, or a round trip |
 | Change to moq-hls | Small | Large, though its [driver](https://github.com/moq-dev/moq/blob/da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1/rs/moq-hls/src/export/driver.rs) already runs every background task |
 
+## Fanout
+
+[`rattle/fanout`](rattle/fanout) is a log with one writer and any number of readers, for a track that many workers serve. It is what [moq's own experiment](https://github.com/moq-dev/moq/pull/13172) left out: it evicts, messages expire, and a track can move to another route while readers read on.
+
+- **A slot is written once.** Each segment has 32, and until a close, only the writer's queue owns the messages. So eviction is one drop, and a reader that never comes back holds on to one segment and to no message.
+- **Reading takes no lock**, nor does publishing inside a segment. The writer takes a short one every 32 messages, and so does a reader that joins, or that fell behind by whole segments.
+- **A worker is woken once**, however many readers it has and messages it missed.
+- **A switch** hands out a new route number. What the old route still sends is refused, and readers go on from its last message to the new one's first. The new one's groups may start over.
+- **A close** leaves what is still kept to the readers, also once the publisher is gone. It is freed with the last reader and `Log`, and no longer expires before. A publisher that is dropped without one takes it along, and wakes nobody.
+- **A message is whole.** A group of many frames is out of scope.
+
+| Claim | How we know |
+|---|---|
+| **Exact lag.** Between two messages that a reader gets, each position was either missed or expired, and is counted as such, also over segments that are gone | **Proven** ([`counted`](rattle/fanout/src/reader.rt)) |
+| **The right message.** What a reader gets is what this log has at that position, and isn't older than `max_age` | **Proven.** Each message has a proof of the log up to itself, from a [ghost history](rattle/history) that only grows. A contract can't see through a `Weak`, so the reader compares the position and the log's address at run time |
+| **Order.** Positions have no gaps, groups go up within a route, and neither the route nor the time goes back | **Proven** ([`Ordered`](rattle/fanout/specs/Log.antt)) |
+| **Eviction.** Publishing removes what is too old, and then the oldest one if the log is full, and nothing else | **Proven** of what the [writer](rattle/fanout/src/writer.rt) keeps |
+| **No deadlock and no panic**, but for a panic in the caller's `wake`. No position wraps around | **Proven** |
+| A message counts as missed only if it was evicted, and a close evicts none | **Tested** against [a log that keeps everything](generated/fanout/tests/model.rs), on 400 random runs |
+| No wake is lost | **Tested.** [`loom`](generated/fanout/tests/wakes.rs) tries every order with up to three preemptions, and each old value that an atomic may still show. It has the log's steps, and not its code, and finds all five planted bugs |
+| [The translation](generated/fanout/mir2rs.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/fanout/tests/interpreter.rs), in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
+| [Threads](generated/fanout/tests/threads.rs) that read, join and leave while another publishes | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
+
+**It sees mistakes.** `just fanout` plants 18 bugs. Rattle refuses 14, such as writing to a message after it is published, going round to a slot that is taken, evicting the wrong end, or not counting what was skipped. The other four are proven all the same. [Two threads](rattle/fanout/race/src/main.rt) show three: skipping a slot that has yet to be filled, and two ways to lose what is left at a close. Only `loom` shows the last, not looking again after a close.
+
+**Is it faster?** Than `moq-net`, by far. Than moq's ring, in what it does for each reader, though not in what a wake costs. `just fanout-bench` publishes a 64-byte message to 64 readers on some workers. These are instructions for each message, in Valgrind, with one thread playing all workers:
+
+| Workers | [`moq-net`](https://github.com/moq-dev/moq/tree/b6c15ed3c4b1babf95f5a48d34f3e0635a934ff5/rs/moq-net) | [moq's ring](https://github.com/moq-dev/moq/blob/8796a78f1ad94fdacd1817bf2b73fed601f8d205/rs/moq-net/src/model/track/ring.rs) | `fanout` | `fanout`, one reader for each worker |
+|---|---|---|---|---|
+| 1 | 1,064,368 | 27,397 | 10,483 | 1,789 |
+| 4 | 1,064,607 | 30,322 | 10,969 | 2,689 |
+| 16 | 1,065,659 | 33,350 | 12,913 | 6,289 |
+
+And with a thread for each worker, in bursts of 16, on the 8 fast cores of a Core Ultra 7 270K Plus: instructions in our code and in the kernel, and the time for each message over four runs, which the scheduler moves a lot from 4 workers on.
+
+| Workers | `moq-net` | moq's ring | `fanout` | `fanout`, one reader for each worker |
+|---|---|---|---|---|
+| 1 | 884k + 5k, 82–84 µs | 5.9k + 1.5k, 1.0–1.1 µs | 7.7k + 1.3k, 0.9–1.0 µs | 1.8k + 6k, 0.4 µs |
+| 4 | 883k + 17k, 84–101 µs | 7.1k + 7.6k, 1.4–2.2 µs | 7.9k + 4.3k, 1.1–1.6 µs | 2.2k + 16k, 1.7–4.4 µs |
+| 16 | 913k + 275k, 103–112 µs | 33k + 221k, 9–28 µs | 14k + 199k, 8–17 µs | 6.7k + 212k, 8–24 µs |
+
+- **With 16 workers that sleep, the kernel is what costs.** Each message wakes about 15 threads, in any of these designs. A worker that is busy, or that spins, isn't woken.
+- **In a burst, moq's ring is as good.** It registers a waker for each reader and wait, which a burst spreads over 16 messages. Upgrading a `Weak` for each reader costs ours a compare-and-swap.
+- **One reader for each worker is cheapest**, with its messages passed on inside the worker. We haven't compared it with [an engine for each worker](#workers), whose benchmark has other messages and does other work, so we don't know which is better. [A quest](quest/m5/proven-fanout-ring-spike.md) has yet to find out.
+- **This isn't a relay.** moq measured its ring in [a whole relay](https://github.com/moq-dev/moq/pull/13201), where 159k instructions became 110k at 4 workers and 232k became 125k at 16. We haven't put ours in one, so we don't know that it keeps that, and [a quest](quest/m5/proven-fanout-ring-spike.md) has yet to find out. `moq-net`'s track also does what no ring here does, such as groups of many frames, priorities, ranges and fetches.
+
 ## Slabs
 
 [`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
@@ -891,6 +941,61 @@ Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_O
 The `#[inline]` hints of Rattle's own library make the ledger and live ranges faster by 19% and 15%, and object properties slower by 5%. The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
 
 A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState` and `PeerImplementation` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
+
+## Other languages
+
+[`rattle2-moq`](ffi/src/lib.rs) only re-exports [four of the messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values, and the frame [cache](#slabs) of `slab`. [rust2](https://github.com/kixel-ai/rust2) writes the rest, and refuses nothing in it:
+
+```ts
+const answer = read("Lite07", "Datagram", bytes); // rattle2-moq in a browser or Node, over a .wasm
+if (answer.ok && answer.value.message.tag === "Datagram") {
+	const { subscribe, timestamp, payload } = answer.value.message._0;
+}
+```
+
+```python
+rattle2_moq.write(Version.LITE07, Message.Group(Group(subscribe=3, key=70_000, frame_start=0)))
+```
+
+| Claim | How we know |
+|---|---|
+| Reading and writing never panics, overflows or reads out of bounds, and always ends | **Proven** by Rattle, about the MIR of `moq_wire` and `slab` alone. On wasm32, [that isn't a whole proof](#what-is-proven-and-what-is-only-tested) |
+| These messages are those that `moq_lite` reads and writes | **Tested**, against [Rattle's interpreter](generated/moq_wire/tests/interpreter.rs) and [moq's own answers](generated/moq_wire/tests/moq.rs). No contract says so |
+| TypeScript in Node and Python give what Rust does | **Tested** by [`ffi/test.sh`](ffi/test.sh), on the same 40,796 reads, 560 writes and 4,000 calls to a cache that is mostly full |
+| C does | **Tested** on one message of each kind and one frame |
+| Browsers do as Node does | Not tested |
+
+That test found a difference that no test of Rust alone had: a declared length above 2^32 is cut off where a pointer has 32 bits, so TypeScript reported another one than Python. `ReadError` no longer has it.
+
+**What it costs.** `just ffi-measure` counts all of this, with fat LTO:
+
+| Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
+|---|---|---|---|---|
+| Both | 142,240 | 51,740 | 126,111 | 49,288 |
+| Messages alone | 98,695 | 36,555 | 91,960 | 35,858 |
+| Cache alone | 100,192 | 37,323 | 90,378 | 35,919 |
+| Neither: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
+
+| With a payload of 1,200 bytes | Calls into the .wasm | Bytes in | Bytes out | Copies of the payload by Rust | Rust | Node | Python |
+|---|---|---|---|---|---|---|---|
+| Read a `GROUP` | 1 | 18 | 32 | | 20 ns | 0.2 µs | 0.6 µs |
+| Write one | 2 | 28 | 18 | | 69 ns | 0.5 µs | 0.5 µs |
+| Read a datagram | 2 | 1,217 | 1,233 | 1 | 50 ns | 1.3 µs | 0.9 µs |
+| Write one | 2 | 1,245 | 12 | 2 | 131 ns | 0.6 µs | 0.8 µs |
+| Put a frame in the cache | 1 | 1,216 | 4 | 1 | 69 ns | 0.3 µs | 0.4 µs |
+| Get one | 2 | 16 | 20 | 1 | 5 ns | 0.7 µs | 0.4 µs |
+
+- **The second call frees** the buffer that Rust returned.
+- **Python copies no payload itself**: Rust reads its `bytes` in place, and it gets a `memoryview` of Rust's buffer. `bytes(view)` is one more copy. JavaScript always copies in, and out only for a record or a `slice()`.
+- **Rust's copies** were counted in Python's library, and the .wasm has the same Rust. To write a datagram takes two, as rust2 first makes a `Message` that Rust owns. To get a frame takes one that Rust alone doesn't need, as rust2 returns no borrow.
+- **The times are rough**, from a shared host, where they varied by up to three times.
+
+**What still stands in the way:**
+
+- `mir2rs` refuses types of another Rattle crate, so `messages.rt` repeats `Group`, `Version` and the errors of `moq_lite`.
+- Bindings have no names of parameters (`a0`, `a1`) and none of our doc comments, since neither is in what `mirtext` prints.
+- A `GroupId`, a `TrackId` and a `Frame` have padding, so rust2 makes each a handle on the heap and not a value.
+- The rust2 that we pin returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. Newer ones lend it, but only to read. That's why `StreamSlab` isn't exported.
 
 ## Routes
 
@@ -1277,6 +1382,10 @@ nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
 just hls                        # prove rattle/hls, run it, and check that planted bugs are refused
+just ffi-measure                # measure what TypeScript and Python cost: the .wasm's size, calls, copies and times
+just ffi-bench                  # time the same calls from Rust
+just fanout                     # prove rattle/fanout, run it, and check that planted bugs are refused
+just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just worker-bugs                # check that planted bugs in rattle/worker are noticed

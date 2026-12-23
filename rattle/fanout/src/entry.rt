@@ -1,0 +1,61 @@
+//! What a writer publishes.
+
+use history::Seen;
+use std::sync::Arc;
+
+/// Which log something is of. Each log has one `Arc` of this, whose address says so at run time.
+#[derive(Drop)]
+pub struct Name {
+    pub(crate) log: Seen,
+}
+
+#[derive(Clone, Copy)]
+pub struct Stamp {
+    /// Its position in the log. These have no gaps.
+    pub seq: u64,
+    pub group: u64,
+    /// Which publisher it is from. A later one has a larger number.
+    pub route: u64,
+    /// When it was published.
+    pub time: u64,
+}
+
+/// An entry never changes. It knows the log up to itself, so an entry that a reader has is what the log has there.
+#[derive(Drop)]
+pub struct Entry {
+    pub(crate) stamp: Stamp,
+    pub(crate) payload: Vec<u8>,
+    pub(crate) name: Arc<Name>,
+    log: Seen,
+    ghost named: { log.name ≡ name.log.name },
+    ghost last: { specs.EndsWith log.items stamp.seq (specs.item stamp payload) },
+    ghost ordered: { specs.Ordered log.items },
+}
+
+impl Entry {
+    #[total]
+    pub(crate) fn new(stamp: Stamp, payload: Vec<u8>, name: Arc<Name>, log: Seen) -> Entry
+        requires named { log.name ≡ name.log.name }
+        requires last { specs.EndsWith log.items stamp.seq (specs.item stamp payload) }
+        requires ordered { specs.Ordered log.items }
+        ensures { (result.stamp ≡ stamp) × (result.payload ≡ payload) × (result.name ≡ name) × (result.log ≡ log) }
+    {
+        Entry { stamp, payload, name, log }
+    }
+
+    #[inline]
+    #[total]
+    pub fn stamp(&self) -> Stamp
+        ensures { result ≡ self.now.stamp }
+    {
+        self.stamp
+    }
+
+    #[inline]
+    #[total]
+    pub fn payload(&self) -> &[u8]
+        ensures { result.now ≡ self.now.payload }
+    {
+        self.payload.as_slice()
+    }
+}

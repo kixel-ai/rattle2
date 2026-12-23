@@ -1,0 +1,318 @@
+//! The only one who adds to the log and evicts from it.
+
+ghost { use Rattle.history.specs as history_specs };
+
+use crate::bell::Bell;
+use crate::entry::{Entry, Name, Stamp};
+use crate::home::Home;
+use crate::segment::Segment;
+use history::Ledger;
+use std::collections::VecDeque;
+use std::num::NonZero;
+use std::sync::Arc;
+
+/// Why an entry wasn't published.
+#[derive(Clone, Copy)]
+pub enum Refused {
+    /// It is from a publisher that was replaced.
+    Stale,
+    /// Its group, or a later one, was published before.
+    Repeated,
+    /// The log is closed.
+    Shut,
+    /// No number is left for it.
+    Exhausted,
+}
+
+pub struct Writer {
+    home: Arc<Home>,
+    name: Arc<Name>,
+    ledger: Ledger,
+    /// Where the next entry goes.
+    segment: Segment,
+    /// These keep the entries. The oldest is first, and there is no gap.
+    kept: VecDeque<Arc<Entry>>,
+    /// The position of the next entry.
+    next: u64,
+    /// The publisher whose entries are welcome.
+    route: u64,
+    /// The first group that this route hasn't published, nor any after it.
+    group: u64,
+    /// When the last entry was published.
+    time: u64,
+    capacity: usize,
+    max_age: u64,
+    bells: Vec<Arc<Bell>>,
+    is_closed: bool,
+    /// The first position of the oldest segment.
+    oldest: u64,
+    ghost named: { ledger.name ≡ name.log.name },
+    ghost counts: { length ledger.items ≡ next },
+    ghost ordered: { specs.Ordered ledger.items },
+    ghost below: { specs.AllBelow ledger.items group route time },
+    ghost no_gap: { specs.NoGap kept next },
+    ghost in_order: { specs.InOrder 0 kept time },
+    ghost bounded: { length kept ≤ capacity },
+    ghost room: { 0 < capacity },
+    ghost place: { (segment.base ≤ next) × (next ≤ segment.base + 32) × (oldest ≤ segment.base) × (oldest + length kept ≤ next) },
+}
+
+/// Without a `close` before, what its readers have yet to take is evicted, and nothing wakes them.
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.home.close();
+    }
+}
+
+impl Writer {
+    /// It keeps up to `capacity` entries, each for as long as `max_age`.
+    pub fn new(capacity: NonZero<usize>, max_age: u64) -> Writer
+        ensures { (result.kept ≡ []) × (result.capacity ≡ capacity) × (result.max_age ≡ max_age) }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        let mut ledger = Ledger::new();
+        let name = Arc::new(Name { log: ledger.witness() });
+        let segment = Segment::new(0);
+        Writer {
+            home: Arc::new(Home::new(segment.share())),
+            name,
+            ledger,
+            segment,
+            kept: VecDeque::new(),
+            next: 0,
+            route: 0,
+            group: 0,
+            time: 0,
+            capacity: capacity.get(),
+            max_age,
+            bells: Vec::new(),
+            is_closed: false,
+            oldest: 0,
+        }
+    }
+
+    #[total]
+    pub(crate) fn home(&self) -> Arc<Home>
+        ensures { result ≡ self.now.home }
+    {
+        self.home.clone()
+    }
+
+    #[total]
+    pub(crate) fn name(&self) -> Arc<Name>
+        ensures { result ≡ self.now.name }
+    {
+        self.name.clone()
+    }
+
+    #[total]
+    pub fn max_age(&self) -> u64
+        ensures { result ≡ self.now.max_age }
+    {
+        self.max_age
+    }
+
+    #[total]
+    pub fn route(&self) -> u64
+        ensures { result ≡ self.now.route }
+    {
+        self.route
+    }
+
+    /// Hands the log to another publisher, whose route this returns. Whatever the old one still sends is refused. Readers
+    /// stay where they are, and go on from the old one's entries to the new one's, whose groups may start over.
+    #[total]
+    pub fn switch(&mut self) -> Result<u64, Refused>
+        ensures log { (self.new.ledger ≡ self.old.ledger) × (self.new.kept ≡ self.old.kept) }
+        ensures route { (it : ℕ) → result ≡ Ok it → (it ≡ self.new.route) × (self.old.route < it) }
+    {
+        if self.route == u64::MAX {
+            return Err(Refused::Exhausted);
+        }
+        self.route += 1;
+        self.group = 0;
+        Ok(self.route)
+    }
+
+    /// Adds an entry, whose position it returns, and first evicts what is too old by then, or one too many. Then call
+    /// `ring`.
+    pub fn publish(&mut self, route: u64, group: u64, now: u64, payload: Vec<u8>) -> Result<u64, Refused>
+        ensures refused { (why : _) → result ≡ Err why → (self.new.ledger ≡ self.old.ledger) × (self.new.kept ≡ self.old.kept) }
+        ensures added {
+            (seq : ℕ) → result ≡ Ok seq
+            → (seq ≡ self.old.next)
+              × (route ≡ self.old.route)
+              × (self.new.ledger
+                ≡ history_specs.appended self.old.ledger (specs.item_of group route (max self.old.time now) payload))
+        }
+        ensures kept {
+            (seq : ℕ) → result ≡ Ok seq
+            → specs.Published self.old.kept self.new.kept seq self.old.capacity self.old.max_age self.new.time
+        }
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        if let Some(why) = self.refuse(route, group) {
+            return Err(why);
+        }
+        let time = self.time.max(now);
+        self.evict_old(time);
+        self.make_room();
+        self.retire();
+        let segment_is_full = self.next - self.segment.base() == 32;
+        if segment_is_full {
+            self.grow();
+        }
+        let stamp = Stamp { seq: self.next, group, route, time };
+        self.add(stamp, payload);
+        Ok(stamp.seq)
+    }
+
+    /// Why nothing from this route and of this group is welcome, if so.
+    #[inline]
+    #[total]
+    fn refuse(&self, route: u64, group: u64) -> Option<Refused>
+        ensures {
+            result ≡ None
+            → (route ≡ self.now.route)
+              × (self.now.group ≤ group)
+              × (group + 1 < 2 ^ 64)
+              × (self.now.next + 33 < 2 ^ 64)
+        }
+    {
+        if self.is_closed {
+            return Some(Refused::Shut);
+        }
+        if route != self.route {
+            return Some(Refused::Stale);
+        }
+        if group < self.group {
+            return Some(Refused::Repeated);
+        }
+        if group == u64::MAX || self.next > u64::MAX - 34 {
+            return Some(Refused::Exhausted);
+        }
+        None
+    }
+
+    /// Evicts the oldest entry, if there are as many as it may keep.
+    #[inline]
+    #[total]
+    fn make_room(&mut self)
+        ensures same { self.new ≡ record self.old { kept = self.new.kept } }
+        ensures room { length self.new.kept < self.old.capacity }
+        ensures kept { specs.MadeRoom self.old.kept self.new.kept self.old.capacity }
+    {
+        if self.kept.len() == self.capacity {
+            self.kept.pop_front();
+        }
+    }
+
+    #[inline]
+    #[total]
+    fn add(&mut self, stamp: Stamp, payload: Vec<u8>)
+        requires next { (stamp.seq ≡ self.old.next) × (stamp.route ≡ self.old.route) }
+        requires later { (self.old.group ≤ stamp.group) × (self.old.time ≤ stamp.time) }
+        requires fits { (stamp.group + 1 < 2 ^ 64) × (stamp.seq + 1 < 2 ^ 64) }
+        requires room { (length self.old.kept < self.old.capacity) × (stamp.seq < self.old.segment.base + 32) }
+        ensures time { self.new.time ≡ stamp.time }
+        ensures ledger { self.new.ledger ≡ history_specs.appended self.old.ledger (specs.item stamp payload) }
+        ensures kept { specs.Added self.old.kept self.new.kept stamp.seq }
+    {
+        self.ledger.append();
+        let entry = Arc::new(Entry::new(stamp, payload, self.name.clone(), self.ledger.witness()));
+        self.segment.publish((stamp.seq - self.segment.base()) as usize, &entry);
+        self.kept.push_back(entry);
+        self.next = stamp.seq + 1;
+        self.group = stamp.group + 1;
+        self.time = stamp.time;
+    }
+
+    /// Evicts what is too old by now. A log that is idle needs this, or it keeps its last entries.
+    pub fn expire(&mut self, now: u64)
+        ensures log { self.new.ledger ≡ self.old.ledger }
+        ensures kept { specs.Expired self.old.kept self.new.kept self.old.max_age now }
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        self.evict_old(now);
+        // Once closed, the readers still need the segments of what they are left with.
+        if !self.is_closed {
+            self.retire();
+        }
+    }
+
+    #[inline]
+    #[total]
+    fn evict_old(&mut self, now: u64)
+        ensures same { self.new ≡ record self.old { kept = self.new.kept } }
+        ensures kept { specs.Expired self.old.kept self.new.kept self.old.max_age now }
+    {
+        'old: while let Some(oldest) = self.kept.front() {
+            if now.saturating_sub(oldest.stamp.time) <= self.max_age {
+                break;
+            }
+            self.kept.pop_front();
+        }
+    }
+
+    /// Lets go of the segments whose entries are all evicted.
+    #[inline]
+    fn retire(&mut self)
+        ensures same { self.new ≡ record self.old { oldest = self.new.oldest } }
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let floor = self.next - self.kept.len() as u64;
+        let newest = self.segment.base();
+        'segments: while newest - self.oldest >= 32 && floor - self.oldest >= 32 {
+            self.home.retire(floor);
+            self.oldest += 32;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow(&mut self)
+        requires full { self.old.next ≡ self.old.segment.base + 32 }
+        requires fits { self.old.next + 32 < 2 ^ 64 }
+        ensures same { self.new ≡ record self.old { segment = self.new.segment } }
+        ensures empty { self.new.segment.base ≡ self.old.next }
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let next = Segment::new(self.next);
+        self.home.push(next.share());
+        self.segment.link(&next);
+        self.segment = next;
+    }
+
+    /// Wakes each worker that has a reader, unless it was woken before and has yet to look. It panics if `wake` does.
+    pub(crate) fn ring(&mut self, wake: &mut (dyn FnMut(u64) + Unconditional + Drop))
+        ensures { (self.new.ledger ≡ self.old.ledger) × (self.new.kept ≡ self.old.kept) }
+        panics_only_if { ⊤ }
+    {
+        self.home.update(&mut self.bells);
+        for bell in self.bells.iter() {
+            if bell.ring() {
+                wake(bell.worker());
+            }
+        }
+    }
+
+    /// Refuses further entries, and leaves those that it keeps to the readers. Then call `ring`.
+    #[total]
+    pub fn close(&mut self)
+        ensures { self.new.ledger ≡ self.old.ledger }
+    {
+        if self.is_closed {
+            return;
+        }
+        self.is_closed = true;
+        let mut kept = VecDeque::new();
+        std::mem::swap(&mut self.kept, &mut kept);
+        self.home.keep(kept);
+        self.home.close();
+    }
+}

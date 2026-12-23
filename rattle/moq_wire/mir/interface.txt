@@ -1,3 +1,156 @@
+public_type moq_wire::messages::Version {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Lite01" unit
+    variant "Lite02" unit
+    variant "Lite03" unit
+    variant "Lite04" unit
+    variant "Lite05" unit
+    variant "Lite06" unit
+    variant "Lite07" unit
+    send
+    sync
+    drop "moq_wire::messages::Version::impl-Drop::drop"
+}
+public_type moq_wire::messages::Kind {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Group" unit
+    variant "Probe" unit
+    variant "Datagram" unit
+    variant "AuthError" unit
+    send
+    sync
+    drop "moq_wire::messages::Kind::impl-Drop::drop"
+}
+public_type moq_wire::messages::Group {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "subscribe" "u64" public
+    field "key" "u64" public
+    field "frame_start" "u64" public
+    send
+    sync
+    drop "moq_wire::messages::Group::impl-Drop::drop"
+}
+public_type moq_wire::messages::Probe {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "bitrate" "Option<u64>" public
+    field "rtt" "Option<u64>" public
+    send
+    sync
+    drop "moq_wire::messages::Probe::impl-Drop::drop"
+}
+public_type moq_wire::messages::Datagram {
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "subscribe" "u64" public
+    field "sequence" "Option<u64>" public
+    field "timestamp" "u64" public
+    field "payload" "Vec<u8>" public
+    send
+    sync
+    drop "moq_wire::messages::Datagram::impl-Drop::drop"
+}
+public_type moq_wire::messages::AuthError {
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "code" "u64" public
+    field "reason" "String" public
+    send
+    sync
+    drop "moq_wire::messages::AuthError::impl-Drop::drop"
+}
+public_type moq_wire::messages::Message {
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Group" tuple
+    field "0" "Group" private
+    variant "Probe" tuple
+    field "0" "Probe" private
+    variant "Datagram" tuple
+    field "0" "Datagram" private
+    variant "AuthError" tuple
+    field "0" "AuthError" private
+    send
+    sync
+    drop "moq_wire::messages::Message::impl-Drop::drop"
+}
+public_type moq_wire::messages::Read {
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "message" "Message" public
+    field "consumed" "usize" public
+    send
+    sync
+    drop "moq_wire::messages::Read::impl-Drop::drop"
+}
+public_type moq_wire::messages::ReadError {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Short" unit
+    variant "Version" unit
+    variant "TooLarge" named
+    field "max" "u64" private
+    variant "Invalid" unit
+    send
+    sync
+    drop "moq_wire::messages::ReadError::impl-Drop::drop"
+}
+public_type moq_wire::messages::WriteError {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "OutOfRange" unit
+    variant "Version" unit
+    variant "TooLarge" unit
+    variant "Invalid" unit
+    send
+    sync
+    drop "moq_wire::messages::WriteError::impl-Drop::drop"
+}
+public_fn moq_wire::messages::read {
+    parameter "Version" "moq_wire::messages::Version"
+    parameter "Kind" "moq_wire::messages::Kind"
+    parameter "&[u8]"
+    result "Result<Read, ReadError>" "moq_wire::messages::Read" "moq_wire::messages::ReadError"
+}
+public_fn moq_wire::messages::write {
+    parameter "Version" "moq_wire::messages::Version"
+    parameter "&Message" "moq_wire::messages::Message"
+    result "Result<Vec<u8>, WriteError>" "alloc::vec::Vec" "moq_wire::messages::WriteError"
+}
 public_type moq_wire::Decoded {
     derive "Drop"
     field "consumed" "usize" private
@@ -94,6 +247,10 @@ public_fn moq_wire::lite_cases {
     result "u64"
 }
 public_fn moq_wire::ietf_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::message_cases {
     parameter "&[u8]"
     result "u64"
 }

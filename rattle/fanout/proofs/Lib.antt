@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Keeping
+pub mod Order
+pub mod Writing
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

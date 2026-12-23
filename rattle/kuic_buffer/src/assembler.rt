@@ -3,6 +3,8 @@
 use crate::pieces::Pieces;
 use std::collections::VecDeque;
 
+ghost { from native.List use get_elem? };
+
 /// More pieces than this go into one window instead, so that a peer's gaps can't cost more than its bytes.
 pub const MAX_PIECES: usize = 2048;
 
@@ -27,7 +29,7 @@ pub struct Assembler {
     ghost exact: { buffered ≡ specs.total pieces + specs.filled cells },
     ghost inside: { specs.last_end read pieces ≤ read + window × length cells ≤ window },
     ghost few: { length pieces ≤ types.assembler-MAX_PIECES },
-    ghost fits: { read + length cells < 2 ^ 64 },
+    ghost fits: { read + length cells < 2 ^ 64 × specs.last_end read pieces < 2 ^ 64 },
 }
 
 #[total]
@@ -202,12 +204,7 @@ impl Assembler {
         if self.cells.is_empty() {
             return;
         }
-        let keep = end.saturating_sub(self.read);
-        'cells: while self.cells.len() as u64 > keep {
-            if let Some(Some(_)) = self.cells.pop_back() {
-                self.buffered -= 1;
-            }
-        }
+        self.buffered -= keep(&mut self.cells, end.saturating_sub(self.read));
         if self.cells.is_empty() {
             self.cells = VecDeque::new();
         }
@@ -228,18 +225,17 @@ impl Assembler {
 /// Puts the bytes that are new between the pieces. False if the slabs have no more room, and then only some are.
 #[total]
 fn place(pieces: &mut Pieces, buffered: &mut u64, offset: u64, bytes: &[u8]) -> bool
-    requires fits { offset + length bytes.now < 2 ^ 64 }
     requires ordered { specs.Ordered 0 pieces.old }
-    requires exact { buffered.old ≡ specs.total pieces.old × buffered.old ≤ 2 ^ 64 }
-    ensures ordered { (from_ : ℕ) → specs.Ordered from_ pieces.old → from_ ≤ offset → specs.Ordered from_ pieces.new }
+    requires fits { (offset + length bytes.now < 2 ^ 64) × (specs.last_end 0 pieces.old < 2 ^ 64) }
+    requires exact { buffered.old ≡ specs.total pieces.old }
     ensures exact { buffered.new ≡ specs.total pieces.new }
-    ensures inside { specs.last_end 0 pieces.new ≤ max (specs.last_end 0 pieces.old) (offset + length bytes.now) }
-    ensures some {
-        (o : ℕ) → (specs.look pieces.new o ≡ specs.look pieces.old o)
-            ⊎ (specs.look pieces.new o ≡ specs.or_else (specs.look pieces.old o) (specs.byte_at offset bytes.now o))
+    ensures ordered {
+        (from_ : ℕ) → specs.Ordered from_ pieces.old → from_ ≤ offset
+        → specs.Ordered from_ pieces.new × (specs.last_end from_ pieces.new ≤ max (specs.last_end from_ pieces.old) (offset + length bytes.now))
     }
-    ensures all {
-        result ≡ true → (o : ℕ) → specs.look pieces.new o ≡ specs.or_else (specs.look pieces.old o) (specs.byte_at offset bytes.now o)
+    ensures {
+        (done : ℕ) × (done ≤ length bytes.now) × (result ≡ true → done ≡ length bytes.now)
+            × ((o : ℕ) → specs.look pieces.new o ≡ specs.or_else (specs.look pieces.old o) (specs.byte_at offset (take done bytes.now) o))
     }
 {
     let (mut at, mut rest) = (offset, bytes);
@@ -249,15 +245,14 @@ fn place(pieces: &mut Pieces, buffered: &mut u64, offset: u64, bytes: &[u8]) -> 
         if let Some((start, end)) = pieces.span(index) {
             if start <= at {
                 // These came before.
-                let known = end.saturating_sub(at).min(room as u64);
-                rest = rest.split_at(known as usize).1;
-                at += known;
+                let known = (end - at).min(room as u64) as usize;
+                rest = rest.split_at(known).1;
+                at += known as u64;
                 continue;
             }
             room = (start - at).min(room as u64) as usize;
         }
-        let gap = rest.split_at(room).0;
-        let count = put(pieces, index, at, gap);
+        let count = pieces.put(index, at, rest.split_at(room).0);
         if count == 0 {
             return false;
         }
@@ -266,22 +261,6 @@ fn place(pieces: &mut Pieces, buffered: &mut u64, offset: u64, bytes: &[u8]) -> 
         *buffered += count as u64;
     }
     true
-}
-
-/// Puts bytes into a gap, right behind the piece before it if they fit there. Returns how many of them.
-#[total]
-fn put(pieces: &mut Pieces, index: usize, offset: u64, bytes: &[u8]) -> usize {
-    if index > 0 {
-        if let Some((_, end)) = pieces.span(index - 1) {
-            if end == offset {
-                let count = pieces.extend(index - 1, bytes);
-                if count > 0 {
-                    return count;
-                }
-            }
-        }
-    }
-    pieces.insert(index, offset, bytes)
 }
 
 /// The pieces in one window that starts at `read`.
@@ -293,9 +272,7 @@ fn spread(pieces: &Pieces, read: u64) -> VecDeque<Option<u8>>
     let mut cells = VecDeque::new();
     'pieces: for index in 0..pieces.len() {
         let Some((start, _)) = pieces.span(index) else { return cells };
-        'gap: while (cells.len() as u64) < start - read {
-            cells.push_back(None);
-        }
+        pad(&mut cells, start - read);
         'bytes: for byte in pieces.bytes(index) {
             cells.push_back(Some(*byte));
         }
@@ -303,12 +280,28 @@ fn spread(pieces: &Pieces, read: u64) -> VecDeque<Option<u8>>
     cells
 }
 
-/// Puts the bytes into cells that have none, and adds as many cells as that needs.
+/// Adds cells that have no byte until there are `len`.
 #[total]
-fn write(cells: &mut VecDeque<Option<u8>>, buffered: &mut u64, start: u64, bytes: &[u8]) {
-    'gap: while (cells.len() as u64) < start {
+fn pad(cells: &mut VecDeque<Option<u8>>, len: u64)
+    ensures { cells.new ≡ cells.old ++ specs.nones (len - length cells.old) }
+{
+    'cells: while (cells.len() as u64) < len {
         cells.push_back(None);
     }
+}
+
+/// Puts the bytes into cells that have none, and adds as many cells as that needs.
+#[total]
+fn write(cells: &mut VecDeque<Option<u8>>, buffered: &mut u64, start: u64, bytes: &[u8])
+    requires fits { start + length bytes.now < 2 ^ 64 }
+    requires exact { buffered.old ≡ specs.filled cells.old }
+    ensures exact { buffered.new ≡ specs.filled cells.new }
+    ensures len { length cells.new ≡ max (length cells.old) (start + length bytes.now) }
+    ensures {
+        (i : ℕ) → specs.flat (get_elem? cells.new i) ≡ specs.or_else (specs.flat (get_elem? cells.old i)) (specs.byte_at start bytes.now i)
+    }
+{
+    pad(cells, start);
     let mut at = start as usize;
     'bytes: for byte in bytes {
         if at < cells.len() {
@@ -324,14 +317,33 @@ fn write(cells: &mut VecDeque<Option<u8>>, buffered: &mut u64, start: u64, bytes
     }
 }
 
-/// Takes the bytes up to the first cell that has none, but at most `max`.
+/// Takes the bytes up to the first cell that has none, but at most `most`.
 #[total]
-fn take(cells: &mut VecDeque<Option<u8>>, max: usize) -> Vec<u8> {
+fn take(cells: &mut VecDeque<Option<u8>>, most: usize) -> Vec<u8>
+    ensures { cells.old ≡ specs.somes result ++ cells.new }
+    ensures len { length result ≤ most }
+    ensures some { (byte : ℕ) → get_elem? cells.old 0 ≡ Some (Some byte) → 0 < most → 0 < length result }
+{
     let mut out = Vec::new();
-    'cells: while out.len() < max {
+    'cells: while out.len() < most {
         let Some(Some(byte)) = cells.front() else { return out };
         out.push(*byte);
         cells.pop_front();
     }
     out
+}
+
+/// Removes all cells but the first `len`, and returns how many of those had a byte.
+#[total]
+fn keep(cells: &mut VecDeque<Option<u8>>, len: u64) -> u64
+    ensures { cells.new ≡ take len cells.old }
+    ensures count { specs.filled cells.new + result ≡ specs.filled cells.old }
+{
+    let mut count = 0;
+    'cells: while cells.len() as u64 > len {
+        if let Some(Some(_)) = cells.pop_back() {
+            count += 1;
+        }
+    }
+    count
 }

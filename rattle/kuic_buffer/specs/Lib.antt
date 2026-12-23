@@ -6,4 +6,4 @@ pub from Bytes use *
 pub from Chunks use *
 pub from State use *
 pub from Rattle.slab.specs use Accounts
-pub from Rattle.kuic_base.specs.Sets use covers, within
+pub from Rattle.kuic_base.specs.Sets use Apart, covers, within

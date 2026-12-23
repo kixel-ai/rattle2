@@ -29,9 +29,15 @@ abbrev pub filled : List (Option ℕ) → ℕ
 filled [] = 0
 filled (cell ∷ rest) = one_if cell + filled rest
 
+abbrev pub somes : List ℕ → List (Option ℕ)
+somes bytes = map (λ byte. Some byte) bytes
+
+abbrev pub nones : ℕ → List (Option ℕ)
+nones count = replicate count None
+
 abbrev pub cells_of : (from_ : ℕ) → Spans → List (Option ℕ)
 cells_of _ [] = []
-cells_of from_ (span ∷ rest) = replicate (span.0 - from_) None ++ (map (λ byte. Some byte) span.1 ++ cells_of (end_of span) rest)
+cells_of from_ (span ∷ rest) = nones (span.0 - from_) ++ (somes span.1 ++ cells_of (end_of span) rest)
 
 -- ---- The assembler
 

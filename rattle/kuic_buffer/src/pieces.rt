@@ -144,6 +144,29 @@ impl Pieces {
         self.slab.extend(&mut chunk.piece, bytes) as usize
     }
 
+    /// Puts as much of the front of `bytes` as fits in one slab at `offset`, before the piece at `index`: right behind the
+    /// one before that if the two meet and there is room, or else as a new one. Returns how much.
+    #[total]
+    pub fn put(&mut self, index: usize, offset: u64, bytes: &[u8]) -> usize
+        requires within { index ≤ length self.old }
+        requires before { specs.last_end 0 (take index self.old) ≤ offset }
+        requires fits { offset + length bytes.now < 2 ^ 64 }
+        ensures count { result ≤ length bytes.now }
+        ensures { cond (eqb result 0) (self.new ≡ self.old) (specs.Put self.old self.new index offset (take result bytes.now)) }
+    {
+        if index > 0 {
+            if let Some((_, end)) = self.span(index - 1) {
+                if end == offset {
+                    let count = self.extend(index - 1, bytes);
+                    if count > 0 {
+                        return count;
+                    }
+                }
+            }
+        }
+        self.insert(index, offset, bytes)
+    }
+
     /// Forgets all bytes before `to`.
     #[total]
     pub fn skip(&mut self, to: u64)

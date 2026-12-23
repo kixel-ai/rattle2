@@ -60,3 +60,15 @@ abbrev pub skip : (to : ℕ) → Spans → Spans
 skip _ [] = []
 skip to (span ∷ rest) =
     cond (leb (end_of span) to) (skip to rest) (cond (leb to span.0) (span ∷ rest) ((to, drop (to - span.0) span.1) ∷ rest))
+
+-- These spans are the others with bytes behind them, in the last span or in one more.
+abbrev pub Grown : (front grown : Spans) (offset : ℕ) → List ℕ → Type 0
+Grown front grown offset bytes =
+    ((from_ : ℕ) → last_end from_ front ≤ offset → Ordered from_ front → Ordered from_ grown)
+    × ((from_ : ℕ) → last_end from_ grown ≡ offset + length bytes)
+    × ((at : ℕ) → look grown at ≡ or_else (look front at) (byte_at offset bytes at))
+    × (total grown ≡ total front + length bytes)
+
+-- They grew up to the one at an index, and the others stay.
+abbrev pub Put : (old new : Spans) (index offset : ℕ) → List ℕ → Type 0
+Put old new index offset bytes = (grown : Spans) × (new ≡ grown ++ drop index old) × Grown (take index old) grown offset bytes

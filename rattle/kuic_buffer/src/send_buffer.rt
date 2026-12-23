@@ -26,6 +26,7 @@ pub struct SendBuffer {
     retransmits: RangeSet,
     ghost whole: { specs.Tiles acked offset pieces },
     ghost ordered: { acked ≤ unsent × unsent ≤ offset × offset < types.send_buffer-MOST },
+    ghost apart: { specs.Apart acks × specs.Apart retransmits },
     ghost ahead: { (x : ℕ) → specs.covers acks x ≡ true → acked < x × x < unsent },
     ghost lost: { (x : ℕ) → specs.covers retransmits x ≡ true → acked ≤ x × x < unsent × specs.covers acks x ≡ false },
 }
@@ -101,7 +102,7 @@ impl SendBuffer {
             if rest.len() as u64 >= MOST - self.offset {
                 return done;
             }
-            let count = push(&mut self.pieces, self.offset, rest);
+            let count = self.pieces.put(self.pieces.len(), self.offset, rest);
             if count == 0 {
                 return done;
             }
@@ -321,17 +322,4 @@ impl SendBuffer {
     pub fn allocated(&self) -> u64 {
         self.pieces.allocated()
     }
-}
-
-/// Puts bytes after the last piece, or in it. Returns how many of them.
-#[total]
-fn push(pieces: &mut Pieces, offset: u64, bytes: &[u8]) -> usize {
-    let len = pieces.len();
-    if len > 0 {
-        let count = pieces.extend(len - 1, bytes);
-        if count > 0 {
-            return count;
-        }
-    }
-    pieces.insert(len, offset, bytes)
 }

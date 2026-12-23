@@ -30,7 +30,7 @@ fn byte(offset: u64) -> u8 {
 
 fn stream(start: u64, len: u64) -> Vec<u8> {
     let mut out = Vec::new();
-    for offset in start..start + len {
+    for offset in start..start.saturating_add(len) {
         out.push(byte(offset));
     }
     out
@@ -50,7 +50,7 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
         rest = more;
         let [operation, a, b, c] = *step;
         let read = it.bytes_read();
-        let near = read + (a % 64) as u64;
+        let near = read.saturating_add((a % 64) as u64);
         match operation % 32 {
             0..=13 => {
                 // Some start before what was read.
@@ -58,11 +58,11 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
                 buffers::insert(&mut it, offset, &stream(offset, length(c)));
             }
             14..=16 => {
-                let offset = read + a as u64 * 200 + b as u64 % 8;
+                let offset = read.saturating_add(a as u64 * 200 + b as u64 % 8);
                 buffers::insert(&mut it, offset, &stream(offset, length(c)));
             }
             17..=24 => {
-                let mut left = length(b) as usize;
+                let mut left = usize::try_from(length(b)).unwrap_or(0);
                 'read: while left > 0 {
                     let Some(chunk) = buffers::read(&mut it, left) else {
                         hash = fold(hash, 7);
@@ -73,7 +73,7 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
                 }
             }
             25 => it.truncate(near),
-            26 => it.truncate(read + a as u64 * 200),
+            26 => it.truncate(read.saturating_add(a as u64 * 200)),
             27 => {
                 if b < 32 {
                     it.clear();
@@ -82,7 +82,7 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
             28..=30 => {
                 // Gaps between single bytes.
                 for index in 0..(b % 32) as u64 {
-                    let offset = near + index * (2 + (c % 3) as u64);
+                    let offset = near.saturating_add(index * (2 + (c % 3) as u64));
                     buffers::insert(&mut it, offset, &stream(offset, 1));
                 }
             }
@@ -90,7 +90,7 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
                 // So many that both leave their pieces for a window.
                 if b < 24 {
                     for index in 0..2100 {
-                        let offset = near + index * 2;
+                        let offset = near.saturating_add(index * 2);
                         buffers::insert(&mut it, offset, &stream(offset, 1));
                     }
                 }
@@ -100,7 +100,7 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
         hash = fold(hash, it.unread_before(near));
         // For an end that was read, `kuic` has two answers: its pieces say no if a gap follows, and its window yes. It never
         // asks that.
-        for end in [near, read + c as u64] {
+        for end in [near, read.saturating_add(c as u64)] {
             if it.bytes_read() < end {
                 hash = fold_flag(hash, it.is_contiguous_to(end));
             }
@@ -116,8 +116,8 @@ pub fn assembler_cases(bytes: &[u8]) -> u64 {
 fn part(it: &SendBuffer, a: u8, b: u8) -> (u64, u64) {
     let from = it.acked().saturating_sub(4);
     let sent = it.sent();
-    let start = (from + (a % 64) as u64).min(sent);
-    (start, (start + length(b)).min(sent))
+    let start = from.saturating_add((a % 64) as u64).min(sent);
+    (start, start.saturating_add(length(b)).min(sent))
 }
 
 /// Writes a stream, sends it, and gets it acknowledged or lost.

@@ -2597,7 +2597,7 @@ struct CycleMax {
 }
 
 impl CycleMax {
-    /// Takes `rate` into the current cycle, rounded, and returns whether that raised its maximum
+    /// Takes `rate` into the current cycle, rounded, and returns whether it was above its maximum
     ///
     /// That is whole, so a rate no higher than it rounds to no more.
     #[inline(always)]

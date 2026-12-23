@@ -252,6 +252,8 @@ impl Cubic {
     }
 
     /// Reduces the window for a congestion event whose newest packet was sent at `sent`.
+    #[cold]
+    #[inline(never)]
     fn on_congestion(
         &mut self,
         now: Instant,

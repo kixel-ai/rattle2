@@ -11600,6 +11600,7 @@ fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
 }
 
 fn "kongest::cubic::impl-Cubic::on_congestion"(_0: non_null, _1: t0, _2: t0, _3: bool, _4: bool) -> unit {
+    hint inline_never cold
     term t0 = kio::clock::Instant
     term t1 = kongest::cubic::Cubic
     term t2 = kongest::cubic::State

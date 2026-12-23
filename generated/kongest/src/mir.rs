@@ -10791,6 +10791,8 @@ pub unsafe fn f290_len(mut _0: T81_RefSlice) -> usize {
 }
 
 /// `kongest::cubic::impl-Cubic::on_congestion`
+#[inline(never)]
+#[cold]
 pub unsafe fn f291_on_congestion(mut _0: *mut u8, mut _1: T4_Instant, mut _2: T4_Instant, mut _3: bool, mut _4: bool) -> () {
     let mut _5: f64;
     let mut _6: bool;

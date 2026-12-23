@@ -1,0 +1,55 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/moq_wire/mir"
+
+# What safe Rust can call.
+exports = [
+  "moq_wire::lite",
+  "moq_wire::ietf",
+  "moq_wire::clock",
+  "moq_wire::ledger",
+  "moq_wire::paths",
+  "moq_wire::times",
+  "moq_wire::codes",
+  "moq_wire::objects",
+  "moq_wire::options",
+  "moq_wire::ranges",
+  "moq_wire::requests",
+  "moq_wire::adverts",
+  "moq_wire::sessions",
+  "moq_wire::announces",
+  "moq_wire::lite_cases",
+  "moq_wire::ietf_cases",
+  "moq_wire::clock_cases",
+  "moq_wire::ledger_cases",
+  "moq_wire::paths_cases",
+  "moq_wire::times_cases",
+  "moq_wire::codes_cases",
+  "moq_wire::objects_cases",
+  "moq_wire::options_cases",
+  "moq_wire::ranges_cases",
+  "moq_wire::requests_cases",
+  "moq_wire::adverts_cases",
+  "moq_wire::sessions_cases",
+  "moq_wire::announces_cases",
+  "moq_wire::impl-Decoded::consumed",
+  "moq_wire::impl-Decoded::written",
+  "moq_wire::impl-Trace::bytes",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_wire::lite_cases",
+  "moq_wire::ietf_cases",
+  "moq_wire::clock_cases",
+  "moq_wire::ledger_cases",
+  "moq_wire::paths_cases",
+  "moq_wire::times_cases",
+  "moq_wire::codes_cases",
+  "moq_wire::objects_cases",
+  "moq_wire::options_cases",
+  "moq_wire::ranges_cases",
+  "moq_wire::requests_cases",
+  "moq_wire::adverts_cases",
+  "moq_wire::sessions_cases",
+  "moq_wire::announces_cases",
+]

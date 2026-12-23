@@ -1,0 +1,99 @@
+//! Paths and prefixes on the wire.
+
+pub use kixel_net::path::{Error, MAX_BYTES, MAX_PARTS, Path};
+pub use kixel_net::{Prefix, Prefixes};
+
+use crate::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// TEMPORARY MIGRATION, as in moq-net: the segments that the previous release counts, which splits at every `/`,
+/// escaped or not.
+pub fn wire_depth(path: &str) -> usize
+    ensures { result ≡ specs.wire_depth path.now }
+{
+    if path.is_empty() {
+        return 0;
+    }
+    let mut depth: usize = 1;
+    for &byte in path.as_bytes() {
+        if byte == b'/' {
+            depth += 1;
+        }
+    }
+    depth
+}
+
+/// Reads a path.
+pub fn decode_path(r: &mut Decoder<'_>) -> Result<Path, DecodeError>
+    ensures took { specs.Took r result }
+    ensures inverse {
+        (text rest : List ℕ) → r.old.buf.now ≡ specs.prefixed r.old.form text ++ rest
+        → specs.IsText r.old.form text → specs.IsWirePath text → specs.Gives r result (record { text = text }) rest
+    }
+{
+    // Borrowed from the wire bytes, so the path's own copy is the only one.
+    let text = r.str()?;
+    let path = Path::new(text)?;
+    if wire_depth(text) > MAX_PARTS {
+        return Err(DecodeError::BoundsExceeded);
+    }
+    Ok(path)
+}
+
+/// Writes a path.
+pub fn encode_path(w: &mut Encoder, path: &Path) -> Result<(), EncodeError>
+    ensures wrote { specs.Encoded w result (specs.prefixed w.old.form path.now.text) }
+    ensures fits { result ≡ Ok tt → specs.IsText w.old.form path.now.text × (specs.wire_depth path.now.text ≤ 32) }
+{
+    if wire_depth(path.as_str()) > MAX_PARTS {
+        return Err(EncodeError::BoundsExceeded);
+    }
+    w.string(path.as_str())
+}
+
+/// Reads a set of prefixes.
+pub fn decode_prefixes(r: &mut Decoder<'_>) -> Result<Prefixes, DecodeError>
+    ensures kept { specs.Kept r }
+{
+    let count = r.varint()?;
+    // No preallocation: the count is peer-controlled, and the message size limit is what bounds how many prefixes
+    // actually fit.
+    let mut prefixes = Vec::new();
+    for _ in 0..count {
+        // A wildcard is refused like any other malformed prefix.
+        let text = r.str()?;
+        if text.len() > MAX_BYTES {
+            return Err(DecodeError::InvalidValue);
+        }
+        match text.parse::<Prefix>() {
+            Ok(prefix) => prefixes.push(prefix),
+            Err(_) => return Err(DecodeError::InvalidValue),
+        }
+    }
+    // Reduce once, in one sort, so a peer's count never turns into quadratic work.
+    Ok(Prefixes::from_vec(prefixes))
+}
+
+/// Writes a set of prefixes.
+pub fn encode_prefixes(w: &mut Encoder, prefixes: &Prefixes) -> Result<(), EncodeError>
+    ensures grew { specs.Grew w }
+{
+    w.varint(prefixes.len() as u64)?;
+    for prefix in prefixes.as_slice() {
+        if prefix.as_str().len() > MAX_BYTES {
+            return Err(EncodeError::BoundsExceeded);
+        }
+        w.string(prefix.as_str())?;
+    }
+    Ok(())
+}
+
+impl From<Error> for DecodeError {
+    fn from(err: Error) -> DecodeError {
+        match err {
+            Error::TooLong | Error::TooDeep => DecodeError::BoundsExceeded,
+            Error::EmptySegment | Error::InvalidEscape | Error::Wildcard | Error::Navigation | Error::ControlChar => {
+                DecodeError::InvalidValue
+            }
+        }
+    }
+}

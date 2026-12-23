@@ -1,0 +1,137 @@
+-- The bytes of the ranges that lite-07 asks for, and of SUBSCRIBE.
+
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.core.types use time-Duration as Duration
+from Rattle.moq_coding.specs use Every, Fits, Form, IsText, IsWirePath, each, flag, prefixed, since_7, varint
+from Rattle.moq_coding.types use Ascending, Descending, Order, lite-Version as Version
+from Rattle.moq_lite.specs.Fields use IsPriority, KeepsNode, KeepsPin, NodeFits, PinFits, node, pin, priority_byte
+from Rattle.moq_lite.types use
+    Absolute, Joined, Live, Time, ranges-Anchor as Anchor, ranges-Policy as Policy, ranges-Range as Range,
+    subscribe-Subscribe as Subscribe
+from RattleIntegers.Integer use pos
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Priority and order
+
+abbrev pub order_byte : Order → ℕ
+order_byte Descending = 0
+order_byte Ascending = 1
+
+abbrev pub policy : Policy → List ℕ
+policy it = [ priority_byte it.priority, order_byte it.order ]
+
+abbrev pub policy_of : Range → Policy
+policy_of it = record { priority = it.priority; order = it.order; }
+
+-- Whether a group sent at the first already serves one asked at the second.
+abbrev pub covers : Policy → Policy → Bool
+covers top next =
+    ltb (priority_byte next.priority) (priority_byte top.priority)
+    || (eqb (priority_byte top.priority) (priority_byte next.priority)
+      && (eqb (order_byte top.order) (order_byte next.order) || eqb (order_byte top.order) 0))
+
+-- The most urgent of ranges, after those that gave `top`.
+unfoldable pub urgent : Option Policy → List Range → Option Policy
+urgent top [] = top
+urgent none (it ∷ rest) = urgent (some (policy_of it)) rest
+urgent (some top) (it ∷ rest) = urgent (some (cond (covers top (policy_of it)) top (policy_of it))) rest
+
+abbrev pub or_default : Option Policy → Policy
+or_default none = record { priority = pos 0; order = Descending; }
+or_default (some it) = it
+
+-- What ranges ask as a whole.
+abbrev pub asked : List Range → Policy
+asked all = or_default (urgent none all)
+
+-- ---- How far a live join may lag
+
+-- In whole milliseconds, rounded up.
+abbrev pub millis_up : Duration → ℕ
+millis_up it = (nanos it + 999999) / 1000000
+
+-- One more than it has milliseconds, as 0 says no limit.
+abbrev pub limit : Option Duration → ℕ
+limit none = 0
+limit (some it) = min (millis_up it + 1) 0xffffffffffffffff
+
+-- The wire has only whole milliseconds, and only this many. Every duration has less than a second of nanoseconds.
+abbrev pub IsWhole : Option Duration → Type 0
+IsWhole none = Unit {0}
+IsWhole (some it) =
+    (it.nanos < 1000000000) × (nanos it ≡ nanos it / 1000000 * 1000000) × (nanos it / 1000000 < 0xffffffffffffffff)
+
+abbrev pub LimitFits : Form → Option Duration → Type 0
+LimitFits form it = IsWhole it × Fits form (limit it)
+
+-- ---- Where a range starts or ends
+
+abbrev pub anchor : Form → Option Anchor → List ℕ
+anchor form none = varint form 0
+anchor form (some (Time time)) = varint form 1 ++ varint form time
+anchor form (some (Absolute at)) = varint form 2 ++ (varint form at.group ++ varint form at.frame)
+anchor form (some (Live least most)) = varint form 3 ++ (varint form (limit least) ++ varint form (limit most))
+anchor form (some (Joined at most)) =
+    varint form 4 ++ (varint form at.group ++ (varint form at.frame ++ varint form (limit most)))
+
+abbrev pub KeepsAnchor : Option Anchor → Type 0
+KeepsAnchor none = Unit {0}
+KeepsAnchor (some (Time _)) = Unit {0}
+KeepsAnchor (some (Absolute _)) = Unit {0}
+KeepsAnchor (some (Live least most)) = IsWhole least × IsWhole most
+KeepsAnchor (some (Joined _ most)) = IsWhole most
+
+-- Only a start may follow the live edge.
+abbrev pub IsAnchor : Form → Bool → Option Anchor → Type 0
+IsAnchor form is_end none = Unit {0}
+IsAnchor form is_end (some (Time time)) = Fits form time
+IsAnchor form is_end (some (Absolute at)) = Fits form at.group × Fits form at.frame
+IsAnchor form is_end (some (Live least most)) = (is_end ≡ false) × LimitFits form least × LimitFits form most
+IsAnchor form is_end (some (Joined at most)) =
+    (is_end ≡ false) × Fits form at.group × Fits form at.frame × LimitFits form most
+
+-- ---- Ranges
+
+abbrev pub range : Form → Range → List ℕ
+range form it = policy (policy_of it) ++ (anchor form it.start ++ anchor form it.end)
+
+abbrev pub KeepsRange : Range → Type 0
+KeepsRange it = KeepsAnchor it.start × KeepsAnchor it.end
+
+abbrev pub IsRange : Form → Range → Type 0
+IsRange form it = IsPriority it.priority × IsAnchor form false it.start × IsAnchor form true it.end
+
+abbrev pub ranges : Form → List Range → List ℕ
+ranges form all = varint form (length all) ++ each (range form) all
+
+abbrev pub RangesFit : Form → List Range → Type 0
+RangesFit form all = Fits form (length all) × Every (IsRange form) all
+
+-- ---- SUBSCRIBE, since lite-07
+
+abbrev pub subscribe : Subscribe → Version → Form → List ℕ
+subscribe it version form =
+    varint form it.id ++ (prefixed form it.broadcast.text ++ (pin version form it.identity ++ (node version form it.node
+      ++ (prefixed form it.track.now ++ (ranges form it.ranges ++ (flag it.meta ∷ []))))))
+
+-- Lite-07 writes neither the priority nor the order of a whole subscription: a receiver takes them from its ranges.
+abbrev pub IsAsked : Subscribe → Type 0
+IsAsked it =
+    (it.max_delay ≡ none) × (it.priority ≡ (asked it.ranges).priority) × (it.order ≡ (asked it.ranges).order)
+
+abbrev pub KeepsSubscribe : Subscribe → Version → Type 0
+KeepsSubscribe it version =
+    IsWirePath it.broadcast.text × KeepsPin version it.identity × KeepsNode version it.node × IsAsked it
+    × Every KeepsRange it.ranges
+
+abbrev pub IsSubscribe : Subscribe → Version → Form → Type 0
+IsSubscribe it version form =
+    (since_7 version ≡ true) × Fits form it.id × IsText form it.broadcast.text × IsWirePath it.broadcast.text
+    × PinFits version form it.identity × NodeFits version form it.node × IsText form it.track.now × IsAsked it
+    × RangesFit form it.ranges × (1 ≤ length it.ranges)

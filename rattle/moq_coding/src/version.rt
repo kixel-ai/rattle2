@@ -1,0 +1,266 @@
+//! The versions of either protocol.
+
+use std::fmt;
+use std::str::FromStr;
+
+use crate::coding::{self, DecodeError, Decoder, EncodeError, Encoder, Form};
+use crate::{SessionError, StreamError, ietf, lite};
+
+/// The versions of moq-lite and moq-transport that this supports, most preferred first.
+const ALL: [Version; 12] = [
+    Version::Lite(lite::Version::Lite08),
+    Version::Lite(lite::Version::Lite07),
+    Version::Lite(lite::Version::Lite06),
+    Version::Lite(lite::Version::Lite05),
+    Version::Lite(lite::Version::Lite04),
+    Version::Lite(lite::Version::Lite03),
+    Version::Lite(lite::Version::Lite02),
+    Version::Lite(lite::Version::Lite01),
+    Version::Ietf(ietf::Version::Draft23),
+    Version::Ietf(ietf::Version::Draft22),
+    Version::Ietf(ietf::Version::Draft20),
+    Version::Ietf(ietf::Version::Draft18),
+];
+
+const ALPN_LITE: &str = "moql";
+
+/// A MoQ protocol version, which selects moq-lite or moq-transport.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
+pub enum Version {
+    /// A version of moq-lite.
+    Lite(lite::Version),
+    /// A draft of moq-transport.
+    Ietf(ietf::Version),
+}
+
+impl Version {
+    /// The code to close a session with.
+    pub fn session_code(self, error: &SessionError) -> u32 {
+        match self {
+            Version::Lite(_) => lite::to_session_code(error),
+            Version::Ietf(_) => ietf::to_session_code(error),
+        }
+    }
+
+    /// Read the code that the peer closed a session with.
+    pub fn decode_session_code(self, code: u32) -> SessionError {
+        match self {
+            Version::Lite(_) => SessionError::from_code(code),
+            Version::Ietf(_) => ietf::from_session_code(code),
+        }
+    }
+
+    /// The code to reset a stream, or send STOP_SENDING, with.
+    pub fn stream_code(self, error: &StreamError) -> u32 {
+        match self {
+            Version::Lite(_) => error.to_code(),
+            Version::Ietf(_) => ietf::to_stream_code(error),
+        }
+    }
+
+    /// Read a code the peer reset a stream (or sent STOP_SENDING) with.
+    pub fn decode_stream_code(self, code: u32) -> StreamError {
+        match self {
+            Version::Lite(_) => StreamError::from_code(code),
+            Version::Ietf(_) => ietf::from_stream_code(code),
+        }
+    }
+
+    /// Whether a credential can go in the SETUP.
+    pub fn has_setup_token(self) -> bool {
+        match self {
+            Version::Lite(version) => version.has_auth(),
+            Version::Ietf(_) => true,
+        }
+    }
+
+    /// Whether a request path can go in the SETUP.
+    pub fn has_request_path(self) -> bool {
+        match self {
+            Version::Lite(version) => version.has_setup_stream(),
+            Version::Ietf(_) => true,
+        }
+    }
+
+    /// The name, the code in a SETUP, and the ALPN.
+    fn info(self) -> (&'static str, u64, &'static str) {
+        match self {
+            Version::Lite(lite::Version::Lite01) => ("moq-lite-01", 0xff0dad01, ALPN_LITE),
+            Version::Lite(lite::Version::Lite02) => ("moq-lite-02", 0xff0dad02, ALPN_LITE),
+            Version::Lite(lite::Version::Lite03) => ("moq-lite-03", 0xff0dad03, "moq-lite-03"),
+            Version::Lite(lite::Version::Lite04) => ("moq-lite-04", 0xff0dad04, "moq-lite-04"),
+            Version::Lite(lite::Version::Lite05) => ("moq-lite-05", 0xff0dad05, "moq-lite-05"),
+            Version::Lite(lite::Version::Lite06) => ("moq-lite-06", 0xff0dad06, "moq-lite-06"),
+            Version::Lite(lite::Version::Lite07) => ("moq-lite-07", 0xff0dad07, "moq-lite-07"),
+            Version::Lite(lite::Version::Lite08) => ("moq-lite-08-wip", 0xff0dad08, "moq-lite-08-wip"),
+            Version::Ietf(ietf::Version::Draft18) => ("moq-transport-18", 0xff000012, "moqt-18"),
+            Version::Ietf(ietf::Version::Draft20) => ("moq-transport-20", 0xff000014, "moqt-20"),
+            Version::Ietf(ietf::Version::Draft22) => ("moq-transport-22", 0xff000016, "moqt-22"),
+            Version::Ietf(ietf::Version::Draft23) => ("moq-transport-23", 0xff000017, "moqt-23"),
+        }
+    }
+
+    /// The name, such as `moq-lite-07`.
+    pub fn as_str(self) -> &'static str {
+        self.info().0
+    }
+
+    /// The version of this code in a SETUP.
+    pub fn from_code(code: u64) -> Option<Version> {
+        for version in ALL {
+            if version.code() == code {
+                return Some(version);
+            }
+        }
+        None
+    }
+
+    /// The code in a SETUP.
+    pub fn code(self) -> u64 {
+        self.info().1
+    }
+
+    /// The ALPN that offers this version.
+    pub fn alpn(self) -> &'static str {
+        self.info().2
+    }
+
+    /// The version that an ALPN names on its own, without a SETUP.
+    pub fn pinned(alpn: &str) -> Option<Version> {
+        if alpn == ALPN_LITE {
+            return None;
+        }
+        for version in ALL {
+            if version.alpn() == alpn {
+                return Some(version);
+            }
+        }
+        None
+    }
+
+    /// Whether a SETUP that picked this version hands the session to the version's own code.
+    pub fn hands_off(self) -> bool {
+        match self {
+            Version::Lite(version) => !matches!(version, lite::Version::Lite01 | lite::Version::Lite02),
+            Version::Ietf(_) => false,
+        }
+    }
+
+    /// Whether this is a version of moq-lite.
+    pub fn is_lite(self) -> bool {
+        matches!(self, Version::Lite(_))
+    }
+
+    /// How this version lays out a varint.
+    pub fn form(self) -> Form {
+        match self {
+            Version::Lite(version) => version.form(),
+            Version::Ietf(version) => version.form(),
+        }
+    }
+
+    /// Reads a version's code, which has to be a known one.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<Version, DecodeError>
+        ensures kept { specs.Kept r }
+    {
+        Version::from_code(r.varint()?).ok_or(DecodeError::InvalidValue)
+    }
+
+    /// Writes the version's code.
+    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { specs.Grew w }
+    {
+        w.varint(self.code())
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The name is not a version's.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct UnknownVersion;
+
+impl FromStr for Version {
+    type Err = UnknownVersion;
+
+    fn from_str(name: &str) -> Result<Version, UnknownVersion> {
+        for version in ALL {
+            if version.as_str() == name {
+                return Ok(version);
+            }
+        }
+        Err(UnknownVersion)
+    }
+}
+
+/// A set of versions, most preferred first.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Versions {
+    versions: Vec<Version>,
+}
+
+impl Versions {
+    /// These versions, in this order.
+    pub fn new(versions: Vec<Version>) -> Versions {
+        Versions { versions }
+    }
+
+    /// The ALPNs to offer, each once.
+    pub fn alpns(&self) -> Vec<&'static str> {
+        let mut alpns: Vec<&'static str> = Vec::new();
+        for version in self.versions.iter() {
+            let alpn = version.alpn();
+            if !alpns.contains(&alpn) {
+                alpns.push(alpn);
+            }
+        }
+        alpns
+    }
+
+    /// Only the versions of moq-lite, if there is one.
+    pub fn lite(&self) -> Option<Versions> {
+        let mut versions = Vec::new();
+        for version in self.versions.iter() {
+            if version.is_lite() {
+                versions.push(*version);
+            }
+        }
+        if versions.is_empty() { None } else { Some(Versions { versions }) }
+    }
+
+    /// Whether the set has this version.
+    pub fn contains(&self, version: Version) -> bool {
+        self.versions.contains(&version)
+    }
+
+    /// The versions, in order.
+    pub fn as_slice(&self) -> &[Version] {
+        &self.versions
+    }
+
+    /// The codes to offer in a SETUP.
+    pub fn codes(&self) -> coding::Versions {
+        let mut codes = Vec::new();
+        for version in self.versions.iter() {
+            codes.push(version.code());
+        }
+        coding::Versions::new(codes)
+    }
+}
+
+impl Default for Versions {
+    /// Every version but the ones that are still in progress.
+    fn default() -> Versions {
+        let mut versions = Vec::new();
+        for version in ALL {
+            if !matches!(version, Version::Lite(lite::Version::Lite08) | Version::Ietf(ietf::Version::Draft23)) {
+                versions.push(version);
+            }
+        }
+        Versions { versions }
+    }
+}

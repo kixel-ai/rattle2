@@ -1,0 +1,202 @@
+//! The messages of the Tracks Stream.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::path::{decode_path, encode_path};
+use moq_coding::{Identity, Path};
+
+use crate::identity::{decode_node, decode_pin, encode_node, encode_pin};
+use crate::message::{MAX_MESSAGE_SIZE, decode, decode_size, encode, fill, finish};
+use crate::route::NodeName;
+use crate::{DatagramsInfo, Message, TrackInfo, Version};
+
+const TRACKS_ADD: u64 = 0x0;
+const TRACKS_REMOVE: u64 = 0x1;
+const TRACKS_FINISH: u64 = 0x2;
+const SYNCED: u64 = 0x4;
+const TRACKS_INCOMPLETE: u64 = 0x5;
+
+/// Sent by the subscriber on a Tracks Stream (0x8) to list one broadcast's tracks.
+///
+/// Lite07+ only.
+#[derive(Clone, Debug, Drop)]
+pub struct Tracks {
+    pub broadcast: Path,
+    /// The identity the subscriber expects.
+    pub identity: Option<Identity>,
+    /// The forwarding node whose claim the request follows, or `None` for whichever the publisher selects.
+    pub node: Option<NodeName>,
+}
+
+impl<'a> Message<'a> for Tracks {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.tracks };
+    ghost Keeps = { specs.KeepsTracks };
+    ghost Carries = { specs.IsTracks };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_tracks() {
+            return Err(EncodeError::Version);
+        }
+        encode_path(w, &self.broadcast)?;
+        encode_pin(w, version, &self.identity)?;
+        encode_node(w, version, self.node)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Tracks, DecodeError> {
+        if !version.has_tracks() {
+            return Err(DecodeError::Version);
+        }
+        let broadcast = decode_path(r)?;
+        let identity = decode_pin(r, version)?;
+        Ok(Tracks { broadcast, identity, node: decode_node(r, version)? })
+    }
+}
+
+/// What a track carries.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Kind {
+    /// Groups of frames.
+    Track,
+    /// Datagrams.
+    Datagrams,
+}
+
+impl Kind {
+    /// Writes the kind's number.
+    fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        w.varint(match self {
+            Kind::Track => 0,
+            Kind::Datagrams => 1,
+        })
+    }
+
+    /// Reads the kind's number.
+    fn decode(r: &mut Decoder<'_>) -> Result<Kind, DecodeError> {
+        match r.varint()? {
+            0 => Ok(Kind::Track),
+            1 => Ok(Kind::Datagrams),
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+}
+
+/// A listed track's info on a Tracks Stream, whose variant is its kind: what the request for that kind of track would
+/// answer.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Listed {
+    /// A track of groups, with the TRACK_INFO a Track Stream would answer.
+    Track(TrackInfo),
+    /// A datagram track, with the DATAGRAMS_INFO a Datagrams Stream would answer.
+    Datagrams(DatagramsInfo),
+}
+
+impl Listed {
+    /// The kind of track this info is for.
+    pub fn kind(&self) -> Kind {
+        match self {
+            Listed::Track(_) => Kind::Track,
+            Listed::Datagrams(_) => Kind::Datagrams,
+        }
+    }
+}
+
+/// One event the publisher sends on a Tracks Stream, each a type, then a size-prefixed body. A name is listed at most once
+/// per kind.
+///
+/// Lite07+ only.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum TracksEvent<'a> {
+    /// TRACKS_ADD: a listed track, with its kind and info.
+    Added { name: &'a str, info: Listed },
+    /// TRACKS_REMOVE: a track named by an earlier TRACKS_ADD is no longer listed, unfinished.
+    Removed { kind: Kind, name: &'a str },
+    /// TRACKS_FINISH: a track named by an earlier TRACKS_ADD is no longer listed because it finished.
+    Finished { kind: Kind, name: &'a str },
+    /// SYNCED: every track this hop listed once its listing was complete, and still lists, was sent; a relay's listing
+    /// completes on its moq-lite upstream's SYNCED, while one over a moq-transport upstream completes at once with the
+    /// tracks this hop already knows.
+    Synced,
+    /// TRACKS_INCOMPLETE: keep the listed names until reconciliation.
+    Incomplete,
+}
+
+impl<'a> TracksEvent<'a> {
+    /// Writes the type, then the size and the body.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        if !version.has_tracks() {
+            return Err(EncodeError::Version);
+        }
+        w.varint(match self {
+            TracksEvent::Added { .. } => TRACKS_ADD,
+            TracksEvent::Removed { .. } => TRACKS_REMOVE,
+            TracksEvent::Finished { .. } => TRACKS_FINISH,
+            TracksEvent::Synced => SYNCED,
+            TracksEvent::Incomplete => TRACKS_INCOMPLETE,
+        })?;
+        let prefix = w.prefix();
+        match self.encode_body(w, version) {
+            Ok(()) => fill(w, prefix, MAX_MESSAGE_SIZE),
+            Err(err) => {
+                w.discard(prefix);
+                Err(err)
+            }
+        }
+    }
+
+    fn encode_body(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        match self {
+            TracksEvent::Added { name, info } => {
+                info.kind().encode(w)?;
+                w.string(name)?;
+                match info {
+                    Listed::Track(info) => encode(info, w, version),
+                    Listed::Datagrams(info) => encode(info, w, version),
+                }
+            }
+            TracksEvent::Removed { kind, name } | TracksEvent::Finished { kind, name } => {
+                kind.encode(w)?;
+                w.string(name)
+            }
+            TracksEvent::Synced | TracksEvent::Incomplete => Ok(()),
+        }
+    }
+
+    /// Reads the type, then the size and the body.
+    pub fn decode(r: &mut Decoder<'a>, version: Version) -> Result<TracksEvent<'a>, DecodeError> {
+        if !version.has_tracks() {
+            return Err(DecodeError::Version);
+        }
+        let kind = r.varint()?;
+        let size = decode_size(r, MAX_MESSAGE_SIZE)?;
+        let mut body = r.sub(size)?;
+        let read = TracksEvent::decode_body(&mut body, kind, version);
+        finish(&body, read)
+    }
+
+    fn decode_body(r: &mut Decoder<'a>, kind: u64, version: Version) -> Result<TracksEvent<'a>, DecodeError> {
+        match kind {
+            TRACKS_ADD => {
+                let kind = Kind::decode(r)?;
+                let name = r.str()?;
+                let info = match kind {
+                    Kind::Track => Listed::Track(decode(r, version)?),
+                    Kind::Datagrams => Listed::Datagrams(decode(r, version)?),
+                };
+                Ok(TracksEvent::Added { name, info })
+            }
+            TRACKS_REMOVE => Ok(TracksEvent::Removed { kind: Kind::decode(r)?, name: r.str()? }),
+            TRACKS_FINISH => Ok(TracksEvent::Finished { kind: Kind::decode(r)?, name: r.str()? }),
+            SYNCED => Ok(TracksEvent::Synced),
+            TRACKS_INCOMPLETE => Ok(TracksEvent::Incomplete),
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+}

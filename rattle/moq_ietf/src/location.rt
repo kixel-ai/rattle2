@@ -1,0 +1,37 @@
+//! Where an object is in a track.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// The group and object that a location names.
+#[derive(Default, Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Location {
+    pub group: u64,
+    pub object: u64,
+}
+
+impl Location {
+    /// Writes the group, then the object.
+    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+        ensures wrote { coding.Encoded w result (specs.location w.old.form self) }
+        ensures fits { result ≡ Ok tt → specs.LocationFits w.old.form self }
+    {
+        w.varint(self.group)?;
+        w.varint(self.object)
+    }
+
+    /// Reads the group, then the object.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<Location, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (value : _) (rest : List ℕ) → r.old.buf.now ≡ specs.location r.old.form value ++ rest
+            → specs.LocationFits r.old.form value → coding.Gives r result value rest
+        }
+    {
+        let group = r.varint()?;
+        let object = r.varint()?;
+        Ok(Location { group, object })
+    }
+}

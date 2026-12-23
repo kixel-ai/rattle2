@@ -1,0 +1,174 @@
+-- The bytes of the fields that messages share.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.moq_coding.specs use Fits, Form, IsText, flag, from_option, prefixed, since_4, since_6, since_7, varint
+from Rattle.moq_coding.types use hop-Hop as Hop, lite-Version as Version, time-Timescale as Timescale
+from Rattle.moq_lite.types use
+    route-NodeName as NodeName, stream-ControlType as ControlType, stream-DataType as DataType, subscribe-Edge as Edge,
+    subscribe-Groups as Groups, Announce, Auth, Datagrams, Empty, Fetch, Goaway, Group, Largest, Probe, Session, Setup,
+    Subscribe, Track, Tracks, Unknown
+from RattleIntegers.Integer use ℤ, negsuc, pos
+from native.Bool use leb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- A message can have this body.
+abbrev pub IsBody : ℕ → Form → List ℕ → Type 0
+IsBody max form body = Fits form (length body) × (length body ≤ max)
+
+-- ---- Priorities
+
+abbrev pub priority_byte : ℤ → ℕ
+priority_byte (pos n) = 128 + n
+priority_byte (negsuc n) = 127 - n
+
+abbrev pub IsPriority : ℤ → Type 0
+IsPriority (pos n) = n < 128
+IsPriority (negsuc n) = n < 128
+
+-- ---- Numbers that may be missing
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero none = 0
+or_zero (some value) = value
+
+abbrev pub IsSet : Option ℕ → Type 0
+IsSet none = Unit {0}
+IsSet (some value) = 1 ≤ value
+
+-- An estimate of 0 is written as 1.
+abbrev pub estimate : Option ℕ → ℕ
+estimate none = 0
+estimate (some value) = cond (leb 1 value) value 1
+
+abbrev pub scale : Option Timescale → ℕ
+scale none = 0
+scale (some it) = it.units
+
+abbrev pub IsScale : Option Timescale → Type 0
+IsScale none = Unit {0}
+IsScale (some it) = (1 ≤ it.units) × (it.units < 0x4000000000000000)
+
+-- ---- Identities and nodes
+
+abbrev pub pin : Version → Form → Option Identity → List ℕ
+pin version form none = cond (since_7 version) (varint form 0 ++ (0 ∷ [])) []
+pin version form (some it) = cond (since_7 version) (prefixed form it.text ++ (flag it.minted ∷ [])) []
+
+abbrev pub PinFits : Version → Form → Option Identity → Type 0
+PinFits version form none = Unit {0}
+PinFits version form (some it) =
+    (since_7 version ≡ true) × IsText form it.text × (1 ≤ length it.text) × (length it.text ≤ 256)
+
+abbrev pub KeepsPin : Version → Option Identity → Type 0
+KeepsPin version none = Unit {0}
+KeepsPin version (some it) = (since_7 version ≡ true) × (1 ≤ length it.text) × (length it.text ≤ 256)
+
+abbrev pub node : Version → Form → Option NodeName → List ℕ
+node version form none = cond (since_7 version) (varint form 0) []
+node version form (some it) = cond (since_7 version) (varint form it.relay.id ++ (flag it.marked ∷ [])) []
+
+abbrev pub NodeFits : Version → Form → Option NodeName → Type 0
+NodeFits version form none = Unit {0}
+NodeFits version form (some it) = (since_7 version ≡ true) × Fits form it.relay.id × (1 ≤ it.relay.id)
+
+abbrev pub KeepsNode : Version → Option NodeName → Type 0
+KeepsNode version none = Unit {0}
+KeepsNode version (some it) = (since_7 version ≡ true) × (1 ≤ it.relay.id)
+
+-- ---- What starts a stream
+
+abbrev pub control_type : ControlType → ℕ
+control_type Session = 0
+control_type Announce = 1
+control_type Subscribe = 2
+control_type Fetch = 3
+control_type Probe = 4
+control_type Goaway = 5
+control_type Track = 6
+control_type Auth = 7
+control_type Tracks = 8
+control_type Datagrams = 9
+
+abbrev pub data_type : DataType → ℕ
+data_type Group = 0
+data_type Setup = 1
+data_type Announce = 3
+
+-- ---- Frames
+
+abbrev pub frames : Version → Form → ℕ → Option ℕ → List ℕ
+frames version form start end = cond (since_6 version) (varint form start ++ varint form (from_option end)) []
+
+abbrev pub IsAfter : ℕ → Option ℕ → Type 0
+IsAfter _ none = Unit {0}
+IsAfter start (some end) = start ≤ end
+
+abbrev pub FramesFit : Version → Form → ℕ → Option ℕ → Type 0
+FramesFit version form start end =
+    Fits form start × Fits form (from_option end)
+    × ((since_6 version ≡ false) → (start ≡ 0) × (end ≡ none))
+
+abbrev pub frame_start : Version → Form → ℕ → List ℕ
+frame_start version form start = cond (since_6 version) (varint form start) []
+
+abbrev pub FrameStartFits : Version → Form → ℕ → Type 0
+FrameStartFits version form start = Fits form start × ((since_6 version ≡ false) → start ≡ 0)
+
+-- Before lite-07 it is signed, and says so in the last bit.
+abbrev pub time_delta : Bool → ℕ → ℕ → ℕ
+time_delta unsigned prev timestamp =
+    cond unsigned (timestamp - prev)
+    (cond (leb prev timestamp) ((timestamp - prev) * 2) ((prev - timestamp - 1) * 2 + 1))
+
+-- ---- Subscriptions
+
+abbrev pub edge : Form → Edge → List ℕ
+edge _ Unknown = 0 ∷ []
+edge _ Empty = 1 ∷ []
+edge form (Largest it) =
+    2 ∷ (varint form it.position.group ++ (varint form it.position.frame ++ (flag it.ended ∷ [])))
+
+abbrev pub EdgeFits : Form → Edge → Type 0
+EdgeFits _ Unknown = Unit {0}
+EdgeFits _ Empty = Unit {0}
+EdgeFits form (Largest it) = Fits form it.position.group × Fits form it.position.frame
+
+-- Since lite-07 the end is written as it is, and before as the last group.
+abbrev pub last_group : Version → Groups → ℕ
+last_group version it = cond (since_7 version) it.end (it.end - 1)
+
+abbrev pub groups : Version → Form → Groups → List ℕ
+groups version form it = varint form it.start ++ varint form (last_group version it)
+
+abbrev pub IsGroups : Version → Form → Groups → Type 0
+IsGroups version form it =
+    Fits form it.start × Fits form (last_group version it) × (it.start ≤ it.end) × (1 ≤ it.end)
+    × (it.end < 0x10000000000000000)
+    × ((since_7 version ≡ true) → it.start < it.end)
+
+-- ---- Announcements
+
+-- Only lite-04 and 05 have the hop to exclude.
+abbrev pub has_excluded : Version → Bool
+has_excluded version = cond (since_4 version) (cond (since_6 version) false true) false
+
+abbrev pub excluded : Version → Form → Hop → List ℕ
+excluded version form it = cond (has_excluded version) (varint form it.id) []
+
+abbrev pub IsExcluded : Version → Form → Hop → Type 0
+IsExcluded version form it = Fits form it.id × ((has_excluded version ≡ false) → it.id ≡ 0)
+
+-- ---- Objects on a hop between relays
+
+abbrev pub object_delta : Option ℕ → ℕ → ℕ
+object_delta none id = id
+object_delta (some prior) id = id - prior - 1
+
+abbrev pub IsNextObject : Option ℕ → ℕ → Type 0
+IsNextObject none _ = Unit {0}
+IsNextObject (some prior) id = prior < id

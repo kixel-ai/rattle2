@@ -1,0 +1,39 @@
+-- Hop chains on the wire.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.moq_coding.specs.Lists use Every, each
+from Rattle.moq_coding.specs.Varint use Fits, varint
+from Rattle.moq_coding.types use LeadingOnes, Quic, coding-varint-Form as Form, hop-Hop as Hop
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- An id that the form can't carry becomes 0.
+abbrev pub hop_id : Form → Hop → ℕ
+hop_id Quic it = cond (ltb it.id 0x4000000000000000) it.id 0
+hop_id LeadingOnes it = it.id
+
+abbrev pub hop : Form → Hop → List ℕ
+hop form it = varint form (hop_id form it)
+
+abbrev pub hops : Form → List Hop → List ℕ
+hops form chain = varint form (length chain) ++ each (hop form) chain
+
+unfoldable pub among : ℕ → List Hop → Bool
+among _ [] = false
+among id (it ∷ rest) = cond (eqb it.id id) true (among id rest)
+
+-- Only 0 may be there twice.
+abbrev pub may_join : Hop → List Hop → Bool
+may_join it before = cond (eqb it.id 0) true (cond (among it.id before) false true)
+
+-- Each may join those before it.
+unfoldable pub Chain : (before : List Hop) → List Hop → Type 0
+Chain _ [] = Unit {0}
+Chain before (it ∷ rest) = (may_join it before ≡ true) × Chain (before ++ [ it ]) rest
+
+-- A receiver takes this chain as it is.
+abbrev pub IsHops : Form → List Hop → Type 0
+IsHops form chain = (length chain ≤ 32) × Chain [] chain × Every (λ it. Fits form it.id) chain

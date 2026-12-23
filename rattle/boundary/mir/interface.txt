@@ -268,3 +268,4 @@ public_type boundary::Column {
 }
 public_impl boundary "TryFrom < u32 >" for "Column"
 public_impl boundary "From < Column >" for "u32"
+crate clock

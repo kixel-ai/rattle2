@@ -1,0 +1,145 @@
+//! What every request has: its number, and its generic answers.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+
+use moq_coding::Error;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::active_count::ACTIVE_COUNT_PARAM;
+use crate::error::{Kind, retry_interval, to_code};
+use crate::{Location, Message, Version};
+
+/// The number of a request. Clients use even ones and servers odd ones.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestId(pub u64);
+
+impl RequestId {
+    /// Gives this number and goes on to the endpoint's next one, or gives `None` if there is no next one.
+    pub fn increment(&mut self) -> Option<RequestId> {
+        let prev = self.0;
+        self.0 = prev.checked_add(2)?;
+        Some(RequestId(prev))
+    }
+
+    /// Writes the number.
+    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (coding.varint w.old.form self.field-0) }
+        ensures fits { result ≡ Ok tt → coding.Fits w.old.form self.field-0 }
+    {
+        w.varint(self.0)
+    }
+
+    /// Reads a number.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<RequestId, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (id : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form id.field-0 ++ rest
+            → coding.Fits r.old.form id.field-0 → coding.Gives r result id rest
+        }
+    {
+        Ok(RequestId(r.varint()?))
+    }
+}
+
+impl fmt::Display for RequestId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+/// REQUEST_OK (0x07): the generic success response for any request, on its own stream.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct RequestOk {
+    /// MoQ Active Count: how many NAMESPACE messages follow before the subscription is synced. Only on the answer to a
+    /// SUBSCRIBE_NAMESPACE, when negotiated.
+    pub active: Option<u64>,
+    /// LARGEST_OBJECT: on the answer to a REQUEST_UPDATE that resumed forwarding, where the subscription now joins.
+    pub largest: Option<Location>,
+}
+
+impl<'a> Message<'a> for RequestOk {
+    const ID: u64 = 0x07;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        encode_params!(w, version,
+            0x09 => self.largest,
+            ACTIVE_COUNT_PARAM => self.active,
+        );
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<RequestOk, DecodeError> {
+        // A REQUEST_UPDATE_OK may refresh EXPIRES, which is ignored like SUBSCRIBE_OK's.
+        decode_params!(r, version,
+            0x08 => _expires: Option<u64>,
+            0x09 => largest: Option<Location>,
+            ACTIVE_COUNT_PARAM => active: Option<u64>,
+        );
+        Ok(RequestOk { active, largest })
+    }
+}
+
+/// REQUEST_ERROR (0x05): the generic error response for any request, on its own stream.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct RequestError<'a> {
+    pub error_code: u64,
+    pub reason_phrase: &'a str,
+    /// Retry interval in milliseconds.
+    pub retry_interval: u64,
+}
+
+impl<'a> RequestError<'a> {
+    /// The REQUEST_ERROR refusing a `kind` request with `err`.
+    pub fn refuse(err: &Error, kind: Kind, reason: &'a str) -> RequestError<'a> {
+        let error_code = to_code(err, kind);
+        RequestError { error_code, reason_phrase: reason, retry_interval: retry_interval(err, error_code) }
+    }
+}
+
+/// Reads past the Error Details: Key-Value-Pairs running to the end of the message.
+///
+/// We act on none of them (a REDIRECT is not followed), and unknown ones must be ignored, so each only has to be a
+/// well-formed pair. A type may repeat, and nothing is kept, so the framed message bounds the walk.
+fn skip_details(r: &mut Decoder<'_>) -> Result<(), DecodeError>
+    ensures nothing { r.old.buf.now ≡ [] → coding.Gives r result tt [] }
+{
+    let mut kind: u64 = 0;
+    while !r.is_empty() {
+        // The first Delta Type counts from 0, so one sum covers every pair.
+        let Some(next) = kind.checked_add(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+        kind = next;
+        if kind % 2 == 0 {
+            r.varint()?;
+        } else {
+            r.bytes()?;
+        }
+    }
+    Ok(())
+}
+
+impl<'a> Message<'a> for RequestError<'a> {
+    const ID: u64 = 0x05;
+
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.request_error };
+    ghost Carries = { specs.IsRequestError };
+
+    fn encode_msg(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        w.varint(self.error_code)?;
+        w.varint(self.retry_interval)?;
+        w.string(self.reason_phrase)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<RequestError<'a>, DecodeError> {
+        let error_code = r.varint()?;
+        let retry_interval = r.varint()?;
+        let reason_phrase = r.str()?;
+        // Error Details follow the Reason Phrase since draft-23 (section 9.4.2).
+        if !matches!(version, Version::Draft18 | Version::Draft20 | Version::Draft22) {
+            skip_details(r)?;
+        }
+        Ok(RequestError { error_code, reason_phrase, retry_interval })
+    }
+}

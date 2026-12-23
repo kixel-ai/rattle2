@@ -1,0 +1,183 @@
+//! moq-net's versions, and the codes of its errors.
+
+use crate::api::{
+    Error, Kind, SessionError, StreamError, Version, Versions, ietf_session_code, ietf_session_error, ietf_stream_code,
+    ietf_stream_error, ietf_version, lite_session_code, lite_version, named, refusal, refusal_code, retry_interval, version,
+};
+use crate::script::{Script, put, put_bool, put_option, put_text, shown};
+
+pub fn kind(index: u8) -> Kind {
+    match index % 6 {
+        0 => Kind::Subscribe,
+        1 => Kind::Fetch,
+        2 => Kind::Publish,
+        3 => Kind::PublishNamespace,
+        4 => Kind::SubscribeNamespace,
+        _ => Kind::TrackStatus,
+    }
+}
+
+pub fn local(index: u8) -> Error {
+    match index % 22 {
+        0 => Error::UnexpectedStream,
+        1 => Error::Duplicate,
+        2 => Error::Skipped,
+        3 => Error::Timeout,
+        4 => Error::InvalidRange,
+        5 => Error::Expired,
+        6 => Error::ProtocolViolation,
+        7 => Error::TooManyRequests,
+        8 => Error::Version,
+        9 => Error::WrongSize,
+        10 => Error::MalformedTrack,
+        11 => Error::GoingAway,
+        12 => Error::UnexpectedMessage,
+        13 => Error::Dropped,
+        14 => Error::Closed,
+        15 => Error::Lagged,
+        16 => Error::IdleTimeout,
+        17 => Error::StreamCredit,
+        18 => Error::Transport(String::from("reset")),
+        19 => Error::UnknownAlpn(String::from("h3")),
+        20 => Error::Stream(StreamError::Unroutable),
+        _ => Error::Stream(StreamError::Session(SessionError::Unauthorized)),
+    }
+}
+
+fn put_error(out: &mut Vec<u8>, error: &Error) {
+    put_text(out, &shown(error));
+    put_bool(out, error.retryable());
+    put_bool(out, error.closing());
+    put_bool(out, error.unroutable());
+    put_bool(out, error.transient());
+    put_option(out, error.session().map(|it| it.to_code() as u64));
+    put_option(out, error.stream().map(|it| it.to_code() as u64));
+    let sent = [Error::Session(SessionError::from(error)), Error::Stream(StreamError::from(error))];
+    for it in &sent {
+        put_text(out, &shown(it));
+    }
+    for index in 0..6 {
+        let code = refusal_code(error, kind(index));
+        put(out, code);
+        put(out, retry_interval(error, code));
+    }
+}
+
+fn put_version(out: &mut Vec<u8>, it: Version) {
+    put_text(out, it.as_str());
+    put_text(out, it.alpn());
+    put(out, it.code());
+    put_bool(out, it.is_lite());
+    put_bool(out, it.hands_off());
+    put_bool(out, it.has_setup_token());
+    put_bool(out, it.has_request_path());
+    let pinned = Version::pinned(it.alpn());
+    put_text(out, pinned.map_or("", |it| it.as_str()));
+}
+
+/// What a version of moq-lite has.
+fn put_features(out: &mut Vec<u8>, index: u8) {
+    let Some(it) = lite_version(index % 7 + 1) else { return };
+    let features = [
+        it.has_implementation(),
+        it.has_largest(),
+        it.has_track_stream(),
+        it.has_fetch(),
+        it.has_probe_rtt(),
+        it.has_setup_stream(),
+        it.has_datagrams(),
+        it.has_datagram_tracks(),
+        it.has_announce_ok(),
+        it.has_goaway(),
+        it.has_auth(),
+        it.has_tracks(),
+        it.has_announce_id(),
+        it.has_exclude_hop(),
+        it.has_frame_bounds(),
+        it.has_order(),
+        it.has_ranges(),
+        it.has_group_order(),
+        it.resolves_start(),
+        it.fills_from_start(),
+        it.waits_for_subscriber_fin(),
+        it.keeps_subscribe_open(),
+        it.has_announce_compression(),
+        it.has_compression(),
+        it.has_length_first(),
+        it.has_group_end(),
+        it.has_reliable_reset(),
+        it.has_group_span(),
+        it.has_skip(),
+        it.has_identity(),
+        it.has_ietf(),
+        it.has_routes(),
+        it.has_refresh(),
+        it.has_synced(),
+        it.has_route_cost(),
+        it.has_meta(),
+    ];
+    for has in features {
+        put_bool(out, has);
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        // Most codes are small.
+        let code = if script.byte() % 4 == 0 { (script.number() % (1 << 32)) as u32 } else { (script.byte() % 96) as u32 };
+        match step % 8 {
+            0 => {
+                let session = SessionError::from_code(code);
+                put(&mut out, session.to_code() as u64);
+                put(&mut out, ietf_session_code(&session) as u64);
+                put(&mut out, lite_session_code(&session) as u64);
+                put_error(&mut out, &Error::Session(session));
+            }
+            1 => {
+                let stream = StreamError::from_code(code);
+                put(&mut out, stream.to_code() as u64);
+                put(&mut out, ietf_stream_code(&stream) as u64);
+                put_error(&mut out, &Error::Stream(stream));
+            }
+            2 => put_error(&mut out, &Error::Session(ietf_session_error(code))),
+            3 => put_error(&mut out, &Error::Stream(ietf_stream_error(code))),
+            4 => {
+                let number = script.byte();
+                let draft = ietf_version(18 + number % 3 * 2);
+                if let Some(draft) = draft {
+                    put_error(&mut out, &refusal(code as u64, kind(step / 8), draft));
+                }
+            }
+            5 => put_error(&mut out, &local((code % 256) as u8)),
+            6 => {
+                put_features(&mut out, (code % 256) as u8);
+                let named = if step / 8 % 2 == 0 { version((code % 256) as u8) } else { Version::from_code(script.number()) };
+                match named {
+                    Some(it) => put_version(&mut out, it),
+                    None => out.push(0),
+                }
+            }
+            _ => {
+                let mut some = Vec::new();
+                for _ in 0..code % 9 {
+                    if let Some(it) = version(script.byte()) {
+                        some.push(it);
+                    }
+                }
+                let some: Versions = named(some);
+                for alpn in some.alpns() {
+                    put_text(&mut out, alpn);
+                }
+                match some.lite() {
+                    Some(some) => put(&mut out, some.alpns().len() as u64),
+                    None => out.push(0),
+                }
+            }
+        }
+    }
+    out
+}

@@ -2,7 +2,9 @@
 
 A trial of what stops [Rattle](https://github.com/anthropics/rattle) from taking `moq-auth`'s claims, grants, paths, wire decisions, rates and leases, what it would leave to prove, and which authorization theorems to aim for.
 
-**This records measurements of a compiler and a prover. It ships no port and no proof.** Every "proves" below is about a throwaway slice on stand-ins, which isn't in this repository. The only proof here that a port can already use is [`paths`](paths/README.md).
+**The port is done:** [`moq_auth`](moq_auth), with all seven theorems below and the contracts on leases and the wire proven. [The README](/README.md#authorization) says what is proven and what is only tested.
+
+The rest of this file is from the trial before it, which shipped no port and no proof. Every "proves" below is about a throwaway slice on stand-ins, which isn't in this repository.
 
 ## Result
 
@@ -166,7 +168,7 @@ We read each `unwrap`, `expect`, index, slice and unchecked operator outside tes
 | 6 | `authorize claims path = Ok it` implies `grants it.publish q ↔ grants claims.publish (path ++ q)` from the claims' root, and the same for `subscribe` | 717,784 |
 | 7 | `allows scope claims` and `authorize claims path = Ok it` imply that whatever `it` grants, `scope` does, **in the same role** | 286,442 |
 
-**All seven are tested and none is proven.** We ran moq's own code against a separate splitter on short strings over `a`, `b`, `.`, `/` and `\`, and four planted mistakes, in `contains`, `rebase`, `strip_prefix` and the roles of `allows`, each fail it. For number 2 it compares members and not paths. **Don't leave out number 5:** without it our test passed a `contains` that drops `aa` beside `a`.
+**In the trial, all seven were tested and none was proven.** Now [`kixel_net`](kixel_net/src/prefix.rt) proves 1 to 5 and [`moq_auth`](moq_auth/src/claims.rt) 6 and 7. We ran moq's own code against a separate splitter on short strings over `a`, `b`, `.`, `/` and `\`, and four planted mistakes, in `contains`, `rebase`, `strip_prefix` and the roles of `allows`, each fail it. For number 2 it compares members and not paths. **Don't leave out number 5:** without it our test passed a `contains` that drops `aa` beside `a`.
 
 Prove them in this order:
 

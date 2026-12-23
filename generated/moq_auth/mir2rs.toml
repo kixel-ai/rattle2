@@ -1,0 +1,26 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/moq_auth/mir"
+
+# What safe Rust can call.
+exports = [
+  "moq_auth::claims",
+  "moq_auth::text",
+  "moq_auth::grant",
+  "moq_auth::wire",
+  "moq_auth::lease",
+  "moq_auth::claims_cases",
+  "moq_auth::text_cases",
+  "moq_auth::grant_cases",
+  "moq_auth::wire_cases",
+  "moq_auth::lease_cases",
+  "moq_auth::impl-Answer::bytes",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_auth::claims_cases",
+  "moq_auth::text_cases",
+  "moq_auth::grant_cases",
+  "moq_auth::wire_cases",
+  "moq_auth::lease_cases",
+]

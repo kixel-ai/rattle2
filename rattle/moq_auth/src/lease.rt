@@ -173,6 +173,8 @@ impl Clock {
 
     /// The auth server didn't answer: asks again after a delay, which it gives. It doubles with each failure up to the
     /// cadence or a minute, times `jitter` thousandths, which are taken as at least 750 and at most 1250.
+    ///
+    /// moq-auth multiplies with an `f64`, so of half a nanosecond it may make one less.
     pub fn failed(&mut self, now: Instant, jitter: u32) -> Duration
         ensures bounded { specs.nanos result ≤ 75_000_000_000 }
         ensures kept { self.new.expires ≡ self.old.expires }
@@ -313,6 +315,24 @@ impl Lease {
         }
     {
         self.requested = true;
+    }
+
+    /// A re-check starts now, so none is scheduled.
+    pub fn immediate(&mut self)
+        ensures {
+            (self.new.clock.expires ≡ self.old.clock.expires) × (self.new.grant ≡ self.old.grant)
+            × (self.new.closed ≡ self.old.closed)
+        }
+    {
+        self.clock.immediate();
+    }
+
+    /// The session ends it.
+    pub fn close(&mut self, reason: Reason, bytes: Bytes) -> &Closed
+        ensures { (was : _) → self.old.closed ≡ Some was → (self.new.closed ≡ Some was) × (result.now ≡ was) }
+        ensures kept { (self.new.grant ≡ self.old.grant) × (self.new.clock ≡ self.old.clock) }
+    {
+        self.end(Closed::new(reason, bytes))
     }
 
     /// Ends it, if it didn't already. What ended it first stays.

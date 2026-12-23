@@ -6,10 +6,13 @@
 #![total]
 
 pub mod access;
+mod api;
+mod cases;
 pub mod claims;
 pub mod error;
 pub mod grant;
 pub mod lease;
+mod leases;
 pub mod path;
 pub mod rate;
 pub mod refusal;
@@ -17,6 +20,74 @@ pub mod tier;
 pub mod token_id;
 pub mod wire;
 
+/// What a key's scope and a token's claims allow at a path, by the text that `cases.rt` describes.
+pub fn claims(bytes: &[u8]) -> Answer {
+    Answer { text: cases::claims(bytes) }
+}
+
+/// What a text is as a root, tier, identifier, detail, link, reason or pattern, by the text that `cases.rt` describes.
+pub fn text(bytes: &[u8]) -> Answer {
+    Answer { text: cases::text(bytes) }
+}
+
+/// Whether an auth server's grant is valid, by the text that `cases.rt` describes.
+pub fn grant(bytes: &[u8]) -> Answer {
+    Answer { text: cases::grant(bytes) }
+}
+
+/// What a document's fields mean, by the text that `cases.rt` describes.
+pub fn wire(bytes: &[u8]) -> Answer {
+    Answer { text: cases::wire(bytes) }
+}
+
+/// What happens to a lease, by the text that `leases.rt` describes.
+pub fn lease(bytes: &[u8]) -> Answer {
+    Answer { text: leases::lease(bytes) }
+}
+
+/// What a text gave, one thing on each line.
+#[derive(Drop)]
+pub struct Answer {
+    text: String,
+}
+
+impl Answer {
+    pub fn bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+
+    /// Of the bytes, for the interpreter, which gives a number.
+    fn hash(&self) -> u64 {
+        let mut hash: u64 = 1;
+        for it in self.text.as_bytes() {
+            hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+        }
+        hash
+    }
+}
+
+pub fn claims_cases(bytes: &[u8]) -> u64 {
+    claims(bytes).hash()
+}
+
+pub fn text_cases(bytes: &[u8]) -> u64 {
+    text(bytes).hash()
+}
+
+pub fn grant_cases(bytes: &[u8]) -> u64 {
+    grant(bytes).hash()
+}
+
+pub fn wire_cases(bytes: &[u8]) -> u64 {
+    wire(bytes).hash()
+}
+
+pub fn lease_cases(bytes: &[u8]) -> u64 {
+    lease(bytes).hash()
+}
+
 fn main() -> u8 {
-    0
+    let bytes = b"demo\na,\n\ndemo\na/b,\n\ndemo/a";
+    let all = claims_cases(bytes) ^ text_cases(bytes) ^ grant_cases(bytes) ^ wire_cases(bytes) ^ lease_cases(bytes);
+    if all == 0 { 1 } else { 0 }
 }

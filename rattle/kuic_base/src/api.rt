@@ -1,0 +1,63 @@
+//! What `script.rt` calls, by names that `parity/kuic/src/api.rs` has too, for `kuic`'s own code.
+
+use crate::coding::{Codec, Reader, get_var};
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+pub use crate::array_range_set::ArrayRangeSet;
+pub use crate::coding::write_var;
+pub use crate::range_set::RangeSet;
+pub use crate::varint::VarInt;
+
+/// `kuic` has these two only in its tests.
+pub fn tree_len(set: &RangeSet) -> usize {
+    set.len()
+}
+
+pub fn array_min(set: &ArrayRangeSet) -> Option<u64> {
+    set.min()
+}
+
+/// Reads one from the front of the bytes, and takes what it read, which is something even if it fails.
+fn take<T: Codec>(rest: &mut &[u8]) -> Option<T> {
+    let mut reader = Reader::new(*rest);
+    let read = T::decode(&mut reader);
+    *rest = reader.rest();
+    read.ok()
+}
+
+pub fn read_varint(rest: &mut &[u8]) -> Option<VarInt> {
+    take(rest)
+}
+
+pub fn read_var(rest: &mut &[u8]) -> Option<u64> {
+    let mut reader = Reader::new(*rest);
+    let read = get_var(&mut reader);
+    *rest = reader.rest();
+    read.ok()
+}
+
+pub fn size(value: VarInt) -> usize {
+    value.size()
+}
+
+pub fn write_varint(value: VarInt, out: &mut Vec<u8>) {
+    value.encode(out);
+}
+
+/// Reads one of `kuic`'s other primitives, and writes it again.
+pub fn again(kind: u8, rest: &mut &[u8], out: &mut Vec<u8>) -> bool {
+    match kind % 6 {
+        0 => copy::<u8>(rest, out),
+        1 => copy::<u16>(rest, out),
+        2 => copy::<u32>(rest, out),
+        3 => copy::<u64>(rest, out),
+        4 => copy::<Ipv4Addr>(rest, out),
+        _ => copy::<Ipv6Addr>(rest, out),
+    }
+}
+
+fn copy<T: Codec + Drop>(rest: &mut &[u8], out: &mut Vec<u8>) -> bool {
+    let Some(value) = take::<T>(rest) else { return false };
+    value.encode(out);
+    true
+}

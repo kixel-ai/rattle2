@@ -1,6 +1,7 @@
 -- How a map of ranges changes when one run is taken out or put in.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering, nat_total
+from Rattle.core.specs.Traits.Iterator use YieldsFirst
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsEquivalence, Less, Ordering, is_eq, nat_cmp
 from Rattle.rangemap.specs.Ranges use
     Disjoint, Fewer, Has, IsCut, JoinsAfter, JoinsBefore, Kept, NonAdjacent, NoneAfter, NoneBefore, Runs, Same, Sorted, at, within
@@ -129,6 +130,20 @@ mod _ {V : Type 0} where
   pub fewer_non_adjacent : (eq : V → V → Bool) (new old : Runs V) → Fewer new old → NonAdjacent eq old → NonAdjacent eq new
   fewer_non_adjacent eq new old fewer apart first run later other has also =
       apart first run later other (fewer first run has) (fewer later other also)
+
+  -- What is left without the first run.
+  pub popped : (eq : V → V → Bool) (old new : Runs V) (first : Option (ℕ × (ℕ × V)))
+      → Kept old
+      → NonAdjacent eq old
+      → YieldsFirst old first new
+      → Kept new × NonAdjacent eq new
+  popped eq old new none kept apart (was, is) =
+      let same : new ≡ old = is ∙ sym was in
+      (subst Kept (sym same) kept, subst (NonAdjacent eq) (sym same) apart)
+  popped eq old new (some one) kept apart was =
+      let whole : Kept (one ∷ new) = subst Kept was kept in
+      let fewer : Fewer new old = λ first run has. subst (λ (runs : Runs V). Has runs first run) (sym was) (in_rest one new first run whole.0 has).1 in
+      (rest_kept one new whole, fewer_non_adjacent eq new old fewer apart)
 
   -- ---- Putting in one run
 

@@ -40,6 +40,11 @@ wire-saturating|moq_wire|interpreter|debug|ops.rs|format!("{a}.saturating_{name}
 wire-precondition|moq_wire|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 wire-bounds|moq_wire|interpreter paths_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 wire-leak|moq_wire|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+kuic-remainder|kuic_base|cases|debug|ops.rs|Binary::Rem(mode) => divided("rem", mode)?|Binary::Rem(mode) => divided("div", mode)?|left == right
+kuic-less|kuic_base|cases|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|left == right
+kuic-precondition|kuic_base|cases|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+kuic-bounds|kuic_base|cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
+kuic-leak|kuic_base|cases|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them

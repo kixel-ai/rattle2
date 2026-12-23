@@ -30,6 +30,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `kongest` decides the same as moq's own, in Rattle and in Rust | **Tested**, [inside moq](#inside-moq) too |
 | [`rangemap`](rattle/rangemap), sets and maps of ranges, holds the keys that its operations say, in as few ranges as can be | **Proven** by Rattle, about its MIR, [as below](#ranges) |
 | `rangemap` answers as Rust's [`rangemap`](https://github.com/jeffparsons/rangemap) does | **Tested**, [as below](#ranges) |
+| [`kuic_base`](#quic-base), QUIC's varints and range sets, reads back what it writes, and holds the numbers that its operations say | **Proven** by Rattle, about its MIR, [as below](#quic-base) |
+| `kuic_base` answers as moq's own `kuic` does | **Tested**, [as below](#quic-base) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -356,6 +358,22 @@ The goals hold for a 32-bit and a 64-bit `usize`, but `alloc`'s proof is only ab
 It differs from Rust's `rangemap` in what it does with an empty range, which has no keys: Rust's panics. It gives ranges by value, and has no `union`, `intersection` or `into_iter`, which moq doesn't use. Rattle crates use it directly. `mir2rs` exports no type parameters, so [`generated/rangemap`](generated/rangemap) has only the test cases for Rust to call, and a Rust user would need a concrete wrapper first.
 
 **For any `BTreeMap`:** [`one_sided.rt`](rattle/rangemap/src/one_sided.rt) finds the entry at a key, or next to it, with a contract that says which, and for `before_mut` also what writing to it does to the map. [Its lemmas](rattle/rangemap/specs/Lemmas/OneSided.antt) also say that `range(k..)`, `range(..=k)` and `range_mut(..k)` never panic, though `auto` proved that by itself wherever we tried.
+
+## QUIC base
+
+[`rattle/kuic_base`](rattle/kuic_base) is the bottom layer of `kuic`, moq's QUIC stack, at [`2e5af74`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/kuic): its varints, the primitives of its wire, and its two sets of ranges. [KUIC_PORTING.md](rattle/KUIC_PORTING.md) has the plan for the rest.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever the bytes and ranges, and all but formatting always ends (`#![never_panics]`, `#[total]`) | **Proven** |
+| **A value reads back as it was written, in the fewest bytes,** and bytes start with at most one value ([`Codec`](rattle/kuic_base/src/coding.rt), [`unique`](rattle/kuic_base/lemmas/Varints.antt)). A varint is below 2^62 and takes at most 8 bytes | **Proven** |
+| **`insert` and `remove` are union and difference,** and return whether anything changed. `contains`, `len`, `min`, `max`, `pop_min`, `iter` and `overlapping` answer for those numbers | **Proven** ([`Inserts`, `Removes`](rattle/kuic_base/specs/Sets.antt)) |
+| **Ranges are in order, not empty, and have a gap between any two** (`Apart`). So both sets have the same ranges for the same numbers ([`same`](rattle/kuic_base/lemmas/Ranges.antt)) | **Proven**, as an invariant of both types |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_base/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and by `just kuic-base` on 2 million random inputs of each kind |
+
+`just kuic-base-bugs` plants 21 bugs, such as a varint limit that is off by one, a merge that forgets how far a range went, and ranges that touch but stay two. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. As with `rangemap`, [`generated/kuic_base`](generated/kuic_base) only has the test scripts for Rust to call, and we haven't compared speeds.
 
 ## Waiting
 
@@ -689,6 +707,9 @@ just wire-sim                   # compare the wire codecs' instructions with moq
 just wire-record                # record moq's answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
+just kuic-base                  # compare the QUIC base with kuic's own files on random inputs
+just kuic-base-record           # record kuic's answers again, for `just ci` to compare with
+just kuic-base-bugs             # check that Rattle refuses planted bugs in rattle/kuic_base
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

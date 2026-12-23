@@ -26,7 +26,7 @@ use serde::Serialize;
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
-use snek::plan::{Aim, Claim, Crate, Logic, Mode, Plan, Printing, Tools};
+use snek::plan::{Aim, Claim, Crate, Kind, Logic, Mode, Plan, Printing, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::BTreeMap;
@@ -380,7 +380,8 @@ impl Host {
                 }
                 State::Passed(_) => {
                     outcome.ran.push(step.name());
-                    if !text.trim().is_empty() {
+                    // A build always notes that it proves nothing, which its result says too.
+                    if step.kind != Kind::Build && !text.trim().is_empty() {
                         outcome.notes.push(Note {
                             step: step.name(),
                             text,

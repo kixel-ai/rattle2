@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote. Both run the same
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote. Both run the same
 //! source, and here it calls only the safe functions.
 
 use kongest::{Bbr3, Cubic, Delivery, Losses, Metrics, Pacer, Packet, Path, Time};

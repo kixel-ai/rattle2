@@ -45,7 +45,7 @@ def prove(crate, bugs):
     with tempfile.TemporaryDirectory() as root:
         copy = plant(crate, bugs, root)
         below = [RATTLE / it for it in CRATES[: CRATES.index(crate)]]
-        proved = subprocess.run([RATTLE / "prove.sh", *below, copy], capture_output=True, text=True)
+        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", *below, copy], capture_output=True, text=True)
         return None if proved.returncode == 0 else proved.stdout + proved.stderr
 
 

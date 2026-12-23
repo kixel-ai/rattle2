@@ -22,8 +22,8 @@ for name; do
 	[[ $source = "$RATTLE_CACHE/src/"* ]] || { echo "error: $source is outside of Rattle's checkout" >&2 && exit 1; }
 	mkdir -p "$work/crates/$name/src"
 	cp "$source" "$work/crates/$name/src/main.rt"
-	rattle/prove.sh "$work/crates/$name"
-	# As in mir.sh, only a pipe leaves the sandbox.
+	rattle/snek.sh prove "$work/crates/$name"
+	# Only a pipe leaves the sandbox.
 	rattle/sandbox.sh --offline --proofs /proofs/mirtext program "/proofs/$name.mir" "$name::main" >"$work/$name.mir"
 done
 

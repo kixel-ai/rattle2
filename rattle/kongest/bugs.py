@@ -109,7 +109,7 @@ def main():
                 sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
             source.write_text(text.replace(old, new))
         proved = subprocess.run(
-            [RATTLE / "prove.sh", RATTLE / "kio", RATTLE / "rand_pcg", crate], capture_output=True, text=True
+            [RATTLE / "snek.sh", "prove", "--raw", RATTLE / "kio", RATTLE / "rand_pcg", crate], capture_output=True, text=True
         )
     printed = proved.stdout + proved.stderr
     refused = {

@@ -27,5 +27,7 @@ pub mod ledger;
 pub mod manifest;
 pub mod plan;
 pub mod session;
+#[cfg(test)]
+mod simulate;
 
 pub use digest::Digest;

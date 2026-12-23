@@ -127,7 +127,7 @@ def refused(crate, bugs):
                 sys.exit(f"{file} of {crate} doesn't have this exactly once, so update bugs.py:\n{old}")
             source.write_text(text.replace(old, new))
         below = [RATTLE / it for it in CRATES[: CRATES.index(crate)]]
-        proved = subprocess.run([RATTLE / "prove.sh", *below, copy], capture_output=True, text=True)
+        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", *below, copy], capture_output=True, text=True)
     printed = proved.stdout + proved.stderr
     goals = []
     for part in re.split(r"^error: ", printed, flags=re.M)[1:]:

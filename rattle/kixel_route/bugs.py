@@ -84,7 +84,7 @@ def check(edits, algebra):
         if written.returncode:
             return written.stderr, None
         below = [RATTLE / it for it in ("kio", "paths", "kixel_net")]
-        proved = subprocess.run([RATTLE / "prove.sh", *below, root / "kixel_route"], capture_output=True, text=True)
+        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", *below, root / "kixel_route"], capture_output=True, text=True)
         printed = proved.stdout + proved.stderr
         if proved.returncode == 0:
             return printed, set()

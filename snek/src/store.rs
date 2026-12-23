@@ -94,6 +94,9 @@ impl Store {
             fs::create_dir_all(&folder)
                 .with_context(|| format!("can't create {}", folder.display()))?;
         }
+        // Only one run opens at a time, or another could sweep this one's lock before it is held.
+        let opening = File::create(root.join("opening"))?;
+        opening.lock()?;
         sweep(&runs)?;
         let lock = tempfile::Builder::new()
             .suffix(".lock")

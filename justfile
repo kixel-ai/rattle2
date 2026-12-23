@@ -16,15 +16,27 @@ fix:
 toolchain:
     rattle/toolchain.sh
 
-# Prove crates of Rattle, each a folder. The last one can be a program, whose MIR goes to .tmp/proofs/NAME.mir.
-prove +folders: toolchain
-    quest gate rattle/prove.sh {{ folders }}
+# Try the proofs of a crate in seconds, or with `--only NAME` those of a function. It proves nothing.
+check *arguments: toolchain
+    quest gate rattle/snek.sh check {{ arguments }}
+
+# Prove crates of Rattle, by name or folder. A program's MIR goes to .tmp/proofs/NAME.mir.
+prove +arguments: toolchain
+    quest gate rattle/snek.sh prove {{ arguments }}
+
+# Say which crates are proven, tested, only tried or stale, without running a proof.
+status *arguments: toolchain
+    rattle/snek.sh status {{ arguments }}
+
+# Say why each step of a crate ran the last time, or didn't.
+explain *arguments:
+    rattle/snek.sh explain {{ arguments }}
 
 # Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
-# Test `just prove` on crates that hold and crates that don't.
+# Test `snek` with Rattle, on crates that hold and crates that don't.
 test-prove: toolchain
     quest gate rattle/test.sh
 
@@ -38,7 +50,8 @@ bootstrap:
 
 # Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR and the interpreter's answers.
 mir *programs: toolchain
-    quest gate rattle/mir.sh {{ programs }}
+    quest gate rattle/snek.sh prove {{ programs }}
+    for program in {{ if programs == "" { "$(rattle/crates.sh)" } else { programs } }}; do just mir2rs "$program"; done
 
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 mir2rs program:
@@ -69,7 +82,7 @@ wasm2lean-bugs:
 
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 mir2wasm-bench: toolchain
-    quest gate rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
+    quest gate rattle/snek.sh prove --executable rattle/wasm rattle/mir2wasm
     quest gate python3 rattle/mir2wasm/bench/run.py
 
 # Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
@@ -99,7 +112,7 @@ wait: toolchain
 
 # Prove rattle/hls with the pinned Rattle, run its two-thread program, and check that planted bugs are refused.
 hls: toolchain
-    quest gate rattle/prove.sh --executable rattle/hls rattle/hls/players
+    quest gate rattle/snek.sh prove --executable rattle/hls rattle/hls/players
     rattle/sandbox.sh --offline --proofs bash -euc 'for _ in {1..20}; do /proofs/players; done'
     quest gate python3 -I rattle/hls/bugs.py
 
@@ -182,7 +195,7 @@ drift:
 
 # Check the native path contracts and theorems with the pinned Rattle.
 paths: toolchain
-    quest gate rattle/prove.sh rattle/paths
+    quest gate rattle/snek.sh prove rattle/paths
 
 # Prove rattle/kongest and its stand-ins with the pinned Rattle, and compare them with moq's kongest and the real crates.
 kongest: toolchain

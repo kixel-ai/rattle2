@@ -63,7 +63,7 @@ def main():
             if text.count(old) != 1:
                 sys.exit(f"main.rt doesn't have this exactly once, so update bugs.py:\n{old}")
             source.write_text(text.replace(old, new))
-            proved = subprocess.run([OURS.parent / "prove.sh", crate], capture_output=True, text=True)
+            proved = subprocess.run([OURS.parent / "snek.sh", "prove", "--raw", crate], capture_output=True, text=True)
             printed = proved.stdout + proved.stderr
             if proved.returncode == 0:
                 failures.append(f"{name} was proved")

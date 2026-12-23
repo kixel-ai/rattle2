@@ -78,7 +78,7 @@ def main():
             crate = Path(root) / name / "worker"
             plant(crate, bug)
             if name in PROVED:
-                proved = subprocess.run([RATTLE / "prove.sh", RATTLE / "slab", crate], capture_output=True, text=True)
+                proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", RATTLE / "slab", crate], capture_output=True, text=True)
                 printed = proved.stdout + proved.stderr
                 if proved.returncode == 0:
                     failures.append(f"{name} was proved")
@@ -91,7 +91,7 @@ def main():
             text = program.read_text()
             program.write_text(text[: text.index("/// 0 if the cases")] + comparison())
             # Without proofs, so that it can run.
-            subprocess.run([RATTLE / "prove.sh", "--unproved", RATTLE / "slab", crate], check=True, capture_output=True)
+            subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--unproved", RATTLE / "slab", crate], check=True, capture_output=True)
             command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "/proofs/worker-unproved"]
             status = subprocess.run(command, capture_output=True).returncode
             print(f"{name}: the comparison exits with {status}", flush=True)

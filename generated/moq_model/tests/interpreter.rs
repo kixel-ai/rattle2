@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote.
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote.
 
 /// On each case, in a block of its own so that a sanitizer sees a read past the end.
 #[track_caller]

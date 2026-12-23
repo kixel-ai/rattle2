@@ -3,7 +3,7 @@
 #
 # Turns the Rust crate FROM, a folder with a src/, into the new crate TO of native Rattle, as far as that is mechanical:
 # it copies FROM/src, and then gives Rattle's own errors back to `migrate`, until that has nothing more to change. It
-# prints what is left. That may still not compile, and none of it is proven until prove.sh passes.
+# prints what is left. That may still not compile, and none of it is proven until `just prove` passes.
 #
 # Each --dep is the folder of a crate of native Rattle that FROM uses, such as an earlier TO, after those that it uses
 # itself. They are proven with TO, and stay as they are.
@@ -38,7 +38,7 @@ fi
 
 # Rattle prints only its first errors, and a bound may need another one where it is used. Each turn adds a bound or makes
 # a cast exact, so this ends.
-while ! rattle/prove.sh "${deps[@]}" "$to" >"$work/log" 2>&1; do
+while ! rattle/snek.sh prove --raw "${deps[@]}" "$to" >"$work/log" 2>&1; do
 	changed=
 	for step in bounds casts; do
 		status=0 uses=()

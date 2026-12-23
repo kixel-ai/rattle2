@@ -197,6 +197,7 @@ fn problem(first: &str, message: &str, block: &[&str]) -> (Problem, Vec<String>)
     for line in rest {
         reader.take(line);
     }
+    reader.unparsed.append(&mut reader.unused);
     if reader.goals.is_empty() {
         reader
             .unparsed
@@ -234,6 +235,8 @@ struct Reader {
     part: Part,
     last: Last,
     known: Vec<Hypothesis>,
+    /// The facts since the last goal, which mean that there is another.
+    unused: Vec<String>,
     goals: Vec<Goal>,
     details: Vec<String>,
     unparsed: Vec<String>,
@@ -321,6 +324,7 @@ impl Reader {
             hints: Vec::new(),
         });
         self.last = Last::Goal;
+        self.unused.clear();
     }
 
     /// A line of what is known, which is two spaces in.
@@ -344,11 +348,13 @@ impl Reader {
                 (Last::Fact, Some(fact)) => {
                     fact.claim.push('\n');
                     fact.claim.push_str(inside);
+                    self.unused.push(line.to_owned());
                 }
                 _ => self.unparsed.push(line.to_owned()),
             }
         } else if let Some(fact) = fact(inside) {
             self.known.push(fact);
+            self.unused.push(line.to_owned());
             self.last = Last::Fact;
         } else {
             self.unparsed.push(line.to_owned());

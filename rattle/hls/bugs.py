@@ -143,7 +143,7 @@ def main():
             crate = Path(root) / name / "hls"
             plant(crate, edits)
             if edits:
-                proved = subprocess.run([RATTLE / "prove.sh", crate], capture_output=True, text=True)
+                proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", crate], capture_output=True, text=True)
                 printed = proved.stdout + proved.stderr
                 if proved.returncode == 0:
                     failures.append(f"{name} was proved")
@@ -153,7 +153,7 @@ def main():
                     print(f"{name}: refused, with", *reasons, sep="\n    ")
             if hangs or not edits:
                 # Without proofs, so that it can run. It takes a fraction of a second if it doesn't hang.
-                subprocess.run([RATTLE / "prove.sh", "--unproved", crate, OURS / "players"], check=True)
+                subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--unproved", crate, OURS / "players"], check=True)
                 run = ["timeout", "4", "/proofs/players-unproved"]
                 status = subprocess.run([RATTLE / "sandbox.sh", "--offline", "--proofs", *run]).returncode
                 print(f"{name}: players", {0: "ends", 124: "hangs"}.get(status, f"exits with {status}"))

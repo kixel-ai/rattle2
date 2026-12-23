@@ -1,6 +1,6 @@
 """compiler.py
 
-Runs the compiler that `rattle/prove.sh` built, inside the sandbox. As a script, it rewrites `modules/`, which `run.py`
+Runs the compiler that `snek` built, inside the sandbox. As a script, it rewrites `modules/`, which `run.py`
 tests without Rattle."""
 
 import json

@@ -102,7 +102,7 @@ def refused(bugs):
             if text.count(old) != 1:
                 sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
             source.write_text(text.replace(old, new))
-        proved = subprocess.run([RATTLE / "prove.sh", RATTLE / "rangemap", crate], capture_output=True, text=True)
+        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", RATTLE / "rangemap", crate], capture_output=True, text=True)
     printed = proved.stdout + proved.stderr
     goals = []
     for part in re.split(r"^error: ", printed, flags=re.M)[1:]:

@@ -88,7 +88,7 @@ def check(crate, name, bug, folder):
     """What is wrong with this bug, if anything."""
     plant(crate, folder, bug)
     if bug:
-        proved = subprocess.run([RATTLE / "prove.sh", folder], capture_output=True, text=True)
+        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", folder], capture_output=True, text=True)
         printed = proved.stdout + proved.stderr
         if proved.returncode == 0:
             yield f"{name} was proved"
@@ -100,7 +100,7 @@ def check(crate, name, bug, folder):
     text = program.read_text()
     program.write_text(text[: text.index("/// 0 if the cases")] + comparison(crate))
     # Without proofs, so that it can run.
-    subprocess.run([RATTLE / "prove.sh", "--unproved", folder], check=True, capture_output=True)
+    subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--unproved", folder], check=True, capture_output=True)
     command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "timeout", "20", f"/proofs/{crate}-unproved"]
     status = subprocess.run(command, capture_output=True).returncode
     print(f"{name}: the comparison exits with {status}", flush=True)

@@ -213,7 +213,7 @@ def refused(root, name, edits):
         if text.count(old) != 1:
             sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
         (crate / file).write_text(text.replace(old, new))
-    command = [RATTLE / "prove.sh", *(RATTLE / it for it in BELOW), crate]
+    command = [RATTLE / "snek.sh", "prove", "--raw", *(RATTLE / it for it in BELOW), crate]
     proved = subprocess.run(command, capture_output=True, text=True)
     return None if proved.returncode == 0 else proved.stdout + proved.stderr
 

@@ -5,7 +5,7 @@ use serde::Serialize;
 use snek::explain::{Record, Why};
 use snek::goals::{Problem, Report};
 use snek::ledger::{Standing, Target};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 /// Where a crate is, and what is known of it.
@@ -67,6 +67,11 @@ pub fn move_outside(report: &mut Report, folders: &BTreeMap<String, String>) {
     for problem in &mut report.problems {
         if let Some(place) = &mut problem.place {
             place.file = outside(&place.file, folders);
+        }
+        for line in &mut problem.details {
+            for (name, folder) in folders {
+                *line = line.replace(&format!("/crates/{name}/"), &format!("{folder}/"));
+            }
         }
         for goal in &mut problem.goals {
             goal.file = goal.file.as_ref().map(|it| outside(it, folders));
@@ -136,6 +141,8 @@ impl Outcome {
     /// The short answer.
     pub fn text(&self, folders: &BTreeMap<String, String>) -> String {
         let mut text = String::new();
+        // Two steps may refuse the same line.
+        let mut said = BTreeSet::new();
         for failure in &self.failures {
             if let Some(why) = &failure.broken {
                 let _ = writeln!(
@@ -145,7 +152,9 @@ impl Outcome {
                 );
             }
             for it in &failure.report.problems {
-                problem(&mut text, it);
+                if said.insert(&it.text) {
+                    problem(&mut text, it);
+                }
             }
             if failure.report.omitted > 0 {
                 let _ = writeln!(

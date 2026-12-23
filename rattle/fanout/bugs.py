@@ -203,7 +203,7 @@ def main():
             crate = Path(root) / name / "fanout"
             plant(crate, bug)
             if bug:
-                proved = subprocess.run([RATTLE / "prove.sh", HISTORY, crate], capture_output=True, text=True)
+                proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", HISTORY, crate], capture_output=True, text=True)
                 printed = proved.stdout + proved.stderr
                 if not bug[3]:
                     print(f"{name}: Rattle can't see it, and exits with {proved.returncode}")
@@ -217,7 +217,7 @@ def main():
                     print(f"{name}: refused, with", *bug[3], sep="\n    ")
             if name in RUNS:
                 # Without proofs, so that it can run.
-                subprocess.run([RATTLE / "prove.sh", "--unproved", HISTORY, crate, OURS / "race"], check=True)
+                subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--unproved", HISTORY, crate, OURS / "race"], check=True)
                 command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "/proofs/race-unproved"]
                 try:
                     status = subprocess.run(command, timeout=SECONDS).returncode

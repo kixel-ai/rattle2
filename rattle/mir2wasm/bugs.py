@@ -94,7 +94,7 @@ def copies(bugs, root):
 
 def prove(bugs, *options, crates=2):
     with tempfile.TemporaryDirectory() as root:
-        command = [RATTLE / "prove.sh", *options, *copies(bugs, root)[:crates]]
+        command = [RATTLE / "snek.sh", "prove", "--raw", *options, *copies(bugs, root)[:crates]]
         done = subprocess.run(command, capture_output=True, text=True)
         return done.returncode == 0, done.stdout + done.stderr
 

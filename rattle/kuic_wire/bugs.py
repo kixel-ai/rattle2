@@ -47,6 +47,9 @@ BUGS = {
          "close-impl-ApplicationClose-a-write-"),
         ("control.rt", "if id.is_empty() || retire_prior_to.into_inner() > sequence.into_inner() {", "if id.is_empty() {",
          "control-impl-NewConnectionId-new-"),
+        # Says that a limit holds the peer back, instead of raising it.
+        ("control.rt", "put(out, kind::MAX_DATA, &max);", "put(out, kind::DATA_BLOCKED, &max);",
+         "control-write_max_data-"),
         # Forgets which frame made the peer close.
         ("close.rt", "if ty.into_inner() == 0 { None }", "if ty.into_inner() <= 1 { None }", "close-named-"),
         # A reason that is only the ends of characters.

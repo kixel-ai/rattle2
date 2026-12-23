@@ -78,6 +78,8 @@ pub fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>) {
             control::write_max_path_id(&mut out, path(numbers[0]));
             control::write_paths_blocked(&mut out, path(numbers[1]));
             control::write_path_cids_blocked(&mut out, path(numbers[2]), d);
+            control::write_max_data(&mut out, a);
+            control::write_max_stream_data(&mut out, StreamId(b), c);
         }
         14 => {
             let frame = if numbers[1] == 0 { None } else { Some(FrameType(b)) };

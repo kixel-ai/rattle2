@@ -203,6 +203,20 @@ impl PathAbandon {
     }
 }
 
+/// Raises how many bytes the peer may send on all streams together.
+pub fn write_max_data(out: &mut Vec<u8>, max: VarInt)
+    ensures { out.new ≡ out.old ++ (specs.varint 0x10 ++ specs.varint max) }
+{
+    put(out, kind::MAX_DATA, &max);
+}
+
+/// Raises the offset up to which the peer may send on a stream.
+pub fn write_max_stream_data(out: &mut Vec<u8>, id: StreamId, offset: VarInt)
+    ensures { out.new ≡ out.old ++ (specs.varint 0x11 ++ (specs.varint id.field-0 ++ specs.varint offset)) }
+{
+    put(out, kind::MAX_STREAM_DATA, &(id, offset));
+}
+
 /// Writes whether a path is to be used.
 pub fn write_path_status(out: &mut Vec<u8>, path: VarInt, sequence: VarInt, status: PathStatus) {
     let ty = match status {

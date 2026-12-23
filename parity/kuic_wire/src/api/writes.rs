@@ -1,7 +1,7 @@
 //! Writing frames, and reading them again.
 
 use super::{frames, note_bytes, note_error, note_shown, note_some, put_var, var};
-use crate::coding::Codec;
+use crate::coding::{BufMutExt, Codec};
 use crate::frame::*;
 use crate::range_set::ArrayRangeSet;
 use crate::{ConnectionId, Dir, Side, StreamId, TransportError, TransportErrorCode as Code, path};
@@ -108,6 +108,12 @@ pub(crate) fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>
             encode_max_path_id(path(numbers[0]), &mut out);
             encode_paths_blocked(path(numbers[1]), &mut out);
             encode_path_cids_blocked(path(numbers[2]), d, &mut out);
+            // kuic's connection writes these two itself.
+            out.write(FrameType::MAX_DATA);
+            out.write(a);
+            out.write(FrameType::MAX_STREAM_DATA);
+            out.write(StreamId(b.into_inner()));
+            out.write(c);
         }
         14 => ConnectionClose {
             error_code: Code::from_varint(a),

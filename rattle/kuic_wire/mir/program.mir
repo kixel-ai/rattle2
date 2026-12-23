@@ -2290,129 +2290,134 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
     let _165: usize
     let _166: unit
     let _167: u64
-    let _168: t34
-    let _169: bool
-    let _170: usize
-    let _171: u64
-    let _172: t33
-    let _173: non_null
-    let _174: non_null
-    let _175: t36
-    let _176: t34
-    let _177: t4
-    let _178: t4
+    let _168: non_null
+    let _169: unit
+    let _170: non_null
+    let _171: t12
+    let _172: unit
+    let _173: t34
+    let _174: bool
+    let _175: usize
+    let _176: u64
+    let _177: t33
+    let _178: non_null
     let _179: non_null
-    let _180: non_null
-    let _181: usize
-    let _182: u64
-    let _183: usize
-    let _184: unit
-    let _185: t35
-    let _186: u64
-    let _187: non_null
-    let _188: non_null
-    let _189: t5
-    let _190: t4
-    let _191: t4
+    let _180: t36
+    let _181: t34
+    let _182: t4
+    let _183: t4
+    let _184: non_null
+    let _185: non_null
+    let _186: usize
+    let _187: u64
+    let _188: usize
+    let _189: unit
+    let _190: t35
+    let _191: u64
     let _192: non_null
     let _193: non_null
-    let _194: usize
-    let _195: u64
-    let _196: usize
-    let _197: unit
-    let _198: t37
-    let _199: u64
-    let _200: t5
-    let _201: u64
-    let _202: usize
-    let _203: non_null
-    let _204: non_null
-    let _205: t12
-    let _206: t5
-    let _207: t5
-    let _208: bool
-    let _209: u64
-    let _210: usize
-    let _211: non_null
-    let _212: bool
-    let _213: unit
+    let _194: t5
+    let _195: t4
+    let _196: t4
+    let _197: non_null
+    let _198: non_null
+    let _199: usize
+    let _200: u64
+    let _201: usize
+    let _202: unit
+    let _203: t37
+    let _204: u64
+    let _205: t5
+    let _206: u64
+    let _207: usize
+    let _208: non_null
+    let _209: non_null
+    let _210: t12
+    let _211: t5
+    let _212: t5
+    let _213: bool
     let _214: u64
-    let _215: t38
+    let _215: usize
     let _216: non_null
-    let _217: non_null
-    let _218: t4
-    let _219: unit
-    let _220: non_null
+    let _217: bool
+    let _218: unit
+    let _219: u64
+    let _220: t38
     let _221: non_null
-    let _222: t5
+    let _222: non_null
     let _223: t4
-    let _224: non_null
-    let _225: unit
-    let _226: t39
-    let _227: non_null
+    let _224: unit
+    let _225: non_null
+    let _226: non_null
+    let _227: t5
     let _228: t4
-    let _229: t40
-    let _230: non_null
-    let _231: non_null
-    let _232: unit
-    let _233: non_null
-    let _234: non_null
-    let _235: u64
-    let _236: usize
-    let _237: non_null
-    let _238: unit
+    let _229: non_null
+    let _230: unit
+    let _231: t39
+    let _232: non_null
+    let _233: t4
+    let _234: t40
+    let _235: non_null
+    let _236: non_null
+    let _237: unit
+    let _238: non_null
     let _239: non_null
-    let _240: non_null
-    let _241: t4
+    let _240: u64
+    let _241: usize
     let _242: non_null
     let _243: unit
-    let _244: t42
+    let _244: non_null
     let _245: non_null
-    let _246: non_null
-    let _247: t43
-    let _248: u64
-    let _249: usize
-    let _250: unit
-    let _251: u64
-    let _252: non_null
-    let _253: non_null
-    let _254: t4
-    let _255: non_null
-    let _256: non_null
-    let _257: unit
-    let _258: t4
-    let _259: non_null
+    let _246: t4
+    let _247: non_null
+    let _248: unit
+    let _249: t42
+    let _250: non_null
+    let _251: non_null
+    let _252: t43
+    let _253: u64
+    let _254: usize
+    let _255: unit
+    let _256: u64
+    let _257: non_null
+    let _258: non_null
+    let _259: t4
     let _260: non_null
     let _261: non_null
     let _262: unit
-    let _263: non_null
+    let _263: t4
     let _264: non_null
-    let _265: usize
-    let _266: u32
+    let _265: non_null
+    let _266: non_null
     let _267: unit
-    let _268: raw_pointer
+    let _268: non_null
     let _269: non_null
-    let _270: non_null
+    let _270: usize
+    let _271: u32
+    let _272: unit
+    let _273: raw_pointer
+    let _274: non_null
+    let _275: non_null
     with_storage _4: t2 {
         store *(_4: t2) = _1
         with_storage _9: t6 {
             with_storage _10: t9 {
                 with_storage _11: t10 {
                     _13 = 0:usize
-                    _269 = address_of *(_4: t2)[_13]
-                    _28 = load *(_269: u64)
+                    _274 = address_of *(_4: t2)[_13]
+                    _28 = load *(_274: u64)
                     _12 = call kuic_wire::api::var(_28)
                     _15 = 1:usize
-                    _269 = address_of *(_4: t2)[_15]
-                    _29 = load *(_269: u64)
+                    _274 = address_of *(_4: t2)[_15]
+                    _29 = load *(_274: u64)
                     _14 = call kuic_wire::api::var(_29)
                     _17 = 2:usize
-                    _269 = address_of *(_4: t2)[_17]
-                    _30 = load *(_269: u64)
+                    _274 = address_of *(_4: t2)[_17]
+                    _30 = load *(_274: u64)
                     _16 = call kuic_wire::api::var(_30)
                     _19 = 3:usize
-                    _269 = address_of *(_4: t2)[_19]
-                    _31 = load *(_269: u64)
+                    _274 = address_of *(_4: t2)[_19]
+                    _31 = load *(_274: u64)
                     _18 = call kuic_wire::api::var(_31)
                     _32 = construct t10.0(_12, _14, _16, _18)
                     store *(_11: t10) = _32
@@ -2421,21 +2426,21 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                     _22 = 2:usize
                     _23 = 3:usize
                     _24 = 0:usize
-                    _269 = address_of *(_11: t10)[_24]
-                    _5 = load *(_269: t5)
+                    _274 = address_of *(_11: t10)[_24]
+                    _5 = load *(_274: t5)
                     _25 = 1:usize
-                    _269 = address_of *(_11: t10)[_25]
-                    _6 = load *(_269: t5)
+                    _274 = address_of *(_11: t10)[_25]
+                    _6 = load *(_274: t5)
                     _26 = 2:usize
-                    _269 = address_of *(_11: t10)[_26]
-                    _7 = load *(_269: t5)
+                    _274 = address_of *(_11: t10)[_26]
+                    _7 = load *(_274: t5)
                     _27 = 3:usize
-                    _269 = address_of *(_11: t10)[_27]
-                    _8 = load *(_269: t5)
+                    _274 = address_of *(_11: t10)[_27]
+                    _8 = load *(_274: t5)
                 }
-                _265 = extract _2.0.1
-                _263 = extract _2.0.0
-                _33 = construct t4.0(_263, _265)
+                _270 = extract _2.0.1
+                _268 = extract _2.0.0
+                _33 = construct t4.0(_268, _270)
                 _34 = call kuic_wire::writes::text(_33)
                 store *(_9: t6) = _34
                 block {
@@ -2458,8 +2463,8 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                                 exit 1
                             }
                         }
-                        _263 = address_of *(_9: t6)
-                        _267 = call "std::string::String::impl-Drop::drop"(_263)
+                        _268 = address_of *(_9: t6)
+                        _272 = call "std::string::String::impl-Drop::drop"(_268)
                         return 0:unit
                     }
                 }
@@ -2505,16 +2510,16 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                     }
                     3, 4 => {
                         with_storage _70: t16 {
-                            _265 = extract _2.0.1
-                            _263 = extract _2.0.0
-                            _73 = construct t4.0(_263, _265)
+                            _270 = extract _2.0.1
+                            _268 = extract _2.0.0
+                            _73 = construct t4.0(_268, _270)
                             _76 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_2)
                             _75 = call "core::cmp::impl-usize::min"(_76, 20:usize)
                             _74 = construct t18.0(_75)
                             _72 = call "core::slice::index::impl-SliceIndex-a-T-for-RangeTo-usize::index"<t3>(_74, _73)
-                            _265 = extract _72.0.1
-                            _263 = extract _72.0.0
-                            _71 = construct t4.0(_263, _265)
+                            _270 = extract _72.0.1
+                            _268 = extract _72.0.0
+                            _71 = construct t4.0(_268, _270)
                             _66 = call "kuic_fields::id::impl-ConnectionId::new"(_71)
                             _77 = eq u8 _0, 3:u8
                             cond _77 {
@@ -2538,14 +2543,14 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                                     _84 = _69
                                     _85 = _68
                                     _86 = _66
-                                    _265 = extract _2.0.1
-                                    _263 = extract _2.0.0
-                                    _89 = construct t4.0(_263, _265)
+                                    _270 = extract _2.0.1
+                                    _268 = extract _2.0.0
+                                    _89 = construct t4.0(_268, _270)
                                     _88 = call kuic_wire::writes::sixteen(_89)
                                     _87 = construct t21.0(_88)
                                     _82 = call "kuic_frame::control::impl-NewConnectionId::new"(_83, _84, _85, _86, _87)
-                                    _266 = variant_of _82
-                                    switch _266 {
+                                    _271 = variant_of _82
+                                    switch _271 {
                                         1 => {
                                         }
                                         otherwise => {
@@ -2556,10 +2561,10 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                                     store *(_70: t16) = _90
                                     exit 1
                                 }
-                                _263 = address_of *(_10: t9)
-                                _267 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t7, t46, t8, t47>(_263)
-                                _263 = address_of *(_9: t6)
-                                _267 = call "std::string::String::impl-Drop::drop"(_263)
+                                _268 = address_of *(_10: t9)
+                                _272 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t7, t46, t8, t47>(_268)
+                                _268 = address_of *(_9: t6)
+                                _272 = call "std::string::String::impl-Drop::drop"(_268)
                                 return 0:unit
                             }
                             _91 = address_of *(_70: t16)
@@ -2598,25 +2603,25 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                     }
                     8, 9 => {
                         with_storage _111: t23 {
-                            _265 = extract _2.0.1
-                            _263 = extract _2.0.0
-                            _113 = construct t4.0(_263, _265)
+                            _270 = extract _2.0.1
+                            _268 = extract _2.0.0
+                            _113 = construct t4.0(_268, _270)
                             _114 = call kuic_wire::writes::sixteen(_113)
                             store *(_111: t23) = _114
                             _115 = eq u8 _0, 8:u8
                             cond _115 {
                                 _118 = 0:usize
-                                _269 = address_of *(_111: t23)[_118]
-                                _117 = load *(_269: u8)
+                                _274 = address_of *(_111: t23)[_118]
+                                _117 = load *(_274: u8)
                                 _120 = 1:usize
-                                _269 = address_of *(_111: t23)[_120]
-                                _119 = load *(_269: u8)
+                                _274 = address_of *(_111: t23)[_120]
+                                _119 = load *(_274: u8)
                                 _122 = 2:usize
-                                _269 = address_of *(_111: t23)[_122]
-                                _121 = load *(_269: u8)
+                                _274 = address_of *(_111: t23)[_122]
+                                _121 = load *(_274: u8)
                                 _123 = 3:usize
-                                _269 = address_of *(_111: t23)[_123]
-                                _124 = load *(_269: u8)
+                                _274 = address_of *(_111: t23)[_123]
+                                _124 = load *(_274: u8)
                                 _116 = call "std::net::ipv4::impl-Ipv4Addr::new"(_117, _119, _121, _124)
                                 _112 = construct t26.0(_116)
                             } else {
@@ -2628,8 +2633,8 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                                 _129 = _5
                                 _130 = _112
                                 _133 = 1:usize
-                                _269 = address_of *(_4: t2)[_133]
-                                _136 = load *(_269: u64)
+                                _274 = address_of *(_4: t2)[_133]
+                                _136 = load *(_274: u64)
                                 _132 = rem.strict u64 _136, 65536:u64
                                 _131 = cast u64 -> u16 _132
                                 _137 = construct t29.0(_129, _130, _131)
@@ -2666,164 +2671,169 @@ fn kuic_wire::writes::write(_0: u8, _1: t2, _2: t4, _3: non_null) -> unit {
                     13 => {
                         _153 = address_of *(_10: t9)
                         _155 = 0:usize
-                        _269 = address_of *(_4: t2)[_155]
-                        _157 = load *(_269: u64)
+                        _274 = address_of *(_4: t2)[_155]
+                        _157 = load *(_274: u64)
                         _154 = call kuic_wire::writes::path(_157)
                         _156 = call kuic_frame::control::write_max_path_id(_153, _154)
                         _158 = address_of *(_10: t9)
                         _160 = 1:usize
-                        _269 = address_of *(_4: t2)[_160]
-                        _162 = load *(_269: u64)
+                        _274 = address_of *(_4: t2)[_160]
+                        _162 = load *(_274: u64)
                         _159 = call kuic_wire::writes::path(_162)
                         _161 = call kuic_frame::control::write_paths_blocked(_158, _159)
                         _163 = address_of *(_10: t9)
                         _165 = 2:usize
-                        _269 = address_of *(_4: t2)[_165]
-                        _167 = load *(_269: u64)
+                        _274 = address_of *(_4: t2)[_165]
+                        _167 = load *(_274: u64)
                         _164 = call kuic_wire::writes::path(_167)
                         _166 = call kuic_frame::control::write_path_cids_blocked(_163, _164, _8)
+                        _168 = address_of *(_10: t9)
+                        _169 = call kuic_frame::control::write_max_data(_168, _5)
+                        _170 = address_of *(_10: t9)
+                        _171 = construct t12.0(_6)
+                        _172 = call kuic_frame::control::write_max_stream_data(_170, _171, _7)
                     }
                     14 => {
-                        _170 = 1:usize
-                        _269 = address_of *(_4: t2)[_170]
-                        _171 = load *(_269: u64)
-                        _169 = eq u64 _171, 0:u64
-                        cond _169 {
-                            _168 = construct t34.0()
+                        _175 = 1:usize
+                        _274 = address_of *(_4: t2)[_175]
+                        _176 = load *(_274: u64)
+                        _174 = eq u64 _176, 0:u64
+                        cond _174 {
+                            _173 = construct t34.0()
                         } else {
-                            _172 = construct t33.0(_6)
-                            _168 = construct t34.1(_172)
+                            _177 = construct t33.0(_6)
+                            _173 = construct t34.1(_177)
                         }
-                        with_storage _174: t35 {
-                            _175 = call "kuic_frame::error::impl-From-VarInt-for-Code::from"(_5)
-                            _176 = _168
-                            _179 = address_of *(_9: t6)
-                            _178 = call "std::string::impl-String::as_bytes"(_179)
-                            _265 = extract _178.0.1
-                            _263 = extract _178.0.0
-                            _177 = construct t4.0(_263, _265)
-                            _185 = construct t35.0(_175, _176, _177)
-                            store *(_174: t35) = _185
-                            _173 = address_of *(_174: t35)
-                            _180 = address_of *(_10: t9)
-                            _183 = 2:usize
-                            _269 = address_of *(_4: t2)[_183]
-                            _186 = load *(_269: u64)
-                            _182 = rem.strict u64 _186, 128:u64
-                            _181 = cast u64 -> usize _182
-                            _184 = call "kuic_frame::close::impl-ConnectionClose-a::write"(_173, _180, _181)
+                        with_storage _179: t35 {
+                            _180 = call "kuic_frame::error::impl-From-VarInt-for-Code::from"(_5)
+                            _181 = _173
+                            _184 = address_of *(_9: t6)
+                            _183 = call "std::string::impl-String::as_bytes"(_184)
+                            _270 = extract _183.0.1
+                            _268 = extract _183.0.0
+                            _182 = construct t4.0(_268, _270)
+                            _190 = construct t35.0(_180, _181, _182)
+                            store *(_179: t35) = _190
+                            _178 = address_of *(_179: t35)
+                            _185 = address_of *(_10: t9)
+                            _188 = 2:usize
+                            _274 = address_of *(_4: t2)[_188]
+                            _191 = load *(_274: u64)
+                            _187 = rem.strict u64 _191, 128:u64
+                            _186 = cast u64 -> usize _187
+                            _189 = call "kuic_frame::close::impl-ConnectionClose-a::write"(_178, _185, _186)
                         }
                     }
                     15 => {
-                        with_storage _188: t37 {
-                            _189 = _5
-                            _192 = address_of *(_9: t6)
-                            _191 = call "std::string::impl-String::as_bytes"(_192)
-                            _265 = extract _191.0.1
-                            _263 = extract _191.0.0
-                            _190 = construct t4.0(_263, _265)
-                            _198 = construct t37.0(_189, _190)
-                            store *(_188: t37) = _198
-                            _187 = address_of *(_188: t37)
-                            _193 = address_of *(_10: t9)
-                            _196 = 1:usize
-                            _269 = address_of *(_4: t2)[_196]
-                            _199 = load *(_269: u64)
-                            _195 = rem.strict u64 _199, 128:u64
-                            _194 = cast u64 -> usize _195
-                            _197 = call "kuic_frame::close::impl-ApplicationClose-a::write"(_187, _193, _194)
+                        with_storage _193: t37 {
+                            _194 = _5
+                            _197 = address_of *(_9: t6)
+                            _196 = call "std::string::impl-String::as_bytes"(_197)
+                            _270 = extract _196.0.1
+                            _268 = extract _196.0.0
+                            _195 = construct t4.0(_268, _270)
+                            _203 = construct t37.0(_194, _195)
+                            store *(_193: t37) = _203
+                            _192 = address_of *(_193: t37)
+                            _198 = address_of *(_10: t9)
+                            _201 = 1:usize
+                            _274 = address_of *(_4: t2)[_201]
+                            _204 = load *(_274: u64)
+                            _200 = rem.strict u64 _204, 128:u64
+                            _199 = cast u64 -> usize _200
+                            _202 = call "kuic_frame::close::impl-ApplicationClose-a::write"(_192, _198, _199)
                         }
                     }
                     16, 17 => {
-                        _202 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_2)
-                        _201 = cast usize -> u64 _202
-                        _200 = call kuic_wire::api::var(_201)
-                        with_storage _204: t38 {
-                            _205 = construct t12.0(_5)
-                            _206 = _6
-                            _207 = _200
-                            _210 = 2:usize
-                            _269 = address_of *(_4: t2)[_210]
-                            _214 = load *(_269: u64)
-                            _209 = rem.strict u64 _214, 2:u64
-                            _208 = eq u64 _209, 0:u64
-                            _215 = construct t38.0(_205, _206, _207, _208)
-                            store *(_204: t38) = _215
-                            _203 = address_of *(_204: t38)
-                            _211 = address_of *(_10: t9)
-                            _212 = eq u8 _0, 16:u8
-                            _213 = call "kuic_frame::data::impl-StreamMeta::write"(_203, _211, _212)
+                        _207 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_2)
+                        _206 = cast usize -> u64 _207
+                        _205 = call kuic_wire::api::var(_206)
+                        with_storage _209: t38 {
+                            _210 = construct t12.0(_5)
+                            _211 = _6
+                            _212 = _205
+                            _215 = 2:usize
+                            _274 = address_of *(_4: t2)[_215]
+                            _219 = load *(_274: u64)
+                            _214 = rem.strict u64 _219, 2:u64
+                            _213 = eq u64 _214, 0:u64
+                            _220 = construct t38.0(_210, _211, _212, _213)
+                            store *(_209: t38) = _220
+                            _208 = address_of *(_209: t38)
+                            _216 = address_of *(_10: t9)
+                            _217 = eq u8 _0, 16:u8
+                            _218 = call "kuic_frame::data::impl-StreamMeta::write"(_208, _216, _217)
                         }
-                        _265 = extract _2.0.1
-                        _263 = extract _2.0.0
-                        _218 = construct t4.0(_263, _265)
-                        _217 = address_of *(_10: t9)
-                        _219 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t3>(_217, _218)
+                        _270 = extract _2.0.1
+                        _268 = extract _2.0.0
+                        _223 = construct t4.0(_268, _270)
+                        _222 = address_of *(_10: t9)
+                        _224 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t3>(_222, _223)
                     }
                     18 => {
-                        with_storage _221: t39 {
-                            _222 = _5
-                            _265 = extract _2.0.1
-                            _263 = extract _2.0.0
-                            _223 = construct t4.0(_263, _265)
-                            _226 = construct t39.0(_222, _223)
-                            store *(_221: t39) = _226
-                            _220 = address_of *(_221: t39)
-                            _224 = address_of *(_10: t9)
-                            _225 = call "kuic_frame::data::impl-Crypto-a::write"(_220, _224)
+                        with_storage _226: t39 {
+                            _227 = _5
+                            _270 = extract _2.0.1
+                            _268 = extract _2.0.0
+                            _228 = construct t4.0(_268, _270)
+                            _231 = construct t39.0(_227, _228)
+                            store *(_226: t39) = _231
+                            _225 = address_of *(_226: t39)
+                            _229 = address_of *(_10: t9)
+                            _230 = call "kuic_frame::data::impl-Crypto-a::write"(_225, _229)
                         }
                     }
                     19 => {
-                        with_storage _227: t40 {
-                            _265 = extract _2.0.1
-                            _263 = extract _2.0.0
-                            _228 = construct t4.0(_263, _265)
-                            _229 = construct t40.0(_228)
-                            store *(_227: t40) = _229
-                            _230 = address_of *(_227: t40)
-                            _231 = address_of *(_10: t9)
-                            _232 = call "kuic_frame::data::impl-NewToken-a::write"(_230, _231)
-                            _237 = address_of *(_227: t40)
-                            _236 = call "kuic_frame::data::impl-NewToken-a::size"(_237)
-                            _235 = cast usize -> u64 _236
-                            _234 = address_of *(_3: t41)
-                            _238 = call "alloc::vec::impl-Vec-T-A::push"<t0, t7, t8>(_234, _235)
+                        with_storage _232: t40 {
+                            _270 = extract _2.0.1
+                            _268 = extract _2.0.0
+                            _233 = construct t4.0(_268, _270)
+                            _234 = construct t40.0(_233)
+                            store *(_232: t40) = _234
+                            _235 = address_of *(_232: t40)
+                            _236 = address_of *(_10: t9)
+                            _237 = call "kuic_frame::data::impl-NewToken-a::write"(_235, _236)
+                            _242 = address_of *(_232: t40)
+                            _241 = call "kuic_frame::data::impl-NewToken-a::size"(_242)
+                            _240 = cast usize -> u64 _241
+                            _239 = address_of *(_3: t41)
+                            _243 = call "alloc::vec::impl-Vec-T-A::push"<t0, t7, t8>(_239, _240)
                         }
                     }
                     otherwise => {
-                        with_storage _240: t42 {
-                            _265 = extract _2.0.1
-                            _263 = extract _2.0.0
-                            _241 = construct t4.0(_263, _265)
-                            _244 = construct t42.0(_241)
-                            store *(_240: t42) = _244
-                            _239 = address_of *(_240: t42)
-                            _242 = address_of *(_10: t9)
-                            _243 = call "kuic_frame::data::impl-Datagram-a::write"(_239, _242)
+                        with_storage _245: t42 {
+                            _270 = extract _2.0.1
+                            _268 = extract _2.0.0
+                            _246 = construct t4.0(_268, _270)
+                            _249 = construct t42.0(_246)
+                            store *(_245: t42) = _249
+                            _244 = address_of *(_245: t42)
+                            _247 = address_of *(_10: t9)
+                            _248 = call "kuic_frame::data::impl-Datagram-a::write"(_244, _247)
                         }
-                        _249 = 0:usize
-                        _269 = address_of *(_4: t2)[_249]
-                        _251 = load *(_269: u64)
-                        _248 = rem.strict u64 _251, 65536:u64
-                        _247 = call "kuic_frame::data::impl-Datagram-a::max_payload"(_248)
-                        _246 = address_of *(_3: t41)
-                        _250 = call kuic_wire::log::note_some(_246, _247)
+                        _254 = 0:usize
+                        _274 = address_of *(_4: t2)[_254]
+                        _256 = load *(_274: u64)
+                        _253 = rem.strict u64 _256, 65536:u64
+                        _252 = call "kuic_frame::data::impl-Datagram-a::max_payload"(_253)
+                        _251 = address_of *(_3: t41)
+                        _255 = call kuic_wire::log::note_some(_251, _252)
                     }
                 }
-                _255 = address_of *(_10: t9)
-                _256 = address_of *(_255: t9)
-                _254 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t7, t8>(_256)
-                _253 = address_of *(_3: t41)
-                _257 = call kuic_wire::log::note_bytes(_253, _254)
-                _259 = address_of *(_10: t9)
-                _260 = address_of *(_259: t9)
-                _258 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t7, t8>(_260)
-                _261 = address_of *(_3: t41)
-                _262 = call kuic_wire::api::frames(_258, 1:bool, _261)
-                _263 = address_of *(_10: t9)
-                _267 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t7, t46, t8, t47>(_263)
-                _263 = address_of *(_9: t6)
-                _267 = call "std::string::String::impl-Drop::drop"(_263)
+                _260 = address_of *(_10: t9)
+                _261 = address_of *(_260: t9)
+                _259 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t7, t8>(_261)
+                _258 = address_of *(_3: t41)
+                _262 = call kuic_wire::log::note_bytes(_258, _259)
+                _264 = address_of *(_10: t9)
+                _265 = address_of *(_264: t9)
+                _263 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t7, t8>(_265)
+                _266 = address_of *(_3: t41)
+                _267 = call kuic_wire::api::frames(_263, 1:bool, _266)
+                _268 = address_of *(_10: t9)
+                _272 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t7, t46, t8, t47>(_268)
+                _268 = address_of *(_9: t6)
+                _272 = call "std::string::String::impl-Drop::drop"(_268)
             }
         }
         return 0:unit
@@ -7733,6 +7743,71 @@ fn kuic_frame::control::write_path_cids_blocked(_0: non_null, _1: t0, _2: t1) ->
         _5 = address_of *(_6: t2)
         _4 = address_of *(_0: t6)
         _8 = call kuic_frame::kind::put<t2, t10>(_4, 15996:u64, _5)
+    }
+    return 0:unit
+}
+
+fn kuic_frame::control::write_max_data(_0: non_null, _1: t0) -> unit {
+    term t0 = kuic_base::varint::VarInt
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = impl "kuic_fields::field::impl-Field-a-for-VarInt"
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: unit
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    with_storage _2: t0 {
+        store *(_2: t0) = _1
+        _5 = address_of *(_2: t0)
+        _4 = address_of *(_0: t4)
+        _6 = call kuic_frame::kind::put<t0, t5>(_4, 16:u64, _5)
+        return 0:unit
+    }
+}
+
+fn kuic_frame::control::write_max_stream_data(_0: non_null, _1: t0, _2: t1) -> unit {
+    term t0 = kuic_fields::stream::StreamId
+    term t1 = kuic_base::varint::VarInt
+    term t2 = generated_5515cc7a453fbe40<t0, t1>
+    term t3 = u8
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t3, t4, t5>
+    term t7 = impl "kuic_fields::stream::impl-Field-a-for-StreamId"
+    term t8 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t9 = impl "kuic_fields::field::impl-Field-a-for-VarInt"
+    term t10 = impl "kuic_fields::field::impl-Field-a-for-A-B"<t0, t1, t7, t8, t9>
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: unit
+    let _8: t2
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    with_storage _6: t2 {
+        _8 = construct t2.0(_1, _2)
+        store *(_6: t2) = _8
+        _5 = address_of *(_6: t2)
+        _4 = address_of *(_0: t6)
+        _7 = call kuic_frame::kind::put<t2, t10>(_4, 17:u64, _5)
     }
     return 0:unit
 }

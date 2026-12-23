@@ -1,9 +1,10 @@
 //! What the engine keeps for each group, track, reader and session.
 
+use crate::engine::READ_BOOST;
 use rangemap::set::RangeInclusiveSet;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
-use track_parts::ledger::{Bill, Entry, FLOATING, FREE, HELD, PINNED, PINS};
+use track_parts::ledger::{Bill, Entry, FLOATING, FREE, HELD, Ledger, PINNED, PINS};
 use track_parts::owed::Ticket;
 use track_parts::table::Id;
 use track_parts::timeline::Timeline;
@@ -43,6 +44,18 @@ impl Cached {
     #[total]
     fn is_pinned(&self) -> bool {
         self.pins > 0 || (self.floor && self.bounded)
+    }
+
+    /// Someone used it, so it is evicted later.
+    #[inline]
+    #[total]
+    pub fn touch(&mut self, now: u64, ledger: &mut Ledger) {
+        let stamp = now.saturating_mul(4).saturating_add(READ_BOOST);
+        self.dated = u64::MAX;
+        if self.stamp < stamp {
+            self.stamp = stamp;
+            ledger.change(&self.content, self.content_entry());
+        }
     }
 
     #[total]

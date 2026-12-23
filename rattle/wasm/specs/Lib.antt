@@ -1,4 +1,8 @@
 -- The names that the crate's clauses use.
 
+pub mod Instr
 pub mod Leb
+pub mod Module
+pub from Instr use *
 pub from Leb use *
+pub from Module use *

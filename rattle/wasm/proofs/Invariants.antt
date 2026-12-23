@@ -3,11 +3,16 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wasm.crate.given use
     leb-write_little_endian-given, leb-write_signed-given, leb-write_unsigned-given, module-impl-Module-export-given,
-    module-impl-Module-finish-given, section-write_locals-given, section-write_vals-given
+    section-write_exports-given, section-write_functions-given, section-write_locals-given, section-write_signature-given,
+    section-write_types-given
+from Rattle.wasm.specs.Module use
+    Each, each, export_bytes, exports_bytes, group_bytes, indices, signature_bytes, ungroup, val_bytes, vector
 from Rattle.wasm.specs.Leb use digits, little_endian, opposite, same, signed_digits, unsigned
-from RattleGenerated.Prelude use Some, cond, length, ⊤, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Some, cond, length, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from Rattle.wasm.types use types-Export as Export, types-Val as Val
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
-from native.List use get_elem?
+from native.List use get_elem?, replicate, take
+from std.List use List, ◌∷◌
 
 -- What is below this takes as many more bytes at most, if one byte holds what is below `last`.
 abbrev pub limit : (last more : ℕ) → ℕ
@@ -40,28 +45,61 @@ leb-write_little_endian = record {
   bytes-measure = λ now. now.left;
 }
 
-abbrev pub section-write_vals {𝓁} : section-write_vals-given {𝓁, _}
-section-write_vals = record { loop-val = λ _. ⊤ }
+-- ---- What a loop has written, with the bytes of what is left, is all of it.
+
+abbrev pub section-write_types {𝓁} : section-write_types-given {𝓁, _}
+section-write_types = record {
+  signatures = λ now.
+      now.out.old ++ each signature_bytes now.signatures-iterator
+        ≡ now.args.out.old ++ vector signature_bytes now.signatures.now;
+}
+
+abbrev pub section-write_signature {𝓁} : section-write_signature-given {𝓁, _}
+section-write_signature = record {
+  params = λ now.
+      now.out.old ++ each val_bytes now.params-iterator
+        ≡ now.args.out.old ++ 0x60 ∷ vector val_bytes now.signature.now.params;
+}
+
+abbrev pub section-write_functions {𝓁} : section-write_functions-given {𝓁, _}
+section-write_functions = record {
+  functions = λ now.
+      (now.index ≤ now.count)
+      × (now.out.old ++ each unsigned (indices now.index (now.count - now.index))
+          ≡ now.args.out.old ++ vector unsigned (indices 0 now.count));
+  functions-measure = λ now. now.count - now.index;
+}
+
+abbrev pub section-write_exports {𝓁} : section-write_exports-given {𝓁, _}
+section-write_exports = record {
+  exports = λ now.
+      now.out.old ++ each export_bytes now.exports-iterator ≡ now.args.out.old ++ exports_bytes now.exports.now;
+}
 
 -- The entries before `at` are written.
 abbrev pub section-write_locals {𝓁} : section-write_locals-given {𝓁, _}
 section-write_locals = record {
-  entries = λ now. (now.at ≤ length now.locals.now) × (now.count ≤ now.at);
+  entries = λ now.
+      (now.at ≤ length now.locals.now)
+      × (now.count ≤ now.at)
+      × (groups : List (ℕ × Val))
+      × (ungroup groups ≡ take now.at now.locals.now)
+      × (length groups ≡ now.count)
+      × (now.entries ≡ each group_bytes groups);
   entries-measure = λ now. length now.locals - now.at;
-  neighbors = λ now. (now.start ≤ now.at) × (now.at ≤ length now.locals.now)
-      × (now.at ≡ now.start → get_elem? now.locals.now now.at ≡ Some now.val);
+  neighbors = λ now.
+      (now.start ≤ now.at)
+      × (now.at ≤ length now.locals.now)
+      × (now.at ≡ now.start → get_elem? now.locals.now now.at ≡ Some now.val)
+      × (take now.at now.locals.now ≡ take now.start now.locals.now ++ replicate (now.at - now.start) now.val);
   neighbors-measure = λ now. length now.locals - now.at;
 }
 
+-- What is left decides whether the name is fit.
 abbrev pub module-impl-Module-export {𝓁} : module-impl-Module-export-given {𝓁, _}
 module-impl-Module-export = record {
-  loop-byte = λ _. ⊤;
-  loop-it = λ _. ⊤;
-}
-
-abbrev pub module-impl-Module-finish {𝓁} : module-impl-Module-finish-given {𝓁, _}
-module-impl-Module-finish = record {
-  signatures = λ now. now.index ≤ length now.signatures;
-  signatures-measure = λ now. length now.signatures - now.index;
-  loop-it = λ _. ⊤;
+  loop-byte = λ now. Each (λ byte. byte < 128) now.byte-iterator → Each (λ byte. byte < 128) now.name.now;
+  loop-it = λ now.
+      let IsOther : Export → Type 0 = λ it. it.name ≡ now.name.now → ⊥ in
+      Each IsOther now.it-iterator → Each IsOther now.self.old.exports;
 }

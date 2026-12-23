@@ -9,7 +9,7 @@ use crate::ops::{Cast, Fix, Lowered, binary, cast, narrow};
 use crate::program::Kind;
 use crate::text::{Reader, Refusal, Span};
 use crate::types::{ADDRESS, Access, BOOL, Scalar, Term, U32, USIZE};
-use wasm::Val;
+use wasm::{Instr, Val};
 
 /// How deep functions may be inlined.
 const MOST_CALLERS: usize = 8;
@@ -207,19 +207,23 @@ impl<'a, 'b> Body<'a, 'b> {
         let top = self.top()?;
         let least = add(self.frame, REDZONE)? as i32;
         let size = add(self.frame, 0)? as i32;
-        let module = &mut self.compiler.module;
-        module.get_global()?;
-        module.set(top)?;
-        module.get(top)?;
-        module.const_i32(least)?;
-        module.numeric(I32_LT_U)?;
-        module.when()?;
-        module.trap()?;
-        module.end()?;
-        module.get(top)?;
-        module.const_i32(size)?;
-        module.numeric(I32_SUB)?;
-        module.set_global()?;
+        self.emit(Instr::GlobalGet)?;
+        self.emit(Instr::LocalSet(top))?;
+        self.emit(Instr::LocalGet(top))?;
+        self.emit(Instr::ConstI32(least))?;
+        self.emit(Instr::Numeric(I32_LT_U))?;
+        self.emit(Instr::If)?;
+        self.emit(Instr::Unreachable)?;
+        self.emit(Instr::End)?;
+        self.emit(Instr::LocalGet(top))?;
+        self.emit(Instr::ConstI32(size))?;
+        self.emit(Instr::Numeric(I32_SUB))?;
+        self.emit(Instr::GlobalSet)?;
+        Ok(())
+    }
+
+    fn emit(&mut self, instr: Instr) -> Result<(), Refusal> {
+        self.compiler.module.push(instr)?;
         Ok(())
     }
 
@@ -277,23 +281,23 @@ impl<'a, 'b> Body<'a, 'b> {
             }
             b"block" => {
                 self.reader.expect(b"{")?;
-                self.compiler.module.block()?;
+                self.emit(Instr::Block)?;
                 self.open(Ends::Block, 1)
             }
             b"loop" => {
                 self.reader.expect(b"{")?;
-                self.compiler.module.repeat()?;
+                self.emit(Instr::Loop)?;
                 self.open(Ends::Loop, 1)
             }
             b"exit" => {
                 let depth = self.exit_depth()?;
-                self.compiler.module.branch(depth)?;
+                self.emit(Instr::Branch(depth))?;
                 Ok(())
             }
             b"return" => self.leave(),
             b"abort" | b"unreachable" => {
                 self.reader.skip_line();
-                self.compiler.module.trap()?;
+                self.emit(Instr::Unreachable)?;
                 Ok(())
             }
             _ => Err(word.refuse("no translation for ")),
@@ -311,40 +315,40 @@ impl<'a, 'b> Body<'a, 'b> {
             return Err(Refusal::new("the MIR has a `}` too many"));
         };
         match scope.ends {
-            Ends::Block => self.compiler.module.end()?,
+            Ends::Block => self.emit(Instr::End)?,
             Ends::Loop => {
                 if !self.compiler.module.is_dead() {
-                    self.compiler.module.branch(0)?;
+                    self.emit(Instr::Branch(0))?;
                 }
-                self.compiler.module.end()?;
+                self.emit(Instr::End)?;
             }
             Ends::Then => {
                 if self.reader.takes(b"else") {
                     self.reader.expect(b"{")?;
                     if !self.reader.takes(b"}") {
-                        self.compiler.module.otherwise()?;
+                        self.emit(Instr::Else)?;
                         self.open(Ends::Else, 1)?;
                         return Ok(false);
                     }
                 }
-                self.compiler.module.end()?;
+                self.emit(Instr::End)?;
             }
-            Ends::Else => self.compiler.module.end()?,
+            Ends::Else => self.emit(Instr::End)?,
             Ends::Rest => {}
             Ends::Arm(operand) => {
-                self.compiler.module.otherwise()?;
+                self.emit(Instr::Else)?;
                 self.arm(operand, scope.labels)?;
             }
             Ends::Otherwise => {
                 'arms: for _ in 0..scope.labels {
-                    self.compiler.module.end()?;
+                    self.emit(Instr::End)?;
                 }
                 self.reader.expect(b"}")?;
             }
             Ends::Storage(used) => self.used = used,
             Ends::Inlined => {
                 if scope.labels > 0 {
-                    self.compiler.module.end()?;
+                    self.emit(Instr::End)?;
                 }
                 let Some(caller) = self.callers.pop() else {
                     return Err(Refusal::new("the MIR has a `}` too many"));
@@ -358,7 +362,7 @@ impl<'a, 'b> Body<'a, 'b> {
             Ends::Function => {
                 if !self.compiler.module.is_dead() {
                     // Every path has returned.
-                    self.compiler.module.trap()?;
+                    self.emit(Instr::Unreachable)?;
                 }
                 return Ok(true);
             }
@@ -400,24 +404,24 @@ impl<'a, 'b> Body<'a, 'b> {
                 return Ok(());
             }
             self.condition(operand)?;
-            self.compiler.module.numeric(I32_EQZ)?;
+            self.emit(Instr::Numeric(I32_EQZ))?;
             if let Some(depth) = self.takes_exit()? {
-                self.compiler.module.branch_if(depth)?;
+                self.emit(Instr::BranchIf(depth))?;
                 return Ok(());
             }
-            self.compiler.module.when()?;
+            self.emit(Instr::If)?;
             return self.open(Ends::Else, 1);
         }
         self.condition(operand)?;
         if let Some(depth) = self.takes_exit()? {
-            self.compiler.module.branch_if(depth)?;
+            self.emit(Instr::BranchIf(depth))?;
             if self.reader.takes(b"else") {
                 self.reader.expect(b"{")?;
                 return self.open(Ends::Rest, 0);
             }
             return Ok(());
         }
-        self.compiler.module.when()?;
+        self.emit(Instr::If)?;
         self.open(Ends::Then, 1)
     }
 
@@ -452,18 +456,18 @@ impl<'a, 'b> Body<'a, 'b> {
             let key = Operand { ty: operand.ty, source: Source::Bits(self.reader.number()?) };
             self.push(operand)?;
             self.push(key)?;
-            self.compiler.module.numeric(match scalar.val() {
+            self.emit(Instr::Numeric(match scalar.val() {
                 Val::I32 => I32_EQ,
                 Val::I64 => I64_EQ,
                 _ => return Err(Refusal::new("no translation for a `switch` on a float")),
-            })?;
+            }))?;
             if !is_first {
-                self.compiler.module.numeric(I32_OR)?;
+                self.emit(Instr::Numeric(I32_OR))?;
             }
             is_first = false;
             if self.reader.takes(b"=>") {
                 self.reader.expect(b"{")?;
-                self.compiler.module.when()?;
+                self.emit(Instr::If)?;
                 return self.open(Ends::Arm(operand), labels.saturating_add(1));
             }
             self.reader.expect(b",")?;
@@ -489,7 +493,7 @@ impl<'a, 'b> Body<'a, 'b> {
                     if labels == 0 {
                         break;
                     }
-                    self.compiler.module.branch(depth)?;
+                    self.emit(Instr::Branch(depth))?;
                     return Ok(());
                 }
                 depth = depth.saturating_add(labels);
@@ -502,13 +506,13 @@ impl<'a, 'b> Body<'a, 'b> {
         }
         if self.frame > 0 {
             let top = self.top()?;
-            self.compiler.module.get(top)?;
-            self.compiler.module.set_global()?;
+            self.emit(Instr::LocalGet(top))?;
+            self.emit(Instr::GlobalSet)?;
         }
         if let Return::Value = self.returns {
             self.push(operand)?;
         }
-        self.compiler.module.leave()?;
+        self.emit(Instr::Return)?;
         Ok(())
     }
 
@@ -545,9 +549,9 @@ impl<'a, 'b> Body<'a, 'b> {
     fn push_frame_address(&mut self, distance: u64) -> Result<(), Refusal> {
         let top = self.top()?;
         let distance = add(distance, 0)? as i32;
-        self.compiler.module.get(top)?;
-        self.compiler.module.const_i32(distance)?;
-        self.compiler.module.numeric(I32_SUB)?;
+        self.emit(Instr::LocalGet(top))?;
+        self.emit(Instr::ConstI32(distance))?;
+        self.emit(Instr::Numeric(I32_SUB))?;
         Ok(())
     }
 
@@ -560,7 +564,7 @@ impl<'a, 'b> Body<'a, 'b> {
         self.check(ADDRESS, target.ty)?;
         let distance = self.reserve(ty)?;
         self.push_frame_address(distance)?;
-        self.compiler.module.numeric(EXTEND_U)?;
+        self.emit(Instr::Numeric(EXTEND_U))?;
         self.set(target)?;
         let before = self.used;
         self.used = distance;
@@ -663,16 +667,15 @@ impl<'a, 'b> Body<'a, 'b> {
 
     fn push_leaf(&mut self, operand: Operand, leaf: usize) -> Result<(), Refusal> {
         match operand.source {
-            Source::Local(first) => self.compiler.module.get(sum(first, leaf)?)?,
+            Source::Local(first) => self.emit(Instr::LocalGet(sum(first, leaf)?))?,
             Source::Bits(bits) => {
                 let scalar = self.compiler.types.as_scalar(operand.ty)?;
                 let none = Refusal::new("the MIR has a number that its type doesn't");
-                let module = &mut self.compiler.module;
-                match scalar.val() {
-                    Val::I32 => module.const_i32(narrow(scalar, bits).ok_or(none)?)?,
-                    Val::I64 => module.const_i64(bits.cast_signed())?,
-                    Val::F32 => module.const_f32(u32::try_from(bits).map_err(|_| none)?)?,
-                    Val::F64 => module.const_f64(bits)?,
+                        match scalar.val() {
+                    Val::I32 => self.emit(Instr::ConstI32(narrow(scalar, bits).ok_or(none)?))?,
+                    Val::I64 => self.emit(Instr::ConstI64(bits.cast_signed()))?,
+                    Val::F32 => self.emit(Instr::ConstF32(u32::try_from(bits).map_err(|_| none)?))?,
+                    Val::F64 => self.emit(Instr::ConstF64(bits))?,
                 }
             }
         }
@@ -687,7 +690,7 @@ impl<'a, 'b> Body<'a, 'b> {
 
     fn set_leaves(&mut self, target: Target, from: usize, count: usize) -> Result<(), Refusal> {
         'leaves: for index in 0..count {
-            self.compiler.module.set(sum(target.first, from.saturating_add(count - 1 - index))?)?;
+            self.emit(Instr::LocalSet(sum(target.first, from.saturating_add(count - 1 - index))?))?;
         }
         Ok(())
     }
@@ -741,14 +744,14 @@ impl<'a, 'b> Body<'a, 'b> {
                 if self.compiler.types.get(operand.ty)?.variants.len() > 1 {
                     self.push_leaf(operand, 0)?;
                 } else {
-                    self.compiler.module.const_i32(0)?;
+                    self.emit(Instr::ConstI32(0))?;
                 }
                 self.set_as(U32, index)
             }
             b"size_of" => {
                 let ty = self.read_type()?;
                 let size = self.compiler.types.get(ty)?.layout.size;
-                self.compiler.module.const_i64(add(size, 0)? as i64)?;
+                self.emit(Instr::ConstI64(add(size, 0)? as i64))?;
                 self.set_as(USIZE, index)
             }
             b"call" => self.call(index),
@@ -786,7 +789,7 @@ impl<'a, 'b> Body<'a, 'b> {
             };
             self.push(operand)?;
             if let Cast::Opcode(opcode) = kind {
-                self.compiler.module.numeric(opcode)?;
+                self.emit(Instr::Numeric(opcode))?;
             }
             return self.set_as(to, index);
         }
@@ -795,7 +798,7 @@ impl<'a, 'b> Body<'a, 'b> {
             let operand = self.operand()?;
             self.check(ty, BOOL).map_err(|_| none)?;
             self.condition(operand)?;
-            self.compiler.module.numeric(I32_EQZ)?;
+            self.emit(Instr::Numeric(I32_EQZ))?;
             return self.set_as(ty, index);
         }
         let Some(op) = binary(name, self.reader.bytes(how)) else {
@@ -811,19 +814,18 @@ impl<'a, 'b> Body<'a, 'b> {
         self.check(right.ty, ty)?;
         self.push(left)?;
         self.push(right)?;
-        let module = &mut self.compiler.module;
-        module.numeric(opcode)?;
+        self.emit(Instr::Numeric(opcode))?;
         match fix {
             Fix::Nothing => {}
             Fix::Mask(mask) => {
-                module.const_i32(mask.cast_signed())?;
-                module.numeric(I32_AND)?;
+                self.emit(Instr::ConstI32(mask.cast_signed()))?;
+                self.emit(Instr::Numeric(I32_AND))?;
             }
             Fix::Extend(shift) => {
-                module.const_i32(shift.cast_signed())?;
-                module.numeric(I32_SHL)?;
-                module.const_i32(shift.cast_signed())?;
-                module.numeric(I32_SHR_S)?;
+                self.emit(Instr::ConstI32(shift.cast_signed()))?;
+                self.emit(Instr::Numeric(I32_SHL))?;
+                self.emit(Instr::ConstI32(shift.cast_signed()))?;
+                self.emit(Instr::Numeric(I32_SHR_S))?;
             }
         }
         self.set_as(if op.is_comparison() { BOOL } else { ty }, index)
@@ -870,7 +872,7 @@ impl<'a, 'b> Body<'a, 'b> {
         }
         if variants > 1 {
             self.push_leaf(Operand { ty: U32, source: Source::Bits(variant) }, 0)?;
-            self.compiler.module.set(target.first)?;
+            self.emit(Instr::LocalSet(target.first))?;
         }
         Ok(())
     }
@@ -969,26 +971,26 @@ impl<'a, 'b> Body<'a, 'b> {
         self.check(index.ty, USIZE)?;
         let size = self.compiler.types.get(place.ty)?.layout.size;
         if let Some(first) = place.pointer {
-            self.compiler.module.get(first)?;
+            self.emit(Instr::LocalGet(first))?;
             place.pointer = None;
         }
         self.push(index)?;
         if size != 1 {
-            self.compiler.module.const_i64(add(size, 0)? as i64)?;
-            self.compiler.module.numeric(I64_MUL)?;
+            self.emit(Instr::ConstI64(add(size, 0)? as i64))?;
+            self.emit(Instr::Numeric(I64_MUL))?;
         }
-        self.compiler.module.numeric(I64_ADD)?;
+        self.emit(Instr::Numeric(I64_ADD))?;
         Ok(())
     }
 
     /// Puts all of a place's address on the stack, in 64 bits.
     fn push_address(&mut self, place: Place) -> Result<(), Refusal> {
         if let Some(first) = place.pointer {
-            self.compiler.module.get(first)?;
+            self.emit(Instr::LocalGet(first))?;
         }
         if place.offset > 0 {
-            self.compiler.module.const_i64(add(place.offset, 0)? as i64)?;
-            self.compiler.module.numeric(I64_ADD)?;
+            self.emit(Instr::ConstI64(add(place.offset, 0)? as i64))?;
+            self.emit(Instr::Numeric(I64_ADD))?;
         }
         Ok(())
     }
@@ -998,22 +1000,22 @@ impl<'a, 'b> Body<'a, 'b> {
         if let Some(first) = place.pointer {
             return Ok(Base::Pointer(first));
         }
-        self.compiler.module.numeric(WRAP)?;
+        self.emit(Instr::Numeric(WRAP))?;
         if accesses == 1 {
             return Ok(Base::Stack);
         }
         let scratch = self.scratch()?;
-        self.compiler.module.set(scratch)?;
+        self.emit(Instr::LocalSet(scratch))?;
         Ok(Base::Address(scratch))
     }
 
     fn push_base(&mut self, base: Base) -> Result<(), Refusal> {
         match base {
             Base::Stack => {}
-            Base::Address(local) => self.compiler.module.get(local)?,
+            Base::Address(local) => self.emit(Instr::LocalGet(local))?,
             Base::Pointer(local) => {
-                self.compiler.module.get(local)?;
-                self.compiler.module.numeric(WRAP)?;
+                self.emit(Instr::LocalGet(local))?;
+                self.emit(Instr::Numeric(WRAP))?;
             }
         }
         Ok(())
@@ -1027,16 +1029,16 @@ impl<'a, 'b> Body<'a, 'b> {
             if ty.variants.len() < 2 {
                 // Nothing in memory tells the only variant apart.
                 if place.pointer.is_none() {
-                    self.compiler.module.drop_top()?;
+                    self.emit(Instr::Drop)?;
                 }
-                self.compiler.module.const_i32(0)?;
+                self.emit(Instr::ConstI32(0))?;
                 return self.set(target);
             }
             count = 1;
         }
         if count == 0 {
             if place.pointer.is_none() {
-                self.compiler.module.drop_top()?;
+                self.emit(Instr::Drop)?;
             }
             return Ok(());
         }
@@ -1055,13 +1057,13 @@ impl<'a, 'b> Body<'a, 'b> {
                         Scalar::F32 => 0x2a,
                         Scalar::F64 => 0x2b,
                     };
-                    self.compiler.module.load(opcode, sum_offset(place.offset, offset)?)?;
-                    self.compiler.module.set(sum(target.first, leaf)?)?;
+                    self.emit(Instr::Load(opcode, sum_offset(place.offset, offset)?))?;
+                    self.emit(Instr::LocalSet(sum(target.first, leaf)?))?;
                 }
                 Access::Tag { leaf, tag } => {
                     self.push_base(base)?;
                     self.read_tag(place, tag)?;
-                    self.compiler.module.set(sum(target.first, leaf)?)?;
+                    self.emit(Instr::LocalSet(sum(target.first, leaf)?))?;
                 }
                 // The other variants' locals get what is there, and nothing uses it.
                 Access::Variant { .. } | Access::End => {}
@@ -1076,10 +1078,9 @@ impl<'a, 'b> Body<'a, 'b> {
 
     /// Turns the address on the stack into the variant's index.
     fn read_tag(&mut self, place: Place, tag: Tag) -> Result<(), Refusal> {
-        let module = &mut self.compiler.module;
         let offset = sum_offset(place.offset, tag.offset)?;
         let is_wide = tag.size > 4;
-        module.load(
+        self.emit(Instr::Load(
             match tag.size {
                 1 => 0x2d,
                 2 => 0x2f,
@@ -1087,10 +1088,10 @@ impl<'a, 'b> Body<'a, 'b> {
                 _ => 0x29,
             },
             offset,
-        )?;
+        ))?;
         let Some(guests) = tag.guests else {
             if is_wide {
-                module.numeric(WRAP)?;
+                self.emit(Instr::Numeric(WRAP))?;
             }
             return Ok(());
         };
@@ -1100,11 +1101,11 @@ impl<'a, 'b> Body<'a, 'b> {
         // The other variant is the one whose number is there.
         let is_equal = guests.lowest == 1;
         if is_wide {
-            module.const_i64(guests.first.cast_signed())?;
-            module.numeric(if is_equal { I64_EQ } else { I64_NE })?;
+            self.emit(Instr::ConstI64(guests.first.cast_signed()))?;
+            self.emit(Instr::Numeric(if is_equal { I64_EQ } else { I64_NE }))?;
         } else {
-            module.const_i32(u32::try_from(guests.first).map_err(|_| Refusal::new("the tag is too large"))?.cast_signed())?;
-            module.numeric(if is_equal { I32_EQ } else { I32_NE })?;
+            self.emit(Instr::ConstI32(u32::try_from(guests.first).map_err(|_| Refusal::new("the tag is too large"))?.cast_signed()))?;
+            self.emit(Instr::Numeric(if is_equal { I32_EQ } else { I32_NE }))?;
         }
         Ok(())
     }
@@ -1118,7 +1119,7 @@ impl<'a, 'b> Body<'a, 'b> {
         let count = self.compiler.types.get(place.ty)?.accesses.len();
         if count == 0 {
             if place.pointer.is_none() {
-                self.compiler.module.drop_top()?;
+                self.emit(Instr::Drop)?;
             }
             return Ok(());
         }
@@ -1141,16 +1142,16 @@ impl<'a, 'b> Body<'a, 'b> {
                         Scalar::F32 => 0x38,
                         Scalar::F64 => 0x39,
                     };
-                    self.compiler.module.store(opcode, sum_offset(start, offset)?)?;
+                    self.emit(Instr::Store(opcode, sum_offset(start, offset)?))?;
                 }
                 Access::Tag { leaf, tag } => self.write_tag(operand, leaf, base, start, tag)?,
                 Access::Variant { leaf, index } => {
                     self.push_leaf(operand, leaf)?;
                     self.push_leaf(Operand { ty: U32, source: Source::Bits(index) }, 0)?;
-                    self.compiler.module.numeric(I32_EQ)?;
-                    self.compiler.module.when()?;
+                    self.emit(Instr::Numeric(I32_EQ))?;
+                    self.emit(Instr::If)?;
                 }
-                Access::End => self.compiler.module.end()?,
+                Access::End => self.emit(Instr::End)?,
             }
         }
         Ok(())
@@ -1169,9 +1170,9 @@ impl<'a, 'b> Body<'a, 'b> {
             self.push_base(base)?;
             self.push_leaf(operand, leaf)?;
             if is_wide {
-                self.compiler.module.numeric(EXTEND_U)?;
+                self.emit(Instr::Numeric(EXTEND_U))?;
             }
-            self.compiler.module.store(opcode, offset)?;
+            self.emit(Instr::Store(opcode, offset))?;
             return Ok(());
         };
         if guests.count != 1 {
@@ -1180,16 +1181,16 @@ impl<'a, 'b> Body<'a, 'b> {
         // A value of the host has no such number there, and brings its own.
         self.push_leaf(operand, leaf)?;
         self.push_leaf(Operand { ty: U32, source: Source::Bits(guests.lowest) }, 0)?;
-        self.compiler.module.numeric(I32_EQ)?;
-        self.compiler.module.when()?;
+        self.emit(Instr::Numeric(I32_EQ))?;
+        self.emit(Instr::If)?;
         self.push_base(base)?;
         if is_wide {
-            self.compiler.module.const_i64(guests.first.cast_signed())?;
+            self.emit(Instr::ConstI64(guests.first.cast_signed()))?;
         } else {
             self.push_leaf(Operand { ty: U32, source: Source::Bits(guests.first) }, 0)?;
         }
-        self.compiler.module.store(opcode, offset)?;
-        self.compiler.module.end()?;
+        self.emit(Instr::Store(opcode, offset))?;
+        self.emit(Instr::End)?;
         Ok(())
     }
 
@@ -1230,14 +1231,14 @@ impl<'a, 'b> Body<'a, 'b> {
             self.push(operand)?;
         }
         if self.compiler.types.get(header.result)?.leaves.len() < 2 {
-            self.compiler.module.call(function)?;
+            self.emit(Instr::Call(function))?;
             return self.set(target);
         }
         let distance = self.reserve(header.result)?;
         self.push_frame_address(distance)?;
-        self.compiler.module.call(function)?;
+        self.emit(Instr::Call(function))?;
         self.push_frame_address(distance)?;
-        self.compiler.module.numeric(EXTEND_U)?;
+        self.emit(Instr::Numeric(EXTEND_U))?;
         self.read(Place { ty: header.result, pointer: None, offset: 0 }, target, false)
     }
 
@@ -1270,7 +1271,7 @@ impl<'a, 'b> Body<'a, 'b> {
         }
         let labels: u32 = if is_straight(body) { 0 } else { 1 };
         if labels > 0 {
-            self.compiler.module.block()?;
+            self.emit(Instr::Block)?;
         }
         let caller = Caller {
             item: self.item,

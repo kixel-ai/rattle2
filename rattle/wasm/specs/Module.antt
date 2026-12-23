@@ -1,0 +1,201 @@
+-- Whole modules, of which this has those with one memory and one global.
+--
+-- Bytes: https://webassembly.github.io/spec/core/binary/modules.html
+-- Rules: https://webassembly.github.io/spec/core/valid/modules.html
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.wasm.specs.Instr use Scope, Steps, encode_all, finish, list, start, val_code
+from Rattle.wasm.specs.Leb use signed, unsigned
+from Rattle.wasm.types use code-Instr as Instr, state-State as State,
+    types-Export as Export, types-Signature as Signature, types-Val as Val
+from RattleIntegers.Integer use ℤ
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use length, replicate, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The most of anything that a module may have.
+abbrev pub most : ℕ
+most = 0xffffffff
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each _ [] = Unit
+Each Is (it ∷ rest) = Is it × Each Is rest
+
+abbrev pub Unique : {A : Type 0} → List A → Type 0
+Unique [] = Unit
+Unique (it ∷ rest) = Each (λ other. it ≡ other → ⊥) rest × Unique rest
+
+pub record Function : Type 0 where
+  -- Its variables, which come after its parameters.
+  pub locals : List Val
+  -- Its instructions, without the `end` that comes last.
+  pub code : List Instr
+
+pub record Module : Type 0 where
+  -- Each function's, in order.
+  pub signatures : List Signature
+  pub functions : List Function
+  -- Of functions. Besides these, `memory` is the memory.
+  pub exports : List Export
+  -- How large the memory is at the start.
+  pub pages : ℕ
+  -- The global's first value.
+  pub global : ℤ
+
+-- ---- Which are valid
+
+abbrev pub IsFunction : (all : List Signature) → Signature → Function → Type 0
+IsFunction all type it =
+    (length it.locals ≤ most)
+    × Steps (record { signatures = all; locals = type.params ++ it.locals; result = type.result }) it.code start finish
+
+-- These functions have these signatures.
+abbrev pub AreFunctions : (all types : List Signature) → List Function → Type 0
+AreFunctions _ [] [] = Unit
+AreFunctions _ [] (_ ∷ _) = ⊥
+AreFunctions _ (_ ∷ _) [] = ⊥
+AreFunctions all (type ∷ types) (it ∷ rest) = IsFunction all type it × AreFunctions all types rest
+
+-- `memory`
+abbrev pub memory : List ℕ
+memory = [ 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79 ]
+
+-- A name is of ASCII, which is UTF-8.
+abbrev pub IsExport : (functions : ℕ) → Export → Type 0
+IsExport functions it = (it.function < functions) × Each (λ byte. byte < 128) it.name
+
+abbrev pub names : List Export → List (List ℕ)
+names exports = memory ∷ map (λ it. it.name) exports
+
+abbrev pub Valid : Module → Type 0
+Valid it =
+    AreFunctions it.signatures it.signatures it.functions
+    × Each (IsExport (length it.signatures)) it.exports
+    × Unique (names it.exports)
+    × (it.pages ≤ 65536)
+
+-- ---- Bytes
+
+abbrev pub sized : List ℕ → List ℕ
+sized bytes = unsigned (length bytes) ++ bytes
+
+abbrev pub each : {A : Type 0} → (A → List ℕ) → List A → List ℕ
+each _ [] = []
+each bytes (it ∷ rest) = bytes it ++ each bytes rest
+
+-- After how many there are.
+abbrev pub vector : {A : Type 0} → (A → List ℕ) → List A → List ℕ
+vector bytes items = unsigned (length items) ++ each bytes items
+
+abbrev pub val_bytes : Val → List ℕ
+val_bytes val = [ val_code val ]
+
+abbrev pub signature_bytes : Signature → List ℕ
+signature_bytes it = 0x60 ∷ vector val_bytes it.params ++ vector val_bytes (list it.result)
+
+-- Neighbors of one type may share an entry.
+abbrev pub ungroup : List (ℕ × Val) → List Val
+ungroup [] = []
+ungroup ((count , val) ∷ rest) = replicate count val ++ ungroup rest
+
+abbrev pub group_bytes : ℕ × Val → List ℕ
+group_bytes (count , val) = unsigned count ++ [ val_code val ]
+
+abbrev pub AreLocals : List Val → List ℕ → Type 0
+AreLocals locals bytes =
+    (groups : List (ℕ × Val)) × (ungroup groups ≡ locals) × (bytes ≡ vector group_bytes groups)
+
+abbrev pub IsBody : Function → List ℕ → Type 0
+IsBody it bytes =
+    (locals : List ℕ)
+    × AreLocals it.locals locals
+    × (let body = locals ++ encode_all it.code ++ [ 0x0b ] in (length body ≤ most) × (bytes ≡ sized body))
+
+abbrev pub AreBodies : List Function → List ℕ → Type 0
+AreBodies [] bytes = bytes ≡ []
+AreBodies (it ∷ rest) bytes =
+    (first later : List ℕ) × (bytes ≡ first ++ later) × IsBody it first × AreBodies rest later
+
+-- Each function has a type of its own, even if another one is equal.
+abbrev pub indices : (first count : ℕ) → List ℕ
+indices _ zero = []
+indices first (suc count) = first ∷ indices (suc first) count
+
+abbrev pub export_bytes : Export → List ℕ
+export_bytes it = sized it.name ++ 0x00 ∷ unsigned it.function
+
+-- One memory, with no most.
+abbrev pub memory_bytes : (pages : ℕ) → List ℕ
+memory_bytes pages = 0x01 ∷ 0x00 ∷ unsigned pages
+
+-- One global, an `i32` that may change, and an expression for its first value.
+abbrev pub global_bytes : ℤ → List ℕ
+global_bytes value = 0x01 ∷ 0x7f ∷ 0x01 ∷ 0x41 ∷ signed value ++ [ 0x0b ]
+
+abbrev pub exports_bytes : List Export → List ℕ
+exports_bytes exports = unsigned (length exports + 1) ++ sized memory ++ 0x02 ∷ 0x00 ∷ each export_bytes exports
+
+-- What the sections have, by their numbers.
+abbrev pub sections : Module → (bodies : List ℕ) → List (ℕ × List ℕ)
+sections it bodies = [
+  (1, vector signature_bytes it.signatures),
+  (3, vector unsigned (indices 0 (length it.signatures))),
+  (5, memory_bytes it.pages),
+  (6, global_bytes it.global),
+  (7, exports_bytes it.exports),
+  (10, unsigned (length it.signatures) ++ bodies)
+]
+
+abbrev pub section_bytes : ℕ × List ℕ → List ℕ
+section_bytes (id , payload) = id ∷ sized payload
+
+-- `\0asm`, and version 1.
+abbrev pub header : List ℕ
+header = [ 0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00 ]
+
+abbrev pub Encodes : Module → List ℕ → Type 0
+Encodes it bytes =
+    (bodies : List ℕ)
+    × AreBodies it.functions bodies
+    × Each (λ section. length section.1 ≤ most) (sections it bodies)
+    × (bytes ≡ header ++ each section_bytes (sections it bodies))
+
+-- ---- What the crate promises
+
+-- The bytes are a valid module with these functions and exports.
+abbrev pub IsModule :
+    List Signature → List Export → (pages : ℕ) (global : ℤ) → (bytes : List ℕ) → Type 0
+IsModule signatures exports pages global bytes =
+    (functions : List Function)
+    × (let it : Module = record {
+          signatures = signatures; functions = functions; exports = exports; pages = pages; global = global
+        } in Valid it × Encodes it bytes)
+
+abbrev pub Gives : {A E : Type 0} → (A → Type 0) → Result A E → Type 0
+Gives Is (Ok it) = Is it
+Gives _ (Err _) = Unit
+
+-- The bytes are some valid module.
+abbrev pub IsWasm : List ℕ → Type 0
+IsWasm bytes = (it : Module) × Valid it × Encodes it bytes
+
+-- ---- What is known in between
+
+-- These bytes are instructions that lead to this state.
+abbrev pub Runs : Scope → List ℕ → State → Type 0
+Runs scope bytes state = (code : List Instr) × (bytes ≡ encode_all code) × Steps scope code start state
+
+-- These bytes are the first of the functions.
+abbrev pub Written : List Signature → (count : ℕ) → List ℕ → Type 0
+Written signatures count bytes =
+    (functions : List Function)
+    × (count ≤ length signatures)
+    × AreFunctions signatures (take count signatures) functions
+    × AreBodies functions bytes
+
+abbrev pub WritesSized : (bytes : List ℕ) → (before after : List ℕ) → Type 0
+WritesSized bytes before after = (length bytes ≤ most) × (after ≡ before ++ sized bytes)
+
+abbrev pub Exported : (functions : ℕ) → List Export → Type 0
+Exported functions exports = Each (IsExport functions) exports × Unique (names exports)

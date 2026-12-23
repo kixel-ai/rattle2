@@ -1,40 +1,16 @@
 //! A module, and the function in it that is being written.
 
-use crate::leb::{write_little_endian, write_signed, write_unsigned};
-use crate::section::{write_header, write_locals, write_section, write_signature, write_sized};
+use crate::code::{END, Instr, encode};
+use crate::leb::write_unsigned;
+use crate::section::{
+    write_exports, write_functions, write_global, write_header, write_locals, write_memory, write_section, write_sized,
+    write_types,
+};
 use crate::state::State;
-use crate::types::{Construct, Invalid, Signature, Val, load, numeric, store};
+use crate::types::{Export, Invalid, Signature, Val};
 
 /// The most of anything that a module can have.
 const MOST: usize = 0xffff_ffff;
-
-const UNREACHABLE: u8 = 0x00;
-const BLOCK: u8 = 0x02;
-const LOOP: u8 = 0x03;
-const IF: u8 = 0x04;
-const ELSE: u8 = 0x05;
-const END: u8 = 0x0b;
-const BRANCH: u8 = 0x0c;
-const BRANCH_IF: u8 = 0x0d;
-const RETURN: u8 = 0x0f;
-const CALL: u8 = 0x10;
-const DROP: u8 = 0x1a;
-const LOCAL_GET: u8 = 0x20;
-const LOCAL_SET: u8 = 0x21;
-const GLOBAL_GET: u8 = 0x23;
-const GLOBAL_SET: u8 = 0x24;
-const CONST_I32: u8 = 0x41;
-const CONST_I64: u8 = 0x42;
-const CONST_F32: u8 = 0x43;
-const CONST_F64: u8 = 0x44;
-/// The type of a block that takes and gives nothing.
-const NOTHING: u8 = 0x40;
-
-#[derive(Drop)]
-struct Export {
-    name: Vec<u8>,
-    function: u32,
-}
 
 /// Functions are written in the order that they are declared. There is one memory, and one global, an `i32` that a
 /// function may change.
@@ -45,10 +21,14 @@ pub struct Module {
     /// The functions that are done, each with its size in front, and how many.
     bodies: Vec<u8>,
     count: usize,
-    /// The one that is being written: its parameters and then its variables, and its instructions.
+    /// The one that is being written: what it gives, its parameters and then its variables, and its instructions.
+    result: Option<Val>,
     locals: Vec<Val>,
     code: Vec<u8>,
     state: State,
+    ghost written: { specs.Written signatures count bodies },
+    ghost runs: { specs.Runs record { signatures = signatures; locals = locals; result = result } code state },
+    ghost exported: { specs.Exported (length signatures) exports },
 }
 
 impl Module {
@@ -58,6 +38,7 @@ impl Module {
             exports: Vec::new(),
             bodies: Vec::new(),
             count: 0,
+            result: None,
             locals: Vec::new(),
             code: Vec::new(),
             state: State::new(),
@@ -91,7 +72,7 @@ impl Module {
 
     /// Under a name of ASCII, which nothing else has.
     pub fn export(&mut self, name: &[u8], function: u32) -> Result<(), Invalid> {
-        if function as usize >= self.signatures.len() || self.exports.len() >= MOST - 1 || name == b"memory" {
+        if function as usize >= self.signatures.len() || name == b"memory" {
             return Err(Invalid);
         }
         for &byte in name {
@@ -118,6 +99,7 @@ impl Module {
         };
         let mut locals = Vec::new();
         locals.extend_from_copies(&signature.params);
+        self.result = signature.result;
         self.locals = locals;
         self.code = Vec::new();
         self.state = State::new();
@@ -140,7 +122,11 @@ impl Module {
             return Err(Invalid);
         };
         let params = signature.params.len();
-        if !self.state.is_dead || !self.state.nesting.is_empty() || params > self.locals.len() {
+        let State { stack, nesting, is_dead } = &self.state;
+        if !*is_dead || !nesting.is_empty() || !stack.is_empty() || self.result != signature.result {
+            return Err(Invalid);
+        }
+        if params > self.locals.len() || self.locals.len() > MOST {
             return Err(Invalid);
         }
         if &self.locals[..params] != signature.params.as_slice() {
@@ -159,43 +145,23 @@ impl Module {
     }
 
     /// The whole module, with `pages` of 64 KiB, and the global's first value. It exports its memory as `memory`.
-    pub fn finish(self, pages: u32, global: i32) -> Result<Vec<u8>, Invalid> {
+    pub fn finish(self, pages: u32, global: i32) -> Result<Vec<u8>, Invalid>
+        ensures { specs.Gives (specs.IsModule self.signatures self.exports pages global) result }
+    {
         let Module { signatures, exports, bodies, count, .. } = self;
         if count != signatures.len() || count > MOST || pages > 0x1_0000 {
             return Err(Invalid);
         }
         let mut types = Vec::new();
+        write_types(&mut types, &signatures)?;
         let mut functions = Vec::new();
-        write_unsigned(&mut types, count as u64);
-        write_unsigned(&mut functions, count as u64);
-        let mut index = 0;
-        'signatures: while index < signatures.len() {
-            write_signature(&mut types, &signatures[index])?;
-            write_unsigned(&mut functions, index as u64);
-            index += 1;
-        }
-
-        // One, with no most.
+        write_functions(&mut functions, count);
         let mut memory = Vec::new();
-        memory.extend_from_copies(&[1, 0]);
-        write_unsigned(&mut memory, pages as u64);
-
-        // One, which can change.
+        write_memory(&mut memory, pages);
         let mut globals = Vec::new();
-        globals.extend_from_copies(&[1, Val::I32.code(), 1, CONST_I32]);
-        write_signed(&mut globals, global as i64);
-        globals.push(END);
-
+        write_global(&mut globals, global);
         let mut exported = Vec::new();
-        write_unsigned(&mut exported, exports.len() as u64 + 1);
-        write_sized(&mut exported, b"memory")?;
-        exported.extend_from_copies(&[2, 0]);
-        for it in &exports {
-            write_sized(&mut exported, &it.name)?;
-            exported.push(0);
-            write_unsigned(&mut exported, it.function as u64);
-        }
-
+        write_exports(&mut exported, &exports)?;
         let mut code = Vec::new();
         write_unsigned(&mut code, count as u64);
         code.extend_from_copies(&bodies);
@@ -211,197 +177,10 @@ impl Module {
         Ok(out)
     }
 
-    // ---- Instructions
-
-    /// An operator, by the byte that the standard has for it.
-    pub fn numeric(&mut self, opcode: u8) -> Result<(), Invalid> {
-        let Some(it) = numeric(opcode) else {
-            return Err(Invalid);
-        };
-        if it.is_binary {
-            self.state.apply(&[it.from, it.from], Some(it.to))?;
-        } else {
-            self.state.apply(&[it.from], Some(it.to))?;
-        }
-        self.code.push(opcode);
-        Ok(())
-    }
-
-    /// The offset is added to the address, which is an `i32`.
-    pub fn load(&mut self, opcode: u8, offset: u32) -> Result<(), Invalid> {
-        let Some(it) = load(opcode) else {
-            return Err(Invalid);
-        };
-        self.state.apply(&[Val::I32], Some(it.val))?;
-        self.code.extend_from_copies(&[opcode, it.align]);
-        write_unsigned(&mut self.code, offset as u64);
-        Ok(())
-    }
-
-    /// The value is on top of the address.
-    pub fn store(&mut self, opcode: u8, offset: u32) -> Result<(), Invalid> {
-        let Some(it) = store(opcode) else {
-            return Err(Invalid);
-        };
-        self.state.apply(&[Val::I32, it.val], None)?;
-        self.code.extend_from_copies(&[opcode, it.align]);
-        write_unsigned(&mut self.code, offset as u64);
-        Ok(())
-    }
-
-    pub fn const_i32(&mut self, value: i32) -> Result<(), Invalid> {
-        self.state.apply(&[], Some(Val::I32))?;
-        self.code.push(CONST_I32);
-        write_signed(&mut self.code, value as i64);
-        Ok(())
-    }
-
-    pub fn const_i64(&mut self, value: i64) -> Result<(), Invalid> {
-        self.state.apply(&[], Some(Val::I64))?;
-        self.code.push(CONST_I64);
-        write_signed(&mut self.code, value);
-        Ok(())
-    }
-
-    pub fn const_f32(&mut self, bits: u32) -> Result<(), Invalid> {
-        self.state.apply(&[], Some(Val::F32))?;
-        self.code.push(CONST_F32);
-        write_little_endian(&mut self.code, bits as u64, 4);
-        Ok(())
-    }
-
-    pub fn const_f64(&mut self, bits: u64) -> Result<(), Invalid> {
-        self.state.apply(&[], Some(Val::F64))?;
-        self.code.push(CONST_F64);
-        write_little_endian(&mut self.code, bits, 8);
-        Ok(())
-    }
-
-    pub fn get(&mut self, local: u32) -> Result<(), Invalid> {
-        let Some(&val) = self.locals.get(local as usize) else {
-            return Err(Invalid);
-        };
-        self.state.apply(&[], Some(val))?;
-        self.code.push(LOCAL_GET);
-        write_unsigned(&mut self.code, local as u64);
-        Ok(())
-    }
-
-    pub fn set(&mut self, local: u32) -> Result<(), Invalid> {
-        let Some(&val) = self.locals.get(local as usize) else {
-            return Err(Invalid);
-        };
-        self.state.apply(&[val], None)?;
-        self.code.push(LOCAL_SET);
-        write_unsigned(&mut self.code, local as u64);
-        Ok(())
-    }
-
-    pub fn get_global(&mut self) -> Result<(), Invalid> {
-        self.state.apply(&[], Some(Val::I32))?;
-        self.code.extend_from_copies(&[GLOBAL_GET, 0]);
-        Ok(())
-    }
-
-    pub fn set_global(&mut self) -> Result<(), Invalid> {
-        self.state.apply(&[Val::I32], None)?;
-        self.code.extend_from_copies(&[GLOBAL_SET, 0]);
-        Ok(())
-    }
-
-    pub fn drop_top(&mut self) -> Result<(), Invalid> {
-        let Some(&val) = self.state.stack.last() else {
-            return Err(Invalid);
-        };
-        self.state.apply(&[val], None)?;
-        self.code.push(DROP);
-        Ok(())
-    }
-
-    pub fn call(&mut self, function: u32) -> Result<(), Invalid> {
-        let Some(signature) = self.signatures.get(function as usize) else {
-            return Err(Invalid);
-        };
-        let mut params = Vec::new();
-        params.extend_from_copies(&signature.params);
-        let result = signature.result;
-        self.state.apply(&params, result)?;
-        self.code.push(CALL);
-        write_unsigned(&mut self.code, function as u64);
-        Ok(())
-    }
-
-    // ---- Control. Each construct has the stack to itself, so it has to begin and end with nothing there.
-
-    pub fn block(&mut self) -> Result<(), Invalid> {
-        self.state.enter(Construct::Block)?;
-        self.code.extend_from_copies(&[BLOCK, NOTHING]);
-        Ok(())
-    }
-
-    pub fn repeat(&mut self) -> Result<(), Invalid> {
-        self.state.enter(Construct::Loop)?;
-        self.code.extend_from_copies(&[LOOP, NOTHING]);
-        Ok(())
-    }
-
-    /// Takes an `i32`, which isn't zero if what follows runs.
-    pub fn when(&mut self) -> Result<(), Invalid> {
-        self.state.enter(Construct::If)?;
-        self.code.extend_from_copies(&[IF, NOTHING]);
-        Ok(())
-    }
-
-    pub fn otherwise(&mut self) -> Result<(), Invalid> {
-        self.state.otherwise()?;
-        self.code.push(ELSE);
-        Ok(())
-    }
-
-    pub fn end(&mut self) -> Result<(), Invalid> {
-        self.state.end()?;
-        self.code.push(END);
-        Ok(())
-    }
-
-    /// Jumps to the end of the construct that this many others are open in, or to the start of a loop.
-    pub fn branch(&mut self, depth: u32) -> Result<(), Invalid> {
-        if depth as usize >= self.state.nesting.len() {
-            return Err(Invalid);
-        }
-        self.state.jump(&[])?;
-        self.code.push(BRANCH);
-        write_unsigned(&mut self.code, depth as u64);
-        Ok(())
-    }
-
-    /// The same if the `i32` on top of the stack isn't zero.
-    pub fn branch_if(&mut self, depth: u32) -> Result<(), Invalid> {
-        if depth as usize >= self.state.nesting.len() {
-            return Err(Invalid);
-        }
-        self.state.jump_if()?;
-        self.code.push(BRANCH_IF);
-        write_unsigned(&mut self.code, depth as u64);
-        Ok(())
-    }
-
-    /// Returns what is on the stack.
-    pub fn leave(&mut self) -> Result<(), Invalid> {
-        let Some(signature) = self.signatures.get(self.count) else {
-            return Err(Invalid);
-        };
-        match signature.result {
-            Some(val) => self.state.jump(&[val])?,
-            None => self.state.jump(&[])?,
-        }
-        self.code.push(RETURN);
-        Ok(())
-    }
-
-    pub fn trap(&mut self) -> Result<(), Invalid> {
-        self.state.jump(&[])?;
-        self.code.push(UNREACHABLE);
+    /// Goes on with the function by an instruction, which has to be valid there.
+    pub fn push(&mut self, instr: Instr) -> Result<(), Invalid> {
+        self.state.step(instr, &self.signatures, &self.locals, self.result)?;
+        encode(&mut self.code, instr);
         Ok(())
     }
 }

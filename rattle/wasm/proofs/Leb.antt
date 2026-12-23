@@ -6,10 +6,9 @@ mod Leb ⦃this_target : ThisTarget⦄ where
 use Rattle.wasm.crate.needs as needs
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.wasm.crate.invariants use limit
-from Rattle.wasm.specs.Leb use digits, little_endian, opposite, read_unsigned, same, signed_digits, unsigned
+from Rattle.wasm.specs.Leb use digits, little_endian, opposite, same, signed_digits, unsigned
 from RattleGenerated.Prelude use cond, false, inl, inr, ltb, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- One more byte, and what is left for those behind it.

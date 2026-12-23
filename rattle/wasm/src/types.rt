@@ -13,7 +13,9 @@ pub enum Val {
 }
 
 impl Val {
-    pub fn code(self) -> u8 {
+    pub fn code(self) -> u8
+        ensures { result ≡ specs.val_code self }
+    {
         match self {
             Val::I32 => 0x7f,
             Val::I64 => 0x7e,
@@ -29,13 +31,10 @@ pub struct Signature {
     pub result: Option<Val>,
 }
 
-/// What holds other instructions. None takes or gives a value but `If`, which takes its condition.
-#[derive(Clone, Copy)]
-pub enum Construct {
-    Block,
-    Loop,
-    If,
-    Else,
+#[derive(Drop)]
+pub struct Export {
+    pub name: Vec<u8>,
+    pub function: u32,
 }
 
 /// An operator that takes one or two values of the same type.
@@ -46,81 +45,66 @@ pub struct Operator {
     pub to: Val,
 }
 
-const fn operator(is_binary: bool, from: Val, to: Val) -> Option<Operator> {
+const fn operator(is_binary: bool, from: Val, to: Val) -> Option<Operator>
+    ensures { result ≡ Some record { is_binary = is_binary; from = from; to = to } }
+{
     Some(Operator { is_binary, from, to })
 }
 
-/// By the byte of the instruction, from `i32.eqz` to `f64.reinterpret_i64`.
-pub fn numeric(opcode: u8) -> Option<Operator> {
+/// By the byte of the instruction.
+pub fn numeric(opcode: u8) -> Option<Operator>
+    ensures { specs.Among (specs.types_of result) (specs.numeric opcode) }
+{
     match opcode {
         0x45 => operator(false, Val::I32, Val::I32),
         0x46..=0x4f => operator(true, Val::I32, Val::I32),
-        0x50 => operator(false, Val::I64, Val::I32),
         0x51..=0x5a => operator(true, Val::I64, Val::I32),
         0x5b..=0x60 => operator(true, Val::F32, Val::I32),
         0x61..=0x66 => operator(true, Val::F64, Val::I32),
-        0x67..=0x69 => operator(false, Val::I32, Val::I32),
         0x6a..=0x78 => operator(true, Val::I32, Val::I32),
-        0x79..=0x7b => operator(false, Val::I64, Val::I64),
         0x7c..=0x8a => operator(true, Val::I64, Val::I64),
-        0x8b..=0x91 => operator(false, Val::F32, Val::F32),
         0x92..=0x98 => operator(true, Val::F32, Val::F32),
-        0x99..=0x9f => operator(false, Val::F64, Val::F64),
         0xa0..=0xa6 => operator(true, Val::F64, Val::F64),
         0xa7 => operator(false, Val::I64, Val::I32),
-        0xa8 | 0xa9 | 0xbc => operator(false, Val::F32, Val::I32),
-        0xaa | 0xab => operator(false, Val::F64, Val::I32),
-        0xac | 0xad => operator(false, Val::I32, Val::I64),
-        0xae | 0xaf => operator(false, Val::F32, Val::I64),
-        0xb0 | 0xb1 | 0xbd => operator(false, Val::F64, Val::I64),
-        0xb2 | 0xb3 | 0xbe => operator(false, Val::I32, Val::F32),
-        0xb4 | 0xb5 => operator(false, Val::I64, Val::F32),
-        0xb6 => operator(false, Val::F64, Val::F32),
-        0xb7 | 0xb8 => operator(false, Val::I32, Val::F64),
-        0xb9 | 0xba | 0xbf => operator(false, Val::I64, Val::F64),
-        0xbb => operator(false, Val::F32, Val::F64),
+        0xac..=0xad => operator(false, Val::I32, Val::I64),
         _ => None,
     }
 }
 
-/// What a load gives or a store takes, and how it is aligned, as a power of two. It is by the byte of the instruction,
-/// from `i32.load` to `i64.store32`.
-#[derive(Clone, Copy)]
-pub struct Access {
-    pub val: Val,
-    pub align: u8,
-}
-
-const fn access(val: Val, align: u8) -> Option<Access> {
-    Some(Access { val, align })
-}
-
-pub fn load(opcode: u8) -> Option<Access> {
+/// What a load gives, by the byte of the instruction.
+pub fn load(opcode: u8) -> Option<Val>
+    ensures { specs.Among result (specs.load opcode) }
+{
     match opcode {
-        0x28 => access(Val::I32, 2),
-        0x29 => access(Val::I64, 3),
-        0x2a => access(Val::F32, 2),
-        0x2b => access(Val::F64, 3),
-        0x2c | 0x2d => access(Val::I32, 0),
-        0x2e | 0x2f => access(Val::I32, 1),
-        0x30 | 0x31 => access(Val::I64, 0),
-        0x32 | 0x33 => access(Val::I64, 1),
-        0x34 | 0x35 => access(Val::I64, 2),
+        0x28 | 0x2c..=0x2f => Some(Val::I32),
+        0x29 => Some(Val::I64),
+        0x2a => Some(Val::F32),
+        0x2b => Some(Val::F64),
         _ => None,
     }
 }
 
-pub fn store(opcode: u8) -> Option<Access> {
+/// What a store takes, by the byte of the instruction.
+pub fn store(opcode: u8) -> Option<Val>
+    ensures { specs.Among result (specs.store opcode) }
+{
     match opcode {
-        0x36 => access(Val::I32, 2),
-        0x37 => access(Val::I64, 3),
-        0x38 => access(Val::F32, 2),
-        0x39 => access(Val::F64, 3),
-        0x3a => access(Val::I32, 0),
-        0x3b => access(Val::I32, 1),
-        0x3c => access(Val::I64, 0),
-        0x3d => access(Val::I64, 1),
-        0x3e => access(Val::I64, 2),
+        0x36 | 0x3a..=0x3b => Some(Val::I32),
+        0x37 => Some(Val::I64),
+        0x38 => Some(Val::F32),
+        0x39 => Some(Val::F64),
         _ => None,
+    }
+}
+
+/// How many bytes a load or a store has, as a power of two, which is how it is aligned.
+pub fn align(opcode: u8) -> u8
+    ensures { result ≡ specs.align opcode }
+{
+    match opcode {
+        0x28 | 0x2a | 0x36 | 0x38 => 2,
+        0x29 | 0x2b | 0x37 | 0x39 => 3,
+        0x2e..=0x2f | 0x3b => 1,
+        _ => 0,
     }
 }

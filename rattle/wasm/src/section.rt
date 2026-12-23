@@ -1,15 +1,20 @@
-//! The parts of a module, each with its size in front.
+//! The parts of a module, each with its size or its number of items in front.
 
-use crate::leb::write_unsigned;
-use crate::types::{Invalid, Signature, Val};
+use crate::code::{CONST_I32, END};
+use crate::leb::{write_signed, write_unsigned};
+use crate::types::{Export, Invalid, Signature, Val};
 
 /// `\0asm`, and version 1.
-pub fn write_header(out: &mut Vec<u8>) {
+pub fn write_header(out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.header }
+{
     out.extend_from_copies(&[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 }
 
 /// Some bytes, after how many there are.
-pub fn write_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Invalid> {
+pub fn write_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Invalid>
+    ensures { specs.Does result (specs.WritesSized bytes.now) out.old out.new }
+{
     if bytes.len() > 0xffff_ffff {
         return Err(Invalid);
     }
@@ -18,18 +23,34 @@ pub fn write_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Invalid> {
     Ok(())
 }
 
-pub fn write_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) -> Result<(), Invalid> {
+pub fn write_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) -> Result<(), Invalid>
+    ensures { result ≡ Ok tt → (length payload.now ≤ specs.most) × (out.new ≡ out.old ++ specs.section_bytes (id , payload.now)) }
+{
     out.push(id);
     write_sized(out, payload)
 }
 
-pub fn write_signature(out: &mut Vec<u8>, signature: &Signature) -> Result<(), Invalid> {
+pub fn write_types(out: &mut Vec<u8>, signatures: &[Signature]) -> Result<(), Invalid>
+    ensures { result ≡ Ok tt → out.new ≡ out.old ++ specs.vector specs.signature_bytes signatures.now }
+{
+    write_unsigned(out, signatures.len() as u64);
+    'signatures: for it in signatures {
+        write_signature(out, it)?;
+    }
+    Ok(())
+}
+
+fn write_signature(out: &mut Vec<u8>, signature: &Signature) -> Result<(), Invalid>
+    ensures { result ≡ Ok tt → out.new ≡ out.old ++ specs.signature_bytes signature.now }
+{
     if signature.params.len() > 0xffff_ffff {
         return Err(Invalid);
     }
     out.push(0x60);
     write_unsigned(out, signature.params.len() as u64);
-    write_vals(out, &signature.params);
+    'params: for &val in &signature.params {
+        out.push(val.code());
+    }
     match signature.result {
         Some(val) => out.extend_from_copies(&[1, val.code()]),
         None => out.push(0),
@@ -37,14 +58,57 @@ pub fn write_signature(out: &mut Vec<u8>, signature: &Signature) -> Result<(), I
     Ok(())
 }
 
-fn write_vals(out: &mut Vec<u8>, vals: &[Val]) {
-    for &val in vals {
-        out.push(val.code());
+/// Each function has a type of its own, by its index.
+pub fn write_functions(out: &mut Vec<u8>, count: usize)
+    ensures { out.new ≡ out.old ++ specs.vector specs.unsigned (specs.indices 0 count) }
+{
+    write_unsigned(out, count as u64);
+    let mut index = 0;
+    'functions: while index < count {
+        write_unsigned(out, index as u64);
+        index += 1;
     }
 }
 
+/// One memory, with no most.
+pub fn write_memory(out: &mut Vec<u8>, pages: u32)
+    ensures { out.new ≡ out.old ++ specs.memory_bytes pages }
+{
+    out.extend_from_copies(&[1, 0]);
+    write_unsigned(out, pages as u64);
+}
+
+/// One `i32` that may change.
+pub fn write_global(out: &mut Vec<u8>, value: i32)
+    ensures { out.new ≡ out.old ++ specs.global_bytes value }
+{
+    out.extend_from_copies(&[1, Val::I32.code(), 1, CONST_I32]);
+    write_signed(out, value as i64);
+    out.push(END);
+}
+
+/// The memory as `memory`, and functions.
+pub fn write_exports(out: &mut Vec<u8>, exports: &[Export]) -> Result<(), Invalid>
+    ensures { result ≡ Ok tt → out.new ≡ out.old ++ specs.exports_bytes exports.now }
+{
+    if exports.len() >= 0xffff_ffff {
+        return Err(Invalid);
+    }
+    write_unsigned(out, exports.len() as u64 + 1);
+    write_sized(out, b"memory")?;
+    out.extend_from_copies(&[2, 0]);
+    'exports: for it in exports {
+        write_sized(out, &it.name)?;
+        out.push(0);
+        write_unsigned(out, it.function as u64);
+    }
+    Ok(())
+}
+
 /// Neighbors of one type share an entry.
-pub fn write_locals(out: &mut Vec<u8>, locals: &[Val]) {
+pub fn write_locals(out: &mut Vec<u8>, locals: &[Val])
+    ensures { (bytes : List ℕ) × specs.AreLocals locals.now bytes × (out.new ≡ out.old ++ bytes) }
+{
     let mut entries = Vec::new();
     let mut count: u64 = 0;
     let mut at = 0;

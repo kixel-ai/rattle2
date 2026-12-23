@@ -6,6 +6,8 @@ use crate::text::{Reader, Refusal, Span};
 use crate::types::{Term, Types};
 use wasm::{Module, Signature, Val};
 
+ghost { from Rattle.wasm.specs.Module use Gives, IsWasm };
+
 /// The stack is at the bottom of memory and grows down, so a frame that is too large meets the end of it and not data.
 const STACK: i32 = 0x10_0000;
 const PAGES: u32 = 16;
@@ -151,7 +153,9 @@ impl<'a> Compiler<'a> {
 }
 
 /// The module with these functions, each of whose names ends its line, or why there is none.
-pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>>
+    ensures { Gives IsWasm result }
+{
     let program = match Program::read(mir) {
         Ok(program) => program,
         Err(it) => return Err(message(mir, it, 0)),
@@ -184,11 +188,10 @@ pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
         }
     }
     let Compiler { module, .. } = compiler;
-    module.finish(PAGES, STACK).map_err(|_| {
-        let mut text = Vec::new();
-        text.extend_from_copies(b"the module isn't valid");
-        text
-    })
+    match module.finish(PAGES, STACK) {
+        Ok(bytes) => Ok(bytes),
+        Err(it) => Err(message(mir, Refusal::from(it), 0)),
+    }
 }
 
 /// Names the line, and what is wrong there.

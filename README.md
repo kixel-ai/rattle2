@@ -470,16 +470,18 @@ So a verdict that we publish has to pass `just verify-upstream` too. It proves e
 
 We left out [#105](https://github.com/anthropics/rattle/pull/105), which makes AnTT's kernel faster at comparing long conditions whose parts are in another order. We read it and found no way to accept something false, and the kernel's tests pass with it. But the kernel is what everything here rests on, and none of our proofs is slow because of that.
 
-**It doesn't make our proofs faster.** Medians of 5 rounds that take turns, on NixOS with 64 cores, busy with other work (`just timings`):
+**It doesn't make our proofs faster.** These are medians of 5 rounds in which the two take turns, on NixOS with 64 cores, busy with other work (`just timings`). There, CPU time says more than wall time:
 
 | | CPU time, Anthropic's | CPU time, ours | Wall time, Anthropic's | Wall time, ours |
 |---|---|---|---|---|
-| `spike`, the first time | 11.7 s | 12.4 s | 4.6 s | 5.3 s |
-| `spike`, after an edit | 11.1 s | 12.2 s | 4.5 s | 4.6 s |
-| `wait` and `race`, the first time | 36.9 s | 36.8 s | 14.9 s | 13.9 s |
-| `wait` and `race`, after an edit of `race` | 13.6 s | 14.8 s | 5.1 s | 5.9 s |
-| `paths`, the first time | 10.3 s | 11.3 s | 5.6 s | 6.8 s |
-| `paths`, after an edit | 10.2 s | 10.7 s | 4.7 s | 5.2 s |
+| `spike`, the first time | 11.6 s | 12.6 s | 6.1 s | 7.9 s |
+| `spike`, after an edit | 11.5 s | 12.1 s | 4.9 s | 6.0 s |
+| `wait` and `race`, the first time | 40.1 s | 40.5 s | 19.3 s | 17.9 s |
+| `wait` and `race`, after an edit of `race` | 14.3 s | 14.8 s | 7.9 s | 7.8 s |
+| `paths`, the first time | 9.7 s | 10.1 s | 5.2 s | 5.1 s |
+| `paths`, after an edit | 9.3 s | 9.8 s | 5.3 s | 4.9 s |
+| `kongest`, the first time | 76.2 s | 77.1 s | 25.3 s | 25.1 s |
+| `kongest`, after an edit | 62.7 s | 66.1 s | 19.1 s | 19.6 s |
 | The standard library, once | 2139 s | 2187 s | | |
 
 With nothing changed, both take 0.2 to 0.3 s. Most of the time goes to AnTT, which the fork doesn't change, and the pull requests measured inputs that our crates don't have, such as an enum with 2,048 tags.

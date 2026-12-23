@@ -35,13 +35,7 @@ impl Engine {
     #[total]
     pub fn open_reader(&mut self, track: Id, start: Option<u64>, end: u64, budget: u64) -> Option<Id> {
         let it = self.tracks.get(track)?;
-        let next = match start {
-            Some(start) => start,
-            None => match it.latest {
-                Some(_) => it.line.next().saturating_sub(1),
-                None => it.line.next(),
-            },
-        };
+        let next = start.unwrap_or(it.line.next().saturating_sub(1));
         let record = self.ledger.open(Entry::new(0, RECORDED, 0))?;
         let reader = Reader { track, next, end, budget, group: None, position: 0, parked: None, record };
         match self.readers.insert(reader) {
@@ -79,7 +73,8 @@ impl Engine {
     pub fn poll(&mut self, reader: Id, waker: u64) -> Step {
         let Some(it) = self.readers.get_mut(reader) else { return Step::End };
         if let Some(parked) = it.parked {
-            if self.is_parked(parked, waker) {
+            let track = it.track;
+            if self.is_parked(track, parked, waker) {
                 return Step::Wait(parked.ticket);
             }
             self.unpark(reader);
@@ -94,7 +89,7 @@ impl Engine {
     /// Whether the task still waits, so that another look would find nothing.
     #[inline]
     #[total]
-    fn is_parked(&self, parked: Parked, waker: u64) -> bool {
+    fn is_parked(&self, track: Id, parked: Parked, waker: u64) -> bool {
         if parked.waker != waker {
             return false;
         }
@@ -103,7 +98,14 @@ impl Engine {
                 Some(cached) => cached.group.epoch() == parked.ticket.epoch(),
                 None => false,
             },
-            Place::Tail | Place::Gap(_) => false,
+            Place::Tail => match self.tracks.get(track) {
+                Some(it) => it.line.epoch() == parked.ticket.epoch(),
+                None => false,
+            },
+            Place::Gap(key) => match self.tracks.get(track) {
+                Some(it) => it.line.late_epoch(key) == Some(parked.ticket.epoch()),
+                None => false,
+            },
         }
     }
 
@@ -161,7 +163,11 @@ impl Engine {
                 step
             }
             Found::Pending => {
-                let until = cached.passed.saturating_add(it.budget);
+                // A track that let go of the group asks it for nobody's deadline, though another one still has it.
+                let until = match cached.shown_in(it.track) {
+                    Some(shown) => shown.passed.saturating_add(it.budget),
+                    None => 0,
+                };
                 if until <= self.now {
                     let key = it.next;
                     self.leave(reader);
@@ -318,7 +324,7 @@ impl Engine {
         }
         self.bill_gaps(track);
         if let Some(cached) = self.groups.get_mut(id) {
-            cached.passed = self.now;
+            cached.pass(track, self.now);
         }
         self.events.push_back(Event::Fetch { track, key });
         self.enter(reader, id);

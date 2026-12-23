@@ -2,7 +2,7 @@
 //! reference count: whoever has the [`Tracks`] by `&mut` drives them.
 //!
 //! ```
-//! use rattle_track::{Config, Step, Tracks};
+//! use rattle_track::{Config, Step, Taken, Tracks};
 //! use std::task::{Context, Poll, Waker};
 //!
 //! let mut tracks = Tracks::new(Config::new(16 << 20));
@@ -13,7 +13,7 @@
 //!
 //! // This wakes the reader.
 //! let group = tracks.commands().begin(track, 0).expect("room");
-//! assert_eq!(tracks.commands().write(group, b"hello", true), Some(5));
+//! assert!(matches!(tracks.commands().write(group, b"hello", true), Some(Taken::All)));
 //! assert_eq!(tracks.poll(&reader, &mut context), Poll::Ready(Step::Group(0)));
 //! assert_eq!(tracks.poll(&reader, &mut context), Poll::Ready(Step::Chunk { len: 5, last: true }));
 //! assert_eq!(tracks.bytes(&reader), Some(&b"hello"[..]));
@@ -32,11 +32,12 @@
     clippy::unwrap_used
 )]
 
-pub use moq_track::{Config, Engine, Event, Group, Pin, Session, Track};
+pub use moq_track::{Config, Engine, Event, Group, Pin, Session, Taken, Track};
 use std::ops::{Deref, DerefMut};
 use std::task::{Context, Poll, Waker};
 
-/// A reader of one track. Give it back with [`Tracks::close_reader`], or it stays until the track or the engine ends.
+/// A reader of one track. Give it back with [`Tracks::close_reader`], also once its track is closed. If it is only dropped,
+/// its place, what it has on record and its last [`Waker`] stay until the [`Tracks`] end.
 pub struct Reader {
     id: moq_track::Reader,
     /// Which of the wakers is its.

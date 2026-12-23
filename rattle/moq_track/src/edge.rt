@@ -1,6 +1,6 @@
 //! What safe Rust drives. It can't have a linear value, so this holds the engine and only ends it when it is dropped.
 
-use crate::engine::{self, Event as Asked};
+use crate::engine::{self, Event as Asked, Taken};
 use crate::config::Config;
 use crate::read::Step as Found;
 use std::slot::{self, Slot};
@@ -256,11 +256,10 @@ impl Engine {
         }
     }
 
-    /// Writes some of a frame, whose end `last` says that it is. Gives how many bytes it took: less than all if there is
-    /// no room, and then the rest has to be tried again. `None` if the group is gone or finished.
+    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
     #[inline]
     #[total]
-    pub fn write(&mut self, group: Group, bytes: &[u8], last: bool) -> Option<usize> {
+    pub fn write(&mut self, group: Group, bytes: &[u8], last: bool) -> Option<Taken> {
         self.it_mut()?.write(group.0, bytes, last)
     }
 

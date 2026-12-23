@@ -9,7 +9,7 @@
 
 use bytes::Bytes;
 use moq_net::{Timestamp, broadcast, cache, frame::Frame, group, track};
-use moq_track::{Config, Engine, Reader, Step, Track};
+use moq_track::{Config, Engine, Reader, Step, Taken, Track};
 use std::fmt;
 use std::hint::black_box;
 use std::sync::{Arc, Mutex};
@@ -226,7 +226,7 @@ impl Port {
         let mut count = 0;
         for _ in 0..frames {
             let written = self.engine.write(group, &self.payload, true);
-            assert_eq!(written, Some(self.payload.len()));
+            assert!(matches!(written, Some(Taken::All)));
             count += self.wake();
         }
         self.engine.finish(group);

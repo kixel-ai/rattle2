@@ -15,6 +15,8 @@ ghost { from Rattle.track_parts.specs use cost_of };
 pub(crate) struct Owner {
     pub track: Id,
     pub key: u64,
+    /// When a later group landed there, or `u64::MAX`.
+    pub passed: u64,
 }
 
 /// One group, with what decides when it goes.
@@ -40,8 +42,6 @@ pub(crate) struct Cached {
     /// When it was used last, once somebody looked. `u64::MAX` until then.
     pub dated: u64,
     pub arrived: u64,
-    /// When a later group landed, or `u64::MAX`.
-    pub passed: u64,
     /// How far its fastest reader is.
     pub taken: u64,
 }
@@ -51,6 +51,34 @@ impl Cached {
     #[total]
     fn is_pinned(&self) -> bool {
         self.pins > 0 || (self.floor && self.bounded)
+    }
+
+    /// What the group is in a track, if that shows it.
+    #[inline]
+    #[total]
+    pub fn shown_in(&self, track: Id) -> Option<Owner> {
+        if self.owner.track == track {
+            return Some(self.owner);
+        }
+        'others: for it in self.others.iter() {
+            if it.track == track {
+                return Some(*it);
+            }
+        }
+        None
+    }
+
+    /// A later group landed in a track.
+    #[total]
+    pub fn pass(&mut self, track: Id, now: u64) {
+        if self.owner.track == track {
+            self.owner.passed = self.owner.passed.min(now);
+        }
+        'others: for it in self.others.iter_mut() {
+            if it.track == track {
+                it.passed = it.passed.min(now);
+            }
+        }
     }
 
     #[total]
@@ -188,6 +216,8 @@ pub(crate) struct Session {
 /// Groups that a consumer keeps.
 #[derive(Drop)]
 pub(crate) struct Pinned {
+    /// The track whose end ends the pin.
+    pub track: Id,
     pub groups: Vec<Id>,
 }
 

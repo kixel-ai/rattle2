@@ -1,6 +1,6 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
 
-use crate::engine::{Engine, Event};
+use crate::engine::{Engine, Event, Taken};
 use crate::config::Config;
 use crate::read::Step;
 use track_parts::ledger::{Entry, RECORDED};
@@ -249,10 +249,16 @@ fn ends(engine: &mut Engine, reader: Id) -> bool {
     false
 }
 
+/// Whether a reader waits. To ask once more has to wake nobody, or a task that asks in vain would never sleep.
 #[total]
 fn waits(engine: &mut Engine, reader: Id, waker: u64) -> bool {
     match engine.poll(reader, waker) {
-        Step::Wait(_) => true,
+        Step::Wait(_) => {}
+        _ => return false,
+    }
+    let woken = engine.woken.len();
+    match engine.poll(reader, waker) {
+        Step::Wait(_) => engine.woken.len() == woken,
         _ => false,
     }
 }
@@ -296,12 +302,11 @@ fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, last: bo
         bytes.push(byte);
     }
     match engine.write(group, bytes.as_slice(), last) {
-        Some(count) => {
-            // The rest finds no room, so the frame has to be cut here for the script.
-            if count < bytes.len() {
-                engine.abort(group);
-            }
-            30u64.saturating_add(count as u64)
+        Some(Taken::All) => 30u64.saturating_add(len.min(600)),
+        // The rest finds no room, so the frame has to be cut here for the script.
+        Some(Taken::Part(count)) => {
+            engine.abort(group);
+            900u64.saturating_add(count as u64)
         }
         None => 31,
     }

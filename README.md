@@ -741,7 +741,8 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 
 What differs from `moq-net`:
 
-- It has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part.
+- It has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so.
+- A reader of a group that two tracks show leaves it once its own track lets go of it, though the other one still has it.
 - A frame has no timestamp, so a reader gives up on a late group by the time that passed since, and not by how far the media is ahead. There are no subscriptions that change, no datagrams, no limit on the pace, and no fetches that move to another route.
 - `moq-net` reads frames in batches, and counts them as read before it gives them. The scripts read whole groups, where both count the same.
 
@@ -753,15 +754,15 @@ What differs from `moq-net`:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 57,424 | 7,364 | −87% |
-| 1 of 64 B | 64 | 1,566,682 | 76,267 | −95% |
-| 1 of 64 B | 512 | 12,338,663 | 550,017 | −96% |
-| 30 of 64 B | 1 | 190,177 | 36,090 | −81% |
-| 30 of 64 B | 64 | 5,317,616 | 897,328 | −83% |
-| 30 of 64 B | 512 | 41,053,275 | 7,016,328 | −83% |
-| 30 of 1200 B | 1 | 178,254 | 36,831 | −79% |
-| 30 of 1200 B | 64 | 5,304,149 | 897,260 | −83% |
-| 30 of 1200 B | 512 | 40,795,534 | 7,003,086 | −83% |
+| 1 of 64 B | 1 | 57,424 | 7,452 | −87% |
+| 1 of 64 B | 64 | 1,566,682 | 78,119 | −95% |
+| 1 of 64 B | 512 | 12,338,663 | 564,413 | −95% |
+| 30 of 64 B | 1 | 190,178 | 37,336 | −80% |
+| 30 of 64 B | 64 | 5,317,617 | 922,262 | −83% |
+| 30 of 64 B | 512 | 41,053,276 | 7,209,710 | −82% |
+| 30 of 1200 B | 1 | 178,255 | 38,074 | −79% |
+| 30 of 1200 B | 64 | 5,304,150 | 922,191 | −83% |
+| 30 of 1200 B | 512 | 40,795,535 | 7,196,465 | −82% |
 
 These don't do the same work. `moq-net` judges a reader by timestamps, and locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. For threads there would be [one engine each](quest/m5/per-worker-engines-spike.md).
 

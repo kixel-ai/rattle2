@@ -128,16 +128,18 @@ pub struct Gap {
     /// When a later group landed.
     opened: u64,
     waiters: Vec<Owed<u64>>,
+    /// How often those who wait for its groups were woken. A gap that is what is left of another goes on from there.
+    epoch: u64,
     ghost ordered: { first ≤ last },
     ghost parked: { specs.AllIn first last waiters },
 }
 
 impl Gap {
     #[total]
-    pub fn new(first: u64, last: u64, opened: u64) -> Option<Gap>
+    pub fn new(first: u64, last: u64, opened: u64, epoch: u64) -> Option<Gap>
         ensures { elim result [ Some it ↦ (it.first ≡ first) × (it.last ≡ last) × (it.waiters ≡ []) | None ↦ last < first ] }
     {
-        if last < first { None } else { Some(Gap { first, last, opened, waiters: Vec::new() }) }
+        if last < first { None } else { Some(Gap { first, last, opened, waiters: Vec::new(), epoch }) }
     }
 
     #[total]
@@ -160,6 +162,11 @@ impl Gap {
     }
 
     #[total]
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    #[total]
     pub fn contains(&self, key: u64) -> bool
         ensures { result ≡ leb self.now.first key && leb key self.now.last }
     {
@@ -175,7 +182,7 @@ impl Gap {
             return None;
         }
         self.waiters.push(Owed { of: key, reader, waker, until });
-        Some(Ticket::new(0))
+        Some(Ticket::new(self.epoch))
     }
 
     #[total]
@@ -195,6 +202,7 @@ impl Gap {
         if due > now {
             return due;
         }
+        self.epoch = self.epoch.wrapping_add(1);
         settle_all(&mut self.waiters, woken);
         u64::MAX
     }
@@ -206,7 +214,7 @@ impl Gap {
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.waiters }
     {
         settle_all(&mut self.waiters, woken);
-        let Gap { first, last, opened: _, waiters } = self;
+        let Gap { first, last, opened: _, waiters, epoch: _ } = self;
         waiters.destroy_empty();
         (first, last)
     }

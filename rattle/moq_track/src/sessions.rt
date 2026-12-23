@@ -284,7 +284,7 @@ impl Engine {
             }
             self.refresh(*id);
         }
-        self.pins.insert(Pinned { groups }).ok()
+        self.pins.insert(Pinned { track, groups }).ok()
     }
 
     #[total]
@@ -304,14 +304,7 @@ impl Engine {
         'pins: for slot in 0..self.pins.slots() {
             let Some(id) = self.pins.at(slot) else { continue };
             let Some(it) = self.pins.get(id) else { continue };
-            let is_its = match it.groups.first() {
-                Some(first) => match self.groups.get(*first) {
-                    Some(cached) => cached.owner.track == track,
-                    None => false,
-                },
-                None => false,
-            };
-            if is_its {
+            if it.track == track {
                 self.unpin(id);
             }
         }

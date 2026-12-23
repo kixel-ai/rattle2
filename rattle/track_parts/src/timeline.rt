@@ -96,7 +96,7 @@ impl Timeline {
         self.tail.land(key + 1, woken);
         let mut leaves_gap = false;
         if next > 0 && key > next {
-            if let Some(gap) = Gap::new(next, key - 1, now) {
+            if let Some(gap) = Gap::new(next, key - 1, now, 0) {
                 self.gaps.push_back(gap);
                 leaves_gap = true;
             }
@@ -119,14 +119,15 @@ impl Timeline {
                 continue;
             }
             let opened = gap.opened();
+            let epoch = gap.epoch().wrapping_add(1);
             let (first, last) = gap.close(woken);
             if key > first {
-                if let Some(below) = Gap::new(first, key - 1, opened) {
+                if let Some(below) = Gap::new(first, key - 1, opened, epoch) {
                     kept.push_back(below);
                 }
             }
             if key < last {
-                if let Some(above) = Gap::new(key + 1, last, opened) {
+                if let Some(above) = Gap::new(key + 1, last, opened, epoch) {
                     kept.push_back(above);
                 }
             }
@@ -211,6 +212,24 @@ impl Timeline {
             }
         }
         Spot::Gone(found)
+    }
+
+    /// Changes whenever those are woken who wait for a group that the track isn't at.
+    #[inline]
+    #[total]
+    pub fn epoch(&self) -> u64 {
+        self.tail.epoch()
+    }
+
+    /// The same for those who wait for this late group. `None` if it isn't late any more.
+    #[total]
+    pub fn late_epoch(&self, key: u64) -> Option<u64> {
+        'gaps: for gap in self.gaps.iter() {
+            if gap.contains(key) {
+                return Some(gap.epoch());
+            }
+        }
+        None
     }
 
     /// Waits for a group that the track isn't at yet. `None` if it is, or if none comes.

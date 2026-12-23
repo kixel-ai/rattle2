@@ -60,6 +60,15 @@ pub struct Engine {
     pub(crate) due: u64,
 }
 
+/// How much of a frame a write took.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    /// All of it, and its end if the write said so.
+    All,
+    /// Only so many bytes, for there is no room. The rest has to be tried again, also if that is only the frame's end.
+    Part(usize),
+}
+
 /// What became of a chunk.
 enum Wrote {
     Took(u32),
@@ -261,7 +270,7 @@ impl Engine {
         let Some(it) = self.tracks.get_mut(track) else { return };
         if let Some(latest) = it.latest.take() {
             it.order.push_back(latest);
-            self.demote(latest, true);
+            self.retire(latest);
         }
         self.release_floor(track);
         self.unpin_all(track);
@@ -347,7 +356,7 @@ impl Engine {
             group: Group::new(self.config.price),
             fixed,
             content,
-            owner: Owner { track, key },
+            owner: Owner { track, key, passed: u64::MAX },
             others: Vec::new(),
             edges: 0,
             pins: 0,
@@ -359,7 +368,6 @@ impl Engine {
             stamp: self.now.saturating_mul(4),
             dated: u64::MAX,
             arrived: self.now,
-            passed: u64::MAX,
             taken: 0,
         };
         match self.groups.insert(cached) {
@@ -392,7 +400,6 @@ impl Engine {
             stamp: _,
             dated: _,
             arrived: _,
-            passed: _,
             taken: _,
         } = cached;
         group.end_of(&mut self.store, &mut self.woken);
@@ -415,7 +422,8 @@ impl Engine {
             }
             Landed::Late => {
                 it.order.push_back(id);
-                self.demote(id, false);
+                self.pass(track, id);
+                self.refresh(id);
                 self.bill_gaps(track);
                 return;
             }
@@ -428,7 +436,8 @@ impl Engine {
         }
         if let Some(before) = before {
             it.order.push_back(before);
-            self.demote(before, true);
+            self.pass(track, before);
+            self.retire(before);
         }
         self.bill_gaps(track);
         self.promote(id);
@@ -449,21 +458,25 @@ impl Engine {
         if cached.owner.track == track {
             return false;
         }
-        cached.others.push(Owner { track, key });
+        cached.others.push(Owner { track, key, passed: u64::MAX });
         self.land(track, key, group);
         true
     }
 
-    /// A later group is there. Its readers only stay for as long as they like from now on, so each has to look again.
+    /// The track has a later group. Its readers only stay for as long as they like from now on, so each has to look again.
     #[total]
-    fn demote(&mut self, id: Id, was_edge: bool) {
-        let now = self.now;
+    fn pass(&mut self, track: Id, id: Id) {
         if let Some(cached) = self.groups.get_mut(id) {
-            if was_edge {
-                cached.edges = cached.edges.saturating_sub(1);
-            }
-            cached.passed = cached.passed.min(now);
+            cached.pass(track, self.now);
             cached.group.expire(u64::MAX, &mut self.woken);
+        }
+    }
+
+    /// The group isn't the newest of one of its tracks any more.
+    #[total]
+    fn retire(&mut self, id: Id) {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.edges = cached.edges.saturating_sub(1);
         }
         self.refresh(id);
     }
@@ -486,11 +499,11 @@ impl Engine {
         }
     }
 
-    /// Writes some of a frame, whose end `last` says that it is. Gives how many bytes it took: less than all if there is
-    /// no room, and then the rest has to be tried again. `None` if the group is gone or finished.
+    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
     #[total]
-    pub fn write(&mut self, id: Id, bytes: &[u8], last: bool) -> Option<usize> {
+    pub fn write(&mut self, id: Id, bytes: &[u8], last: bool) -> Option<Taken> {
         let mut rest = bytes;
+        let mut is_whole = false;
         let mut squeezes = SQUEEZES;
         let mut left = bytes.len().saturating_add(SQUEEZES as usize).saturating_add(1);
         'chunks: while left > 0 {
@@ -499,6 +512,7 @@ impl Engine {
                 Wrote::Took(count) => {
                     rest = rest.split_at(rest.len().min(count as usize)).1;
                     if rest.is_empty() {
+                        is_whole = true;
                         break;
                     }
                 }
@@ -513,7 +527,7 @@ impl Engine {
             }
         }
         self.settle(id);
-        Some(bytes.len() - rest.len())
+        Some(if is_whole { Taken::All } else { Taken::Part(bytes.len() - rest.len()) })
     }
 
     #[inline]
@@ -644,6 +658,8 @@ impl Engine {
                 at += 1;
             }
         }
+        // The track's readers have to leave it, for nobody asks it for their deadlines now.
+        cached.group.expire(u64::MAX, &mut self.woken);
         self.refresh(id);
     }
 

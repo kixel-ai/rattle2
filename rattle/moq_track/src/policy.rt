@@ -219,16 +219,7 @@ impl Engine {
 
     #[total]
     fn owner_in(&self, track: Id, id: Id) -> Option<Owner> {
-        let cached = self.groups.get(id)?;
-        if cached.owner.track == track {
-            return Some(cached.owner);
-        }
-        'others: for it in cached.others.iter() {
-            if it.track == track {
-                return Some(*it);
-            }
-        }
-        None
+        self.groups.get(id)?.shown_in(track)
     }
 
     /// Remembers that a group was here.

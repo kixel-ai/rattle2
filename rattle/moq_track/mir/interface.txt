@@ -299,7 +299,7 @@ public_fn "moq_track::edge::impl-Engine::write" {
     parameter "Group" "moq_track::edge::Group"
     parameter "&[u8]"
     parameter "bool"
-    result "Option<usize>"
+    result "Option<Taken>" "moq_track::engine::Taken"
 }
 public_fn "moq_track::edge::impl-Engine::finish" {
     on "Engine" "moq_track::edge::Engine"
@@ -423,6 +423,18 @@ public_type moq_track::engine::Engine {
     send
     sync
 }
+public_type moq_track::engine::Taken {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "All" unit
+    variant "Part" tuple
+    field "0" "usize" private
+    send
+    sync
+}
 public_fn "moq_track::engine::impl-Engine::new" {
     on "Engine" "moq_track::engine::Engine"
     parameter "Config" "moq_track::config::Config"
@@ -524,7 +536,7 @@ public_fn "moq_track::engine::impl-Engine::write" {
     parameter "Id"
     parameter "&[u8]"
     parameter "bool"
-    result "Option<usize>"
+    result "Option<Taken>" "moq_track::engine::Taken"
 }
 public_fn "moq_track::engine::impl-Engine::finish" {
     on "Engine" "moq_track::engine::Engine"

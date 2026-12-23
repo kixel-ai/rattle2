@@ -181,6 +181,7 @@ pub fn skips(bytes: &[u8]) -> Vec<u8> {
         put_runs(&mut out, stale.gaps(asked.start..asked.end));
         put_runs(&mut out, parent.gaps(base..base.saturating_add(48)));
         put(&mut out, declared.used());
+        put_bool(&mut out, declared.makes_room());
         put_option(&mut out, declared.hole_end(at));
         put(&mut out, declared.skipped_below(at));
         put_runs(&mut out, declared.skipped_in(base..base.saturating_add(48)));

@@ -4626,52 +4626,56 @@ fn moq_model::reader::skips(_0: t4) -> t3 {
     let _151: non_null
     let _152: unit
     let _153: non_null
-    let _154: t19
+    let _154: bool
     let _155: non_null
     let _156: unit
     let _157: non_null
-    let _158: u64
+    let _158: t19
     let _159: non_null
     let _160: unit
     let _161: non_null
-    let _162: t13
+    let _162: u64
     let _163: non_null
-    let _164: t10
-    let _165: u64
-    let _166: unit
+    let _164: unit
+    let _165: non_null
+    let _166: t13
     let _167: non_null
-    let _168: non_null
-    let _169: t20
-    let _170: non_null
-    let _171: t10
-    let _172: u64
-    let _173: unit
-    let _174: u64
-    let _175: non_null
-    let _176: t13
-    let _177: non_null
-    let _178: t10
-    let _179: u64
-    let _180: unit
-    let _181: u64
-    let _182: bool
-    let _183: non_null
-    let _184: t13
-    let _185: non_null
-    let _186: non_null
-    let _187: bool
-    let _188: unit
+    let _168: t10
+    let _169: u64
+    let _170: unit
+    let _171: non_null
+    let _172: non_null
+    let _173: t20
+    let _174: non_null
+    let _175: t10
+    let _176: u64
+    let _177: unit
+    let _178: u64
+    let _179: non_null
+    let _180: t13
+    let _181: non_null
+    let _182: t10
+    let _183: u64
+    let _184: unit
+    let _185: u64
+    let _186: bool
+    let _187: non_null
+    let _188: t13
     let _189: non_null
-    let _190: unit
-    let _191: u64
-    let _192: non_null
+    let _190: non_null
+    let _191: bool
+    let _192: unit
     let _193: non_null
-    let _194: usize
-    let _195: u32
-    let _196: unit
-    let _197: raw_pointer
-    let _198: non_null
-    let _199: non_null
+    let _194: unit
+    let _195: u64
+    let _196: non_null
+    let _197: non_null
+    let _198: usize
+    let _199: u32
+    let _200: unit
+    let _201: raw_pointer
+    let _202: non_null
+    let _203: non_null
     with_storage _2: t5 {
         with_storage _3: t3 {
             with_storage _5: t6 {
@@ -4679,9 +4683,9 @@ fn moq_model::reader::skips(_0: t4) -> t3 {
                     with_storage _7: t7 {
                         with_storage _8: t8 {
                             with_storage _9: u64 {
-                                _194 = extract _0.0.1
-                                _192 = extract _0.0.0
-                                _10 = construct t4.0(_192, _194)
+                                _198 = extract _0.0.1
+                                _196 = extract _0.0.0
+                                _10 = construct t4.0(_196, _198)
                                 _11 = call "moq_model::script::impl-Script-a::new"(_10)
                                 store *(_2: t5) = _11
                                 _12 = call "alloc::vec::impl-Vec-T::new"<t0>()
@@ -4731,8 +4735,8 @@ fn moq_model::reader::skips(_0: t4) -> t3 {
                                                                 block {
                                                                     _38 = address_of *(_2: t5)
                                                                     _37 = call "moq_model::script::impl-Script-a::next"(_38)
-                                                                    _195 = variant_of _37
-                                                                    switch _195 {
+                                                                    _199 = variant_of _37
+                                                                    switch _199 {
                                                                         1 => {
                                                                         }
                                                                         otherwise => {
@@ -4794,8 +4798,8 @@ fn moq_model::reader::skips(_0: t4) -> t3 {
                                                                         _72 = address_of *(_5: t6)
                                                                         _70 = call "moq_model::facade::impl-Stale::widened"(_72, _73, _74)
                                                                         _77 = call moq_model::reader::put_runs(_69, _70)
-                                                                        _192 = address_of *(_65: t15)
-                                                                        _196 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t14, t1, t26, t2, t27>(_192)
+                                                                        _196 = address_of *(_65: t15)
+                                                                        _200 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t14, t1, t26, t2, t27>(_196)
                                                                     }
                                                                 }
                                                                 10 => {
@@ -4867,8 +4871,8 @@ fn moq_model::reader::skips(_0: t4) -> t3 {
                                                                         _105 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t10, t1, t2>(_109)
                                                                         _104 = address_of *(_8: t8)
                                                                         _110 = call "moq_model::facade::impl-Declared::learn"(_104, _105)
-                                                                        _192 = address_of *(_107: t13)
-                                                                        _196 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t10, t1, t24, t2, t27>(_192)
+                                                                        _196 = address_of *(_107: t13)
+                                                                        _200 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t10, t1, t24, t2, t27>(_196)
                                                                     }
                                                                 }
                                                             }
@@ -4916,45 +4920,49 @@ fn moq_model::reader::skips(_0: t4) -> t3 {
                                                             _152 = call moq_model::script::put(_149, _150)
                                                             _153 = address_of *(_3: t3)
                                                             _155 = address_of *(_8: t8)
-                                                            _154 = call "moq_model::facade::impl-Declared::hole_end"(_155, _34)
-                                                            _156 = call moq_model::script::put_option(_153, _154)
+                                                            _154 = call "moq_model::facade::impl-Declared::makes_room"(_155)
+                                                            _156 = call moq_model::script::put_bool(_153, _154)
                                                             _157 = address_of *(_3: t3)
                                                             _159 = address_of *(_8: t8)
-                                                            _158 = call "moq_model::facade::impl-Declared::skipped_below"(_159, _34)
-                                                            _160 = call moq_model::script::put(_157, _158)
+                                                            _158 = call "moq_model::facade::impl-Declared::hole_end"(_159, _34)
+                                                            _160 = call moq_model::script::put_option(_157, _158)
                                                             _161 = address_of *(_3: t3)
                                                             _163 = address_of *(_8: t8)
-                                                            _165 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_4, 48:u64)
-                                                            _164 = construct t10.0(_4, _165)
-                                                            _162 = call "moq_model::facade::impl-Declared::skipped_in"(_163, _164)
-                                                            _166 = call moq_model::reader::put_runs(_161, _162)
-                                                            _167 = address_of *(_2: t5)
-                                                            _36 = call moq_model::reader::stretch(_167, _4)
-                                                            _168 = address_of *(_3: t3)
-                                                            _170 = address_of *(_8: t8)
-                                                            _172 = extract _36.0.0
-                                                            _174 = extract _36.0.1
-                                                            _171 = construct t10.0(_172, _174)
-                                                            _169 = call "moq_model::facade::impl-Declared::held"(_170, _171)
-                                                            _173 = call moq_model::reader::put_run(_168, _169)
-                                                            _175 = address_of *(_3: t3)
-                                                            _177 = address_of *(_8: t8)
-                                                            _179 = extract _36.0.0
-                                                            _181 = extract _36.0.1
-                                                            _178 = construct t10.0(_179, _181)
-                                                            _176 = call "moq_model::facade::impl-Declared::skipped_in"(_177, _178)
-                                                            _180 = call moq_model::reader::put_runs(_175, _176)
-                                                            _182 = ge u8 _33, 128:u8
-                                                            cond _182 {
-                                                                _183 = address_of *(_3: t3)
-                                                                _185 = address_of *(_8: t8)
-                                                                _186 = address_of *(_9: u64)
-                                                                _187 = ge u8 _33, 240:u8
-                                                                _184 = call "moq_model::facade::impl-Declared::since"(_185, _186, _187, _36)
-                                                                _188 = call moq_model::reader::put_runs(_183, _184)
-                                                                _189 = address_of *(_3: t3)
-                                                                _191 = load *(_9: u64)
-                                                                _190 = call moq_model::script::put(_189, _191)
+                                                            _162 = call "moq_model::facade::impl-Declared::skipped_below"(_163, _34)
+                                                            _164 = call moq_model::script::put(_161, _162)
+                                                            _165 = address_of *(_3: t3)
+                                                            _167 = address_of *(_8: t8)
+                                                            _169 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_4, 48:u64)
+                                                            _168 = construct t10.0(_4, _169)
+                                                            _166 = call "moq_model::facade::impl-Declared::skipped_in"(_167, _168)
+                                                            _170 = call moq_model::reader::put_runs(_165, _166)
+                                                            _171 = address_of *(_2: t5)
+                                                            _36 = call moq_model::reader::stretch(_171, _4)
+                                                            _172 = address_of *(_3: t3)
+                                                            _174 = address_of *(_8: t8)
+                                                            _176 = extract _36.0.0
+                                                            _178 = extract _36.0.1
+                                                            _175 = construct t10.0(_176, _178)
+                                                            _173 = call "moq_model::facade::impl-Declared::held"(_174, _175)
+                                                            _177 = call moq_model::reader::put_run(_172, _173)
+                                                            _179 = address_of *(_3: t3)
+                                                            _181 = address_of *(_8: t8)
+                                                            _183 = extract _36.0.0
+                                                            _185 = extract _36.0.1
+                                                            _182 = construct t10.0(_183, _185)
+                                                            _180 = call "moq_model::facade::impl-Declared::skipped_in"(_181, _182)
+                                                            _184 = call moq_model::reader::put_runs(_179, _180)
+                                                            _186 = ge u8 _33, 128:u8
+                                                            cond _186 {
+                                                                _187 = address_of *(_3: t3)
+                                                                _189 = address_of *(_8: t8)
+                                                                _190 = address_of *(_9: u64)
+                                                                _191 = ge u8 _33, 240:u8
+                                                                _188 = call "moq_model::facade::impl-Declared::since"(_189, _190, _191, _36)
+                                                                _192 = call moq_model::reader::put_runs(_187, _188)
+                                                                _193 = address_of *(_3: t3)
+                                                                _195 = load *(_9: u64)
+                                                                _194 = call moq_model::script::put(_193, _195)
                                                             }
                                                         } else {
                                                             exit 1
@@ -4968,14 +4976,14 @@ fn moq_model::reader::skips(_0: t4) -> t3 {
                                     }
                                 }
                                 _1 = load *(_3: t3)
-                                _192 = address_of *(_8: t8)
-                                _196 = call "moq_model::facade::Declared::impl-Drop::drop"(_192)
-                                _192 = address_of *(_7: t7)
-                                _196 = call "moq_model::facade::Handed::impl-Drop::drop"(_192)
-                                _192 = address_of *(_6: t6)
-                                _196 = call "moq_model::facade::Stale::impl-Drop::drop"(_192)
-                                _192 = address_of *(_5: t6)
-                                _196 = call "moq_model::facade::Stale::impl-Drop::drop"(_192)
+                                _196 = address_of *(_8: t8)
+                                _200 = call "moq_model::facade::Declared::impl-Drop::drop"(_196)
+                                _196 = address_of *(_7: t7)
+                                _200 = call "moq_model::facade::Handed::impl-Drop::drop"(_196)
+                                _196 = address_of *(_6: t6)
+                                _200 = call "moq_model::facade::Stale::impl-Drop::drop"(_196)
+                                _196 = address_of *(_5: t6)
+                                _200 = call "moq_model::facade::Stale::impl-Drop::drop"(_196)
                             }
                         }
                     }
@@ -13443,18 +13451,24 @@ fn "moq_model::facade::impl-Declared::new"(_0: u64) -> t0 {
     let _2: t1
     let _3: t2
     let _4: t3
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
+    let _5: t1
+    let _6: t2
+    let _7: u64
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
     _2 = call "moq_record::skips::impl-Skips::new"()
     _3 = call "moq_record::account::impl-Account::new"(18446744073709551615:u64)
     _4 = construct t3.0(_0)
-    _1 = construct t0.0(_2, _3, _4)
+    _5 = call "moq_record::skips::impl-Skips::new"()
+    _7 = mul.strict u64 3:u64, 112:u64
+    _6 = call "moq_record::account::impl-Account::new"(_7)
+    _1 = construct t0.0(_2, _3, _4, _5, _6, 1:bool)
     return _1
 }
 
@@ -13826,40 +13840,119 @@ fn "moq_model::facade::impl-Declared::learn"(_0: non_null, _1: t2) -> unit {
     term t6 = moq_record::skips::Skips
     term t7 = moq_record::account::Account
     term t8 = moq_model::facade::Capacity
-    term t9 = impl "moq_model::facade::impl-Pool-for-Capacity"
-    term t10 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t11 = impl "core::ops::range::Range::impl-Drop"<t0, t10>
-    term t12 = impl "rangemap::set::Set::impl-Drop"<t1, t3, t11>
-    let _2: bool
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
+    term t9 = core::option::Option<t1>
+    term t10 = core::option::Option<t0>
+    term t11 = impl "moq_model::facade::impl-Pool-for-Capacity"
+    term t12 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t13 = impl "core::ops::range::Range::impl-Drop"<t0, t12>
+    term t14 = impl "rangemap::set::Set::impl-Drop"<t1, t3, t13>
+    let _2: non_null
+    let _3: t2
+    let _4: t4
+    let _5: bool
     let _6: non_null
-    let _7: t2
+    let _7: non_null
     let _8: non_null
     let _9: non_null
-    let _10: t4
-    let _11: non_null
+    let _10: non_null
+    let _11: bool
     let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    let _15: non_null
+    let _16: non_null
     let _17: non_null
-    let _18: non_null
-    with_storage _6: t4 {
-        _13 = extract _1.0.1
-        _11 = extract _1.0.0
-        _7 = construct t2.0(_11, _13)
-        _10 = call moq_model::facade::set_of(_7)
-        store *(_6: t4) = _10
-        _5 = address_of *(_6: t4)
-        _8 = address_of *(_0: t5).0.1
-        _9 = address_of *(_0: t5).0.2
-        _4 = address_of *(_0: t5).0.0
-        _2 = call "moq_record::skips::impl-Skips::learn"<t8, t9>(_4, _5, _8, _9)
-        _11 = address_of *(_6: t4)
-        _15 = call "rangemap::set::Set::impl-Drop::drop"<t1, t3, t11>(_11)
+    let _18: t9
+    let _19: non_null
+    let _20: t1
+    let _21: t10
+    let _22: non_null
+    let _23: u64
+    let _24: bool
+    let _25: bool
+    let _26: bool
+    let _27: bool
+    let _28: u64
+    let _29: u64
+    let _30: u64
+    let _31: non_null
+    let _32: u64
+    let _33: non_null
+    let _34: non_null
+    let _35: non_null
+    let _36: usize
+    let _37: u32
+    let _38: unit
+    let _39: raw_pointer
+    let _40: non_null
+    let _41: non_null
+    with_storage _2: t4 {
+        _36 = extract _1.0.1
+        _34 = extract _1.0.0
+        _3 = construct t2.0(_34, _36)
+        _4 = call moq_model::facade::set_of(_3)
+        store *(_2: t4) = _4
+        _8 = address_of *(_2: t4)
+        _9 = address_of *(_0: t5).0.1
+        _10 = address_of *(_0: t5).0.2
+        _7 = address_of *(_0: t5).0.0
+        _5 = call "moq_record::skips::impl-Skips::learn"<t8, t11>(_7, _8, _9, _10)
+        _14 = address_of *(_2: t4)
+        _15 = address_of *(_0: t5).0.4
+        _17 = static_pointer "moq_model::facade::impl-Declared::learn::promoted-0"
+        _16 = address_of *(_17: t8)
+        _13 = address_of *(_0: t5).0.3
+        _11 = call "moq_record::skips::impl-Skips::learn"<t8, t11>(_13, _14, _15, _16)
+        block {
+            block {
+                _19 = address_of *(_2: t4)
+                _18 = call "rangemap::set::impl-Set-R::last"<t1, t3>(_19)
+                _37 = variant_of _18
+                switch _37 {
+                    1 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _20 = extract _18.1.0
+                _22 = address_of *(_0: t5).0.3
+                _23 = extract _20.0.0
+                _21 = call "moq_record::skips::impl-Skips::hole_end"(_22, _23)
+                block {
+                    block {
+                        _25 = load *(_0: t5).0.5
+                        cond _25 {
+                        } else {
+                            exit 0
+                        }
+                        _28 = call "core::option::impl-Option-T-2::unwrap_or"<t0, t12>(_21, 0:u64)
+                        _29 = extract _20.0.1
+                        _26 = ge u64 _28, _29
+                        cond _26 {
+                        } else {
+                            exit 0
+                        }
+                        _31 = address_of *(_0: t5).0.4
+                        _30 = call "moq_record::account::impl-Account::used"(_31)
+                        _33 = address_of *(_0: t5).0.3
+                        _32 = call "moq_record::skips::impl-Skips::billed"(_33)
+                        _27 = eq u64 _30, _32
+                        cond _27 {
+                        } else {
+                            exit 0
+                        }
+                        _24 = 1:bool
+                        exit 1
+                    }
+                    _24 = 0:bool
+                }
+                store *(_0: t5).0.5 = _24
+                exit 1
+            }
+        }
+        _34 = address_of *(_2: t4)
+        _38 = call "rangemap::set::Set::impl-Drop::drop"<t1, t3, t13>(_34)
     }
     return 0:unit
 }
@@ -14039,6 +14132,21 @@ fn "moq_model::facade::impl-Declared::used"(_0: non_null) -> u64 {
     return _1
 }
 
+fn "moq_model::facade::impl-Declared::makes_room"(_0: non_null) -> bool {
+    term t0 = moq_model::facade::Declared
+    let _1: bool
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0).0.5
+    return _1
+}
+
 fn "moq_model::facade::impl-Declared::hole_end"(_0: non_null, _1: u64) -> t1 {
     term t0 = u64
     term t1 = core::option::Option<t0>
@@ -14213,6 +14321,10 @@ fn "moq_model::facade::Declared::impl-Drop::drop"(_0: non_null) -> unit {
     _1 = address_of *(_0: t0).0.0
     _5 = call "moq_record::skips::Skips::impl-Drop::drop"(_1)
     _1 = address_of *(_0: t0).0.1
+    _5 = call "moq_record::account::Account::impl-Drop::drop"(_1)
+    _1 = address_of *(_0: t0).0.3
+    _5 = call "moq_record::skips::Skips::impl-Drop::drop"(_1)
+    _1 = address_of *(_0: t0).0.4
     _5 = call "moq_record::account::Account::impl-Drop::drop"(_1)
     return 0:unit
 }
@@ -20483,38 +20595,42 @@ impl "moq_data::seeds::Tagged::impl-Clone"<t0, t1> {
 fn "moq_data::seeds::impl-SeededState::tag"<t0, t1>(_0: non_null, _1: t0) -> t2 {
     term t2 = moq_data::seeds::Tagged<t0>
     term t3 = core::hash::sip::DefaultHasher
-    term t4 = impl "moq_data::seeds::impl-BuildHasher-for-SeededState"
+    term t4 = moq_data::seeds::SeededState
     term t5 = impl "core::hash::sip::impl-Hasher-for-DefaultHasher"
     let _2: non_null
     let _3: t2
     let _4: non_null
-    let _5: t3
-    let _6: non_null
-    let _7: non_null
-    let _8: unit
-    let _9: u64
-    let _10: non_null
-    let _11: t0
+    let _5: u64
+    let _6: u64
+    let _7: t3
+    let _8: non_null
+    let _9: non_null
+    let _10: unit
+    let _11: u64
     let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
+    let _13: t0
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
     with_storage _2: t0 {
         store *(_2: t0) = _1
         with_storage _4: t3 {
-            _5 = call "moq_data::seeds::impl-BuildHasher-for-SeededState::build_hasher"(_0)
-            store *(_4: t3) = _5
-            _6 = address_of *(_2: t0)
-            _7 = address_of *(_4: t3)
-            _8 = call method t1.#16a0db86cacbd8a1.0<t3, t5>(_6, _7)
-            _10 = address_of *(_4: t3)
-            _9 = call "core::hash::sip::impl-Hasher-for-DefaultHasher::finish"(_10)
-            _11 = load *(_2: t0)
-            _3 = construct t2.0(_9, _11)
+            _5 = load *(_0: t4).0.0
+            _6 = load *(_0: t4).0.1
+            _7 = call "core::hash::sip::impl-DefaultHasher::new_with_keys"(_5, _6)
+            store *(_4: t3) = _7
+            _8 = address_of *(_2: t0)
+            _9 = address_of *(_4: t3)
+            _10 = call method t1.#16a0db86cacbd8a1.0<t3, t5>(_8, _9)
+            _12 = address_of *(_4: t3)
+            _11 = call "core::hash::sip::impl-Hasher-for-DefaultHasher::finish"(_12)
+            _13 = load *(_2: t0)
+            _3 = construct t2.0(_11, _13)
         }
         return _3
     }
@@ -27675,7 +27791,7 @@ fn "moq_record::skips::impl-Skips::learn"<t0, t1>(_0: non_null, _1: non_null, _2
                                             _27 = address_of *(_13: t5)
                                             _28 = address_of *(_2: t12)
                                             _26 = address_of *(_0: t2)
-                                            _16 = call "moq_record::skips::impl-Skips::insert"(_26, _27, _28)
+                                            _16 = call "moq_record::skips::impl-Skips::insert"(_26, _27, _6, _28)
                                             cond _16 {
                                             } else {
                                                 exit 0
@@ -27730,6 +27846,140 @@ fn "moq_record::skips::impl-Skips::learn"<t0, t1>(_0: non_null, _1: non_null, _2
     _41 = call "moq_record::skips::impl-Skips::pay"(_39, _6, _40)
     _4 = 1:bool
     return _4
+}
+
+static "moq_model::facade::impl-Declared::learn::promoted-0": t0 {
+    term t0 = moq_model::facade::Capacity
+    initial construct t0.0(18446744073709551615:u64)
+}
+
+fn "rangemap::set::impl-Set-R::last"<t0, t1>(_0: non_null) -> t2 {
+    term t2 = core::option::Option<t0>
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t0, t3>
+    term t5 = core::option::Option<t4>
+    term t6 = rangemap::set::Set<t0, t1>
+    term t7 = unit
+    term t8 = impl "core::cmp::impl-Eq-for"
+    term t9 = rangemap::map::Map<t0, t7, t1, t8>
+    let _1: t2
+    let _2: t4
+    let _3: t5
+    let _4: non_null
+    let _5: t4
+    let _6: t2
+    let _7: t0
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _4 = address_of *(_0: t6).0.0
+    _3 = call "rangemap::map::impl-Map-R-V::last_range_value"<t0, t7, t1, t8>(_4)
+    _11 = variant_of _3
+    switch _11 {
+        1 => {
+            _5 = extract _3.1.0
+            _2 = _5
+        }
+        0 => {
+            _6 = construct t2.0()
+            return _6
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _7 = extract _2.0.0
+    _1 = construct t2.1(_7)
+    return _1
+}
+
+fn "moq_record::skips::impl-Skips::hole_end"(_0: non_null, _1: u64) -> t1 {
+    term t0 = u64
+    term t1 = core::option::Option<t0>
+    term t2 = core::ops::range::Range<t0>
+    term t3 = core::option::Option<t2>
+    term t4 = moq_record::skips::Skips
+    term t5 = impl "rangemap::shape::impl-Shape-for-Range-u64"
+    term t6 = rangemap::set::Set<t2, t5>
+    let _2: t1
+    let _3: t2
+    let _4: t3
+    let _5: non_null
+    let _6: t2
+    let _7: t1
+    let _8: u64
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _5 = address_of *(_0: t4).0.0
+    _4 = call "rangemap::set::impl-Set-R::get"<t2, t5>(_5, _1)
+    _12 = variant_of _4
+    switch _12 {
+        1 => {
+            _6 = extract _4.1.0
+            _3 = _6
+        }
+        0 => {
+            _7 = construct t1.0()
+            return _7
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _8 = extract _3.0.1
+    _2 = construct t1.1(_8)
+    return _2
+}
+
+fn "moq_record::account::impl-Account::used"(_0: non_null) -> u64 {
+    term t0 = moq_record::account::Account
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0).0.0
+    return _1
+}
+
+fn "moq_record::skips::impl-Skips::billed"(_0: non_null) -> u64 {
+    term t0 = moq_record::skips::Skips
+    term t1 = u64
+    term t2 = core::ops::range::Range<t1>
+    term t3 = impl "rangemap::shape::impl-Shape-for-Range-u64"
+    term t4 = rangemap::set::Set<t2, t3>
+    let _1: u64
+    let _2: u64
+    let _3: usize
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = address_of *(_0: t0).0.0
+    _3 = call "rangemap::set::impl-Set-R::len"<t2, t3>(_4)
+    _2 = cast usize -> u64 _3
+    _1 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_2, 112:u64)
+    return _1
 }
 
 fn "moq_record::skipped::impl-Skipped::runs"(_0: non_null) -> usize {
@@ -28056,65 +28306,6 @@ fn "moq_record::skipped::impl-Skipped::gaps"(_0: non_null, _1: non_null) -> t4 {
         }
         _2 = load *(_3: t4)
     }
-    return _2
-}
-
-fn "moq_record::account::impl-Account::used"(_0: non_null) -> u64 {
-    term t0 = moq_record::account::Account
-    let _1: u64
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = load *(_0: t0).0.0
-    return _1
-}
-
-fn "moq_record::skips::impl-Skips::hole_end"(_0: non_null, _1: u64) -> t1 {
-    term t0 = u64
-    term t1 = core::option::Option<t0>
-    term t2 = core::ops::range::Range<t0>
-    term t3 = core::option::Option<t2>
-    term t4 = moq_record::skips::Skips
-    term t5 = impl "rangemap::shape::impl-Shape-for-Range-u64"
-    term t6 = rangemap::set::Set<t2, t5>
-    let _2: t1
-    let _3: t2
-    let _4: t3
-    let _5: non_null
-    let _6: t2
-    let _7: t1
-    let _8: u64
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _5 = address_of *(_0: t4).0.0
-    _4 = call "rangemap::set::impl-Set-R::get"<t2, t5>(_5, _1)
-    _12 = variant_of _4
-    switch _12 {
-        1 => {
-            _6 = extract _4.1.0
-            _3 = _6
-        }
-        0 => {
-            _7 = construct t1.0()
-            return _7
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _8 = extract _3.0.1
-    _2 = construct t1.1(_8)
     return _2
 }
 
@@ -36754,21 +36945,6 @@ impl "std::borrow::impl-Borrow-q-T-for-T"<t0> {
     method "std::borrow::impl-Borrow-q-T-for-T::borrow"<t0>
 }
 
-impl "moq_data::seeds::impl-BuildHasher-for-SeededState" {
-    trait #f5a9cb05688a4931
-    term t0 = moq_data::seeds::SeededState
-    term t1 = core::hash::sip::DefaultHasher
-    term t2 = impl "core::hash::sip::impl-Hasher-for-DefaultHasher"
-    term t3 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t4 = impl "moq_data::seeds::impl-BuildHasher-for-SeededState"
-    part t0
-    part t1
-    part t2
-    part t3
-    method "moq_data::seeds::impl-BuildHasher-for-SeededState::build_hasher"
-    method core::hash::build::BuildHasher::is_fixed<t0, t4>
-}
-
 impl "core::hash::sip::impl-Hasher-for-DefaultHasher" {
     trait #66cf9280f94c5124
     term t0 = core::hash::sip::DefaultHasher
@@ -36790,24 +36966,28 @@ impl "core::hash::sip::impl-Hasher-for-DefaultHasher" {
     method core::hash::hasher::Hasher::write_isize<t0, t1>
 }
 
-fn "moq_data::seeds::impl-BuildHasher-for-SeededState::build_hasher"(_0: non_null) -> t0 {
+fn "core::hash::sip::impl-DefaultHasher::new_with_keys"(_0: u64, _1: u64) -> t0 {
+    hint inline
     term t0 = core::hash::sip::DefaultHasher
-    term t1 = moq_data::seeds::SeededState
-    let _1: t0
-    let _2: u64
+    let _2: t0
     let _3: u64
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _2 = load *(_0: t1).0.0
-    _3 = load *(_0: t1).0.1
-    _1 = call "core::hash::sip::impl-DefaultHasher::new_with_keys"(_2, _3)
-    return _1
+    let _4: u64
+    let _5: u64
+    let _6: u64
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _3 = bit_xor u64 _0, 8317987319222330741:u64
+    _4 = bit_xor u64 _1, 7237128888997146477:u64
+    _5 = bit_xor u64 _0, 7816392313619706465:u64
+    _6 = bit_xor u64 _1, 8387220255154660723:u64
+    _2 = construct t0.0(_3, _4, _5, _6, 0:u64, 0:u64)
+    return _2
 }
 
 fn "core::hash::sip::impl-Hasher-for-DefaultHasher::finish"(_0: non_null) -> u64 {
@@ -40256,51 +40436,6 @@ fn "rangemap::set::impl-Set-R::first"<t0, t1>(_0: non_null) -> t2 {
     return _1
 }
 
-fn "rangemap::set::impl-Set-R::last"<t0, t1>(_0: non_null) -> t2 {
-    term t2 = core::option::Option<t0>
-    term t3 = non_null
-    term t4 = generated_5515cc7a453fbe40<t0, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = rangemap::set::Set<t0, t1>
-    term t7 = unit
-    term t8 = impl "core::cmp::impl-Eq-for"
-    term t9 = rangemap::map::Map<t0, t7, t1, t8>
-    let _1: t2
-    let _2: t4
-    let _3: t5
-    let _4: non_null
-    let _5: t4
-    let _6: t2
-    let _7: t0
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    _4 = address_of *(_0: t6).0.0
-    _3 = call "rangemap::map::impl-Map-R-V::last_range_value"<t0, t7, t1, t8>(_4)
-    _11 = variant_of _3
-    switch _11 {
-        1 => {
-            _5 = extract _3.1.0
-            _2 = _5
-        }
-        0 => {
-            _6 = construct t2.0()
-            return _6
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _7 = extract _2.0.0
-    _1 = construct t2.1(_7)
-    return _1
-}
-
 fn "rangemap::set::impl-Set-R::gaps"<t0, t1>(_0: non_null, _1: non_null) -> t3 {
     term t2 = unit
     term t3 = rangemap::iter::Gaps<t0, t2, t1>
@@ -42012,16 +42147,239 @@ fn "moq_model::facade::impl-Pool-for-Capacity::accrue"(_0: non_null, _1: non_nul
     return _3
 }
 
-fn "moq_record::skips::impl-Skips::billed"(_0: non_null) -> u64 {
-    term t0 = moq_record::skips::Skips
-    term t1 = u64
-    term t2 = core::ops::range::Range<t1>
+fn "moq_record::skips::impl-Skips::insert"(_0: non_null, _1: non_null, _2: u64, _3: non_null) -> bool {
+    term t0 = u64
+    term t1 = core::ops::range::Range<t0>
+    term t2 = core::option::Option<t1>
     term t3 = impl "rangemap::shape::impl-Shape-for-Range-u64"
-    term t4 = rangemap::set::Set<t2, t3>
-    let _1: u64
-    let _2: u64
-    let _3: usize
-    let _4: non_null
+    term t4 = rangemap::set::Ranges<t1, t3>
+    term t5 = moq_record::skips::Skips
+    term t6 = rangemap::set::Set<t1, t3>
+    term t7 = moq_record::account::Account
+    term t8 = moq_record::skips::Changes
+    term t9 = impl "rangemap::set::impl-Iterator-for-Ranges-a-R"<t1, t3>
+    term t10 = impl "rangemap::set::Ranges::impl-Drop"<t1, t3>
+    let _4: bool
+    let _5: non_null
+    let _6: bool
+    let _7: u64
+    let _8: u64
+    let _9: u64
+    let _10: u64
+    let _11: u64
+    let _12: t1
+    let _13: non_null
+    let _14: non_null
+    let _15: non_null
+    let _16: non_null
+    let _17: non_null
+    let _18: non_null
+    let _19: t4
+    let _20: t2
+    let _21: bool
+    let _22: bool
+    let _23: bool
+    let _24: non_null
+    let _25: non_null
+    let _26: u64
+    let _27: non_null
+    let _28: non_null
+    let _29: non_null
+    let _30: bool
+    let _31: bool
+    let _32: non_null
+    let _33: non_null
+    let _34: t4
+    let _35: non_null
+    let _36: non_null
+    let _37: non_null
+    let _38: t2
+    let _39: non_null
+    let _40: t1
+    let _41: non_null
+    let _42: non_null
+    let _43: u64
+    let _44: unit
+    let _45: non_null
+    let _46: non_null
+    let _47: unit
+    let _48: non_null
+    let _49: non_null
+    let _50: u64
+    let _51: u64
+    let _52: non_null
+    let _53: unit
+    let _54: t2
+    let _55: non_null
+    let _56: u64
+    let _57: t1
+    let _58: non_null
+    let _59: non_null
+    let _60: non_null
+    let _61: usize
+    let _62: u32
+    let _63: unit
+    let _64: raw_pointer
+    let _65: non_null
+    let _66: non_null
+    with_storage _5: t1 {
+        _9 = load *(_1: t1).0.0
+        _8 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_9, 1:u64)
+        _11 = load *(_1: t1).0.1
+        _10 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_11, 1:u64)
+        _12 = construct t1.0(_8, _10)
+        store *(_5: t1) = _12
+        with_storage _14: t2 {
+            with_storage _15: t4 {
+                _16 = address_of *(_0: t5).0.0
+                _17 = address_of *(_5: t1)
+                _19 = call "rangemap::set::impl-Set-R::overlapping"<t1, t3>(_16, _17)
+                store *(_15: t4) = _19
+                _18 = address_of *(_15: t4)
+                _20 = call "rangemap::set::impl-Iterator-for-Ranges-a-R::next"<t1, t3>(_18)
+                store *(_14: t2) = _20
+                _13 = address_of *(_14: t2)
+                _6 = call "core::option::impl-Option-T::is_some"<t1>(_13)
+                _59 = address_of *(_15: t4)
+                _63 = call "rangemap::set::Ranges::impl-Drop::drop"<t1, t3>(_59)
+            }
+        }
+        block {
+            block {
+                _21 = not bool _6
+                cond _21 {
+                } else {
+                    exit 0
+                }
+                _25 = address_of *(_3: t7)
+                _23 = call "moq_record::account::impl-Account::charge"(_25, 112:u64)
+                _22 = not bool _23
+                cond _22 {
+                } else {
+                    exit 0
+                }
+                _29 = address_of *(_3: t7)
+                _28 = address_of *(_0: t5)
+                _26 = call "moq_record::skips::impl-Skips::shed"(_28, 112:u64, _2, _29)
+                _33 = address_of *(_3: t7)
+                _31 = call "moq_record::account::impl-Account::charge"(_33, 112:u64)
+                _30 = not bool _31
+                cond _30 {
+                    return 0:bool
+                }
+                exit 1
+            }
+        }
+        _35 = address_of *(_0: t5).0.0
+        _36 = address_of *(_5: t1)
+        _34 = call "rangemap::set::impl-Set-R::overlapping"<t1, t3>(_35, _36)
+        block {
+            block {
+                with_storage _37: t4 {
+                    store *(_37: t4) = _34
+                    block {
+                        loop {
+                            _39 = address_of *(_37: t4)
+                            _38 = call "rangemap::set::impl-Iterator-for-Ranges-a-R::next"<t1, t3>(_39)
+                            _62 = variant_of _38
+                            switch _62 {
+                                1 => {
+                                    _40 = extract _38.1.0
+                                    _43 = extract _40.0.0
+                                    _42 = address_of *(_0: t5).0.1
+                                    _44 = call "moq_record::skips::impl-Changes::remove"(_42, _43)
+                                }
+                                0 => {
+                                    exit 1
+                                }
+                                otherwise => {
+                                    unreachable
+                                }
+                            }
+                        }
+                    }
+                    _59 = address_of *(_37: t4)
+                    _63 = call "rangemap::set::Ranges::impl-Drop::drop"<t1, t3>(_59)
+                }
+                exit 1
+            }
+        }
+        _45 = address_of *(_0: t5)
+        _7 = call "moq_record::skips::impl-Skips::billed"(_45)
+        _46 = address_of *(_0: t5).0.0
+        _47 = call "rangemap::set::impl-Set-R::insert"<t1, t3>(_46, _1)
+        _52 = address_of *(_0: t5)
+        _51 = call "moq_record::skips::impl-Skips::billed"(_52)
+        _50 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_7, _51)
+        _49 = address_of *(_3: t7)
+        _53 = call "moq_record::account::impl-Account::release"(_49, _50)
+        _55 = address_of *(_0: t5).0.0
+        _56 = load *(_1: t1).0.0
+        _54 = call "rangemap::set::impl-Set-R::get"<t1, t3>(_55, _56)
+        _62 = variant_of _54
+        switch _62 {
+            1 => {
+                _57 = extract _54.1.0
+                _58 = address_of *(_0: t5).0.1
+                _4 = call "moq_record::skips::impl-Changes::insert"(_58, _57)
+            }
+            0 => {
+                _4 = 0:bool
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+    }
+    return _4
+}
+
+fn "moq_record::skips::impl-Skips::pay"(_0: non_null, _1: u64, _2: non_null) -> unit {
+    term t0 = moq_record::skips::Skips
+    term t1 = moq_record::account::Account
+    let _3: u64
+    let _4: bool
+    let _5: u64
+    let _6: non_null
+    let _7: non_null
+    let _8: u64
+    let _9: non_null
+    let _10: u64
+    let _11: u64
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _5 = load *(_0: t0).0.2
+    _4 = eq u64 _5, 0:u64
+    cond _4 {
+        return 0:unit
+    }
+    _8 = load *(_0: t0).0.2
+    _9 = address_of *(_2: t1)
+    _7 = address_of *(_0: t0)
+    _3 = call "moq_record::skips::impl-Skips::shed"(_7, _8, _1, _9)
+    _11 = load *(_0: t0).0.2
+    _10 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_11, _3)
+    store *(_0: t0).0.2 = _10
+    return 0:unit
+}
+
+fn "rangemap::map::impl-Map-R-V::last_range_value"<t0, t1, t2, t3>(_0: non_null) -> t6 {
+    term t4 = non_null
+    term t5 = generated_5515cc7a453fbe40<t0, t4>
+    term t6 = core::option::Option<t5>
+    term t7 = rangemap::iter::Iter<t0, t1, t2>
+    term t8 = impl "rangemap::iter::impl-DoubleEndedIterator-for-Iter-a-R-V"<t0, t1, t2>
+    term t9 = impl "rangemap::iter::Iter::impl-Drop"<t0, t1, t2>
+    let _1: t6
+    let _2: non_null
+    let _3: non_null
+    let _4: t7
     let _5: non_null
     let _6: non_null
     let _7: usize
@@ -42030,324 +42388,31 @@ fn "moq_record::skips::impl-Skips::billed"(_0: non_null) -> u64 {
     let _10: raw_pointer
     let _11: non_null
     let _12: non_null
-    _4 = address_of *(_0: t0).0.0
-    _3 = call "rangemap::set::impl-Set-R::len"<t2, t3>(_4)
-    _2 = cast usize -> u64 _3
-    _1 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_2, 112:u64)
+    with_storage _2: t7 {
+        _4 = call "rangemap::map::impl-Map-R-V::iter"<t0, t1, t2, t3>(_0)
+        store *(_2: t7) = _4
+        _3 = address_of *(_2: t7)
+        _1 = call "rangemap::iter::impl-DoubleEndedIterator-for-Iter-a-R-V::next_back"<t0, t1, t2>(_3)
+        _5 = address_of *(_2: t7)
+        _9 = call "rangemap::iter::Iter::impl-Drop::drop"<t0, t1, t2>(_5)
+    }
     return _1
 }
 
-fn "moq_record::skips::impl-Skips::insert"(_0: non_null, _1: non_null, _2: non_null) -> bool {
+fn "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
-    term t1 = core::ops::range::Range<t0>
-    term t2 = moq_record::skips::Skips
-    term t3 = moq_record::account::Account
-    term t4 = impl "rangemap::shape::impl-Shape-for-Range-u64"
-    term t5 = rangemap::set::Ranges<t1, t4>
-    term t6 = rangemap::set::Set<t1, t4>
-    term t7 = core::option::Option<t1>
-    term t8 = moq_record::skips::Changes
-    term t9 = impl "rangemap::set::impl-Iterator-for-Ranges-a-R"<t1, t4>
-    term t10 = impl "rangemap::set::Ranges::impl-Drop"<t1, t4>
-    let _3: bool
-    let _4: u64
-    let _5: non_null
-    let _6: non_null
-    let _7: bool
-    let _8: bool
-    let _9: non_null
-    let _10: non_null
-    let _11: u64
-    let _12: u64
-    let _13: u64
-    let _14: u64
-    let _15: t1
-    let _16: t5
-    let _17: non_null
-    let _18: non_null
-    let _19: non_null
-    let _20: t7
-    let _21: non_null
-    let _22: t1
-    let _23: non_null
-    let _24: non_null
-    let _25: u64
-    let _26: unit
-    let _27: non_null
-    let _28: unit
-    let _29: non_null
-    let _30: non_null
-    let _31: u64
-    let _32: u64
-    let _33: u64
-    let _34: non_null
-    let _35: unit
-    let _36: t7
-    let _37: non_null
-    let _38: u64
-    let _39: t1
-    let _40: non_null
-    let _41: non_null
-    let _42: non_null
-    let _43: usize
-    let _44: u32
-    let _45: unit
-    let _46: raw_pointer
-    let _47: non_null
-    let _48: non_null
-    with_storage _5: t1 {
-        _6 = address_of *(_0: t2)
-        _4 = call "moq_record::skips::impl-Skips::billed"(_6)
-        _10 = address_of *(_2: t3)
-        _8 = call "moq_record::account::impl-Account::charge"(_10, 112:u64)
-        _7 = not bool _8
-        cond _7 {
-            return 0:bool
-        }
-        _12 = load *(_1: t1).0.0
-        _11 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_12, 1:u64)
-        _14 = load *(_1: t1).0.1
-        _13 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_14, 1:u64)
-        _15 = construct t1.0(_11, _13)
-        store *(_5: t1) = _15
-        _17 = address_of *(_0: t2).0.0
-        _18 = address_of *(_5: t1)
-        _16 = call "rangemap::set::impl-Set-R::overlapping"<t1, t4>(_17, _18)
-        block {
-            block {
-                with_storage _19: t5 {
-                    store *(_19: t5) = _16
-                    block {
-                        loop {
-                            _21 = address_of *(_19: t5)
-                            _20 = call "rangemap::set::impl-Iterator-for-Ranges-a-R::next"<t1, t4>(_21)
-                            _44 = variant_of _20
-                            switch _44 {
-                                1 => {
-                                    _22 = extract _20.1.0
-                                    _25 = extract _22.0.0
-                                    _24 = address_of *(_0: t2).0.1
-                                    _26 = call "moq_record::skips::impl-Changes::remove"(_24, _25)
-                                }
-                                0 => {
-                                    exit 1
-                                }
-                                otherwise => {
-                                    unreachable
-                                }
-                            }
-                        }
-                    }
-                    _41 = address_of *(_19: t5)
-                    _45 = call "rangemap::set::Ranges::impl-Drop::drop"<t1, t4>(_41)
-                }
-                exit 1
-            }
-        }
-        _27 = address_of *(_0: t2).0.0
-        _28 = call "rangemap::set::impl-Set-R::insert"<t1, t4>(_27, _1)
-        _32 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_4, 112:u64)
-        _34 = address_of *(_0: t2)
-        _33 = call "moq_record::skips::impl-Skips::billed"(_34)
-        _31 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_32, _33)
-        _30 = address_of *(_2: t3)
-        _35 = call "moq_record::account::impl-Account::release"(_30, _31)
-        _37 = address_of *(_0: t2).0.0
-        _38 = load *(_1: t1).0.0
-        _36 = call "rangemap::set::impl-Set-R::get"<t1, t4>(_37, _38)
-        _44 = variant_of _36
-        switch _44 {
-            1 => {
-                _39 = extract _36.1.0
-                _40 = address_of *(_0: t2).0.1
-                _3 = call "moq_record::skips::impl-Changes::insert"(_40, _39)
-            }
-            0 => {
-                _3 = 0:bool
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-    }
-    return _3
-}
-
-fn "moq_record::skips::impl-Skips::pay"(_0: non_null, _1: u64, _2: non_null) -> unit {
-    term t0 = u64
-    term t1 = core::ops::range::Range<t0>
-    term t2 = alloc::alloc::Global
-    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t4 = alloc::vec::Vec<t1, t2, t3>
-    term t5 = moq_record::skips::Skips
-    term t6 = impl "rangemap::shape::impl-Shape-for-Range-u64"
-    term t7 = rangemap::set::Ranges<t1, t6>
-    term t8 = rangemap::set::Set<t1, t6>
-    term t9 = core::option::Option<t1>
-    term t10 = moq_record::skips::Changes
-    term t11 = core::slice::iter::Iter<t1>
-    term t12 = core::slice::RefSlice<t1>
-    term t13 = non_null
-    term t14 = core::option::Option<t13>
-    term t15 = moq_record::account::Account
-    term t16 = impl "rangemap::set::impl-Iterator-for-Ranges-a-R"<t1, t6>
-    term t17 = impl "rangemap::set::Ranges::impl-Drop"<t1, t6>
-    term t18 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t1, t2, t3>
-    term t19 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t1>
-    term t20 = impl "core::slice::iter::Iter::impl-Drop"<t1>
-    term t21 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t22 = impl "core::ops::range::Range::impl-Drop"<t0, t21>
-    term t23 = impl "core::ops::impl-Drop-for-T"<t2>
-    term t24 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t22, t3, t23>
+    let _2: u64
     let _3: non_null
-    let _4: u64
-    let _5: bool
-    let _6: u64
-    let _7: t4
-    let _8: t7
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
     let _9: non_null
     let _10: non_null
-    let _11: t9
-    let _12: non_null
-    let _13: t1
-    let _14: bool
-    let _15: u64
-    let _16: u64
-    let _17: bool
-    let _18: bool
-    let _19: non_null
-    let _20: u64
-    let _21: u64
-    let _22: u64
-    let _23: non_null
-    let _24: unit
-    let _25: t11
-    let _26: t12
-    let _27: non_null
-    let _28: non_null
-    let _29: t14
-    let _30: non_null
-    let _31: non_null
-    let _32: non_null
-    let _33: unit
-    let _34: non_null
-    let _35: non_null
-    let _36: u64
-    let _37: unit
-    let _38: non_null
-    let _39: non_null
-    let _40: unit
-    let _41: u64
-    let _42: u64
-    let _43: non_null
-    let _44: non_null
-    let _45: usize
-    let _46: u32
-    let _47: unit
-    let _48: raw_pointer
-    let _49: non_null
-    let _50: non_null
-    with_storage _3: t4 {
-        _6 = load *(_0: t5).0.2
-        _5 = eq u64 _6, 0:u64
-        cond _5 {
-            return 0:unit
-        }
-        _7 = call "alloc::vec::impl-Vec-T::new"<t1>()
-        store *(_3: t4) = _7
-        _4 = 0:u64
-        _9 = address_of *(_0: t5).0.0
-        _8 = call "rangemap::set::impl-Set-R::iter"<t1, t6>(_9)
-        block {
-            block {
-                with_storage _10: t7 {
-                    store *(_10: t7) = _8
-                    block {
-                        loop {
-                            _12 = address_of *(_10: t7)
-                            _11 = call "rangemap::set::impl-Iterator-for-Ranges-a-R::next"<t1, t6>(_12)
-                            _46 = variant_of _11
-                            switch _46 {
-                                1 => {
-                                    _13 = extract _11.1.0
-                                    _15 = _4
-                                    _16 = load *(_0: t5).0.2
-                                    _14 = ge u64 _15, _16
-                                    cond _14 {
-                                        exit 1
-                                    }
-                                    _19 = address_of *(_0: t5).0.1
-                                    _20 = extract _13.0.0
-                                    _18 = call "moq_record::skips::impl-Changes::changed_since"(_19, _20, _1)
-                                    _17 = not bool _18
-                                    cond _17 {
-                                        _22 = _4
-                                        _21 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_22, 112:u64)
-                                        _4 = _21
-                                        _23 = address_of *(_3: t4)
-                                        _24 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_23, _13)
-                                    }
-                                }
-                                0 => {
-                                    exit 1
-                                }
-                                otherwise => {
-                                    unreachable
-                                }
-                            }
-                        }
-                    }
-                    _43 = address_of *(_10: t7)
-                    _47 = call "rangemap::set::Ranges::impl-Drop::drop"<t1, t6>(_43)
-                }
-                exit 1
-            }
-        }
-        _27 = address_of *(_3: t4)
-        _26 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t1, t2, t3>(_27)
-        _25 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t1>(_26)
-        block {
-            block {
-                with_storage _28: t11 {
-                    store *(_28: t11) = _25
-                    block {
-                        loop {
-                            _30 = address_of *(_28: t11)
-                            _29 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t1>(_30)
-                            _46 = variant_of _29
-                            switch _46 {
-                                1 => {
-                                    _31 = extract _29.1.0
-                                    _32 = address_of *(_0: t5).0.0
-                                    _33 = call "rangemap::set::impl-Set-R::remove"<t1, t6>(_32, _31)
-                                    _36 = load *(_31: t1).0.0
-                                    _35 = address_of *(_0: t5).0.1
-                                    _37 = call "moq_record::skips::impl-Changes::remove"(_35, _36)
-                                    _39 = address_of *(_2: t15)
-                                    _40 = call "moq_record::account::impl-Account::release"(_39, 112:u64)
-                                }
-                                0 => {
-                                    exit 1
-                                }
-                                otherwise => {
-                                    unreachable
-                                }
-                            }
-                        }
-                    }
-                    _43 = address_of *(_28: t11)
-                    _47 = call "core::slice::iter::Iter::impl-Drop::drop"<t1>(_43)
-                }
-                exit 1
-            }
-        }
-        _42 = load *(_0: t5).0.2
-        _41 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_42, _4)
-        store *(_0: t5).0.2 = _41
-        _43 = address_of *(_3: t4)
-        _47 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t22, t3, t23>(_43)
-    }
-    return 0:unit
+    _2 = mul.saturating u64 _0, _1
+    return _2
 }
 
 fn "rangemap::map::impl-Map-R-V::len"<t0, t1, t2, t3>(_0: non_null) -> usize {
@@ -43928,22 +43993,6 @@ fn "moq_record::record::impl-Record::fold"<t0, t1>(_0: non_null, _1: non_null, _
         }
         return 0:unit
     }
-}
-
-fn "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_0: u64, _1: u64) -> u64 {
-    hint inline
-    term t0 = u64
-    let _2: u64
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = mul.saturating u64 _0, _1
-    return _2
 }
 
 fn "moq_record::record::impl-Record::compact"<t0, t1>(_0: non_null, _1: non_null, _2: non_null) -> unit {
@@ -49011,30 +49060,6 @@ fn core::hash::hasher::Hasher::write_usize<t0, t1>(_0: non_null, _1: usize) -> u
     return 0:unit
 }
 
-fn "core::hash::sip::impl-DefaultHasher::new_with_keys"(_0: u64, _1: u64) -> t0 {
-    hint inline
-    term t0 = core::hash::sip::DefaultHasher
-    let _2: t0
-    let _3: u64
-    let _4: u64
-    let _5: u64
-    let _6: u64
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _3 = bit_xor u64 _0, 8317987319222330741:u64
-    _4 = bit_xor u64 _1, 7237128888997146477:u64
-    _5 = bit_xor u64 _0, 7816392313619706465:u64
-    _6 = bit_xor u64 _1, 8387220255154660723:u64
-    _2 = construct t0.0(_3, _4, _5, _6, 0:u64, 0:u64)
-    return _2
-}
-
 fn "core::hash::sip::impl-DefaultHasher::write_word"(_0: non_null, _1: u64) -> unit {
     term t0 = core::hash::sip::DefaultHasher
     term t1 = u64
@@ -51563,36 +51588,6 @@ fn "core::ops::range::impl-RangeInclusive-T::end"<t0>(_0: non_null) -> non_null 
     return _1
 }
 
-fn "rangemap::map::impl-Map-R-V::last_range_value"<t0, t1, t2, t3>(_0: non_null) -> t6 {
-    term t4 = non_null
-    term t5 = generated_5515cc7a453fbe40<t0, t4>
-    term t6 = core::option::Option<t5>
-    term t7 = rangemap::iter::Iter<t0, t1, t2>
-    term t8 = impl "rangemap::iter::impl-DoubleEndedIterator-for-Iter-a-R-V"<t0, t1, t2>
-    term t9 = impl "rangemap::iter::Iter::impl-Drop"<t0, t1, t2>
-    let _1: t6
-    let _2: non_null
-    let _3: non_null
-    let _4: t7
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    with_storage _2: t7 {
-        _4 = call "rangemap::map::impl-Map-R-V::iter"<t0, t1, t2, t3>(_0)
-        store *(_2: t7) = _4
-        _3 = address_of *(_2: t7)
-        _1 = call "rangemap::iter::impl-DoubleEndedIterator-for-Iter-a-R-V::next_back"<t0, t1, t2>(_3)
-        _5 = address_of *(_2: t7)
-        _9 = call "rangemap::iter::Iter::impl-Drop::drop"<t0, t1, t2>(_5)
-    }
-    return _1
-}
-
 impl "core::cmp::impl-PartialEq-for" {
     trait #b93b52f7a5b1a4ee
     term t0 = unit
@@ -52071,6 +52066,169 @@ fn "moq_record::account::impl-Account::charge"(_0: non_null, _1: u64) -> bool {
     return _2
 }
 
+fn "moq_record::skips::impl-Skips::shed"(_0: non_null, _1: u64, _2: u64, _3: non_null) -> u64 {
+    term t0 = u64
+    term t1 = core::ops::range::Range<t0>
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = impl "rangemap::shape::impl-Shape-for-Range-u64"
+    term t6 = rangemap::set::Ranges<t1, t5>
+    term t7 = moq_record::skips::Skips
+    term t8 = rangemap::set::Set<t1, t5>
+    term t9 = core::option::Option<t1>
+    term t10 = moq_record::skips::Changes
+    term t11 = core::slice::iter::Iter<t1>
+    term t12 = core::slice::RefSlice<t1>
+    term t13 = non_null
+    term t14 = core::option::Option<t13>
+    term t15 = moq_record::account::Account
+    term t16 = impl "rangemap::set::impl-Iterator-for-Ranges-a-R"<t1, t5>
+    term t17 = impl "rangemap::set::Ranges::impl-Drop"<t1, t5>
+    term t18 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t1, t2, t3>
+    term t19 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t1>
+    term t20 = impl "core::slice::iter::Iter::impl-Drop"<t1>
+    term t21 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t22 = impl "core::ops::range::Range::impl-Drop"<t0, t21>
+    term t23 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t24 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t22, t3, t23>
+    let _4: u64
+    let _5: non_null
+    let _6: u64
+    let _7: t4
+    let _8: t6
+    let _9: non_null
+    let _10: non_null
+    let _11: t9
+    let _12: non_null
+    let _13: t1
+    let _14: bool
+    let _15: bool
+    let _16: bool
+    let _17: non_null
+    let _18: u64
+    let _19: u64
+    let _20: u64
+    let _21: non_null
+    let _22: unit
+    let _23: t11
+    let _24: t12
+    let _25: non_null
+    let _26: non_null
+    let _27: t14
+    let _28: non_null
+    let _29: non_null
+    let _30: non_null
+    let _31: unit
+    let _32: non_null
+    let _33: non_null
+    let _34: u64
+    let _35: unit
+    let _36: non_null
+    let _37: non_null
+    let _38: unit
+    let _39: non_null
+    let _40: non_null
+    let _41: usize
+    let _42: u32
+    let _43: unit
+    let _44: raw_pointer
+    let _45: non_null
+    let _46: non_null
+    with_storage _5: t4 {
+        _7 = call "alloc::vec::impl-Vec-T::new"<t1>()
+        store *(_5: t4) = _7
+        _6 = 0:u64
+        _9 = address_of *(_0: t7).0.0
+        _8 = call "rangemap::set::impl-Set-R::iter"<t1, t5>(_9)
+        block {
+            block {
+                with_storage _10: t6 {
+                    store *(_10: t6) = _8
+                    block {
+                        loop {
+                            _12 = address_of *(_10: t6)
+                            _11 = call "rangemap::set::impl-Iterator-for-Ranges-a-R::next"<t1, t5>(_12)
+                            _42 = variant_of _11
+                            switch _42 {
+                                1 => {
+                                    _13 = extract _11.1.0
+                                    _14 = ge u64 _6, _1
+                                    cond _14 {
+                                        exit 1
+                                    }
+                                    _17 = address_of *(_0: t7).0.1
+                                    _18 = extract _13.0.0
+                                    _16 = call "moq_record::skips::impl-Changes::changed_since"(_17, _18, _2)
+                                    _15 = not bool _16
+                                    cond _15 {
+                                        _20 = _6
+                                        _19 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_20, 112:u64)
+                                        _6 = _19
+                                        _21 = address_of *(_5: t4)
+                                        _22 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_21, _13)
+                                    }
+                                }
+                                0 => {
+                                    exit 1
+                                }
+                                otherwise => {
+                                    unreachable
+                                }
+                            }
+                        }
+                    }
+                    _39 = address_of *(_10: t6)
+                    _43 = call "rangemap::set::Ranges::impl-Drop::drop"<t1, t5>(_39)
+                }
+                exit 1
+            }
+        }
+        _25 = address_of *(_5: t4)
+        _24 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t1, t2, t3>(_25)
+        _23 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t1>(_24)
+        block {
+            block {
+                with_storage _26: t11 {
+                    store *(_26: t11) = _23
+                    block {
+                        loop {
+                            _28 = address_of *(_26: t11)
+                            _27 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t1>(_28)
+                            _42 = variant_of _27
+                            switch _42 {
+                                1 => {
+                                    _29 = extract _27.1.0
+                                    _30 = address_of *(_0: t7).0.0
+                                    _31 = call "rangemap::set::impl-Set-R::remove"<t1, t5>(_30, _29)
+                                    _34 = load *(_29: t1).0.0
+                                    _33 = address_of *(_0: t7).0.1
+                                    _35 = call "moq_record::skips::impl-Changes::remove"(_33, _34)
+                                    _37 = address_of *(_3: t15)
+                                    _38 = call "moq_record::account::impl-Account::release"(_37, 112:u64)
+                                }
+                                0 => {
+                                    exit 1
+                                }
+                                otherwise => {
+                                    unreachable
+                                }
+                            }
+                        }
+                    }
+                    _39 = address_of *(_26: t11)
+                    _43 = call "core::slice::iter::Iter::impl-Drop::drop"<t1>(_39)
+                }
+                exit 1
+            }
+        }
+        _4 = _6
+        _39 = address_of *(_5: t4)
+        _43 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t22, t3, t23>(_39)
+    }
+    return _4
+}
+
 fn "moq_record::skips::impl-Changes::remove"(_0: non_null, _1: u64) -> unit {
     term t0 = u64
     term t1 = core::option::Option<t0>
@@ -52212,53 +52370,6 @@ fn "moq_record::skips::impl-Changes::insert"(_0: non_null, _1: t1) -> bool {
     _14 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t1, t4, t8, t9>(_15, _3, _1)
     _2 = 1:bool
     return _2
-}
-
-fn "moq_record::skips::impl-Changes::changed_since"(_0: non_null, _1: u64, _2: u64) -> bool {
-    term t0 = non_null
-    term t1 = core::option::Option<t0>
-    term t2 = moq_record::skips::Changes
-    term t3 = u64
-    term t4 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t5 = std::collections::btree_map::BTreeMap<t3, t3, t4>
-    term t6 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t3, t4>
-    term t7 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t3, t4>
-    let _3: non_null
-    let _4: bool
-    let _5: t1
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: u64
-    let _10: non_null
-    let _11: non_null
-    let _12: usize
-    let _13: u32
-    let _14: unit
-    let _15: raw_pointer
-    let _16: non_null
-    let _17: non_null
-    with_storage _3: u64 {
-        store *(_3: u64) = _1
-        _6 = address_of *(_0: t2).0.0
-        _7 = address_of *(_3: u64)
-        _5 = call "std::collections::btree_map::impl-BTreeMap-K-V::get"<t3, t3, t4, t0, t6, t7>(_6, _7)
-        _13 = variant_of _5
-        switch _13 {
-            1 => {
-                _8 = extract _5.1.0
-                _9 = load *(_8: u64)
-                _4 = gt u64 _9, _2
-            }
-            0 => {
-                _4 = 0:bool
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        return _4
-    }
 }
 
 fn "rangemap::runs::impl-Runs-V::len"<t0, t1>(_0: non_null) -> usize {
@@ -59953,6 +60064,53 @@ impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeFull"<t0>
     part t1
     part t0
     method "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeFull::ends"<t0>
+}
+
+fn "moq_record::skips::impl-Changes::changed_since"(_0: non_null, _1: u64, _2: u64) -> bool {
+    term t0 = non_null
+    term t1 = core::option::Option<t0>
+    term t2 = moq_record::skips::Changes
+    term t3 = u64
+    term t4 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t5 = std::collections::btree_map::BTreeMap<t3, t3, t4>
+    term t6 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t3, t4>
+    term t7 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t3, t4>
+    let _3: non_null
+    let _4: bool
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: u64
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    with_storage _3: u64 {
+        store *(_3: u64) = _1
+        _6 = address_of *(_0: t2).0.0
+        _7 = address_of *(_3: u64)
+        _5 = call "std::collections::btree_map::impl-BTreeMap-K-V::get"<t3, t3, t4, t0, t6, t7>(_6, _7)
+        _13 = variant_of _5
+        switch _13 {
+            1 => {
+                _8 = extract _5.1.0
+                _9 = load *(_8: u64)
+                _4 = gt u64 _9, _2
+            }
+            0 => {
+                _4 = 0:bool
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        return _4
+    }
 }
 
 fn "moq_record::record::Report::impl-PartialEq::eq"(_0: non_null, _1: non_null) -> bool {
@@ -91150,7 +91308,7 @@ type moq_model::facade::Declared {
     term t0 = moq_record::skips::Skips
     term t1 = moq_record::account::Account
     term t2 = moq_model::facade::Capacity
-    variant(t0, t1, t2)
+    variant(t0, t1, t2, t0, t1, bool)
 }
 
 type core::time::Duration {

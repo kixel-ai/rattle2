@@ -40,10 +40,6 @@ impl<V: Eq + Clone + Drop> WindowMap<V> {
         if run.start <= key { Some(run) } else { None }
     }
 
-    pub fn contains_key(&self, key: u64) -> bool {
-        self.get(key).is_some()
-    }
-
     /// The lowest run that ends above the key: the one that has it, or the next. To walk the runs, go on from its end.
     pub fn ending_above(&self, key: u64) -> Option<&Run<V>> {
         self.runs.get(self.after(key))

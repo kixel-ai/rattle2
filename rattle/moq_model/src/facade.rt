@@ -562,15 +562,38 @@ pub struct Declared {
     it: Skips,
     account: Account,
     pool: Capacity,
+    /// The same skips, with room for three runs.
+    few: Skips,
+    purse: Account,
+    /// Whether that one always had the last run that it was told of.
+    kept: bool,
 }
 
 impl Declared {
     pub fn new(capacity: u64) -> Declared {
-        Declared { it: Skips::new(), account: Account::new(u64::MAX), pool: Capacity { target: capacity } }
+        Declared {
+            it: Skips::new(),
+            account: Account::new(u64::MAX),
+            pool: Capacity { target: capacity },
+            few: Skips::new(),
+            purse: Account::new(3 * moq_record::skips::RUN_OVERHEAD),
+            kept: true,
+        }
     }
 
     pub fn learn(&mut self, runs: &[Range<u64>]) {
-        self.it.learn(&set_of(runs), &mut self.account, &self.pool);
+        let runs = set_of(runs);
+        self.it.learn(&runs, &mut self.account, &self.pool);
+        self.few.learn(&runs, &mut self.purse, &Capacity { target: u64::MAX });
+        if let Some(last) = runs.last() {
+            let kept = self.few.hole_end(last.start);
+            self.kept = self.kept && kept.unwrap_or(0) >= last.end && self.purse.used() == self.few.billed();
+        }
+    }
+
+    /// Whether a full account made room for each new run.
+    pub fn makes_room(&self) -> bool {
+        self.kept
     }
 
     pub fn used(&self) -> u64 {

@@ -74,6 +74,8 @@ UNSEEN = [
     ("moq_record", "record.rt", "\n                        if now > judged {", "\n                        if now >= judged {", "record"),
     # Offers a group again under the same budget.
     ("moq_record", "skipped.rt", "Some(judged) => *judged < budget,", "Some(judged) => *judged <= budget,", "skips"),
+    # Keeps the old runs, and not the new ones, once the account is full.
+    ("moq_record", "skips.rt", "self.shed(RUN_OVERHEAD, floor, account);", "self.shed(0, floor, account);", "skips"),
     # Bills too little for a run.
     ("moq_record", "skips.rt", "const RUN_OVERHEAD: u64 = 112;", "const RUN_OVERHEAD: u64 = 96;", "skips"),
     # Reports a read of what the group shed.

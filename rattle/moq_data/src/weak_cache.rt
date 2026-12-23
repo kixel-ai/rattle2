@@ -93,11 +93,6 @@ impl<K: Hash + Eq + Clone + ExactClone + Drop, V: Clone + Drop> WeakCache<K, V> 
         self.map.contains_key(key)
     }
 
-    /// Takes the oldest entry out, for a teardown that has to settle every one.
-    pub fn pop_front(&mut self) -> Option<(K, V)> {
-        self.map.pop_front()
-    }
-
     /// Looks at the oldest entries: a closed one goes, and any other goes to the back.
     fn gc<P: Probe<V>>(&mut self, probe: &P) {
         for _ in 0..self.map.len().min(GC_PROBE) {

@@ -1,8 +1,9 @@
 //! The skips that any copy of a track declared, kept for the track itself: moq-net's `model/skips.rs`.
 //!
 //! A copy that says a group was never made says so of the track, so no other copy will deliver it either. The runs are paid
-//! for from an [`Account`], and pay their own debt: the lowest go first, but never what was just learned. A run that went is
-//! unknown again, never absent, so a reader that gets there asks.
+//! for from an [`Account`], and pay their own debt: the lowest go first, but never what was just learned. In a full account,
+//! which moq-net doesn't have, they make room for a new run in the same order. A run that went is unknown again, never
+//! absent, so a reader that gets there asks.
 
 use crate::account::Account;
 use crate::cover::clip;
@@ -76,13 +77,13 @@ impl Skips {
     }
 
     /// Keeps these as skipped, and says whether any is new, so that the caller wakes the readers. Then the older runs pay
-    /// what the pool asks. A run that the account has no room for isn't learned.
+    /// what the pool asks.
     pub fn learn<P: Pool>(&mut self, runs: &RangeSet, account: &mut Account, pool: &P) -> bool {
         let before = self.billed();
         let floor = self.changes.revision;
         let mut learned = false;
         for run in runs.iter() {
-            if self.runs.gaps(&run).next().is_some() && self.insert(&run, account) {
+            if self.runs.gaps(&run).next().is_some() && self.insert(&run, floor, account) {
                 learned = true;
             }
         }
@@ -99,33 +100,43 @@ impl Skips {
     }
 
     /// Adds the run, and pays for it. It becomes one with the runs that it touches.
-    fn insert(&mut self, run: &Range<u64>, account: &mut Account) -> bool {
-        let before = self.billed();
-        if !account.charge(RUN_OVERHEAD) {
-            return false;
-        }
+    fn insert(&mut self, run: &Range<u64>, floor: u64, account: &mut Account) -> bool {
         let touching = run.start.saturating_sub(1)..run.end.saturating_add(1);
+        let joins = self.runs.overlapping(&touching).next().is_some();
+        if !joins && !account.charge(RUN_OVERHEAD) {
+            self.shed(RUN_OVERHEAD, floor, account);
+            if !account.charge(RUN_OVERHEAD) {
+                return false;
+            }
+        }
         for merged in self.runs.overlapping(&touching) {
             self.changes.remove(merged.start);
         }
+        let before = self.billed();
         self.runs.insert(run);
-        // It paid for one run more than there were.
-        account.release(before.saturating_add(RUN_OVERHEAD).saturating_sub(self.billed()));
+        // Those that became one pay for one.
+        account.release(before.saturating_sub(self.billed()));
         match self.runs.get(run.start) {
             Some(joined) => self.changes.insert(joined),
             None => false,
         }
     }
 
-    /// Forgets the lowest runs that didn't change after `floor`, until the debt is paid. What they can't pay stays.
+    /// Pays the debt from the runs that didn't change after `floor`. What they can't pay stays.
     fn pay(&mut self, floor: u64, account: &mut Account) {
         if self.debt == 0 {
             return;
         }
+        let paid = self.shed(self.debt, floor, account);
+        self.debt = self.debt.saturating_sub(paid);
+    }
+
+    /// Forgets the lowest runs that didn't change after `floor`, until they gave this many bytes. Says how many they gave.
+    fn shed(&mut self, bytes: u64, floor: u64, account: &mut Account) -> u64 {
         let mut shed = Vec::new();
         let mut paid = 0_u64;
         for run in self.runs.iter() {
-            if paid >= self.debt {
+            if paid >= bytes {
                 break;
             }
             if !self.changes.changed_since(run.start, floor) {
@@ -138,7 +149,7 @@ impl Skips {
             self.changes.remove(run.start);
             account.release(RUN_OVERHEAD);
         }
-        self.debt = self.debt.saturating_sub(paid);
+        paid
     }
 
     /// Where the run that has the key ends.
@@ -185,11 +196,5 @@ impl Skips {
     /// The first part of these that is still skipped.
     pub fn held(&self, run: &Range<u64>) -> Option<Range<u64>> {
         Some(clip(&self.runs.overlapping(run).next()?, run))
-    }
-
-    /// Forgets every run.
-    pub fn forget(&mut self, account: &mut Account) {
-        self.debt = u64::MAX;
-        self.pay(self.changes.revision, account);
     }
 }

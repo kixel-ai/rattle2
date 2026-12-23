@@ -181,11 +181,6 @@ impl Record {
         }
     }
 
-    /// Everything below this was settled for good.
-    pub fn floor(&self) -> u64 {
-        self.floor
-    }
-
     fn above_floor(&self, range: &Range<u64>) -> Range<u64> {
         range.start.max(self.floor)..range.end
     }

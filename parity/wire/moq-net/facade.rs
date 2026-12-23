@@ -505,6 +505,11 @@ impl Declared {
         self.skips.learn(&runs.iter().cloned().collect());
     }
 
+    /// moq-net has no account that is full.
+    pub fn makes_room(&self) -> bool {
+        true
+    }
+
     pub fn used(&self) -> u64 {
         self.pool.used()
     }

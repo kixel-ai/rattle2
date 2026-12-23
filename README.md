@@ -709,13 +709,13 @@ What `moq-net` decides about groups and frames, apart from its cache, at the sam
 
 What differs from `moq-net`:
 
-- An account has a hard maximum. A skip that it has no room for isn't learned, where `moq-net` always learns it. The scripts compare accounts with room.
+- An account has a hard maximum. Once it is full, a new skip takes the room of the lowest older one. `moq-net` has no such maximum, so the scripts compare accounts with room, and check that a full one keeps what is new.
 - Of tasks that a driver runs in one pass, `kio` picks the order. The scripts compare which ran.
 - Some of `moq-net`'s accessors aren't here, as nothing calls them yet.
 
 **The Rust is tested** on [481 recorded scripts](rattle/moq_model/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs half of them, and Miri the short ones.
 
-**It sees mistakes.** `just model-bugs` plants 27 bugs. Rattle refuses 16, such as an account that takes too much, or a node that is used twice. The recorded scripts find eight of these too. The other 11, such as a read that parks again though something woke it, are proven all the same, and the scripts find each.
+**It sees mistakes.** `just model-bugs` plants 28 bugs. Rattle refuses 16, such as an account that takes too much, or a node that is used twice. The recorded scripts find eight of these too. The other 12, such as a read that parks again though something woke it, are proven all the same, and the scripts find each.
 ## Authorization
 
 What moq's [`moq-auth`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-auth) decides, in [`moq_auth`](rattle/moq_auth): what a token, a key's scope and an auth server's grant allow, and when a lease is due or over. It stands on [`kixel_net`](rattle/kixel_net)'s prefixes, which the wire codecs use too.

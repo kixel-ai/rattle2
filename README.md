@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [64 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [68 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -229,7 +229,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
 - **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them.
 
-It refuses anything else and names it, such as spawning a thread, files, the network and other system calls.
+It refuses anything else and names it, such as spawning a thread, files, the network and other system calls, coroutines, foreign functions, four operations on vectors (`select`, `shuffle`, `swizzle`, `fold`), and code that needs a copy for each of endlessly many types.
 
 All 26 of [Rattle's first programs](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/first_programs) translate, so `mir2rs` refuses none, and each prints what Rattle expects. Six of them are meant to panic, and those abort.
 
@@ -318,6 +318,29 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
 
 `just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). It needs no Rattle: only the MIR is committed, and [each crate's build](generated/boundary/build.rs) translates it. So it also checks that the [hashes](rattle/boundary/mir/sources.sha256) of the sources behind that MIR still match.
+
+### Rattle's own tests
+
+`just mir2rs-corpus` runs Rattle's `language`, `library` and `programs` tests through `mir2rs`, and random programs from its generator, 15 for each of 21 topics. `rustc` compiles each with debug assertions. Its status and all it writes have to be what [Rattle's interpreter](rattle/corpus/answers.py) gives with three seeds. This is **tested**, and proves nothing: the programs are compiled without their proofs.
+
+| | Programs | The same | Refused by name | Skipped | Wrong |
+|---|---|---|---|---|---|
+| `language` | 157 | 129 | 28 | | 0 |
+| `library` | 353 | 233 | 120 | | 0 |
+| `programs` | 128 | 70 | 56 | 2 | 0 |
+| Random | 315 | 253 | 57 | 5 | 0 |
+| All | 953 | 685 | 261 | 7 | 0 |
+
+- **The same**: for 24 of them the interpreter lacks a system call or takes too many steps. Those are compared with the status and output that Rattle's own test expects.
+- **Refused**: 81 for spawning a thread, 59 for a system call, 49 for a vector operation, 38 for a coroutine and 34 for the rest. [`corpus.py`](rattle/corpus.py) lists every reason it allows, and fails on any other.
+- **Skipped**: Rattle refuses five random programs, and two link C.
+- **Files**: these are 714 of the 821 sources. The others are never run: they have to fail to compile, or are libraries that are only proven.
+
+It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.rs) and a planted mistake or a [refusal](mir2rs/tests/refuse.rs):
+
+- **Wrong answers**: a program's own `#[global_allocator]` was ignored, and Rust's used instead.
+- **Endless work**: a type's name could double with each level, and a function could need a copy for each of endlessly many types. The first now has a bound, and the second is refused.
+- **Refused for nothing**: a call that no type can reach, through another trait's `impl`. It now aborts.
 
 ## The comb filter
 
@@ -779,6 +802,7 @@ just moq lockstep debug         # run moq's own tests on the translated kongest,
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
 just first-programs             # translate Rattle's first programs, and compare what they print
+just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes

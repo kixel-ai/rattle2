@@ -49,6 +49,10 @@ mir2rs program:
 first-programs *names: toolchain
     quest gate rattle/first_programs.sh {{ names }}
 
+# Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
+mir2rs-corpus *names: toolchain
+    quest gate rattle/corpus.py {{ names }}
+
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
 miri *args:
     nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}

@@ -138,19 +138,26 @@ def run(folder):
     return found
 
 
+OVERFLOWED = re.compile(rb"\nthread 'main' \(\d+\) has overflowed its stack\nfatal runtime error: stack overflow, aborting\n")
+
+
 def compare(record, found):
     right, judge = expected(record)
     if right is None:
         return {"result": "unknown", "why": judge}
     if not isinstance(found["ended"], int):
         return {"result": "WRONG", "why": found["ended"], "judge": judge}
-    own = (found["ended"], data(found["stdout"]), data(found["stderr"]))
+    # Only Rust says that a stack overflowed, so take that out, but the interpreter's has to as well.
+    stderr, overflows = OVERFLOWED.subn(b"", data(found["stderr"]))
+    own = (found["ended"], data(found["stdout"]), stderr)
     wrong = []
+    if judge == "interpreter" and bool(overflows) != record["answers"][0]["ended"].startswith("aborted: StackOverflow"):
+        wrong.append("only one of the two overflows its stack")
     for name, ours, theirs in zip(("status", "stdout", "stderr"), own, right):
         if theirs is not None and ours != theirs:
             wrong.append(f"{name} is {ours!r:.1500}, and not {theirs!r:.1500}")
-    if wrong and own[2]:
-        wrong.append(f"stderr: {own[2]!r:.1500}")
+    if wrong and found["stderr"]:
+        wrong.append(f"stderr: {data(found['stderr'])!r:.1500}")
     return {"result": "WRONG" if wrong else "passed", "why": "\n".join(wrong), "judge": judge}
 
 

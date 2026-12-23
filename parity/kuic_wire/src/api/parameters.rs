@@ -1,7 +1,9 @@
 //! Reading parameters, writing them in another order, and reading them again.
 
 use super::{note_bytes, note_error, note_some};
-use crate::transport_parameters::{PreferredAddress, ReservedTransportParameter, TransportParameters};
+use crate::transport_parameters::{
+    PreferredAddress, ReservedTransportParameter, TransportParameters,
+};
 use crate::{ConnectionId, Side};
 
 fn note_address(log: &mut Vec<u64>, it: &PreferredAddress) {
@@ -68,13 +70,25 @@ fn note_all(log: &mut Vec<u64>, it: &TransportParameters) {
     note_flag(log, it.grease_quic_bit);
     note_some(log, it.min_ack_delay.map(|it| it.into_inner()));
     note_flag(log, it.reset_stream_at);
-    log.extend([it.max_receive_timestamps_per_ack, it.receive_timestamps_exponent].map(|it| it.into_inner()));
+    log.extend(
+        [
+            it.max_receive_timestamps_per_ack,
+            it.receive_timestamps_exponent,
+        ]
+        .map(|it| it.into_inner()),
+    );
     note_some(log, it.initial_max_path_id.map(|it| it.0.into()));
     note_some(log, it.address_discovery.map(|it| it as u64));
     note_some(log, it.initial_max_path_id.map(|it| it.0.into()));
 }
 
-pub(crate) fn parameters(bytes: &[u8], client: bool, order: [u8; 26], mark: u64, log: &mut Vec<u64>) {
+pub(crate) fn parameters(
+    bytes: &[u8],
+    client: bool,
+    order: [u8; 26],
+    mark: u64,
+    log: &mut Vec<u64>,
+) {
     let side = if client { Side::Client } else { Side::Server };
     let mut params = match TransportParameters::read(side, &mut &bytes[..]) {
         Ok(params) => params,
@@ -83,8 +97,11 @@ pub(crate) fn parameters(bytes: &[u8], client: bool, order: [u8; 26], mark: u64,
     note_all(log, &params);
     params.write_order = Some(order);
     if !mark.is_multiple_of(3) {
-        params.grease_transport_parameter =
-            Some(ReservedTransportParameter::chosen(mark, (mark % 16) as usize, [mark as u8; 16]));
+        params.grease_transport_parameter = Some(ReservedTransportParameter::chosen(
+            mark,
+            (mark % 16) as usize,
+            [mark as u8; 16],
+        ));
     }
     let mut out = Vec::new();
     params.write(&mut out);

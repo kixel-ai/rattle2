@@ -41,7 +41,9 @@ impl PacketKey for Seal {
         let end = packet.len() - 3;
         let key = number as u8 ^ path.0 as u8;
         packet[header_len..end].iter_mut().for_each(|it| *it ^= key);
-        let sum = packet[..end].iter().fold(key, |sum, it| sum.rotate_left(1) ^ it);
+        let sum = packet[..end]
+            .iter()
+            .fold(key, |sum, it| sum.rotate_left(1) ^ it);
         packet[end..].copy_from_slice(&[sum, key, !sum]);
     }
 }
@@ -54,7 +56,12 @@ fn note_ids(log: &mut Vec<u64>, dst_cid: &ConnectionId, src_cid: &ConnectionId, 
 
 fn note_drop(log: &mut Vec<u64>, error: &PacketDecodeError) {
     note_shown(log, error);
-    if let PacketDecodeError::UnsupportedVersion { src_cid, dst_cid, version } = error {
+    if let PacketDecodeError::UnsupportedVersion {
+        src_cid,
+        dst_cid,
+        version,
+    } = error
+    {
         note_ids(log, dst_cid, src_cid, *version);
     }
 }
@@ -68,20 +75,38 @@ fn space_number(space: SpaceId) -> u64 {
 }
 
 /// Notes a header by what a reader that has no key sees, which `PartialDecode` keeps to itself.
-fn note_protected(log: &mut Vec<u64>, it: &PartialDecode, parser: &FixedLengthConnectionIdParser, grease: bool) {
+fn note_protected(
+    log: &mut Vec<u64>,
+    it: &PartialDecode,
+    parser: &FixedLengthConnectionIdParser,
+    grease: bool,
+) {
     let mut packet = std::io::Cursor::new(it.data());
-    match ProtectedHeader::decode(&mut packet, parser, grease).unwrap().unwrap() {
+    match ProtectedHeader::decode(&mut packet, parser, grease)
+        .unwrap()
+        .unwrap()
+    {
         ProtectedHeader::Initial(it) => {
             log.push(0);
             note_ids(log, &it.dst_cid, &it.src_cid, it.version);
             log.extend([it.token_pos.start as u64, it.token_pos.len() as u64, it.len]);
         }
-        ProtectedHeader::Long { ty: LongType::Handshake, dst_cid, src_cid, len, version } => {
+        ProtectedHeader::Long {
+            ty: LongType::Handshake,
+            dst_cid,
+            src_cid,
+            len,
+            version,
+        } => {
             log.push(1);
             note_ids(log, &dst_cid, &src_cid, version);
             log.push(len);
         }
-        ProtectedHeader::Retry { dst_cid, src_cid, version } => {
+        ProtectedHeader::Retry {
+            dst_cid,
+            src_cid,
+            version,
+        } => {
             log.push(2);
             note_ids(log, &dst_cid, &src_cid, version);
         }
@@ -89,7 +114,11 @@ fn note_protected(log: &mut Vec<u64>, it: &PartialDecode, parser: &FixedLengthCo
             log.extend([3, spin.into()]);
             note_bytes(log, &dst_cid);
         }
-        ProtectedHeader::VersionNegotiate { random, dst_cid, src_cid } => {
+        ProtectedHeader::VersionNegotiate {
+            random,
+            dst_cid,
+            src_cid,
+        } => {
             log.push(4);
             note_ids(log, &dst_cid, &src_cid, random.into());
         }
@@ -105,11 +134,21 @@ fn note_header(log: &mut Vec<u64>, header: &Header) {
             log.push(0);
             note_ids(log, &it.dst_cid, &it.src_cid, it.version);
         }
-        Header::Long { ty: LongType::Handshake, dst_cid, src_cid, version, .. } => {
+        Header::Long {
+            ty: LongType::Handshake,
+            dst_cid,
+            src_cid,
+            version,
+            ..
+        } => {
             log.push(1);
             note_ids(log, dst_cid, src_cid, *version);
         }
-        Header::Retry { dst_cid, src_cid, version } => {
+        Header::Retry {
+            dst_cid,
+            src_cid,
+            version,
+        } => {
             log.push(2);
             note_ids(log, dst_cid, src_cid, *version);
         }
@@ -117,7 +156,11 @@ fn note_header(log: &mut Vec<u64>, header: &Header) {
             log.extend([3, (*spin).into()]);
             note_bytes(log, dst_cid);
         }
-        Header::VersionNegotiate { random, dst_cid, src_cid } => {
+        Header::VersionNegotiate {
+            random,
+            dst_cid,
+            src_cid,
+        } => {
             log.push(4);
             note_ids(log, dst_cid, src_cid, (*random).into());
         }
@@ -156,18 +199,35 @@ fn note_packet(log: &mut Vec<u64>, it: &Packet) {
     note_header(log, &it.header);
     note_bytes(log, &it.header_data);
     note_bytes(log, &it.payload);
-    note_bytes(log, if let Header::Initial(it) = &it.header { &it.token } else { &[] });
+    note_bytes(
+        log,
+        if let Header::Initial(it) = &it.header {
+            &it.token
+        } else {
+            &[]
+        },
+    );
     log.push(it.reserved_bits_valid().into());
 }
 
 pub(crate) fn packet_number(n: u64, acked: u64, expected: u64, log: &mut Vec<u64>) {
     match PacketNumber::new(n, acked) {
-        Some(short) => log.extend([short.len() as u64, short.expand(expected), short.expand(acked + 1)]),
+        Some(short) => log.extend([
+            short.len() as u64,
+            short.expand(expected),
+            short.expand(acked + 1),
+        ]),
         None => log.push(0),
     }
 }
 
-pub(crate) fn write_packet(kind: u8, numbers: [u64; 4], cids: [&[u8]; 2], token: &[u8], log: &mut Vec<u64>) {
+pub(crate) fn write_packet(
+    kind: u8,
+    numbers: [u64; 4],
+    cids: [&[u8]; 2],
+    token: &[u8],
+    log: &mut Vec<u64>,
+) {
     let [n, distance, most, path] = numbers;
     let Some(number) = PacketNumber::new(n, n.saturating_sub(distance % 0x100000000)) else {
         return log.push(0);
@@ -177,12 +237,37 @@ pub(crate) fn write_packet(kind: u8, numbers: [u64; 4], cids: [&[u8]; 2], token:
     let header = match kind % 8 {
         0 | 1 => {
             let token = Bytes::copy_from_slice(token);
-            Header::Initial(InitialHeader { dst_cid, src_cid, token, number, version })
+            Header::Initial(InitialHeader {
+                dst_cid,
+                src_cid,
+                token,
+                number,
+                version,
+            })
         }
-        2 | 3 => Header::Long { ty: LongType::Handshake, dst_cid, src_cid, number, version },
-        4 => Header::Retry { dst_cid, src_cid, version },
-        5 => Header::VersionNegotiate { random: kind, dst_cid, src_cid },
-        _ => Header::Short { spin: kind.is_multiple_of(3), key_phase: most.is_multiple_of(2), dst_cid, number },
+        2 | 3 => Header::Long {
+            ty: LongType::Handshake,
+            dst_cid,
+            src_cid,
+            number,
+            version,
+        },
+        4 => Header::Retry {
+            dst_cid,
+            src_cid,
+            version,
+        },
+        5 => Header::VersionNegotiate {
+            random: kind,
+            dst_cid,
+            src_cid,
+        },
+        _ => Header::Short {
+            spin: kind.is_multiple_of(3),
+            key_phase: most.is_multiple_of(2),
+            dst_cid,
+            number,
+        },
     };
     let mut out = vec![9];
     let partial = header.encode(&mut out, if most % 4 < 2 { 1200 } else { 1 << 14 });

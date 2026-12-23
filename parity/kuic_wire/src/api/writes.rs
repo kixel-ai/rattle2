@@ -13,7 +13,16 @@ fn path(number: u64) -> path::Id {
 }
 
 fn text(bytes: &[u8]) -> String {
-    bytes.iter().map(|it| if *it < 192 { (it % 95 + 32) as char } else { '€' }).collect()
+    bytes
+        .iter()
+        .map(|it| {
+            if *it < 192 {
+                (it % 95 + 32) as char
+            } else {
+                '€'
+            }
+        })
+        .collect()
 }
 
 fn sixteen(bytes: &[u8]) -> [u8; 16] {
@@ -35,7 +44,13 @@ pub(crate) fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>
     match kind {
         0 | 1 => {
             let reliable_size = (kind == 1).then_some(d);
-            ResetStream { id, error_code: b, final_offset: c, reliable_size }.encode(&mut out);
+            ResetStream {
+                id,
+                error_code: b,
+                final_offset: c,
+                reliable_size,
+            }
+            .encode(&mut out);
         }
         2 => StopSending { id, error_code: b }.encode(&mut out),
         3 | 4 => NewConnectionId {
@@ -46,20 +61,47 @@ pub(crate) fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>
             reset_token: sixteen(body).into(),
         }
         .encode(&mut out),
-        5 | 6 => RetireConnectionId { path: (kind == 6).then_some(b), sequence: a.into_inner() }.encode(&mut out),
-        7 => AckFrequency { sequence: a, ack_eliciting_threshold: b, request_max_ack_delay: c, reordering_threshold: d }
-            .encode(&mut out),
+        5 | 6 => RetireConnectionId {
+            path: (kind == 6).then_some(b),
+            sequence: a.into_inner(),
+        }
+        .encode(&mut out),
+        7 => AckFrequency {
+            sequence: a,
+            ack_eliciting_threshold: b,
+            request_max_ack_delay: c,
+            reordering_threshold: d,
+        }
+        .encode(&mut out),
         8 | 9 => {
             let all = sixteen(body);
             let ip = match kind {
                 8 => IpAddr::V4(Ipv4Addr::new(all[0], all[1], all[2], all[3])),
                 _ => IpAddr::V6(Ipv6Addr::from(all)),
             };
-            ObservedAddress { sequence: a, address: SocketAddr::new(ip, numbers[1] as u16) }.encode(&mut out);
+            ObservedAddress {
+                sequence: a,
+                address: SocketAddr::new(ip, numbers[1] as u16),
+            }
+            .encode(&mut out);
         }
-        10 => PathAbandon { path: a, error_code: b }.encode(&mut out),
-        11 => PathStatus { path: a, sequence: b, status: path::Status::Available }.encode(&mut out),
-        12 => PathStatus { path: a, sequence: b, status: path::Status::Backup }.encode(&mut out),
+        10 => PathAbandon {
+            path: a,
+            error_code: b,
+        }
+        .encode(&mut out),
+        11 => PathStatus {
+            path: a,
+            sequence: b,
+            status: path::Status::Available,
+        }
+        .encode(&mut out),
+        12 => PathStatus {
+            path: a,
+            sequence: b,
+            status: path::Status::Backup,
+        }
+        .encode(&mut out),
         13 => {
             encode_max_path_id(path(numbers[0]), &mut out);
             encode_paths_blocked(path(numbers[1]), &mut out);
@@ -71,14 +113,26 @@ pub(crate) fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>
             reason: text(body),
         }
         .encode(&mut out, (numbers[2] % 128) as usize),
-        15 => ApplicationClose { error_code: a, reason: text(body) }.encode(&mut out, (numbers[1] % 128) as usize),
+        15 => ApplicationClose {
+            error_code: a,
+            reason: text(body),
+        }
+        .encode(&mut out, (numbers[1] % 128) as usize),
         16 | 17 => {
             let start = b.into_inner();
-            let meta = StreamMeta { id, offsets: start..start + body.len() as u64, fin: numbers[2] % 2 == 0 };
+            let meta = StreamMeta {
+                id,
+                offsets: start..start + body.len() as u64,
+                fin: numbers[2] % 2 == 0,
+            };
             meta.encode(kind == 16, &mut out);
             out.put_slice(body);
         }
-        18 => Crypto { offset: a.into_inner(), data }.encode(&mut out),
+        18 => Crypto {
+            offset: a.into_inner(),
+            data,
+        }
+        .encode(&mut out),
         19 => {
             let token = NewToken { token: data };
             token.encode(&mut out);
@@ -96,7 +150,11 @@ pub(crate) fn write(kind: u8, numbers: [u64; 4], body: &[u8], log: &mut Vec<u64>
 pub(crate) fn name(number: u64, kind: u8, log: &mut Vec<u64>) {
     let small = number % 0x200;
     let code = Code::from_varint(var(if kind < 128 { small } else { number }));
-    let ty = frame_type(if kind.is_multiple_of(2) { small } else { number });
+    let ty = frame_type(if kind.is_multiple_of(2) {
+        small
+    } else {
+        number
+    });
     note_shown(log, &code);
     note_shown(log, &ty);
     log.push(1);
@@ -113,7 +171,9 @@ pub(crate) fn name(number: u64, kind: u8, log: &mut Vec<u64>) {
 }
 
 fn counts(marks: Option<[u64; 3]>) -> Option<EcnCounts> {
-    marks.map(|it| it.map(|it| var(it).into_inner())).map(|[ect0, ect1, ce]| EcnCounts { ect0, ect1, ce })
+    marks
+        .map(|it| it.map(|it| var(it).into_inner()))
+        .map(|[ect0, ect1, ce]| EcnCounts { ect0, ect1, ce })
 }
 
 /// The packets of these ranges, unless there are none, or one that has no varint.
@@ -125,7 +185,13 @@ fn packets(ranges: &[(u64, u64)]) -> Option<ArrayRangeSet> {
     (set.max()? < 1 << 62).then_some(set)
 }
 
-pub(crate) fn ack(on: Option<u32>, delay: u64, ranges: &[(u64, u64)], marks: Option<[u64; 3]>, log: &mut Vec<u64>) {
+pub(crate) fn ack(
+    on: Option<u32>,
+    delay: u64,
+    ranges: &[(u64, u64)],
+    marks: Option<[u64; 3]>,
+    log: &mut Vec<u64>,
+) {
     let Some(set) = packets(ranges) else { return };
     let ecn = counts(marks);
     let on = on.map(path::Id);
@@ -159,12 +225,25 @@ pub(crate) fn ack_times(
         last = *time;
     }
     let mut out = Vec::new();
-    Ack::encode(var(delay).into_inner(), &set, counts(marks).as_ref(), true, &mut out);
+    Ack::encode(
+        var(delay).into_inner(),
+        &set,
+        counts(marks).as_ref(),
+        true,
+        &mut out,
+    );
     log.push(ReceiveTimestamps::encode(largest, received.iter().copied(), space, &mut out) as u64);
     note_bytes(log, &out);
     frames(&out, true, log);
     let mut on = Vec::new();
-    put_var(&mut on, if marks.is_some() { 0x0317830a } else { 0x03178309 });
+    put_var(
+        &mut on,
+        if marks.is_some() {
+            0x0317830a
+        } else {
+            0x03178309
+        },
+    );
     put_var(&mut on, delay);
     on.extend_from_slice(&out[4..]);
     frames(&on, true, log);

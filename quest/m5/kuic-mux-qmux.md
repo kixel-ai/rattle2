@@ -13,7 +13,6 @@ Port and prove the sans-IO `kuic::connection::mux` / `qmux` core (~2,023 LOC: QU
 
 ## Required
 
-- [Port and prove kuic QUIC frame, packet, and transport_parameters codecs](/quest/m5/kuic-frame-packet.md)
 - [Port and prove kuic stream assembler and send_buffer on rattle/slab](/quest/m5/kuic-assembler.md)
 
 ## Hosts

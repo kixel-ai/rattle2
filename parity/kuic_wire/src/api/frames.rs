@@ -40,7 +40,12 @@ fn note_ack(log: &mut Vec<u64>, it: &Ack) {
     log.extend([it.largest, it.delay_micros(3), it.delay]);
     log.extend(it.iter().flat_map(|it| [*it.start(), *it.end()]));
     note_ecn(log, it.ecn);
-    log.extend(it.receive_timestamps().into_iter().flatten().flat_map(|(packet, time)| [packet, time]));
+    log.extend(
+        it.receive_timestamps()
+            .into_iter()
+            .flatten()
+            .flat_map(|(packet, time)| [packet, time]),
+    );
 }
 
 fn note_path_ack(log: &mut Vec<u64>, it: PathAck) {
@@ -133,7 +138,15 @@ fn note_frame(log: &mut Vec<u64>, frame: &Frame) {
         Frame::PathResponse(token) => log.extend([19, *token]),
         Frame::AckFrequency(it) => {
             log.push(20);
-            note(log, &[it.sequence, it.ack_eliciting_threshold, it.request_max_ack_delay, it.reordering_threshold]);
+            note(
+                log,
+                &[
+                    it.sequence,
+                    it.ack_eliciting_threshold,
+                    it.request_max_ack_delay,
+                    it.reordering_threshold,
+                ],
+            );
         }
         Frame::ObservedAddress(it) => {
             log.extend([21, it.sequence.into_inner()]);
@@ -147,16 +160,37 @@ fn note_frame(log: &mut Vec<u64>, frame: &Frame) {
         Frame::HandshakeDone => log.push(23),
         Frame::PathAck(it) => {
             log.push(24);
-            let PathAck { path, largest, delay, ref additional, ecn, timestamps } = *it;
-            note_path_ack(log, PathAck { path, largest, delay, additional: additional.clone(), ecn, timestamps });
+            let PathAck {
+                path,
+                largest,
+                delay,
+                ref additional,
+                ecn,
+                timestamps,
+            } = *it;
+            note_path_ack(
+                log,
+                PathAck {
+                    path,
+                    largest,
+                    delay,
+                    additional: additional.clone(),
+                    ecn,
+                    timestamps,
+                },
+            );
         }
-        Frame::PathAbandon(it) => log.extend([25, it.path.into_inner(), it.error_code.into_inner()]),
+        Frame::PathAbandon(it) => {
+            log.extend([25, it.path.into_inner(), it.error_code.into_inner()])
+        }
         Frame::PathStatus(it) => {
             log.extend([26, it.path.into_inner(), it.sequence.into_inner()]);
             log.push((it.status == path::Status::Available).into());
         }
         Frame::MaxPathId(max) => log.extend([27, max.into_inner()]),
         Frame::PathsBlocked(max) => log.extend([28, max.into_inner()]),
-        Frame::PathCidsBlocked { path, next } => log.extend([29, path.into_inner(), next.into_inner()]),
+        Frame::PathCidsBlocked { path, next } => {
+            log.extend([29, path.into_inner(), next.into_inner()])
+        }
     }
 }

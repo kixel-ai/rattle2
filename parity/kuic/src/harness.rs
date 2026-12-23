@@ -31,7 +31,10 @@ fn record(scripts: &[Script]) {
     inputs.extend((0..400).map(|_| input(&mut random, 120)));
     inputs.extend((0..20).map(|_| input(&mut random, 900)));
     for bytes in inputs {
-        let answers: Vec<String> = scripts.iter().map(|(_, real, _)| real(&bytes).to_string()).collect();
+        let answers: Vec<String> = scripts
+            .iter()
+            .map(|(_, real, _)| real(&bytes).to_string())
+            .collect();
         println!("{} {}", hex(&bytes), answers.join(" "));
     }
 }
@@ -53,7 +56,11 @@ fn fuzz(scripts: &[Script], count: u64) {
                         }
                     }
                     let rounds = count.min(1000 * threads) / threads;
-                    assert!(answers.len() as u64 * 10 > rounds * 5, "{name}: {} answers", answers.len());
+                    assert!(
+                        answers.len() as u64 * 10 > rounds * 5,
+                        "{name}: {} answers",
+                        answers.len()
+                    );
                 });
             }
         }
@@ -65,6 +72,9 @@ fn fuzz(scripts: &[Script], count: u64) {
 pub(crate) fn run(scripts: &[Script]) {
     match std::env::args().nth(1).as_deref() {
         Some("record") => record(scripts),
-        it => fuzz(scripts, it.map_or(100_000, |it| it.parse().expect("a count, or `record`"))),
+        it => fuzz(
+            scripts,
+            it.map_or(100_000, |it| it.parse().expect("a count, or `record`")),
+        ),
     }
 }

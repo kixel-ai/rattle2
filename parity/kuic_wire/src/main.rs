@@ -21,7 +21,11 @@ mod range_set;
 #[allow(unused_labels, reason = "Rattle names goals by them")]
 #[path = "../../../rattle/kuic_wire/src/script.rt"]
 mod script;
-#[allow(dead_code, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/shared.rs"]
 mod shared;
 #[allow(dead_code, reason = "the same")]
@@ -51,6 +55,10 @@ fn main() {
         ("frames", script::frames_cases, kuic_wire::frames_cases),
         ("writes", script::writes_cases, kuic_wire::writes_cases),
         ("packets", script::packets_cases, kuic_wire::packets_cases),
-        ("parameters", script::parameters_cases, kuic_wire::parameters_cases),
+        (
+            "parameters",
+            script::parameters_cases,
+            kuic_wire::parameters_cases,
+        ),
     ]);
 }

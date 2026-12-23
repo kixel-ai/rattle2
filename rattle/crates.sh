@@ -13,7 +13,6 @@ kongest) printf '%s\n' kio rand_pcg kongest kongest/facade ;;
 kuic_base) printf '%s\n' rangemap kuic_base ;;
 moq_wire) printf '%s\n' kio paths kixel_net moq_coding moq_ietf moq_lite moq_wire ;;
 moq_archive) printf '%s\n' kio paths kixel_net moq_coding rangemap moq_archive ;;
-moq_archive) printf '%s\n' kio paths kixel_net moq_coding rangemap moq_archive ;;
 *)
 	echo "crates.sh: $1 isn't a program we translate" >&2
 	exit 1

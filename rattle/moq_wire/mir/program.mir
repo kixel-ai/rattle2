@@ -38239,27 +38239,31 @@ fn "moq_lite::compress::impl-AnnounceEncoder::end"(_0: non_null, _1: u64) -> boo
     term t4 = u64
     term t5 = impl "core::cmp::scalars::impl-Ord-for-u64"
     term t6 = std::collections::btree_map::BTreeMap<t4, t0, t5>
-    term t7 = alloc::alloc::Global
-    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t9 = alloc::vec::into_iter::IntoIter<t0, t7, t8>
-    term t10 = alloc::vec::Vec<t0, t7, t8>
-    term t11 = std::collections::btree_set::BTreeSet<t4, t5>
-    term t12 = core::option::Option<t11>
-    term t13 = impl "kixel_net::path::Path::impl-Ord"
-    term t14 = std::collections::btree_map::BTreeMap<t0, t11, t13>
-    term t15 = impl "core::ops::impl-Drop-for-T"<t4>
-    term t16 = impl "kixel_net::path::Path::impl-Drop"
-    term t17 = non_null
-    term t18 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t4, t5>
-    term t19 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t4, t5>
-    term t20 = impl "alloc::vec::impl-IntoIterator-for-Vec-T-A"<t0, t7, t8>
-    term t21 = impl "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A"<t0, t7, t8>
-    term t22 = impl "std::collections::btree_set::impl-Drop-for-BTreeSet-K"<t4, t15, t5>
-    term t23 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t0, t13>
-    term t24 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t0, t13>
-    term t25 = impl "core::option::Option::impl-Drop"<t11, t22>
-    term t26 = impl "core::ops::impl-Drop-for-T"<t7>
-    term t27 = impl "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A"<t0, t7, t16, t8, t26>
+    term t7 = core::str::RefStr
+    term t8 = alloc::alloc::Global
+    term t9 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t10 = alloc::vec::into_iter::IntoIter<t7, t8, t9>
+    term t11 = alloc::vec::Vec<t7, t8, t9>
+    term t12 = core::option::Option<t7>
+    term t13 = non_null
+    term t14 = core::option::Option<t13>
+    term t15 = std::collections::btree_set::BTreeSet<t4, t5>
+    term t16 = impl "kixel_net::path::Path::impl-Ord"
+    term t17 = std::collections::btree_map::BTreeMap<t0, t15, t16>
+    term t18 = core::option::Option<t15>
+    term t19 = impl "core::ops::impl-Drop-for-T"<t4>
+    term t20 = impl "kixel_net::path::Path::impl-Drop"
+    term t21 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t4, t5>
+    term t22 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t4, t5>
+    term t23 = impl "alloc::vec::impl-IntoIterator-for-Vec-T-A"<t7, t8, t9>
+    term t24 = impl "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A"<t7, t8, t9>
+    term t25 = impl "std::collections::ord_key::impl-OrdQuery-for-q-str"
+    term t26 = impl "kixel_net::path::impl-OrdKey-q-str-for-Path"
+    term t27 = impl "std::collections::btree_set::impl-Drop-for-BTreeSet-K"<t4, t19, t5>
+    term t28 = impl "core::option::Option::impl-Drop"<t15, t27>
+    term t29 = impl "core::ops::impl-Drop-for-T"<t7>
+    term t30 = impl "core::ops::impl-Drop-for-T"<t8>
+    term t31 = impl "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A"<t7, t8, t29, t9, t30>
     let _2: non_null
     let _3: bool
     let _4: non_null
@@ -38271,42 +38275,33 @@ fn "moq_lite::compress::impl-AnnounceEncoder::end"(_0: non_null, _1: u64) -> boo
     let _10: non_null
     let _11: non_null
     let _12: t0
-    let _13: t9
-    let _14: t10
+    let _13: t10
+    let _14: t11
     let _15: non_null
     let _16: non_null
-    let _17: t3
+    let _17: t12
     let _18: non_null
-    let _19: non_null
-    let _20: t0
-    let _21: t12
+    let _19: t7
+    let _20: bool
+    let _21: t14
     let _22: non_null
     let _23: non_null
-    let _24: non_null
+    let _24: bool
     let _25: non_null
-    let _26: t11
-    let _27: bool
+    let _26: non_null
+    let _27: non_null
     let _28: non_null
     let _29: non_null
     let _30: non_null
-    let _31: bool
-    let _32: bool
+    let _31: t18
+    let _32: non_null
     let _33: non_null
-    let _34: non_null
-    let _35: non_null
-    let _36: t0
-    let _37: t11
-    let _38: t12
-    let _39: bool
-    let _40: bool
-    let _41: non_null
-    let _42: non_null
-    let _43: usize
-    let _44: u32
-    let _45: unit
-    let _46: raw_pointer
-    let _47: non_null
-    let _48: non_null
+    let _34: usize
+    let _35: u32
+    let _36: unit
+    let _37: raw_pointer
+    let _38: non_null
+    let _39: non_null
     with_storage _2: u64 {
         store *(_2: u64) = _1
         with_storage _4: t0 {
@@ -38320,9 +38315,9 @@ fn "moq_lite::compress::impl-AnnounceEncoder::end"(_0: non_null, _1: u64) -> boo
                 block {
                     _11 = address_of *(_2: u64)
                     _10 = address_of *(_0: t1).0.2
-                    _8 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::remove"<t4, t0, t5, t15, t16, t17, t18, t19>(_10, _11)
-                    _44 = variant_of _8
-                    switch _44 {
+                    _8 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::remove"<t4, t0, t5, t19, t20, t13, t21, t22>(_10, _11)
+                    _35 = variant_of _8
+                    switch _35 {
                         1 => {
                         }
                         otherwise => {
@@ -38336,75 +38331,50 @@ fn "moq_lite::compress::impl-AnnounceEncoder::end"(_0: non_null, _1: u64) -> boo
                 return 0:bool
             }
             _15 = address_of *(_4: t0)
-            _14 = call moq_lite::compress::heads(_15)
-            _13 = call "alloc::vec::impl-IntoIterator-for-Vec-T-A::into_iter"<t0, t7, t8>(_14)
+            _14 = call "kixel_net::path::impl-Path::heads"(_15)
+            _13 = call "alloc::vec::impl-IntoIterator-for-Vec-T-A::into_iter"<t7, t8, t9>(_14)
             block {
                 block {
-                    with_storage _16: t9 {
-                        store *(_16: t9) = _13
+                    with_storage _16: t10 {
+                        store *(_16: t10) = _13
                         block {
                             loop {
-                                _18 = address_of *(_16: t9)
-                                _17 = call "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A::next"<t0, t7, t8>(_18)
-                                _44 = variant_of _17
-                                switch _44 {
+                                _18 = address_of *(_16: t10)
+                                _17 = call "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A::next"<t7, t8, t9>(_18)
+                                _35 = variant_of _17
+                                switch _35 {
                                     1 => {
-                                        with_storage _19: t0 {
-                                            _40 = 0:bool
-                                            _20 = extract _17.1.0
-                                            store *(_19: t0) = _20
-                                            _40 = 1:bool
+                                        _19 = extract _17.1.0
+                                        block {
                                             block {
-                                                block {
-                                                    with_storage _25: t11 {
-                                                        _39 = 0:bool
-                                                        _24 = address_of *(_19: t0)
-                                                        _23 = address_of *(_0: t1).0.3
-                                                        _21 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::remove"<t0, t11, t13, t16, t22, t17, t23, t24>(_23, _24)
-                                                        _44 = variant_of _21
-                                                        switch _44 {
-                                                            1 => {
-                                                            }
-                                                            otherwise => {
-                                                                exit 0
-                                                            }
-                                                        }
-                                                        _26 = extract _21.1.0
-                                                        store *(_25: t11) = _26
-                                                        _39 = 1:bool
-                                                        _30 = address_of *(_2: u64)
-                                                        _29 = address_of *(_25: t11)
-                                                        _27 = call "std::collections::btree_set::impl-BTreeSet-K-3::remove"<t4, t5, t15, t17, t18, t19>(_29, _30)
-                                                        _33 = address_of *(_25: t11)
-                                                        _32 = call "std::collections::btree_set::impl-BTreeSet-K::is_empty"<t4, t5>(_33)
-                                                        _31 = not bool _32
-                                                        cond _31 {
-                                                            with_storage _34: t12 {
-                                                                _35 = address_of *(_0: t1).0.3
-                                                                _36 = load *(_19: t0)
-                                                                _40 = 0:bool
-                                                                _37 = load *(_25: t11)
-                                                                _39 = 0:bool
-                                                                _38 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t11, t13, t16, t22>(_35, _36, _37)
-                                                                store *(_34: t12) = _38
-                                                                _41 = address_of *(_34: t12)
-                                                                _45 = call "core::option::Option::impl-Drop::drop"<t11, t22>(_41)
-                                                            }
-                                                        }
-                                                        cond _39 {
-                                                            _41 = address_of *(_25: t11)
-                                                            _45 = call "std::collections::btree_set::impl-Drop-for-BTreeSet-K::drop"<t4, t15, t5>(_41)
-                                                        }
-                                                        _39 = 0:bool
+                                                _22 = address_of *(_0: t1).0.3
+                                                _21 = call "std::collections::btree_map::impl-BTreeMap-K-V::get_mut"<t0, t15, t16, t7, t25, t26>(_22, _19)
+                                                _35 = variant_of _21
+                                                switch _35 {
+                                                    1 => {
                                                     }
-                                                    exit 1
+                                                    otherwise => {
+                                                        exit 0
+                                                    }
                                                 }
+                                                _23 = extract _21.1.0
+                                                _27 = address_of *(_2: u64)
+                                                _26 = address_of *(_23: t15)
+                                                _24 = call "std::collections::btree_set::impl-BTreeSet-K-3::remove"<t4, t5, t19, t13, t21, t22>(_26, _27)
+                                                _28 = address_of *(_23: t15)
+                                                _20 = call "std::collections::btree_set::impl-BTreeSet-K::is_empty"<t4, t5>(_28)
+                                                exit 1
                                             }
-                                            cond _40 {
-                                                _41 = address_of *(_19: t0)
-                                                _45 = call "kixel_net::path::Path::impl-Drop::drop"(_41)
+                                            _20 = 0:bool
+                                        }
+                                        cond _20 {
+                                            with_storage _29: t18 {
+                                                _30 = address_of *(_0: t1).0.3
+                                                _31 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::remove"<t0, t15, t16, t20, t27, t7, t25, t26>(_30, _19)
+                                                store *(_29: t18) = _31
+                                                _32 = address_of *(_29: t18)
+                                                _36 = call "core::option::Option::impl-Drop::drop"<t15, t27>(_32)
                                             }
-                                            _40 = 0:bool
                                         }
                                     }
                                     0 => {
@@ -38416,15 +38386,15 @@ fn "moq_lite::compress::impl-AnnounceEncoder::end"(_0: non_null, _1: u64) -> boo
                                 }
                             }
                         }
-                        _41 = address_of *(_16: t9)
-                        _45 = call "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A::drop"<t0, t7, t16, t8, t26>(_41)
+                        _32 = address_of *(_16: t10)
+                        _36 = call "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A::drop"<t7, t8, t29, t9, t30>(_32)
                     }
                     exit 1
                 }
             }
             _3 = 1:bool
-            _41 = address_of *(_4: t0)
-            _45 = call "kixel_net::path::Path::impl-Drop::drop"(_41)
+            _32 = address_of *(_4: t0)
+            _36 = call "kixel_net::path::Path::impl-Drop::drop"(_32)
         }
         return _3
     }
@@ -40308,54 +40278,40 @@ fn moq_wire::api::append_varint(_0: non_null, _1: u64, _2: t0) -> unit {
     term t7 = unit
     term t8 = moq_coding::coding::error::EncodeError
     term t9 = core::result::Result<t7, t8>
-    term t10 = core::slice::RefSlice<t2>
-    term t11 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t2, t3, t4>
-    term t12 = impl "core::clone::impl-Clone-for-T"<t2>
-    term t13 = impl "core::ops::impl-Drop-for-T"<t2>
-    term t14 = impl "core::ops::impl-Drop-for-T"<t3>
-    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t2, t3, t13, t4, t14>
+    term t10 = impl "alloc::vec::impl-Default-for-Vec-T"<t2>
+    term t11 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t12 = impl "core::ops::impl-Drop-for-T"<t3>
+    term t13 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t2, t3, t11, t4, t12>
     let _3: non_null
     let _4: t5
-    let _5: t6
-    let _6: t1
-    let _7: t9
-    let _8: non_null
+    let _5: non_null
+    let _6: t6
+    let _7: t1
+    let _8: t9
     let _9: non_null
-    let _10: non_null
-    let _11: t10
+    let _10: t5
+    let _11: t1
     let _12: non_null
     let _13: non_null
-    let _14: non_null
-    let _15: unit
-    let _16: t1
-    let _17: t5
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
     let _18: non_null
     let _19: non_null
-    let _20: usize
-    let _21: u32
-    let _22: unit
-    let _23: raw_pointer
-    let _24: non_null
-    let _25: non_null
     with_storage _3: t1 {
-        _4 = call "alloc::vec::impl-Vec-T::new"<t2>()
-        _5 = call "moq_coding::ietf::impl-Version-2::form"(_2)
-        _6 = call "moq_coding::coding::encode::impl-Encoder::new"(_4, _5)
-        store *(_3: t1) = _6
-        _8 = address_of *(_3: t1)
-        _7 = call "moq_coding::coding::encode::impl-Encoder::varint"(_8, _1)
-        with_storage _13: t5 {
-            _16 = load *(_3: t1)
-            _17 = call "moq_coding::coding::encode::impl-Encoder::finish"(_16)
-            store *(_13: t5) = _17
-            _12 = address_of *(_13: t5)
-            _14 = address_of *(_12: t5)
-            _11 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t2, t3, t4>(_14)
-            _10 = address_of *(_0: t5)
-            _15 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t2, t3, t4, t12>(_10, _11)
-            _18 = address_of *(_13: t5)
-            _22 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t3, t13, t4, t14>(_18)
-        }
+        _5 = address_of *(_0: t5)
+        _4 = call core::mem::take<t5, t10>(_5)
+        _6 = call "moq_coding::ietf::impl-Version-2::form"(_2)
+        _7 = call "moq_coding::coding::encode::impl-Encoder::new"(_4, _6)
+        store *(_3: t1) = _7
+        _9 = address_of *(_3: t1)
+        _8 = call "moq_coding::coding::encode::impl-Encoder::varint"(_9, _1)
+        _11 = load *(_3: t1)
+        _10 = call "moq_coding::coding::encode::impl-Encoder::finish"(_11)
+        _12 = address_of *(_0: t5)
+        _16 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t3, t11, t4, t12>(_12)
+        store *(_12: t5) = _10
     }
     return 0:unit
 }
@@ -96740,175 +96696,247 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
     term t4 = moq_coding::error::Error
     term t5 = core::result::Result<t3, t4>
     term t6 = kixel_net::path::Path
-    term t7 = moq_lite::compress::AnnounceEncoder
-    term t8 = moq_coding::lite::Version
-    term t9 = alloc::alloc::Global
-    term t10 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t11 = alloc::vec::into_iter::IntoIter<t6, t9, t10>
-    term t12 = alloc::vec::Vec<t6, t9, t10>
-    term t13 = core::option::Option<t6>
-    term t14 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t15 = std::collections::btree_set::BTreeSet<t0, t14>
-    term t16 = core::option::Option<t15>
-    term t17 = impl "kixel_net::path::Path::impl-Ord"
-    term t18 = std::collections::btree_map::BTreeMap<t6, t15, t17>
-    term t19 = std::collections::btree_map::BTreeMap<t0, t6, t14>
-    term t20 = impl "kixel_net::path::Path::impl-Drop"
-    term t21 = impl "alloc::vec::impl-IntoIterator-for-Vec-T-A"<t6, t9, t10>
-    term t22 = impl "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A"<t6, t9, t10>
-    term t23 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t24 = impl "std::collections::btree_set::impl-Drop-for-BTreeSet-K"<t0, t23, t14>
-    term t25 = non_null
-    term t26 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t6, t17>
-    term t27 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t6, t17>
-    term t28 = impl "std::collections::btree_set::impl-Default-for-BTreeSet-K"<t0, t14>
-    term t29 = impl "core::option::Option::impl-Drop"<t15, t24>
-    term t30 = impl "core::ops::impl-Drop-for-T"<t9>
-    term t31 = impl "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A"<t6, t9, t20, t10, t30>
-    term t32 = impl "core::option::Option::impl-Drop"<t6, t20>
+    term t7 = usize
+    term t8 = generated_5515cc7a453fbe40<t7, t0>
+    term t9 = core::option::Option<t8>
+    term t10 = moq_lite::compress::AnnounceEncoder
+    term t11 = moq_coding::lite::Version
+    term t12 = core::str::RefStr
+    term t13 = alloc::alloc::Global
+    term t14 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t15 = alloc::vec::into_iter::IntoIter<t12, t13, t14>
+    term t16 = alloc::vec::Vec<t12, t13, t14>
+    term t17 = core::option::Option<t12>
+    term t18 = non_null
+    term t19 = core::option::Option<t18>
+    term t20 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t21 = std::collections::btree_set::BTreeSet<t0, t20>
+    term t22 = impl "kixel_net::path::Path::impl-Ord"
+    term t23 = std::collections::btree_map::BTreeMap<t6, t21, t22>
+    term t24 = core::option::Option<t6>
+    term t25 = core::option::Option<t21>
+    term t26 = std::collections::btree_map::BTreeMap<t0, t6, t20>
+    term t27 = impl "kixel_net::path::Path::impl-Drop"
+    term t28 = impl "alloc::vec::impl-IntoIterator-for-Vec-T-A"<t12, t13, t14>
+    term t29 = impl "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A"<t12, t13, t14>
+    term t30 = impl "std::collections::ord_key::impl-OrdQuery-for-q-str"
+    term t31 = impl "kixel_net::path::impl-OrdKey-q-str-for-Path"
+    term t32 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t33 = impl "std::collections::btree_set::impl-Drop-for-BTreeSet-K"<t0, t32, t20>
+    term t34 = impl "core::option::Option::impl-Drop"<t21, t33>
+    term t35 = impl "core::ops::impl-Drop-for-T"<t12>
+    term t36 = impl "core::ops::impl-Drop-for-T"<t13>
+    term t37 = impl "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A"<t12, t13, t35, t14, t36>
+    term t38 = impl "core::option::Option::impl-Drop"<t6, t27>
     let _2: non_null
     let _3: t5
     let _4: u64
     let _5: u64
-    let _6: t2
-    let _7: bool
-    let _8: bool
-    let _9: t8
-    let _10: t5
-    let _11: t3
-    let _12: t1
-    let _13: t2
-    let _14: t6
-    let _15: t1
-    let _16: t5
-    let _17: t4
-    let _18: bool
-    let _19: bool
-    let _20: t8
-    let _21: t5
-    let _22: t3
-    let _23: t1
-    let _24: t2
-    let _25: t6
-    let _26: non_null
-    let _27: non_null
-    let _28: t11
-    let _29: t12
+    let _6: t9
+    let _7: usize
+    let _8: t2
+    let _9: bool
+    let _10: bool
+    let _11: t11
+    let _12: t5
+    let _13: t3
+    let _14: t1
+    let _15: t2
+    let _16: t6
+    let _17: t1
+    let _18: t5
+    let _19: t4
+    let _20: bool
+    let _21: bool
+    let _22: t11
+    let _23: t5
+    let _24: t3
+    let _25: t1
+    let _26: t2
+    let _27: t6
+    let _28: t15
+    let _29: t16
     let _30: non_null
     let _31: non_null
-    let _32: t13
+    let _32: t17
     let _33: non_null
-    let _34: non_null
-    let _35: t6
-    let _36: non_null
-    let _37: t16
+    let _34: t12
+    let _35: bool
+    let _36: usize
+    let _37: t19
     let _38: non_null
     let _39: non_null
-    let _40: non_null
-    let _41: t15
-    let _42: bool
-    let _43: non_null
-    let _44: non_null
-    let _45: non_null
-    let _46: t6
-    let _47: t15
-    let _48: t16
-    let _49: non_null
+    let _40: t19
+    let _41: non_null
+    let _42: non_null
+    let _43: t9
+    let _44: t8
+    let _45: usize
+    let _46: u64
+    let _47: bool
+    let _48: non_null
+    let _49: t24
     let _50: non_null
     let _51: t6
-    let _52: t13
-    let _53: t3
-    let _54: t1
+    let _52: non_null
+    let _53: t21
+    let _54: bool
     let _55: non_null
     let _56: non_null
-    let _57: usize
-    let _58: u32
-    let _59: unit
-    let _60: raw_pointer
+    let _57: non_null
+    let _58: t21
+    let _59: t25
+    let _60: non_null
     let _61: non_null
     let _62: non_null
+    let _63: non_null
+    let _64: t6
+    let _65: t24
+    let _66: t3
+    let _67: t1
+    let _68: non_null
+    let _69: non_null
+    let _70: usize
+    let _71: u32
+    let _72: unit
+    let _73: raw_pointer
+    let _74: non_null
+    let _75: non_null
     with_storage _2: t6 {
         store *(_2: t6) = _1
-        _9 = load *(_0: t7).0.0
-        _8 = call "moq_coding::lite::impl-Version::has_announce_id"(_9)
-        _7 = not bool _8
-        cond _7 {
-            _12 = construct t1.0()
-            _14 = load *(_2: t6)
-            _13 = call "moq_lite::announce::impl-PathRef::literal"(_14)
-            _11 = construct t3.0(_12, _13)
-            _10 = construct t5.0(_11)
-            return _10
+        _11 = load *(_0: t10).0.0
+        _10 = call "moq_coding::lite::impl-Version::has_announce_id"(_11)
+        _9 = not bool _10
+        cond _9 {
+            _14 = construct t1.0()
+            _16 = load *(_2: t6)
+            _15 = call "moq_lite::announce::impl-PathRef::literal"(_16)
+            _13 = construct t3.0(_14, _15)
+            _12 = construct t5.0(_13)
+            return _12
         }
-        _4 = load *(_0: t7).0.1
+        _4 = load *(_0: t10).0.1
         block {
             block {
-                _15 = call "core::num::unsigned::arithmetic::impl-u64::checked_add"(_4, 1:u64)
-                _58 = variant_of _15
-                switch _58 {
+                _17 = call "core::num::unsigned::arithmetic::impl-u64::checked_add"(_4, 1:u64)
+                _71 = variant_of _17
+                switch _71 {
                     1 => {
                     }
                     otherwise => {
                         exit 0
                     }
                 }
-                _5 = extract _15.1.0
+                _5 = extract _17.1.0
                 exit 1
             }
-            _17 = call moq_lite::compress::VIOLATION()
-            _16 = construct t5.1(_17)
-            _55 = address_of *(_2: t6)
-            _59 = call "kixel_net::path::Path::impl-Drop::drop"(_55)
-            return _16
+            _19 = call moq_lite::compress::VIOLATION()
+            _18 = construct t5.1(_19)
+            _68 = address_of *(_2: t6)
+            _72 = call "kixel_net::path::Path::impl-Drop::drop"(_68)
+            return _18
         }
-        store *(_0: t7).0.1 = _5
-        _20 = load *(_0: t7).0.0
-        _19 = call "moq_coding::lite::impl-Version::has_announce_compression"(_20)
-        _18 = not bool _19
-        cond _18 {
-            _23 = construct t1.1(_4)
-            _25 = load *(_2: t6)
-            _24 = call "moq_lite::announce::impl-PathRef::literal"(_25)
-            _22 = construct t3.0(_23, _24)
-            _21 = construct t5.0(_22)
-            return _21
+        store *(_0: t10).0.1 = _5
+        _22 = load *(_0: t10).0.0
+        _21 = call "moq_coding::lite::impl-Version::has_announce_compression"(_22)
+        _20 = not bool _21
+        cond _20 {
+            _25 = construct t1.1(_4)
+            _27 = load *(_2: t6)
+            _26 = call "moq_lite::announce::impl-PathRef::literal"(_27)
+            _24 = construct t3.0(_25, _26)
+            _23 = construct t5.0(_24)
+            return _23
         }
-        _26 = address_of *(_0: t7)
-        _27 = address_of *(_2: t6)
-        _6 = call "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_26, _27, _4)
+        _6 = construct t9.0()
+        _7 = 0:usize
         _30 = address_of *(_2: t6)
-        _29 = call moq_lite::compress::heads(_30)
-        _28 = call "alloc::vec::impl-IntoIterator-for-Vec-T-A::into_iter"<t6, t9, t10>(_29)
+        _29 = call "kixel_net::path::impl-Path::heads"(_30)
+        _28 = call "alloc::vec::impl-IntoIterator-for-Vec-T-A::into_iter"<t12, t13, t14>(_29)
         block {
             block {
-                with_storage _31: t11 {
-                    store *(_31: t11) = _28
+                with_storage _31: t15 {
+                    store *(_31: t15) = _28
                     block {
                         loop {
-                            _33 = address_of *(_31: t11)
-                            _32 = call "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A::next"<t6, t9, t10>(_33)
-                            _58 = variant_of _32
-                            switch _58 {
+                            _33 = address_of *(_31: t15)
+                            _32 = call "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A::next"<t12, t13, t14>(_33)
+                            _71 = variant_of _32
+                            switch _71 {
                                 1 => {
-                                    with_storage _34: t6 {
-                                        _35 = extract _32.1.0
-                                        store *(_34: t6) = _35
-                                        with_storage _36: t15 {
-                                            _40 = address_of *(_34: t6)
-                                            _39 = address_of *(_0: t7).0.3
-                                            _37 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::remove"<t6, t15, t17, t20, t24, t25, t26, t27>(_39, _40)
-                                            _41 = call "core::option::impl-Option-T-3::unwrap_or_default"<t15, t28>(_37)
-                                            store *(_36: t15) = _41
-                                            _43 = address_of *(_36: t15)
-                                            _42 = call "std::collections::btree_set::impl-BTreeSet-K-3::insert"<t0, t14, t23>(_43, _4)
-                                            with_storage _44: t16 {
-                                                _45 = address_of *(_0: t7).0.3
-                                                _46 = load *(_34: t6)
-                                                _47 = load *(_36: t15)
-                                                _48 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t6, t15, t17, t20, t24>(_45, _46, _47)
-                                                store *(_44: t16) = _48
-                                                _55 = address_of *(_44: t16)
-                                                _59 = call "core::option::Option::impl-Drop::drop"<t15, t24>(_55)
+                                    _34 = extract _32.1.0
+                                    _35 = call "core::str::impl-RefStr-a::is_empty"(_34)
+                                    cond _35 {
+                                        exit 0
+                                    }
+                                    _36 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_7, 1:usize)
+                                    _7 = _36
+                                    block {
+                                        block {
+                                            _38 = address_of *(_0: t10).0.3
+                                            _37 = call "std::collections::btree_map::impl-BTreeMap-K-V::get_mut"<t6, t21, t22, t12, t30, t31>(_38, _34)
+                                            _71 = variant_of _37
+                                            switch _71 {
+                                                1 => {
+                                                }
+                                                otherwise => {
+                                                    exit 0
+                                                }
+                                            }
+                                            _39 = extract _37.1.0
+                                            block {
+                                                block {
+                                                    _41 = address_of *(_39: t21)
+                                                    _40 = call "std::collections::btree_set::impl-BTreeSet-K::last"<t0, t20>(_41)
+                                                    _71 = variant_of _40
+                                                    switch _71 {
+                                                        1 => {
+                                                        }
+                                                        otherwise => {
+                                                            exit 0
+                                                        }
+                                                    }
+                                                    _42 = extract _40.1.0
+                                                    _45 = _7
+                                                    _46 = load *(_42: u64)
+                                                    _44 = construct t8.0(_45, _46)
+                                                    _43 = construct t9.1(_44)
+                                                    _6 = _43
+                                                    exit 1
+                                                }
+                                            }
+                                            _48 = address_of *(_39: t21)
+                                            _47 = call "std::collections::btree_set::impl-BTreeSet-K-3::insert"<t0, t20, t32>(_48, _4)
+                                            exit 1
+                                        }
+                                        block {
+                                            block {
+                                                _50 = address_of *(_2: t6)
+                                                _49 = call "kixel_net::path::impl-Path::head"(_50, _7)
+                                                _71 = variant_of _49
+                                                switch _71 {
+                                                    1 => {
+                                                    }
+                                                    otherwise => {
+                                                        exit 0
+                                                    }
+                                                }
+                                                _51 = extract _49.1.0
+                                                with_storage _52: t21 {
+                                                    _53 = call "std::collections::btree_set::impl-BTreeSet-K::new"<t0, t20>()
+                                                    store *(_52: t21) = _53
+                                                    _55 = address_of *(_52: t21)
+                                                    _54 = call "std::collections::btree_set::impl-BTreeSet-K-3::insert"<t0, t20, t32>(_55, _4)
+                                                    with_storage _56: t25 {
+                                                        _57 = address_of *(_0: t10).0.3
+                                                        _58 = load *(_52: t21)
+                                                        _59 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t6, t21, t22, t27, t33>(_57, _51, _58)
+                                                        store *(_56: t25) = _59
+                                                        _68 = address_of *(_56: t25)
+                                                        _72 = call "core::option::Option::impl-Drop::drop"<t21, t33>(_68)
+                                                    }
+                                                }
+                                                exit 1
                                             }
                                         }
                                     }
@@ -96922,23 +96950,26 @@ fn "moq_lite::compress::impl-AnnounceEncoder::start"(_0: non_null, _1: t6) -> t5
                             }
                         }
                     }
-                    _55 = address_of *(_31: t11)
-                    _59 = call "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A::drop"<t6, t9, t20, t10, t30>(_55)
+                    _68 = address_of *(_31: t15)
+                    _72 = call "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A::drop"<t12, t13, t35, t14, t36>(_68)
                 }
                 exit 1
             }
         }
-        with_storage _49: t13 {
-            _50 = address_of *(_0: t7).0.2
-            _51 = load *(_2: t6)
-            _52 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t6, t14, t23, t20>(_50, _4, _51)
-            store *(_49: t13) = _52
-            _55 = address_of *(_49: t13)
-            _59 = call "core::option::Option::impl-Drop::drop"<t6, t20>(_55)
+        _60 = address_of *(_0: t10)
+        _61 = address_of *(_2: t6)
+        _8 = call "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_60, _61, _4, _6)
+        with_storage _62: t24 {
+            _63 = address_of *(_0: t10).0.2
+            _64 = load *(_2: t6)
+            _65 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t0, t6, t20, t32, t27>(_63, _4, _64)
+            store *(_62: t24) = _65
+            _68 = address_of *(_62: t24)
+            _72 = call "core::option::Option::impl-Drop::drop"<t6, t27>(_68)
         }
-        _54 = construct t1.1(_4)
-        _53 = construct t3.0(_54, _6)
-        _3 = construct t5.0(_53)
+        _67 = construct t1.1(_4)
+        _66 = construct t3.0(_67, _8)
+        _3 = construct t5.0(_66)
         return _3
     }
 }
@@ -97040,118 +97071,186 @@ fn "alloc::vec::shifting::impl-Vec-T-A::remove_at"<t0, t1, t2>(_0: non_null, _1:
     return _2
 }
 
-fn moq_lite::compress::heads(_0: non_null) -> t3 {
+impl "std::collections::ord_key::impl-OrdQuery-for-q-str" {
+    trait #6c1e91e5766864e9
+    term t0 = core::str::RefStr
+    term t1 = impl "std::borrow::impl-Reference-for-q-str"
+    term t2 = impl "core::str::traits::impl-Ord-for-str"
+    term t3 = impl "std::collections::ord_key::impl-OrdQuery-for-q-str"
+    part t0
+    part t1
+    part t2
+    method "std::collections::ord_key::impl-OrdQuery-for-q-str::cmp_at"
+}
+
+impl "kixel_net::path::impl-OrdKey-q-str-for-Path" {
+    trait #b0771c730417de58
     term t0 = kixel_net::path::Path
+    term t1 = impl "std::collections::ord_key::impl-OrdQuery-for-q-str"
+    term t2 = impl "kixel_net::path::impl-Borrow-q-str-for-Path"
+    term t3 = impl "kixel_net::path::Path::impl-Ord"
+    term t4 = core::str::RefStr
+    term t5 = impl "kixel_net::path::impl-OrdKey-q-str-for-Path"
+    part t0
+    part t1
+    part t2
+    part t3
+    part t4
+}
+
+fn "kixel_net::path::impl-Path::heads"(_0: non_null) -> t3 {
+    term t0 = core::str::RefStr
     term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = usize
-    term t5 = core::ops::range::RangeInclusive<t4>
-    term t6 = core::option::Option<t4>
-    term t7 = core::option::Option<t0>
-    term t8 = impl "core::iter::step::integers::impl-Step-for-usize"
-    term t9 = impl "core::iter::step::impl-Iterator-for-RangeInclusive-T"<t4, t8>
-    term t10 = impl "kixel_net::path::Path::impl-Drop"
-    term t11 = impl "core::option::Option::impl-Drop"<t0, t10>
-    term t12 = impl "core::ops::impl-Drop-for-T"<t4>
-    term t13 = impl "core::ops::range::RangeInclusive::impl-Drop"<t4, t12>
+    term t4 = u8
+    term t5 = core::slice::RefSlice<t4>
+    term t6 = usize
+    term t7 = core::ops::range::RangeTo<t6>
+    term t8 = const 0
+    term t9 = impl "core::str::index::impl-SliceIndex-a-str-for-RangeTo-usize"
     let _1: t3
-    let _2: non_null
-    let _3: t3
-    let _4: t5
-    let _5: non_null
-    let _6: t6
-    let _7: non_null
-    let _8: usize
+    let _2: t0
+    let _3: t5
+    let _4: non_null
+    let _5: bool
+    let _6: usize
+    let _7: t3
+    let _8: non_null
     let _9: non_null
-    let _10: t7
+    let _10: t0
     let _11: non_null
-    let _12: non_null
-    let _13: bool
-    let _14: t0
-    let _15: bool
-    let _16: non_null
-    let _17: non_null
-    let _18: unit
-    let _19: t3
-    let _20: non_null
+    let _12: t5
+    let _13: unit
+    let _14: bool
+    let _15: usize
+    let _16: usize
+    let _17: u8
+    let _18: usize
+    let _19: bool
+    let _20: bool
     let _21: non_null
-    let _22: usize
-    let _23: u32
-    let _24: unit
-    let _25: raw_pointer
-    let _26: non_null
-    let _27: non_null
-    with_storage _2: t3 {
-        _3 = call "alloc::vec::impl-Vec-T::new"<t0>()
-        store *(_2: t3) = _3
-        _4 = call "core::ops::range::impl-RangeInclusive-T::new"<t4>(1:usize, 32:usize)
+    let _22: non_null
+    let _23: t0
+    let _24: t0
+    let _25: t7
+    let _26: unit
+    let _27: bool
+    let _28: bool
+    let _29: bool
+    let _30: bool
+    let _31: bool
+    let _32: non_null
+    let _33: unit
+    let _34: non_null
+    let _35: non_null
+    let _36: usize
+    let _37: u32
+    let _38: unit
+    let _39: raw_pointer
+    let _40: non_null
+    let _41: non_null
+    with_storage _4: t3 {
+        _2 = call "kixel_net::path::impl-Path::as_str"(_0)
+        _3 = call "core::str::impl-RefStr-a::as_bytes"(_2)
+        _7 = call "alloc::vec::impl-Vec-T::new"<t0>()
+        store *(_4: t3) = _7
+        _11 = static_pointer "kixel_net::path::impl-Path::heads::string-0"
+        _36 = const_value t8
+        _12 = construct t5.0(_11, _36)
+        _10 = construct t0.0(_12)
+        _9 = address_of *(_4: t3)
+        _13 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_9, _10)
+        _5 = 0:bool
+        _6 = 0:usize
         block {
-            block {
-                with_storage _5: t5 {
-                    store *(_5: t5) = _4
+            loop {
+                _15 = _6
+                _16 = call "core::slice::impl-RefSlice-a-T-3::len"<t4>(_3)
+                _14 = lt usize _15, _16
+                cond _14 {
+                    _18 = _6
+                    _36 = extract _3.0.1
+                    _34 = extract _3.0.0
+                    _36 = sub.strict usize _36, _18
+                    _36 = sub.strict usize _36, 1:usize
+                    _40 = address_of *(_34: u8).further(_18)
+                    _17 = load *(_40: u8)
                     block {
-                        loop {
-                            _7 = address_of *(_5: t5)
-                            _6 = call "core::iter::step::impl-Iterator-for-RangeInclusive-T::next"<t4, t8>(_7)
-                            _23 = variant_of _6
-                            switch _23 {
-                                1 => {
-                                    _8 = extract _6.1.0
-                                    with_storage _9: t7 {
-                                        _10 = call "kixel_net::path::impl-Path::head"(_0, _8)
-                                        store *(_9: t7) = _10
-                                        block {
-                                            block {
-                                                _23 = variant_at *(_9: t7)
-                                                switch _23 {
-                                                    1 => {
-                                                    }
-                                                    otherwise => {
-                                                        exit 0
-                                                    }
-                                                }
-                                                _16 = address_of *(_9: t7).1.0
-                                                _15 = call "kixel_net::path::impl-Path::is_empty"(_16)
-                                                _13 = not bool _15
-                                                cond _13 {
-                                                } else {
-                                                    exit 0
-                                                }
-                                                _14 = load *(_9: t7).1.0
-                                                _17 = address_of *(_2: t3)
-                                                _18 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_17, _14)
-                                                exit 1
-                                            }
-                                            block {
-                                                _19 = load *(_2: t3)
-                                                _20 = address_of *(_9: t7)
-                                                _24 = call "core::option::Option::impl-Drop::drop"<t0, t10>(_20)
-                                                _20 = address_of *(_5: t5)
-                                                _24 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t4, t12>(_20)
-                                                return _19
-                                            }
-                                        }
-                                    }
-                                }
-                                0 => {
-                                    exit 1
-                                }
-                                otherwise => {
-                                    unreachable
-                                }
+                        block {
+                            _19 = eq u8 _17, 47:u8
+                            cond _19 {
+                            } else {
+                                exit 0
                             }
+                            _20 = not bool _5
+                            cond _20 {
+                            } else {
+                                exit 0
+                            }
+                            _24 = _2
+                            _25 = construct t7.0(_6)
+                            _23 = call "core::str::index::impl-SliceIndex-a-str-for-RangeTo-usize::index"(_25, _24)
+                            _22 = address_of *(_4: t3)
+                            _26 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_22, _23)
+                            exit 1
                         }
                     }
-                    _20 = address_of *(_5: t5)
-                    _24 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t4, t12>(_20)
+                    block {
+                        block {
+                            _28 = eq u8 _17, 92:u8
+                            cond _28 {
+                            } else {
+                                exit 0
+                            }
+                            _29 = not bool _5
+                            cond _29 {
+                            } else {
+                                exit 0
+                            }
+                            _27 = 1:bool
+                            exit 1
+                        }
+                        _27 = 0:bool
+                    }
+                    _5 = _27
+                    _6 = add.strict usize _6, 1:usize
+                } else {
+                    exit 1
                 }
-                exit 1
             }
         }
-        _1 = load *(_2: t3)
+        _31 = call "core::str::impl-RefStr-a::is_empty"(_2)
+        _30 = not bool _31
+        cond _30 {
+            _32 = address_of *(_4: t3)
+            _33 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_32, _2)
+        }
+        _1 = load *(_4: t3)
     }
     return _1
+}
+
+fn "std::collections::btree_map::impl-BTreeMap-K-V::get_mut"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> t7 {
+    hint inline
+    term t6 = non_null
+    term t7 = core::option::Option<t6>
+    term t8 = std::collections::btree_map::BTreeMap<t0, t1, t2>
+    term t9 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
+    term t10 = std::collections::btree_map::raw::RawMap<t0, t1>
+    let _2: t7
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t8).0.0.0.0
+    _2 = call "std::collections::btree_map::raw::impl-RawMap-K-V-2::get_mut"<t0, t1, t2, t3, t4, t5>(_3, _1)
+    return _2
 }
 
 fn "std::collections::btree_set::impl-BTreeSet-K-3::remove"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> bool {
@@ -99141,6 +99240,25 @@ fn "moq_ietf::cluster::HopPath::impl-PartialEq::eq"(_0: non_null, _1: non_null) 
         return 0:bool
     }
     return 1:bool
+}
+
+fn core::mem::take<t0, t1>(_0: non_null) -> t0 {
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: t0
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = call method t1.#8872bb89218f8937.0()
+    _3 = address_of *(_0: t0)
+    _1 = call core::mem::replace<t0>(_3, _4)
+    return _1
 }
 
 fn "moq_ietf::request::impl-RequestId::increment"(_0: non_null) -> t1 {
@@ -121454,25 +121572,6 @@ fn "std::string::from_str::impl-StrExt-for-str::to_uppercase"(_0: t1) -> t0 {
     return _1
 }
 
-fn core::mem::take<t0, t1>(_0: non_null) -> t0 {
-    let _1: t0
-    let _2: non_null
-    let _3: non_null
-    let _4: t0
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _4 = call method t1.#8872bb89218f8937.0()
-    _3 = address_of *(_0: t0)
-    _1 = call core::mem::replace<t0>(_3, _4)
-    return _1
-}
-
 fn "kixel_net::prefix::impl-Prefixes::as_slice"(_0: non_null) -> t1 {
     term t0 = kixel_net::prefix::Prefix
     term t1 = core::slice::RefSlice<t0>
@@ -129035,218 +129134,148 @@ fn "kixel_net::path::Path::impl-Ord::cmp"(_0: non_null, _1: non_null) -> t0 {
     return _2
 }
 
-impl "std::collections::btree_set::impl-Default-for-BTreeSet-K"<t0, t1> {
-    trait #8872bb89218f8937
-    term t2 = std::collections::btree_set::BTreeSet<t0, t1>
-    term t3 = impl "std::collections::btree_set::impl-Default-for-BTreeSet-K"<t0, t1>
-    part t2
-    method "std::collections::btree_set::impl-Default-for-BTreeSet-K::default"<t0, t1>
+fn "std::collections::btree_set::impl-BTreeSet-K::last"<t0, t1>(_0: non_null) -> t3 {
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = generated_5515cc7a453fbe40<t2, t2>
+    term t5 = core::option::Option<t4>
+    term t6 = std::collections::btree_set::BTreeSet<t0, t1>
+    term t7 = unit
+    term t8 = std::collections::btree_map::BTreeMap<t0, t7, t1>
+    let _1: t3
+    let _2: t4
+    let _3: t5
+    let _4: non_null
+    let _5: t4
+    let _6: t3
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _4 = address_of *(_0: t6).0.0
+    _3 = call "std::collections::btree_map::impl-BTreeMap-K-V::last_key_value"<t0, t7, t1>(_4)
+    _11 = variant_of _3
+    switch _11 {
+        1 => {
+            _5 = extract _3.1.0
+            _2 = _5
+        }
+        0 => {
+            _6 = construct t3.0()
+            return _6
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _7 = extract _2.0.0
+    _1 = construct t3.1(_7)
+    return _1
 }
 
-fn "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_0: non_null, _1: non_null, _2: u64) -> t0 {
+fn "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_0: non_null, _1: non_null, _2: u64, _3: t4) -> t0 {
     term t0 = moq_lite::announce::PathRef
     term t1 = usize
     term t2 = u64
     term t3 = generated_5515cc7a453fbe40<t1, t2>
     term t4 = core::option::Option<t3>
     term t5 = moq_coding::coding::varint::Form
-    term t6 = kixel_net::path::Path
-    term t7 = alloc::alloc::Global
-    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t9 = alloc::vec::into_iter::IntoIter<t6, t7, t8>
-    term t10 = alloc::vec::Vec<t6, t7, t8>
-    term t11 = core::option::Option<t6>
-    term t12 = non_null
-    term t13 = core::option::Option<t12>
-    term t14 = moq_lite::compress::AnnounceEncoder
-    term t15 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t16 = std::collections::btree_set::BTreeSet<t2, t15>
-    term t17 = impl "kixel_net::path::Path::impl-Ord"
-    term t18 = std::collections::btree_map::BTreeMap<t6, t16, t17>
-    term t19 = moq_coding::lite::Version
-    term t20 = impl "alloc::vec::impl-IntoIterator-for-Vec-T-A"<t6, t7, t8>
-    term t21 = impl "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A"<t6, t7, t8>
-    term t22 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t6, t17>
-    term t23 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t6, t17>
-    term t24 = impl "kixel_net::path::Path::impl-Drop"
-    term t25 = impl "core::ops::impl-Drop-for-T"<t7>
-    term t26 = impl "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A"<t6, t7, t24, t8, t25>
-    term t27 = impl "kixel_net::path::Path::impl-Clone"
-    let _3: t0
+    term t6 = moq_lite::compress::AnnounceEncoder
+    term t7 = moq_coding::lite::Version
+    term t8 = kixel_net::path::Path
+    term t9 = core::option::Option<t8>
+    term t10 = impl "kixel_net::path::Path::impl-Drop"
+    term t11 = impl "kixel_net::path::Path::impl-Clone"
     let _4: non_null
-    let _5: usize
+    let _5: t0
     let _6: t5
-    let _7: t4
-    let _8: t9
-    let _9: t10
-    let _10: non_null
-    let _11: t11
-    let _12: non_null
-    let _13: non_null
-    let _14: t6
+    let _7: t7
+    let _8: usize
+    let _9: u64
+    let _10: t9
+    let _11: non_null
+    let _12: t8
+    let _13: u64
+    let _14: usize
     let _15: usize
-    let _16: t13
-    let _17: non_null
-    let _18: non_null
-    let _19: non_null
-    let _20: t13
+    let _16: usize
+    let _17: usize
+    let _18: usize
+    let _19: u64
+    let _20: usize
     let _21: non_null
-    let _22: t4
-    let _23: t3
+    let _22: usize
+    let _23: usize
     let _24: usize
-    let _25: u64
-    let _26: t19
-    let _27: usize
-    let _28: u64
-    let _29: t11
+    let _25: bool
+    let _26: t0
+    let _27: u64
+    let _28: t8
+    let _29: t8
     let _30: non_null
-    let _31: t6
-    let _32: u64
-    let _33: usize
-    let _34: usize
-    let _35: usize
-    let _36: usize
-    let _37: usize
-    let _38: u64
-    let _39: usize
-    let _40: non_null
-    let _41: usize
-    let _42: usize
-    let _43: usize
-    let _44: bool
-    let _45: t0
-    let _46: u64
-    let _47: t6
-    let _48: t6
-    let _49: non_null
-    let _50: non_null
-    let _51: usize
-    let _52: u32
-    let _53: unit
-    let _54: raw_pointer
-    let _55: non_null
-    let _56: non_null
+    let _31: non_null
+    let _32: usize
+    let _33: u32
+    let _34: unit
+    let _35: raw_pointer
+    let _36: non_null
+    let _37: non_null
     with_storage _4: t4 {
-        _7 = construct t4.0()
-        store *(_4: t4) = _7
-        _5 = 0:usize
-        _9 = call moq_lite::compress::heads(_1)
-        _8 = call "alloc::vec::impl-IntoIterator-for-Vec-T-A::into_iter"<t6, t7, t8>(_9)
+        store *(_4: t4) = _3
+        _7 = load *(_0: t6).0.0
+        _6 = call "moq_coding::lite::impl-Version-2::form"(_7)
         block {
             block {
-                with_storage _10: t9 {
-                    store *(_10: t9) = _8
-                    block {
-                        loop {
-                            _12 = address_of *(_10: t9)
-                            _11 = call "alloc::vec::into_iter::impl-Iterator-for-IntoIter-T-A::next"<t6, t7, t8>(_12)
-                            _52 = variant_of _11
-                            switch _52 {
-                                1 => {
-                                    with_storage _13: t6 {
-                                        _14 = extract _11.1.0
-                                        store *(_13: t6) = _14
-                                        _15 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_5, 1:usize)
-                                        _5 = _15
-                                        _17 = address_of *(_0: t14).0.3
-                                        _18 = address_of *(_13: t6)
-                                        _16 = call "std::collections::btree_map::impl-BTreeMap-K-V::get"<t6, t16, t17, t12, t22, t23>(_17, _18)
-                                        _52 = variant_of _16
-                                        switch _52 {
-                                            1 => {
-                                                _19 = extract _16.1.0
-                                                _20 = call "std::collections::btree_set::impl-BTreeSet-K::last"<t2, t15>(_19)
-                                                _52 = variant_of _20
-                                                switch _52 {
-                                                    1 => {
-                                                        _21 = extract _20.1.0
-                                                        _24 = _5
-                                                        _25 = load *(_21: u64)
-                                                        _23 = construct t3.0(_24, _25)
-                                                        _22 = construct t4.1(_23)
-                                                        store *(_4: t4) = _22
-                                                    }
-                                                    0 => {
-                                                    }
-                                                    otherwise => {
-                                                        unreachable
-                                                    }
-                                                }
-                                            }
-                                            0 => {
-                                            }
-                                            otherwise => {
-                                                unreachable
-                                            }
-                                        }
-                                        _49 = address_of *(_13: t6)
-                                        _53 = call "kixel_net::path::Path::impl-Drop::drop"(_49)
-                                    }
-                                }
-                                0 => {
-                                    exit 1
-                                }
-                                otherwise => {
-                                    unreachable
-                                }
-                            }
-                        }
-                    }
-                    _49 = address_of *(_10: t9)
-                    _53 = call "alloc::vec::into_iter::impl-Drop-for-IntoIter-T-A::drop"<t6, t7, t24, t8, t25>(_49)
-                }
-                exit 1
-            }
-        }
-        _26 = load *(_0: t14).0.0
-        _6 = call "moq_coding::lite::impl-Version-2::form"(_26)
-        block {
-            block {
-                _52 = variant_at *(_4: t4)
-                switch _52 {
+                _33 = variant_at *(_4: t4)
+                switch _33 {
                     1 => {
                     }
                     otherwise => {
                         exit 0
                     }
                 }
-                _27 = load *(_4: t4).1.0.0.0
-                _28 = load *(_4: t4).1.0.0.1
+                _8 = load *(_4: t4).1.0.0.0
+                _9 = load *(_4: t4).1.0.0.1
                 block {
                     block {
-                        with_storage _30: t6 {
-                            _29 = call "kixel_net::path::impl-Path::skip"(_1, _27)
-                            _52 = variant_of _29
-                            switch _52 {
+                        with_storage _11: t8 {
+                            _10 = call "kixel_net::path::impl-Path::skip"(_1, _8)
+                            _33 = variant_of _10
+                            switch _33 {
                                 1 => {
                                 }
                                 otherwise => {
                                     exit 0
                                 }
                             }
-                            _31 = extract _29.1.0
-                            store *(_30: t6) = _31
-                            _32 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_2, _28)
-                            _36 = call moq_lite::compress::varint_size(_32, _6)
-                            _38 = cast usize -> u64 _27
-                            _37 = call moq_lite::compress::varint_size(_38, _6)
-                            _35 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_36, _37)
-                            _40 = address_of *(_30: t6)
-                            _39 = call moq_lite::compress::string_size(_40, _6)
-                            _33 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_35, _39)
-                            _42 = call moq_lite::compress::varint_size(0:u64, _6)
-                            _41 = call "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_42, 2:usize)
-                            _43 = call moq_lite::compress::string_size(_1, _6)
-                            _34 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_41, _43)
-                            _44 = lt usize _33, _34
-                            cond _44 {
-                                _46 = cast usize -> u64 _27
-                                _47 = load *(_30: t6)
-                                _45 = construct t0.0(_32, _46, _47)
-                                return _45
+                            _12 = extract _10.1.0
+                            store *(_11: t8) = _12
+                            _13 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_2, _9)
+                            _17 = call moq_lite::compress::varint_size(_13, _6)
+                            _19 = cast usize -> u64 _8
+                            _18 = call moq_lite::compress::varint_size(_19, _6)
+                            _16 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_17, _18)
+                            _21 = address_of *(_11: t8)
+                            _20 = call moq_lite::compress::string_size(_21, _6)
+                            _14 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_16, _20)
+                            _23 = call moq_lite::compress::varint_size(0:u64, _6)
+                            _22 = call "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_23, 2:usize)
+                            _24 = call moq_lite::compress::string_size(_1, _6)
+                            _15 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_22, _24)
+                            _25 = lt usize _14, _15
+                            cond _25 {
+                                _27 = cast usize -> u64 _8
+                                _28 = load *(_11: t8)
+                                _26 = construct t0.0(_13, _27, _28)
+                                return _26
                             }
-                            _49 = address_of *(_30: t6)
-                            _53 = call "kixel_net::path::Path::impl-Drop::drop"(_49)
+                            _30 = address_of *(_11: t8)
+                            _34 = call "kixel_net::path::Path::impl-Drop::drop"(_30)
                         }
                         exit 1
                     }
@@ -129254,10 +129283,10 @@ fn "moq_lite::compress::impl-AnnounceEncoder::path_ref"(_0: non_null, _1: non_nu
                 exit 1
             }
         }
-        _48 = call "kixel_net::path::Path::impl-Clone::clone"(_1)
-        _3 = call "moq_lite::announce::impl-PathRef::literal"(_48)
+        _29 = call "kixel_net::path::Path::impl-Clone::clone"(_1)
+        _5 = call "moq_lite::announce::impl-PathRef::literal"(_29)
+        return _5
     }
-    return _3
 }
 
 fn core::panicking::aborting_caller(_0: t0) -> t0 {
@@ -129728,6 +129757,91 @@ fn core::ptr::copy<t0>(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
     _3 = mul.strict usize _2, _4
     _5 = bulk copy_bytes(_1, _0, _3)
     return 0:unit
+}
+
+impl "core::str::traits::impl-Ord-for-str" {
+    trait #a4d41168547a9c6e
+    term t0 = core::str::RefStr
+    term t1 = impl "core::str::traits::impl-Eq-for-str"
+    term t2 = impl "core::str::traits::impl-PartialOrd-for-str"
+    term t3 = impl "core::str::traits::impl-Ord-for-str"
+    part t0
+    part t1
+    part t2
+    method "core::str::traits::impl-Ord-for-str::cmp"
+    method core::cmp::Ord::cmp_in_bulk<t0, t3>
+}
+
+fn "std::collections::ord_key::impl-OrdQuery-for-q-str::cmp_at"(_0: t1, _1: t1) -> t0 {
+    hint inline
+    term t0 = core::cmp::Ordering
+    term t1 = core::str::RefStr
+    term t2 = impl "core::str::traits::impl-Ord-for-str"
+    let _2: non_null
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    with_storage _2: t1 {
+        store *(_2: t1) = _1
+        with_storage _4: t1 {
+            store *(_4: t1) = _0
+            _5 = address_of *(_4: t1)
+            _6 = address_of *(_2: t1)
+            _3 = call "core::str::traits::impl-Ord-for-str::cmp"(_5, _6)
+        }
+        return _3
+    }
+}
+
+impl "kixel_net::path::impl-Borrow-q-str-for-Path" {
+    trait #f3c9c9544a58ef47
+    term t0 = kixel_net::path::Path
+    term t1 = impl "std::borrow::impl-Reference-for-q-str"
+    term t2 = core::str::RefStr
+    term t3 = impl "kixel_net::path::impl-Borrow-q-str-for-Path"
+    part t0
+    part t1
+    part t2
+    method "kixel_net::path::impl-Borrow-q-str-for-Path::borrow"
+}
+
+static "kixel_net::path::impl-Path::heads::string-0": t0 {
+    term t0 = [u8; 0]
+    initial construct t0.0()
+}
+
+fn "std::collections::btree_map::raw::impl-RawMap-K-V-2::get_mut"<t0, t1, t2, t3, t4, t5>(_0: non_null, _1: t3) -> t7 {
+    hint inline
+    term t6 = non_null
+    term t7 = core::option::Option<t6>
+    term t8 = std::collections::ord_key::Query<t3>
+    term t9 = std::collections::btree_map::raw::RawMap<t0, t1>
+    term t10 = impl "std::collections::ord_key::impl-Sought-K-for-Query-Q"<t0, t3, t4, t5>
+    let _2: t7
+    let _3: non_null
+    let _4: non_null
+    let _5: t8
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _5 = construct t8.0(_1)
+    _4 = address_of *(_0: t9)
+    _2 = call "std::collections::btree_map::by_key::impl-RawMap-K-V::get_mut_by"<t0, t1, t8, t10>(_4, _5)
+    return _2
 }
 
 impl "std::sync::arc::impl-Clone-for-Arc-T"<t0> {
@@ -148200,62 +148314,26 @@ fn "std::shared::impl-Ord-for-ArcStr::cmp"(_0: non_null, _1: non_null) -> t0 {
     return _2
 }
 
-fn "std::collections::btree_set::impl-Default-for-BTreeSet-K::default"<t0, t1>() -> t2 {
-    term t2 = std::collections::btree_set::BTreeSet<t0, t1>
-    let _0: t2
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _0 = call "std::collections::btree_set::impl-BTreeSet-K::new"<t0, t1>()
-    return _0
-}
-
-fn "std::collections::btree_set::impl-BTreeSet-K::last"<t0, t1>(_0: non_null) -> t3 {
-    term t2 = non_null
-    term t3 = core::option::Option<t2>
-    term t4 = generated_5515cc7a453fbe40<t2, t2>
+fn "std::collections::btree_map::impl-BTreeMap-K-V::last_key_value"<t0, t1, t2>(_0: non_null) -> t5 {
+    hint inline
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t3, t3>
     term t5 = core::option::Option<t4>
-    term t6 = std::collections::btree_set::BTreeSet<t0, t1>
-    term t7 = unit
-    term t8 = std::collections::btree_map::BTreeMap<t0, t7, t1>
-    let _1: t3
-    let _2: t4
-    let _3: t5
+    term t6 = std::collections::btree_map::BTreeMap<t0, t1, t2>
+    term t7 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
+    term t8 = std::collections::btree_map::raw::RawMap<t0, t1>
+    let _1: t5
+    let _2: non_null
+    let _3: non_null
     let _4: non_null
-    let _5: t4
-    let _6: t3
-    let _7: non_null
-    let _8: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
     let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    _4 = address_of *(_0: t6).0.0
-    _3 = call "std::collections::btree_map::impl-BTreeMap-K-V::last_key_value"<t0, t7, t1>(_4)
-    _11 = variant_of _3
-    switch _11 {
-        1 => {
-            _5 = extract _3.1.0
-            _2 = _5
-        }
-        0 => {
-            _6 = construct t3.0()
-            return _6
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _7 = extract _2.0.0
-    _1 = construct t3.1(_7)
+    let _10: non_null
+    _2 = address_of *(_0: t6).0.0.0.0
+    _1 = call "std::collections::btree_map::leaves::impl-RawMap-K-V::last_key_value"<t0, t1>(_2)
     return _1
 }
 
@@ -148610,6 +148688,132 @@ fn core::panicking::report(_0: t2) -> t0 {
     _2 = intrinsic system_call.report(_3, _5)
     abort user_abort
     return _1
+}
+
+impl "core::str::traits::impl-Eq-for-str" {
+    trait #35a9cd6fa8ba487d
+    term t0 = core::str::RefStr
+    term t1 = impl "core::str::traits::impl-PartialEq-for-str"
+    term t2 = impl "core::str::traits::impl-Eq-for-str"
+    part t0
+    part t1
+}
+
+impl "core::str::traits::impl-PartialOrd-for-str" {
+    trait #fbcbd8fec12ebb73
+    term t0 = core::str::RefStr
+    term t1 = impl "core::str::traits::impl-PartialEq-for-str"
+    term t2 = impl "core::str::traits::impl-PartialOrd-for-str"
+    part t0
+    part t1
+    method "core::str::traits::impl-PartialOrd-for-str::partial_cmp"
+    method core::cmp::PartialOrd::partial_cmp_in_bulk<t0, t2>
+}
+
+fn "core::str::traits::impl-Ord-for-str::cmp"(_0: non_null, _1: non_null) -> t0 {
+    hint inline
+    term t0 = core::cmp::Ordering
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = core::str::RefStr
+    let _2: t0
+    let _3: t2
+    let _4: t2
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _7 = load *(_0: t3).0.0.0.1
+    _5 = load *(_0: t3).0.0.0.0
+    _3 = construct t2.0(_5, _7)
+    _7 = load *(_1: t3).0.0.0.1
+    _5 = load *(_1: t3).0.0.0.0
+    _4 = construct t2.0(_5, _7)
+    _2 = call core::slice::comparing::order(_3, _4)
+    return _2
+}
+
+fn "kixel_net::path::impl-Borrow-q-str-for-Path::borrow"(_0: non_null) -> t0 {
+    term t0 = core::str::RefStr
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call "kixel_net::path::impl-Path::as_str"(_0)
+    return _1
+}
+
+fn "std::collections::btree_map::by_key::impl-RawMap-K-V::get_mut_by"<t0, t1, t2, t3>(_0: non_null, _1: t2) -> t5 {
+    hint inline
+    term t4 = non_null
+    term t5 = core::option::Option<t4>
+    term t6 = usize
+    term t7 = core::result::Result<t6, t6>
+    term t8 = std::collections::btree_map::position::Position
+    term t9 = bool
+    term t10 = generated_6fd323230fcf4bdc<t4, t7, t8, t9>
+    term t11 = std::collections::btree_map::search::Trend
+    term t12 = std::collections::btree_map::raw::RawMap<t0, t1>
+    term t13 = std::collections::btree_map::node::Node<t0, t1>
+    term t14 = generated_5515cc7a453fbe40<t4, t4>
+    term t15 = std::collections::btree_map::row::Row<t0, t1>
+    let _2: t5
+    let _3: non_null
+    let _4: t7
+    let _5: usize
+    let _6: t10
+    let _7: non_null
+    let _8: t11
+    let _9: usize
+    let _10: t5
+    let _11: non_null
+    let _12: t14
+    let _13: non_null
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _7 = address_of *(_0: t12).0.0
+    _8 = call std::collections::btree_map::search::NO_TREND()
+    _9 = load *(_0: t12).0.1
+    _6 = call std::collections::btree_map::by_key::find_mut<t0, t1, t2, t3>(_7, _8, _9, _1)
+    _3 = extract _6.0.0
+    _4 = extract _6.0.1
+    block {
+        block {
+            _17 = variant_of _4
+            switch _17 {
+                0 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _5 = extract _4.0.0
+            exit 1
+        }
+        _10 = construct t5.0()
+        return _10
+    }
+    _13 = address_of *(_3: t15)
+    _12 = call "std::collections::btree_map::row::impl-Row-K-V-2::at_mut"<t0, t1>(_13, _5)
+    _14 = extract _12.0.1
+    _11 = address_of *(_14: t1)
+    _2 = construct t5.1(_11)
+    return _2
 }
 
 fn std::sync::arc::adding::add_one(_0: raw_pointer) -> unit {
@@ -154855,17 +155059,6 @@ fn "std::sync::arc::impl-Arc-T::new"<t0>(_0: t0) -> t1 {
     return _1
 }
 
-impl "core::str::traits::impl-PartialOrd-for-str" {
-    trait #fbcbd8fec12ebb73
-    term t0 = core::str::RefStr
-    term t1 = impl "core::str::traits::impl-PartialEq-for-str"
-    term t2 = impl "core::str::traits::impl-PartialOrd-for-str"
-    part t0
-    part t1
-    method "core::str::traits::impl-PartialOrd-for-str::partial_cmp"
-    method core::cmp::PartialOrd::partial_cmp_in_bulk<t0, t2>
-}
-
 fn "core::str::traits::impl-PartialOrd-for-str::partial_cmp"(_0: non_null, _1: non_null) -> t1 {
     hint inline
     term t0 = core::cmp::Ordering
@@ -160640,26 +160833,40 @@ fn "alloc::boxed::text::impl-Ord-for-BoxStr::cmp"(_0: non_null, _1: non_null) ->
     return _2
 }
 
-fn "std::collections::btree_map::impl-BTreeMap-K-V::last_key_value"<t0, t1, t2>(_0: non_null) -> t5 {
+fn "std::collections::btree_map::leaves::impl-RawMap-K-V::last_key_value"<t0, t1>(_0: non_null) -> t4 {
     hint inline
-    term t3 = non_null
-    term t4 = generated_5515cc7a453fbe40<t3, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = std::collections::btree_map::BTreeMap<t0, t1, t2>
-    term t7 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
-    term t8 = std::collections::btree_map::raw::RawMap<t0, t1>
-    let _1: t5
+    term t2 = non_null
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = std::collections::btree_map::raw::RawMap<t0, t1>
+    term t6 = std::collections::btree_map::node::Node<t0, t1>
+    let _1: t4
     let _2: non_null
     let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
+    let _4: bool
+    let _5: t4
+    let _6: t3
+    let _7: usize
+    let _8: usize
     let _9: non_null
     let _10: non_null
-    _2 = address_of *(_0: t6).0.0.0.0
-    _1 = call "std::collections::btree_map::leaves::impl-RawMap-K-V::last_key_value"<t0, t1>(_2)
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _3 = address_of *(_0: t5).0.0
+    _2 = call std::collections::btree_map::leaves::end_leaf<t0, t1>(_3, 0:bool)
+    _4 = call "std::collections::btree_map::row::impl-Row-K-V-2::is_empty"<t0, t1>(_2)
+    cond _4 {
+        _5 = construct t4.0()
+        return _5
+    }
+    _8 = call "std::collections::btree_map::row::impl-Row-K-V-2::len"<t0, t1>(_2)
+    _7 = sub.strict usize _8, 1:usize
+    _6 = call "std::collections::btree_map::row::impl-Row-K-V-2::at"<t0, t1>(_2, _7)
+    _1 = construct t4.1(_6)
     return _1
 }
 
@@ -170692,43 +170899,6 @@ fn "core::str::impl-RefStr-a::cmp"(_0: t1, _1: t1) -> t0 {
             return _4
         }
     }
-}
-
-fn "std::collections::btree_map::leaves::impl-RawMap-K-V::last_key_value"<t0, t1>(_0: non_null) -> t4 {
-    hint inline
-    term t2 = non_null
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = std::collections::btree_map::raw::RawMap<t0, t1>
-    term t6 = std::collections::btree_map::node::Node<t0, t1>
-    let _1: t4
-    let _2: non_null
-    let _3: non_null
-    let _4: bool
-    let _5: t4
-    let _6: t3
-    let _7: usize
-    let _8: usize
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _3 = address_of *(_0: t5).0.0
-    _2 = call std::collections::btree_map::leaves::end_leaf<t0, t1>(_3, 0:bool)
-    _4 = call "std::collections::btree_map::row::impl-Row-K-V-2::is_empty"<t0, t1>(_2)
-    cond _4 {
-        _5 = construct t4.0()
-        return _5
-    }
-    _8 = call "std::collections::btree_map::row::impl-Row-K-V-2::len"<t0, t1>(_2)
-    _7 = sub.strict usize _8, 1:usize
-    _6 = call "std::collections::btree_map::row::impl-Row-K-V-2::at"<t0, t1>(_2, _7)
-    _1 = construct t4.1(_6)
-    return _1
 }
 
 fn std::third_party::digits::decimal::put_four(_0: non_null, _1: usize, _2: u64) -> unit {

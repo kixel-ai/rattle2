@@ -97,18 +97,6 @@ pub struct AnnounceEncoder {
     heads: BTreeMap<Path, BTreeSet<u64>>,
 }
 
-/// The heads of `path`, from its first segment to all of it.
-fn heads(path: &Path) -> Vec<Path> {
-    let mut heads = Vec::new();
-    for parts in 1..=MAX_PARTS {
-        match path.head(parts) {
-            Some(head) if !head.is_empty() => heads.push(head),
-            _ => return heads,
-        }
-    }
-    heads
-}
-
 impl AnnounceEncoder {
     /// Nothing is announced yet.
     pub fn new(version: Version) -> AnnounceEncoder {
@@ -126,13 +114,29 @@ impl AnnounceEncoder {
         if !self.version.has_announce_compression() {
             return Ok((Some(id), PathRef::literal(suffix)));
         }
-        // Distances count back from the id this START takes.
-        let path = self.path_ref(&suffix, id);
-        for head in heads(&suffix) {
-            let mut ids = self.heads.remove(&head).unwrap_or_default();
-            ids.insert(id);
-            self.heads.insert(head, ids);
+        // How many leading segments the suffix shares with its closest entry, and that entry's id, preferring the newest (the
+        // smallest distance to encode).
+        let mut best = None;
+        let mut keep: usize = 0;
+        for head in suffix.heads() {
+            // Every path has the root as a head, which is no base.
+            if head.is_empty() {
+                continue;
+            }
+            keep = keep.saturating_add(1);
+            if let Some(ids) = self.heads.get_mut(head) {
+                if let Some(id) = ids.last() {
+                    best = Some((keep, *id));
+                }
+                ids.insert(id);
+            } else if let Some(head) = suffix.head(keep) {
+                let mut ids = BTreeSet::new();
+                ids.insert(id);
+                self.heads.insert(head, ids);
+            }
         }
+        // Distances count back from the id this START takes.
+        let path = self.path_ref(&suffix, id, best);
         self.live.insert(id, suffix);
         Ok((Some(id), path))
     }
@@ -143,33 +147,23 @@ impl AnnounceEncoder {
             return true;
         }
         let Some(suffix) = self.live.remove(&id) else { return false };
-        for head in heads(&suffix) {
-            if let Some(mut ids) = self.heads.remove(&head) {
+        for head in suffix.heads() {
+            let last = if let Some(ids) = self.heads.get_mut(head) {
                 ids.remove(&id);
-                if !ids.is_empty() {
-                    self.heads.insert(head, ids);
-                }
+                ids.is_empty()
+            } else {
+                false
+            };
+            if last {
+                self.heads.remove(head);
             }
         }
         true
     }
 
-    /// The wire form of `suffix`, sized from its parts so only the winner is built.
-    fn path_ref(&self, suffix: &Path, next: u64) -> PathRef {
-        // How many leading segments the suffix shares with its closest entry, and that entry's id, preferring the newest (the
-        // smallest distance to encode).
-        let mut best = None;
-        let mut keep: usize = 0;
-        for head in heads(suffix) {
-            keep = keep.saturating_add(1);
-            match self.heads.get(&head) {
-                Some(ids) => match ids.last() {
-                    Some(id) => best = Some((keep, *id)),
-                    None => {}
-                },
-                None => {}
-            }
-        }
+    /// The wire form of `suffix`, whose first segments are the live entry's in `best`. It is sized from its parts so only the
+    /// winner is built.
+    fn path_ref(&self, suffix: &Path, next: u64, best: Option<(usize, u64)>) -> PathRef {
         let form = self.version.form();
         if let Some((keep, id)) = best {
             // Where the segments after `keep` start.

@@ -49,7 +49,13 @@ fn real_crates_agree() {
             "requests" => moq_wire::requests_cases,
             other => panic!("{other} is new"),
         };
-        assert_eq!(function(&case.bytes), case.answer, "{} {:?}", case.target, case.bytes);
+        assert_eq!(
+            function(&case.bytes),
+            case.answer,
+            "{} {:?}",
+            case.target,
+            case.bytes
+        );
     }
 }
 
@@ -59,7 +65,15 @@ fn messages_come_back() {
     let read = |target: &str, version: u8, kind: u8, bytes: &[u8]| -> Option<Decoded> {
         match target {
             "lite" => moq_wire::lite(version % 7 + 1, kind % 33, bytes),
-            _ => moq_wire::ietf(if version == 23 { 23 } else { 18 + version % 3 * 2 }, kind % 27, bytes),
+            _ => moq_wire::ietf(
+                if version == 23 {
+                    23
+                } else {
+                    18 + version % 3 * 2
+                },
+                kind % 27,
+                bytes,
+            ),
         }
     };
     let mut count = 0;
@@ -76,8 +90,20 @@ fn messages_come_back() {
         };
         let again: Box<[u8]> = written.into();
         let second = read(case.target, *version, *kind, &again).expect("it wrote a message");
-        assert_eq!(second.consumed(), written.len(), "{} {:?}", case.target, case.bytes);
-        assert_eq!(second.written(), Some(written), "{} {:?}", case.target, case.bytes);
+        assert_eq!(
+            second.consumed(),
+            written.len(),
+            "{} {:?}",
+            case.target,
+            case.bytes
+        );
+        assert_eq!(
+            second.written(),
+            Some(written),
+            "{} {:?}",
+            case.target,
+            case.bytes
+        );
         count += 1;
     }
     assert!(cfg!(miri) || count > 900);

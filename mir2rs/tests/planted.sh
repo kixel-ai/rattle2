@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# name | the crates that are tested | their test | how the tests are built | file | what is there | what replaces it | what the failure says
+# name | the crates that are tested | their test, and which of its functions if they fail differently | how the tests are built | file | what is there | what replaces it | what the failure says
 planted='
 arithmetic|spike boundary|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 precondition|spike boundary|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
@@ -28,7 +28,7 @@ kongest-less|kongest|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt
 kongest-leak|kongest|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 wire-saturating|moq_wire|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|SIGABRT
 wire-precondition|moq_wire|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
-wire-bounds|moq_wire|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+wire-bounds|moq_wire|interpreter paths_cases|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 wire-leak|moq_wire|moq|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
@@ -51,7 +51,9 @@ plant() {
 	PY
 	cd "$copy"
 	export CARGO_TARGET_DIR=$copy/target
-	configs=() arguments=(test --no-fail-fast --test "$test")
+	configs=() arguments=(test --no-fail-fast)
+	read -ra selected <<<"$test"
+	arguments+=(--test "${selected[@]}")
 	for crate in $crates; do
 		if [ "$crate" != mir2rs ]; then configs+=("generated/$crate/mir2rs.toml"); fi
 		arguments+=(-p "$crate")

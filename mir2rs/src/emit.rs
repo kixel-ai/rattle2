@@ -213,6 +213,10 @@ impl Emitter<'_, '_> {
     /// The name of a function with these arguments, which it adds to the output.
     pub fn function(&mut self, path: &str, arguments: &[Id]) -> Result<String> {
         if !self.types.program.functions.contains_key(path) {
+            // No crate has it, so it has only a number.
+            if path.starts_with('#') {
+                return Err("no translation for a call of foreign code".into());
+            }
             return Err(format!("the function {path} isn't in the input"));
         }
         if arguments.iter().any(|&it| self.types.nests_too_deeply(it)) {

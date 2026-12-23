@@ -37,6 +37,7 @@ UNSUPPORTED = [
     r"no translation for `a coroutine`",
     r"no translation for `vector (select|shuffle|swizzle|fold)`",
     r"no translation for a static of Rattle's runtime",
+    r"no translation for a call of foreign code",
     # Rattle shares code between types, and we don't.
     r"no translation for [^ ]+, which needs a copy for each of endless types",
     # Rattle aborts where such a type's function begins.

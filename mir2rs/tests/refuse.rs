@@ -40,6 +40,27 @@ fn constructs_without_a_rule() {
         "no translation for the operator `Add(Wrapping)` on `bool`",
     );
     refuses("_2 = load *(_1: u32)[_0]", "isn't an array");
+    // What no crate has gets only a number from `mirtext`.
+    refuses(
+        "_0 = call #7d1(_0)",
+        "no translation for a call of foreign code",
+    );
+    refuses(
+        "_1 = static_pointer #7d1",
+        "no translation for a static of Rattle's runtime",
+    );
+}
+
+/// Rattle shares one body between all of its types. We would write one for each, and never end.
+#[test]
+fn a_function_that_calls_itself_with_ever_larger_types() {
+    let mir = "
+        fn f(_0: usize) -> usize { term t0 = u8 let _1: usize _1 = call g<t0>(_0) return _1 }
+        fn g<t0>(_0: usize) -> usize { term t1 = A::One<t0> let _1: usize _1 = call g<t1>(_0) return _1 }
+        type A::One<t0> { variant(t0) }";
+    let error = mir2rs::translate(mir, &["f".to_string()]).expect_err("it has no end");
+    let message = "no translation for g, which needs a copy for each of endless types";
+    assert!(error.contains(message), "{error}");
 }
 
 #[test]
@@ -634,6 +655,19 @@ fn references_to_what_rust_lays_out_itself() {
     );
     let mir = format!("fn c::f(_0: t3) -> unit {{ {BYTES} return 0:unit }} {VEC}");
     assert!(export(&other, &mir, "").is_ok());
+    // So could the crate's own `#[global_allocator]`.
+    let heap = |callee: &str| {
+        format!(
+            "{mir} fn \"global::extern-allocate\"(_0: usize) -> unit {{ let _1: unit _1 = call {callee}(_0) return _1 }}"
+        )
+    };
+    let own = heap("\"heap::alloc::impl-Allocator-for-Heap::allocate\"");
+    assert!(export(&other, &own, "").is_ok());
+    cannot_export(
+        &other,
+        &heap("c::allocate"),
+        "the crate has a `#[global_allocator]`",
+    );
     let mir = mir.replace(
         "variant(non_null, usize, usize)",
         "variant(usize, non_null, usize)",

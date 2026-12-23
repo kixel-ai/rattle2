@@ -19,7 +19,8 @@ from threading import Lock
 from time import monotonic
 
 RATTLE = "/stdlib/rattle"
-FOLDERS = ["tests/language", "tests/library", "tests/programs"]
+# The slowest come first, so that no other waits for them at the end.
+FOLDERS = ["tests/library", "tests/language", "tests/programs"]
 # The crates of the bundle, which has their interfaces.
 BUNDLED = ["core", "os", "access", "heap", "global", "alloc", "std"]
 OUT = Path("/tmp/out")
@@ -29,7 +30,7 @@ SEEDS = [0, 1, 2]
 # The most of a run that is worth waiting for. A step takes about 100 ns.
 SECONDS = 240
 # How often a random program may lose the lines that Rattle refuses.
-ROUNDS = 25
+ROUNDS = 100
 TOPICS = ["captures", "comparisons", "constants", "files", "foreign", "futures", "inference", "library", "lifetimes", "macros", "named",
           "names", "numbers", "objects", "opaque", "order", "patterns", "pointers", "text", "threads", "values"]
 TOPIC_SEED = 1

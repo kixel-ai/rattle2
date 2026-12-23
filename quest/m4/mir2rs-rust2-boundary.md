@@ -11,10 +11,6 @@ Extend `rattle/mirtext` and `mir2rs` to emit plain `pub`-field Rust value struct
 - Add safe boundary conversions for `[u8; N]`, tuples, `String` / `&str`, `Vec<T>` (for supported element types), crate error enums in `TryFrom::Error`, and callbacks (`&mut dyn FnMut` / `&dyn Fn`) taking crate value types or `Vec<u8>` (still refusing retained callbacks or linear types because safe Rust has `core::mem::forget`).
 - Exercise every new boundary form and refusal case in `rattle/boundary`, `mir2rs/tests/refuse.rs`, and `mir2rs/tests/planted.sh`, verifying debug (`ub_checks`), release, ASan (leak check), Miri (strict provenance & stacked borrows), `wasm32-wasip1`, and `armv7`.
 
-## Related
-
-- [Generate mir2rs Rust output at build time instead of committing mir.rs](/quest/m4/build-time-codegen.md)
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

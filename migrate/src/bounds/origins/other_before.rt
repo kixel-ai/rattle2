@@ -1,0 +1,21 @@
+pub fn ones() -> impl Iterator<Item = u8> {
+    vec![1u8].into_iter()
+}
+pub fn twos() -> impl Iterator<Item = u8> {
+    vec![2u8].into_iter()
+}
+pub struct A;
+impl A {
+    pub fn same(&self) -> impl Iterator<Item = u8> {
+        vec![1u8].into_iter()
+    }
+}
+pub struct B;
+impl B {
+    pub fn same(&self) -> impl Iterator<Item = u8> {
+        vec![1u8].into_iter()
+    }
+}
+pub fn unclear(a: &A) {
+    let it = a.same();
+}

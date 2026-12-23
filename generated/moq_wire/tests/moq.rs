@@ -102,6 +102,15 @@ fn values_cross() {
     assert!(cfg!(miri) || count > 1000, "{count}");
 }
 
+/// No more bytes of a datagram can arrive, so one that is cut off isn't short.
+#[test]
+fn a_datagram_is_whole() {
+    use moq_wire::{Kind, ReadError, Version, read};
+    let short = |kind| read(Version::Lite07, kind, &[]).err();
+    assert!(matches!(short(Kind::Datagram), Some(ReadError::Invalid)));
+    assert!(matches!(short(Kind::Group), Some(ReadError::Short)));
+}
+
 /// What it wrote, it reads as the same message, which is proven for some messages only.
 #[test]
 fn messages_come_back() {

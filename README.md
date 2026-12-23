@@ -832,9 +832,9 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 | Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
 |---|---|---|---|---|
-| Both | 142,269 | 51,786 | 126,146 | 49,292 |
-| Messages alone | 98,724 | 36,580 | 91,995 | 35,841 |
-| Cache alone | 100,192 | 37,323 | 90,378 | 35,921 |
+| Both | 142,240 | 51,740 | 126,111 | 49,286 |
+| Messages alone | 98,695 | 36,555 | 91,960 | 35,861 |
+| Cache alone | 100,192 | 37,323 | 90,378 | 35,920 |
 | Neither: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
 
 | With a payload of 1,200 bytes | Calls into the .wasm | Bytes in | Bytes out | Copies of the payload by Rust | Rust | Node | Python |

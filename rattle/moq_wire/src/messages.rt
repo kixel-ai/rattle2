@@ -54,7 +54,7 @@ pub struct Group {
 pub struct Probe {
     /// Bits per second.
     pub bitrate: Option<u64>,
-    /// The round-trip time in milliseconds, since lite-04.
+    /// The round-trip time in milliseconds, since lite-04. Not written for older versions.
     pub rtt: Option<u64>,
 }
 
@@ -63,7 +63,7 @@ pub struct Probe {
 pub struct Datagram {
     /// The subscription that it is for.
     pub subscribe: u64,
-    /// Its group on lite-05 and lite-06. Later versions have none.
+    /// Its group, which lite-05 and lite-06 need. Not written for later versions, which have none.
     pub sequence: Option<u64>,
     /// Its time, in the track's timescale.
     pub timestamp: u64,
@@ -95,7 +95,7 @@ pub struct Read {
 /// Why bytes aren't a message.
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]
 pub enum ReadError {
-    /// More bytes have to arrive first.
+    /// More bytes have to arrive first. Never for a datagram, which has all of its own.
     Short,
     /// The version has no such message.
     Version,
@@ -110,7 +110,7 @@ pub enum ReadError {
 pub enum WriteError {
     /// A number is above what a varint of the version can hold.
     OutOfRange,
-    /// The version has no such message, or not one of its fields.
+    /// The version has no such message, can't start a group at `frame_start`, or needs a `sequence`.
     Version,
     TooLarge,
     Invalid,
@@ -146,7 +146,7 @@ fn decode(version: wire::Version, kind: Kind, bytes: &[u8]) -> Result<Read, Deco
             Message::Probe(Probe { bitrate: it.bitrate, rtt: it.rtt })
         }
         Kind::Datagram => {
-            let it = wire::Datagram::decode(&mut r, version)?;
+            let it = wire::Datagram::decode(&mut r, version).map_err(DecodeError::complete)?;
             Message::Datagram(Datagram {
                 subscribe: it.subscribe,
                 sequence: it.sequence,

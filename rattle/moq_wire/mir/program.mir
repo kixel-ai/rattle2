@@ -3706,25 +3706,28 @@ fn moq_wire::messages::decode(_0: t3, _1: t4, _2: t6) -> t2 {
     term t17 = core::option::Option<t16>
     term t18 = moq_lite::datagram::Datagram
     term t19 = core::result::Result<t18, t1>
-    term t20 = moq_wire::messages::Datagram
-    term t21 = alloc::alloc::Global
-    term t22 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t23 = alloc::vec::Vec<t5, t21, t22>
-    term t24 = moq_lite::auth::AuthError
-    term t25 = core::result::Result<t24, t1>
-    term t26 = moq_wire::messages::AuthError
-    term t27 = std::string::String
-    term t28 = core::str::RefStr
-    term t29 = impl "moq_lite::group::impl-Message-a-for-Group"
-    term t30 = impl "moq_lite::group::Group::impl-Drop"
-    term t31 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
-    term t32 = impl "moq_lite::probe::impl-Message-a-for-Probe"
-    term t33 = impl "moq_lite::probe::Probe::impl-Drop"
-    term t34 = impl "core::clone::impl-Clone-for-T"<t5>
-    term t35 = impl "std::slice::impl-ToVec-for-a-T"<t5, t34>
-    term t36 = impl "moq_lite::auth::impl-Message-a-for-AuthError-a"
-    term t37 = impl "moq_lite::auth::AuthError::impl-Drop"
-    term t38 = impl "std::string::impl-From-str-for-String"
+    term t20 = "moq_wire::messages::decode::closure-1"
+    term t21 = moq_wire::messages::Datagram
+    term t22 = alloc::alloc::Global
+    term t23 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t24 = alloc::vec::Vec<t5, t22, t23>
+    term t25 = moq_lite::auth::AuthError
+    term t26 = core::result::Result<t25, t1>
+    term t27 = moq_wire::messages::AuthError
+    term t28 = std::string::String
+    term t29 = core::str::RefStr
+    term t30 = impl "moq_lite::group::impl-Message-a-for-Group"
+    term t31 = impl "moq_lite::group::Group::impl-Drop"
+    term t32 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
+    term t33 = impl "moq_lite::probe::impl-Message-a-for-Probe"
+    term t34 = impl "moq_lite::probe::Probe::impl-Drop"
+    term t35 = impl "moq_wire::messages::decode::closure-1::FnOnce"
+    term t36 = impl "core::ops::impl-Drop-for-T"<t20>
+    term t37 = impl "core::clone::impl-Clone-for-T"<t5>
+    term t38 = impl "std::slice::impl-ToVec-for-a-T"<t5, t37>
+    term t39 = impl "moq_lite::auth::impl-Message-a-for-AuthError-a"
+    term t40 = impl "moq_lite::auth::AuthError::impl-Drop"
+    term t41 = impl "std::string::impl-From-str-for-String"
     let _3: t2
     let _4: non_null
     let _5: t8
@@ -3752,52 +3755,54 @@ fn moq_wire::messages::decode(_0: t3, _1: t4, _2: t6) -> t2 {
     let _27: t17
     let _28: t18
     let _29: t19
-    let _30: non_null
-    let _31: t18
-    let _32: t1
-    let _33: t2
-    let _34: t20
-    let _35: u64
-    let _36: t17
+    let _30: t19
+    let _31: non_null
+    let _32: t20
+    let _33: t18
+    let _34: t1
+    let _35: t2
+    let _36: t21
     let _37: u64
-    let _38: t23
-    let _39: t6
+    let _38: t17
+    let _39: u64
     let _40: t24
-    let _41: t25
-    let _42: non_null
-    let _43: t24
-    let _44: t1
-    let _45: t2
-    let _46: t26
-    let _47: u64
+    let _41: t6
+    let _42: t25
+    let _43: t26
+    let _44: non_null
+    let _45: t25
+    let _46: t1
+    let _47: t2
     let _48: t27
-    let _49: t28
-    let _50: t0
-    let _51: t8
-    let _52: usize
-    let _53: non_null
-    let _54: non_null
+    let _49: u64
+    let _50: t28
+    let _51: t29
+    let _52: t0
+    let _53: t8
+    let _54: usize
     let _55: non_null
-    let _56: usize
-    let _57: u32
-    let _58: unit
-    let _59: raw_pointer
-    let _60: non_null
-    let _61: non_null
+    let _56: non_null
+    let _57: non_null
+    let _58: usize
+    let _59: u32
+    let _60: unit
+    let _61: raw_pointer
+    let _62: non_null
+    let _63: non_null
     with_storage _4: t7 {
-        _56 = extract _2.0.1
-        _54 = extract _2.0.0
-        _6 = construct t6.0(_54, _56)
+        _58 = extract _2.0.1
+        _56 = extract _2.0.0
+        _6 = construct t6.0(_56, _58)
         _7 = call "moq_coding::lite::impl-Version-2::form"(_0)
         _8 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_6, _7)
         store *(_4: t7) = _8
-        _57 = variant_of _1
-        switch _57 {
+        _59 = variant_of _1
+        switch _59 {
             0 => {
                 _11 = address_of *(_4: t7)
-                _10 = call moq_lite::message::decode<t10, t29, t30>(_11, _0)
-                _57 = variant_of _10
-                switch _57 {
+                _10 = call moq_lite::message::decode<t10, t30, t31>(_11, _0)
+                _59 = variant_of _10
+                switch _59 {
                     0 => {
                         _12 = extract _10.0.0
                         _9 = _12
@@ -3805,8 +3810,8 @@ fn moq_wire::messages::decode(_0: t3, _1: t4, _2: t6) -> t2 {
                     1 => {
                         _13 = extract _10.1.0
                         _14 = construct t2.1(_13)
-                        _54 = address_of *(_4: t7)
-                        _58 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_54)
+                        _56 = address_of *(_4: t7)
+                        _60 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_56)
                         return _14
                     }
                     otherwise => {
@@ -3821,9 +3826,9 @@ fn moq_wire::messages::decode(_0: t3, _1: t4, _2: t6) -> t2 {
             }
             1 => {
                 _21 = address_of *(_4: t7)
-                _20 = call moq_lite::message::decode<t13, t32, t33>(_21, _0)
-                _57 = variant_of _20
-                switch _57 {
+                _20 = call moq_lite::message::decode<t13, t33, t34>(_21, _0)
+                _59 = variant_of _20
+                switch _59 {
                     0 => {
                         _22 = extract _20.0.0
                         _19 = _22
@@ -3831,8 +3836,8 @@ fn moq_wire::messages::decode(_0: t3, _1: t4, _2: t6) -> t2 {
                     1 => {
                         _23 = extract _20.1.0
                         _24 = construct t2.1(_23)
-                        _54 = address_of *(_4: t7)
-                        _58 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_54)
+                        _56 = address_of *(_4: t7)
+                        _60 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_56)
                         return _24
                     }
                     otherwise => {
@@ -3845,70 +3850,72 @@ fn moq_wire::messages::decode(_0: t3, _1: t4, _2: t6) -> t2 {
                 _5 = construct t8.1(_25)
             }
             2 => {
-                _30 = address_of *(_4: t7)
-                _29 = call "moq_lite::datagram::impl-Datagram-a::decode"(_30, _0)
-                _57 = variant_of _29
-                switch _57 {
+                _31 = address_of *(_4: t7)
+                _30 = call "moq_lite::datagram::impl-Datagram-a::decode"(_31, _0)
+                _32 = construct t20.0()
+                _29 = call "core::result::impl-Result-T-E::map_err"<t18, t1, t1, t20, t35, t36>(_30, _32)
+                _59 = variant_of _29
+                switch _59 {
                     0 => {
-                        _31 = extract _29.0.0
-                        _28 = _31
+                        _33 = extract _29.0.0
+                        _28 = _33
                     }
                     1 => {
-                        _32 = extract _29.1.0
-                        _33 = construct t2.1(_32)
-                        _54 = address_of *(_4: t7)
-                        _58 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_54)
-                        return _33
+                        _34 = extract _29.1.0
+                        _35 = construct t2.1(_34)
+                        _56 = address_of *(_4: t7)
+                        _60 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_56)
+                        return _35
                     }
                     otherwise => {
                         unreachable
                     }
                 }
-                _35 = extract _28.0.0
-                _36 = extract _28.0.1
-                _37 = extract _28.0.2
-                _39 = extract _28.0.3
-                _38 = call "std::slice::impl-ToVec-for-a-T::to_vec"<t5, t34>(_39)
-                _34 = construct t20.0(_35, _36, _37, _38)
-                _5 = construct t8.2(_34)
+                _37 = extract _28.0.0
+                _38 = extract _28.0.1
+                _39 = extract _28.0.2
+                _41 = extract _28.0.3
+                _40 = call "std::slice::impl-ToVec-for-a-T::to_vec"<t5, t37>(_41)
+                _36 = construct t21.0(_37, _38, _39, _40)
+                _5 = construct t8.2(_36)
             }
             3 => {
-                _42 = address_of *(_4: t7)
-                _41 = call moq_lite::message::decode<t24, t36, t37>(_42, _0)
-                _57 = variant_of _41
-                switch _57 {
+                _44 = address_of *(_4: t7)
+                _43 = call moq_lite::message::decode<t25, t39, t40>(_44, _0)
+                _59 = variant_of _43
+                switch _59 {
                     0 => {
-                        _43 = extract _41.0.0
-                        _40 = _43
+                        _45 = extract _43.0.0
+                        _42 = _45
                     }
                     1 => {
-                        _44 = extract _41.1.0
-                        _45 = construct t2.1(_44)
-                        _54 = address_of *(_4: t7)
-                        _58 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_54)
-                        return _45
+                        _46 = extract _43.1.0
+                        _47 = construct t2.1(_46)
+                        _56 = address_of *(_4: t7)
+                        _60 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_56)
+                        return _47
                     }
                     otherwise => {
                         unreachable
                     }
                 }
-                _47 = extract _40.0.0
-                _49 = extract _40.0.1
-                _48 = call "std::string::impl-From-str-for-String::from"(_49)
-                _46 = construct t26.0(_47, _48)
-                _5 = construct t8.3(_46)
+                _49 = extract _42.0.0
+                _51 = extract _42.0.1
+                _50 = call "std::string::impl-From-str-for-String::from"(_51)
+                _48 = construct t27.0(_49, _50)
+                _5 = construct t8.3(_48)
             }
             otherwise => {
                 unreachable
             }
         }
-        _51 = _5
-        _53 = address_of *(_4: t7)
-        _52 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_53)
-        _50 = construct t0.0(_51, _52)
-        _3 = construct t2.0(_50)
-        _54 = address_of *(_4: t7)
-        _58 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_54)
+        _53 = _5
+        _55 = address_of *(_4: t7)
+        _54 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_55)
+        _52 = construct t0.0(_53, _54)
+        _3 = construct t2.0(_52)
+        _56 = address_of *(_4: t7)
+        _60 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_56)
     }
     return _3
 }
@@ -22984,6 +22991,18 @@ fn "core::ops::impl-Drop-for-T::drops_nothing"<t0>() -> bool {
     let _8: non_null
     _0 = 1:bool
     return _0
+}
+
+impl "moq_wire::messages::decode::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "moq_wire::messages::decode::closure-1"
+    term t1 = moq_coding::coding::error::DecodeError
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    term t3 = impl "moq_wire::messages::decode::closure-1::FnOnce"
+    part t0
+    part t1
+    part t2
+    method "moq_wire::messages::decode::closure-1::FnOnce::call_once"
 }
 
 impl "core::clone::impl-Clone-for-T"<t0> {
@@ -79024,6 +79043,30 @@ fn "moq_wire::messages::read::closure-1::Fn::call"(_0: non_null, _1: t2) -> t0 {
     return _3
 }
 
+fn "moq_wire::messages::decode::closure-1::FnOnce::call_once"(_0: t1, _1: t2) -> t0 {
+    term t0 = moq_coding::coding::error::DecodeError
+    term t1 = "moq_wire::messages::decode::closure-1"
+    term t2 = generated_f8fa5e1c5000811a<t0>
+    term t3 = impl "moq_wire::messages::decode::closure-1::Fn"
+    let _2: non_null
+    let _3: non_null
+    let _4: t0
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    with_storage _2: t1 {
+        store *(_2: t1) = _0
+        _3 = address_of *(_2: t1)
+        _4 = call "moq_wire::messages::decode::closure-1::Fn::call"(_3, _1)
+        return _4
+    }
+}
+
 fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
     hint inline
     let _1: t0
@@ -118429,6 +118472,36 @@ fn moq_wire::messages::read_error(_0: t1) -> t0 {
         }
     }
     return _1
+}
+
+impl "moq_wire::messages::decode::closure-1::Fn" {
+    trait #439e1941fee4bcdf
+    term t0 = "moq_wire::messages::decode::closure-1"
+    term t1 = moq_coding::coding::error::DecodeError
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    term t3 = impl "moq_wire::messages::decode::closure-1::Fn"
+    part t0
+    part t1
+    part t2
+    method "moq_wire::messages::decode::closure-1::Fn::call"
+}
+
+fn "moq_wire::messages::decode::closure-1::Fn::call"(_0: non_null, _1: t1) -> t0 {
+    term t0 = moq_coding::coding::error::DecodeError
+    term t1 = generated_f8fa5e1c5000811a<t0>
+    let _2: t0
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = extract _1.0.0
+    _3 = call "moq_coding::coding::error::impl-DecodeError::complete"(_2)
+    return _3
 }
 
 fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
@@ -200575,6 +200648,10 @@ type moq_wire::messages::Probe {
     term t0 = u64
     term t1 = core::option::Option<t0>
     variant(t1, t1)
+}
+
+type "moq_wire::messages::decode::closure-1" {
+    variant()
 }
 
 type core::str::RefStr {

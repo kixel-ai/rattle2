@@ -1,0 +1,7 @@
+//! The same crate as `main.rt`, as a library.
+#![total]
+#![never_panics]
+
+pub mod fanout;
+pub mod rendition;
+pub mod export;

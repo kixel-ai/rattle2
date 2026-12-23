@@ -1,0 +1,46 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.hls.crate.given use
+    export-find-given, export-impl-Exporter-new-given, fanout-count-given, fanout-impl-Fanout-new-given,
+    fanout-impl-Live-new-given, fanout-impl-Target-new-given, fanout-prune-given, fanout-restart_all-given,
+    rendition-impl-Rendition-new-given
+from Rattle.hls.specs use at
+from RattleGenerated.Prelude use ⊤, length, ◌-◌
+
+-- ---- The level of each lock
+
+abbrev pub fanout-impl-Live-new {𝓁} : fanout-impl-Live-new-given {𝓁}
+fanout-impl-Live-new = record { with_level-ghosts = record { level = at 1 } }
+
+abbrev pub fanout-impl-Target-new {𝓁} : fanout-impl-Target-new-given {𝓁}
+fanout-impl-Target-new = record {
+  with_level-ghosts = λ _. record { level = at 3 };
+  with_level-2-ghosts = λ _. record { level = at 2 };
+}
+
+abbrev pub fanout-impl-Fanout-new {𝓁} : fanout-impl-Fanout-new-given {𝓁}
+fanout-impl-Fanout-new = record { with_level-ghosts = λ _. record { level = at 4 } }
+
+abbrev pub rendition-impl-Rendition-new {𝓁} : rendition-impl-Rendition-new-given {𝓁}
+rendition-impl-Rendition-new = record {
+  with_level-ghosts = λ _. record { level = at 5 };
+  with_level-2-ghosts = λ _. record { level = at 0 };
+}
+
+abbrev pub export-impl-Exporter-new {𝓁} : export-impl-Exporter-new-given {𝓁}
+export-impl-Exporter-new = record { with_level-ghosts = λ _. record { level = at 6 } }
+
+-- ---- Loops
+
+abbrev pub fanout-prune {𝓁} : fanout-prune-given {𝓁, _}
+fanout-prune = record { targets = λ _. ⊤; targets-measure = λ now. length now.targets - now.i }
+
+abbrev pub fanout-count {𝓁} : fanout-count-given {𝓁, _}
+fanout-count = record { counts = λ _. ⊤; counts-measure = λ now. length now.counts - now.i }
+
+abbrev pub fanout-restart_all {𝓁} : fanout-restart_all-given {𝓁, _}
+fanout-restart_all = record { counts = λ _. ⊤; counts-measure = λ now. length now.counts - now.i }
+
+abbrev pub export-find {𝓁} : export-find-given {𝓁, _}
+export-find = record { set = λ _. ⊤; set-measure = λ now. length now.set - now.i }

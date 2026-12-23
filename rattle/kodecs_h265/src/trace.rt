@@ -1,0 +1,95 @@
+//! All that was read, as bytes, for tests to compare with `kodecs-h265`.
+
+use crate::error::ParseError;
+
+#[derive(Drop)]
+pub struct Trace {
+    bytes: Vec<u8>,
+}
+
+impl Trace {
+    pub fn new() -> Trace {
+        Trace { bytes: Vec::new() }
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+
+    pub fn flag(&mut self, it: bool) {
+        self.bytes.push(if it { 1 } else { 0 });
+    }
+
+    pub fn byte(&mut self, it: u8) {
+        self.bytes.push(it);
+    }
+
+    pub fn number(&mut self, it: u32) {
+        self.bytes.extend_from_slice(&it.to_le_bytes());
+    }
+
+    pub fn signed(&mut self, it: i64) {
+        self.bytes.extend_from_slice(&it.to_le_bytes());
+    }
+
+    pub fn slice(&mut self, it: &[u8]) {
+        self.bytes.extend_from_slice(it);
+    }
+
+    pub fn flags(&mut self, them: &[bool]) {
+        for it in them {
+            self.flag(*it);
+        }
+    }
+
+    pub fn numbers(&mut self, them: &[u32]) {
+        for it in them {
+            self.number(*it);
+        }
+    }
+
+    pub fn words(&mut self, them: &[u16]) {
+        for it in them {
+            self.number(*it as u32);
+        }
+    }
+
+    pub fn error(&mut self, error: ParseError) {
+        match error {
+            ParseError::Eof => self.byte(200),
+            ParseError::Golomb => self.byte(201),
+            ParseError::Range(value, min, max) => {
+                self.byte(202);
+                self.signed(value);
+                self.signed(min);
+                self.signed(max);
+            }
+            ParseError::Fit(value) => {
+                self.byte(203);
+                self.signed(value);
+            }
+            ParseError::Invalid(name) => {
+                self.byte(204);
+                self.slice(name.as_bytes());
+            }
+            ParseError::Unsupported(name) => {
+                self.byte(205);
+                self.slice(name.as_bytes());
+            }
+            ParseError::NalType(kind) => {
+                self.byte(206);
+                self.byte(kind);
+            }
+            ParseError::MissingSps(id) => {
+                self.byte(207);
+                self.byte(id);
+            }
+            ParseError::MissingPps(id) => {
+                self.byte(208);
+                self.byte(id);
+            }
+            ParseError::Budget => self.byte(209),
+            ParseError::Level => self.byte(210),
+        }
+    }
+}

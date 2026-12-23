@@ -1,0 +1,349 @@
+//! AMF0 values. A container keeps its encoded bytes instead of a node for each value that a peer sends, so nothing here
+//! allocates while it reads.
+
+/// Containers nest at most this deep.
+pub const MAX_DEPTH: usize = 64;
+
+const NUMBER: u8 = 0;
+const BOOLEAN: u8 = 1;
+const STRING: u8 = 2;
+const OBJECT: u8 = 3;
+const NULL: u8 = 5;
+const UNDEFINED: u8 = 6;
+const ECMA_ARRAY: u8 = 8;
+const OBJECT_END: u8 = 9;
+const STRICT_ARRAY: u8 = 10;
+
+/// Why bytes aren't AMF0.
+#[derive(Clone, Copy, Drop)]
+pub enum Amf0Error {
+    /// Containers nest deeper than [`MAX_DEPTH`].
+    MaxDepthExceeded,
+    /// No value starts with this byte.
+    UnknownMarker(u8),
+    /// The bytes end inside a value.
+    UnexpectedEof,
+    /// A string or a name isn't UTF-8.
+    InvalidString,
+}
+
+/// A value, whose text and contents are those of the message.
+#[derive(Clone, Copy, Drop)]
+pub enum Value<'a> {
+    /// The bits of an IEEE 754 double, which may be a NaN.
+    Number(u64),
+    Boolean(bool),
+    Utf8String(&'a str),
+    /// An object, or an ECMA array, whose count is only advice.
+    Object(Properties<'a>),
+    StrictArray(Values<'a>),
+    Null,
+    Undefined,
+}
+
+/// Values in the order of their bytes.
+#[derive(Clone, Copy, Drop)]
+pub struct Values<'a> {
+    bytes: &'a [u8],
+    count: usize,
+}
+
+/// A value of an object, and its name.
+#[derive(Clone, Copy, Drop)]
+pub struct Property<'a> {
+    name: &'a str,
+    value: Value<'a>,
+}
+
+impl<'a> Property<'a> {
+    pub fn name(&self) -> &'a str {
+        self.name
+    }
+
+    pub fn value(&self) -> Value<'a> {
+        self.value
+    }
+}
+
+/// The names and values of an object in the order of their bytes, with duplicates.
+#[derive(Clone, Copy, Drop)]
+pub struct Properties<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> Values<'a> {
+    /// Checks a whole message, also what nobody will read.
+    pub fn decode(bytes: &'a [u8]) -> Result<Values<'a>, Amf0Error> {
+        let mut reader = Reader { rest: bytes };
+        let mut count = 0;
+        'values: while !reader.rest.is_empty() {
+            reader.value(0)?;
+            count += 1;
+        }
+        Ok(Values { bytes, count })
+    }
+
+    /// How many are left.
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    /// The next value, or `None` after the last. `decode` has read it before, so it is never an error, which is tested and
+    /// not proven.
+    pub fn next(&mut self) -> Result<Option<Value<'a>>, Amf0Error>
+        ensures fewer { (value : _) → result ≡ Ok (Some value) → self.new.count < self.old.count }
+    {
+        if self.count == 0 {
+            return Ok(None);
+        }
+        let mut reader = Reader { rest: self.bytes };
+        let value = reader.value(0)?;
+        self.bytes = reader.rest;
+        self.count -= 1;
+        Ok(Some(value))
+    }
+}
+
+impl<'a> Properties<'a> {
+    /// The next name and value, or `None` after the last. Like [`Values::next`], it is never an error.
+    pub fn next(&mut self) -> Result<Option<Property<'a>>, Amf0Error>
+        ensures fewer { (value : _) → result ≡ Ok (Some value) → length self.new.bytes.now < length self.old.bytes.now }
+    {
+        if self.bytes.is_empty() {
+            return Ok(None);
+        }
+        let mut reader = Reader { rest: self.bytes };
+        let name = reader.string()?;
+        let value = reader.value(0)?;
+        self.bytes = reader.rest;
+        Ok(Some(Property { name, value }))
+    }
+
+    /// The last value of this name, as a later duplicate overrides an earlier one.
+    pub fn get(self, name: &str) -> Result<Option<Value<'a>>, Amf0Error> {
+        let mut rest = self;
+        let mut found = None;
+        'properties: while let Some(Property { name: key, value }) = rest.next()? {
+            if key.as_bytes() == name.as_bytes() {
+                found = Some(value);
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// Reads from the front of a slice.
+#[derive(Drop)]
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> Result<&'a [u8], Amf0Error>
+        ensures took {
+            (value : _) → result ≡ Ok value
+            → (length value.now ≡ count) × (count + length self.new.rest.now ≡ length self.old.rest.now)
+        }
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        match self.rest.split_at_checked(count) {
+            Some((value, rest)) => {
+                self.rest = rest;
+                Ok(value)
+            }
+            None => Err(Amf0Error::UnexpectedEof),
+        }
+    }
+
+    fn byte(&mut self) -> Result<u8, Amf0Error>
+        ensures took { (value : _) → result ≡ Ok value → length self.new.rest.now < length self.old.rest.now }
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        Ok(self.take(1)?[0])
+    }
+
+    /// A number of `count` bytes, with the most significant first.
+    fn number(&mut self, count: usize) -> Result<u64, Amf0Error>
+        requires { count ≤ 8 }
+        ensures fits { (value : _) → result ≡ Ok value → value < 256 ^ count }
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        let bytes = self.take(count)?;
+        let mut value: u64 = 0;
+        let mut i = 0;
+        'bytes: while i < count {
+            value = value * 256 + bytes[i] as u64;
+            i += 1;
+        }
+        Ok(value)
+    }
+
+    fn string(&mut self) -> Result<&'a str, Amf0Error>
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        let count = self.number(2)? as usize;
+        match core::str::from_utf8(self.take(count)?) {
+            Ok(text) => Ok(text),
+            Err(_) => Err(Amf0Error::InvalidString),
+        }
+    }
+
+    /// Whether an object ends here, which it then passes.
+    fn ends(&mut self) -> bool
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        match self.rest {
+            &[0, 0, OBJECT_END, ref rest @ ..] => {
+                self.rest = rest;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Reads a value inside of `depth` containers.
+    fn value(&mut self, depth: usize) -> Result<Value<'a>, Amf0Error>
+        requires { depth ≤ 64 }
+        ensures took { (value : _) → result ≡ Ok value → length self.new.rest.now < length self.old.rest.now }
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        let marker = self.byte()?;
+        let is_container = marker == OBJECT || marker == ECMA_ARRAY || marker == STRICT_ARRAY;
+        if is_container && depth >= MAX_DEPTH {
+            return Err(Amf0Error::MaxDepthExceeded);
+        }
+        match marker {
+            NUMBER => return Ok(Value::Number(self.number(8)?)),
+            BOOLEAN => return Ok(Value::Boolean(self.byte()? != 0)),
+            STRING => return Ok(Value::Utf8String(self.string()?)),
+            NULL => return Ok(Value::Null),
+            UNDEFINED => return Ok(Value::Undefined),
+            OBJECT => return self.properties(depth),
+            ECMA_ARRAY => {
+                self.take(4)?;
+                return self.properties(depth);
+            }
+            STRICT_ARRAY => return self.elements(depth),
+            _ => return Err(Amf0Error::UnknownMarker(marker)),
+        }
+    }
+
+    fn properties(&mut self, depth: usize) -> Result<Value<'a>, Amf0Error>
+        requires { depth < 64 }
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        let start = self.rest;
+        'properties: loop {
+            let end = self.rest.len();
+            if self.ends() {
+                return Ok(Value::Object(Properties { bytes: start.split_at(start.len() - end).0 }));
+            }
+            self.string()?;
+            self.value(depth + 1)?;
+        }
+    }
+
+    fn elements(&mut self, depth: usize) -> Result<Value<'a>, Amf0Error>
+        requires { depth < 64 }
+        ensures shorter { length self.new.rest.now ≤ length self.old.rest.now }
+    {
+        let count = self.number(4)? as usize;
+        let start = self.rest;
+        let mut left = count;
+        'elements: while left > 0 {
+            self.value(depth + 1)?;
+            left -= 1;
+        }
+        let bytes = start.split_at(start.len() - self.rest.len()).0;
+        Ok(Value::StrictArray(Values { bytes, count }))
+    }
+}
+
+/// Why a value has no bytes.
+#[derive(Clone, Copy, Drop)]
+pub enum EncodeError {
+    /// A string or a name is longer than 65,535 bytes.
+    StringTooLong,
+    /// A container whose contents aren't AMF0, which `decode` never gives.
+    Invalid(Amf0Error),
+}
+
+/// Appends a value, inside of `depth` containers. An ECMA array becomes an object.
+pub fn encode(value: Value<'_>, depth: usize, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    match value {
+        Value::Number(bits) => {
+            out.push(NUMBER);
+            out.extend_from_slice(&bits.to_be_bytes());
+        }
+        Value::Boolean(value) => {
+            out.push(BOOLEAN);
+            out.push(if value { 1 } else { 0 });
+        }
+        Value::Utf8String(text) => {
+            out.push(STRING);
+            encode_string(text, out)?;
+        }
+        Value::Null => out.push(NULL),
+        Value::Undefined => out.push(UNDEFINED),
+        Value::Object(properties) => {
+            if depth >= MAX_DEPTH {
+                return Err(EncodeError::Invalid(Amf0Error::MaxDepthExceeded));
+            }
+            return encode_object(properties, depth, out);
+        }
+        Value::StrictArray(values) => {
+            if depth >= MAX_DEPTH {
+                return Err(EncodeError::Invalid(Amf0Error::MaxDepthExceeded));
+            }
+            return encode_array(values, depth, out);
+        }
+    }
+    Ok(())
+}
+
+fn encode_object(properties: Properties<'_>, depth: usize, out: &mut Vec<u8>) -> Result<(), EncodeError>
+    requires { depth < 64 }
+{
+    out.push(OBJECT);
+    let mut rest = properties;
+    'properties: loop {
+        match rest.next() {
+            Ok(Some(Property { name, value })) => {
+                encode_string(name, out)?;
+                encode(value, depth + 1, out)?;
+            }
+            Ok(None) => break,
+            Err(error) => return Err(EncodeError::Invalid(error)),
+        }
+    }
+    out.extend_from_slice(&[0, 0, OBJECT_END]);
+    Ok(())
+}
+
+fn encode_array(values: Values<'_>, depth: usize, out: &mut Vec<u8>) -> Result<(), EncodeError>
+    requires { depth < 64 }
+{
+    out.push(STRICT_ARRAY);
+    // An array that was read has a count of 32 bits.
+    let count = u32::try_from(values.count).unwrap_or(u32::MAX);
+    out.extend_from_slice(&count.to_be_bytes());
+    let mut rest = values;
+    'values: loop {
+        match rest.next() {
+            Ok(Some(value)) => encode(value, depth + 1, out)?,
+            Ok(None) => return Ok(()),
+            Err(error) => return Err(EncodeError::Invalid(error)),
+        }
+    }
+}
+
+fn encode_string(text: &str, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    match u16::try_from(text.len()) {
+        Ok(count) => {
+            out.extend_from_slice(&count.to_be_bytes());
+            out.extend_from_slice(text.as_bytes());
+            Ok(())
+        }
+        Err(_) => Err(EncodeError::StringTooLong),
+    }
+}

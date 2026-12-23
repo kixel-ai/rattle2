@@ -1,0 +1,34 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/kodecs_h265/mir"
+
+# What safe Rust can call.
+exports = [
+  "kodecs_h265::nal::impl-Units-a::new",
+  "kodecs_h265::nal::impl-Units-a::next",
+  "kodecs_h265::nal::impl-Nalu-a::new",
+  "kodecs_h265::nal::impl-Nalu-a::kind",
+  "kodecs_h265::nal::impl-Nalu-a::layer",
+  "kodecs_h265::nal::impl-Nalu-a::temporal_id",
+  "kodecs_h265::nal::impl-Nalu-a::data",
+  "kodecs_h265::parser::impl-Parser::new",
+  "kodecs_h265::parser::impl-Parser::parse_vps",
+  "kodecs_h265::parser::impl-Parser::parse_sps",
+  "kodecs_h265::parser::impl-Parser::parse_pps",
+  "kodecs_h265::parser::impl-Parser::parse_slice",
+  "kodecs_h265::parser::impl-Parser::vps",
+  "kodecs_h265::parser::impl-Parser::sps",
+  "kodecs_h265::parser::impl-Parser::pps",
+  "kodecs_h265::vps::impl-Vps::put",
+  "kodecs_h265::sps::impl-Sps::put",
+  "kodecs_h265::pps::impl-Pps::put",
+  "kodecs_h265::slice::impl-SliceHeader::is_dependent",
+  "kodecs_h265::slice::impl-SliceHeader::inherit",
+  "kodecs_h265::slice::impl-SliceHeader::put",
+  "kodecs_h265::trace::impl-Trace::new",
+  "kodecs_h265::trace::impl-Trace::bytes",
+  "kodecs_h265::cases::stream",
+  "kodecs_h265::cases::stream_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["kodecs_h265::cases::stream_cases"]

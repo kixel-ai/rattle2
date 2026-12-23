@@ -1,0 +1,802 @@
+//! Sequence parameter sets.
+
+use crate::bits::BitReader;
+use crate::error::{ensure, ParseError};
+use crate::nal::{self, Nalu};
+use crate::ptl::{self, ProfileTierLevel, MAX_SUB_LAYERS};
+use crate::rps::RefPicSet;
+use crate::scaling::ScalingLists;
+use crate::trace::Trace;
+use crate::vps::Ordering;
+use crate::vui::Vui;
+
+/// Level 6.2 has no wider or higher picture.
+const MAX_DIMENSION: u32 = 16888;
+
+/// The format of the pictures.
+#[derive(Clone, Copy, Drop)]
+pub struct Format {
+    chroma_format_idc: u8,
+    separate_colour_planes: bool,
+    width: u16,
+    height: u16,
+    has_window: bool,
+    /// What isn't shown at the left, right, top and bottom.
+    window: [u32; 4],
+    depth_luma_minus8: u8,
+    depth_chroma_minus8: u8,
+    ghost wide: { (1 ≤ width) × (width ≤ 16888) },
+    ghost high: { (1 ≤ height) × (height ≤ 16888) },
+    ghost deep: { (depth_luma_minus8 ≤ 8) × (depth_chroma_minus8 ≤ 8) },
+}
+
+impl Format {
+    pub fn separate_colour_planes(&self) -> bool {
+        self.separate_colour_planes
+    }
+
+    /// `ChromaArrayType`, which is 0 without chroma or where each plane is a picture of its own.
+    pub fn chroma(&self) -> u8 {
+        if self.separate_colour_planes { 0 } else { self.chroma_format_idc }
+    }
+
+    pub fn depth_luma_minus8(&self) -> u8
+        ensures { result ≤ 8 }
+    {
+        self.depth_luma_minus8
+    }
+
+    pub fn depth_chroma_minus8(&self) -> u8
+        ensures { result ≤ 8 }
+    {
+        self.depth_chroma_minus8
+    }
+
+    fn read(r: &mut BitReader<'_>) -> Result<Format, ParseError> {
+        let chroma_format_idc = r.upto8(3)?;
+        let separate_colour_planes = chroma_format_idc == 3 && r.flag()?;
+        let mut it = Format {
+            chroma_format_idc,
+            separate_colour_planes,
+            width: r.between(1, MAX_DIMENSION)? as u16,
+            height: r.between(1, MAX_DIMENSION)? as u16,
+            has_window: r.flag()?,
+            window: [0; 4],
+            depth_luma_minus8: 0,
+            depth_chroma_minus8: 0,
+        };
+        if it.has_window {
+            it.window = [r.code()?, r.code()?, r.code()?, r.code()?];
+            let [left, right, top, bottom] = it.window;
+            let (x, y) = it.window_units();
+            // Some of the picture is shown.
+            let hidden = (left as u64 + right as u64) * x as u64;
+            ensure(hidden < it.width as u64, "conformance window width")?;
+            let hidden = (top as u64 + bottom as u64) * y as u64;
+            ensure(hidden < it.height as u64, "conformance window height")?;
+        }
+        it.depth_luma_minus8 = r.upto8(8)?;
+        it.depth_chroma_minus8 = r.upto8(8)?;
+        Ok(it)
+    }
+
+    /// How many luma samples one of the window's units has.
+    fn window_units(&self) -> (u32, u32)
+        ensures { (result.0 ≤ 2) × (result.1 ≤ 2) }
+    {
+        match self.chroma() {
+            1 => (2, 2),
+            2 => (2, 1),
+            _ => (1, 1),
+        }
+    }
+
+    fn samples(&self) -> u32
+        ensures { result ≤ 285204544 }
+    {
+        self.width as u32 * self.height as u32
+    }
+
+    /// The left, top, right and bottom end of what is shown.
+    fn visible(&self) -> [u32; 4] {
+        let [left, right, top, bottom] = self.window;
+        let (x, y) = self.window_units();
+        [
+            x.saturating_mul(left),
+            y.saturating_mul(top),
+            (self.width as u32).saturating_sub(x.saturating_mul(right)),
+            (self.height as u32).saturating_sub(y.saturating_mul(bottom)),
+        ]
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.byte(self.chroma_format_idc);
+        out.flag(self.separate_colour_planes);
+        out.byte(self.chroma());
+        out.number(self.width as u32);
+        out.number(self.height as u32);
+        out.flag(self.has_window);
+        out.numbers(&self.window);
+        out.numbers(&self.visible());
+        out.number(self.samples());
+        out.byte(self.depth_luma_minus8);
+        out.byte(self.depth_chroma_minus8);
+    }
+}
+
+/// How a picture is split into blocks. The sizes are powers of 2.
+#[derive(Clone, Copy, Drop)]
+pub struct Blocks {
+    min_coding_minus3: u8,
+    coding_range: u8,
+    min_transform_minus2: u8,
+    transform_range: u8,
+    max_depth_inter: u8,
+    max_depth_intra: u8,
+    /// How many coding tree blocks a picture is wide and high.
+    columns: u32,
+    rows: u32,
+    ghost coding: { min_coding_minus3 + coding_range ≤ 3 },
+    ghost transform: { min_transform_minus2 + transform_range ≤ 3 },
+    ghost wide: { (1 ≤ columns) × (columns ≤ 2111) },
+    ghost high: { (1 ≤ rows) × (rows ≤ 2111) },
+}
+
+impl Blocks {
+    /// How many times a coding tree block can be split.
+    pub fn coding_range(&self) -> u8
+        ensures { result ≤ 3 }
+    {
+        self.coding_range
+    }
+
+    /// The size of a coding tree block, as a power of 2.
+    pub fn tree(&self) -> u8
+        ensures { (3 ≤ result) × (result ≤ 6) }
+    {
+        self.min_coding_minus3 + 3 + self.coding_range
+    }
+
+    /// The size of the largest transform block, as a power of 2.
+    pub fn max_transform(&self) -> u8
+        ensures { (2 ≤ result) × (result ≤ 5) }
+    {
+        self.min_transform_minus2 + 2 + self.transform_range
+    }
+
+    pub fn columns(&self) -> u32
+        ensures { (1 ≤ result) × (result ≤ 2111) }
+    {
+        self.columns
+    }
+
+    pub fn rows(&self) -> u32
+        ensures { (1 ≤ result) × (result ≤ 2111) }
+    {
+        self.rows
+    }
+
+    pub fn count(&self) -> u32
+        ensures { (1 ≤ result) × (result ≤ 4456321) }
+    {
+        self.columns * self.rows
+    }
+
+    fn read(r: &mut BitReader<'_>, format: &Format, level: u8) -> Result<Blocks, ParseError> {
+        let min_coding_minus3 = r.upto8(3)?;
+        let coding_range = r.upto8(3 - min_coding_minus3)?;
+        let min_coding = min_coding_minus3 + 3;
+        let tree = min_coding + coding_range;
+        let (width, height) = (format.width as u32, format.height as u32);
+        ensure(is_whole(width, min_coding), "pic_width_in_luma_samples")?;
+        ensure(is_whole(height, min_coding), "pic_height_in_luma_samples")?;
+        // Level 8.5 has no limit.
+        if level != 255 && format.samples() > ptl::max_luma_samples(level) {
+            return Err(ParseError::Level);
+        }
+        let min_transform_minus2 = r.upto8(min_coding_minus3)?;
+        let min_transform = min_transform_minus2 + 2;
+        Ok(Blocks {
+            min_coding_minus3,
+            coding_range,
+            min_transform_minus2,
+            transform_range: r.upto8(tree.min(5) - min_transform)?,
+            max_depth_inter: r.upto8(tree - min_transform)?,
+            max_depth_intra: r.upto8(tree - min_transform)?,
+            columns: split(width, tree),
+            rows: split(height, tree),
+        })
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.byte(self.min_coding_minus3);
+        out.byte(self.coding_range);
+        out.byte(self.min_transform_minus2);
+        out.byte(self.transform_range);
+        out.byte(self.max_depth_inter);
+        out.byte(self.max_depth_intra);
+        out.number(self.columns);
+        out.number(self.rows);
+        out.number(self.count());
+        out.byte(self.tree());
+        out.byte(self.max_transform());
+    }
+}
+
+/// How many blocks of 2^`log2` samples these are, where the last may be cut off.
+fn split(samples: u32, log2: u8) -> u32
+    requires { (1 ≤ samples) × (samples ≤ 16888) }
+    ensures { (1 ≤ result) × (result ≤ 2111) }
+{
+    match log2 {
+        3 => (samples + 7) / 8,
+        4 => (samples + 15) / 16,
+        5 => (samples + 31) / 32,
+        _ => (samples + 63) / 64,
+    }
+}
+
+/// Whether blocks of 2^`log2` samples leave none over.
+fn is_whole(samples: u32, log2: u8) -> bool {
+    match log2 {
+        3 => samples % 8 == 0,
+        4 => samples % 16 == 0,
+        5 => samples % 32 == 0,
+        _ => samples % 64 == 0,
+    }
+}
+
+#[derive(Clone, Copy, Drop)]
+struct Pcm {
+    present: bool,
+    depth_luma_minus1: u8,
+    depth_chroma_minus1: u8,
+    min_coding_minus3: u8,
+    coding_range: u8,
+    loop_filter_disabled: bool,
+}
+
+impl Pcm {
+    fn read(r: &mut BitReader<'_>, format: &Format) -> Result<Pcm, ParseError> {
+        let mut it = Pcm {
+            present: r.flag()?,
+            depth_luma_minus1: 0,
+            depth_chroma_minus1: 0,
+            min_coding_minus3: 0,
+            coding_range: 0,
+            loop_filter_disabled: false,
+        };
+        if it.present {
+            it.depth_luma_minus1 = r.bits8(4)?;
+            it.depth_chroma_minus1 = r.bits8(4)?;
+            ensure(it.depth_luma_minus1 <= format.depth_luma_minus8() + 7, "pcm_sample_bit_depth_luma_minus1")?;
+            ensure(it.depth_chroma_minus1 <= format.depth_chroma_minus8() + 7, "pcm_sample_bit_depth_chroma_minus1")?;
+            it.min_coding_minus3 = r.upto8(2)?;
+            it.coding_range = r.upto8(2)?;
+            it.loop_filter_disabled = r.flag()?;
+        }
+        Ok(it)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.present);
+        out.byte(self.depth_luma_minus1);
+        out.byte(self.depth_chroma_minus1);
+        out.byte(self.min_coding_minus3);
+        out.byte(self.coding_range);
+        out.flag(self.loop_filter_disabled);
+    }
+}
+
+/// The long-term reference pictures that a slice can name by their number.
+#[derive(Clone, Copy, Drop)]
+pub struct LongTerm {
+    present: bool,
+    count: u8,
+    lsbs: [u32; 32],
+    used: [bool; 32],
+    ghost few: { count ≤ 32 },
+}
+
+impl LongTerm {
+    pub fn present(&self) -> bool {
+        self.present
+    }
+
+    pub fn count(&self) -> u8
+        ensures { result ≤ 32 }
+    {
+        self.count
+    }
+
+    /// The low bits of a picture's number, and whether the current one uses it.
+    pub fn picture(&self, index: u8) -> (u32, bool)
+        requires { index < 32 }
+    {
+        (self.lsbs[index as usize], self.used[index as usize])
+    }
+
+    fn read(r: &mut BitReader<'_>, poc_bits: u32) -> Result<LongTerm, ParseError>
+        requires { poc_bits ≤ 16 }
+    {
+        let mut it = LongTerm { present: r.flag()?, count: 0, lsbs: [0; 32], used: [false; 32] };
+        if it.present {
+            let count = r.upto8(32)?;
+            it.count = count;
+            'pictures: for i in 0..count as usize {
+                it.lsbs[i] = r.bits(poc_bits)?;
+                it.used[i] = r.flag()?;
+            }
+        }
+        Ok(it)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.present);
+        out.byte(self.count);
+        out.numbers(&self.lsbs);
+        out.flags(&self.used);
+    }
+}
+
+/// The colours that a picture's palettes start with.
+#[derive(Drop)]
+pub struct Palette {
+    luma: Vec<u16>,
+    cb: Vec<u16>,
+    cr: Vec<u16>,
+}
+
+impl Palette {
+    pub fn empty() -> Palette {
+        Palette { luma: Vec::new(), cb: Vec::new(), cr: Vec::new() }
+    }
+
+    pub fn read(
+        r: &mut BitReader<'_>,
+        count: u8,
+        chroma: bool,
+        depth_luma_minus8: u8,
+        depth_chroma_minus8: u8,
+    ) -> Result<Palette, ParseError>
+        requires { (depth_luma_minus8 ≤ 8) × (depth_chroma_minus8 ≤ 8) }
+    {
+        let luma = read_colours(r, count, depth_luma_minus8 as u32 + 8)?;
+        if !chroma {
+            return Ok(Palette { luma, cb: Vec::new(), cr: Vec::new() });
+        }
+        let cb = read_colours(r, count, depth_chroma_minus8 as u32 + 8)?;
+        let cr = read_colours(r, count, depth_chroma_minus8 as u32 + 8)?;
+        Ok(Palette { luma, cb, cr })
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        out.words(&self.luma);
+        out.words(&self.cb);
+        out.words(&self.cr);
+    }
+}
+
+fn read_colours(r: &mut BitReader<'_>, count: u8, depth: u32) -> Result<Vec<u16>, ParseError>
+    requires { depth ≤ 16 }
+{
+    let mut all = Vec::new();
+    'colours: for _ in 0..count {
+        all.push(r.bits16(depth)?);
+    }
+    Ok(all)
+}
+
+/// The extension for screen content.
+#[derive(Drop)]
+struct Screen {
+    curr_pic_ref: bool,
+    palette_mode: bool,
+    palette_max_size: u8,
+    delta_palette_max_predictor_size: u8,
+    has_palette: bool,
+    num_palette_minus1: u8,
+    palette: Palette,
+    motion_vector_resolution_control_idc: u8,
+    intra_boundary_filtering_disabled: bool,
+    ghost few: { palette_max_size + delta_palette_max_predictor_size ≤ 128 },
+}
+
+impl Screen {
+    fn inferred() -> Screen {
+        Screen {
+            curr_pic_ref: false,
+            palette_mode: false,
+            palette_max_size: 0,
+            delta_palette_max_predictor_size: 0,
+            has_palette: false,
+            num_palette_minus1: 0,
+            palette: Palette::empty(),
+            motion_vector_resolution_control_idc: 0,
+            intra_boundary_filtering_disabled: false,
+        }
+    }
+
+    fn read(r: &mut BitReader<'_>, format: &Format) -> Result<Screen, ParseError> {
+        let curr_pic_ref = r.flag()?;
+        let palette_mode = r.flag()?;
+        let palette_max_size = if palette_mode { r.upto8(64)? } else { 0 };
+        let delta_palette_max_predictor_size = if palette_mode { r.upto8(128 - palette_max_size)? } else { 0 };
+        let has_palette = palette_mode && r.flag()?;
+        let mut num_palette_minus1 = 0;
+        let mut palette = Palette::empty();
+        if has_palette {
+            let most = palette_max_size + delta_palette_max_predictor_size;
+            if most == 0 {
+                return Err(ParseError::Invalid("sps_palette_predictor_initializers_present_flag"));
+            }
+            num_palette_minus1 = r.upto8(most - 1)?;
+            palette = Palette::read(
+                r,
+                num_palette_minus1 + 1,
+                format.chroma_format_idc != 0,
+                format.depth_luma_minus8(),
+                format.depth_chroma_minus8(),
+            )?;
+        }
+        let motion_vector_resolution_control_idc = r.bits8(2)?;
+        ensure(motion_vector_resolution_control_idc != 3, "motion_vector_resolution_control_idc")?;
+        let intra_boundary_filtering_disabled = r.flag()?;
+        Ok(Screen {
+            curr_pic_ref,
+            palette_mode,
+            palette_max_size,
+            delta_palette_max_predictor_size,
+            has_palette,
+            num_palette_minus1,
+            palette,
+            motion_vector_resolution_control_idc,
+            intra_boundary_filtering_disabled,
+        })
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.curr_pic_ref);
+        out.flag(self.palette_mode);
+        out.byte(self.palette_max_size);
+        out.byte(self.delta_palette_max_predictor_size);
+        out.flag(self.has_palette);
+        out.byte(self.num_palette_minus1);
+        self.palette.put(out);
+        out.byte(self.motion_vector_resolution_control_idc);
+        out.flag(self.intra_boundary_filtering_disabled);
+    }
+}
+
+#[derive(Drop)]
+struct Extensions {
+    present: bool,
+    /// Range, multilayer, 3D and screen content.
+    flags: [bool; 4],
+    /// Bits for more extensions.
+    more: u8,
+    /// The flags of the range extension.
+    range: [bool; 9],
+    inter_view_mv_vert_constraint: bool,
+    screen: Screen,
+}
+
+impl Extensions {
+    fn read(r: &mut BitReader<'_>, format: &Format) -> Result<Extensions, ParseError> {
+        let mut it = Extensions {
+            present: r.flag()?,
+            flags: [false; 4],
+            more: 0,
+            range: [false; 9],
+            inter_view_mv_vert_constraint: false,
+            screen: Screen::inferred(),
+        };
+        if it.present {
+            it.flags = [r.flag()?, r.flag()?, r.flag()?, r.flag()?];
+            it.more = r.bits8(4)?;
+        }
+        let [range, multilayer, three_d, screen] = it.flags;
+        if range {
+            'range: for i in 0..9_usize {
+                it.range[i] = r.flag()?;
+            }
+        }
+        if multilayer {
+            it.inter_view_mv_vert_constraint = r.flag()?;
+        }
+        if three_d {
+            skip_three_d(r)?;
+        }
+        if screen {
+            it.screen = Screen::read(r, format)?;
+        }
+        Ok(it)
+    }
+
+    fn put(&self, out: &mut Trace) {
+        out.flag(self.present);
+        out.flags(&self.flags);
+        out.byte(self.more);
+        out.flags(&self.range);
+        out.flag(self.inter_view_mv_vert_constraint);
+        self.screen.put(out);
+    }
+}
+
+/// The 3D extension, which nothing here uses.
+fn skip_three_d(r: &mut BitReader<'_>) -> Result<(), ParseError> {
+    r.skip(2)?;
+    r.code()?;
+    r.skip(7)?;
+    r.code()?;
+    r.skip(5)
+}
+
+#[derive(Drop)]
+pub struct Sps {
+    vps: u8,
+    max_sub_layers_minus1: u8,
+    temporal_id_nesting: bool,
+    ptl: ProfileTierLevel,
+    id: u8,
+    format: Format,
+    poc_bits_minus4: u8,
+    ordering_present: bool,
+    ordering: Ordering,
+    blocks: Blocks,
+    scaling_enabled: bool,
+    scaling_present: bool,
+    scaling: ScalingLists,
+    asymmetric_motion_partitions: bool,
+    sample_adaptive_offset: bool,
+    pcm: Pcm,
+    sets: Vec<RefPicSet>,
+    long_term: LongTerm,
+    temporal_mvp: bool,
+    strong_intra_smoothing: bool,
+    /// `None` also if the caller didn't want it.
+    vui: Option<Vui>,
+    extensions: Extensions,
+    ghost name: { id ≤ 15 },
+    ghost poc: { poc_bits_minus4 ≤ 12 },
+    ghost few_sets: { length sets ≤ 64 },
+}
+
+impl Sps {
+    pub fn id(&self) -> u8
+        ensures { result ≤ 15 }
+    {
+        self.id
+    }
+
+    pub fn format(&self) -> &Format {
+        &self.format
+    }
+
+    pub fn blocks(&self) -> &Blocks {
+        &self.blocks
+    }
+
+    /// How many bits of a picture's number a slice has.
+    pub fn poc_bits(&self) -> u32
+        ensures { (4 ≤ result) × (result ≤ 16) }
+    {
+        self.poc_bits_minus4 as u32 + 4
+    }
+
+    /// How many pictures a slice can name.
+    pub fn max_pics(&self) -> u8
+        ensures { result ≤ 15 }
+    {
+        self.ordering.max_pics()
+    }
+
+    pub fn scaling_enabled(&self) -> bool {
+        self.scaling_enabled
+    }
+
+    pub fn scaling(&self) -> ScalingLists {
+        self.scaling
+    }
+
+    pub fn sample_adaptive_offset(&self) -> bool {
+        self.sample_adaptive_offset
+    }
+
+    pub fn sets(&self) -> &[RefPicSet]
+        ensures { length result.now ≤ 64 }
+    {
+        self.sets.as_slice()
+    }
+
+    pub fn long_term(&self) -> &LongTerm {
+        &self.long_term
+    }
+
+    pub fn temporal_mvp(&self) -> bool {
+        self.temporal_mvp
+    }
+
+    pub fn motion_vector_resolution_control_idc(&self) -> u8 {
+        self.extensions.screen.motion_vector_resolution_control_idc
+    }
+
+    /// How many colours a palette can be predicted from.
+    pub fn max_palette_predictor(&self) -> u8
+        ensures { result ≤ 128 }
+    {
+        self.extensions.screen.palette_max_size + self.extensions.screen.delta_palette_max_predictor_size
+    }
+
+    /// `WpOffsetHalfRange` for a component of this depth.
+    pub fn weight_offsets(&self, depth_minus8: u8) -> i32
+        requires { depth_minus8 ≤ 8 }
+        ensures { (pos 128 ≤ℤ result) × (result ≤ℤ pos 32768) }
+    {
+        let high_precision = self.extensions.range[6];
+        if !high_precision {
+            return 128;
+        }
+        match depth_minus8 {
+            0 => 128,
+            1 => 256,
+            2 => 512,
+            3 => 1024,
+            4 => 2048,
+            5 => 4096,
+            6 => 8192,
+            7 => 16384,
+            _ => 32768,
+        }
+    }
+
+    /// `vui` is whether the caller wants that part and so whether its values are checked.
+    pub fn parse(nalu: &Nalu<'_>, vui: bool) -> Result<Sps, ParseError> {
+        nalu.expect(nal::SPS)?;
+        ensure(nalu.temporal_id() == 0, "nuh_temporal_id_plus1")?;
+        let payload = nal::unescape_all(nalu.payload())?;
+        let mut r = BitReader::new(&payload)?;
+        let mut sps = Sps::read(&mut r, nalu.layer(), vui)?;
+        if sps.extensions.more != 0 { r.finish_extension()? } else { r.finish()? }
+        if !vui {
+            sps.vui = None;
+        }
+        Ok(sps)
+    }
+
+    /// The id of a set that may be wrong after it.
+    pub fn peek_id(payload: &[u8]) -> Result<u8, ParseError> {
+        let (payload, _) = nal::unescape(payload);
+        let mut r = BitReader::new(&payload)?;
+        r.skip(4)?;
+        let max_sub_layers_minus1 = r.bits8(3)?;
+        r.skip(1)?;
+        ProfileTierLevel::read(&mut r, max_sub_layers_minus1)?;
+        r.upto8(15)
+    }
+
+    fn read(r: &mut BitReader<'_>, layer: u8, vui: bool) -> Result<Sps, ParseError> {
+        let vps = r.bits8(4)?;
+        let max_sub_layers_minus1 = r.bits8(3)?;
+        if layer > 0 && max_sub_layers_minus1 == 7 {
+            return Err(ParseError::Unsupported("SPS inheriting its profile from the VPS"));
+        }
+        ensure((max_sub_layers_minus1 as usize) < MAX_SUB_LAYERS, "sps_max_sub_layers_minus1")?;
+        let temporal_id_nesting = r.flag()?;
+        ensure(max_sub_layers_minus1 > 0 || temporal_id_nesting, "sps_temporal_id_nesting_flag")?;
+        let ptl = ProfileTierLevel::read(r, max_sub_layers_minus1)?;
+        let id = r.upto8(15)?;
+        let format = Format::read(r)?;
+        let poc_bits_minus4 = r.upto8(12)?;
+        let ordering_present = r.flag()?;
+        let ordering = Ordering::read(
+            r,
+            max_sub_layers_minus1 as usize,
+            ordering_present,
+            "sps_max_dec_pic_buffering_minus1",
+            "sps_max_num_reorder_pics",
+        )?;
+        let blocks = Blocks::read(r, &format, ptl.level())?;
+        let scaling_enabled = r.flag()?;
+        let scaling_present = scaling_enabled && r.flag()?;
+        let scaling = if scaling_present { ScalingLists::read(r)? } else { ScalingLists::inferred() };
+        let asymmetric_motion_partitions = r.flag()?;
+        let sample_adaptive_offset = r.flag()?;
+        let pcm = Pcm::read(r, &format)?;
+        let sets = read_sets(r, ordering.max_pics())?;
+        let long_term = LongTerm::read(r, poc_bits_minus4 as u32 + 4)?;
+        let temporal_mvp = r.flag()?;
+        let strong_intra_smoothing = r.flag()?;
+        let vui = if r.flag()? { Some(Vui::read(r, max_sub_layers_minus1, vui)?) } else { None };
+        let extensions = Extensions::read(r, &format)?;
+        Ok(Sps {
+            vps,
+            max_sub_layers_minus1,
+            temporal_id_nesting,
+            ptl,
+            id,
+            format,
+            poc_bits_minus4,
+            ordering_present,
+            ordering,
+            blocks,
+            scaling_enabled,
+            scaling_present,
+            scaling,
+            asymmetric_motion_partitions,
+            sample_adaptive_offset,
+            pcm,
+            sets,
+            long_term,
+            temporal_mvp,
+            strong_intra_smoothing,
+            vui,
+            extensions,
+        })
+    }
+
+    /// How many pictures a decoder keeps at the level that the stream says.
+    fn max_dpb_size(&self) -> u32 {
+        let most = ptl::max_luma_samples(self.ptl.level());
+        let pictures = if self.ptl.general().is(ptl::SCREEN) || self.extensions.screen.curr_pic_ref { 7 } else { 6 };
+        let size = self.format.samples();
+        let all = if size <= most / 4 {
+            4 * pictures
+        } else if size <= most / 2 {
+            2 * pictures
+        } else if size <= 3 * most / 4 {
+            4 * pictures / 3
+        } else {
+            pictures
+        };
+        all.min(16)
+    }
+
+    pub fn put(&self, out: &mut Trace) {
+        out.byte(self.vps);
+        out.byte(self.max_sub_layers_minus1);
+        out.flag(self.temporal_id_nesting);
+        self.ptl.put(out);
+        out.byte(self.id);
+        self.format.put(out);
+        out.byte(self.poc_bits_minus4);
+        out.flag(self.ordering_present);
+        self.ordering.put(out);
+        self.blocks.put(out);
+        out.flag(self.scaling_enabled);
+        out.flag(self.scaling_present);
+        self.scaling.put(out);
+        out.flag(self.asymmetric_motion_partitions);
+        out.flag(self.sample_adaptive_offset);
+        self.pcm.put(out);
+        out.byte(self.sets.len() as u8);
+        for set in &self.sets {
+            set.put(out);
+        }
+        self.long_term.put(out);
+        out.flag(self.temporal_mvp);
+        out.flag(self.strong_intra_smoothing);
+        out.flag(self.vui.is_some());
+        match &self.vui {
+            Some(vui) => vui.put(out),
+            None => Vui::inferred().put(out),
+        }
+        self.extensions.put(out);
+        out.signed(self.weight_offsets(self.format.depth_luma_minus8) as i64);
+        out.signed(self.weight_offsets(self.format.depth_chroma_minus8) as i64);
+        out.number(self.max_dpb_size());
+    }
+}
+
+fn read_sets(r: &mut BitReader<'_>, max_pics: u8) -> Result<Vec<RefPicSet>, ParseError>
+    requires { max_pics ≤ 15 }
+    ensures few { (all : _) → result ≡ Ok all → length all ≤ 64 }
+{
+    let count = r.upto8(64)?;
+    let mut all = Vec::new();
+    'sets: for i in 0..count {
+        let set = RefPicSet::read(r, &all, i, count, max_pics)?;
+        all.push(set);
+    }
+    Ok(all)
+}

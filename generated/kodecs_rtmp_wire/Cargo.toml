@@ -1,0 +1,8 @@
+[package]
+name = "kodecs_rtmp_wire"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

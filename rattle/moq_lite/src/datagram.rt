@@ -1,0 +1,191 @@
+//! moq-lite datagrams: QUIC datagram bodies, and lite-07's request for a datagram track.
+//!
+//! Lite-05/06 carry `subscribe (i) | sequence (i) | timestamp (i) | payload (b)`; lite-07 prefixes
+//! `type (i) = 0x0 | subscribe (i) | timestamp (i) | payload (b)`, its only datagram type, and has no sequence. The payload
+//! runs to the datagram boundary, so unlike a [`Message`] there is no inner length prefix.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::path::{decode_path, encode_path};
+use moq_coding::{Identity, Path, Timescale};
+
+use crate::identity::{decode_node, decode_pin, encode_node, encode_pin};
+use crate::route::NodeName;
+use crate::track::{decode_timescale, encode_timescale};
+use crate::{Message, Version, priority};
+
+/// A decoded QUIC datagram body.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Datagram<'a> {
+    /// Subscribe ID this datagram is delivered on.
+    pub subscribe: u64,
+    /// The datagram's group on lite-05/06, which carry one. Lite-07 has none: `None` on decode, and ignored on encode.
+    pub sequence: Option<u64>,
+    /// The datagram's key in the track's wire timescale. A scale-less track's is the bare value its producer gave (see
+    /// [`Version::wire_timescale`]).
+    pub timestamp: u64,
+    /// The payload, delimited by the datagram boundary.
+    pub payload: &'a [u8],
+}
+
+/// The largest encoded datagram body a lite hop carries.
+pub const MAX_DATAGRAM_SIZE: usize = 1200;
+
+impl<'a> Datagram<'a> {
+    /// Writes the body.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (specs.datagram version w.old.form self.now) }
+        ensures carries {
+            result ≡ Ok tt → specs.KeepsDatagram self.now version → specs.IsDatagram version w.old.form self.now
+        }
+    {
+        if !version.has_datagrams() {
+            return Err(EncodeError::Version);
+        }
+        let typed = version.has_datagram_tracks();
+        if !typed && self.sequence.is_none() {
+            return Err(EncodeError::Version);
+        }
+        w.varint_if(if typed { Some(0) } else { None })?;
+        w.varint(self.subscribe)?;
+        w.varint_if(if typed { None } else { self.sequence })?;
+        w.varint(self.timestamp)?;
+        // Payload runs to the datagram boundary: written raw, no length prefix.
+        w.slice(self.payload);
+        Ok(())
+    }
+
+    /// Reads a whole body. An unknown lite-07 type is an error, so the caller discards it.
+    pub fn decode(r: &mut Decoder<'a>, version: Version) -> Result<Datagram<'a>, DecodeError>
+        ensures inverse {
+            (it : _) → r.old.buf.now ≡ specs.datagram version r.old.form it → specs.IsDatagram version r.old.form it
+            → coding.Gives r result it []
+        }
+    {
+        if !version.has_datagrams() {
+            return Err(DecodeError::Version);
+        }
+        let kind = r.varint_if(version.has_datagram_tracks())?;
+        if kind.unwrap_or(0) != 0 {
+            return Err(DecodeError::InvalidValue);
+        }
+        let subscribe = r.varint()?;
+        let sequence = r.varint_if(!version.has_datagram_tracks())?;
+        let timestamp = r.varint()?;
+        Ok(Datagram { subscribe, sequence, timestamp, payload: r.rest() })
+    }
+}
+
+/// Sent by the subscriber on a Datagrams Stream (0x9) to subscribe to a datagram track, live from now.
+///
+/// Lite07+ only.
+#[derive(Clone, Debug, Drop)]
+pub struct Datagrams<'a> {
+    /// The Subscribe ID its datagrams carry, from the same space as SUBSCRIBE's.
+    pub id: u64,
+    pub broadcast: Path,
+    /// The identity the subscriber expects.
+    pub identity: Option<Identity>,
+    /// The forwarding node whose claim the request follows, or `None` for whichever the publisher selects.
+    pub node: Option<NodeName>,
+    pub track: &'a str,
+    /// The subscriber's priority.
+    pub priority: i8,
+}
+
+impl<'a> Message<'a> for Datagrams<'a> {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.datagrams };
+    ghost Keeps = { specs.KeepsDatagrams };
+    ghost Carries = { specs.IsDatagrams };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_datagram_tracks() {
+            return Err(EncodeError::Version);
+        }
+        w.varint(self.id)?;
+        encode_path(w, &self.broadcast)?;
+        encode_pin(w, version, &self.identity)?;
+        encode_node(w, version, self.node)?;
+        w.string(self.track)?;
+        w.u8(priority::to_wire(self.priority));
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Datagrams<'a>, DecodeError> {
+        if !version.has_datagram_tracks() {
+            return Err(DecodeError::Version);
+        }
+        let id = r.varint()?;
+        let broadcast = decode_path(r)?;
+        let identity = decode_pin(r, version)?;
+        let node = decode_node(r, version)?;
+        let track = r.str()?;
+        Ok(Datagrams { id, broadcast, identity, node, track, priority: priority::from_wire(r.u8()?) })
+    }
+}
+
+/// Sent by the subscriber on a Datagrams Stream to change its priority.
+///
+/// Lite07+ only.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct DatagramsUpdate {
+    pub priority: i8,
+}
+
+impl<'a> Message<'a> for DatagramsUpdate {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.datagrams_update };
+    ghost Carries = { specs.IsDatagramsUpdate };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_datagram_tracks() {
+            return Err(EncodeError::Version);
+        }
+        w.u8(priority::to_wire(self.priority));
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<DatagramsUpdate, DecodeError> {
+        if !version.has_datagram_tracks() {
+            return Err(DecodeError::Version);
+        }
+        Ok(DatagramsUpdate { priority: priority::from_wire(r.u8()?) })
+    }
+}
+
+/// The publisher's answer on a Datagrams Stream: the datagram track's properties, which a subscriber needs to read its
+/// datagrams.
+///
+/// Lite07+ only.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct DatagramsInfo {
+    /// The publisher's tie-break priority for this track.
+    pub priority: i8,
+    /// Units per second of each datagram's timestamp, or `None` when datagrams carry none.
+    pub timescale: Option<Timescale>,
+}
+
+impl<'a> Message<'a> for DatagramsInfo {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.datagrams_info };
+    ghost Keeps = { specs.KeepsDatagramsInfo };
+    ghost Carries = { specs.IsDatagramsInfo };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_datagram_tracks() {
+            return Err(EncodeError::Version);
+        }
+        w.u8(priority::to_wire(self.priority));
+        encode_timescale(w, self.timescale)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<DatagramsInfo, DecodeError> {
+        if !version.has_datagram_tracks() {
+            return Err(DecodeError::Version);
+        }
+        let priority = priority::from_wire(r.u8()?);
+        Ok(DatagramsInfo { priority, timescale: decode_timescale(r)? })
+    }
+}

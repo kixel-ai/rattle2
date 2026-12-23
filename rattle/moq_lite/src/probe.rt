@@ -1,0 +1,68 @@
+//! The moq-lite PROBE message.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::info::nonzero;
+use crate::{Message, Version};
+
+/// PROBE: the available bitrate and round-trip time.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Probe {
+    /// The bitrate in bits per second, or `None` if unknown.
+    pub bitrate: Option<u64>,
+    /// The smoothed round-trip time in milliseconds, or `None` if unknown. Lite04+ only.
+    pub rtt: Option<u64>,
+}
+
+/// An estimate on the wire, where 0 says that there is none. One that rounds to 0 goes out as 1.
+fn estimate(value: Option<u64>) -> u64
+    ensures { result ≡ specs.estimate value }
+{
+    match value {
+        None => 0,
+        Some(0) => 1,
+        Some(value) => value,
+    }
+}
+
+/// Reads the round-trip time, on a version that has one.
+fn decode_rtt(r: &mut Decoder<'_>, version: Version) -> Result<Option<u64>, DecodeError>
+    ensures inverse {
+        (rtt : Option ℕ) → r.old.buf.now ≡ specs.probe_rtt version r.old.form rtt → specs.HasRtt version r.old.form rtt
+        → coding.Gives r result rtt []
+    }
+{
+    if !version.has_probe_rtt() {
+        return Ok(None);
+    }
+    Ok(nonzero(r.varint()?))
+}
+
+impl<'a> Message<'a> for Probe {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.probe };
+    ghost Keeps = { specs.KeepsProbe };
+    ghost Carries = { specs.IsProbe };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(EncodeError::Version);
+        }
+        w.varint(estimate(self.bitrate))?;
+        if version.has_probe_rtt() {
+            return w.varint(estimate(self.rtt));
+        }
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Probe, DecodeError> {
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(DecodeError::Version);
+        }
+        let bitrate = nonzero(r.varint()?);
+        let rtt = decode_rtt(r, version)?;
+        Ok(Probe { bitrate, rtt })
+    }
+}

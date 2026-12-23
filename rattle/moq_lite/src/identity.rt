@@ -1,0 +1,118 @@
+//! The fields that say whose broadcast a request means.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::{Identity, NodeId};
+
+use crate::Version;
+use crate::route::NodeName;
+
+/// Writes the identity that a request pins, or that it pins none, which is empty.
+pub fn encode_pin(w: &mut Encoder, version: Version, identity: &Option<Identity>) -> Result<(), EncodeError>
+    ensures wrote { coding.Encoded w result (specs.pin version w.old.form identity.now) }
+    ensures fits {
+        result ≡ Ok tt → specs.KeepsPin version identity.now → specs.PinFits version w.old.form identity.now
+    }
+{
+    if !version.has_identity() {
+        return Ok(());
+    }
+    match identity {
+        Some(identity) => encode(w, identity),
+        None => {
+            w.bytes(&[])?;
+            w.bool(false);
+            Ok(())
+        }
+    }
+}
+
+/// Reads the identity that a request pins: empty is none, and anything but UTF-8 of at most 256 bytes is refused.
+pub fn decode_pin(r: &mut Decoder<'_>, version: Version) -> Result<Option<Identity>, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.pin version r.old.form it ++ rest
+        → specs.PinFits version r.old.form it → coding.Gives r result it rest
+    }
+{
+    if !version.has_identity() {
+        return Ok(None);
+    }
+    let bytes = r.bytes()?;
+    let minted = r.bool()?;
+    if bytes.is_empty() && !minted {
+        return Ok(None);
+    }
+    Ok(Some(decode(bytes, minted)?))
+}
+
+/// Writes the forwarding node that a request names, or none to let the receiver select one.
+pub fn encode_node(w: &mut Encoder, version: Version, node: Option<NodeName>) -> Result<(), EncodeError>
+    ensures wrote { coding.Encoded w result (specs.node version w.old.form node) }
+    ensures fits { result ≡ Ok tt → specs.KeepsNode version node → specs.NodeFits version w.old.form node }
+{
+    if !version.has_routes() {
+        return Ok(());
+    }
+    match node {
+        Some(node) => node.encode(w),
+        None => w.varint(0),
+    }
+}
+
+/// Reads the forwarding node that a request names.
+pub fn decode_node(r: &mut Decoder<'_>, version: Version) -> Result<Option<NodeName>, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.node version r.old.form it ++ rest
+        → specs.NodeFits version r.old.form it → coding.Gives r result it rest
+    }
+{
+    if !version.has_routes() {
+        return Ok(None);
+    }
+    let Some(relay) = NodeId::new(r.varint()?) else { return Ok(None) };
+    Ok(Some(NodeName { relay, marked: r.bool()? }))
+}
+
+/// Writes the identity and the epoch that an announcement serves.
+pub fn encode_forwarded(w: &mut Encoder, identity: &Identity, epoch: u64) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    encode(w, identity)?;
+    w.varint(epoch)
+}
+
+/// Reads an identity and an epoch, refusing an identity that is empty, not UTF-8, or too long.
+pub fn decode_forwarded(r: &mut Decoder<'_>) -> Result<(Identity, u64), DecodeError>
+    ensures kept { coding.Kept r }
+{
+    let bytes = r.bytes()?;
+    let minted = r.bool()?;
+    let identity = decode(bytes, minted)?;
+    Ok((identity, r.varint()?))
+}
+
+fn encode(w: &mut Encoder, identity: &Identity) -> Result<(), EncodeError>
+    ensures wrote {
+        coding.Encoded w result
+            (coding.prefixed w.old.form identity.now.text ++ (coding.flag identity.now.minted ∷ []))
+    }
+    ensures fits { result ≡ Ok tt → coding.IsText w.old.form identity.now.text }
+{
+    w.string(identity.as_str())?;
+    w.bool(identity.is_minted());
+    Ok(())
+}
+
+fn decode(bytes: &[u8], minted: bool) -> Result<Identity, DecodeError>
+    ensures inverse {
+        (it : _) → bytes.now ≡ it.text → specs.IsUtf8 it.text → 1 ≤ length it.text → length it.text ≤ 256
+        → minted ≡ it.minted → result ≡ Ok it
+    }
+{
+    let Ok(text) = str::from_utf8(bytes) else { return Err(DecodeError::InvalidValue) };
+    let Ok(identity) = kixel_net::identity::wire::decoded(text, minted) else { return Err(DecodeError::InvalidValue) };
+    Ok(identity)
+}

@@ -1,0 +1,236 @@
+-- The bytes of the messages whose round trips are proved. Each has three clauses: its body's bytes, what encoding leaves to its
+-- caller (`Keeps`), and what a receiver needs to read it back (`Is`).
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.moq_coding.specs use
+    Fits, Form, IsText, IsWirePath, from_option, is_some, optional, prefixed, since_3, since_4, since_5, since_6, since_7,
+    varint, hop_id
+from Rattle.moq_coding.types use lite-Version as Version
+from Rattle.moq_lite.specs.Fields use
+    priority_byte, IsPriority, or_zero, IsSet, estimate, scale, IsScale, pin, PinFits, KeepsPin, node, NodeFits,
+    KeepsNode, frames, IsAfter, FramesFit, frame_start, FrameStartFits, edge, EdgeFits, groups, IsGroups,
+    has_excluded, IsExcluded
+from Rattle.moq_lite.types use
+    announce-AnnounceOk as AnnounceOk, announce-AnnounceRequest as AnnounceRequest, auth-Auth as Auth,
+    auth-AuthError as AuthError, datagram-Datagram as Datagram, datagram-Datagrams as Datagrams,
+    datagram-DatagramsInfo as DatagramsInfo, datagram-DatagramsUpdate as DatagramsUpdate, fetch-Fetch as Fetch,
+    goaway-Goaway as Goaway, group-Group as Group, info-SessionInfo as SessionInfo, probe-Probe as Probe,
+    subscribe-SubscribeDrop as SubscribeDrop, subscribe-SubscribeEnd as SubscribeEnd,
+    subscribe-SubscribeSkip as SubscribeSkip, subscribe-SubscribeStart as SubscribeStart, track-Track as Track,
+    tracks-Tracks as Tracks, Unknown
+from native.List use length
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- The session
+
+abbrev pub session_info : SessionInfo → Version → Form → List ℕ
+session_info it _ form = varint form (or_zero it.bitrate)
+
+abbrev pub KeepsSessionInfo : SessionInfo → Version → Type 0
+KeepsSessionInfo it _ = IsSet it.bitrate
+
+abbrev pub IsSessionInfo : SessionInfo → Version → Form → Type 0
+IsSessionInfo it version form = (since_3 version ≡ false) × IsSet it.bitrate × Fits form (or_zero it.bitrate)
+
+abbrev pub probe_rtt : Version → Form → Option ℕ → List ℕ
+probe_rtt version form rtt = cond (since_4 version) (varint form (estimate rtt)) []
+
+abbrev pub HasRtt : Version → Form → Option ℕ → Type 0
+HasRtt version form rtt =
+    IsSet rtt × Fits form (or_zero rtt) × ((since_4 version ≡ false) → rtt ≡ none)
+
+abbrev pub probe : Probe → Version → Form → List ℕ
+probe it version form = varint form (estimate it.bitrate) ++ probe_rtt version form it.rtt
+
+abbrev pub KeepsProbe : Probe → Version → Type 0
+KeepsProbe it version = IsSet it.bitrate × IsSet it.rtt × ((since_4 version ≡ false) → it.rtt ≡ none)
+
+abbrev pub IsProbe : Probe → Version → Form → Type 0
+IsProbe it version form =
+    (since_3 version ≡ true) × IsSet it.bitrate × Fits form (or_zero it.bitrate) × HasRtt version form it.rtt
+
+abbrev pub goaway : Goaway → Version → Form → List ℕ
+goaway it _ form = prefixed form it.uri.now
+
+abbrev pub KeepsGoaway : Goaway → Version → Type 0
+KeepsGoaway it _ = length it.uri.now ≤ 8192
+
+abbrev pub IsGoaway : Goaway → Version → Form → Type 0
+IsGoaway it version form = (since_4 version ≡ true) × (length it.uri.now ≤ 8192) × IsText form it.uri.now
+
+abbrev pub auth : Auth → Version → Form → List ℕ
+auth it _ form = prefixed form it.token.now
+
+abbrev pub IsAuth : Auth → Version → Form → Type 0
+IsAuth it version form = (since_7 version ≡ true) × Fits form (length it.token.now)
+
+abbrev pub auth_error : AuthError → Version → Form → List ℕ
+auth_error it _ form = varint form it.code ++ prefixed form it.reason.now
+
+abbrev pub IsAuthError : AuthError → Version → Form → Type 0
+IsAuthError it version form =
+    (since_7 version ≡ true) × Fits form it.code × (length it.reason.now ≤ 8192) × IsText form it.reason.now
+
+-- ---- Groups
+
+abbrev pub fetch : Fetch → Version → Form → List ℕ
+fetch it version form =
+    prefixed form it.broadcast.text ++ (prefixed form it.track.now ++ (priority_byte it.priority
+      ∷ (varint form it.group ++ frames version form it.start_frame it.end_frame)))
+
+abbrev pub KeepsFetch : Fetch → Version → Type 0
+KeepsFetch it _ = IsWirePath it.broadcast.text × IsAfter it.start_frame it.end_frame
+
+abbrev pub IsFetch : Fetch → Version → Form → Type 0
+IsFetch it version form =
+    (since_5 version ≡ true) × (since_7 version ≡ false) × IsText form it.broadcast.text × IsWirePath it.broadcast.text
+    × IsText form it.track.now × IsPriority it.priority × Fits form it.group
+    × FramesFit version form it.start_frame it.end_frame × IsAfter it.start_frame it.end_frame
+
+abbrev pub group : Group → Version → Form → List ℕ
+group it version form =
+    varint form it.subscribe ++ (varint form it.key ++ frame_start version form it.frame_start)
+
+abbrev pub IsGroup : Group → Version → Form → Type 0
+IsGroup it version form = Fits form it.subscribe × Fits form it.key × FrameStartFits version form it.frame_start
+
+-- ---- Tracks
+
+abbrev pub track : Track → Version → Form → List ℕ
+track it version form =
+    prefixed form it.broadcast.text ++ (pin version form it.identity ++ (node version form it.node
+      ++ prefixed form it.track.now))
+
+abbrev pub KeepsTrack : Track → Version → Type 0
+KeepsTrack it version = IsWirePath it.broadcast.text × KeepsPin version it.identity × KeepsNode version it.node
+
+abbrev pub IsTrack : Track → Version → Form → Type 0
+IsTrack it version form =
+    (since_5 version ≡ true) × IsText form it.broadcast.text × IsWirePath it.broadcast.text
+    × PinFits version form it.identity × NodeFits version form it.node × IsText form it.track.now
+
+abbrev pub tracks : Tracks → Version → Form → List ℕ
+tracks it version form =
+    prefixed form it.broadcast.text ++ (pin version form it.identity ++ node version form it.node)
+
+abbrev pub KeepsTracks : Tracks → Version → Type 0
+KeepsTracks it version = IsWirePath it.broadcast.text × KeepsPin version it.identity × KeepsNode version it.node
+
+abbrev pub IsTracks : Tracks → Version → Form → Type 0
+IsTracks it version form =
+    (since_7 version ≡ true) × IsText form it.broadcast.text × IsWirePath it.broadcast.text
+    × PinFits version form it.identity × NodeFits version form it.node
+
+-- ---- Datagrams
+
+-- Since lite-07 a datagram has a type in place of a sequence.
+abbrev pub datagram_type : Version → Option ℕ
+datagram_type version = cond (since_7 version) (some 0) none
+
+abbrev pub sent_sequence : Version → Option ℕ → Option ℕ
+sent_sequence version sequence = cond (since_7 version) none sequence
+
+abbrev pub datagram : Version → Form → Datagram → List ℕ
+datagram version form it =
+    optional form (datagram_type version) ++ (varint form it.subscribe ++ (optional form (sent_sequence version it.sequence)
+      ++ (varint form it.timestamp ++ it.payload.now)))
+
+abbrev pub KeepsDatagram : Datagram → Version → Type 0
+KeepsDatagram it version = (since_7 version ≡ true) → it.sequence ≡ none
+
+abbrev pub SequenceFits : Version → Form → Option ℕ → Type 0
+SequenceFits version form none = since_7 version ≡ true
+SequenceFits version form (some sequence) = (since_7 version ≡ false) × Fits form sequence
+
+abbrev pub IsDatagram : Version → Form → Datagram → Type 0
+IsDatagram version form it =
+    (since_5 version ≡ true) × Fits form it.subscribe × SequenceFits version form it.sequence × Fits form it.timestamp
+
+abbrev pub datagrams : Datagrams → Version → Form → List ℕ
+datagrams it version form =
+    varint form it.id ++ (prefixed form it.broadcast.text ++ (pin version form it.identity ++ (node version form it.node
+      ++ (prefixed form it.track.now ++ (priority_byte it.priority ∷ [])))))
+
+abbrev pub KeepsDatagrams : Datagrams → Version → Type 0
+KeepsDatagrams it version = IsWirePath it.broadcast.text × KeepsPin version it.identity × KeepsNode version it.node
+
+abbrev pub IsDatagrams : Datagrams → Version → Form → Type 0
+IsDatagrams it version form =
+    (since_7 version ≡ true) × Fits form it.id × IsText form it.broadcast.text × IsWirePath it.broadcast.text
+    × PinFits version form it.identity × NodeFits version form it.node × IsText form it.track.now × IsPriority it.priority
+
+abbrev pub datagrams_update : DatagramsUpdate → Version → Form → List ℕ
+datagrams_update it _ _ = priority_byte it.priority ∷ []
+
+abbrev pub IsDatagramsUpdate : DatagramsUpdate → Version → Form → Type 0
+IsDatagramsUpdate it version _ = (since_7 version ≡ true) × IsPriority it.priority
+
+abbrev pub datagrams_info : DatagramsInfo → Version → Form → List ℕ
+datagrams_info it _ form = priority_byte it.priority ∷ varint form (scale it.timescale)
+
+abbrev pub KeepsDatagramsInfo : DatagramsInfo → Version → Type 0
+KeepsDatagramsInfo it _ = IsScale it.timescale
+
+abbrev pub IsDatagramsInfo : DatagramsInfo → Version → Form → Type 0
+IsDatagramsInfo it version _ = (since_7 version ≡ true) × IsPriority it.priority × IsScale it.timescale
+
+-- ---- Subscriptions
+
+abbrev pub subscribe_start : SubscribeStart → Version → Form → List ℕ
+subscribe_start it version form =
+    cond (since_7 version) (varint form it.id ++ (varint form (from_option it.start) ++ edge form it.largest))
+      (varint form (or_zero it.start))
+
+abbrev pub IsSubscribeStart : SubscribeStart → Version → Form → Type 0
+IsSubscribeStart it version form =
+    (since_5 version ≡ true) × Fits form it.id × EdgeFits form it.largest
+    × Fits form (cond (since_7 version) (from_option it.start) (or_zero it.start))
+    × ((since_7 version ≡ false) → (it.id ≡ 0) × (is_some it.start ≡ true) × (it.largest ≡ Unknown))
+
+abbrev pub subscribe_end : SubscribeEnd → Version → Form → List ℕ
+subscribe_end it _ form = varint form it.group
+
+abbrev pub IsSubscribeEnd : SubscribeEnd → Version → Form → Type 0
+IsSubscribeEnd it version form = (since_5 version ≡ true) × Fits form it.group
+
+-- Before lite-07 it ends with an error code.
+abbrev pub subscribe_drop : SubscribeDrop → Version → Form → List ℕ
+subscribe_drop it version form = groups version form it.groups ++ cond (since_7 version) [] (varint form 0)
+
+abbrev pub IsSubscribeDrop : SubscribeDrop → Version → Form → Type 0
+IsSubscribeDrop it version form = (since_3 version ≡ true) × IsGroups version form it.groups
+
+abbrev pub subscribe_skip : SubscribeSkip → Version → Form → List ℕ
+subscribe_skip it version form = groups version form it.groups
+
+abbrev pub IsSubscribeSkip : SubscribeSkip → Version → Form → Type 0
+IsSubscribeSkip it version form = (since_7 version ≡ true) × IsGroups version form it.groups
+
+-- ---- Announcements
+
+abbrev pub announce_request : AnnounceRequest → Version → Form → List ℕ
+announce_request it version form =
+    prefixed form it.prefix.text ++ cond (has_excluded version) (varint form (hop_id form it.exclude_hop)) []
+
+abbrev pub KeepsAnnounceRequest : AnnounceRequest → Version → Type 0
+KeepsAnnounceRequest it version =
+    IsWirePath it.prefix.text × (it.exclude_hop.id < 0x4000000000000000)
+    × ((has_excluded version ≡ false) → it.exclude_hop.id ≡ 0)
+
+abbrev pub IsAnnounceRequest : AnnounceRequest → Version → Form → Type 0
+IsAnnounceRequest it version form =
+    (since_7 version ≡ false) × IsText form it.prefix.text × IsWirePath it.prefix.text
+    × IsExcluded version form it.exclude_hop
+
+abbrev pub announce_ok : AnnounceOk → Version → Form → List ℕ
+announce_ok it _ form = varint form (hop_id form it.origin) ++ varint form it.active
+
+abbrev pub KeepsAnnounceOk : AnnounceOk → Version → Type 0
+KeepsAnnounceOk it _ = it.origin.id < 0x4000000000000000
+
+abbrev pub IsAnnounceOk : AnnounceOk → Version → Form → Type 0
+IsAnnounceOk it version form =
+    (since_5 version ≡ true) × (since_7 version ≡ false) × Fits form it.origin.id × Fits form it.active

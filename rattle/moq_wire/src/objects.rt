@@ -1,0 +1,193 @@
+//! The properties of moq-transport's objects, and the clock and the object records of moq-lite's group streams.
+
+use crate::api::{
+    Clock, Draft, Error, Wire, append_varint, check, check_inflated, check_status, compression, decode_object, decode_state,
+    encode_object, encode_state, framing, group_fin, ietf_version, lite_version, own_properties, read, record, record_end,
+    refused, relayed, status_defined, timestamp_object_id, unframed, write, write_with_tie,
+};
+use crate::script::{Script, put, put_bool, put_option, put_text, shown};
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+fn put_result(out: &mut Vec<u8>, result: Result<Vec<u8>, Error>) {
+    match result {
+        Ok(bytes) => put_bytes(out, &bytes),
+        Err(error) => put_text(out, &shown(&error)),
+    }
+}
+
+/// The properties that something reads, and a few that nothing does.
+const IDS: [u64; 14] = [0x02, 0x04, 0x06, 0x0b, 0x0e, 0x3c, 0x3e, 0x4001, 0x40b6c, 0x40b6e, 0x40b70, 0x40b72, 0x40b74, 0x50001];
+
+/// Some of them in order, with `sealed` as the ones that must not change.
+fn list(script: &mut Script<'_>, draft: Draft, sealed: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut before: u64 = 0;
+    let mut chosen = script.byte() as u64 * 256 + script.byte() as u64;
+    for id in IDS.iter() {
+        let is_chosen = chosen % 2 == 1;
+        chosen /= 2;
+        if !is_chosen {
+            continue;
+        }
+        append_varint(&mut bytes, id.saturating_sub(before), draft);
+        before = *id;
+        if *id == 0x0b {
+            append_varint(&mut bytes, sealed.len() as u64, draft);
+            bytes.extend_from_slice(sealed);
+        } else if *id % 2 == 1 {
+            append_varint(&mut bytes, 1, draft);
+            bytes.push(7);
+        } else {
+            append_varint(&mut bytes, (script.byte() % 3) as u64, draft);
+        }
+    }
+    // Now and then it is broken.
+    match script.byte() {
+        0 => bytes.push(0),
+        1 => drop(bytes.pop()),
+        _ => {}
+    }
+    bytes
+}
+
+fn option(script: &mut Script<'_>) -> Option<u64> {
+    if script.byte() % 2 == 0 { Some(script.number()) } else { None }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let Some(lite) = lite_version(script.byte() % 7 + 1) else { return out };
+    let mut clock = Clock::new(lite, script.number(), (script.byte() % 2) as u64);
+    let mut draft = Draft::Draft22;
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 8 {
+            0 => {
+                draft = ietf_version(18 + step / 8 % 3 * 2).unwrap_or(draft);
+                let source = ietf_version(18 + step / 24 % 3 * 2);
+                let sealed = list(&mut script, draft, &[]);
+                let block = list(&mut script, draft, &sealed);
+                match check(&block, draft) {
+                    Ok((fin_tie, immutable, gap)) => {
+                        put_option(&mut out, fin_tie);
+                        put_bool(&mut out, immutable);
+                        put_option(&mut out, gap);
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                match unframed(&block, draft) {
+                    Ok(properties) => put_bytes(&mut out, &relayed(&properties)),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                put_result(&mut out, compression(block.clone(), draft, option(&mut script)));
+                let tie = if script.byte() % 2 == 0 { Some(option(&mut script)) } else { None };
+                match read(&block, draft) {
+                    Ok(decoded) => {
+                        put_option(&mut out, decoded.gap);
+                        put_option(&mut out, decoded.group_gap);
+                        put_option(&mut out, decoded.inflated);
+                        put_option(&mut out, decoded.tie);
+                        put_bool(&mut out, decoded.group_fin);
+                        put_bool(&mut out, decoded.properties.is_empty());
+                        put_bytes(&mut out, &relayed(&decoded.properties));
+                        put_bool(&mut out, check_status(&decoded.properties).is_ok());
+                        put_bool(&mut out, check_inflated(decoded.inflated, step % 16 == 0).is_ok());
+                        for to in [Draft::Draft18, Draft::Draft20, Draft::Draft22] {
+                            put_result(&mut out, write(&decoded.properties, Some(draft), to));
+                            put_result(&mut out, write_with_tie(&decoded.properties, source, to, tie));
+                        }
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                for framing in [framing(lite, None), framing(lite, Some(draft))] {
+                    match record(&block, framing) {
+                        Ok((fin_tie, properties, gap)) => {
+                            put_option(&mut out, fin_tie);
+                            put_bytes(&mut out, &relayed(&properties));
+                            put_option(&mut out, gap);
+                        }
+                        Err(error) => put_text(&mut out, &shown(&error)),
+                    }
+                    put_bool(&mut out, record_end(&block, framing).is_ok());
+                }
+            }
+            1 => {
+                let (start, end) = (script.number(), script.number());
+                let prior = option(&mut script);
+                let (id, tie) = timestamp_object_id(start, prior, end);
+                put(&mut out, id);
+                put(&mut out, tie);
+                match group_fin(start, prior, end, draft, option(&mut script)) {
+                    Ok((id, properties)) => {
+                        put(&mut out, id);
+                        put_bytes(&mut out, &relayed(&properties));
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            2 => {
+                let gap = option(&mut script);
+                put_result(&mut out, own_properties(gap, option(&mut script), draft));
+                put_bool(&mut out, status_defined((step / 8) as u64));
+            }
+            3 => {
+                let wire = Wire { first_object: step / 8 % 2 == 0, first_id: 0, extensions: step / 16 % 2 == 0, has_end: step > 99 };
+                let some = if script.byte() % 4 == 0 { None } else { Some(&wire) };
+                put(&mut out, encode_state(some, step / 32 % 2 == 0, script.byte() % 2 == 0));
+                match decode_state((script.byte() % 20) as u64, script.number()) {
+                    Ok(Some(it)) => {
+                        put_bool(&mut out, it.first_object);
+                        put(&mut out, it.first_id);
+                        put_bool(&mut out, it.extensions);
+                        put_bool(&mut out, it.has_end);
+                    }
+                    Ok(None) => out.push(0),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            4 => {
+                let prior = option(&mut script);
+                match encode_object(prior, script.number(), step / 8 % 2 == 0) {
+                    Ok(code) => put(&mut out, code),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                match decode_object(prior, script.number()) {
+                    Ok((id, end)) => {
+                        put(&mut out, id);
+                        put_bool(&mut out, end);
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            5 | 6 => {
+                put_bool(&mut out, clock.dropped());
+                put_bool(&mut out, clock.implicit());
+                if step / 8 % 8 == 0 {
+                    put(&mut out, clock.decode_implicit());
+                }
+                if step % 8 == 5 {
+                    match clock.encode_delta(script.number()) {
+                        Ok(delta) => put_option(&mut out, delta),
+                        Err(error) => put_text(&mut out, &shown(&error)),
+                    }
+                } else {
+                    put_option(&mut out, clock.decode_delta(script.number()));
+                }
+                put_option(&mut out, clock.end_delta(script.number()));
+                put_option(&mut out, clock.end(script.number()));
+            }
+            _ => {
+                let sealed = list(&mut script, draft, &[]);
+                let block = list(&mut script, draft, &sealed);
+                put(&mut out, refused(&block, draft, script.byte()) as u64);
+            }
+        }
+    }
+    out
+}

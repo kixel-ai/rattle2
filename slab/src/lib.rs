@@ -16,7 +16,8 @@
 //!
 //! Rattle proved the MIR of both types. This crate, and the translation of that MIR to Rust, are only tested. A
 //! `SliceRef` is only for the store that made it: with another one, no call has undefined behavior, but it may answer
-//! with other bytes or release another reader's slab.
+//! with other bytes or release another reader's slab. One that is dropped without `release` keeps its slab from being
+//! used again until the store is dropped.
 
 #![forbid(unsafe_code)]
 #![deny(

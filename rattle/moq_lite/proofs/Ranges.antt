@@ -1,0 +1,499 @@
+-- The goals of ranges, and of SUBSCRIBE.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Ranges ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.core.types use time-Duration as Duration
+from Rattle.moq_coding.specs use Fits, Form, flag, prefixed, varint
+from Rattle.moq_coding.specs.Lists use Every, Reading, each
+from Rattle.moq_coding.specs.Lemmas.Lists use ended, next
+from Rattle.moq_coding.specs.Lemmas.Varints use small
+use Rattle.moq_lite.crate.needs as needs
+from Rattle.moq_lite.specs.Fields use IsPriority, node, pin
+from Rattle.moq_lite.specs.Ranges use
+    IsAnchor, IsRange, RangesFit, anchor, asked, limit, policy, policy_of, range, ranges, urgent
+from Rattle.moq_lite.types use Absolute, Joined, Live, Time, ranges-Range as Range
+from native.List use length, length-append
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ranges-impl-Policy-of-loop-range-preserved {𝓁} : needs.ranges-impl-Policy-of-loop-range-preserved-goal {𝓁}
+unfolding urgent
+ranges-impl-Policy-of-loop-range-preserved known = grind auto
+
+pub ranges-impl-Policy-of-returns {𝓁} : needs.ranges-impl-Policy-of-returns-goal {𝓁}
+unfolding urgent
+ranges-impl-Policy-of-returns known = grind auto
+
+pub ranges-encode_range_list-loop-range-preserved {𝓁} : needs.ranges-encode_range_list-loop-range-preserved-goal {𝓁}
+unfolding each Every
+ranges-encode_range_list-loop-range-preserved known = grind (auto, append_assoc)
+
+pub ranges-encode_range_list-returns-clause-wrote {𝓁} : needs.ranges-encode_range_list-returns-clause-wrote-goal {𝓁}
+unfolding each
+ranges-encode_range_list-returns-clause-wrote known = grind (auto, append-nil)
+
+pub ranges-encode_range_list-returns-clause-fits {𝓁} : needs.ranges-encode_range_list-returns-clause-fits-goal {𝓁}
+unfolding Every
+ranges-encode_range_list-returns-clause-fits known = grind auto
+
+-- A duration is told by its nanoseconds.
+same : (left right : Duration) → left.nanos < 1000000000 → right.nanos < 1000000000 → nanos left ≡ nanos right → left ≡ right
+same left right low_left low_right is =
+    let secs : left.secs ≡ right.secs = omega in
+    let nanos : left.nanos ≡ right.nanos = omega in
+    grind_qf
+
+pub ranges-decode_limit-returns-in_err-varint_opt-clause-inverse {𝓁} :
+    needs.ranges-decode_limit-returns-in_err-varint_opt-clause-inverse-goal {𝓁}
+ranges-decode_limit-returns-in_err-varint_opt-clause-inverse known none rest is fits =
+    let one = known.varint_opt.ensures.inverse none rest is fits.1 in
+    grind_qf
+ranges-decode_limit-returns-in_err-varint_opt-clause-inverse known (some it) rest is fits =
+    let one = known.varint_opt.ensures.inverse (some (nanos it / 1000000)) rest (grind auto) (grind auto) in
+    grind_qf
+
+pub ranges-decode_limit-returns-clause-inverse {𝓁} : needs.ranges-decode_limit-returns-clause-inverse-goal {𝓁}
+ranges-decode_limit-returns-clause-inverse known none rest is fits =
+    let one = known.varint_opt.ensures.inverse none rest is fits.1 in
+    grind auto
+ranges-decode_limit-returns-clause-inverse known (some it) rest is fits =
+    let one = known.varint_opt.ensures.inverse (some (nanos it / 1000000)) rest (grind auto) (grind auto) in
+    grind (auto, same)
+
+-- What a step of the loop that reads ranges reads.
+abbrev Step : (form : Form) (all : List Range) (rest : List ℕ) (done : List Range) (buf : List ℕ) (count : ℕ) → Type 0
+Step form all rest done buf count =
+    (it : Range) × (more : List Range)
+    × (buf ≡ policy (policy_of it) ++ (anchor form it.start ++ (anchor form it.end ++ (each (range form) more ++ rest))))
+    × IsRange form it
+    × ((after : List ℕ) → after ≡ each (range form) more ++ rest
+       → Reading (range form) (IsRange form) all rest (done ++ [ it ]) after (count - 1))
+
+ranges-step : (form : Form) (all : List Range) (rest : List ℕ) (done : List Range) (buf : List ℕ) (count : ℕ)
+    → Reading (range form) (IsRange form) all rest done buf count → 1 ≤ count → Step form all rest done buf count
+ranges-step form all rest done buf count reading some_left =
+    let step = next (range form) (IsRange form) all rest done buf count reading some_left in
+    (step.0, step.1, grind (step.2, append_assoc), step.3, step.4)
+
+pub ranges-decode_range_list-loop-r-init {𝓁} : needs.ranges-decode_range_list-loop-r-init-goal {𝓁}
+ranges-decode_range_list-loop-r-init known =
+    (grind auto, grind auto, omega, λ all rest is fits.
+      let form = known.args.r.old.form in
+      let reads = known.varint-count.ensures.inverse (length all) (each (range form) all ++ rest)
+          (is ∙ append_assoc (varint form (length all)) (each (range form) all) rest) (fits.0) in
+      (all, grind_qf, reads.1, fits.1, grind_qf (reads.0, known.in_ok-count.is)))
+
+pub ranges-decode_range_list-loop-r-preserved {𝓁} : needs.ranges-decode_range_list-loop-r-preserved-goal {𝓁}
+ranges-decode_range_list-loop-r-preserved known =
+    (grind auto, grind auto, omega, λ all rest is fits.
+      let form = known.args.r.old.form in
+      let step = ranges-step form all rest _ _ _ (known.loop-r.invariant.3 all rest is fits) omega in
+      let it = step.0 in
+      let one = known.decode-policy.ensures.inverse (policy_of it) (anchor form it.start ++ (anchor form it.end ++ (each (range form) step.1 ++ rest))) (grind_qf (step.2)) (step.3.0) in
+      let two = known.decode_anchor-start.ensures.inverse it.start (anchor form it.end ++ (each (range form) step.1 ++ rest)) (grind_qf (one)) (grind_qf (step.3.1)) in
+      let three = known.decode_anchor-end.ensures.inverse it.end (each (range form) step.1 ++ rest) (grind_qf (two)) (grind_qf (step.3.2)) in
+      let got = step.4 _ (three.1) in
+      (got.0, grind_qf (got.1, one, two, three, known.push.ensures.value), got.2, got.3, omega (got.4)))
+
+
+pub ranges-decode_anchor-returns-in_err-kind-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-in_err-kind-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-in_err-kind-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-kind-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-kind-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-kind-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-kind-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-then-kind-eq0-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-then-kind-eq0-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-then-kind-eq0-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq0-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq0-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq0-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq0-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-in_err-varint-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-in_err-varint-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-in_err-varint-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-varint-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    let two = known.varint.ensures.inverse time rest (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+ranges-decode_anchor-returns-in_err-varint-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-varint-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-varint-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-then-kind-eq1-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-then-kind-eq1-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-then-kind-eq1-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq1-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    let two = known.varint.ensures.inverse time rest (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+ranges-decode_anchor-returns-then-kind-eq1-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq1-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq1-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-in_err-decode_position-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-in_err-decode_position-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-in_err-decode_position-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_position-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_position-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    let two = known.decode_position.ensures.inverse at rest (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+ranges-decode_anchor-returns-in_err-decode_position-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_position-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-then-kind-eq2-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-then-kind-eq2-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-then-kind-eq2-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq2-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq2-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    let two = known.decode_position.ensures.inverse at rest (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+ranges-decode_anchor-returns-then-kind-eq2-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq2-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-then-end-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-then-end-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-then-end-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-end-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-end-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-end-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-end-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-in_err-min-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-in_err-min-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-in_err-min-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-min-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-min-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-min-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    let two = known.decode_limit-min.ensures.inverse least ((varint form (limit most)) ++ rest) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+ranges-decode_anchor-returns-in_err-min-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-in_err-decode_limit-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-in_err-decode_limit-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-in_err-decode_limit-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_limit-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_limit-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_limit-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    let two = known.decode_limit-min.ensures.inverse least ((varint form (limit most)) ++ rest) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.decode_limit.ensures.inverse most rest (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, three, two)
+ranges-decode_anchor-returns-in_err-decode_limit-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-then-kind-eq3-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-then-kind-eq3-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-then-kind-eq3-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq3-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq3-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-eq3-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    let two = known.decode_limit-min.ensures.inverse least ((varint form (limit most)) ++ rest) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.decode_limit.ensures.inverse most rest (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, three, two)
+ranges-decode_anchor-returns-then-kind-eq3-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-then-kind-ne4-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-then-kind-ne4-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-then-kind-ne4-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-ne4-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-ne4-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-ne4-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-then-kind-ne4-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub ranges-decode_anchor-returns-in_err-at-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-in_err-at-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-in_err-at-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-at-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-at-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-at-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-at-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    let two = known.decode_position-at.ensures.inverse at ((varint form (limit most)) ++ rest) (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub ranges-decode_anchor-returns-in_err-decode_limit-2-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-in_err-decode_limit-2-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-in_err-decode_limit-2-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_limit-2-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_limit-2-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_limit-2-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-in_err-decode_limit-2-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    let two = known.decode_position-at.ensures.inverse at ((varint form (limit most)) ++ rest) (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    let three = known.decode_limit-2.ensures.inverse most rest (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, three, two)
+
+pub ranges-decode_anchor-returns-clause-inverse {𝓁} : needs.ranges-decode_anchor-returns-clause-inverse-goal {𝓁}
+ranges-decode_anchor-returns-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-clause-inverse known (some (Time time)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 1 ((varint form (time)) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 1 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-clause-inverse known (some (Absolute at)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 2 ((varint form at.group ++ varint form at.frame) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 2 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-clause-inverse known (some (Live least most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 3 ((varint form (limit least)) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 3 omega) in
+    grind (auto, append_assoc, append-nil, one)
+ranges-decode_anchor-returns-clause-inverse known (some (Joined at most)) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-kind.ensures.inverse 4 ((varint form at.group ++ varint form at.frame) ++ ((varint form (limit most)) ++ rest)) (grind (auto, append_assoc, append-nil)) (small form 4 omega) in
+    let two = known.decode_position-at.ensures.inverse at ((varint form (limit most)) ++ rest) (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    let three = known.decode_limit-2.ensures.inverse most rest (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, three, two)
+
+pub ranges-encode_anchor-returns-clause-fits {𝓁} : needs.ranges-encode_anchor-returns-clause-fits-goal {𝓁}
+ranges-encode_anchor-returns-clause-fits known ok keeps =
+    let one = known.wire_anchor-wire.ensures.fits known.args.w.old.form _ known.in-Some.is (grind auto) (grind auto) (grind auto) keeps in
+    grind auto
+
+pub subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns-in_err-policy {𝓁} : needs.subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns-in_err-policy-goal {𝓁}
+subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns-in_err-policy known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-id.ensures.inverse msg.id ((prefixed form msg.broadcast.text) ++ ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])))))) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.decode_path-broadcast.ensures.inverse msg.broadcast.text ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ []))))) (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    let three = known.decode_pin-identity.ensures.inverse msg.identity ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])))) (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    let four = known.decode_node-node.ensures.inverse msg.node ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ []))) (grind (auto, append_assoc, append-nil, three)) (grind auto) in
+    let five = known.str-track.ensures.inverse msg.track ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])) (grind (auto, append_assoc, append-nil, four)) (grind auto) in
+    let six = known.decode_asked-policy.ensures.inverse (record { policy = asked msg.ranges; max_delay = none; ranges = msg.ranges; })  (flag msg.meta ∷ []) (grind (auto, append_assoc, append-nil, five)) (grind auto) (grind auto) (grind auto) refl refl in
+    grind (auto, append_assoc, append-nil, five, four, one, six, three, two); }
+
+pub subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns-in_err-meta {𝓁} : needs.subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns-in_err-meta-goal {𝓁}
+subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns-in_err-meta known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-id.ensures.inverse msg.id ((prefixed form msg.broadcast.text) ++ ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])))))) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.decode_path-broadcast.ensures.inverse msg.broadcast.text ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ []))))) (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    let three = known.decode_pin-identity.ensures.inverse msg.identity ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])))) (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    let four = known.decode_node-node.ensures.inverse msg.node ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ []))) (grind (auto, append_assoc, append-nil, three)) (grind auto) in
+    let five = known.str-track.ensures.inverse msg.track ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])) (grind (auto, append_assoc, append-nil, four)) (grind auto) in
+    let six = known.decode_asked-policy.ensures.inverse (record { policy = asked msg.ranges; max_delay = none; ranges = msg.ranges; })  (flag msg.meta ∷ []) (grind (auto, append_assoc, append-nil, five)) (grind auto) (grind auto) (grind auto) refl refl in
+    let seven = known.decode_meta-meta.ensures.inverse msg.meta [] (grind (auto, append_assoc, append-nil, six))  in
+    grind (auto, append_assoc, append-nil, five, four, one, seven, six, three, two); }
+
+pub subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns {𝓁} : needs.subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns-goal {𝓁}
+subscribe-impl-Message-a-for-Subscribe-a-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-id.ensures.inverse msg.id ((prefixed form msg.broadcast.text) ++ ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])))))) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.decode_path-broadcast.ensures.inverse msg.broadcast.text ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ []))))) (grind (auto, append_assoc, append-nil, one)) (grind auto) (grind auto) in
+    let three = known.decode_pin-identity.ensures.inverse msg.identity ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])))) (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    let four = known.decode_node-node.ensures.inverse msg.node ((prefixed form msg.track.now) ++ ((ranges form msg.ranges) ++ (flag msg.meta ∷ []))) (grind (auto, append_assoc, append-nil, three)) (grind auto) in
+    let five = known.str-track.ensures.inverse msg.track ((ranges form msg.ranges) ++ (flag msg.meta ∷ [])) (grind (auto, append_assoc, append-nil, four)) (grind auto) in
+    let six = known.decode_asked-policy.ensures.inverse (record { policy = asked msg.ranges; max_delay = none; ranges = msg.ranges; })  (flag msg.meta ∷ []) (grind (auto, append_assoc, append-nil, five)) (grind auto) (grind auto) (grind auto) refl refl in
+    let seven = known.decode_meta-meta.ensures.inverse msg.meta [] (grind (auto, append_assoc, append-nil, six))  in
+    grind (auto, append_assoc, append-nil, five, four, one, seven, six, three, two); }
+
+pub ranges-decode_range_list-returns-in_err-policy-clause-inverse {𝓁} : needs.ranges-decode_range_list-returns-in_err-policy-clause-inverse-goal {𝓁}
+ranges-decode_range_list-returns-in_err-policy-clause-inverse known all rest is fits =
+    let form = known.args.r.old.form in
+    let step = ranges-step form all rest _ _ _ (known.loop-r.invariant.3 all rest is fits) omega in
+    let it = step.0 in
+    let one = known.decode-policy.ensures.inverse (policy_of it) (anchor form it.start ++ (anchor form it.end ++ (each (range form) step.1 ++ rest))) (grind_qf (step.2)) (step.3.0) in
+    grind_qf
+
+pub ranges-decode_range_list-returns-in_err-start-clause-inverse {𝓁} : needs.ranges-decode_range_list-returns-in_err-start-clause-inverse-goal {𝓁}
+ranges-decode_range_list-returns-in_err-start-clause-inverse known all rest is fits =
+    let form = known.args.r.old.form in
+    let step = ranges-step form all rest _ _ _ (known.loop-r.invariant.3 all rest is fits) omega in
+    let it = step.0 in
+    let one = known.decode-policy.ensures.inverse (policy_of it) (anchor form it.start ++ (anchor form it.end ++ (each (range form) step.1 ++ rest))) (grind_qf (step.2)) (step.3.0) in
+    let two = known.decode_anchor-start.ensures.inverse it.start (anchor form it.end ++ (each (range form) step.1 ++ rest)) (grind_qf (one)) (grind_qf (step.3.1)) in
+    grind_qf
+
+pub ranges-decode_range_list-returns-in_err-end-clause-inverse {𝓁} : needs.ranges-decode_range_list-returns-in_err-end-clause-inverse-goal {𝓁}
+ranges-decode_range_list-returns-in_err-end-clause-inverse known all rest is fits =
+    let form = known.args.r.old.form in
+    let step = ranges-step form all rest _ _ _ (known.loop-r.invariant.3 all rest is fits) omega in
+    let it = step.0 in
+    let one = known.decode-policy.ensures.inverse (policy_of it) (anchor form it.start ++ (anchor form it.end ++ (each (range form) step.1 ++ rest))) (grind_qf (step.2)) (step.3.0) in
+    let two = known.decode_anchor-start.ensures.inverse it.start (anchor form it.end ++ (each (range form) step.1 ++ rest)) (grind_qf (one)) (grind_qf (step.3.1)) in
+    let three = known.decode_anchor-end.ensures.inverse it.end (each (range form) step.1 ++ rest) (grind_qf (two)) (grind_qf (step.3.2)) in
+    grind_qf
+
+pub ranges-decode_range_list-returns-clause-inverse {𝓁} : needs.ranges-decode_range_list-returns-clause-inverse-goal {𝓁}
+ranges-decode_range_list-returns-clause-inverse known all rest is fits =
+    let form = known.args.r.old.form in
+    let none_left : known.in_ok-count.field-0 - known.loop-r.for-counter ≡ 0 = omega in
+    let last = ended (range form) (IsRange form) all rest _ _ (rw none_left at known.loop-r.invariant.3 all rest is fits) in
+    grind_qf

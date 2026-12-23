@@ -1,0 +1,19 @@
+//! The MoQ Active Count extension (draft-lcurley-moq-active-count-00).
+//!
+//! When both endpoints declare the ACTIVE_COUNT option, the publisher puts on its REQUEST_OK how many NAMESPACE messages
+//! come before the subscription is synced.
+
+use crate::{Parameters, option};
+
+/// The parameter on REQUEST_OK that has the count.
+pub const ACTIVE_COUNT_PARAM: u64 = 0x40B66;
+
+/// Whether the peer declared the option.
+pub fn from_setup(params: &Parameters) -> bool {
+    params.get_varint(option::ACTIVE_COUNT).is_some()
+}
+
+/// Declares the option.
+pub fn into_setup(params: &mut Parameters) {
+    params.set_varint(option::ACTIVE_COUNT, 1);
+}

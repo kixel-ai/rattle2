@@ -11,7 +11,7 @@ import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
 
-**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original.
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) are ported too: no bytes from a peer make them panic, read out of bounds or run forever.
 
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, three `wait`'s, four `kongest`'s, and five more fail those of [owned types](#owned-types) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, three `wait`'s, four `slab`'s, four `kongest`'s, four [the wire codecs'](#wire-codecs), and five more fail those of [owned types](#owned-types) |
 | The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -28,8 +28,12 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
 | [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
 | `kongest` decides the same as moq's own, in Rattle and in Rust | **Tested**, [inside moq](#inside-moq) too |
+| [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
+| A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
+| The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
+| [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
 
@@ -271,16 +275,16 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 
 ## What is tested
 
-| | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Rattle's first programs |
-|---|---|---|---|---|
-| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 26 |
-| In release | 203 inputs | 203 inputs | 180 | 26 |
-| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 26 |
-| Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | |
-| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 26, only compiled |
-| aarch64 Linux, by hand, in debug | | 203 inputs | 180 | |
+| | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Wire codecs | Rattle's first programs |
+|---|---|---|---|---|---|
+| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,486 inputs | 26 |
+| In release | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
+| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | every 24th | |
+| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,486, in wasmtime | 26, only compiled |
+| aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
 
-`just ci` runs the first three columns, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
+`just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
 
 ## The comb filter
 
@@ -379,6 +383,53 @@ It runs 2% to 7% more instructions than `kio` to wake all, 46% to 50% more for t
 
 **What Rattle's memory model costs.** MIR has no weaker order than acquire and release together. On ARM64 a copy whose lock has only what it needs is 0.5% to 4.2% faster. A lock by itself takes the same time with either, and with `Relaxed`, on both machines.
 
+## Slabs
+
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs).
+
+```rust
+let mut store = StreamSlab::new(64 * 1024, 16);
+let mut frame = store.append(b"hello")?;
+let reader = store.slice(&frame, 0, 5)?; // no copy
+store.extend(&mut frame, b" world");     // right behind it, while `reader` still reads
+assert_eq!(store.get(&reader), Some(&b"hello"[..]));
+```
+
+| Claim | How we know |
+|---|---|
+| **No slab is used again while someone reads it.** Its count is exactly the `SliceRef`s that are out, plus those that were lost, which only keep it | **Proven** ([`Accounts`](rattle/slab/specs/Lib.antt)) |
+| **Published bytes don't change.** Whatever one call writes, evicts or gives back, every other `SliceRef` has the same bytes as before | **Proven** (`Unmoved`) |
+| Each write adds the bytes it was given, and a read returns them | **Proven** for the store, and for a write to a frame |
+| The cache loses no `SliceRef`, so it never keeps a slab that nobody reads | **Proven** (`AllOut`) |
+| Eviction, expiry and shrinking spare each track's newest group and those with a pin, and the sums of what the groups cost are exact | **Proven** (`Spares` and `Tallied`) |
+| No panic, no overflow and no index out of bounds, and each function ends | **Proven**, for a 32-bit and a 64-bit `usize` |
+| The translation does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer and wasm32, and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/slab/tests/interpreter.rs) to the store gets the same |
+| The cache evicts the same groups as moq's formulas | **Tested** against [a plain model](slab/tests/cache.rs) that adds up all groups each time. We wrote that model too, so moq's own cache is not compared |
+| [`rattle-slab`](slab), the same in safe Rust, copies to `Bytes` for who needs an owner | **Tested**. It forbids `unsafe` |
+
+Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reason: emptying a slab that has readers, a reader that nobody counts, writing over the last published byte, writing one byte too many, lending more than a piece has, losing pieces, and evicting a group with a pin. Without proofs, each gives other answers than the interpreter.
+
+**What isn't ported.** moq's cache also has budgets for each session, floors and holds of its readers, encoders, wakers, and dropping the front of a group that still grows. Those work on the state of tracks and groups, which is [a later stage](rattle/PORTING.md#5-recommended-bottom-up-port-order). A pin here also outlasts expiry, unlike in moq, since the kernel may still send from the group.
+
+`just slab-bench` compares the store with moq's two ways to share a growing frame: [`segment.rs`](slab/benches/moq/segment.rs), which has `unsafe`, and [`safe.rs`](slab/benches/moq/safe.rs), which copies for each reader. Both are moq's code, only formatted. moq also takes a lock around each call, which isn't counted. On a shared Xeon 6973P-C, in 64 KiB slabs:
+
+| | moq, `unsafe` | moq, safe | `StreamSlab` | with thin LTO: `unsafe` | `StreamSlab` |
+|---|---|---|---|---|---|
+| 50 chunks of 1,200 bytes, 1 reader | 4.5 µs | 2.5 µs | 2.4 µs | 3.8 µs | 1.7 µs |
+| 8 readers | 11 µs | 14 µs | 6.0 µs | 10 µs | 4.0 µs |
+| 64 readers | 67 µs | 181 µs | 41 µs | 62 µs | 13 µs |
+| Instructions, 1 reader | 23k | 40k | 20k | 22k | 16k |
+| Instructions, 64 readers | 297k | 1,894k | 546k | 296k | 306k |
+
+| 32 whole frames | moq, a copy each | `StreamSlab` |
+|---|---|---|
+| of 160 bytes | 0.77 to 1.15 µs, 12.5k instructions | 0.47 µs, 7.8k |
+| of 1,200 bytes | 1.7 to 2.1 µs, 18.8k instructions | 1.3 to 1.4 µs, 11.6k |
+
+- **Memory.** Each writes the 60 KB of a frame once, so all miss the cache about as often. `safe.rs` writes them again for each reader, 3.9 MB for 64. `segment.rs` allocates 53 times for a frame, and moq's small frames once each. The slabs never do once they are warm.
+- **Instructions.** `mir2rs` doesn't mark its functions `#[inline]`, so each of the three calls for a reader is a real one, and the slabs run 1.8 times as many instructions as `segment.rs` for 64 readers. With thin LTO (`CARGO_PROFILE_BENCH_LTO=thin`) both run about the same.
+- **Time.** They still win, since a `SliceRef` counts with a plain add and a `Bytes` with a locked one. We didn't measure that difference apart: this machine has no performance counters.
+
 ## kongest
 
 | Claim | How we know |
@@ -432,6 +483,46 @@ The pacer takes 7% fewer, as nothing in it checks for overflow. BBR3's `on_ack` 
 - `Debug` of `Delivery` and `Pacer` leaves out their private fields.
 - CUBIC takes an MTU of 0 as 1.
 
+## Wire codecs
+
+moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| A message reads back as it was written, and leaves the bytes behind it | **Proven** for those below, if the caller keeps what encoding doesn't check, which each message's `Keeps` says |
+| The same for all other messages | **Tested** |
+| What [the ledger, live ranges, path prefixes, rates](rattle/moq_wire/src) and the rest answer | **Tested**. Their proofs only say that they end and don't panic |
+| Both do the same as moq's own crates | **Tested** by [`just wire`](parity/wire/src): 4.2 million messages, 3 million of them valid and at least 38,000 of each kind, 500,000 streams of announcements, and 500,000 random scripts for each of eleven other parts. Private parts of `moq-net` too, in a copy that has our tests in it |
+
+| Proven to read back | |
+|---|---|
+| moq-lite | `SUBSCRIBE` of lite-07 with any ranges, `SUBSCRIBE_START`, `_END`, `_DROP` and `_SKIP`, `FETCH`, `GROUP`, `TRACK`, `TRACKS`, `DATAGRAMS` and its update and info, a datagram, `ANNOUNCE_REQUEST`, `ANNOUNCE_OK`, `PROBE`, `GOAWAY`, `AUTH`, `AUTH_ERROR`, the session's info, and the type of each stream |
+| moq-transport | `REQUEST_ERROR`, `GOAWAY`, `PUBLISH_DONE`, a subgroup's header, an object datagram, the header and objects of a fetch, and the location filters |
+| Both | varints, strings, paths, chains of hops, and lists of versions |
+
+Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_OK`, `PUBLISH` and `FETCH`, whose parameters are a sorted list, and moq-lite's `SETUP`, `SUBSCRIBE_UPDATE`, `TRACK_INFO` and announcements. `SUBSCRIBE` is only proven for lite-07, and where a live join's limits are whole milliseconds, which is all that the wire has.
+
+**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer and wasm32. Miri takes every 24th.
+
+**It sees mistakes.** `just wire-bugs` plants 17 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other five, such as a wrong default or a credential in a log, are proven all the same, as no contract speaks of them. The recorded inputs find those five and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
+
+**It isn't faster.** By `just wire-sim`:
+
+| Against moq's own | Instructions |
+|---|---|
+| Reading and writing five moq-lite messages | 6,634 to 6,843 (+3%) |
+| Three moq-transport messages | 6,672 to 7,078 (+6%) |
+| Scripts of paths and prefixes | -6% |
+| Live ranges | +0.5% |
+| The ledger | +18% |
+| Object properties | +25% |
+| Namespace requests | +48% |
+
+The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
+
+A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState`, `PeerImplementation` and `route` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -471,10 +562,16 @@ just migrate path/to/rust path/to/new --off feature=lab
 nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
+just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
+just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just drift                      # list what changed in moq since we ported it
-just mir                        # prove what we ship as Rust again, and rewrite their MIR, answers and Rust
+just mir                        # prove what we ship as Rust again, and rewrite their MIR, answers and Rust (or name some: just mir moq_wire)
+just wire                       # compare the wire codecs with moq's own crates on random inputs
+just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
+just wire-sim                   # compare the wire codecs' instructions with moq's
+just wire-record                # record moq's answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)

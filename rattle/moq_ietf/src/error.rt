@@ -1,0 +1,157 @@
+//! The moq-transport codes that refuse a request, per negotiated draft.
+//!
+//! A stream's reset codes are disjoint from these, so the same number means something else there. Those are in
+//! `moq_coding::ietf`.
+
+use moq_coding::coding::DecodeError;
+use moq_coding::{Error, SessionError, StreamError};
+
+use crate::Version;
+use crate::properties::Refused;
+
+/// The authorization token for a request has expired, on its stream.
+pub const STREAM_EXPIRED_AUTH_TOKEN: u32 = 0x7;
+
+/// Whether `err`, ending a request's token grant, says the token expired. Only such an end sends
+/// [`STREAM_EXPIRED_AUTH_TOKEN`].
+pub fn token_expired(err: &Error) -> bool {
+    matches!(err, Error::Expired | Error::Session(SessionError::Expired))
+}
+
+/// Session close codes only moq-transport defines.
+pub mod session {
+    use moq_coding::SessionError;
+
+    /// A request ID was reused or broke the negotiated draft's order or parity rules.
+    pub const INVALID_REQUEST_ID: SessionError = SessionError::Unknown(0x4);
+    /// A key-value pair was malformed or repeated more than allowed.
+    pub const KEY_VALUE_FORMATTING: SessionError = SessionError::Unknown(0x6);
+    /// The peer sent a PATH it may not send, such as a server sending one at all.
+    pub const INVALID_PATH: SessionError = SessionError::Unknown(0x8);
+    /// A token registration would exceed the cache size, which is 0 when unadvertised.
+    pub const AUTH_TOKEN_CACHE_OVERFLOW: SessionError = SessionError::Unknown(0x13);
+    /// A token named an alias that was never registered.
+    pub const UNKNOWN_AUTH_TOKEN_ALIAS: SessionError = SessionError::Unknown(0x17);
+    /// The peer sent an AUTHORITY it may not send, such as a server sending one at all.
+    pub const INVALID_AUTHORITY: SessionError = SessionError::Unknown(0x19);
+}
+
+/// Which request an error answers.
+///
+/// Every request shares one registry, so the kind only decides what a refused route says (not here to a request for
+/// content, uninterested to an offer of it) and which codes only FETCH carries.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Kind {
+    Subscribe,
+    Fetch,
+    Publish,
+    PublishNamespace,
+    SubscribeNamespace,
+    TrackStatus,
+}
+
+const INTERNAL_ERROR: u64 = 0x0;
+const UNAUTHORIZED: u64 = 0x1;
+const TIMEOUT: u64 = 0x2;
+/// The endpoint does not implement this request at all, as opposed to refusing this one.
+pub const NOT_SUPPORTED: u64 = 0x3;
+const MALFORMED_AUTH_TOKEN: u64 = 0x4;
+const EXPIRED_AUTH_TOKEN: u64 = 0x5;
+const GOING_AWAY: u64 = 0x6;
+/// The endpoint is overloaded and cannot process the request.
+pub const EXCESSIVE_LOAD: u64 = 0x9;
+const DOES_NOT_EXIST: u64 = 0x10;
+const INVALID_RANGE: u64 = 0x11;
+const MALFORMED_TRACK: u64 = 0x12;
+/// A second subscription to a track the peer already subscribes to.
+pub const DUPLICATE_SUBSCRIPTION: u64 = 0x19;
+const UNINTERESTED: u64 = 0x20;
+/// A joining FETCH named no active subscription. Removed from the registry in draft-22.
+pub const INVALID_JOINING_REQUEST_ID: u64 = 0x32;
+/// The track holds a Mandatory Track Property the endpoint does not understand.
+pub const UNSUPPORTED_EXTENSION: u64 = 0x33;
+/// A Range Filter exceeds MAX_FILTER_RANGES (draft-22 and later).
+pub const INVALID_FILTER: u64 = 0x36;
+
+/// The backoff that a refused token starts from, in milliseconds.
+pub const RETRY_INITIAL_MILLIS: u64 = 1000;
+
+/// What a refusal says about the credential, if it is about that. UNAUTHORIZED can deny just the path.
+pub fn token_refusal(code: u64) -> Option<SessionError> {
+    match code {
+        EXPIRED_AUTH_TOKEN => Some(SessionError::Expired),
+        MALFORMED_AUTH_TOKEN => Some(SessionError::MalformedAuthToken),
+        _ => None,
+    }
+}
+
+/// The code to reject a request with.
+///
+/// Lossy on purpose: an error says what went wrong here, while the registry is what the peer can act on. A condition that
+/// the draft does not register for this request is INTERNAL_ERROR too, rather than another draft's number.
+pub fn to_code(err: &Error, kind: Kind) -> u64 {
+    match err {
+        Error::Session(SessionError::Unauthorized) | Error::Stream(StreamError::Unauthorized) => UNAUTHORIZED,
+        Error::Expired | Error::Session(SessionError::Expired) => EXPIRED_AUTH_TOKEN,
+        Error::Timeout | Error::Stream(StreamError::DeliveryTimeout) | Error::Session(SessionError::Timeout) => TIMEOUT,
+        Error::Stream(StreamError::NotSupported)
+        | Error::Version
+        | Error::Decode(DecodeError::MultipleAuthTokens)
+        | Error::Session(SessionError::Version | SessionError::Unsupported) => NOT_SUPPORTED,
+        Error::Stream(StreamError::NotFound | StreamError::Skip) => DOES_NOT_EXIST,
+        Error::InvalidRange => match kind {
+            Kind::Fetch => INVALID_RANGE,
+            _ => INTERNAL_ERROR,
+        },
+        // A path with no route is one we will not carry. A subscriber that asked for it needs to know that we do not have
+        // it. Only the requests that offer content say UNINTERESTED.
+        Error::Stream(StreamError::Unroutable) => match kind {
+            Kind::Subscribe | Kind::Fetch | Kind::TrackStatus => DOES_NOT_EXIST,
+            Kind::Publish | Kind::PublishNamespace | Kind::SubscribeNamespace => UNINTERESTED,
+        },
+        Error::Decode(DecodeError::MalformedAuthToken) => MALFORMED_AUTH_TOKEN,
+        // Our own parse failure is, from the peer's side, a malformed track.
+        Error::Decode(_)
+        | Error::BoundsExceeded(_)
+        | Error::MalformedTrack
+        | Error::Stream(StreamError::MalformedTrack) => MALFORMED_TRACK,
+        Error::GoingAway | Error::Stream(StreamError::GoingAway) => GOING_AWAY,
+        _ => INTERNAL_ERROR,
+    }
+}
+
+/// The code to refuse a track whose properties ingress refused. A Mandatory Track Property keeps its own.
+pub fn to_refused_code(refused: Refused, kind: Kind) -> u64 {
+    match refused {
+        Refused::Extension => UNSUPPORTED_EXTENSION,
+        Refused::Unsupported => to_code(&Error::Stream(StreamError::NotSupported), kind),
+    }
+}
+
+/// The Retry Interval, in milliseconds, for a refusal with `err` that reads `code` on the wire. 0 asks the peer never to
+/// retry.
+pub fn retry_interval(err: &Error, code: u64) -> u64 {
+    let is_open = matches!(code, INTERNAL_ERROR | DOES_NOT_EXIST | GOING_AWAY);
+    if code == EXCESSIVE_LOAD || (is_open && err.retryable()) { RETRY_INITIAL_MILLIS } else { 0 }
+}
+
+/// Reads the code of a rejection received on the negotiated draft. One that the draft does not assign for this request
+/// stays [`Error::Remote`].
+pub fn from_code(code: u64, kind: Kind, version: Version) -> Error {
+    match code {
+        UNAUTHORIZED => Error::Stream(StreamError::Unauthorized),
+        TIMEOUT => Error::Timeout,
+        NOT_SUPPORTED | UNSUPPORTED_EXTENSION => Error::Stream(StreamError::NotSupported),
+        EXPIRED_AUTH_TOKEN => Error::Expired,
+        DOES_NOT_EXIST => Error::Stream(StreamError::NotFound),
+        INVALID_RANGE if matches!(kind, Kind::Fetch) => Error::InvalidRange,
+        // Draft 18's name for what later drafts call DOES_NOT_EXIST on a joining FETCH.
+        INVALID_JOINING_REQUEST_ID if matches!(kind, Kind::Fetch) && matches!(version, Version::Draft18) => {
+            Error::Stream(StreamError::NotFound)
+        }
+        UNINTERESTED => Error::Stream(StreamError::Unroutable),
+        MALFORMED_TRACK => Error::MalformedTrack,
+        GOING_AWAY => Error::GoingAway,
+        _ => Error::Remote(u32::try_from(code).unwrap_or(u32::MAX)),
+    }
+}

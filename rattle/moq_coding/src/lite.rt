@@ -1,0 +1,511 @@
+//! The versions of moq-lite, and its code for closing a session.
+
+use std::fmt;
+
+use crate::{SessionError, Timescale};
+use crate::coding::Form;
+
+/// A lite protocol version.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
+pub enum Version {
+    Lite01,
+    Lite02,
+    Lite03,
+    Lite04,
+    /// lite-05. Adds the TRACK stream (immutable per-track properties incl.
+    /// timescale), zigzag-delta timestamps in per-frame headers, and drops
+    /// SUBSCRIBE_OK/FETCH_OK.
+    Lite05,
+    /// Lite-06. Adds announce ids: each `active` ANNOUNCE_BROADCAST
+    /// implicitly assigns the next ordinal, and `ended`/`restart` reference that id
+    /// instead of repeating the path. Also adds the route cost carried alongside the
+    /// hop chain, ranking above hop count in route selection. Advertised over ALPN
+    /// as `moq-lite-06`.
+    Lite06,
+    /// Lite-07. Adds the hidden opt-in to ANNOUNCE_REQUEST: without it, a route with
+    /// a `.`-prefixed segment below the requested prefix is left out. SUBSCRIBE_DROP
+    /// accounts for every group the subscription will not deliver.
+    /// ANNOUNCE_START may copy a path head from a live
+    /// announcement on the same stream, and name a Route ID in place of the hop chain.
+    /// Adds the Auth Stream. SUBSCRIBE carries a list of ranges.
+    Lite07,
+    /// Lite-08, still work in progress: advertised over ALPN as `moq-lite-08-wip` and
+    /// only when a caller names it. Metadata frames carry timestamps without lengths.
+    Lite08,
+}
+
+// Feature predicates list the old versions explicitly, so a future version falls
+// forward to the newest behavior.
+impl Version {
+    pub fn meta_format(self) -> Option<crate::Format>
+        ensures { specs.is_some result ≡ specs.since_7 self }
+    {
+        match self {
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06 => None,
+            Self::Lite07 => Some(crate::Format::Sizes),
+            _ => Some(crate::Format::Times),
+        }
+    }
+
+    /// Whether SETUP recognizes the Implementation parameter.
+    pub fn has_implementation(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether SUBSCRIBE_START carries the publisher's largest (group, frame), which a
+    /// subscriber takes as where the live feed is. Added in lite-07; an earlier answer
+    /// says nothing about the live edge.
+    pub fn has_largest(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether the version has lite-05's dedicated TRACK stream and related stream
+    /// layout changes.
+    ///
+    /// This is the common feature boundary for TRACK_INFO,
+    /// SUBSCRIBE_START/END, and per-frame timestamp prefixes.
+    pub fn has_track_stream(self) -> bool
+        ensures { result ≡ specs.since_5 self }
+    {
+        !matches!(self, Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04)
+    }
+
+    /// Whether the session serves the FETCH control stream (0x3). Present in lite-05 and
+    /// lite-06 only; lite-07 removes FETCH in favor of bounded SUBSCRIBE ranges.
+    pub fn has_fetch(self) -> bool
+        ensures { result ≡ specs.since_5 self && not (specs.since_7 self) }
+    {
+        matches!(self, Self::Lite05 | Self::Lite06)
+    }
+
+    /// Whether the PROBE message carries the RTT field. Added in lite-04; lite-03
+    /// carries the bitrate alone, so a report with only an RTT to give says nothing
+    /// there and must not be sent.
+    pub fn has_probe_rtt(self) -> bool
+        ensures { result ≡ specs.since_4 self }
+    {
+        !matches!(self, Self::Lite01 | Self::Lite02 | Self::Lite03)
+    }
+
+    /// Whether the session opens a unidirectional Setup Stream carrying a single SETUP
+    /// message (capabilities + optional Path). Added in lite-05; the older bidirectional
+    /// setup exchange (Lite01/02) and the no-setup drafts (Lite03/04) don't use it.
+    pub fn has_setup_stream(self) -> bool
+        ensures { result ≡ specs.since_5 self }
+    {
+        !matches!(self, Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04)
+    }
+
+    /// Whether the session may carry unreliable QUIC datagrams (lite-05 §6.4): single-frame
+    /// groups on lite-05/06, a datagram track's datagrams on lite-07, which adds a leading
+    /// type. Older than lite-05 never sends or accepts datagrams.
+    pub fn has_datagrams(self) -> bool
+        ensures { result ≡ specs.since_5 self }
+    {
+        !matches!(self, Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04)
+    }
+
+    /// Whether a subscriber subscribes to a datagram track through its own Datagrams Stream
+    /// (0x9), whose datagrams carry the datagram track's own sequence and a leading type.
+    /// Added in lite-07; earlier versions carry single-frame groups as datagrams on a
+    /// SUBSCRIBE subscription.
+    pub fn has_datagram_tracks(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether announce streams begin with ANNOUNCE_OK and omit the sender's origin
+    /// from each announcement's hop chain. Added in lite-05.
+    pub fn has_announce_ok(self) -> bool
+        ensures { result ≡ specs.since_5 self }
+    {
+        !matches!(self, Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04)
+    }
+
+    /// Whether the session supports the GOAWAY control stream (0x5) for graceful
+    /// shutdown and migration. Added in lite-04.
+    pub fn has_goaway(self) -> bool
+        ensures { result ≡ specs.since_4 self }
+    {
+        !matches!(self, Self::Lite01 | Self::Lite02 | Self::Lite03)
+    }
+
+    /// Whether either endpoint may open an Auth Stream (0x7) to present a token and
+    /// learn its grant. Added in lite-07.
+    pub fn has_auth(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether a subscriber may open a Tracks Stream (0x8) to list a broadcast's
+    /// tracks. Added in lite-07.
+    pub fn has_tracks(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether announcements carry implicit announce ids: each `active`
+    /// ANNOUNCE_BROADCAST assigns the next per-stream ordinal, and `ended`/`restart`
+    /// reference that id instead of repeating the path. Added in lite-06.
+    pub fn has_announce_id(self) -> bool
+        ensures { result ≡ specs.since_6 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05
+        )
+    }
+
+    /// Whether ANNOUNCE_REQUEST carries the Exclude Hop field: the subscriber's own
+    /// Hop ID, which the publisher uses to skip announces whose hop chain already
+    /// passed through the subscriber. Present in lite-04 and lite-05 only.
+    ///
+    /// The receiver's own reflected-announce check drops those announces anyway (and
+    /// catches loops of any length, not just the two-hop case), so lite-06 drops the
+    /// field and keeps the check. Lite-06 also declares the same identity session-wide
+    /// in the SETUP `Hop` parameter, which filters announcements and subscriptions
+    /// alike rather than one announce stream.
+    ///
+    /// Unlike the gates above, this lists the versions that *have* the field: it was
+    /// removed rather than added, so future versions default to not carrying it.
+    pub fn has_exclude_hop(self) -> bool
+        ensures { result ≡ specs.since_4 self && not (specs.since_6 self) }
+    {
+        matches!(self, Self::Lite04 | Self::Lite05)
+    }
+
+    /// Whether SUBSCRIBE, SUBSCRIBE_UPDATE, FETCH, and GROUP carry frame indices
+    /// alongside their group keys, so a subscription or fetch can start partway through a
+    /// group. Added in lite-06; lite-07 bounds a range's start or end at a Position.
+    ///
+    /// Older versions only address whole groups, so a route change has to wait for the
+    /// next group before it can resume.
+    pub fn has_frame_bounds(self) -> bool
+        ensures { result ≡ specs.since_6 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05
+        )
+    }
+
+    /// Whether SUBSCRIBE and SUBSCRIBE_UPDATE carry the subscriber's `Group Order`.
+    /// Added in lite-07; an earlier subscription is served newest first.
+    pub fn has_order(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether SUBSCRIBE and SUBSCRIBE_UPDATE carry a list of ranges, each end absolute,
+    /// relative to the latest group, or at a presentation time. Added in lite-07; an earlier
+    /// subscription carries one span with absolute ends.
+    pub fn has_ranges(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether this version's SUBSCRIBE, SUBSCRIBE_UPDATE, SUBSCRIBE_OK, and TRACK_INFO
+    /// carry the retired `Ordered` byte.
+    ///
+    /// These drafts are served newest first whatever the byte says, so it is written as 0
+    /// and ignored on read rather than shifting every field behind it. Lite-07's
+    /// `Group Order` (see [`Self::has_order`]) is a new field, not this one.
+    pub fn has_group_order(self) -> bool
+        ensures { result ≡ not (specs.since_6 self) }
+    {
+        match self {
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 => true,
+            Self::Lite06 | Self::Lite07 | Self::Lite08 => false,
+        }
+    }
+
+    /// Whether SUBSCRIBE's `Group Start` is an absolute floor the publisher resolves a
+    /// start from: the raw minimum group key (default 0), with `Subscriber Max Age`
+    /// as the only gate on how far back delivery begins. Changed in lite-06.
+    ///
+    /// Older versions encode `Group Start` as the key + 1, with 0 meaning the
+    /// latest group, so an absent start there pins the cursor to the live edge instead
+    /// of resolving it from the budget.
+    pub fn resolves_start(self) -> bool
+        ensures { result ≡ specs.since_6 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05
+        )
+    }
+
+    /// Whether a copy's fills stop at the start its publisher resolved from the budget (lite-06)
+    /// or pinned to the live edge (lite-05). Their copies are scale-less, so nothing judges a
+    /// group below that start against a reader's budget.
+    pub fn fills_from_start(self) -> bool
+        ensures { result ≡ specs.since_5 self && not (specs.since_7 self) }
+    {
+        self.has_track_stream() && !self.has_largest()
+    }
+
+    /// Whether subscription completion waits for the subscriber's FIN, which it sends once
+    /// its tail accounting settles. SUBSCRIBE_END says which groups are owed, so that is
+    /// prompt from lite-05; before it, only the subscriber's grace settles the tail.
+    pub fn waits_for_subscriber_fin(self) -> bool
+        ensures { result ≡ specs.since_5 self }
+    {
+        self.has_track_stream()
+    }
+
+    /// Whether the Subscribe Stream stays open past SUBSCRIBE_END and past a covered
+    /// bounded subscription, so a SUBSCRIBE_UPDATE can still reach the track's history.
+    /// The subscriber FINs once it wants nothing more, and the publisher FINs in reply.
+    /// Added in lite-07; before it the publisher FINs once the track ends.
+    pub fn keeps_subscribe_open(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        self.has_ranges()
+    }
+
+    /// Whether ANNOUNCE_START may copy a path head from a live
+    /// announcement on the same stream. Added in lite-07.
+    pub fn has_announce_compression(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether TRACK_INFO carries the compression flag, and a compressed Track's FRAME
+    /// its inflated size. Added in lite-07; an earlier peer receives the
+    /// frames inflated.
+    pub fn has_compression(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether FRAME leads with its `Payload Length`, the payload size plus one. Added in
+    /// lite-07; an earlier FRAME ends its header with the payload size.
+    pub fn has_length_first(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether a Group or Fetch Stream ends a finished group with GROUP_END, its end counted
+    /// from the stream's last timestamp, and a closed one with a bare FIN, and counts its
+    /// first FRAME's unsigned timestamp delta from the group's start. Added in lite-07; earlier
+    /// versions end every group with a bare FIN and zigzag-encode signed deltas from 0.
+    pub fn has_group_end(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether a publisher over a transport with RESET_STREAM_AT resets an opened Group Stream
+    /// reliably, still delivering its GROUP header, which then accounts for the group, so no
+    /// SUBSCRIBE_DROP names it. Added in lite-07; earlier versions, and any transport without
+    /// it, name every group whose stream failed in SUBSCRIBE_DROP.
+    pub fn has_reliable_reset(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether SUBSCRIBE_DROP carries `Group Start` and an exclusive
+    /// `Group End` past it. Added in lite-07; earlier versions carry an inclusive `Group End`.
+    pub fn has_group_span(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether a subscription gives groups up as SUBSCRIBE_DROP, SUBSCRIBE_SKIP (keys declared
+    /// never produced), or SUBSCRIBE_OLD (stale under a `Max Age`), each scoped as its own. Added
+    /// in lite-07; earlier versions carry only a drop, which reads as stale.
+    pub fn has_skip(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether announcements carry their identity and epoch, and track requests the
+    /// identity they pin. Added in lite-07. Older versions carry nothing, so the
+    /// receiving session mints an identity for each announcement.
+    pub fn has_identity(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether a session may negotiate the `ietf` extension (draft-lcurley-moq-ietf), which
+    /// carries moq-transport object state between relays. Added on lite-07; published
+    /// versions get no framing changes.
+    pub fn has_ietf(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether each endpoint says everything about discovery and routing on one
+    /// unidirectional Announce Stream: ANNOUNCE_REQUEST edits of the prefixes it wants,
+    /// and ANNOUNCE_OK, the claims, and SYNCED answering its peer's, with ROUTE,
+    /// ROUTE_END, DEAD, DRAIN, and ANNOUNCE_FLOOR between two routing nodes. A claim
+    /// carries a chain in place of a hop chain, ANNOUNCE_OK carries no Hop ID, SETUP a
+    /// Node ID only from a routing node, and requests name the node announcing their
+    /// claim. Added in lite-07.
+    pub fn has_routes(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether TRACK_INFO carries the refresh ratio and SUBSCRIBE_UPDATE a wanted group,
+    /// so a join at any hop reaches the publisher. Added in lite-07; older peers see a
+    /// track that never refreshes.
+    pub fn has_refresh(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether discovery streams end their initial set with SYNCED rather than a count.
+    pub fn has_synced(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
+    }
+
+    /// Whether announcements carry the route cost: the marginal cost of pulling
+    /// the broadcast via this route, accumulated per link. Added in lite-06.
+    /// Older versions carry nothing, so a received route stays at zero and ranks
+    /// on hop count alone, exactly as before.
+    pub fn has_route_cost(self) -> bool
+        ensures { result ≡ specs.since_6 self }
+    {
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05
+        )
+    }
+
+    /// Whether SUBSCRIBE carries a `Meta` byte, and a metadata subscription's FRAMEs their
+    /// header alone. Added in lite-07; an earlier subscription always carries the payload.
+    pub fn has_meta(self) -> bool
+        ensures { result ≡ specs.since_7 self }
+    {
+        self.meta_format().is_some()
+    }
+
+    /// The timescale the wire carries for a track with `timescale`, or `None` when its
+    /// frames or datagrams carry no timestamp.
+    ///
+    /// Lite05 and Lite06 always carry one, and those published drafts treat a TRACK_INFO
+    /// `Timescale` of 0 as invalid, so their wire forces a scale-less track to declare
+    /// milliseconds. Its frames and datagrams then carry 0, which receivers drop.
+    pub fn wire_timescale(self, timescale: Option<Timescale>) -> Option<Timescale> {
+        match self {
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 => None,
+            Self::Lite05 | Self::Lite06 => Some(timescale.unwrap_or(Timescale::MILLI)),
+            _ => timescale,
+        }
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lite01 => f.write_str("moq-lite-01"),
+            Self::Lite02 => f.write_str("moq-lite-02"),
+            Self::Lite03 => f.write_str("moq-lite-03"),
+            Self::Lite04 => f.write_str("moq-lite-04"),
+            Self::Lite05 => f.write_str("moq-lite-05"),
+            Self::Lite06 => f.write_str("moq-lite-06"),
+            Self::Lite07 => f.write_str("moq-lite-07"),
+            Self::Lite08 => f.write_str("moq-lite-08-wip"),
+        }
+    }
+}
+
+impl Version {
+    /// How this version lays out a varint.
+    pub fn form(self) -> Form {
+        // Lite-07 is reached through its ALPN or a SETUP hand-off, so the form is known before the first byte of any
+        // lite-07 stream.
+        match self {
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06 => Form::Quic,
+            _ => Form::LeadingOnes,
+        }
+    }
+}
+
+/// The code to close a moq-lite session with.
+pub fn to_session_code(error: &SessionError) -> u32 {
+    match error {
+        // moq-lite's own range is assigned only by its tables; a code from elsewhere must not pick up a meaning there.
+        SessionError::Unknown(0x30..=0x3f) => SessionError::Internal.to_code(),
+        error => error.to_code(),
+    }
+}

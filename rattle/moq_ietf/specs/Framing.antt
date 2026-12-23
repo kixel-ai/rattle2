@@ -1,0 +1,19 @@
+-- A message's length before its body.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.moq_coding.specs use Form, is_latest, two_bytes, varint
+from Rattle.moq_coding.types use ietf-Version as Version
+from native.List use length
+from std.Bool use cond
+from std.List use List, ◌++◌
+
+-- Draft-23 made it a varint.
+abbrev pub message_length : Version → Form → ℕ → List ℕ
+message_length version form len = cond (is_latest version) (varint form len) (two_bytes len)
+
+abbrev pub framed : Version → Form → List ℕ → List ℕ
+framed version form body = message_length version form (length body) ++ body
+
+-- A message can have this body.
+abbrev pub IsBody : List ℕ → Type 0
+IsBody body = length body ≤ 0xffff

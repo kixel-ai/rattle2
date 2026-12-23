@@ -1,0 +1,555 @@
+-- The goals of the fields that messages share.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Fields ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_coding.specs use flag, from_option, optional, prefixed, varint
+from Rattle.moq_coding.specs.Lemmas.Varints use not_empty, same_hop, small
+use Rattle.moq_lite.crate.needs as needs
+from Rattle.moq_lite.specs.Fields use control_type, data_type, estimate, groups, has_excluded, last_group, node, or_zero, pin
+from Rattle.moq_lite.specs.Messages use datagram_type, sent_sequence
+from Rattle.moq_lite.types use
+    Announce, Auth, Datagrams, Empty, Fetch, Goaway, Group, Largest, Probe, Session, Setup, Subscribe, Track, Tracks,
+    Unknown
+from std.Bool use cond, false, true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use sym, ◌≡◌
+
+pub announce-decode_exclude-returns-in_err-varint-clause-inverse {𝓁} : needs.announce-decode_exclude-returns-in_err-varint-clause-inverse-goal {𝓁}
+announce-decode_exclude-returns-in_err-varint-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse it.id [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub announce-decode_exclude-returns-clause-inverse {𝓁} : needs.announce-decode_exclude-returns-clause-inverse-goal {𝓁}
+announce-decode_exclude-returns-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse it.id [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub fetch-decode_frames-returns-in_err-varint_opt-clause-inverse {𝓁} : needs.fetch-decode_frames-returns-in_err-varint_opt-clause-inverse-goal {𝓁}
+fetch-decode_frames-returns-in_err-varint_opt-clause-inverse known start end is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-start.ensures.inverse start ((varint form (from_option end)) ++ []) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.varint_opt.ensures.inverse end [] (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub fetch-decode_frames-returns-clause-inverse {𝓁} : needs.fetch-decode_frames-returns-clause-inverse-goal {𝓁}
+fetch-decode_frames-returns-clause-inverse known start end is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-start.ensures.inverse start ((varint form (from_option end)) ++ []) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.varint_opt.ensures.inverse end [] (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub group-decode_frame_start-returns-clause-inverse {𝓁} : needs.group-decode_frame_start-returns-clause-inverse-goal {𝓁}
+group-decode_frame_start-returns-clause-inverse known start is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse start [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub identity-decode_pin-returns-in_err-bytes-clause-inverse {𝓁} : needs.identity-decode_pin-returns-in_err-bytes-clause-inverse-goal {𝓁}
+identity-decode_pin-returns-in_err-bytes-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse [] ((0 ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+identity-decode_pin-returns-in_err-bytes-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse it.text ((flag it.minted ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub identity-decode_pin-returns-in_err-minted-clause-inverse {𝓁} : needs.identity-decode_pin-returns-in_err-minted-clause-inverse-goal {𝓁}
+identity-decode_pin-returns-in_err-minted-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse [] ((0 ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    let two = known.bool-minted.ensures.inverse false rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+identity-decode_pin-returns-in_err-minted-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse it.text ((flag it.minted ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.bool-minted.ensures.inverse it.minted rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub identity-decode_pin-returns-then-not-minted-clause-inverse {𝓁} : needs.identity-decode_pin-returns-then-not-minted-clause-inverse-goal {𝓁}
+identity-decode_pin-returns-then-not-minted-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse [] ((0 ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    let two = known.bool-minted.ensures.inverse false rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+identity-decode_pin-returns-then-not-minted-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse it.text ((flag it.minted ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.bool-minted.ensures.inverse it.minted rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub identity-decode_pin-returns-in_err-decode-clause-inverse {𝓁} : needs.identity-decode_pin-returns-in_err-decode-clause-inverse-goal {𝓁}
+identity-decode_pin-returns-in_err-decode-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse [] ((0 ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    let two = known.bool-minted.ensures.inverse false rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+identity-decode_pin-returns-in_err-decode-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse it.text ((flag it.minted ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.bool-minted.ensures.inverse it.minted rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub identity-decode_pin-returns-clause-inverse {𝓁} : needs.identity-decode_pin-returns-clause-inverse-goal {𝓁}
+identity-decode_pin-returns-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse [] ((0 ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    let two = known.bool-minted.ensures.inverse false rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+identity-decode_pin-returns-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.bytes-bytes.ensures.inverse it.text ((flag it.minted ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.bool-minted.ensures.inverse it.minted rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub identity-decode_node-returns-in_err-varint-clause-inverse {𝓁} : needs.identity-decode_node-returns-in_err-varint-clause-inverse-goal {𝓁}
+identity-decode_node-returns-in_err-varint-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+identity-decode_node-returns-in_err-varint-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse it.relay.id ((flag it.marked ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub identity-decode_node-returns-else-new-clause-inverse {𝓁} : needs.identity-decode_node-returns-else-new-clause-inverse-goal {𝓁}
+identity-decode_node-returns-else-new-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+identity-decode_node-returns-else-new-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse it.relay.id ((flag it.marked ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub identity-decode_node-returns-in_err-bool-clause-inverse {𝓁} : needs.identity-decode_node-returns-in_err-bool-clause-inverse-goal {𝓁}
+identity-decode_node-returns-in_err-bool-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+identity-decode_node-returns-in_err-bool-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse it.relay.id ((flag it.marked ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.bool.ensures.inverse it.marked rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub identity-decode_node-returns-clause-inverse {𝓁} : needs.identity-decode_node-returns-clause-inverse-goal {𝓁}
+identity-decode_node-returns-clause-inverse known none rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse 0 rest (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+identity-decode_node-returns-clause-inverse known (some it) rest is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse it.relay.id ((flag it.marked ∷ []) ++ rest) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.bool.ensures.inverse it.marked rest (grind (auto, append_assoc, append-nil, one))  in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub probe-decode_rtt-returns-in_err-varint-clause-inverse {𝓁} : needs.probe-decode_rtt-returns-in_err-varint-clause-inverse-goal {𝓁}
+probe-decode_rtt-returns-in_err-varint-clause-inverse known rtt is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (estimate rtt) [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub probe-decode_rtt-returns-clause-inverse {𝓁} : needs.probe-decode_rtt-returns-clause-inverse-goal {𝓁}
+probe-decode_rtt-returns-clause-inverse known rtt is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (estimate rtt) [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse {𝓁} : needs.stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Session rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Session) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Session) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Announce rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Announce) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Subscribe rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Subscribe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Subscribe) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Fetch rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Fetch) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Fetch) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Probe rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Probe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Probe) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Goaway rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Goaway) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Goaway) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Track rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Track) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Track) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Auth rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Auth) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Auth) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Tracks rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Tracks) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Tracks) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-in_err-varint-clause-inverse known Datagrams rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Datagrams) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Datagrams) omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub stream-impl-ControlType-decode-returns-clause-inverse {𝓁} : needs.stream-impl-ControlType-decode-returns-clause-inverse-goal {𝓁}
+stream-impl-ControlType-decode-returns-clause-inverse known Session rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Session) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Session) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Announce rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Announce) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Subscribe rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Subscribe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Subscribe) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Fetch rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Fetch) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Fetch) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Probe rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Probe) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Probe) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Goaway rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Goaway) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Goaway) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Track rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Track) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Track) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Auth rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Auth) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Auth) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Tracks rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Tracks) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Tracks) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-ControlType-decode-returns-clause-inverse known Datagrams rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (control_type Datagrams) rest (grind (auto, append_assoc, append-nil)) (small form (control_type Datagrams) omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub stream-impl-DataType-decode-returns-in_err-varint-clause-inverse {𝓁} : needs.stream-impl-DataType-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
+stream-impl-DataType-decode-returns-in_err-varint-clause-inverse known Group rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (data_type Group) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Group) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-DataType-decode-returns-in_err-varint-clause-inverse known Setup rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (data_type Setup) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Setup) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-DataType-decode-returns-in_err-varint-clause-inverse known Announce rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (data_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Announce) omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub stream-impl-DataType-decode-returns-clause-inverse {𝓁} : needs.stream-impl-DataType-decode-returns-clause-inverse-goal {𝓁}
+stream-impl-DataType-decode-returns-clause-inverse known Group rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (data_type Group) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Group) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-DataType-decode-returns-clause-inverse known Setup rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (data_type Setup) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Setup) omega) in
+    grind (auto, append_assoc, append-nil, one)
+stream-impl-DataType-decode-returns-clause-inverse known Announce rest is =
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (data_type Announce) rest (grind (auto, append_assoc, append-nil)) (small form (data_type Announce) omega) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub track-decode_timescale-returns-in_err-units-clause-inverse {𝓁} : needs.track-decode_timescale-returns-in_err-units-clause-inverse-goal {𝓁}
+track-decode_timescale-returns-in_err-units-clause-inverse known none is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse 0 [] (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+track-decode_timescale-returns-in_err-units-clause-inverse known (some it) is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse it.units [] (grind (auto, append_assoc, append-nil)) (small form it.units (grind (fits))) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub track-decode_timescale-returns-then-units-eq0-clause-inverse {𝓁} : needs.track-decode_timescale-returns-then-units-eq0-clause-inverse-goal {𝓁}
+track-decode_timescale-returns-then-units-eq0-clause-inverse known none is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse 0 [] (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+track-decode_timescale-returns-then-units-eq0-clause-inverse known (some it) is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse it.units [] (grind (auto, append_assoc, append-nil)) (small form it.units (grind (fits))) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub track-decode_timescale-returns-else-new-clause-inverse {𝓁} : needs.track-decode_timescale-returns-else-new-clause-inverse-goal {𝓁}
+track-decode_timescale-returns-else-new-clause-inverse known none is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse 0 [] (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+track-decode_timescale-returns-else-new-clause-inverse known (some it) is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse it.units [] (grind (auto, append_assoc, append-nil)) (small form it.units (grind (fits))) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub track-decode_timescale-returns-clause-inverse {𝓁} : needs.track-decode_timescale-returns-clause-inverse-goal {𝓁}
+track-decode_timescale-returns-clause-inverse known none is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse 0 [] (grind (auto, append_assoc, append-nil)) (small form 0 omega) in
+    grind (auto, append_assoc, append-nil, one)
+track-decode_timescale-returns-clause-inverse known (some it) is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint-units.ensures.inverse it.units [] (grind (auto, append_assoc, append-nil)) (small form it.units (grind (fits))) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub group-undelta-returns-then-unsigned-clause-inverse {𝓁} : needs.group-undelta-returns-then-unsigned-clause-inverse-goal {𝓁}
+group-undelta-returns-then-unsigned-clause-inverse known to fits after is = grind auto
+
+pub announce-impl-Message-a-for-AnnounceRequest-decode_msg-returns-in_err-decode_exclude {𝓁} : needs.announce-impl-Message-a-for-AnnounceRequest-decode_msg-returns-in_err-decode_exclude-goal {𝓁}
+announce-impl-Message-a-for-AnnounceRequest-decode_msg-returns-in_err-decode_exclude known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let hop = same_hop known.args.r.old.form msg.exclude_hop (grind (fits)) in
+    let one = known.decode_path-prefix.ensures.inverse msg.prefix.text (cond (has_excluded known.args.version) (varint form msg.exclude_hop.id) []) (grind (auto, append_assoc, append-nil, hop)) (grind auto) (grind auto) in
+    let two = known.decode_exclude.ensures.inverse msg.exclude_hop (grind (auto, append_assoc, append-nil, hop, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, hop, one, two); }
+
+pub announce-impl-Message-a-for-AnnounceRequest-decode_msg-returns {𝓁} : needs.announce-impl-Message-a-for-AnnounceRequest-decode_msg-returns-goal {𝓁}
+announce-impl-Message-a-for-AnnounceRequest-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let hop = same_hop known.args.r.old.form msg.exclude_hop (grind (fits)) in
+    let one = known.decode_path-prefix.ensures.inverse msg.prefix.text (cond (has_excluded known.args.version) (varint form msg.exclude_hop.id) []) (grind (auto, append_assoc, append-nil, hop)) (grind auto) (grind auto) in
+    let two = known.decode_exclude.ensures.inverse msg.exclude_hop (grind (auto, append_assoc, append-nil, hop, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, hop, one, two); }
+
+pub announce-impl-Message-a-for-AnnounceOk-decode_msg-returns-in_err-varint {𝓁} : needs.announce-impl-Message-a-for-AnnounceOk-decode_msg-returns-in_err-varint-goal {𝓁}
+announce-impl-Message-a-for-AnnounceOk-decode_msg-returns-in_err-varint known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let hop = same_hop known.args.r.old.form msg.origin (grind (fits)) in
+    let one = known.varint.ensures.inverse msg.origin.id ((varint form (msg.active)) ++ []) (grind (auto, append_assoc, append-nil, hop)) (grind (fits)) in
+    grind (auto, append_assoc, append-nil, hop, one); }
+
+pub announce-impl-Message-a-for-AnnounceOk-decode_msg-returns-in_err-varint-2 {𝓁} : needs.announce-impl-Message-a-for-AnnounceOk-decode_msg-returns-in_err-varint-2-goal {𝓁}
+announce-impl-Message-a-for-AnnounceOk-decode_msg-returns-in_err-varint-2 known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let hop = same_hop known.args.r.old.form msg.origin (grind (fits)) in
+    let one = known.varint.ensures.inverse msg.origin.id ((varint form (msg.active)) ++ []) (grind (auto, append_assoc, append-nil, hop)) (grind (fits)) in
+    let two = known.varint-2.ensures.inverse msg.active [] (grind (auto, append_assoc, append-nil, one)) (grind (fits, auto, one)) in
+    grind (auto, append_assoc, append-nil, hop, one, two); }
+
+pub announce-impl-Message-a-for-AnnounceOk-decode_msg-returns {𝓁} : needs.announce-impl-Message-a-for-AnnounceOk-decode_msg-returns-goal {𝓁}
+announce-impl-Message-a-for-AnnounceOk-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let hop = same_hop known.args.r.old.form msg.origin (grind (fits)) in
+    let one = known.varint.ensures.inverse msg.origin.id ((varint form (msg.active)) ++ []) (grind (auto, append_assoc, append-nil, hop)) (grind (fits)) in
+    let two = known.varint-2.ensures.inverse msg.active [] (grind (auto, append_assoc, append-nil, one)) (grind (fits, auto, one)) in
+    grind (auto, append_assoc, append-nil, hop, one, two); }
+
+pub auth-impl-Message-a-for-Auth-a-decode_msg-returns-in_err-bytes {𝓁} : needs.auth-impl-Message-a-for-Auth-a-decode_msg-returns-in_err-bytes-goal {𝓁}
+auth-impl-Message-a-for-Auth-a-decode_msg-returns-in_err-bytes known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.bytes.ensures.inverse msg.token.now [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub auth-impl-Message-a-for-Auth-a-decode_msg-returns {𝓁} : needs.auth-impl-Message-a-for-Auth-a-decode_msg-returns-goal {𝓁}
+auth-impl-Message-a-for-Auth-a-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.bytes.ensures.inverse msg.token.now [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub auth-impl-Message-a-for-AuthError-a-decode_msg-returns-in_err-str {𝓁} : needs.auth-impl-Message-a-for-AuthError-a-decode_msg-returns-in_err-str-goal {𝓁}
+auth-impl-Message-a-for-AuthError-a-decode_msg-returns-in_err-str known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-code.ensures.inverse msg.code ((prefixed form msg.reason.now) ++ []) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.str.ensures.inverse msg.reason [] (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two); }
+
+pub auth-impl-Message-a-for-AuthError-a-decode_msg-returns {𝓁} : needs.auth-impl-Message-a-for-AuthError-a-decode_msg-returns-goal {𝓁}
+auth-impl-Message-a-for-AuthError-a-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-code.ensures.inverse msg.code ((prefixed form msg.reason.now) ++ []) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.str.ensures.inverse msg.reason [] (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two); }
+
+pub goaway-impl-Message-a-for-Goaway-a-decode_msg-returns-in_err-str {𝓁} : needs.goaway-impl-Message-a-for-Goaway-a-decode_msg-returns-in_err-str-goal {𝓁}
+goaway-impl-Message-a-for-Goaway-a-decode_msg-returns-in_err-str known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.str.ensures.inverse msg.uri [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub goaway-impl-Message-a-for-Goaway-a-decode_msg-returns {𝓁} : needs.goaway-impl-Message-a-for-Goaway-a-decode_msg-returns-goal {𝓁}
+goaway-impl-Message-a-for-Goaway-a-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.str.ensures.inverse msg.uri [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub info-impl-Message-a-for-SessionInfo-decode_msg-returns-in_err-varint {𝓁} : needs.info-impl-Message-a-for-SessionInfo-decode_msg-returns-in_err-varint-goal {𝓁}
+info-impl-Message-a-for-SessionInfo-decode_msg-returns-in_err-varint known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (or_zero msg.bitrate) [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub info-impl-Message-a-for-SessionInfo-decode_msg-returns {𝓁} : needs.info-impl-Message-a-for-SessionInfo-decode_msg-returns-goal {𝓁}
+info-impl-Message-a-for-SessionInfo-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse (or_zero msg.bitrate) [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub subscribe-impl-Message-a-for-SubscribeEnd-decode_msg-returns-in_err-varint {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeEnd-decode_msg-returns-in_err-varint-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeEnd-decode_msg-returns-in_err-varint known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse msg.group [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub subscribe-impl-Message-a-for-SubscribeEnd-decode_msg-returns {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeEnd-decode_msg-returns-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeEnd-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint.ensures.inverse msg.group [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub subscribe-impl-Message-a-for-SubscribeStart-decode_msg-returns-in_err-group {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeStart-decode_msg-returns-in_err-group-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeStart-decode_msg-returns-in_err-group known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-group.ensures.inverse (or_zero msg.start) [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub subscribe-impl-Message-a-for-SubscribeStart-decode_msg-returns-then-not-has_ranges {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeStart-decode_msg-returns-then-not-has_ranges-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeStart-decode_msg-returns-then-not-has_ranges known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.varint-group.ensures.inverse (or_zero msg.start) [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub subscribe-impl-Message-a-for-SubscribeSkip-decode_msg-returns {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeSkip-decode_msg-returns-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeSkip-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.decode_groups.ensures.inverse msg.groups [] (grind (auto, append_assoc, append-nil)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one); }
+
+pub subscribe-impl-Message-a-for-SubscribeDrop-decode_msg-returns-in_err-varint {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeDrop-decode_msg-returns-in_err-varint-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeDrop-decode_msg-returns-in_err-varint known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.decode_groups-groups.ensures.inverse msg.groups ((varint form (0)) ++ []) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.varint.ensures.inverse 0 [] (grind (auto, append_assoc, append-nil, one)) (small known.borrow-decode_groups.new.form 0 omega) in
+    grind (auto, append_assoc, append-nil, one, two); }
+
+pub subscribe-impl-Message-a-for-SubscribeDrop-decode_msg-returns {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeDrop-decode_msg-returns-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeDrop-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.decode_groups-groups.ensures.inverse msg.groups ((varint form (0)) ++ []) (grind (auto, append_assoc, append-nil)) (grind auto) in
+    let two = known.varint.ensures.inverse 0 [] (grind (auto, append_assoc, append-nil, one)) (small known.borrow-decode_groups.new.form 0 omega) in
+    grind (auto, append_assoc, append-nil, one, two); }
+
+pub track-impl-Message-a-for-Track-a-decode_msg-returns-in_err-str {𝓁} : needs.track-impl-Message-a-for-Track-a-decode_msg-returns-in_err-str-goal {𝓁}
+track-impl-Message-a-for-Track-a-decode_msg-returns-in_err-str known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.decode_path-broadcast.ensures.inverse msg.broadcast.text ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ []))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind auto) in
+    let two = known.decode_pin-identity.ensures.inverse msg.identity ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ [])) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.decode_node-node.ensures.inverse msg.node ((prefixed form msg.track.now) ++ []) (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    let four = known.str.ensures.inverse msg.track [] (grind (auto, append_assoc, append-nil, three)) (grind auto) in
+    grind (auto, append_assoc, append-nil, four, one, three, two); }
+
+pub track-impl-Message-a-for-Track-a-decode_msg-returns {𝓁} : needs.track-impl-Message-a-for-Track-a-decode_msg-returns-goal {𝓁}
+track-impl-Message-a-for-Track-a-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.decode_path-broadcast.ensures.inverse msg.broadcast.text ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ []))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind auto) in
+    let two = known.decode_pin-identity.ensures.inverse msg.identity ((node known.args.version form msg.node) ++ ((prefixed form msg.track.now) ++ [])) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.decode_node-node.ensures.inverse msg.node ((prefixed form msg.track.now) ++ []) (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    let four = known.str.ensures.inverse msg.track [] (grind (auto, append_assoc, append-nil, three)) (grind auto) in
+    grind (auto, append_assoc, append-nil, four, one, three, two); }
+
+pub tracks-impl-Message-a-for-Tracks-decode_msg-returns-in_err-decode_node {𝓁} : needs.tracks-impl-Message-a-for-Tracks-decode_msg-returns-in_err-decode_node-goal {𝓁}
+tracks-impl-Message-a-for-Tracks-decode_msg-returns-in_err-decode_node known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.decode_path-broadcast.ensures.inverse msg.broadcast.text ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ [])) (grind (auto, append_assoc, append-nil)) (grind auto) (grind auto) in
+    let two = known.decode_pin-identity.ensures.inverse msg.identity ((node known.args.version form msg.node) ++ []) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.decode_node.ensures.inverse msg.node [] (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, three, two); }
+
+pub tracks-impl-Message-a-for-Tracks-decode_msg-returns {𝓁} : needs.tracks-impl-Message-a-for-Tracks-decode_msg-returns-goal {𝓁}
+tracks-impl-Message-a-for-Tracks-decode_msg-returns known = record { inverse = λ msg is fits.
+    let form = known.args.r.old.form in
+    let one = known.decode_path-broadcast.ensures.inverse msg.broadcast.text ((pin known.args.version form msg.identity) ++ ((node known.args.version form msg.node) ++ [])) (grind (auto, append_assoc, append-nil)) (grind auto) (grind auto) in
+    let two = known.decode_pin-identity.ensures.inverse msg.identity ((node known.args.version form msg.node) ++ []) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.decode_node.ensures.inverse msg.node [] (grind (auto, append_assoc, append-nil, two)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, three, two); }
+
+pub announce-impl-Message-a-for-AnnounceRequest-encode_msg-returns {𝓁} : needs.announce-impl-Message-a-for-AnnounceRequest-encode_msg-returns-goal {𝓁}
+announce-impl-Message-a-for-AnnounceRequest-encode_msg-returns known  =
+    let zero = small known.args.w.old.form 0 omega in
+    grind (auto, append_assoc, append-nil, zero)
+
+pub fetch-impl-Message-a-for-Fetch-a-encode_msg-returns {𝓁} : needs.fetch-impl-Message-a-for-Fetch-a-encode_msg-returns-goal {𝓁}
+fetch-impl-Message-a-for-Fetch-a-encode_msg-returns known  =
+    let zero = small known.args.w.old.form 0 omega in
+    grind (auto, append_assoc, append-nil, zero)
+
+pub group-impl-Message-a-for-Group-encode_msg-returns {𝓁} : needs.group-impl-Message-a-for-Group-encode_msg-returns-goal {𝓁}
+group-impl-Message-a-for-Group-encode_msg-returns known  =
+    let zero = small known.args.w.old.form 0 omega in
+    grind (auto, append_assoc, append-nil, zero)
+
+pub probe-impl-Message-a-for-Probe-encode_msg-returns {𝓁} : needs.probe-impl-Message-a-for-Probe-encode_msg-returns-goal {𝓁}
+probe-impl-Message-a-for-Probe-encode_msg-returns known  =
+    let zero = small known.args.w.old.form 0 omega in
+    grind (auto, append_assoc, append-nil, zero)
+
+pub subscribe-impl-Message-a-for-SubscribeStart-encode_msg-returns {𝓁} : needs.subscribe-impl-Message-a-for-SubscribeStart-encode_msg-returns-goal {𝓁}
+subscribe-impl-Message-a-for-SubscribeStart-encode_msg-returns known  =
+    let zero = small known.args.w.old.form 0 omega in
+    grind (auto, append_assoc, append-nil, zero)
+
+pub datagram-impl-Datagram-a-decode-returns-in_err-kind-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-kind-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-in_err-kind-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub datagram-impl-Datagram-a-decode-returns-then-unwrap_or-ne0-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-then-unwrap_or-ne0-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-then-unwrap_or-ne0-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    grind (auto, append_assoc, append-nil, one)
+
+pub datagram-impl-Datagram-a-decode-returns-in_err-subscribe-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-subscribe-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-in_err-subscribe-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, two)
+
+pub datagram-impl-Datagram-a-decode-returns-in_err-sequence-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-sequence-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-in_err-sequence-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.varint_if-sequence.ensures.inverse (sent_sequence known.args.version it.sequence) ((varint form (it.timestamp)) ++ it.payload.now) (grind (auto, append_assoc, append-nil, two)) (grind auto) (grind auto) in
+    grind (auto, append_assoc, append-nil, one, three, two)
+
+pub datagram-impl-Datagram-a-decode-returns-in_err-timestamp-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-in_err-timestamp-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-in_err-timestamp-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.varint_if-sequence.ensures.inverse (sent_sequence known.args.version it.sequence) ((varint form (it.timestamp)) ++ it.payload.now) (grind (auto, append_assoc, append-nil, two)) (grind auto) (grind auto) in
+    let four = known.varint-timestamp.ensures.inverse it.timestamp it.payload.now (grind (auto, append_assoc, append-nil, three)) (grind auto) in
+    grind (auto, append_assoc, append-nil, four, one, three, two)
+
+pub datagram-impl-Datagram-a-decode-returns-clause-inverse {𝓁} : needs.datagram-impl-Datagram-a-decode-returns-clause-inverse-goal {𝓁}
+datagram-impl-Datagram-a-decode-returns-clause-inverse known it is fits =
+    let form = known.args.r.old.form in
+    let one = known.varint_if-kind.ensures.inverse (datagram_type known.args.version) ((varint form (it.subscribe)) ++ ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now))) (grind (auto, append_assoc, append-nil)) (grind auto) (grind (auto, small form 0 omega)) in
+    let two = known.varint-subscribe.ensures.inverse it.subscribe ((optional form (sent_sequence known.args.version it.sequence)) ++ ((varint form (it.timestamp)) ++ it.payload.now)) (grind (auto, append_assoc, append-nil, one)) (grind auto) in
+    let three = known.varint_if-sequence.ensures.inverse (sent_sequence known.args.version it.sequence) ((varint form (it.timestamp)) ++ it.payload.now) (grind (auto, append_assoc, append-nil, two)) (grind auto) (grind auto) in
+    let four = known.varint-timestamp.ensures.inverse it.timestamp it.payload.now (grind (auto, append_assoc, append-nil, three)) (grind auto) in
+    grind (auto, append_assoc, append-nil, four, one, three, two)

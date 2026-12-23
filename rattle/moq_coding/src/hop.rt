@@ -1,0 +1,195 @@
+//! The relays that an announcement has passed through.
+
+use std::fmt;
+
+use crate::NodeId;
+use crate::coding::{DecodeError, Decoder, EncodeError, Encoder, Form};
+
+/// One relay's identity in a broadcast's hop chain: any 64-bit id.
+///
+/// Remote peers may send 0. It is legal on the wire and names nobody.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
+pub struct Hop {
+    id: u64,
+}
+
+impl Hop {
+    /// The reserved id 0: no identity.
+    ///
+    /// Any number of endpoints can be 0, so it identifies nothing, and is never a loop.
+    pub const UNKNOWN: Hop = Hop { id: 0 };
+
+    /// The hop's id on the wire.
+    pub fn id(self) -> u64
+        ensures { result ≡ self.id }
+    {
+        self.id
+    }
+
+    /// The hop with an id read off the wire, where 0 is legal.
+    pub const fn from_wire(id: u64) -> Hop
+        ensures { result.id ≡ id }
+    {
+        Hop { id }
+    }
+
+    /// The id this hop carries on a wire whose varints use `form`.
+    ///
+    /// A QUIC varint stops at 2^62 - 1, so a larger id travels as [`Hop::UNKNOWN`]: the route still reaches the peer,
+    /// losing loop detection through this hop on that link only.
+    pub fn wire_id(self, form: Form) -> u64
+        ensures { result ≡ specs.hop_id form self }
+    {
+        match form {
+            Form::Quic if self.id > crate::coding::varint::MAX_QUIC => 0,
+            _ => self.id,
+        }
+    }
+}
+
+impl From<NodeId> for Hop {
+    fn from(node: NodeId) -> Hop {
+        Hop { id: node.get() }
+    }
+}
+
+impl fmt::Display for Hop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.id, f)
+    }
+}
+
+/// The most hops in a chain.
+pub const MAX_HOPS: usize = 32;
+
+/// The hop chain of a broadcast, with the oldest first: at most [`MAX_HOPS`], and none but 0 twice.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Hops {
+    hops: Vec<Hop>,
+}
+
+/// Why a [`Hop`] cannot join a [`Hops`] chain.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum InvalidHop {
+    /// The list is already at its hop-count cap, which a real path never reaches and a loop does.
+    TooMany,
+
+    /// The id is already in the list. A chain that revisits a hop looped, which every receiver of it must reject.
+    Duplicate,
+}
+
+impl fmt::Display for InvalidHop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InvalidHop::TooMany => write!(f, "too many hops (max {MAX_HOPS})"),
+            InvalidHop::Duplicate => f.write_str("hop already in the chain"),
+        }
+    }
+}
+
+impl From<InvalidHop> for DecodeError {
+    fn from(err: InvalidHop) -> DecodeError {
+        match err {
+            InvalidHop::TooMany => DecodeError::BoundsExceeded,
+            InvalidHop::Duplicate => DecodeError::InvalidValue,
+        }
+    }
+}
+
+fn has(hops: &[Hop], id: u64) -> bool
+    ensures { result ≡ specs.among id hops.now }
+{
+    for hop in hops {
+        if hop.id == id {
+            return true;
+        }
+    }
+    false
+}
+
+impl Hops {
+    /// An empty chain.
+    pub fn new() -> Hops
+        ensures { result.hops ≡ [] }
+    {
+        Hops { hops: Vec::new() }
+    }
+
+    /// Adds a hop to the end, unless a receiver would refuse the chain.
+    pub fn push(&mut self, hop: Hop) -> Result<(), InvalidHop>
+        ensures joined { result ≡ Ok tt → self.new.hops ≡ self.old.hops ++ [ hop ] }
+        ensures may {
+            length self.old.hops < 32 → specs.may_join hop self.old.hops ≡ true → result ≡ Ok tt
+        }
+    {
+        if self.hops.len() >= MAX_HOPS {
+            return Err(InvalidHop::TooMany);
+        }
+        if hop.id != 0 && has(&self.hops, hop.id) {
+            return Err(InvalidHop::Duplicate);
+        }
+        self.hops.push(hop);
+        Ok(())
+    }
+
+    /// Whether the chain has a hop with this id.
+    pub fn contains(&self, hop: Hop) -> bool {
+        has(&self.hops, hop.id)
+    }
+
+    /// The number of hops.
+    pub fn len(&self) -> usize {
+        self.hops.len()
+    }
+
+    /// Whether there is no hop.
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now.hops) 0 }
+    {
+        self.hops.is_empty()
+    }
+
+    /// The hops, with the oldest first.
+    pub fn as_slice(&self) -> &[Hop]
+        ensures { result.now ≡ self.now.hops }
+    {
+        &self.hops
+    }
+
+    /// Writes the hops one after the other, without their count.
+    pub fn encode_each(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { specs.Encoded w result (specs.each (specs.hop w.old.form) self.now.hops) }
+    {
+        for hop in self.hops.iter() {
+            w.varint(hop.wire_id(w.form()))?;
+        }
+        Ok(())
+    }
+
+    /// Writes how many hops there are, and then each.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { specs.Encoded w result (specs.hops w.old.form self.now.hops) }
+    {
+        w.varint(self.hops.len() as u64)?;
+        self.encode_each(w)
+    }
+
+    /// Reads how many hops there are, and then each.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<Hops, DecodeError>
+        ensures took { specs.Took r result }
+        ensures inverse {
+            (chain : _) (rest : List ℕ) → r.old.buf.now ≡ specs.hops r.old.form chain.hops ++ rest
+            → specs.IsHops r.old.form chain.hops → specs.Gives r result chain rest
+        }
+    {
+        let count = r.varint()?;
+        if count > MAX_HOPS as u64 {
+            return Err(DecodeError::BoundsExceeded);
+        }
+        let mut chain = Hops::new();
+        for _ in 0..count {
+            chain.push(Hop::from_wire(r.varint()?))?;
+        }
+        Ok(chain)
+    }
+}

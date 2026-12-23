@@ -1,0 +1,615 @@
+//! The spans of a track that a subscription asks for, and how its versions write them.
+
+ghost { use Rattle.moq_coding.specs as coding };
+ghost { from Rattle.moq_coding.specs use since_7 };
+ghost { from std.Option use none, some };
+
+use std::time::Duration;
+
+use moq_coding::Order;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, Form, varint};
+
+use crate::subscribe::{pad_group_order, skip_group_order};
+use crate::{Version, priority};
+
+/// A frame of a track: its group, and its index within that group.
+#[derive(Clone, Copy, Debug, Default, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position {
+    /// Where the group starts, in its track's timescale.
+    pub group: u64,
+    /// The frame index within the group, numbered from 0 in write order.
+    pub frame: u64,
+}
+
+/// How urgently a range's groups go out, and in which order.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
+pub struct Policy {
+    /// Higher goes out first; 0 is the midpoint.
+    pub priority: i8,
+    /// Which pending group goes out first.
+    pub order: Order,
+}
+
+impl Default for Policy {
+    ghost is_default = { λ it. it ≡ specs.or_default none };
+
+    fn default() -> Policy {
+        Policy { priority: 0, order: Order::Descending }
+    }
+}
+
+impl Policy {
+    /// What `ranges` ask as a whole, as a wire without a policy per range carries it: the highest priority, newest first if
+    /// any at that priority is. The default without any.
+    pub fn of(ranges: &[Range]) -> Policy
+        ensures { result ≡ specs.asked ranges.now }
+    {
+        let mut top: Option<Policy> = None;
+        for range in ranges {
+            let policy = range.policy();
+            top = match top {
+                Some(top) if top.covers(&policy) => Some(top),
+                _ => Some(policy),
+            };
+        }
+        top.unwrap_or_default()
+    }
+
+    /// Whether a group sent at this policy already serves one asked at `other`, so a range at `other` that this one's ranges
+    /// cover adds nothing: a higher priority, or the same one in the same order or newest first, which wins a tie.
+    pub fn covers(&self, other: &Policy) -> bool
+        ensures { result ≡ specs.covers self.now other.now }
+    {
+        self.priority > other.priority
+            || (self.priority == other.priority && (self.order == other.order || self.order == Order::Descending))
+    }
+
+    /// A key that sorts every policy after each one that [covers](Policy::covers) it.
+    pub(crate) fn rank(&self) -> (u8, bool) {
+        (255 - priority::to_wire(self.priority), self.order == Order::Ascending)
+    }
+
+    /// The policy of a [rank](Policy::rank).
+    pub(crate) fn ranked(rank: (u8, bool)) -> Policy {
+        let (wire, ascending) = rank;
+        Policy {
+            priority: priority::from_wire(255 - wire),
+            order: if ascending { Order::Ascending } else { Order::Descending },
+        }
+    }
+
+    /// Writes the priority, then the order, as lite-07 does.
+    pub(crate) fn encode(self, w: &mut Encoder)
+        ensures wrote { coding.Wrote w (specs.policy self) }
+        ensures fits { specs.IsPriority self.priority }
+    {
+        w.u8(priority::to_wire(self.priority));
+        encode_order(w, Version::Lite07, self.order)
+    }
+
+    /// Reads what [`Policy::encode`] writes.
+    pub(crate) fn decode(r: &mut Decoder<'_>) -> Result<Policy, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.policy it ++ rest → specs.IsPriority it.priority
+            → coding.Gives r result it rest
+        }
+    {
+        let priority = priority::from_wire(r.u8()?);
+        Ok(Policy { priority, order: decode_order(r, Version::Lite07)? })
+    }
+}
+
+/// A live join's lag in whole milliseconds, rounded up, as the wire carries it, so a start is never newer than the lag
+/// allows.
+pub fn live_millis(lag: Duration) -> u64
+    ensures { result ≡ min (specs.millis_up lag) 0xffffffffffffffff }
+{
+    let millis = lag.as_secs().saturating_mul(1000);
+    millis.saturating_add(lag.subsec_nanos().div_ceil(1_000_000) as u64)
+}
+
+/// One end of a [`Range`], as the wire carries it.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Anchor {
+    /// A position: a start delivers from it, and an end stops just before it. Matches the named group exactly (never falling
+    /// back to an earlier group whose span contains it). Frame may be 0 (whole group from frame 0, or exclusive end before
+    /// that group's frame 0).
+    Absolute(Position),
+    /// The group containing this time in the track's timescale (the highest start at or below it), included as an end.
+    /// Lite07+ only.
+    Time(u64),
+    /// The group containing the live edge minus `min` (`None` for no lag limit, reaching back past every group), whose groups
+    /// expire once they fall `max` behind the live edge (`None` for no limit beyond the publisher's). Both are carried in
+    /// whole milliseconds, rounded up. A start only, lite07+ only: an older wire carries it as no start.
+    Live { min: Option<Duration>, max: Option<Duration> },
+    /// A live join already placed at this position, whose groups expire once they fall `max` behind the live edge, as a
+    /// [`Anchor::Live`] start's do. Its frame may be 0, the whole group. A start only, lite07+ only: a route switch asking a
+    /// new upstream for a join an earlier one placed, which an older wire carries as the position.
+    Joined { at: Position, max: Option<Duration> },
+}
+
+/// A span of a track, as the wire carries it.
+///
+/// Before lite-07 a subscription carries exactly one, in `Group Start` and `Group End` and their frame bounds. An absent
+/// `Group Start` decodes as no start, and so does a lite-06 `Group Start` of 0 with a `Frame Start` of 0, the same absence of
+/// a floor there. No start encodes as an absent `Group Start`, which a pre-06 publisher reads as the latest group and a
+/// lite-06 one as no floor.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Range {
+    /// Where delivery starts, or `None` for the oldest group the max age allows.
+    pub start: Option<Anchor>,
+    /// Where delivery stops, or `None` to follow the live edge.
+    pub end: Option<Anchor>,
+    /// How urgently this range's groups go out, higher first. Lite07+ carries one per range; earlier wires carry one for the
+    /// whole subscription instead.
+    pub priority: i8,
+    /// Which of this range's pending groups goes out first. Lite07+ carries one per range; earlier wires carry one for the
+    /// whole subscription instead.
+    pub order: Order,
+}
+
+impl Range {
+    /// Everything from the oldest group the max age allows onward, at the default priority and order.
+    pub const OPEN: Range = Range { start: None, end: None, priority: 0, order: Order::Descending };
+
+    /// This range's span at `policy`'s priority and order.
+    pub fn with_policy(self, policy: Policy) -> Range {
+        Range { start: self.start, end: self.end, priority: policy.priority, order: policy.order }
+    }
+
+    /// This range's priority and order.
+    pub fn policy(&self) -> Policy
+        ensures { result ≡ specs.policy_of self.now }
+    {
+        Policy { priority: self.priority, order: self.order }
+    }
+
+    /// Whether `other` asks for the same span, whatever its policy and live join's max age: the edit a SUBSCRIBE_UPDATE
+    /// retunes in place rather than placing afresh.
+    pub(crate) fn retunes(&self, other: &Range) -> bool {
+        let same_start = match (self.start, other.start) {
+            (Some(Anchor::Live { min, max: _ }), Some(Anchor::Live { min: other, max: _ })) => min == other,
+            (Some(Anchor::Joined { at, max: _ }), Some(Anchor::Joined { at: other, max: _ })) => at == other,
+            (start, other) => start == other,
+        };
+        same_start && self.end == other.end
+    }
+
+    /// This range's live join max age, or `None` without a limit or for one that is not a live join.
+    pub(crate) fn max_age(&self) -> Option<Duration> {
+        match self.start {
+            Some(Anchor::Live { min: _, max }) => max,
+            Some(Anchor::Joined { at: _, max }) => max,
+            _ => None,
+        }
+    }
+
+    /// Whether the range follows the live edge, starting at it or never ending, so its SUBSCRIBE_START always carries a
+    /// Largest.
+    pub fn follows_live(&self) -> bool {
+        matches!(self.start, Some(Anchor::Live { .. })) || self.end.is_none()
+    }
+
+    /// The bytes that lite-07 takes for the range, or `None` when it can't go out.
+    pub(crate) fn size(&self, form: Form) -> Option<usize> {
+        let start = anchor_size(self.start, false, form)?;
+        let end = anchor_size(self.end, true, form)?;
+        // Its priority and order, a byte each.
+        start.checked_add(end)?.checked_add(2)
+    }
+}
+
+/// `ranges` at `policy`, the one an older wire carries for the whole subscription.
+pub(crate) fn stamped(ranges: Vec<Range>, policy: Policy) -> Vec<Range> {
+    let mut ranges = ranges;
+    for range in ranges.iter_mut() {
+        *range = range.with_policy(policy);
+    }
+    ranges
+}
+
+/// Reads the ranges SUBSCRIBE and SUBSCRIBE_UPDATE carry after the max age.
+///
+/// Lite-07 carries a non-empty list. Older wires carry one span in `Group Start`, `Group End`, and their frame bounds; see
+/// [`Range`].
+pub(crate) fn decode_ranges(r: &mut Decoder<'_>, version: Version) -> Result<Vec<Range>, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (all : _) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ specs.ranges r.old.form all ++ rest
+        → specs.RangesFit r.old.form all → 1 ≤ length all → coding.Gives r result all rest
+    }
+{
+    if version.has_ranges() {
+        let ranges = decode_range_list(r)?;
+        // A subscription that asks for nothing has no use: refuse it rather than park it.
+        return if ranges.is_empty() { Err(DecodeError::InvalidSubscribeLocation) } else { Ok(ranges) };
+    }
+
+    let start_group = decode_start_group(r, version)?;
+    let end_group = r.varint_opt()?;
+    let (start_frame, end_frame) = decode_frame_bounds(r, version, start_group, end_group)?;
+    let start = match start_group {
+        // A lite-06 `Group Start` of 0 with no frame offset is the same absence of a constraint as no floor at all. Group 0
+        // stays named only when a `Frame Start` actually qualifies it (a subscription can resume partway through group 0,
+        // e.g. a catalog that never leaves it).
+        Some(0) if start_frame == 0 && version.resolves_start() => None,
+        Some(group) => Some(Anchor::Absolute(Position { group, frame: start_frame })),
+        None => None,
+    };
+    let end = match end_group {
+        Some(group) => Some(Anchor::Absolute(after(group, end_frame)?)),
+        None => None,
+    };
+    let mut ranges = Vec::new();
+    ranges.push(Range { start, end, priority: 0, order: Order::Descending });
+    Ok(ranges)
+}
+
+/// The exclusive position just past an inclusive end, which every wire that says one keeps below 2^62.
+fn after(group: u64, frame: Option<u64>) -> Result<Position, DecodeError> {
+    let past = match frame {
+        Some(frame) => frame.checked_add(1).map(|frame| Position { group, frame }),
+        None => group.checked_add(1).map(|group| Position { group, frame: 0 }),
+    };
+    past.ok_or(DecodeError::BoundsExceeded)
+}
+
+/// Writes what [`decode_ranges`] reads.
+///
+/// An older wire carries exactly one range, from an absolute position or none, up to an absolute position or the live edge, so
+/// anything else is refused for the caller to narrow first.
+pub(crate) fn encode_ranges(w: &mut Encoder, version: Version, ranges: &[Range]) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+    ensures wrote { since_7 version ≡ true → coding.Encoded w result (specs.ranges w.old.form ranges.now) }
+    ensures fits {
+        since_7 version ≡ true → result ≡ Ok tt → coding.Every specs.KeepsRange ranges.now
+        → specs.RangesFit w.old.form ranges.now × (1 ≤ length ranges.now)
+    }
+{
+    if version.has_ranges() {
+        if ranges.is_empty() {
+            return Err(EncodeError::InvalidState);
+        }
+        return encode_range_list(w, ranges);
+    }
+
+    let [range] = ranges else {
+        return Err(EncodeError::Version);
+    };
+    let (start_group, start_frame) = match range.start {
+        // A live join can't be carried, so it goes out as no start.
+        None | Some(Anchor::Live { .. }) => (None, 0),
+        Some(Anchor::Absolute(start)) => (Some(start.group), start.frame),
+        Some(Anchor::Time(_)) | Some(Anchor::Joined { .. }) => return Err(EncodeError::Version),
+    };
+    let (end_group, end_frame) = match range.end {
+        None => (None, None),
+        // The wire's end is inclusive: the group before a head-of-group end, or the frame before a mid-group one. Nothing comes
+        // before the very first position.
+        Some(Anchor::Absolute(end)) => match end.frame.checked_sub(1) {
+            Some(frame) => (Some(end.group), Some(frame)),
+            None => match end.group.checked_sub(1) {
+                Some(group) => (Some(group), None),
+                None => return Err(EncodeError::InvalidState),
+            },
+        },
+        Some(Anchor::Time(_)) => return Err(EncodeError::Version),
+        Some(Anchor::Live { .. }) | Some(Anchor::Joined { .. }) => return Err(EncodeError::InvalidState),
+    };
+    if version.resolves_start() {
+        // Lite-06 writes the raw floor, so `None` and `Some(0)` are the same group 0.
+        w.varint(start_group.unwrap_or(0))?;
+    } else {
+        // The key + 1: `None` is 0 (the latest group, where the publisher starts) and `Some(0)` is 1, replay from the beginning.
+        w.varint_opt(start_group)?;
+    }
+    w.varint_opt(end_group)?;
+    // A start without a group starts at frame 0, and an end without one has no frame.
+    if version.has_frame_bounds() {
+        w.varint(start_frame)?;
+        w.varint_opt(end_frame)
+    } else if start_frame != 0 || end_frame.is_some() {
+        // Nothing carries the bounds, so silently widening to the whole group would deliver frames the caller excluded. Refuse
+        // instead.
+        Err(EncodeError::Version)
+    } else {
+        Ok(())
+    }
+}
+
+/// Reads a lite-07 `Range Count` and its ranges, which may be none.
+pub(crate) fn decode_range_list(r: &mut Decoder<'_>) -> Result<Vec<Range>, DecodeError>
+    ensures took { coding.Took r result }
+    ensures inverse {
+        (all : _) (rest : List ℕ) → r.old.buf.now ≡ specs.ranges r.old.form all ++ rest
+        → specs.RangesFit r.old.form all → coding.Gives r result all rest
+    }
+{
+    let count = r.varint()?;
+    // Not preallocated: each range costs at least two bytes of the bounded message, so a count the bytes can't back runs out
+    // before it costs anything.
+    let mut ranges = Vec::new();
+    for _ in 0..count {
+        let policy = Policy::decode(r)?;
+        let start = decode_anchor(r, false)?;
+        let end = decode_anchor(r, true)?;
+        ranges.push(Range { start, end, priority: policy.priority, order: policy.order });
+    }
+    Ok(ranges)
+}
+
+/// Writes what [`decode_range_list`] reads.
+pub(crate) fn encode_range_list(w: &mut Encoder, ranges: &[Range]) -> Result<(), EncodeError>
+    ensures wrote { coding.Encoded w result (specs.ranges w.old.form ranges.now) }
+    ensures fits {
+        result ≡ Ok tt → coding.Every specs.KeepsRange ranges.now → specs.RangesFit w.old.form ranges.now
+    }
+{
+    w.varint(ranges.len() as u64)?;
+    for range in ranges {
+        range.policy().encode(w);
+        encode_anchor(w, range.start, false)?;
+        encode_anchor(w, range.end, true)?;
+    }
+    Ok(())
+}
+
+/// Reads one lite-07 range end: its type, then the fields that type carries. Type 0 is no anchor, a start the max age places
+/// and the live edge as an end. Type 1 is a presentation time (containment lookup, inclusive as an end). Type 2 is a position
+/// (exact group match, exclusive as an end), whose frame may be 0. Type 3, a live join's lag then its max age, each in
+/// milliseconds plus one with zero for no limit, is a start only, so `end` refuses it. So is type 4, a live join already
+/// placed: its group's start, a frame that may be 0, then its max age as type 3 carries it.
+fn decode_anchor(r: &mut Decoder<'_>, end: bool) -> Result<Option<Anchor>, DecodeError>
+    ensures took { coding.Took r result }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.anchor r.old.form it ++ rest
+        → specs.IsAnchor r.old.form end it → coding.Gives r result it rest
+    }
+{
+    let kind = r.varint()?;
+    if kind == 0 {
+        return Ok(None);
+    }
+    if kind == 1 {
+        return Ok(Some(Anchor::Time(r.varint()?)));
+    }
+    if kind == 2 {
+        return Ok(Some(Anchor::Absolute(decode_position(r)?)));
+    }
+    if end {
+        return Err(DecodeError::InvalidValue);
+    }
+    if kind == 3 {
+        let min = decode_limit(r)?;
+        return Ok(Some(Anchor::Live { min, max: decode_limit(r)? }));
+    }
+    if kind != 4 {
+        return Err(DecodeError::InvalidValue);
+    }
+    let at = decode_position(r)?;
+    Ok(Some(Anchor::Joined { at, max: decode_limit(r)? }))
+}
+
+/// Reads a group's start, then a frame.
+pub(crate) fn decode_position(r: &mut Decoder<'_>) -> Result<Position, DecodeError>
+    ensures took { coding.Took r result }
+    ensures inverse {
+        (it : _) (rest : List ℕ)
+        → r.old.buf.now ≡ coding.varint r.old.form it.group ++ (coding.varint r.old.form it.frame ++ rest)
+        → coding.Fits r.old.form it.group → coding.Fits r.old.form it.frame → coding.Gives r result it rest
+    }
+{
+    let group = r.varint()?;
+    Ok(Position { group, frame: r.varint()? })
+}
+
+/// Reads an age limit in milliseconds plus one, where 0 says no limit.
+pub(crate) fn decode_limit(r: &mut Decoder<'_>) -> Result<Option<Duration>, DecodeError>
+    ensures took { coding.Took r result }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (specs.limit it) ++ rest
+        → specs.LimitFits r.old.form it → coding.Gives r result it rest
+    }
+{
+    match r.varint_opt()? {
+        Some(millis) => Ok(Some(Duration::from_millis(millis))),
+        None => Ok(None),
+    }
+}
+
+/// A lite-07 age limit in whole milliseconds, rounded up, plus one so zero says no limit.
+fn wire_millis(limit: Option<Duration>) -> u64
+    ensures { result ≡ specs.limit limit }
+{
+    match limit {
+        None => 0,
+        Some(limit) => live_millis(limit).saturating_add(1),
+    }
+}
+
+/// The lite-07 type and values of a range's start or `end`, which [`decode_anchor`] reads.
+struct WireAnchor {
+    kind: u64,
+    first: Option<u64>,
+    second: Option<u64>,
+    third: Option<u64>,
+}
+
+impl Copy for WireAnchor {}
+impl Clone for WireAnchor {
+    fn clone(&self) -> WireAnchor {
+        *self
+    }
+}
+
+/// An absolute position always goes out as type 2 (its group's start then its frame, which may be 0): a start from that exact
+/// group/frame, an exclusive end just before it. A time anchor goes out as type 1 (containment lookup, inclusive as an end). A
+/// live join goes out as its lag then its max age, each in milliseconds rounded up, plus one so zero says no limit, and one
+/// already placed as its position then its max age, each only as a start.
+fn wire_anchor(anchor: Option<Anchor>, end: bool) -> Option<WireAnchor>
+    ensures wrote {
+        (form : coding.Form) (wire : _) → result ≡ some wire
+        → coding.varint form wire.kind
+            ++ (coding.optional form wire.first ++ (coding.optional form wire.second ++ coding.optional form wire.third))
+          ≡ specs.anchor form anchor
+    }
+    ensures fits {
+        (form : coding.Form) (wire : _) → result ≡ some wire → coding.OptionFits form wire.first
+        → coding.OptionFits form wire.second → coding.OptionFits form wire.third → specs.KeepsAnchor anchor
+        → specs.IsAnchor form end anchor
+    }
+{
+    let wire = match anchor {
+        None => WireAnchor { kind: 0, first: None, second: None, third: None },
+        Some(Anchor::Time(time)) => WireAnchor { kind: 1, first: Some(time), second: None, third: None },
+        Some(Anchor::Absolute(at)) => {
+            WireAnchor { kind: 2, first: Some(at.group), second: Some(at.frame), third: None }
+        }
+        Some(Anchor::Live { min, max }) => {
+            if end {
+                return None;
+            }
+            WireAnchor { kind: 3, first: Some(wire_millis(min)), second: Some(wire_millis(max)), third: None }
+        }
+        Some(Anchor::Joined { at, max }) => {
+            if end {
+                return None;
+            }
+            WireAnchor { kind: 4, first: Some(at.group), second: Some(at.frame), third: Some(wire_millis(max)) }
+        }
+    };
+    Some(wire)
+}
+
+fn encode_anchor(w: &mut Encoder, anchor: Option<Anchor>, end: bool) -> Result<(), EncodeError>
+    ensures wrote { coding.Encoded w result (specs.anchor w.old.form anchor) }
+    ensures fits { result ≡ Ok tt → specs.KeepsAnchor anchor → specs.IsAnchor w.old.form end anchor }
+{
+    let Some(wire) = wire_anchor(anchor, end) else { return Err(EncodeError::InvalidState) };
+    w.varint(wire.kind)?;
+    w.varint_if(wire.first)?;
+    w.varint_if(wire.second)?;
+    w.varint_if(wire.third)
+}
+
+fn anchor_size(anchor: Option<Anchor>, end: bool, form: Form) -> Option<usize> {
+    let wire = wire_anchor(anchor, end)?;
+    let kind = varint::size(wire.kind, form).ok()?;
+    let first = some_size(wire.first, form)?;
+    let second = some_size(wire.second, form)?;
+    let third = some_size(wire.third, form)?;
+    kind.checked_add(first)?.checked_add(second)?.checked_add(third)
+}
+
+fn some_size(value: Option<u64>, form: Form) -> Option<usize> {
+    match value {
+        Some(value) => varint::size(value, form).ok(),
+        None => Some(0),
+    }
+}
+
+/// Reads the byte after the subscriber priority shared by SUBSCRIBE and SUBSCRIBE_UPDATE: lite-07's `Group Order`, or the
+/// retired `Ordered` byte an older layout still carries.
+pub(crate) fn decode_order(r: &mut Decoder<'_>, version: Version) -> Result<Order, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ specs.order_byte it ∷ rest
+        → coding.Gives r result it rest
+    }
+{
+    if !version.has_order() {
+        skip_group_order(r, version)?;
+        return Ok(Order::Descending);
+    }
+    match r.u8()? {
+        0 => Ok(Order::Descending),
+        1 => Ok(Order::Ascending),
+        _ => Err(DecodeError::InvalidValue),
+    }
+}
+
+/// Writes what [`decode_order`] reads. A wire without `Group Order` serves newest first, so an ascending subscription over it
+/// falls back to descending.
+pub(crate) fn encode_order(w: &mut Encoder, version: Version, order: Order)
+    ensures grew { coding.Grew w }
+    ensures wrote { since_7 version ≡ true → coding.Wrote w [ specs.order_byte order ] }
+{
+    if version.has_order() {
+        w.u8(match order {
+            Order::Descending => 0,
+            Order::Ascending => 1,
+        })
+    } else {
+        pad_group_order(w, version)
+    }
+}
+
+/// Reads the `Group Start` field shared by SUBSCRIBE and SUBSCRIBE_UPDATE.
+///
+/// Lite-06 carries the raw floor, so every value names a concrete group. Pre-06 wires encode the key + 1, with 0 meaning the
+/// latest group (`None`).
+fn decode_start_group(r: &mut Decoder<'_>, version: Version) -> Result<Option<u64>, DecodeError>
+    ensures took { coding.Took r result }
+{
+    if version.resolves_start() { Ok(Some(r.varint()?)) } else { r.varint_opt() }
+}
+
+/// Reads the trailing `Frame Start` / `Frame End` pair shared by SUBSCRIBE and SUBSCRIBE_UPDATE.
+///
+/// Older versions carry no such fields, so they decode as the whole group. A frame bound without the group bound it qualifies
+/// is a protocol violation: frames are numbered per group, so there is nothing to count from.
+fn decode_frame_bounds(
+    r: &mut Decoder<'_>,
+    version: Version,
+    start_group: Option<u64>,
+    end_group: Option<u64>,
+) -> Result<(u64, Option<u64>), DecodeError>
+    ensures kept { coding.Kept r }
+{
+    if !version.has_frame_bounds() {
+        return Ok((0, None));
+    }
+    let start_frame = r.varint()?;
+    let end_frame = r.varint_opt()?;
+    if (start_frame != 0 && start_group.is_none()) || (end_frame.is_some() && end_group.is_none()) {
+        return Err(DecodeError::InvalidSubscribeLocation);
+    }
+    Ok((start_frame, end_frame))
+}
+
+/// What lite03-06 send for no `Subscriber Max Age` limit, which their bare milliseconds can't say: the largest every
+/// implementation carries losslessly.
+const MAX_SAFE_DELAY_MS: u64 = 0x1f_ffff_ffff_ffff;
+
+/// Reads the `Subscriber Max Age`, bare milliseconds before lite-07, where [`MAX_SAFE_DELAY_MS`] or more says no limit.
+/// Lite-07 carries none: each live start has its own.
+pub(crate) fn decode_max_delay(r: &mut Decoder<'_>, version: Version) -> Result<Option<Duration>, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures none { since_7 version ≡ true → coding.Gives r result none r.old.buf.now }
+{
+    if version.has_ranges() {
+        return Ok(None);
+    }
+    let millis = r.varint()?;
+    Ok(if millis < MAX_SAFE_DELAY_MS { Some(Duration::from_millis(millis)) } else { None })
+}
+
+/// Writes what [`decode_max_delay`] reads: no limit goes out as [`MAX_SAFE_DELAY_MS`].
+pub(crate) fn encode_max_delay(w: &mut Encoder, version: Version, limit: Option<Duration>) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+    ensures wrote { since_7 version ≡ true → coding.Encoded w result [] }
+{
+    if version.has_ranges() {
+        return Ok(());
+    }
+    match limit {
+        None => w.varint(MAX_SAFE_DELAY_MS),
+        Some(limit) => w.varint(whole_millis(limit)?),
+    }
+}
+
+/// Whole milliseconds, rounded down.
+pub(crate) fn whole_millis(time: Duration) -> Result<u64, EncodeError> {
+    u64::try_from(time.as_millis()).map_err(|_| EncodeError::BoundsExceeded)
+}

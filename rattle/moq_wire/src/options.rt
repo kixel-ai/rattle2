@@ -1,0 +1,100 @@
+//! What two sessions offer each other in moq-transport's SETUP.
+
+use crate::api::{
+    Draft, Hop, Hops, Parameters, Token, active_count, advert, get_bytes, get_varint, flate, hidden, hop, ietf_version, link_cost,
+    parameters, peer, set_active_count, set_bytes, set_flate, set_hidden, set_peer, set_solicit, set_token, set_varint, solicit,
+    token,
+};
+use crate::script::{Script, put, put_bool, put_option, put_text, shown};
+
+/// What moq-net knows, and one that it doesn't.
+const VARINTS: usize = 6;
+
+fn put_all(out: &mut Vec<u8>, all: &Parameters, draft: Draft) {
+    for index in 0..VARINTS {
+        put_option(out, get_varint(all, index));
+    }
+    put_bool(out, get_bytes(all).is_some());
+    put_bool(out, active_count(all));
+    put_bool(out, hidden(all));
+    put_option(out, solicit(all).map(|it| it as u64));
+    put_option(out, flate(all).ok().map(|it| it as u64));
+    let peer = peer(all);
+    put_option(out, peer.hop.map(|it| it.id()));
+    put_option(out, peer.cost);
+    put_bool(out, peer.negotiated());
+    put_option(out, peer.identity().map(|it| it.id()));
+    put(out, link_cost(None, &peer));
+    put(out, link_cost(Some(7), &peer));
+    match token(all, draft) {
+        Ok(Some(token)) => {
+            put(out, token.kind);
+            put(out, token.value.len() as u64);
+            out.extend_from_slice(&token.value);
+        }
+        Ok(None) => out.push(0),
+        Err(error) => put_text(out, &shown(&error)),
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut draft = Draft::Draft22;
+    let mut all = Parameters::default();
+    let mut hops = Hops::new();
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 10 {
+            0 => draft = ietf_version(18 + step / 10 % 3 * 2).unwrap_or(draft),
+            1 => set_varint(&mut all, step as usize / 10 % VARINTS, script.number()),
+            2 => {
+                let count = script.byte() % 6;
+                let mut value = Vec::new();
+                for _ in 0..count {
+                    value.push(script.byte() % 5);
+                }
+                set_bytes(&mut all, value);
+            }
+            3 => match step / 10 % 4 {
+                0 => set_active_count(&mut all),
+                1 => set_hidden(&mut all),
+                2 => set_solicit(&mut all),
+                _ => set_flate(&mut all),
+            },
+            4 => {
+                let cost = if step >= 128 { Some(script.number()) } else { None };
+                set_peer(&mut all, hop(script.number()), cost);
+            }
+            5 => {
+                let kind = (script.byte() % 3) as u64;
+                let mut value = Vec::new();
+                value.push(script.byte());
+                put_bool(&mut out, set_token(&mut all, &Token { kind, value }, draft).is_ok());
+            }
+            6 | 7 => {
+                let next: Hop = hop((script.byte() % 40) as u64);
+                match advert(&hops, script.number(), next) {
+                    Ok((path, cost, loops)) => {
+                        put(&mut out, path.len() as u64);
+                        put(&mut out, cost);
+                        put_bool(&mut out, loops);
+                        hops = path;
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            8 => all = Parameters::default(),
+            _ => match parameters(&all, draft) {
+                Ok(bytes) => {
+                    put(&mut out, bytes.len() as u64);
+                    out.extend_from_slice(&bytes);
+                }
+                Err(error) => put_text(&mut out, &shown(&error)),
+            },
+        }
+        put_all(&mut out, &all, draft);
+    }
+    out
+}

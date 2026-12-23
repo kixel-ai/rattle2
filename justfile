@@ -33,9 +33,9 @@ test-prove: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove rattle/spike, rattle/boundary, rattle/comb, rattle/wait, rattle/rangemap and rattle/kongest with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
-mir: toolchain
-    quest gate rattle/mir.sh
+# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR, the interpreter's answers and our Rust.
+mir *programs: toolchain
+    quest gate rattle/mir.sh {{ programs }}
 
 # Write only our Rust again, from the MIR we have.
 mir2rs:
@@ -66,13 +66,13 @@ wait: toolchain
 wait-bench mode *args:
     nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
 
+# Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
+rangemap-bugs: toolchain
+    quest gate python3 -I rattle/rangemap/bugs.py
+
 # Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
 comb-bugs: toolchain
     quest gate python3 -I rattle/comb/bugs.py
-
-# Check that Rattle refuses planted bugs in rattle/rangemap. `just mir` proves it.
-rangemap-bugs: toolchain
-    quest gate python3 -I rattle/rangemap/bugs.py
 
 # Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
 comb mode:
@@ -104,3 +104,23 @@ paths: toolchain
 # Prove rattle/kongest and its stand-ins with the pinned Rattle, and compare them with moq's kongest and the real crates.
 kongest: toolchain
     quest gate rattle/kongest.sh
+
+# Compare rattle/moq_wire with moq's own crates, on this many random inputs of each kind. It gets moq from GitHub.
+wire count="4000000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }}
+
+# Record what moq's own crates answer, which `just ci` compares with rattle/moq_wire. Then run `just mir moq_wire`.
+wire-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record >.tmp/wire/moq.txt
+    mv .tmp/wire/moq.txt rattle/moq_wire/moq.txt
+
+# Compare how many instructions rattle/moq_wire and moq's own crates take, with swole.
+wire-sim:
+    parity/wire/fetch.sh
+    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
+wire-bugs: toolchain
+    quest gate python3 -I rattle/moq_wire/bugs.py

@@ -1,0 +1,89 @@
+//! What moq-lite's sessions write about paths: announcements that name earlier ones, and requests of many prefixes.
+
+use crate::api::{AnnounceBroadcast, AnnounceEncoder, Path, RequestSize, lite_version, request_parts, start, wire};
+use crate::script::{Script, put, put_bool, put_option, put_text};
+
+/// Of a few parts, so that many begin alike.
+fn path(script: &mut Script<'_>) -> Path {
+    let mut text = String::new();
+    for _ in 0..script.byte() % 6 {
+        if !text.is_empty() {
+            text.push('/');
+        }
+        text.push_str(match script.byte() % 5 {
+            0 | 1 => "a",
+            2 => "room",
+            3 => "b",
+            _ => "a-longer-name",
+        });
+    }
+    Path::new(&text).unwrap_or(Path::empty())
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let Some(version) = lite_version(7 - script.byte() % 8 / 6) else { return out };
+    let mut encoder = AnnounceEncoder::new(version);
+    let mut live: Vec<u64> = Vec::new();
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 8 {
+            0..=4 => {
+                let (id, base, keep, rest) = start(&mut encoder, path(&mut script));
+                put_option(&mut out, id);
+                put(&mut out, base);
+                put(&mut out, keep);
+                put_text(&mut out, &rest);
+                if let Some(id) = id {
+                    live.push(id);
+                }
+            }
+            5 | 6 => {
+                let index = script.byte() as usize;
+                if index < live.len() {
+                    let id = live.remove(index);
+                    encoder.end(id);
+                }
+            }
+            // Only lite-07 has this message.
+            _ if !version.has_routes() => {}
+            _ => {
+                let mut remove = Vec::new();
+                let mut add = Vec::new();
+                let mut size = RequestSize::new(version);
+                // Seldom more than one message has room for, which Rattle's interpreter has no patience for.
+                let many = if script.byte() == 77 && script.byte() == 77 { 9000 } else { 3 };
+                for _ in 0..script.byte() % 3 {
+                    let id = script.number();
+                    for index in 0..many {
+                        remove.push(id.saturating_add(index));
+                    }
+                }
+                for _ in 0..script.byte() % 3 {
+                    let path = path(&mut script);
+                    for _ in 0..many {
+                        size.add(&path);
+                        add.push((path.clone(), step < 128));
+                    }
+                }
+                put_bool(&mut out, size.fits());
+                let parts = request_parts(remove, add, version);
+                put(&mut out, parts.len() as u64);
+                for part in &parts {
+                    let bytes = wire(part, version);
+                    put(&mut out, bytes.len() as u64);
+                    // A hash is enough of a long one.
+                    let mut hash: u64 = 0;
+                    for byte in &bytes {
+                        hash = hash.wrapping_mul(31).wrapping_add(*byte as u64);
+                    }
+                    put(&mut out, hash);
+                    put_bool(&mut out, matches!(part, AnnounceBroadcast::Request { more: true, .. }));
+                }
+            }
+        }
+    }
+    out
+}

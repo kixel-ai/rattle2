@@ -1,0 +1,689 @@
+//! The messages of the Subscribe Stream.
+
+ghost { use Rattle.moq_coding.specs as coding };
+ghost { from Rattle.moq_coding.specs use since_7 };
+ghost { from std.Option use none };
+
+use std::time::Duration;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::path::{decode_path, encode_path};
+use moq_coding::{Identity, Order, Path};
+
+use crate::identity::{decode_node, decode_pin, encode_node, encode_pin};
+use crate::message::{decode, encode, encode_typed};
+use crate::ranges::{
+    Policy, Position, Range, decode_max_delay, decode_order, decode_position, decode_range_list, decode_ranges,
+    encode_max_delay, encode_order, encode_range_list, encode_ranges, live_millis, stamped, whole_millis,
+};
+use crate::route::NodeName;
+use crate::{Message, Version, priority};
+
+/// Sent by the subscriber to request the groups of a track within its ranges.
+#[derive(Clone, Debug, Drop)]
+pub struct Subscribe<'a> {
+    pub id: u64,
+    pub broadcast: Path,
+    /// The identity the subscriber expects. Lite07+ only.
+    pub identity: Option<Identity>,
+    /// The forwarding node whose claim the request follows, or `None` for whichever the publisher selects. Lite07+ only.
+    pub node: Option<NodeName>,
+    pub track: &'a str,
+    pub priority: i8,
+    /// The subscriber's `Subscriber Max Age` before lite-07, or `None` for no limit beyond the publisher's. Lite01/02 carry
+    /// none and decode as `None`; lite03-06 can't say `None`. Lite-07 carries a max age on each live start instead, so this is
+    /// ignored there and decodes as `None`.
+    pub max_delay: Option<Duration>,
+    /// The spans to deliver, never empty. Lite07+ carries any number; earlier wires carry exactly one (see [`Range`]).
+    pub ranges: Vec<Range>,
+    /// Which pending group to send first. Lite07+ only; earlier wires decode as [`Order::Descending`] and cannot ask for
+    /// anything else.
+    pub order: Order,
+    /// Whether each frame is delivered as its header alone, without its payload, for the subscription's whole life. Lite07+
+    /// only: an earlier wire cannot carry it, so encoding one there fails rather than asking for the payload.
+    pub meta: bool,
+}
+
+/// What the older layouts say of a whole subscription, and its ranges.
+#[derive(Drop)]
+struct Asked {
+    policy: Policy,
+    max_delay: Option<Duration>,
+    ranges: Vec<Range>,
+}
+
+fn decode_asked(r: &mut Decoder<'_>, version: Version) -> Result<Asked, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ specs.ranges r.old.form it.ranges ++ rest
+        → specs.RangesFit r.old.form it.ranges → 1 ≤ length it.ranges → it.policy ≡ specs.asked it.ranges
+        → it.max_delay ≡ none → coding.Gives r result it rest
+    }
+{
+    if matches!(version, Version::Lite01 | Version::Lite02) {
+        let policy = Policy { priority: priority::from_wire(r.u8()?), order: Order::Descending };
+        let mut ranges = Vec::new();
+        ranges.push(Range::OPEN.with_policy(policy));
+        return Ok(Asked { policy, max_delay: None, ranges });
+    }
+    if version.has_ranges() {
+        // Each range carries its own priority and order.
+        let ranges = decode_ranges(r, version)?;
+        return Ok(Asked { policy: Policy::of(&ranges), max_delay: None, ranges });
+    }
+    // An older wire's one priority and order apply to its one range.
+    let priority = priority::from_wire(r.u8()?);
+    let policy = Policy { priority, order: decode_order(r, version)? };
+    let max_delay = decode_max_delay(r, version)?;
+    let ranges = decode_ranges(r, version)?;
+    Ok(Asked { policy, max_delay, ranges: stamped(ranges, policy) })
+}
+
+/// Reads SUBSCRIBE's trailing `Meta` byte, lite-07's only: 1 for headers alone, 0 for the payload, anything else malformed. An
+/// earlier wire always asks for the payload.
+fn decode_meta(r: &mut Decoder<'_>, version: Version) -> Result<bool, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : Bool) (rest : List ℕ) → since_7 version ≡ true → r.old.buf.now ≡ coding.flag it ∷ rest
+        → coding.Gives r result it rest
+    }
+{
+    if version.has_meta() { r.bool() } else { Ok(false) }
+}
+
+impl<'a> Message<'a> for Subscribe<'a> {
+    ghost Proven = { λ version. since_7 version ≡ true };
+    ghost wire = { specs.subscribe };
+    ghost Keeps = { specs.KeepsSubscribe };
+    ghost Carries = { specs.IsSubscribe };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        w.varint(self.id)?;
+        encode_path(w, &self.broadcast)?;
+        encode_pin(w, version, &self.identity)?;
+        encode_node(w, version, self.node)?;
+        w.string(self.track)?;
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            // No field carries a range: the publisher serves the live edge.
+            w.u8(priority::to_wire(self.priority));
+        } else {
+            // Since lite-07 each range carries its own priority and order.
+            if !version.has_ranges() {
+                w.u8(priority::to_wire(self.priority));
+                encode_order(w, version, self.order);
+            }
+            encode_max_delay(w, version, self.max_delay)?;
+            encode_ranges(w, version, &self.ranges)?;
+        }
+        if version.has_meta() {
+            w.bool(self.meta);
+            Ok(())
+        } else if self.meta {
+            Err(EncodeError::Version)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Subscribe<'a>, DecodeError> {
+        let id = r.varint()?;
+        let broadcast = decode_path(r)?;
+        let identity = decode_pin(r, version)?;
+        let node = decode_node(r, version)?;
+        let track = r.str()?;
+        let Asked { policy, max_delay, ranges } = decode_asked(r, version)?;
+        let meta = decode_meta(r, version)?;
+        Ok(Subscribe {
+            id,
+            broadcast,
+            identity,
+            node,
+            track,
+            priority: policy.priority,
+            max_delay,
+            ranges,
+            order: policy.order,
+            meta,
+        })
+    }
+}
+
+/// Steps over the retired `Ordered` byte on a version whose layout still has it.
+///
+/// The value is ignored: group order is fixed, so a peer that still sets it gets the same newest-first delivery as one that
+/// doesn't.
+pub(crate) fn skip_group_order(r: &mut Decoder<'_>, version: Version) -> Result<(), DecodeError>
+    ensures kept { coding.Kept r }
+{
+    if version.has_group_order() {
+        r.u8()?;
+    }
+    Ok(())
+}
+
+/// Writes the retired `Ordered` byte as 0, keeping a deployed version's field offsets.
+pub(crate) fn pad_group_order(w: &mut Encoder, version: Version)
+    ensures grew { coding.Grew w }
+{
+    if version.has_group_order() {
+        w.u8(0);
+    }
+}
+
+/// Publisher's acknowledgement on the Subscribe Stream for drafts 01-04.
+///
+/// Lite05+ replaced this with implicit acceptance plus [`SubscribeStart`]/[`SubscribeEnd`]; the immutable timescale/cache
+/// moved to [`TrackInfo`](crate::TrackInfo).
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeOk {
+    pub priority: i8,
+    pub max_delay: Duration,
+    pub start_group: Option<u64>,
+    pub end_group: Option<u64>,
+}
+
+impl<'a> Message<'a> for SubscribeOk {
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if matches!(version, Version::Lite02) {
+            return Ok(());
+        }
+        w.u8(priority::to_wire(self.priority));
+        if matches!(version, Version::Lite01) {
+            return Ok(());
+        }
+        // Lite05+ never sends SUBSCRIBE_OK, but keep the field layout matching Lite03/04 so a stray future use stays
+        // well-formed.
+        pad_group_order(w, version);
+        w.varint(whole_millis(self.max_delay)?)?;
+        w.varint_opt(self.start_group)?;
+        w.varint_opt(self.end_group)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeOk, DecodeError> {
+        let empty = SubscribeOk { priority: 0, max_delay: Duration::ZERO, start_group: None, end_group: None };
+        if matches!(version, Version::Lite02) {
+            return Ok(empty);
+        }
+        let priority = priority::from_wire(r.u8()?);
+        if matches!(version, Version::Lite01) {
+            return Ok(SubscribeOk { priority, ..empty });
+        }
+        skip_group_order(r, version)?;
+        let max_delay = Duration::from_millis(r.varint()?);
+        let start_group = r.varint_opt()?;
+        Ok(SubscribeOk { priority, max_delay, start_group, end_group: r.varint_opt()? })
+    }
+}
+
+/// SUBSCRIBE_START: where a range's delivery starts, once the publisher resolves it, and on lite-07 what it knows of the
+/// track's largest position. Lite-07 answers each range on its own, the SUBSCRIBE's and every one an update adds; before it
+/// the one start answers the SUBSCRIBE's span, as the first message. A start above the requested one implicitly drops the
+/// groups below it.
+///
+/// There is no start *frame*: a partial group is only served to a subscriber that asked for one, so a range begins at its
+/// requested frame when it starts at its requested group, and at frame 0 of a later one otherwise.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeStart {
+    /// The range's Range ID. Before lite-07 always 0, the one range.
+    pub id: u64,
+    /// The group its delivery starts at, `None` for a range with no group there. Before lite-07 always `Some`, the wire's
+    /// `Group`.
+    pub start: Option<u64>,
+    /// What the publisher knows of the track's largest position. Lite-07 only; not on the wire before, where it decodes as
+    /// [`Edge::Unknown`].
+    pub largest: Edge,
+}
+
+/// What a SUBSCRIBE_START says of the publisher's largest position.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Edge {
+    /// Not known, as when a relay answers a bounded range from its cache.
+    Unknown,
+    /// The track has no group yet.
+    Empty,
+    /// The publisher's largest position.
+    Largest(Largest),
+}
+
+/// The publisher's largest position, as SUBSCRIBE_START reports it.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Largest {
+    /// The newest group and its last frame so far.
+    pub position: Position,
+    /// The group ended at that frame, so no frame follows it: a reader knows at once that it isn't the live one.
+    pub ended: bool,
+}
+
+/// Writes what the publisher knows of its largest position.
+fn encode_edge(w: &mut Encoder, edge: Edge) -> Result<(), EncodeError>
+    ensures wrote { coding.Encoded w result (specs.edge w.old.form edge) }
+    ensures fits { result ≡ Ok tt → specs.EdgeFits w.old.form edge }
+{
+    match edge {
+        Edge::Unknown => w.u8(0),
+        Edge::Empty => w.u8(1),
+        Edge::Largest(Largest { position, ended }) => {
+            w.u8(2);
+            w.varint(position.group)?;
+            w.varint(position.frame)?;
+            w.bool(ended);
+        }
+    }
+    Ok(())
+}
+
+/// Reads what [`encode_edge`] writes.
+fn decode_edge(r: &mut Decoder<'_>) -> Result<Edge, DecodeError>
+    ensures inverse {
+        (it : _) → r.old.buf.now ≡ specs.edge r.old.form it → specs.EdgeFits r.old.form it → coding.Gives r result it []
+    }
+{
+    let kind = r.u8()?;
+    if kind == 0 {
+        return Ok(Edge::Unknown);
+    }
+    if kind == 1 {
+        return Ok(Edge::Empty);
+    }
+    if kind != 2 {
+        return Err(DecodeError::InvalidValue);
+    }
+    let position = decode_position(r)?;
+    Ok(Edge::Largest(Largest { position, ended: r.bool()? }))
+}
+
+impl<'a> Message<'a> for SubscribeStart {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.subscribe_start };
+    ghost Carries = { specs.IsSubscribeStart };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_track_stream() {
+            return Err(EncodeError::Version);
+        }
+        if version.has_ranges() {
+            w.varint(self.id)?;
+            w.varint_opt(self.start)?;
+            return encode_edge(w, self.largest);
+        }
+        // An older version has only the first group.
+        let Some(group) = self.start else { return Err(EncodeError::InvalidState) };
+        let Edge::Unknown = self.largest else { return Err(EncodeError::InvalidState) };
+        if self.id != 0 {
+            return Err(EncodeError::InvalidState);
+        }
+        w.varint(group)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeStart, DecodeError> {
+        if !version.has_track_stream() {
+            return Err(DecodeError::Version);
+        }
+        if !version.has_ranges() {
+            let group = r.varint()?;
+            return Ok(SubscribeStart { id: 0, start: Some(group), largest: Edge::Unknown });
+        }
+        let id = r.varint()?;
+        let start = r.varint_opt()?;
+        let largest = decode_edge(r)?;
+        Ok(SubscribeStart { id, start, largest })
+    }
+}
+
+/// SUBSCRIBE_END: the exclusive end of a Lite05+ subscription's track.
+///
+/// No group at or after `group` will be produced. Before lite-07 the publisher FINs the Subscribe Stream after it; lite-07
+/// leaves the stream open for updates, so the subscriber FINs once it wants nothing more. `0` means the track ended before
+/// producing any groups.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeEnd {
+    pub group: u64,
+}
+
+impl<'a> Message<'a> for SubscribeEnd {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.subscribe_end };
+    ghost Carries = { specs.IsSubscribeEnd };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_track_stream() {
+            return Err(EncodeError::Version);
+        }
+        w.varint(self.group)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeEnd, DecodeError> {
+        if !version.has_track_stream() {
+            return Err(DecodeError::Version);
+        }
+        Ok(SubscribeEnd { group: r.varint()? })
+    }
+}
+
+/// Sent by the subscriber to update subscription parameters.
+///
+/// Lite03+ only.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeUpdate {
+    /// A join requesting this group or later, judged against the local refresh ratio.
+    pub wanted_group: Option<u64>,
+    pub priority: i8,
+    /// See [`Subscribe::max_delay`].
+    pub max_delay: Option<Duration>,
+    /// The change to the ranges; see [`Subscribe::ranges`].
+    pub ranges: RangeEdit,
+    /// See [`Subscribe::order`].
+    pub order: Order,
+}
+
+/// A lite-07 SUBSCRIBE_UPDATE's change to a live range in place, which keeps where it started.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Retune {
+    /// Its new priority and order.
+    pub policy: Policy,
+    /// A live join's new max age, `None` for no limit; always `None` for any other range.
+    pub max: Option<Duration>,
+}
+
+/// The ranges a SUBSCRIBE_UPDATE carries.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub enum RangeEdit {
+    /// Before lite-07: the whole list, replacing the live one.
+    Replace(Vec<Range>),
+    /// Lite-07: retire the ranges with these Range IDs, then add these, each taking the next Range ID, then give each live
+    /// range named in `retune` that priority and order, and a live join that max age, in place, keeping where it was placed.
+    Edit { remove: Vec<u64>, add: Vec<Range>, retune: Vec<(u64, Retune)> },
+}
+
+fn decode_edit(r: &mut Decoder<'_>) -> Result<RangeEdit, DecodeError>
+    ensures kept { coding.Kept r }
+{
+    // Not preallocated, like the ranges: each id costs a byte of the bounded message.
+    let mut remove = Vec::new();
+    let count = r.varint()?;
+    for _ in 0..count {
+        remove.push(r.varint()?);
+    }
+    let add = decode_range_list(r)?;
+    let mut retune = Vec::new();
+    let count = r.varint()?;
+    for _ in 0..count {
+        let id = r.varint()?;
+        let policy = Policy::decode(r)?;
+        let max = r.varint_opt()?.map(Duration::from_millis);
+        retune.push((id, Retune { policy, max }));
+    }
+    Ok(RangeEdit::Edit { remove, add, retune })
+}
+
+fn encode_edit(w: &mut Encoder, remove: &[u64], add: &[Range], retune: &[(u64, Retune)]) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    w.varint(remove.len() as u64)?;
+    for id in remove {
+        w.varint(*id)?;
+    }
+    encode_range_list(w, add)?;
+    w.varint(retune.len() as u64)?;
+    for (id, retune) in retune {
+        w.varint(*id)?;
+        retune.policy.encode(w);
+        w.varint_opt(retune.max.map(live_millis))?;
+    }
+    Ok(())
+}
+
+impl<'a> Message<'a> for SubscribeUpdate {
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(EncodeError::Version);
+        }
+        if !version.has_ranges() {
+            w.u8(priority::to_wire(self.priority));
+            encode_order(w, version, self.order);
+        }
+        encode_max_delay(w, version, self.max_delay)?;
+        match &self.ranges {
+            RangeEdit::Edit { remove, add, retune } if version.has_ranges() => encode_edit(w, remove, add, retune)?,
+            RangeEdit::Replace(ranges) if !version.has_ranges() => encode_ranges(w, version, ranges)?,
+            _ => return Err(EncodeError::Version),
+        }
+        if version.has_refresh() { w.varint_opt(self.wanted_group) } else { Ok(()) }
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeUpdate, DecodeError> {
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(DecodeError::Version);
+        }
+        let mut policy = Policy::default();
+        // Lite-07 carries a priority and order per range, which the publisher reads off the live ranges once it applies the
+        // edit.
+        if !version.has_ranges() {
+            let priority = priority::from_wire(r.u8()?);
+            policy = Policy { priority, order: decode_order(r, version)? };
+        }
+        let max_delay = decode_max_delay(r, version)?;
+        let ranges = if version.has_ranges() {
+            decode_edit(r)?
+        } else {
+            RangeEdit::Replace(stamped(decode_ranges(r, version)?, policy))
+        };
+        let wanted_group = if version.has_refresh() { r.varint_opt()? } else { None };
+        Ok(SubscribeUpdate { wanted_group, priority: policy.priority, max_delay, ranges, order: policy.order })
+    }
+}
+
+/// Groups that a subscription will not deliver: those from `start` up to but not including `end`.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Groups {
+    pub start: u64,
+    pub end: u64,
+}
+
+/// Names groups this subscription will not deliver.
+///
+/// On lite-07 it is the subscription's alone: aborted or reset, evicted or expired with no copy left, or stale under no finite
+/// `Max Age`. It says nothing of whether the groups exist, so a subscriber still wanting one asks for it on a request of its
+/// own. Before lite-07 it carries an application error code, which says nothing of why, so every such drop reads as stale.
+/// [`SubscribeSkip`] and [`SubscribeOld`] name the other verdicts on lite-07.
+///
+/// Lite03+; publishers send it on Lite05 and later.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeDrop {
+    /// The dropped group keys.
+    pub groups: Groups,
+}
+
+/// Lite-07: names starts the original publisher declared will never hold a group: final, and it ends no reader.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeSkip {
+    /// The skipped group keys.
+    pub groups: Groups,
+}
+
+/// Lite-07: names groups judged stale under a finite `Max Age`: a reader no wider settles on them, and a wider one asks for
+/// them on a request of its own.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeOld {
+    /// The stale group keys.
+    pub groups: Groups,
+    /// The budget the groups were judged stale under, in whole milliseconds on the wire.
+    pub max_age: Duration,
+}
+
+/// Reads a SUBSCRIBE_DROP range: `Group Start` and an exclusive `Group End` past it on lite-07, an inclusive `Group End`
+/// before. Either way it ends by the reserved key `u64::MAX`, so it never names that group.
+fn decode_groups(r: &mut Decoder<'_>, version: Version) -> Result<Groups, DecodeError>
+    ensures kept { coding.Kept r }
+    ensures inverse {
+        (it : _) (rest : List ℕ) → r.old.buf.now ≡ specs.groups version r.old.form it ++ rest
+        → specs.IsGroups version r.old.form it → coding.Gives r result it rest
+    }
+{
+    let start = r.varint()?;
+    let last = r.varint()?;
+    let is_span = version.has_group_span();
+    let end = if is_span { Some(last) } else { last.checked_add(1) };
+    let Some(end) = end else { return Err(DecodeError::InvalidValue) };
+    if end < start || (is_span && start == end) {
+        return Err(DecodeError::InvalidValue);
+    }
+    Ok(Groups { start, end })
+}
+
+/// Writes what [`decode_groups`] reads.
+fn encode_groups(w: &mut Encoder, groups: Groups, version: Version) -> Result<(), EncodeError>
+    ensures wrote { coding.Encoded w result (specs.groups version w.old.form groups) }
+    ensures fits { result ≡ Ok tt → specs.IsGroups version w.old.form groups }
+{
+    let Groups { start, end } = groups;
+    if start > end {
+        return Err(EncodeError::InvalidState);
+    }
+    w.varint(start)?;
+    if version.has_group_span() {
+        if start == end { Err(EncodeError::InvalidState) } else { w.varint(end) }
+    } else {
+        match end.checked_sub(1) {
+            Some(last) => w.varint(last),
+            None => Err(EncodeError::InvalidState),
+        }
+    }
+}
+
+impl<'a> Message<'a> for SubscribeDrop {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.subscribe_drop };
+    ghost Carries = { specs.IsSubscribeDrop };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(EncodeError::Version);
+        }
+        encode_groups(w, self.groups, version)?;
+        if version.has_skip() { Ok(()) } else { w.varint(0) }
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeDrop, DecodeError> {
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            return Err(DecodeError::Version);
+        }
+        let groups = decode_groups(r, version)?;
+        if version.has_skip() {
+            return Ok(SubscribeDrop { groups });
+        }
+        // The application's error code.
+        r.varint()?;
+        Ok(SubscribeDrop { groups })
+    }
+}
+
+impl<'a> Message<'a> for SubscribeSkip {
+    ghost Proven = { λ _. Unit {0} };
+    ghost wire = { specs.subscribe_skip };
+    ghost Carries = { specs.IsSubscribeSkip };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_skip() {
+            return Err(EncodeError::Version);
+        }
+        encode_groups(w, self.groups, version)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeSkip, DecodeError> {
+        if !version.has_skip() {
+            return Err(DecodeError::Version);
+        }
+        Ok(SubscribeSkip { groups: decode_groups(r, version)? })
+    }
+}
+
+impl<'a> Message<'a> for SubscribeOld {
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_skip() {
+            return Err(EncodeError::Version);
+        }
+        encode_groups(w, self.groups, version)?;
+        w.varint(whole_millis(self.max_age)?)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeOld, DecodeError> {
+        if !version.has_skip() {
+            return Err(DecodeError::Version);
+        }
+        let groups = decode_groups(r, version)?;
+        Ok(SubscribeOld { groups, max_age: Duration::from_millis(r.varint()?) })
+    }
+}
+
+/// A response message on the subscribe stream, prefixed with a type discriminator on Lite03+.
+///
+/// The discriminator is version-dependent:
+/// - Lite03/04: `0x0` SUBSCRIBE_OK, `0x1` SUBSCRIBE_DROP.
+/// - Lite05/06: `0x0` SUBSCRIBE_START, `0x1` SUBSCRIBE_END, `0x2` SUBSCRIBE_DROP (SUBSCRIBE_OK was removed; acceptance is
+///   implicit).
+/// - Lite07+: `0x1` SUBSCRIBE_END, `0x2` SUBSCRIBE_DROP, `0x3` SUBSCRIBE_SKIP, `0x4` SUBSCRIBE_START, `0x5` SUBSCRIBE_OLD.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum SubscribeResponse {
+    Ok(SubscribeOk),
+    Start(SubscribeStart),
+    End(SubscribeEnd),
+    Drop(SubscribeDrop),
+    Skip(SubscribeSkip),
+    Old(SubscribeOld),
+}
+
+impl SubscribeResponse {
+    /// Writes the type, on a version that has one, then the message.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        match version {
+            Version::Lite01 | Version::Lite02 => match self {
+                SubscribeResponse::Ok(ok) => encode(ok, w, version),
+                _ => Err(EncodeError::Version),
+            },
+            Version::Lite03 | Version::Lite04 => match self {
+                SubscribeResponse::Ok(ok) => encode_typed(w, 0, ok, version),
+                SubscribeResponse::Drop(drop) => encode_typed(w, 1, drop, version),
+                _ => Err(EncodeError::Version),
+            },
+            _ => match self {
+                SubscribeResponse::Start(start) => {
+                    encode_typed(w, if version.has_ranges() { 4 } else { 0 }, start, version)
+                }
+                SubscribeResponse::End(end) => encode_typed(w, 1, end, version),
+                SubscribeResponse::Drop(drop) => encode_typed(w, 2, drop, version),
+                SubscribeResponse::Skip(skip) if version.has_skip() => encode_typed(w, 3, skip, version),
+                SubscribeResponse::Old(old) if version.has_skip() => encode_typed(w, 5, old, version),
+                _ => Err(EncodeError::Version),
+            },
+        }
+    }
+
+    /// Reads what [`SubscribeResponse::encode`] writes.
+    pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<SubscribeResponse, DecodeError>
+        ensures kept { coding.Kept r }
+    {
+        if matches!(version, Version::Lite01 | Version::Lite02) {
+            return Ok(SubscribeResponse::Ok(decode(r, version)?));
+        }
+        let kind = r.varint()?;
+        if matches!(version, Version::Lite03 | Version::Lite04) {
+            return match kind {
+                0 => Ok(SubscribeResponse::Ok(decode(r, version)?)),
+                1 => Ok(SubscribeResponse::Drop(decode(r, version)?)),
+                _ => Err(DecodeError::InvalidMessage(kind)),
+            };
+        }
+        match kind {
+            0 if !version.has_ranges() => Ok(SubscribeResponse::Start(decode(r, version)?)),
+            1 => Ok(SubscribeResponse::End(decode(r, version)?)),
+            2 => Ok(SubscribeResponse::Drop(decode(r, version)?)),
+            3 if version.has_skip() => Ok(SubscribeResponse::Skip(decode(r, version)?)),
+            4 if version.has_ranges() => Ok(SubscribeResponse::Start(decode(r, version)?)),
+            5 if version.has_skip() => Ok(SubscribeResponse::Old(decode(r, version)?)),
+            _ => Err(DecodeError::InvalidMessage(kind)),
+        }
+    }
+}

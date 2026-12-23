@@ -1,0 +1,104 @@
+//! The numbers that say what a stream is for.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// What a bidirectional stream is for.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Drop)]
+pub enum ControlType {
+    Session,
+    Announce,
+    Subscribe,
+    /// Lite-05/06 only, served but never sent.
+    Fetch,
+    Probe,
+    Goaway,
+    Track,
+    Auth,
+    Tracks,
+    Datagrams,
+}
+
+impl ControlType {
+    /// Reads the number.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<ControlType, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (specs.control_type it) ++ rest
+            → coding.Gives r result it rest
+        }
+    {
+        match r.varint()? {
+            0 => Ok(ControlType::Session),
+            1 => Ok(ControlType::Announce),
+            2 => Ok(ControlType::Subscribe),
+            3 => Ok(ControlType::Fetch),
+            4 => Ok(ControlType::Probe),
+            5 => Ok(ControlType::Goaway),
+            6 => Ok(ControlType::Track),
+            7 => Ok(ControlType::Auth),
+            8 => Ok(ControlType::Tracks),
+            9 => Ok(ControlType::Datagrams),
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+
+    /// Writes the number.
+    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (coding.varint w.old.form (specs.control_type self)) }
+    {
+        w.varint(match self {
+            ControlType::Session => 0,
+            ControlType::Announce => 1,
+            ControlType::Subscribe => 2,
+            ControlType::Fetch => 3,
+            ControlType::Probe => 4,
+            ControlType::Goaway => 5,
+            ControlType::Track => 6,
+            ControlType::Auth => 7,
+            ControlType::Tracks => 8,
+            ControlType::Datagrams => 9,
+        })
+    }
+}
+
+/// What a unidirectional stream is for.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Drop)]
+pub enum DataType {
+    /// A group of frames (the only data stream on every version).
+    Group,
+    /// The lite-05+ SETUP stream: one SETUP message, then FIN.
+    Setup,
+    /// The lite-07+ Announce Stream: everything an endpoint says about routing.
+    Announce,
+}
+
+impl DataType {
+    /// Reads the number.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<DataType, DecodeError>
+        ensures took { coding.Took r result }
+        ensures inverse {
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (specs.data_type it) ++ rest
+            → coding.Gives r result it rest
+        }
+    {
+        match r.varint()? {
+            0 => Ok(DataType::Group),
+            1 => Ok(DataType::Setup),
+            3 => Ok(DataType::Announce),
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+
+    /// Writes the number.
+    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (coding.varint w.old.form (specs.data_type self)) }
+    {
+        w.varint(match self {
+            DataType::Group => 0,
+            DataType::Setup => 1,
+            DataType::Announce => 3,
+        })
+    }
+}

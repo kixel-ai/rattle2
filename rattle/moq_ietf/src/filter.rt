@@ -1,0 +1,359 @@
+//! The Location Filter carried by SUBSCRIBE, PUBLISH and REQUEST_UPDATE.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::{GroupOrder, Location, Param, Version};
+
+/// Which objects of a track a subscription wants.
+#[derive(Default, Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Filter {
+    /// Every object, from the start of the track.
+    Unfiltered,
+
+    /// Whatever comes after Largest Object.
+    #[default]
+    NextObject,
+
+    /// This many groups before the next one.
+    Relative(u64),
+
+    /// From one object, up to an end if there is one.
+    Absolute { start: Location, end: Option<EndLocation> },
+}
+
+/// The last object of a [`Filter`].
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct EndLocation {
+    pub group: u64,
+    /// The last object in the group, or `None` for all of it.
+    pub object: Option<u64>,
+}
+
+/// Draft-18's tags.
+mod tag {
+    pub const NEXT_GROUP: u64 = 0x1;
+    pub const LARGEST_OBJECT: u64 = 0x2;
+    pub const ABSOLUTE_START: u64 = 0x3;
+    pub const ABSOLUTE_RANGE: u64 = 0x4;
+}
+
+/// Draft-22's Location Filter Types.
+mod filter_type {
+    pub const NONE: u64 = 0x0;
+    pub const RELATIVE_START: u64 = 0x1;
+    pub const ABSOLUTE_START: u64 = 0x2;
+    pub const ABSOLUTE_GROUP_END: u64 = 0x3;
+    pub const ABSOLUTE_RANGE: u64 = 0x4;
+    pub const NEXT_OBJECT: u64 = 0x5;
+}
+
+fn decode_end(r: &mut Decoder<'_>, start: Location) -> Result<u64, DecodeError>
+    ensures took { coding.Kept r }
+    ensures inverse {
+        (end : ℕ) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (end - start.group) ++ rest
+        → start.group ≤ end → end < 0x10000000000000000 → coding.Fits r.old.form (end - start.group)
+        → coding.Gives r result end rest
+    }
+{
+    match start.group.checked_add(r.varint()?) {
+        Some(end) => Ok(end),
+        None => Err(DecodeError::BoundsExceeded),
+    }
+}
+
+impl Filter {
+    /// Whether the version has draft-20's parameters.
+    pub fn is_draft20(version: Version) -> bool {
+        !matches!(version, Version::Draft18)
+    }
+
+    fn encode_absolute(w: &mut Encoder, start: Location, end: Option<EndLocation>) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (specs.absolute w.old.form start end) }
+        ensures fits { result ≡ Ok tt → specs.AbsoluteFits w.old.form start end }
+    {
+        start.encode(w)?;
+        let Some(end) = end else { return Ok(()) };
+        match end.group.checked_sub(start.group) {
+            Some(delta) => w.varint(delta)?,
+            None => return Err(EncodeError::InvalidState),
+        }
+        match end.object {
+            Some(object) => w.varint(object),
+            None => Ok(()),
+        }
+    }
+
+    /// Draft-20's fields, whose count says which filter it is.
+    fn encode_fields(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        match self {
+            // Zero fields. The draft defines an open ended absolute {0, 0} as equivalent, so that spelling normalizes to
+            // this one rather than colliding with NextObject.
+            Filter::Unfiltered => Ok(()),
+            Filter::NextObject => {
+                w.varint(0)?;
+                w.varint(0)
+            }
+            Filter::Relative(groups) => w.varint(groups),
+            Filter::Absolute { start: Location { group: 0, object: 0 }, end: None } => Ok(()),
+            Filter::Absolute { start, end } => Filter::encode_absolute(w, start, end),
+        }
+    }
+
+    /// Draft-22's filter, which starts with its type.
+    fn encode_typed(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (specs.typed_filter w.old.form self) }
+        ensures fits { result ≡ Ok tt → specs.TypedFits w.old.form self }
+    {
+        match self {
+            Filter::Unfiltered => w.varint(filter_type::NONE),
+            Filter::NextObject => w.varint(filter_type::NEXT_OBJECT),
+            Filter::Relative(groups) => {
+                w.varint(filter_type::RELATIVE_START)?;
+                w.varint(groups)
+            }
+            Filter::Absolute { start, end } => {
+                w.varint(match end {
+                    None => filter_type::ABSOLUTE_START,
+                    Some(EndLocation { object: None, .. }) => filter_type::ABSOLUTE_GROUP_END,
+                    Some(EndLocation { object: Some(_), .. }) => filter_type::ABSOLUTE_RANGE,
+                })?;
+                Filter::encode_absolute(w, start, end)
+            }
+        }
+    }
+
+    fn decode_typed(r: &mut Decoder<'_>) -> Result<Filter, DecodeError>
+        ensures inverse {
+            (filter : _) (rest : List ℕ) → r.old.buf.now ≡ specs.typed_filter r.old.form filter ++ rest
+            → specs.TypedFits r.old.form filter → coding.Gives r result filter rest
+        }
+    {
+        match r.varint()? {
+            filter_type::NONE => Ok(Filter::Unfiltered),
+            filter_type::NEXT_OBJECT => Ok(Filter::NextObject),
+            filter_type::RELATIVE_START => Ok(Filter::Relative(r.varint()?)),
+            filter_type::ABSOLUTE_START => Ok(Filter::Absolute { start: Location::decode(r)?, end: None }),
+            filter_type::ABSOLUTE_GROUP_END => {
+                let start = Location::decode(r)?;
+                let group = decode_end(r, start)?;
+                Ok(Filter::Absolute { start, end: Some(EndLocation { group, object: None }) })
+            }
+            filter_type::ABSOLUTE_RANGE => {
+                let start = Location::decode(r)?;
+                let group = decode_end(r, start)?;
+                let object = r.varint()?;
+                Ok(Filter::Absolute { start, end: Some(EndLocation { group, object: Some(object) }) })
+            }
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+
+    fn decode_fields(r: &mut Decoder<'_>) -> Result<Filter, DecodeError> {
+        if r.is_empty() {
+            return Ok(Filter::Unfiltered);
+        }
+        let group = r.varint()?;
+        if r.is_empty() {
+            return Ok(Filter::Relative(group));
+        }
+        let object = r.varint()?;
+        let start = Location { group, object };
+        if r.is_empty() {
+            // Two zeroes is the Next Object spelling; anything else is an absolute start.
+            return Ok(if group == 0 && object == 0 {
+                Filter::NextObject
+            } else {
+                Filter::Absolute { start, end: None }
+            });
+        }
+        let delta = r.varint()?;
+        let object = if r.is_empty() { None } else { Some(r.varint()?) };
+        if !r.is_empty() {
+            return Err(DecodeError::TrailingBytes);
+        }
+        let Some(group) = start.group.checked_add(delta) else { return Err(DecodeError::BoundsExceeded) };
+        Ok(Filter::Absolute { start, end: Some(EndLocation { group, object }) })
+    }
+
+    /// Draft-18's filter, which starts with a tag.
+    fn encode_tag(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        match self {
+            // No tag means "everything", which only the absolute spelling can say.
+            Filter::Unfiltered => {
+                w.varint(tag::ABSOLUTE_START)?;
+                Location { group: 0, object: 0 }.encode(w)
+            }
+            Filter::NextObject => w.varint(tag::LARGEST_OBJECT),
+            Filter::Relative(0) => w.varint(tag::NEXT_GROUP),
+            // Only draft-22 can name a start further back than the next group without knowing Largest Object, so there is
+            // no honest tag to fall back to.
+            Filter::Relative(_) => Err(EncodeError::Unsupported),
+            // Draft-18's AbsoluteRange ends on a group, so an object-bounded range has no spelling. Refuse rather than
+            // widen the range the caller asked for.
+            Filter::Absolute { start: _, end: Some(EndLocation { object: Some(_), .. }) } => Err(EncodeError::Unsupported),
+            Filter::Absolute { start, end } => {
+                w.varint(if end.is_none() { tag::ABSOLUTE_START } else { tag::ABSOLUTE_RANGE })?;
+                Filter::encode_absolute(w, start, end)
+            }
+        }
+    }
+
+    fn decode_tag(r: &mut Decoder<'_>) -> Result<Filter, DecodeError> {
+        match r.varint()? {
+            tag::NEXT_GROUP => Ok(Filter::Relative(0)),
+            tag::LARGEST_OBJECT => Ok(Filter::NextObject),
+            tag::ABSOLUTE_START => Ok(Filter::Absolute { start: Location::decode(r)?, end: None }),
+            tag::ABSOLUTE_RANGE => {
+                let start = Location::decode(r)?;
+                let group = decode_end(r, start)?;
+                Ok(Filter::Absolute { start, end: Some(EndLocation { group, object: None }) })
+            }
+            _ => Err(DecodeError::InvalidValue),
+        }
+    }
+}
+
+impl Param for Filter {
+    fn param_present(&self) -> bool {
+        !matches!(self, Filter::Unfiltered)
+    }
+
+    fn param_encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        // Draft-22 drops the Length, since the Location Filter Type says which fields follow.
+        if !matches!(version, Version::Draft18 | Version::Draft20) {
+            return self.encode_typed(w);
+        }
+        let mut inner = Encoder::new(Vec::new(), w.form());
+        if matches!(version, Version::Draft18) {
+            self.encode_tag(&mut inner)?;
+        } else {
+            self.encode_fields(&mut inner)?;
+        }
+        w.bytes(&inner.finish())
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, version: Version) -> Result<Filter, DecodeError> {
+        match version {
+            Version::Draft18 => {
+                let mut inner = Decoder::new(r.bytes()?, r.form());
+                let filter = Filter::decode_tag(&mut inner)?;
+                if inner.is_empty() { Ok(filter) } else { Err(DecodeError::TrailingBytes) }
+            }
+            // The field count is what carries the meaning, so the value is consumed whole.
+            Version::Draft20 => Filter::decode_fields(&mut Decoder::new(r.bytes()?, r.form())),
+            _ => Filter::decode_typed(r),
+        }
+    }
+}
+
+/// The parameters of a FILL: objects that a subscription also wants from before it starts.
+#[derive(Default, Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Fill {
+    pub group_order: Option<GroupOrder>,
+    pub filter: Option<Filter>,
+
+    /// Whether there is a Range Filter, which this doesn't interpret.
+    pub range_filters: bool,
+}
+
+impl Fill {
+    const LOCATION_FILTER: u64 = 0x21;
+    const GROUP_ORDER: u64 = 0x22;
+
+    /// Whether the value is a count and that many parameters, without their length (draft-23 section 9.19.15).
+    fn counted(version: Version) -> bool {
+        !matches!(version, Version::Draft18 | Version::Draft20 | Version::Draft22)
+    }
+
+    fn encode_counted(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        w.varint(self.filter.is_some() as u64 + self.group_order.is_some() as u64)?;
+        // Parameters sort by id; the later type is encoded as a delta.
+        if let Some(filter) = self.filter {
+            w.varint(Fill::LOCATION_FILTER)?;
+            filter.param_encode(w, version)?;
+        }
+        if let Some(order) = self.group_order {
+            w.varint(if self.filter.is_some() { 1 } else { Fill::GROUP_ORDER })?;
+            order.param_encode(w, version)?;
+        }
+        Ok(())
+    }
+
+    fn decode_counted(r: &mut Decoder<'_>, version: Version) -> Result<Fill, DecodeError> {
+        let count = r.varint()?;
+        if count > 64 {
+            return Err(DecodeError::TooMany);
+        }
+        let mut fill = Fill::default();
+        let mut key: u64 = 0;
+        for _ in 0..count {
+            let Some(next) = key.checked_add(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+            key = next;
+            // Parameters whose values are not retained still have to be consumed.
+            match key {
+                // Its framing depends on the draft, so the filter reads itself.
+                Fill::LOCATION_FILTER => {
+                    if fill.filter.is_some() {
+                        return Err(DecodeError::Duplicate);
+                    }
+                    fill.filter = Some(Filter::param_decode(r, version)?);
+                }
+                Fill::GROUP_ORDER => {
+                    let order = GroupOrder::param_decode(r, version)?;
+                    if fill.group_order.is_some() {
+                        return Err(DecodeError::Duplicate);
+                    }
+                    fill.group_order = Some(order);
+                }
+                // FILL_TIMEOUT
+                0x0A => {
+                    r.varint()?;
+                }
+                // SUBSCRIBER_PRIORITY
+                0x20 => {
+                    r.u8()?;
+                }
+                // SUBGROUP_FILTER, OBJECTID_FILTER, PRIORITY_FILTER and OBJECT_PROPERTY_FILTER, all length prefixed. A
+                // Range Filter changes which objects the fill may contain, so its presence is recorded even though its
+                // value is not interpreted.
+                0x25..=0x28 => {
+                    fill.range_filters = true;
+                    r.bytes()?;
+                }
+                _ => return Err(DecodeError::InvalidValue),
+            }
+        }
+        Ok(fill)
+    }
+}
+
+impl Param for Fill {
+    fn param_encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if self.group_order == Some(GroupOrder::Any) {
+            return Err(EncodeError::Unsupported);
+        }
+        if Fill::counted(version) {
+            return self.encode_counted(w, version);
+        }
+        let mut inner = Encoder::new(Vec::new(), w.form());
+        self.encode_counted(&mut inner, version)?;
+        w.bytes(&inner.finish())
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, version: Version) -> Result<Fill, DecodeError> {
+        if Fill::counted(version) {
+            return Fill::decode_counted(r, version);
+        }
+        let mut inner = Decoder::new(r.bytes()?, r.form());
+        let fill = Fill::decode_counted(&mut inner, version)?;
+        if inner.is_empty() { Ok(fill) } else { Err(DecodeError::TrailingBytes) }
+    }
+}

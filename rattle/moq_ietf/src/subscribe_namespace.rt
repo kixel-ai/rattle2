@@ -1,0 +1,130 @@
+//! The moq-transport messages that subscribe to the namespaces under a prefix.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::Path;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::hidden::HIDDEN_PARAM;
+use crate::namespace::{decode_namespace, encode_namespace};
+use crate::publish_namespace::{AdvertParams, Negotiated, decode_advert_params, encode_advert_params};
+use crate::token::{RequestToken, single};
+use crate::{Message, RequestId, Version};
+
+/// SUBSCRIBE_NAMESPACE (0x50).
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct SubscribeNamespace {
+    /// The credential authorizing this request alone.
+    pub authorization_token: Option<RequestToken>,
+    pub request_id: RequestId,
+    pub namespace: Path,
+    /// MoQ Hidden: also advertise hidden namespaces. Only sent to a peer that declared the extension; absent means false.
+    pub hidden: bool,
+}
+
+impl<'a> Message<'a> for SubscribeNamespace {
+    const ID: u64 = 0x50;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        self.request_id.encode(w)?;
+        encode_namespace(w, &self.namespace)?;
+        let hidden: Option<u64> = if self.hidden { Some(1) } else { None };
+        encode_params!(w, version, 0x03 => self.authorization_token, HIDDEN_PARAM => hidden);
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<SubscribeNamespace, DecodeError> {
+        let request_id = RequestId::decode(r)?;
+        let namespace = decode_namespace(r)?;
+        decode_params!(r, version,
+            0x03 => authorization_token: Vec<RequestToken>,
+            HIDDEN_PARAM => hidden: Option<u64>,
+        );
+        // 0 and absent both mean not opted in.
+        let hidden = match hidden {
+            None | Some(0) => false,
+            Some(1) => true,
+            Some(_) => return Err(DecodeError::InvalidValue),
+        };
+        // Last, so a malformed field closes the session before a token refusal.
+        let authorization_token = single(authorization_token)?;
+
+        Ok(SubscribeNamespace { authorization_token, request_id, namespace, hidden })
+    }
+}
+
+/// NAMESPACE (0x08), sent on the SUBSCRIBE_NAMESPACE bidi stream: a namespace suffix matching the subscribed prefix is
+/// active.
+///
+/// Through draft-22 the base message carries only the suffix, and a session that negotiated the MoQ Cluster extension
+/// appends a Parameters field carrying HOP_PATH and ROUTE_COST. Draft-23 (section 9.15) gives every NAMESPACE that field,
+/// and defines no parameter for it: without an extension it is an empty block.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Namespace {
+    pub suffix: Path,
+
+    /// The extension parameters. `Some` selects the extended form; `None` the base one. An endpoint must not append them
+    /// on a session without MoQ Cluster.
+    pub params: Option<AdvertParams>,
+}
+
+impl Namespace {
+    /// Whether every NAMESPACE carries a Parameters field (draft-23 section 9.15), not only one on a session whose
+    /// extension defines it.
+    fn has_params(version: Version) -> bool {
+        !matches!(version, Version::Draft18 | Version::Draft20 | Version::Draft22)
+    }
+
+    /// Decode the message body, expecting the extended form when the session negotiated an extension that defines it.
+    pub fn decode_body(r: &mut Decoder<'_>, version: Version, negotiated: Negotiated) -> Result<Namespace, DecodeError> {
+        let suffix = decode_namespace(r)?;
+
+        let params = if negotiated.extended() {
+            Some(decode_advert_params(r, version, negotiated)?)
+        } else {
+            if Namespace::has_params(version) {
+                // The draft defines no parameter for NAMESPACE and an unknown one cannot be skipped (section 9.19), so
+                // without an extension the block must be empty.
+                crate::parameters::decode_none(r)?;
+            }
+            None
+        };
+
+        Ok(Namespace { suffix, params })
+    }
+}
+
+impl<'a> Message<'a> for Namespace {
+    const ID: u64 = 0x08;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        encode_namespace(w, &self.suffix)?;
+        match &self.params {
+            Some(params) => encode_advert_params(w, version, params),
+            None if Namespace::has_params(version) => w.varint(0),
+            None => Ok(()),
+        }
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Namespace, DecodeError> {
+        Namespace::decode_body(r, version, Negotiated::default())
+    }
+}
+
+/// NAMESPACE_DONE (0x0E), sent on the SUBSCRIBE_NAMESPACE bidi stream: a namespace suffix is no longer active.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct NamespaceDone {
+    pub suffix: Path,
+}
+
+impl<'a> Message<'a> for NamespaceDone {
+    const ID: u64 = 0x0E;
+
+    fn encode_msg(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        encode_namespace(w, &self.suffix)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, _version: Version) -> Result<NamespaceDone, DecodeError> {
+        Ok(NamespaceDone { suffix: decode_namespace(r)? })
+    }
+}

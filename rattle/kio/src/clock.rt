@@ -1,9 +1,15 @@
-//! `kio::clock::Instant`, without the methods that read a clock.
+//! `kio::clock`'s `Instant`, `Wall`, `Deadlines` and `Deadline`, without the methods that read a clock or wake a task.
 
 use std::time::Duration;
 
+mod deadline;
+mod wall;
+
+pub use deadline::{Deadline, Deadlines};
+pub use wall::Wall;
+
 /// A point on the monotonic clock, in nanoseconds from the clock's origin.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Instant {
     nanos: u64,
 }

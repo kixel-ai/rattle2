@@ -1,0 +1,125 @@
+-- The bytes of the messages' fields.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.moq_coding.specs use Fits, Form, IsText, OptionFits, flag, optional, prefixed, varint
+from Rattle.moq_coding.types use ietf-Version as Version, Draft18, Draft20, Draft22, Draft23
+from Rattle.moq_ietf.types use
+    filter-EndLocation as EndLocation, filter-Filter as Filter, Absolute, NextObject, Relative, Unfiltered,
+    goaway-GoAway as GoAway, group-GroupFlags as GroupFlags, group-GroupHeader as GroupHeader,
+    group-GroupOrder as GroupOrder, Any, Ascending, Descending, location-Location as Location,
+    publish-PublishDone as PublishDone, request-RequestError as RequestError
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Locations and filters
+
+abbrev pub location : Form → Location → List ℕ
+location form at = varint form at.group ++ varint form at.object
+
+abbrev pub LocationFits : Form → Location → Type 0
+LocationFits form at = Fits form at.group × Fits form at.object
+
+-- The end's group is written as what it adds.
+abbrev pub until : Form → Location → Option EndLocation → List ℕ
+until _ _ none = []
+until form start (some end) = varint form (end.group - start.group) ++ optional form end.object
+
+abbrev pub absolute : Form → Location → Option EndLocation → List ℕ
+absolute form start end = location form start ++ until form start end
+
+abbrev pub UntilFits : Form → Location → Option EndLocation → Type 0
+UntilFits _ _ none = Unit {0}
+UntilFits form start (some end) =
+    (start.group ≤ end.group) × (end.group < 0x10000000000000000)
+    × Fits form (end.group - start.group) × OptionFits form end.object
+
+abbrev pub AbsoluteFits : Form → Location → Option EndLocation → Type 0
+AbsoluteFits form start end = LocationFits form start × UntilFits form start end
+
+abbrev pub filter_kind : Option EndLocation → ℕ
+filter_kind none = 2
+filter_kind (some record { group = _; object = none }) = 3
+filter_kind (some record { group = _; object = some _ }) = 4
+
+-- Draft-22's filter.
+abbrev pub typed_filter : Form → Filter → List ℕ
+typed_filter form Unfiltered = varint form 0
+typed_filter form NextObject = varint form 5
+typed_filter form (Relative groups) = varint form 1 ++ varint form groups
+typed_filter form (Absolute start end) = varint form (filter_kind end) ++ absolute form start end
+
+abbrev pub TypedFits : Form → Filter → Type 0
+TypedFits _ Unfiltered = Unit {0}
+TypedFits _ NextObject = Unit {0}
+TypedFits form (Relative groups) = Fits form groups
+TypedFits form (Absolute start end) = AbsoluteFits form start end
+
+-- ---- Groups
+
+abbrev pub group_order : GroupOrder → ℕ
+group_order Any = 0
+group_order Ascending = 1
+group_order Descending = 2
+
+abbrev pub group_type : GroupFlags → ℕ
+group_type flags =
+    cond flags.has_priority 0x10 0x30 + cond flags.has_extensions 1 0 + cond flags.has_subgroup_object 2 0
+    + cond flags.has_subgroup 4 0 + cond flags.has_end 8 0 + cond flags.first_object 0x40 0
+
+-- The subgroup is said in at most one way.
+abbrev pub IsFlags : GroupFlags → Type 0
+IsFlags flags = (flags.has_subgroup ≡ false) ⊎ (flags.has_subgroup_object ≡ false)
+
+abbrev pub group_header : Form → GroupHeader → List ℕ
+group_header form it =
+    varint form (group_type it.flags) ++ (varint form it.track_alias ++ (varint form it.group_id
+      ++ (cond it.flags.has_subgroup (varint form it.sub_group_id) []
+        ++ cond it.flags.has_priority (it.publisher_priority ∷ []) [])))
+
+abbrev pub IsGroupHeader : Form → GroupHeader → Type 0
+IsGroupHeader form it =
+    IsFlags it.flags × Fits form it.track_alias × Fits form it.group_id × Fits form it.sub_group_id
+    × ((it.flags.has_subgroup ≡ false) → it.sub_group_id ≡ 0)
+    × ((it.flags.has_priority ≡ false) → it.publisher_priority ≡ 128)
+
+-- ---- GOAWAY
+
+-- Only draft-18 has the request.
+abbrev pub on_draft_18 : Version → Option ℕ → Option ℕ
+on_draft_18 Draft18 value = value
+on_draft_18 Draft20 _ = none
+on_draft_18 Draft22 _ = none
+on_draft_18 Draft23 _ = none
+
+abbrev pub goaway : GoAway → Version → Form → List ℕ
+goaway it version form =
+    prefixed form it.new_session_uri.now
+      ++ (varint form it.timeout ++ optional form (on_draft_18 version it.request_id))
+
+abbrev pub KeepsGoAway : GoAway → Version → Type 0
+KeepsGoAway it version =
+    (length it.new_session_uri.now ≤ 8192) × (on_draft_18 version it.request_id ≡ it.request_id)
+
+abbrev pub IsGoAway : GoAway → Version → Form → Type 0
+IsGoAway it version form =
+    KeepsGoAway it version × IsText form it.new_session_uri.now × Fits form it.timeout × OptionFits form it.request_id
+
+-- ---- Answers
+
+abbrev pub request_error : RequestError → Version → Form → List ℕ
+request_error it _ form =
+    varint form it.error_code ++ (varint form it.retry_interval ++ prefixed form it.reason_phrase.now)
+
+abbrev pub IsRequestError : RequestError → Version → Form → Type 0
+IsRequestError it _ form = Fits form it.error_code × Fits form it.retry_interval × IsText form it.reason_phrase.now
+
+abbrev pub publish_done : PublishDone → Version → Form → List ℕ
+publish_done it _ form =
+    varint form it.status_code ++ (varint form it.stream_count ++ prefixed form it.reason_phrase.now)
+
+abbrev pub IsPublishDone : PublishDone → Version → Form → Type 0
+IsPublishDone it _ form = Fits form it.status_code × Fits form it.stream_count × IsText form it.reason_phrase.now

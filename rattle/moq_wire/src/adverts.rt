@@ -1,0 +1,241 @@
+//! moq-transport's announcements between relays, whose form depends on what the session negotiated, and what else it says about a
+//! namespace, a track and a refusal.
+
+use crate::api::{
+    Advert, AdvertParams, DecodeError, Draft, EncodeError, GroupOrder, Location, Namespace, PublishDoneStatus, PublishNamespace,
+    PublishNamespaceUpdate, RequestId, RequestToken, Token, TrackStatusOk, append_varint, body, done, egress_object, hop,
+    ietf_version, increment, is_reserved, model_priority, object_delta_bias, read_namespace, read_order, read_publish_namespace, read_status,
+    read_update, reason, refuse, refuses_request, token_expired, token_refusal, track_properties, track_refusal_code, unframed,
+};
+use crate::api::{Error, Order, Path};
+use crate::script::{Script, put, put_bool, put_option, put_text, shown};
+
+use super::codes::{kind, local};
+
+fn put_body(out: &mut Vec<u8>, body: &Result<Vec<u8>, EncodeError>) {
+    match body {
+        Ok(bytes) => {
+            put(out, bytes.len() as u64);
+            out.extend_from_slice(bytes);
+        }
+        Err(error) => put_text(out, &shown(error)),
+    }
+}
+
+fn put_advert(out: &mut Vec<u8>, advert: &Advert) {
+    put(out, advert.hops.hops().len() as u64);
+    put(out, advert.cost);
+}
+
+/// What a message said, which is what it is written as, and how much it left.
+fn put_read(out: &mut Vec<u8>, read: Result<(Result<Vec<u8>, EncodeError>, usize), DecodeError>) {
+    match read {
+        Ok((body, left)) => {
+            put_body(out, &body);
+            put(out, left as u64);
+        }
+        Err(error) => put_text(out, &shown(&error)),
+    }
+}
+
+fn token(script: &mut Script<'_>) -> Option<RequestToken> {
+    if script.byte() % 4 > 0 {
+        return None;
+    }
+    let kind = (script.byte() % 3) as u64;
+    let mut value = Vec::new();
+    value.push(script.byte());
+    Some(RequestToken(Token { kind, value }))
+}
+
+fn path(script: &mut Script<'_>) -> Path {
+    Path::new(&script.text()).unwrap_or(Path::empty())
+}
+
+/// One relay further, unless that would be a loop.
+fn onward(script: &mut Script<'_>, held: &Advert) -> Advert {
+    let next = hop((script.byte() % 40) as u64);
+    let cost = if script.byte() % 3 == 0 { held.cost } else { script.number() };
+    match Advert::forward(held.hops.hops(), cost, next) {
+        Ok(advert) => advert,
+        Err(_) => Advert { hops: held.hops.clone(), cost },
+    }
+}
+
+/// Now and then one byte is another.
+fn damaged(script: &mut Script<'_>, bytes: &[u8]) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    if script.byte() % 3 == 0 {
+        let at = script.byte() as usize;
+        let with = script.byte();
+        if let Some(byte) = bytes.get_mut(at) {
+            *byte = with;
+        }
+    }
+    bytes
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut draft = Draft::Draft22;
+    let mut held = Advert::default();
+    let mut id = RequestId(0);
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 8 {
+            0 => {
+                draft = if step >= 216 { Draft::Draft23 } else { ietf_version(18 + step / 8 % 3 * 2).unwrap_or(draft) };
+                put(&mut out, object_delta_bias(draft));
+                id = RequestId(script.number());
+            }
+            1 => {
+                let next = onward(&mut script, &held);
+                let cluster = if script.byte() % 4 > 0 { Some(next) } else { None };
+                let track_namespace = path(&mut script);
+                put_bool(&mut out, is_reserved(&track_namespace, draft));
+                let message = PublishNamespace {
+                    request_id: id,
+                    track_namespace,
+                    params: AdvertParams { cluster },
+                    authorization_token: token(&mut script),
+                };
+                let body = body(&message, draft);
+                put_body(&mut out, &body);
+                let sent = damaged(&mut script, &body.unwrap_or(Vec::new()));
+                put_read(&mut out, read_publish_namespace(&sent, draft, true));
+                put_read(&mut out, read_publish_namespace(&sent, draft, false));
+            }
+            2 => {
+                let next = onward(&mut script, &held);
+                let params = match script.byte() % 6 {
+                    0 => None,
+                    1 => Some(AdvertParams { cluster: None }),
+                    _ => Some(AdvertParams { cluster: Some(next) }),
+                };
+                let body = body(&Namespace { suffix: path(&mut script), params }, draft);
+                put_body(&mut out, &body);
+                let sent = damaged(&mut script, &body.unwrap_or(Vec::new()));
+                put_read(&mut out, read_namespace(&sent, draft, true));
+                put_read(&mut out, read_namespace(&sent, draft, false));
+            }
+            3 => {
+                let next = onward(&mut script, &held);
+                let mut update = PublishNamespaceUpdate::between(id, &held, &next);
+                update.authorization_token = token(&mut script);
+                put_bool(&mut out, update.apply(&held) == next);
+                put_advert(&mut out, &update.apply(&Advert::default()));
+                let body = body(&update, draft);
+                put_body(&mut out, &body);
+                let sent = damaged(&mut script, &body.unwrap_or(Vec::new()));
+                put_read(&mut out, read_update(&sent, draft));
+                held = next;
+                put_advert(&mut out, &held);
+            }
+            4 => {
+                let mut bytes = Vec::new();
+                for _ in 0..script.byte() % 4 {
+                    // Even ones have a number.
+                    append_varint(&mut bytes, (script.byte() % 20) as u64 * 2, draft);
+                    append_varint(&mut bytes, (script.byte() % 5) as u64, draft);
+                }
+                let largest = if script.byte() % 2 == 0 {
+                    Some(Location { group: script.number(), object: script.number() })
+                } else {
+                    None
+                };
+                match track_properties(&bytes, draft) {
+                    Ok(properties) => {
+                        let body = body(&TrackStatusOk { largest, properties }, draft);
+                        put_body(&mut out, &body);
+                        let sent = damaged(&mut script, &body.unwrap_or(Vec::new()));
+                        put_read(&mut out, read_status(&sent, draft));
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            5 => {
+                put_option(&mut out, increment(&mut id).map(|it| it.0));
+                put_text(&mut out, &shown(&id));
+                let order = match step / 8 % 3 {
+                    0 => GroupOrder::Any,
+                    1 => GroupOrder::Ascending,
+                    _ => GroupOrder::Descending,
+                };
+                put_bool(&mut out, order.to_order() == Order::Ascending);
+                put_bool(&mut out, GroupOrder::from(order.to_order()) == order);
+                match read_order(&[script.byte() % 5], draft) {
+                    Ok(read) => put_bool(&mut out, read == order),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                put(&mut out, (model_priority(script.byte()) as i16 + 128) as u64);
+            }
+            6 => {
+                let error = if step >= 128 {
+                    local(script.byte())
+                } else {
+                    Error::Decode(if step >= 64 { DecodeError::MultipleAuthTokens } else { DecodeError::MalformedAuthToken })
+                };
+                put_bool(&mut out, token_expired(&error));
+                if let Error::Decode(error) = &error {
+                    put_bool(&mut out, refuses_request(error));
+                    put_text(&mut out, reason(error));
+                }
+                put_bool(&mut out, refuses_request(&DecodeError::Short));
+                let kind = kind(script.byte());
+                put(&mut out, track_refusal_code(step / 8 % 2 == 0, kind));
+                let (code, phrase, retry) = refuse(&error, kind, "no", draft);
+                put(&mut out, code);
+                put_text(&mut out, &phrase);
+                put(&mut out, retry);
+                match token_refusal((script.byte() % 8) as u64) {
+                    Some(error) => put_text(&mut out, &shown(&error)),
+                    None => out.push(0),
+                }
+            }
+            _ => {
+                let status = match step / 8 % 6 {
+                    0 => PublishDoneStatus::InternalError,
+                    1 => PublishDoneStatus::Unauthorized,
+                    2 => PublishDoneStatus::TrackEnded,
+                    3 => PublishDoneStatus::UpdateFailed,
+                    4 => PublishDoneStatus::MalformedTrack,
+                    _ => PublishDoneStatus::token_expired(draft),
+                };
+                put(&mut out, status.code());
+                for code in [status.code(), (script.byte() % 20) as u64, script.number()] {
+                    match done(code, draft) {
+                        Ok(()) => out.push(0),
+                        Err(error) => put_text(&mut out, &shown(&error)),
+                    }
+                }
+                // A list of immutable properties, with a size that may be there.
+                let mut sealed = Vec::new();
+                if script.byte() % 2 == 0 {
+                    append_varint(&mut sealed, 0x40b6e, draft);
+                    append_varint(&mut sealed, 9, draft);
+                }
+                let mut bytes = Vec::new();
+                append_varint(&mut bytes, 0x0b, draft);
+                append_varint(&mut bytes, sealed.len() as u64, draft);
+                bytes.extend_from_slice(&sealed);
+                if script.byte() % 4 == 0 {
+                    bytes.clear();
+                }
+                match unframed(&bytes, draft) {
+                    Ok(properties) => {
+                        for source in [None, Some(draft)] {
+                            match egress_object(&properties, source, step >= 200) {
+                                Ok(()) => out.push(0),
+                                Err(error) => put_text(&mut out, &shown(&error)),
+                            }
+                        }
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+        }
+    }
+    out
+}

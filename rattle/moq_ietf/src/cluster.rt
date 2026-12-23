@@ -1,0 +1,148 @@
+//! The MoQ Cluster extension (draft-lcurley-moq-cluster).
+//!
+//! moq-transport carries no routing information, so a mesh of relays gossiping namespaces loops forever and has no basis
+//! for choosing between two peers advertising the same namespace. This extension adds it: each endpoint declares its own
+//! Hop ID and what subscribing from it costs, and every advertisement carries the HOP_PATH it traversed and the accumulated
+//! ROUTE_COST of that path.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::{Hop, Hops, InvalidHop};
+
+use crate::{Param, Parameters, Version, option};
+
+/// HOP_PATH message parameter: the ordered Hop IDs an advertisement traversed.
+pub const HOP_PATH: u64 = 0x40B57;
+
+/// ROUTE_COST message parameter: the accumulated cost of the advertised path.
+pub const ROUTE_COST: u64 = 0x40B58;
+
+/// The cost of pulling across a direction nobody priced.
+///
+/// One, so an unpriced mesh ranks routes by shortest path. Zero is meaningful and distinct from absent: it makes that
+/// direction free.
+pub const DEFAULT_COST: u64 = 1;
+
+/// The ordered list of Hop IDs an advertisement has traversed, from the original publisher to the relay immediately
+/// upstream of the receiver.
+///
+/// On the wire it is bare varints filling the parameter length, with no count of their own.
+#[derive(Clone, Debug, Default, Drop, PartialEq, Eq)]
+pub struct HopPath(Hops);
+
+impl HopPath {
+    /// Wrap a hop chain.
+    pub fn new(hops: Hops) -> HopPath {
+        HopPath(hops)
+    }
+
+    /// Borrow the hop chain.
+    pub fn hops(&self) -> &Hops {
+        &self.0
+    }
+}
+
+impl Param for HopPath {
+    fn param_encode(&self, w: &mut Encoder, _version: Version) -> Result<(), EncodeError> {
+        // The entries fill the value, so they are written with no count and framed by the parameter's own length prefix.
+        let mut inner = Encoder::new(Vec::new(), w.form());
+        self.0.encode_each(&mut inner)?;
+        w.bytes(&inner.finish())
+    }
+
+    fn param_decode(r: &mut Decoder<'_>, _version: Version) -> Result<HopPath, DecodeError> {
+        let form = r.form();
+        let mut buf = Decoder::new(r.bytes()?, form);
+
+        let mut hops = Hops::new();
+        while !buf.is_empty() {
+            // A short read here means the entries did not exactly fill the length.
+            hops.push(Hop::from_wire(buf.varint()?))?;
+        }
+        if hops.is_empty() { Err(DecodeError::InvalidValue) } else { Ok(HopPath(hops)) }
+    }
+}
+
+/// The cluster parameters carried on one advertisement.
+///
+/// Present on every PUBLISH_NAMESPACE and NAMESPACE of a session that negotiated the extension, and on none of a session
+/// that did not.
+#[derive(Clone, Debug, Default, Drop, PartialEq, Eq)]
+pub struct Advert {
+    /// HOP_PATH: the path this advertisement traversed, publisher first.
+    pub hops: HopPath,
+
+    /// ROUTE_COST: the marginal cost of subscribing via this advertisement. Absent on the wire means 0.
+    pub cost: u64,
+}
+
+impl Advert {
+    /// Build the advertisement to send for a route, appending our own Hop ID.
+    ///
+    /// Fails for a chain this cannot be legally appended to: one that is full, or one that already names us. Either is a
+    /// loop, and the caller's job is to advertise a different route.
+    pub fn forward(hops: &Hops, cost: u64, self_hop: Hop) -> Result<Advert, InvalidHop> {
+        let mut hops = hops.clone();
+        hops.push(self_hop)?;
+        Ok(Advert { hops: HopPath::new(hops), cost })
+    }
+
+    /// Whether this advertisement looped back through `self_hop`. Hop ID 0 identifies nothing, so a receiver that withheld
+    /// its own identity detects nothing.
+    pub fn loops(&self, self_hop: Hop) -> bool {
+        self_hop.id() != 0 && self.hops.0.contains(self_hop)
+    }
+}
+
+/// What the peer declared in its SETUP.
+#[derive(Clone, Copy, Debug, Default, Drop, PartialEq, Eq)]
+pub struct Peer {
+    /// What the peer put in HOP_ID, or `None` when it did not negotiate the extension.
+    pub hop: Option<Hop>,
+
+    /// What the peer said subscribing from it costs, or `None` when it priced nothing (meaning [`DEFAULT_COST`]).
+    pub cost: Option<u64>,
+}
+
+impl Peer {
+    /// Whether the peer negotiated the extension. True even for a peer that declared the reserved 0.
+    pub fn negotiated(&self) -> bool {
+        self.hop.is_some()
+    }
+
+    /// The identity the peer declared, or `None` when it declared none, or the reserved 0.
+    pub fn identity(&self) -> Option<Hop> {
+        match self.hop {
+            Some(hop) if hop.id() != 0 => Some(hop),
+            _ => None,
+        }
+    }
+}
+
+/// What pulling content across this link costs, added to the route cost of every advertisement received over it.
+///
+/// `local` overrides what the peer declared, since what we charge our own routing is local policy.
+pub fn link_cost(local: Option<u64>, peer: &Peer) -> u64 {
+    match (local, peer.cost) {
+        (Some(cost), _) | (None, Some(cost)) => cost,
+        (None, None) => DEFAULT_COST,
+    }
+}
+
+/// Read the cluster Setup Options out of a decoded SETUP parameter block.
+pub fn peer_from_setup(params: &Parameters) -> Peer {
+    let hop = match params.get_varint(option::HOP_ID) {
+        Some(id) => Some(Hop::from_wire(id)),
+        None => None,
+    };
+    Peer { hop, cost: params.get_varint(option::RELAY_COST) }
+}
+
+/// Write our cluster Setup Options into a SETUP parameter block.
+pub fn peer_into_setup(params: &mut Parameters, self_hop: Hop, cost: Option<u64>) {
+    params.set_varint(option::HOP_ID, self_hop.id());
+    if let Some(cost) = cost {
+        params.set_varint(option::RELAY_COST, cost);
+    }
+}

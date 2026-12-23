@@ -1,0 +1,54 @@
+-- What each loop keeps true, and what gets smaller.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kixel_net.crate.given use
+    identity-impl-Identity-hex-given, prefix-beneath-given, prefix-next_named-given, prefix-impl-Prefix-rebase-given,
+    path-impl-Path-cut-given, path-impl-Path-relative-given, path-scan-given
+from Rattle.kixel_net.specs.Path use scan, start
+from Rattle.paths.specs use endless, left
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub path-scan {𝓁} : path-scan-given {𝓁, _}
+path-scan = record {
+  loop-byte = λ now. (scan now.at now.byte-iterator ≡ scan start now.text.now)
+      × (now.at.separators + length now.byte-iterator ≤ 4096);
+}
+
+abbrev pub path-impl-Path-cut {𝓁} : path-impl-Path-cut-given {𝓁, _}
+path-impl-Path-cut = record {
+  loop-at = λ now. (now.at ≤ length now.text.now) × (1 ≤ now.left);
+  loop-at-measure = λ now. length now.text.now - now.at;
+}
+
+abbrev pub path-impl-Path-relative {𝓁} : path-impl-Path-relative-given {𝓁, _}
+path-impl-Path-relative = record {
+  loop-ours = λ now. (left now.target.rest < endless) × (left now.rest.rest < endless);
+  loop-part = λ now. left now.part-iterator.rest < endless;
+  loop-part-measure = λ now. left now.part-iterator.rest;
+}
+
+abbrev pub identity-impl-Identity-hex {𝓁} : identity-impl-Identity-hex-given {𝓁, _}
+identity-impl-Identity-hex = record {
+  loop-written = λ now. (length now.text ≡ now.written) × (now.written ≤ 32);
+  loop-written-measure = λ now. 32 - now.written;
+}
+
+abbrev pub prefix-impl-Prefix-rebase {𝓁} : prefix-impl-Prefix-rebase-given {𝓁, _}
+prefix-impl-Prefix-rebase = record {
+  loop-theirs = λ now. left now.mine.rest < endless;
+}
+
+abbrev pub prefix-beneath {𝓁} : prefix-beneath-given {𝓁, _}
+prefix-beneath = record {
+  loop-segment = λ now. left now.path.rest < endless;
+}
+
+abbrev pub prefix-next_named {𝓁} : prefix-next_named-given {𝓁, _}
+prefix-next_named = record {
+  loop-parts = λ now. left now.args.parts.old.rest < endless → left now.parts.old.rest < endless;
+  loop-parts-measure = λ now. left now.parts.rest;
+}

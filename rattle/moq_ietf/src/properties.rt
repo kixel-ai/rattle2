@@ -1,0 +1,334 @@
+//! Track Properties: numbered values that belong to a track, not to a request for it.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::time::Duration;
+
+use moq_coding::Timescale;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::object::{Property, TrackProperties, Value};
+
+use crate::parameters::{MAX_KVP_VALUE_LEN, encode_pairs};
+use crate::{GroupOrder, Version, priority};
+
+/// The most properties that a message has.
+pub const MAX_PROPERTIES: usize = 64;
+
+const MAX_CACHE_DURATION: u64 = 0x04;
+/// The units per second of the track's timestamps.
+pub const TIMESCALE: u64 = 0x40B70;
+const DEFAULT_PUBLISHER_PRIORITY: u64 = 0x0e;
+const DEFAULT_PUBLISHER_GROUP_ORDER: u64 = 0x22;
+const DYNAMIC_GROUPS: u64 = 0x30;
+/// Whether the objects are DEFLATE-compressed, from the MoQ Flate extension.
+pub const COMPRESSION: u64 = 0x40B6C;
+const IMMUTABLE: u64 = 0x0b;
+
+/// The properties of a track.
+#[derive(Default, Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Properties {
+    /// How long a relay may keep objects.
+    pub max_cache_duration: Option<Duration>,
+    /// The units per second of the track's timestamps.
+    pub timescale: Option<Timescale>,
+    /// The priority of a subgroup without its own.
+    pub priority: Option<u8>,
+    /// The order that the publisher prefers.
+    pub group_order: Option<GroupOrder>,
+    /// Whether a subscriber may ask for a new group.
+    pub dynamic_groups: bool,
+    /// Whether the objects are compressed.
+    pub compress: bool,
+    /// The properties that this doesn't interpret, and the Immutable Properties.
+    pub unknown: Vec<Property>,
+}
+
+fn int(id: u64, value: u64) -> Property {
+    Property { id, value: Value::Int(value) }
+}
+
+impl Properties {
+    /// The properties that a relay states of its own accord for a track that it serves.
+    pub fn restated(timescale: Option<Timescale>, model_priority: i8, dynamic_groups: bool, compress: bool) -> Properties {
+        Properties {
+            max_cache_duration: None,
+            timescale,
+            priority: Some(priority::to_wire(model_priority)),
+            group_order: Some(GroupOrder::Descending),
+            dynamic_groups,
+            compress,
+            unknown: Vec::new(),
+        }
+    }
+
+    /// Writes the properties up to the end of the message, in ascending order.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        let mut known = Vec::new();
+        if let Some(age) = self.max_cache_duration {
+            let Ok(millis) = u64::try_from(age.as_millis()) else { return Err(EncodeError::BoundsExceeded) };
+            known.push(int(MAX_CACHE_DURATION, millis));
+        }
+        if let Some(timescale) = self.timescale {
+            known.push(int(TIMESCALE, timescale.as_u64()));
+        }
+        if let Some(priority) = self.priority {
+            known.push(int(DEFAULT_PUBLISHER_PRIORITY, priority as u64));
+        }
+        if let Some(group_order) = self.group_order {
+            known.push(int(DEFAULT_PUBLISHER_GROUP_ORDER, group_order.code() as u64));
+        }
+        // Omitted means 0, so only support is worth bytes.
+        if self.dynamic_groups {
+            known.push(int(DYNAMIC_GROUPS, 1));
+        }
+        if self.compress {
+            known.push(int(COMPRESSION, 1));
+        }
+
+        // What the publisher sealed is not said twice.
+        let sealed = sealed_keys(&self.unknown, version);
+        let mut properties = Vec::new();
+        for property in known {
+            if !sealed.contains(&property.id) {
+                properties.push(property);
+            }
+        }
+        for property in self.unknown.iter() {
+            properties.push(property.clone());
+        }
+        // Equal types keep the publisher's order.
+        encode_pairs(w, properties)
+    }
+
+    /// Reads the properties up to the end of the message.
+    pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<Properties, DecodeError> {
+        let mut properties = Properties::default();
+        let mut id: u64 = 0;
+        let mut count: usize = 0;
+        let mut seen = Vec::new();
+        while !r.is_empty() {
+            if count >= MAX_PROPERTIES {
+                return Err(DecodeError::TooMany);
+            }
+            count += 1;
+            let Some(next) = id.checked_add(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+            id = next;
+            if id % 2 == 0 {
+                let value = r.varint()?;
+                if !properties.known(id, value, &mut seen)? {
+                    properties.unknown.push(int(id, value));
+                }
+                continue;
+            }
+            let Ok(len) = usize::try_from(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+            if len > MAX_KVP_VALUE_LEN {
+                return Err(DecodeError::BoundsExceeded);
+            }
+            let value = r.slice(len)?;
+            if id == IMMUTABLE {
+                // A second block would leave the sealed list ambiguous.
+                if immutable(&properties.unknown).is_some() {
+                    return Err(DecodeError::InvalidValue);
+                }
+                read_sealed(value, version, &mut properties, &mut seen)?;
+            }
+            properties.unknown.push(Property { id, value: Value::Bytes(value.to_vec()) });
+        }
+        Ok(properties)
+    }
+
+    /// Takes a property that this interprets, or gives `false` for any other.
+    fn known(&mut self, id: u64, value: u64, seen: &mut Vec<u64>) -> Result<bool, DecodeError> {
+        match id {
+            MAX_CACHE_DURATION => self.max_cache_duration = Some(Duration::from_millis(value)),
+            // A zero timescale is invalid; treat it as no declaration rather than failing the whole message over one
+            // property we could have ignored.
+            TIMESCALE => self.timescale = Timescale::new(value).ok(),
+            DEFAULT_PUBLISHER_PRIORITY => match u8::try_from(value) {
+                Ok(priority) => self.priority = Some(priority),
+                Err(_) => return Err(DecodeError::InvalidValue),
+            },
+            // Only Ascending and Descending are defined: 0x0 has no "publisher decides" meaning to fall back on.
+            DEFAULT_PUBLISHER_GROUP_ORDER => match value {
+                1 => self.group_order = Some(GroupOrder::Ascending),
+                2 => self.group_order = Some(GroupOrder::Descending),
+                _ => return Err(DecodeError::InvalidValue),
+            },
+            DYNAMIC_GROUPS => self.dynamic_groups = dynamic_groups(value)?,
+            COMPRESSION => {
+                if value != 1 {
+                    return Err(DecodeError::InvalidValue);
+                }
+                self.compress = true;
+            }
+            _ => return Ok(false),
+        }
+        if seen.contains(&id) {
+            return Err(DecodeError::InvalidValue);
+        }
+        seen.push(id);
+        Ok(true)
+    }
+}
+
+/// Whether this interprets a property.
+pub fn understood(id: u64) -> bool {
+    matches!(
+        id,
+        MAX_CACHE_DURATION
+            | TIMESCALE
+            | DEFAULT_PUBLISHER_PRIORITY
+            | DEFAULT_PUBLISHER_GROUP_ORDER
+            | DYNAMIC_GROUPS
+            | COMPRESSION
+    )
+}
+
+/// How many properties this interprets.
+const UNDERSTOOD: usize = 6;
+
+/// The most properties that a relay passes on, so that its own still fit beside them.
+pub const MAX_FORWARDED: usize = MAX_PROPERTIES - UNDERSTOOD;
+
+/// The most bytes in those.
+pub const MAX_FORWARDED_BYTES: usize =
+    crate::message::MAX_CONTROL_MESSAGE_SIZE - (6 + 2 * UNDERSTOOD) * moq_coding::coding::varint::MAX_LEN;
+
+/// Checks a block of Immutable Properties.
+pub fn check_immutable(block: &[u8], version: Version) -> Result<(), DecodeError> {
+    read_sealed(block, version, &mut Properties::default(), &mut Vec::new())
+}
+
+/// The block of Immutable Properties.
+fn immutable(values: &[Property]) -> Option<&[u8]> {
+    for property in values {
+        if property.id == IMMUTABLE {
+            if let Value::Bytes(block) = &property.value {
+                return Some(block);
+            }
+        }
+    }
+    None
+}
+
+/// Which properties are in the block of Immutable Properties, up to one that is malformed.
+fn sealed_keys(values: &[Property], version: Version) -> Vec<u64> {
+    let mut keys = Vec::new();
+    let Some(block) = immutable(values) else { return keys };
+    let mut r = Decoder::new(block, version.form());
+    let mut id: u64 = 0;
+    while !r.is_empty() {
+        let Ok(delta) = r.varint() else { return keys };
+        let Some(next) = id.checked_add(delta) else { return keys };
+        id = next;
+        let is_whole = if id % 2 == 0 { r.varint().is_ok() } else { r.bytes().is_ok() };
+        if !is_whole {
+            return keys;
+        }
+        keys.push(id);
+    }
+    keys
+}
+
+/// Why a relay can't pass a track on.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Refused {
+    /// It has a property that every relay must understand, and this one doesn't.
+    Extension,
+    /// Its properties don't fit, or contradict what the relay would say.
+    Unsupported,
+}
+
+/// The Immutable Properties of a track.
+pub fn sealed_block(properties: &TrackProperties) -> Option<&[u8]> {
+    immutable(&properties.values)
+}
+
+/// Why a relay can't serve a track with these properties, whose own are `restated`.
+///
+/// moq-net's also checks that they fit a relay hop, which moq-lite's `ietf::fits` does.
+pub fn refused(properties: &TrackProperties, restated: &Properties) -> Option<Refused> {
+    if is_mandatory(properties) {
+        return Some(Refused::Extension);
+    }
+    // Egress forwards a sealed value in place of restating its own, so the two must agree. And it could not restate its
+    // own beside them without overflowing.
+    if contradicts(properties, restated) || properties.values.len() > MAX_FORWARDED {
+        return Some(Refused::Unsupported);
+    }
+    None
+}
+
+fn contradicts(properties: &TrackProperties, restated: &Properties) -> bool {
+    let Some(block) = immutable(&properties.values) else { return false };
+    let mut sealed = Properties::default();
+    let mut seen = Vec::new();
+    // Ingress checked the block, so a malformed one cannot occur and is refused.
+    if read_sealed(block, properties.version, &mut sealed, &mut seen).is_err() {
+        return true;
+    }
+    for id in seen {
+        let differs = match id {
+            TIMESCALE => sealed.timescale != restated.timescale,
+            DEFAULT_PUBLISHER_PRIORITY => sealed.priority != restated.priority,
+            DYNAMIC_GROUPS => sealed.dynamic_groups != restated.dynamic_groups,
+            COMPRESSION => sealed.compress != restated.compress,
+            // Advisory: a relay serves its own order and cache lifetime, and forwards the publisher's values as sent.
+            _ => false,
+        };
+        if differs {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_mandatory(properties: &TrackProperties) -> bool {
+    for property in properties.values.iter() {
+        if matches!(property.id, 0x4000..=0x7fff) {
+            return true;
+        }
+    }
+    for id in sealed_keys(&properties.values, properties.version) {
+        if matches!(id, 0x4000..=0x7fff) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Reads whether a subscriber may ask for a new group.
+pub fn dynamic_groups(value: u64) -> Result<bool, DecodeError> {
+    match value {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(DecodeError::InvalidValue),
+    }
+}
+
+/// Takes the properties in a block of Immutable Properties.
+fn read_sealed(
+    block: &[u8],
+    version: Version,
+    properties: &mut Properties,
+    seen: &mut Vec<u64>,
+) -> Result<(), DecodeError> {
+    let mut r = Decoder::new(block, version.form());
+    let mut id: u64 = 0;
+    while !r.is_empty() {
+        let Some(next) = id.checked_add(r.varint()?) else { return Err(DecodeError::BoundsExceeded) };
+        id = next;
+        if id % 2 == 0 {
+            let value = r.varint()?;
+            properties.known(id, value, seen)?;
+        } else {
+            if id == IMMUTABLE {
+                return Err(DecodeError::InvalidValue);
+            }
+            r.bytes()?;
+        }
+    }
+    Ok(())
+}

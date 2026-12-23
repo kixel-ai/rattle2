@@ -1,0 +1,67 @@
+-- Loops over the values of a list.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_coding.crate.needs as needs
+from Rattle.moq_coding.specs.Lemmas.Lists use ended, next
+from Rattle.moq_coding.specs.Lists use Every, each
+from Rattle.moq_coding.specs.Varint use Fits, varint
+from native.List use length
+from std.List use append-nil, append_assoc, ◌++◌
+from std.Path use ◌∙◌, ◌≡◌
+
+pub coding-version-impl-Versions-decode-returns-in_err-count-clause-inverse {𝓁} :
+    needs.coding-version-impl-Versions-decode-returns-in_err-count-clause-inverse-goal {𝓁}
+coding-version-impl-Versions-decode-returns-in_err-count-clause-inverse known codes rest is many fits =
+    let reads = known.varint-count.ensures.inverse (length codes) (each (varint known.args.r.old.form) codes ++ rest)
+        (is ∙ append_assoc (varint known.args.r.old.form (length codes)) _ rest) many in
+    grind_qf
+
+pub coding-version-impl-Versions-decode-returns-in_err-varint-clause-inverse {𝓁} :
+    needs.coding-version-impl-Versions-decode-returns-in_err-varint-clause-inverse-goal {𝓁}
+coding-version-impl-Versions-decode-returns-in_err-varint-clause-inverse known codes rest is many fits =
+    let form = known.args.r.old.form in
+    let step = next (varint form) (Fits form) codes rest _ _ _
+        (known.loop-r.invariant.3 codes rest is many fits) omega in
+    let reads = known.varint.ensures.inverse step.0 (each (varint form) step.1 ++ rest) in
+    grind_qf
+
+pub coding-version-impl-Versions-decode-loop-r-preserved {𝓁} :
+    needs.coding-version-impl-Versions-decode-loop-r-preserved-goal {𝓁}
+coding-version-impl-Versions-decode-loop-r-preserved known =
+    let form = known.args.r.old.form in
+    (grind auto, grind auto, omega, λ codes rest is many fits.
+      let step = next (varint form) (Fits form) codes rest _ _ _
+          (known.loop-r.invariant.3 codes rest is many fits) omega in
+      let reads = known.varint.ensures.inverse step.0 (each (varint form) step.1 ++ rest)
+          (grind_qf (step.2)) (grind_qf (step.3)) in
+      let got = step.4 _ (reads.1) in
+      (got.0, grind_qf (got.1, reads.0, known.in_ok-varint.is, known.push.ensures.value), got.2, got.3,
+       omega (got.4, known.loop-r-test.is, known.ranges-value-field-0.value)))
+
+pub coding-version-impl-Versions-decode-returns-clause-inverse {𝓁} :
+    needs.coding-version-impl-Versions-decode-returns-clause-inverse-goal {𝓁}
+coding-version-impl-Versions-decode-returns-clause-inverse known codes rest is many fits =
+    let form = known.args.r.old.form in
+    let none_left : known.in_ok-count.field-0 - known.loop-r.for-counter ≡ 0 = omega in
+    let last = ended (varint form) (Fits form) codes rest _ _
+        (rw none_left at known.loop-r.invariant.3 codes rest is many fits) in
+    grind_qf
+
+pub coding-version-impl-Versions-encode-loop-code-preserved {𝓁} :
+    needs.coding-version-impl-Versions-encode-loop-code-preserved-goal {𝓁}
+unfolding each Every
+coding-version-impl-Versions-encode-loop-code-preserved known = grind (auto, append_assoc)
+
+pub coding-version-impl-Versions-encode-returns-clause-wrote {𝓁} :
+    needs.coding-version-impl-Versions-encode-returns-clause-wrote-goal {𝓁}
+unfolding each Every
+coding-version-impl-Versions-encode-returns-clause-wrote known = grind (auto, append-nil)
+
+pub coding-version-impl-Versions-encode-returns-clause-fits {𝓁} :
+    needs.coding-version-impl-Versions-encode-returns-clause-fits-goal {𝓁}
+unfolding each Every
+coding-version-impl-Versions-encode-returns-clause-fits known = grind auto

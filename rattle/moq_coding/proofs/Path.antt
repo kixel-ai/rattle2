@@ -1,0 +1,35 @@
+-- The goals of paths on the wire.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Path ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_coding.crate.needs as needs
+from Rattle.moq_coding.specs.Path use slashes
+
+pub path-wire_depth-loop-byte-preserved {𝓁} : needs.path-wire_depth-loop-byte-preserved-goal {𝓁}
+unfolding slashes
+path-wire_depth-loop-byte-preserved known = grind auto
+
+pub path-wire_depth-returns {𝓁} : needs.path-wire_depth-returns-goal {𝓁}
+unfolding slashes
+path-wire_depth-returns known = grind auto
+
+pub path-decode_path-returns-in_err-text-clause-inverse {𝓁} :
+    needs.path-decode_path-returns-in_err-text-clause-inverse-goal {𝓁}
+path-decode_path-returns-in_err-text-clause-inverse known text rest is fits wire =
+    let reads = known.str-text.ensures.inverse (record { now = text }) rest is fits in grind_qf
+
+pub path-decode_path-returns-in_err-path-clause-inverse {𝓁} :
+    needs.path-decode_path-returns-in_err-path-clause-inverse-goal {𝓁}
+path-decode_path-returns-in_err-path-clause-inverse known text rest is fits wire =
+    let reads = known.str-text.ensures.inverse (record { now = text }) rest is fits in grind auto
+
+pub path-decode_path-returns-then-wire_depth-gt32-clause-inverse {𝓁} :
+    needs.path-decode_path-returns-then-wire_depth-gt32-clause-inverse-goal {𝓁}
+path-decode_path-returns-then-wire_depth-gt32-clause-inverse known text rest is fits wire =
+    let reads = known.str-text.ensures.inverse (record { now = text }) rest is fits in grind auto
+
+pub path-decode_path-returns-clause-inverse {𝓁} : needs.path-decode_path-returns-clause-inverse-goal {𝓁}
+path-decode_path-returns-clause-inverse known text rest is fits wire =
+    let reads = known.str-text.ensures.inverse (record { now = text }) rest is fits in grind auto

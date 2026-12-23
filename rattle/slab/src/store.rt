@@ -296,7 +296,8 @@ impl StreamSlab {
     }
 
     /// The same, but of the slabs that nobody reads only one keeps its bytes: the one that `append` fills, or else the one
-    /// that it takes next. For a store whose use comes and goes. `trim` frees that one too.
+    /// that it takes next. For a store whose use comes and goes. `trim` frees that one too. The one that `append_whole` fills
+    /// is kept as well.
     #[total]
     pub fn release_and_free(&mut self, piece: SliceRef)
         ensures keeps {

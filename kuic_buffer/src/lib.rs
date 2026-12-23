@@ -128,6 +128,7 @@ impl SendBuffer {
     }
 
     /// What to send next in `space` bytes, 16 at least, and whether the frame has to say how long it is.
+    /// The frame's type and stream ID aren't part of `space`.
     pub fn poll_transmit(&mut self, space: usize) -> (Range<u64>, bool) {
         carried(&self.0.poll_transmit(space))
     }
@@ -182,7 +183,7 @@ impl SendBuffer {
         self.0.has_unsent_data()
     }
 
-    /// How many bytes the peer doesn't have.
+    /// How many bytes it keeps: all after `acked`, even those that the peer has beyond a gap.
     pub fn buffered(&self) -> u64 {
         self.0.buffered()
     }

@@ -41,7 +41,7 @@ def sandbox(folder, *command):
 def prove_below(crates):
     """Proves crates without bugs in this checkout's own folder, from which each folder of a job starts."""
     if crates:
-        subprocess.run([RATTLE / "prove.sh", *crates], check=True)
+        subprocess.run([RATTLE / "prove.sh", "--library", *crates], check=True)
 
 
 def check_all(check, jobs, below=()):

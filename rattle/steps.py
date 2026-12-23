@@ -1,11 +1,11 @@
-"""steps.py stdlib | prove [--executable | --tests | --unproved] CRATE... | trial [--only PREFIX]... CRATE... | mirtext | corpus
+"""steps.py stdlib | prove [--executable | --library | --tests | --unproved] CRATE... | trial [--only PREFIX]... CRATE... | mirtext | corpus
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl).
 
   stdlib   checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
   prove    proves the crates at /crates/CRATE with /stdlib, into /proofs. Each can use those before it. If the last one
            has a src/main.rt (it may have a src/lib.rt too), it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
-           --executable, a second verdict writes /proofs/CRATE. With --tests, the last one is a library, which is
+           --executable, a second verdict writes /proofs/CRATE. With --library, its src/main.rt is left out. With --tests, the last one is a library, which is
            proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
            /proofs/CRATE-unproved, and proves nothing
   trial    looks for open goals in the last crate alone, with AnTT's cache of the last trial, and proves nothing. With
@@ -225,7 +225,7 @@ def proofs(crate):
 
 
 def share(crate, pool):
-    """Compiles a crate, and writes what those above it read. Its bodies may take longer, in the Futures."""
+    """Compiles a crate, and writes what those above it read."""
     source = sources(crate)
     compiled = [
         pool.submit(rattle, "interface", crate.file("rti"), *named(crate), "--codegen-output", crate.file("rtc"), *source),
@@ -237,7 +237,8 @@ def share(crate, pool):
     else:
         library = [it for it in [*crate.below(), crate] if it.is_library]
         proof("contracts", crate.file("contracts"), *names(crate, library), *common(crate), *each("--antt", specs(crate)), crate.root)
-    return compiled
+    for it in compiled:
+        it.result()
 
 
 def prove(crate, pool):
@@ -254,11 +255,8 @@ def prove(crate, pool):
         below = each("--contracts", [it.file("contracts") for it in crate.below()])
         proof("typing", crate.file("typing"), *named(crate), *logic(), *below, crate.file("theorem"), *sliced)
 
-    compiled = share(crate, pool)
-    proved = pool.submit(theorem)
-    for it in compiled:
-        it.result()
-    return proved
+    share(crate, pool)
+    return pool.submit(theorem)
 
 
 def verdict(program, output, *options):
@@ -378,9 +376,10 @@ def run_tests(crate, harness):
         sys.exit(f"error: the tests of {crate.name} failed")
 
 
-def crates_in(folder, names, suffix="", has_tests=False):
+def crates_in(folder, names, suffix="", has_tests=False, is_library=False):
     """The standard library, and the crates at /crates with these names, each of which can use all before it. Their outputs
-    go to the folder. The last one's have this suffix, so nothing without a proof has the name of what has one."""
+    go to the folder. The last one's have this suffix, so nothing without a proof has the name of what has one. With
+    `is_library`, it is what a crate after it would use."""
     known = standard_library(Path("/none"))
     crates = []
     for name in names:
@@ -388,7 +387,7 @@ def crates_in(folder, names, suffix="", has_tests=False):
         out = folder / (name + (suffix if is_last else ""))
         crate = Crate(name, Path("/crates") / name, out, [known["core"], known["std"], *crates], const_eval=True)
         crate.keeps_tests = is_last and has_tests
-        crate.is_below = crate.keeps_tests or not is_last
+        crate.is_below = crate.keeps_tests or is_library or not is_last
         if name in known or not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or name in [it.name for it in crates]:
             sys.exit(f"error: {name} is not a new name for a crate")
         if not crate.root.exists():
@@ -467,11 +466,11 @@ def test(crates, pool):
 
 def prove_crates(words, pool):
     options = [it for it in words if it.startswith("--")]
-    if len(options) > 1 or not set(options) <= {"--executable", "--tests", "--unproved"}:
+    if len(options) > 1 or not set(options) <= {"--executable", "--library", "--tests", "--unproved"}:
         sys.exit(__doc__)
     has_executable, has_tests, is_unproved = (it in options for it in ("--executable", "--tests", "--unproved"))
     suffix = "-tests" if has_tests else "-unproved" if is_unproved else ""
-    known, crates = crates_in(PROOFS, [it for it in words if it not in options], suffix, has_tests)
+    known, crates = crates_in(PROOFS, [it for it in words if it not in options], suffix, has_tests, "--library" in options)
     if is_unproved:
         build_unproved(crates, known)
         return
@@ -515,8 +514,7 @@ def try_crate(words, pool):
         if inputs.exists() and inputs.read_text() == key:
             continue
         inputs.unlink(missing_ok=True)
-        for compiled in share(it, pool):
-            compiled.result()
+        share(it, pool)
         inputs.write_text(key)
 
     records = each("--records", [it.file("contracts.records") for it in [*known.values(), *below]])

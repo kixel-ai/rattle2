@@ -1,0 +1,41 @@
+//! One wake for all readers of a worker, however many entries it missed.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// A worker's. Contracts see only whose it is.
+#[derive(Drop)]
+pub struct Bell {
+    worker: u64,
+    is_rung: AtomicBool,
+}
+
+impl Bell {
+    #[total]
+    pub(crate) fn new(worker: u64) -> Bell
+        ensures { result.worker ≡ worker }
+    {
+        Bell { worker, is_rung: AtomicBool::new(false) }
+    }
+
+    #[total]
+    pub(crate) fn worker(&self) -> u64
+        ensures { result ≡ self.now.worker }
+    {
+        self.worker
+    }
+
+    /// Whether its worker has to be woken. If not, an earlier ring did so, and the worker has yet to look. It always
+    /// writes, so that the worker's `take` sees what was published before this.
+    #[inline]
+    #[total]
+    pub(crate) fn ring(&self) -> bool {
+        !self.is_rung.swap(true, Ordering::AcqRel)
+    }
+
+    /// Whether it was rung. Call this first, then read until there is nothing left, and only then sleep.
+    #[inline]
+    #[total]
+    pub(crate) fn take(&self) -> bool {
+        self.is_rung.swap(false, Ordering::AcqRel)
+    }
+}

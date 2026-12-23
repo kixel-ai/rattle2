@@ -1,0 +1,110 @@
+//! What Rattle's interpreter and the translation both run, to compare them.
+
+use crate::export::{Log, Polled, Publisher, Subscription};
+
+#[total]
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+/// Does what the bytes say to one log and up to four readers. `generated/fanout/tests/interpreter.rs` does the same from
+/// safe Rust, and has to get the same.
+#[partial]
+pub fn fanout_cases(bytes: &[u8]) -> u64 {
+    let capacity = match bytes.len() % 4 {
+        0 => 1,
+        1 => 3,
+        2 => 40,
+        _ => 70,
+    };
+    let Some(mut publisher) = Publisher::new(capacity, 40) else { return 0 };
+    let log = publisher.log();
+    let alarm = log.alarm(7);
+    let mut readers: Vec<Subscription> = Vec::new();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut now: u64 = 0;
+    let mut group: u64 = 0;
+    for it in bytes.iter() {
+        let number = (*it / 16) as u64;
+        let mut woken: u64 = 0;
+        let mut wake = |worker: u64| {
+            woken = fold(woken, worker);
+        };
+        let answer = match *it % 16 {
+            kind @ 0..=5 => {
+                now = now.wrapping_add(number % 4);
+                // Some come twice, and some groups are skipped.
+                let (route, group_of) = match kind {
+                    0 => (publisher.route().wrapping_sub(1), group),
+                    1 => (publisher.route(), group.saturating_sub(number)),
+                    _ => (publisher.route(), group.wrapping_add(number / 4)),
+                };
+                let mut payload = Vec::new();
+                payload.push(*it);
+                payload.push(kind);
+                match publisher.publish(route, group_of, now, payload, &mut wake) {
+                    Ok(seq) => {
+                        group = group_of.wrapping_add(1);
+                        seq
+                    }
+                    Err(why) => 1000 + why as u64,
+                }
+            }
+            // Often more than a segment.
+            6 | 7 => {
+                let mut last = 0;
+                for i in 0..number * 3 {
+                    if let Ok(seq) = publisher.publish(publisher.route(), group, now, Vec::new(), &mut wake) {
+                        group = group.wrapping_add(1);
+                        last = seq;
+                    }
+                }
+                last
+            }
+            8 => publisher.switch().unwrap_or(1000),
+            9 => {
+                now = now.wrapping_add(number * 4);
+                publisher.expire(now);
+                now
+            }
+            10 | 11 => {
+                readers.push(if number % 2 == 0 { log.subscribe() } else { log.share().subscribe_live() });
+                if readers.len() > 4 {
+                    readers.swap_remove((number % 4) as usize);
+                }
+                readers.len() as u64
+            }
+            12 if number == 15 => {
+                publisher.close(&mut wake);
+                0
+            }
+            12 => alarm.take() as u64,
+            _ => match readers.pop() {
+                Some(mut reader) => {
+                    let mut seen: u64 = 0;
+                    for i in 0..number + 1 {
+                        seen = match reader.poll(now) {
+                            Polled::Message(it) => {
+                                let mut seen = fold(fold(seen, it.seq()), it.group());
+                                seen = fold(fold(seen, it.route()), it.time());
+                                for byte in it.payload().iter() {
+                                    seen = fold(seen, *byte as u64);
+                                }
+                                seen
+                            }
+                            Polled::Empty => fold(seen, 1000),
+                            Polled::Closed => fold(seen, 1001),
+                        };
+                    }
+                    seen = fold(fold(seen, reader.missed()), reader.expired());
+                    // Another one goes next.
+                    readers.insert(0, reader);
+                    seen
+                }
+                None => 0,
+            },
+        };
+        hash = fold(fold(hash, woken), answer);
+    }
+    hash
+}

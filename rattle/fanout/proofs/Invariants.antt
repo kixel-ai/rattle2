@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fanout.crate.given use
+    home-impl-Home-copy_bells-given, home-impl-Home-new-given, reader-impl-Reader-from_now-given,
+    reader-impl-Reader-from_oldest-given, reader-impl-Reader-next-given, writer-impl-Writer-add-given,
+    writer-impl-Writer-evict_old-given, writer-impl-Writer-retire-given
+from Rattle.fanout.specs use Evicting, Passed, item, place
+from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌≤◌, ◌≡◌, ⊤
+from std.Option use some
+
+-- Both locks have the lowest level, and nobody has both.
+abbrev pub home-impl-Home-new {𝓁} : home-impl-Home-new-given {𝓁}
+home-impl-Home-new = record {
+  with_level-ghosts = λ _. record { level = some 0 };
+  with_level-2-ghosts = λ _. record { level = some 0 };
+}
+
+abbrev pub home-impl-Home-copy_bells {𝓁} : home-impl-Home-copy_bells-given {𝓁, _}
+home-impl-Home-copy_bells = record {
+  copy = λ _. ⊤;
+  copy-measure = λ now. length now.bells.value - now.i;
+}
+
+abbrev pub reader-impl-Reader-from_oldest {𝓁} : reader-impl-Reader-from_oldest-given {𝓁, _}
+reader-impl-Reader-from_oldest = record { evicted = λ now. now.at ≤ 32 }
+
+abbrev pub reader-impl-Reader-from_now {𝓁} : reader-impl-Reader-from_now-given {𝓁, _}
+reader-impl-Reader-from_now = record { full = λ now. now.at ≤ 32; full-measure = λ now. 32 - now.at }
+
+abbrev pub reader-impl-Reader-next {𝓁} : reader-impl-Reader-next-given {𝓁, _}
+reader-impl-Reader-next = record {
+  entries = λ now.
+      let old = now.args.self.old in
+      let it = now.self.old in
+      record {
+        same : (it.name ≡ old.name) × (it.max_age ≡ old.max_age);
+        counts : it.missed + it.expired ≤ it.cursor;
+        passed : Passed (place old.cursor old.missed old.expired) (place it.cursor it.missed it.expired) it.cursor;
+      };
+}
+
+abbrev pub writer-impl-Writer-add {𝓁} : writer-impl-Writer-add-given {𝓁}
+writer-impl-Writer-add = record {
+  append-ghosts = λ args. record { next = item args.stamp args.payload };
+}
+
+abbrev pub writer-impl-Writer-evict_old {𝓁} : writer-impl-Writer-evict_old-given {𝓁, _}
+writer-impl-Writer-evict_old = record {
+  old = λ now.
+      let old = now.args.self.old in
+      Evicting old.kept now.self.old.kept old.next old.time old.capacity old.max_age now.args.now;
+  old-measure = λ now. length now.self.kept;
+}
+
+abbrev pub writer-impl-Writer-retire {𝓁} : writer-impl-Writer-retire-given {𝓁, _}
+writer-impl-Writer-retire = record {
+  segments = λ now. (now.self.old.oldest ≤ now.newest) × (now.self.old.oldest ≤ now.floor);
+  segments-measure = λ now. now.newest - now.self.oldest;
+}

@@ -1,0 +1,185 @@
+//! What the writer and its readers share. Only joining, and coming back from far behind, takes a lock.
+
+use crate::bell::Bell;
+use crate::segment::Segment;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Leveled, Mutex};
+
+/// The segments that still have an entry, and the newest one.
+#[derive(Drop)]
+pub struct Chain {
+    segments: VecDeque<Segment>,
+    ghost some: { 0 < length segments },
+}
+
+impl Chain {
+    #[total]
+    fn new(first: Segment) -> Chain {
+        let mut segments = VecDeque::new();
+        segments.push_back(first);
+        Chain { segments }
+    }
+
+    #[total]
+    fn oldest(&self) -> Segment {
+        match self.segments.front() {
+            Some(it) => it.share(),
+            None => unreachable!(),
+        }
+    }
+
+    #[total]
+    fn newest(&self) -> Segment {
+        match self.segments.back() {
+            Some(it) => it.share(),
+            None => unreachable!(),
+        }
+    }
+
+    #[total]
+    fn push(&mut self, segment: Segment) {
+        self.segments.push_back(segment);
+    }
+
+    /// Takes out the oldest one, unless it has a position from `floor` on, or is the only one.
+    #[total]
+    fn retire(&mut self, floor: u64) -> Option<Segment> {
+        if self.segments.len() < 2 {
+            return None;
+        }
+        match self.segments.front() {
+            Some(it) if it.base() + 32 <= floor => {}
+            _ => return None,
+        }
+        self.segments.pop_front()
+    }
+}
+
+pub struct Home {
+    chain: Mutex<Chain, Leveled>,
+    bells: Mutex<Vec<Arc<Bell>>, Leveled>,
+    /// How many bells there are, so that the writer locks them only if one was added.
+    ringers: AtomicU64,
+    is_closed: AtomicBool,
+    ghost levels: { (chain ≡ specs.at 0) × (bells ≡ specs.at 0) },
+}
+
+impl Drop for Home {
+    fn drop(&mut self);
+}
+
+impl Home {
+    pub(crate) fn new(first: Segment) -> Home
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
+        Home {
+            chain: Mutex::with_level(Chain::new(first)),
+            bells: Mutex::with_level(Vec::new()),
+            ringers: AtomicU64::new(0),
+            is_closed: AtomicBool::new(false),
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn is_closed(&self) -> bool {
+        self.is_closed.load(Ordering::Acquire)
+    }
+
+    #[total]
+    pub(crate) fn close(&self) {
+        self.is_closed.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn oldest(&self) -> Segment
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let chain = self.chain.lock();
+        let segment = chain.oldest();
+        chain.unlock();
+        segment
+    }
+
+    pub(crate) fn newest(&self) -> Segment
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let chain = self.chain.lock();
+        let segment = chain.newest();
+        chain.unlock();
+        segment
+    }
+
+    pub(crate) fn push(&self, segment: Segment)
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut chain = self.chain.lock();
+        chain.push(segment);
+        chain.unlock();
+    }
+
+    pub(crate) fn retire(&self, floor: u64) -> Option<Segment>
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut chain = self.chain.lock();
+        let segment = chain.retire(floor);
+        chain.unlock();
+        segment
+    }
+
+    /// The bell of this worker. There is one for each that ever asked, so there are no more than workers.
+    pub(crate) fn bell(&self, worker: u64) -> Arc<Bell>
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut bells = self.bells.lock();
+        let mut found = None;
+        for it in bells.iter() {
+            if it.worker() == worker {
+                found = Some(it.clone());
+            }
+        }
+        let bell = match found {
+            Some(it) => it,
+            None => {
+                let it = Arc::new(Bell::new(worker));
+                bells.push(it.clone());
+                self.ringers.store(bells.len() as u64, Ordering::Release);
+                it
+            }
+        };
+        bells.unlock();
+        bell
+    }
+
+    /// Adds the bells that `known` hasn't got.
+    #[inline]
+    pub(crate) fn update(&self, known: &mut Vec<Arc<Bell>>)
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        if self.ringers.load(Ordering::Acquire) != known.len() as u64 {
+            self.copy_bells(known);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn copy_bells(&self, known: &mut Vec<Arc<Bell>>)
+        total_if { 1 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let bells = self.bells.lock();
+        let mut i = known.len();
+        'copy: while i < bells.len() {
+            known.push(bells[i].clone());
+            i += 1;
+        }
+        bells.unlock();
+    }
+}

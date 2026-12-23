@@ -1,0 +1,59 @@
+-- A new item behind the log keeps it in order.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_end
+from Rattle.fanout.specs.Log use AllBelow, At, EndsWith, Ordered, group_in, route_in, time_in
+from Rattle.history.specs use Model
+from native.List use get_elem?, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- An item is an old one, or the new one.
+which : (items : List Model) (new it : Model) (i : ℕ) → At (items ++ [ new ]) i it
+    → (At items i it) ⊎ ((i ≡ length items) × (new ≡ it))
+which items new it i at =
+    let bound = at_bound (items ++ [ new ]) i at in
+    let long = length-append items [ new ] in
+    let cases : (i < length items) ⊎ (i ≡ length items) = grind (bound, long) in
+    elim cases [
+      inl old ↦ inl (sym (at_front items [ new ] i old) ∙ at)
+      | inr is ↦
+          let here : At (items ++ [ new ]) i new = ap (get_elem? (items ++ [ new ])) is ∙ at_end items new in
+          let same : some new ≡ some it = sym here ∙ at in
+          inr (is, cc)
+    ]
+
+pub ends_next : (items : List Model) (new : Model) (seq : ℕ) → length items ≡ seq → EndsWith (items ++ [ new ]) seq new
+ends_next items new seq is =
+    (grind (is, length-append items [ new ]), ap (get_elem? (items ++ [ new ])) (sym is) ∙ at_end items new)
+
+pub ordered_next : (items : List Model) (new : Model) (group route time : ℕ)
+    → Ordered items → AllBelow items group route time
+    → group ≤ group_in new → route ≤ route_in new → time ≤ time_in new
+    → Ordered (items ++ [ new ])
+ordered_next items new group route time ordered below groups routes times i j a b before at_i at_j =
+    elim (which items new b j at_j) [
+      inl old_b ↦ elim (which items new a i at_i) [
+        inl old_a ↦ ordered i j a b before old_a old_b
+        | inr (is, _) ↦ absurd (omega (is, before, at_bound items j old_b))
+      ]
+      | inr (is, same) ↦ elim (which items new a i at_i) [
+        inl old_a ↦
+            let (g, r, t) = below i a old_a in
+            (omega (g, groups, ap group_in same), omega (r, routes, ap route_in same), omega (t, times, ap time_in same))
+        | inr (is_too, _) ↦ absurd (omega (is, is_too, before))
+      ]
+    ]
+
+pub below_next : (items : List Model) (new : Model) (group route time group_2 route_2 time_2 : ℕ)
+    → AllBelow items group route time
+    → group ≤ group_2 → route ≤ route_2 → time ≤ time_2
+    → group_in new < group_2 → route_in new ≤ route_2 → time_in new ≤ time_2
+    → AllBelow (items ++ [ new ]) group_2 route_2 time_2
+below_next items new group route time group_2 route_2 time_2 below gs rs ts g r t i a at_i =
+    elim (which items new a i at_i) [
+      inl old ↦ let (x, y, z) = below i a old in (omega (x, gs), omega (y, rs), omega (z, ts))
+      | inr (_, same) ↦
+          (omega (g, ap group_in same), omega (r, ap route_in same), omega (t, ap time_in same))
+    ]

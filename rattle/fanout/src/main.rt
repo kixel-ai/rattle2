@@ -1,0 +1,17 @@
+//! The same crate as `lib.rt`, as a program: Rattle gives only a program a verdict, and only a verdict has the MIR that
+//! `mir2rs` translates to `generated/fanout`.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+
+pub mod entry;
+pub mod segment;
+pub mod bell;
+pub mod home;
+pub mod reader;
+pub mod writer;
+pub mod export;
+pub mod cases;
+
+fn main() -> u8 {
+    if cases::fanout_cases(&[2, 10, 18, 13, 103, 13, 8, 3, 1, 12, 252, 13]) == 0 { 1 } else { 0 }
+}

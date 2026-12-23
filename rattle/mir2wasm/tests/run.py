@@ -4,9 +4,9 @@ Compares what the modules in `modules/` answer in each engine with what Rattle's
 a wrong instruction. `just mir2wasm` rewrites the modules."""
 
 import sys
-import time
+from concurrent.futures import ThreadPoolExecutor
 
-from engines import ENGINES, Trap
+from engines import ENGINES, Invalid, Trap
 from programs import PROGRAMS
 
 # An instruction before `local.set`, or before `end`, and a wrong one for it.
@@ -17,39 +17,47 @@ PLANTED = {
 }
 
 
-def mismatches(module, program):
-    """What is wrong in each engine, as text."""
+def compare(module, program, engine):
+    """What is wrong in an engine, as text."""
     cases = program.cases()
-    for engine in ENGINES:
-        for name, answer in program.answers.items():
-            expected = program.expected(name)
-            assert len(expected) == len(cases) > 0
+    wrongs = []
+    for name, answer in program.answers.items():
+        expected = program.expected(name)
+        assert len(expected) == len(cases) > 0
+        try:
             found = engine(module).answers(answer, cases)
-            wrong = [it for it in zip(cases, found, expected, strict=True) if it[1] != it[2]]
-            if wrong:
-                case, it, right = wrong[0]
-                it = f"a trap, {it}" if isinstance(it, Trap) else it
-                first = f"{it} and not {right} on {case.hex()[:80]}"
-                yield f"{program.name}, {name} in {engine.__name__}: {len(wrong)} of {len(cases)} cases are wrong, such as {first}"
+        except Invalid as error:
+            return [f"{program.name} in {engine.__name__}: the module isn't valid, {error}"]
+        wrong = [it for it in zip(cases, found, expected, strict=True) if it[1] != it[2]]
+        if wrong:
+            case, it, right = wrong[0]
+            it = f"a trap, {it}" if isinstance(it, Trap) else it
+            first = f"{it} and not {right} on {case.hex()[:80]}"
+            wrongs.append(f"{program.name}, {name} in {engine.__name__}: {len(wrong)} of {len(cases)} cases are wrong, such as {first}")
+    return wrongs
 
 
 def main():
+    jobs = []
+    # Each comparison is mostly a process of its own.
+    with ThreadPoolExecutor(6) as pool:
+        for program in PROGRAMS:
+            module = program.module.read_bytes()
+            name, old, other, new, after = PLANTED[program.name]
+            at = module.rindex(bytes([old, after]))
+            broken = module[:at] + bytes([new]) + module[at + 1 :]
+            for engine in ENGINES:
+                right = pool.submit(compare, module, program, engine)
+                wrong = pool.submit(compare, broken, program, engine)
+                jobs.append((program, engine, len(module), f"{other} in place of {name}", right, wrong))
     failures = []
-    for program in PROGRAMS:
-        start = time.perf_counter()
-        module = program.module.read_bytes()
-        failures += mismatches(module, program)
+    for program, engine, size, planted, right, wrong in jobs:
+        failures += right.result()
         answers = len(program.cases()) * len(program.answers)
-        took = time.perf_counter() - start
-        print(f"{program.name}: {len(module)} bytes, {answers} answers in {len(ENGINES)} engines, {took:.1f} s")
-
-        name, old, other, new, after = PLANTED[program.name]
-        at = module.rindex(bytes([old, after]))
-        seen = list(mismatches(module[:at] + bytes([new]) + module[at + 1 :], program))
-        for engine in ENGINES:
-            if not any(f" in {engine.__name__}: " in it for it in seen):
-                failures.append(f"{program.name} in {engine.__name__}: no case sees {other} in place of {name}")
-        print(f"  with {other} in place of {name}:", *seen, sep="\n    ")
+        print(f"{program.name} in {engine.__name__}: {size} bytes, {answers} answers, {'wrong' if right.result() else 'all right'}")
+        if not wrong.result():
+            failures.append(f"{program.name} in {engine.__name__}: no case sees {planted}")
+        print(f"  with {planted}:", *wrong.result(), sep="\n    ")
     if failures:
         sys.exit("\n".join(failures))
 

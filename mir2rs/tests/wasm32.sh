@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_wire`, `moq_auth`, `moq_route` and `kuic_base` on wasm32, and checks that it refuses `spike`, which Rattle proved only for x86-64.
+# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `varint`, `moq_wire`, `moq_auth`, `moq_route` and `kuic_base` on wasm32, and checks that it refuses `spike`, which Rattle proved only for x86-64.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 export CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime
-cargo test -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p kuic_base --tests --target wasm32-wasip1
-cargo build -p boundary -p comb -p rangemap@0.0.0 -p rattle-slab -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p kuic_base --target wasm32-unknown-unknown
+cargo test -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p hls -p kongest -p varint -p moq_wire -p moq_auth -p moq_route -p kuic_base --tests --target wasm32-wasip1
+cargo build -p boundary -p comb -p rangemap@0.0.0 -p rattle-slab -p rattle-wait -p hls -p kongest -p varint -p moq_wire -p moq_auth -p moq_route -p kuic_base --target wasm32-unknown-unknown
 if output=$(cargo build -p spike --target wasm32-wasip1 2>&1); then
 	echo "spike builds for wasm32"
 	exit 1

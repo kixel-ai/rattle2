@@ -5,4 +5,9 @@ mir = "../../rattle/varint/mir"
 exports = ["varint::value", "varint::rest", "varint::size", "varint::written"]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = ["varint::value", "varint::rest", "varint::size", "varint::written"]
+interpreted = [
+  "varint::value",
+  "varint::rest",
+  "varint::size",
+  "varint::written",
+]

@@ -29,6 +29,10 @@ class Trap(Exception):
     """The module stopped, as at an access that is out of bounds."""
 
 
+class Invalid(Exception):
+    """The engine doesn't take the module at all."""
+
+
 class Engine:
     # Where the module's own memory ends, and the host's starts.
     start = 0
@@ -79,8 +83,8 @@ def text(data):
 
 
 class Wasmtime(Engine):
-    """Writes a script for `wasmtime wast`. An argument can depend on what an earlier call gave, so it runs one script for the
-    first thing that each case asks, one for the second, and so on."""
+    """Writes a script for `wasmtime wast`. An argument can depend on what an earlier call gave, so it runs one script up to the
+    first answer that each case needs, one up to the second, and so on."""
 
     PAGES = 16
 
@@ -93,7 +97,8 @@ class Wasmtime(Engine):
         results = {}
         while len(results) < len(cases):
             self.pages = self.PAGES
-            self.asked = 0
+            # The case of each question that has no answer yet.
+            self.asked = []
             self.wrappers = {}
             self.script = [
                 f'(module $m binary "{text(self.module)}")',
@@ -101,19 +106,18 @@ class Wasmtime(Engine):
                 HELPER,
                 f'(assert_return (invoke $helper "size") (i32.const {self.PAGES}))',
             ]
-            waiting = []
             for index, case in enumerate(cases):
                 if index in results:
                     continue
-                self.replies = iter(known[index])
+                self.case, self.replies, self.writes = index, iter(known[index]), []
                 try:
                     results[index] = answer(self, case)
                 except Trap as trap:
                     results[index] = trap
                 except Pending:
-                    waiting.append(index)
-            if waiting:
-                for index, reply in zip(waiting, self.run(), strict=True):
+                    pass
+            if self.asked:
+                for index, reply in zip(self.asked, self.run(), strict=True):
                     known[index].append(reply)
         return [results[it] for it in range(len(cases))]
 
@@ -124,6 +128,9 @@ class Wasmtime(Engine):
             file.flush()
             done = subprocess.run(["wasmtime", "wast", file.name], capture_output=True, text=True)
         if done.returncode != 0:
+            # The module is on the first line, and the rest is ours.
+            if f"{file.name}:1\n" in done.stderr:
+                raise Invalid(done.stderr.strip().splitlines()[-1].strip())
             raise SystemExit(f"wasmtime didn't run the script: {done.stderr[-2000:]}")
         replies = []
         for line in done.stdout.splitlines():
@@ -136,17 +143,22 @@ class Wasmtime(Engine):
             else:
                 assert kind == "i32"
                 words.append(int(value) % (1 << 32))
-        assert len(replies) == self.asked
+        assert len(replies) == len(self.asked)
         return replies
 
-    def ask(self, question):
+    def ask(self, question, is_needed=True):
         reply = next(self.replies, None)
+        if self.writes:
+            self.script.append(f'(module (import "m" "memory" (memory 0)) {"".join(self.writes)})')
+            self.writes = []
         # What was asked before still happens, for what it does to memory.
-        mark = self.asked if reply is None else REPLAYED
+        mark = len(self.asked) if reply is None else REPLAYED
         self.script += [f'(invoke $helper "mark" (i64.const {mark}))', question]
         if reply is None:
-            self.asked += 1
-            raise Pending
+            self.asked.append(self.case)
+            if is_needed:
+                raise Pending
+            return None
         if not reply:
             raise Trap("no answer")
         return reply
@@ -159,7 +171,7 @@ class Wasmtime(Engine):
         self.pages += pages
 
     def write(self, at, data):
-        self.script.append(f'(module (import "m" "memory" (memory 0)) (data (i32.const {at}) "{text(data)}"))')
+        self.writes.append(f'(data (i32.const {at}) "{text(data)}")')
 
     def read(self, at, count):
         assert count % 4 == 0
@@ -206,7 +218,7 @@ class Wasmtime(Engine):
             types.append(kind)
             values.append(f"({word}.const {value})")
         wrapper = self.wrapper(name, tuple(types), result)
-        words = self.ask(f'(invoke {wrapper} "call" {" ".join(values)})')
+        words = self.ask(f'(invoke {wrapper} "call" {" ".join(values)})', is_needed=result is not None)
         return sum(it << 32 * index for index, it in enumerate(words)) if result else None
 
 
@@ -217,7 +229,11 @@ class Node(Engine):
     def answers(self, answer, cases):
         script = Path(__file__).with_name("node.mjs")
         with subprocess.Popen(["node", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as self.process:
-            self.start = self.ask("load", self.module.hex())
+            try:
+                self.start = self.ask("load", self.module.hex())
+            except Trap as trap:
+                self.process.stdin.close()
+                raise Invalid(str(trap)) from None
             results = []
             for case in cases:
                 try:

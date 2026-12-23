@@ -671,7 +671,7 @@ impl<'a, 'b> Body<'a, 'b> {
             Source::Bits(bits) => {
                 let scalar = self.compiler.types.as_scalar(operand.ty)?;
                 let none = Refusal::new("the MIR has a number that its type doesn't");
-                        match scalar.val() {
+                match scalar.val() {
                     Val::I32 => self.emit(Instr::ConstI32(narrow(scalar, bits).ok_or(none)?))?,
                     Val::I64 => self.emit(Instr::ConstI64(bits.cast_signed()))?,
                     Val::F32 => self.emit(Instr::ConstF32(u32::try_from(bits).map_err(|_| none)?))?,

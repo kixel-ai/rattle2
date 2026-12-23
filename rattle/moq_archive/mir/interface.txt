@@ -766,11 +766,11 @@ public_fn "moq_archive::table::impl-Run::end" {
 public_type moq_archive::table::Table {
     derive "Debug"
     derive "Drop"
-    field "frame_start" "u64" public
-    field "entries" "Vec<Entry>" public
-    field "frames" "Vec<Frame>" public
-    field "skips" "Option<Vec<Run>>" public
-    field "payload" "usize" public
+    field "frame_start" "u64" private
+    field "entries" "Vec<Entry>" private
+    field "frames" "Vec<Frame>" private
+    field "skips" "Option<Vec<Run>>" private
+    field "payload" "usize" private
     send
     sync
     drop "moq_archive::table::Table::impl-Drop::drop"

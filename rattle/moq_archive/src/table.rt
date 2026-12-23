@@ -105,15 +105,15 @@ impl Run {
 #[derive(Debug, Drop)]
 pub struct Table {
     /// The first entry's first frame, or the next one if there is none.
-    pub frame_start: u64,
+    pub(crate) frame_start: u64,
     /// In the order of their groups.
-    pub entries: Vec<Entry>,
+    pub(crate) entries: Vec<Entry>,
     /// Those of the first entry, then those of the second, and so on.
-    pub frames: Vec<Frame>,
+    pub(crate) frames: Vec<Frame>,
     /// Version 2 says nothing of skips.
-    pub skips: Option<Vec<Run>>,
+    pub(crate) skips: Option<Vec<Run>>,
     /// Where the payloads start.
-    pub payload: usize,
+    pub(crate) payload: usize,
 }
 
 impl Table {

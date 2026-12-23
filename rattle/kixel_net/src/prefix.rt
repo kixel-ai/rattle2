@@ -257,7 +257,7 @@ impl FromStr for Prefix {
 
 impl Prefix {
     /// What [`from_str`](Prefix::from_str) does, with a contract.
-    fn parse(text: &str) -> Result<Prefix, InvalidPrefix>
+    pub fn parse(text: &str) -> Result<Prefix, InvalidPrefix>
         ensures { (prefix : _) → result ≡ Ok prefix → prefix.text ≡ text.now }
     {
         if text.contains('*') {

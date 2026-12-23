@@ -1,0 +1,22 @@
+//! What moq-auth decides: which paths a token, a key's scope and an auth server's grant allow, and for how long.
+//!
+//! Signatures, serde, HTTP, wakers and what reads a clock stay in Rust, as `rattle/AUTH_PORTING.md` says. It is a program
+//! because only a program has the MIR that `mir2rs` translates to `generated/moq_auth`.
+
+#![total]
+
+pub mod access;
+pub mod claims;
+pub mod error;
+pub mod grant;
+pub mod lease;
+pub mod path;
+pub mod rate;
+pub mod refusal;
+pub mod tier;
+pub mod token_id;
+pub mod wire;
+
+fn main() -> u8 {
+    0
+}

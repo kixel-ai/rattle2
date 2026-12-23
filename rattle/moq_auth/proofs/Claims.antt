@@ -1,0 +1,81 @@
+-- Theorems 6 and 7 of `AUTH_PORTING.md`: what a token grants at a path, and that a scope which allows it grants that too.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Claims ⦃this_target : ThisTarget⦄ where
+
+use Rattle.moq_auth.crate.needs as needs
+from Rattle.kixel_net.specs use grants, reaches
+from Rattle.moq_auth.specs use Lies
+from Rattle.moq_auth.specs.Lemmas.Place use seen_above, seen_within
+from Rattle.paths.specs use names
+from Rattle.paths.specs.Lemmas.Segments use aligned_names, names_normal
+from Rattle.moq_auth.types use Above, Within, claims-Permissions as Permissions, claims-Place as Place
+from RattleGenerated.Prelude use Ok
+from std.List use ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub claims-covers-returns {𝓁} : needs.claims-covers-returns-goal {𝓁}
+claims-covers-returns k is path asked =
+    let there = k.rooted-requested.ensures.value _ k.in-Ok-rooted.is path in
+    let here = k.rooted-granted.ensures.value _ k.in-Ok.is path in
+    sym here ∙ k.covers.ensures.sound is path (there ∙ asked)
+
+pub claims-place-returns-in-Some {𝓁} : needs.claims-place-returns-in-Some-goal {𝓁}
+unfolding Lies
+claims-place-returns-in-Some k it is =
+    let (aligned, rest) = rw k.in-Some.is at k.strip_prefix.ensures.value in
+    let same : Within k.in-Some.field-0 ≡ it = grind only is in
+    subst (λ it. Lies (names k.args.path.now) (names k.args.root.now) it) same
+      (aligned_names k.args.path.now k.args.root.now aligned ∙ ap (λ it. names k.args.root.now ++ names it) (sym rest))
+
+pub claims-place-returns {𝓁} : needs.claims-place-returns-goal {𝓁}
+unfolding Lies
+claims-place-returns k it is = elim k.match-strip_prefix-2.branch [
+  | inl way ↦
+      let (aligned, rest) = rw way.in-Some-strip_prefix.is at k.strip_prefix-2.ensures.value in
+      let same : Above way.in-Some-strip_prefix.field-0 ≡ it = grind only (is, way.value-is) in
+      subst (λ it. Lies (names k.args.path.now) (names k.args.root.now) it) same
+        (aligned_names k.args.root.now k.args.path.now aligned ∙ ap (λ it. names k.args.path.now ++ names it) (sym rest))
+  | inr way ↦ absurd (grind only (is, way.value-is))
+]
+
+pub claims-seen_from-returns {𝓁} : needs.claims-seen_from-returns-goal {𝓁}
+unfolding Lies
+claims-seen_from-returns k it is path root rest lies = elim k.match-place.branch [
+  | inl way ↦
+      let same : way.rebase.result ≡ it = grind only (is, way.value-is) in
+      let lies' = subst (λ it. Lies path root it) way.in-Within.is lies in
+      ap (λ it. grants it.members rest) (sym same) ∙ way.rebase.ensures.value rest
+        ∙ seen_within k.args.prefixes.now.members path root (names way.in-Within.field-0.now) rest lies'
+  | inr way ↦ elim way.match-rooted.branch [
+      | inl deep ↦
+          let same : deep.in-Ok.field-0 ≡ it = grind only (is, way.value-is, deep.value-is) in
+          let lies' = subst (λ it. Lies path root it) way.in-Above.is lies in
+          ap (λ it. grants it.members rest) (sym same) ∙ way.rooted.ensures.value _ deep.in-Ok.is rest
+            ∙ seen_above k.args.prefixes.now.members path root (names way.in-Above.field-0.now) rest lies'
+      | inr deep ↦ absurd (grind only (is, way.value-is, deep.value-is))
+    ]
+]
+
+pub claims-impl-Claims-authorize-returns-clause-publish {𝓁} : needs.claims-impl-Claims-authorize-returns-clause-publish-goal {𝓁}
+claims-impl-Claims-authorize-returns-clause-publish k it is rest =
+    let same : k.in_ok-publish.field-0.members ≡ it.publish.members = grind only is in
+    let path : names k.deref-2.result.now ≡ names k.args.path.now =
+        ap names (k.deref-2.ensures.value ∙ k.normalize-path.ensures.value) ∙ names_normal k.args.path.now in
+    let root : names k.deref-3.result.now ≡ names k.args.self.now.root =
+        ap names (k.deref-3.ensures.value ∙ k.normalize-root.ensures.value) ∙ names_normal k.deref.result.now ∙ ap names k.deref.ensures.value in
+    ap (λ it. grants it rest) (sym same)
+      ∙ k.seen_from-publish.ensures.value _ k.in_ok-publish.is _ _ rest (k.place-place.ensures.value _ k.in-Some.is)
+      ∙ (λ at. reaches (root at) k.args.self.now.publish.path.members (path at ++ rest))
+
+pub claims-impl-Claims-authorize-returns-clause-subscribe {𝓁} : needs.claims-impl-Claims-authorize-returns-clause-subscribe-goal {𝓁}
+claims-impl-Claims-authorize-returns-clause-subscribe k it is rest =
+    let same : k.in_ok-subscribe.field-0.members ≡ it.subscribe.members = grind only is in
+    let path : names k.deref-2.result.now ≡ names k.args.path.now =
+        ap names (k.deref-2.ensures.value ∙ k.normalize-path.ensures.value) ∙ names_normal k.args.path.now in
+    let root : names k.deref-3.result.now ≡ names k.args.self.now.root =
+        ap names (k.deref-3.ensures.value ∙ k.normalize-root.ensures.value) ∙ names_normal k.deref.result.now ∙ ap names k.deref.ensures.value in
+    ap (λ it. grants it rest) (sym same)
+      ∙ k.seen_from-subscribe.ensures.value _ k.in_ok-subscribe.is _ _ rest (k.place-place.ensures.value _ k.in-Some.is)
+      ∙ (λ at. reaches (root at) k.args.self.now.subscribe.path.members (path at ++ rest))

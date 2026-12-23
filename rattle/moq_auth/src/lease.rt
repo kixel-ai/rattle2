@@ -1,0 +1,326 @@
+//! A grant while a session holds it: when it is due, and how it ends.
+//!
+//! moq-auth shares this between a `Producer` and a `Consumer`, with wakers and `Drop`. That stays in Rust: here one owner
+//! has it, and the time and the jitter are arguments.
+
+use std::fmt;
+use std::time::Duration;
+
+use kio::clock::{Instant, Wall};
+
+use crate::grant::{Deadline, Grant};
+use crate::refusal::{Detail, Refusal};
+
+/// Why a lease ended.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Reason {
+    /// The other side is gone.
+    Dropped,
+    /// Its grant expired.
+    Expired,
+    /// The auth server refused it.
+    Refused,
+    /// The auth server refused it, as the credential doesn't grant this.
+    Forbidden,
+    /// The auth server's answer can't be read.
+    Invalid,
+    /// A new grant has less than the session uses.
+    Narrowed,
+    /// The relay shuts down.
+    Shutdown,
+    /// The session was replaced.
+    Reconnect,
+    /// Anything else that ended the session.
+    Session(String),
+}
+
+impl Reason {
+    /// As the wire spells it.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Reason::Dropped => "dropped",
+            Reason::Expired => "expired",
+            Reason::Refused => "refused",
+            Reason::Forbidden => "forbidden",
+            Reason::Invalid => "invalid",
+            Reason::Narrowed => "narrowed",
+            Reason::Shutdown => "shutdown",
+            Reason::Reconnect => "reconnect",
+            Reason::Session(reason) => reason.as_str(),
+        }
+    }
+
+    /// The reason that the wire spells so.
+    pub fn read(reason: &str) -> Reason {
+        match reason {
+            "dropped" => Reason::Dropped,
+            "expired" => Reason::Expired,
+            "refused" => Reason::Refused,
+            "forbidden" => Reason::Forbidden,
+            "invalid" => Reason::Invalid,
+            "narrowed" => Reason::Narrowed,
+            "shutdown" => Reason::Shutdown,
+            "reconnect" => Reason::Reconnect,
+            other => Reason::Session(other.to_string()),
+        }
+    }
+}
+
+impl fmt::Display for Reason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Byte totals for a session, both directions from the relay's point of view.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Bytes {
+    /// Bytes the relay sent to the peer.
+    pub sent: u64,
+    /// Bytes the relay received from the peer.
+    pub received: u64,
+}
+
+/// How a lease ended.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Closed {
+    pub reason: Reason,
+    pub bytes: Bytes,
+    pub detail: Option<Detail>,
+}
+
+impl Closed {
+    pub fn new(reason: Reason, bytes: Bytes) -> Closed
+        ensures { (result.reason ≡ reason) × (result.bytes ≡ bytes) × (result.detail ≡ None) }
+    {
+        Closed { reason, bytes, detail: None }
+    }
+
+    /// What an auth server's refusal ends a lease with. Only a forbidden one keeps its detail.
+    pub fn refused(refusal: Refusal) -> Closed {
+        let reason = refusal.reason.lease();
+        let detail = if matches!(reason, Reason::Forbidden) { refusal.detail } else { None };
+        Closed { reason, bytes: Bytes::default(), detail }
+    }
+}
+
+/// What a lease has to do now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Due {
+    /// Ask the auth server again.
+    Revalidate,
+    /// End it.
+    Expired,
+}
+
+/// When a lease has something to do.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock {
+    next: Option<Instant>,
+    expires: Deadline,
+    cadence: Option<Duration>,
+    failures: u32,
+}
+
+impl Clock {
+    /// The clock of a grant that came when the clocks read `now` and `wall`, in that order.
+    pub fn new(grant: &Grant, now: Instant, wall: Wall) -> Clock
+        ensures { specs.Expires grant.now.expires now wall result.expires }
+    {
+        // A cadence too far out to schedule is no scheduled re-check; `expires` still bounds the grant.
+        let next = match grant.revalidate {
+            Some(cadence) => now.checked_add(cadence),
+            None => None,
+        };
+        Clock { next, expires: grant.deadline(now, wall), cadence: grant.revalidate, failures: 0 }
+    }
+
+    /// When it expires.
+    pub fn expires(&self) -> Deadline
+        ensures { result ≡ self.now.expires }
+    {
+        self.expires
+    }
+
+    /// When it asks again.
+    pub fn next(&self) -> Option<Instant>
+        ensures { result ≡ self.now.next }
+    {
+        self.next
+    }
+
+    /// What there is to do at `now`, where `requested` is whether a session asked for a re-check. An expiry comes first.
+    pub fn due(&mut self, now: Instant, requested: bool) -> Option<Due>
+        ensures expired { specs.Over self.old.expires now → result ≡ specs.expired }
+        ensures early { result ≡ specs.expired → specs.Over self.old.expires now }
+        ensures kept { self.new.expires ≡ self.old.expires }
+    {
+        if let Deadline::At(at) = self.expires {
+            if at <= now {
+                return Some(Due::Expired);
+            }
+        }
+        let due = match self.next {
+            Some(at) => at <= now,
+            None => false,
+        };
+        if due || requested {
+            self.next = None;
+            return Some(Due::Revalidate);
+        }
+        None
+    }
+
+    /// The auth server didn't answer: asks again after a delay, which it gives. It doubles with each failure up to the
+    /// cadence or a minute, times `jitter` thousandths, which are taken as at least 750 and at most 1250.
+    pub fn failed(&mut self, now: Instant, jitter: u32) -> Duration
+        ensures bounded { specs.nanos result ≤ 75_000_000_000 }
+        ensures kept { self.new.expires ≡ self.old.expires }
+    {
+        self.failures = self.failures.saturating_add(1);
+        let most = Duration::from_secs(60);
+        let cadence = match self.cadence {
+            Some(cadence) => cadence.min(most),
+            None => most,
+        };
+        let base = Duration::from_secs(backoff(self.failures)).min(cadence);
+        let delay = jittered(base, jitter);
+        self.next = Some(now.saturating_add(delay));
+        delay
+    }
+
+    /// A re-check starts now, so none is scheduled.
+    pub fn immediate(&mut self)
+        ensures { self.new.expires ≡ self.old.expires }
+    {
+        self.next = None;
+    }
+}
+
+/// The seconds to wait after this many failures, before the caps.
+fn backoff(failures: u32) -> u64 {
+    match failures {
+        0 | 1 => 1,
+        2 => 2,
+        3 => 4,
+        4 => 8,
+        5 => 16,
+        6 => 32,
+        _ => 64,
+    }
+}
+
+/// `base` times `jitter` thousandths, to the nearest nanosecond.
+fn jittered(base: Duration, jitter: u32) -> Duration
+    requires { specs.nanos base ≤ 60_000_000_000 }
+    ensures { specs.nanos result ≤ 75_000_000_000 }
+{
+    let thousandths = if jitter < 750 { 750 } else if jitter > 1250 { 1250 } else { jitter as u64 };
+    Duration::from_nanos((base.as_nanos() as u64 * thousandths + 500) / 1000)
+}
+
+/// A grant, and how it ended.
+#[derive(Drop)]
+pub struct Lease {
+    grant: Grant,
+    epoch: u64,
+    closed: Option<Closed>,
+    requested: bool,
+    clock: Clock,
+}
+
+impl Lease {
+    /// A lease on a grant that came when the clocks read `now` and `wall`, in that order.
+    pub fn new(grant: Grant, now: Instant, wall: Wall) -> Lease
+        ensures { (result.grant ≡ grant) × (result.closed ≡ None) }
+    {
+        let clock = Clock::new(&grant, now, wall);
+        Lease { grant, epoch: 0, closed: None, requested: false, clock }
+    }
+
+    /// The grant that holds now, or held last.
+    pub fn grant(&self) -> &Grant
+        ensures { result.now ≡ self.now.grant }
+    {
+        &self.grant
+    }
+
+    /// How it ended.
+    pub fn closed(&self) -> Option<&Closed> {
+        self.closed.as_ref()
+    }
+
+    /// When it has something to do.
+    pub fn clock(&self) -> Clock
+        ensures { result ≡ self.now.clock }
+    {
+        self.clock
+    }
+
+    /// How often the grant changed.
+    pub fn epoch(&self) -> u64
+        ensures { result ≡ self.now.epoch }
+    {
+        self.epoch
+    }
+
+    /// The auth server gave another grant. After the end that changes nothing.
+    pub fn renew(&mut self, grant: Grant, now: Instant, wall: Wall)
+        ensures ended { (was : _) → self.old.closed ≡ Some was → self.new ≡ self.old }
+        ensures held { self.old.closed ≡ None → (self.new.grant ≡ grant) × (self.new.closed ≡ None) }
+    {
+        if self.closed.is_some() {
+            return;
+        }
+        self.clock = Clock::new(&grant, now, wall);
+        self.grant = grant;
+        self.epoch = self.epoch.saturating_add(1);
+    }
+
+    /// What there is to do at `now`; see [`Clock::due`].
+    pub fn due(&mut self, now: Instant) -> Option<Due>
+        ensures expired { specs.Over self.old.clock.expires now → result ≡ specs.expired }
+        ensures early { result ≡ specs.expired → specs.Over self.old.clock.expires now }
+        ensures kept {
+            (self.new.clock.expires ≡ self.old.clock.expires) × (self.new.grant ≡ self.old.grant)
+            × (self.new.closed ≡ self.old.closed)
+        }
+    {
+        // As in moq-auth, a re-check that was due doesn't answer a request, which then asks once more.
+        let scheduled = self.clock.due(now, false);
+        if scheduled.is_some() || !self.requested {
+            return scheduled;
+        }
+        self.requested = false;
+        self.clock.due(now, true)
+    }
+
+    /// The auth server didn't answer; see [`Clock::failed`].
+    pub fn failed(&mut self, now: Instant, jitter: u32) -> Duration
+        ensures bounded { specs.nanos result ≤ 75_000_000_000 }
+        ensures kept {
+            (self.new.clock.expires ≡ self.old.clock.expires) × (self.new.grant ≡ self.old.grant)
+            × (self.new.closed ≡ self.old.closed)
+        }
+    {
+        self.clock.failed(now, jitter)
+    }
+
+    /// A session asks for a re-check.
+    pub fn revalidate(&mut self)
+        ensures {
+            (self.new.clock ≡ self.old.clock) × (self.new.grant ≡ self.old.grant) × (self.new.closed ≡ self.old.closed)
+        }
+    {
+        self.requested = true;
+    }
+
+    /// Ends it, if it didn't already. What ended it first stays.
+    pub fn end(&mut self, closed: Closed) -> &Closed
+        ensures first { (was : _) → self.old.closed ≡ Some was → (self.new.closed ≡ Some was) × (result.now ≡ was) }
+        ensures ended { self.old.closed ≡ None → (self.new.closed ≡ Some closed) × (result.now ≡ closed) }
+        ensures kept { (self.new.grant ≡ self.old.grant) × (self.new.clock ≡ self.old.clock) }
+    {
+        self.closed.get_or_insert(closed)
+    }
+}

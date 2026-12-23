@@ -206,7 +206,7 @@ fn fixes(source: &Source, problems: &[&Problem]) -> (Vec<Edit>, Vec<(usize, Stri
 }
 
 pub fn run(folder: &Path, log: &str) -> Result<Outcome, String> {
-    let problems = log::problems(log);
+    let problems = log::problems(log, &log::crate_of(folder)?);
     files::change(folder, |path, source| {
         let here: Vec<_> = problems
             .iter()

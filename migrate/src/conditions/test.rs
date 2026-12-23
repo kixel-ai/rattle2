@@ -84,19 +84,43 @@ fn path() {
 }
 
 #[test]
-fn tests_keep_a_plain_condition() {
-    assert_eq!(
-        resolved("#[cfg(all(test, unix))]\nmod t {}\n").unwrap(),
-        "#[cfg(test)]\nmod t {}\n"
-    );
-    assert_eq!(
-        resolved("#[cfg(test)]\nmod t {}\n").unwrap(),
-        "#[cfg(test)]\nmod t {}\n"
-    );
-    assert_eq!(
-        resolved("#[cfg(not(test))]\nmod t {}\n").unwrap(),
-        "#[cfg(not(test))]\nmod t {}\n"
-    );
+fn tests_go() {
+    let text = "\
+#[cfg(all(test, unix))]
+mod a {}
+/// B.
+#[cfg(test)]
+#[path = \"c/b.rs\"]
+mod b;
+#[cfg(not(test))]
+fn c() {}
+#[test]
+#[should_panic]
+fn d() {}
+#[kio::test(start_paused = true)]
+async fn e() {}
+#[cfg_attr(test, derive(Debug))]
+#[cfg_attr(not(test), derive(Clone))]
+struct F {
+    #[cfg(test)]
+    a: u8,
+    b: bool,
+}
+fn g() -> bool {
+    !cfg!(test)
+}
+";
+    let expected = "\
+fn c() {}
+#[derive(Clone)]
+struct F {
+    b: bool,
+}
+fn g() -> bool {
+    true
+}
+";
+    assert_eq!(resolved(text).unwrap(), expected);
 }
 
 #[test]

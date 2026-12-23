@@ -4,9 +4,8 @@ version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
 
-# The workspace's. No function here returns an enum, so `api.rs` has no use for the `rt` that `mir2rs` imports.
-[lints.clippy]
-undocumented_unsafe_blocks = "deny"
+[build-dependencies]
+mir2rs = { workspace = true }
 
-[lints.rust]
-unused_imports = "allow"
+[lints]
+workspace = true

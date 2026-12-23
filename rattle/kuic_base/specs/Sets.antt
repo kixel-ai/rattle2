@@ -1,0 +1,59 @@
+-- A set of numbers, as the ranges that it keeps. Each has its numbers from the first of the pair up to, but not with, the second.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Intervals : Type 0
+Intervals = List (ℕ × ℕ)
+
+abbrev pub within : (range : ℕ × ℕ) (key : ℕ) → Bool
+within range key = leb range.0 key && ltb key range.1
+
+-- The set has the number.
+abbrev pub covers : Intervals → ℕ → Bool
+covers [] _ = false
+covers (range ∷ rest) key = within range key || covers rest key
+
+abbrev pub All : {A : Type 0} (P : A → Type 0) → List A → Type 0
+All _ [] = Unit {0}
+All P (x ∷ rest) = P x × All P rest
+
+-- No range is empty, and there is a gap between each and all that are after it. So they are in order, none share a number,
+-- and no two could be one.
+abbrev pub Apart : Intervals → Type 0
+Apart [] = Unit {0}
+Apart (range ∷ rest) = (range.0 < range.1) × All (λ (later : ℕ × ℕ). range.1 < later.0) rest × Apart rest
+
+-- A range that isn't empty.
+abbrev pub some_range : (start end : ℕ) → Intervals
+some_range start end = cond (ltb start end) [ (start, end) ] []
+
+-- ---- Changes, and whether there was one
+
+abbrev pub Inserts : (range : ℕ × ℕ) (old new : Intervals) → Bool → Type 0
+Inserts range old new changed =
+    ((key : ℕ) → covers new key ≡ within range key || covers old key)
+    × cond changed ((key : ℕ) × (within range key ≡ true) × (covers old key ≡ false)) (new ≡ old)
+
+abbrev pub Removes : (range : ℕ × ℕ) (old new : Intervals) → Bool → Type 0
+Removes range old new changed =
+    ((key : ℕ) → covers new key ≡ not (within range key) && covers old key)
+    × cond changed ((key : ℕ) × (within range key ≡ true) × (covers old key ≡ true)) (new ≡ old)
+
+-- ---- The ends of some neighbors, or a default if there are none
+
+abbrev pub start_of : Intervals → ℕ → ℕ
+start_of [] default = default
+start_of (range ∷ _) _ = range.0
+
+abbrev pub end_of : Intervals → ℕ → ℕ
+end_of [] default = default
+end_of (range ∷ rest) _ = end_of rest range.1
+
+-- ---- Searches
+
+-- It is before a number, or `with` it too.
+abbrev pub passes : (with : Bool) (it at : ℕ) → Bool
+passes with it at = ltb it at || (with && eqb it at)

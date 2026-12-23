@@ -2,9 +2,9 @@
 //!
 //! What is false goes, with its attributes and comments. What is true loses its condition, and its block's braces
 //! where nothing changes without them. `cfg!` becomes its value, and the `if`, `&&` and the like around it go with
-//! it. What is only for tests keeps a plain `#[cfg(test)]`.
+//! it. A `#[test]`, of any crate, is only there in a test.
 
-use crate::cfg::{Conditions, Truth};
+use crate::cfg::Conditions;
 use crate::edit::{self, Edit, Part};
 use crate::layout::{self, host, removal};
 use crate::view::{Element, Source, SyntaxProblem, View, last_name};
@@ -66,12 +66,12 @@ enum Step {
 }
 
 /// The text of a condition's attribute, `cfg(..)` or `cfg_attr(.., ..)`.
-pub enum Condition {
+enum Condition {
     On(String),
     Attributes(String, Vec<String>),
 }
 
-pub fn condition(attribute: &SyntaxNode) -> Option<Condition> {
+fn condition(attribute: &SyntaxNode) -> Option<Condition> {
     match ast::Attr::cast(attribute.clone())?.meta()? {
         ast::Meta::CfgMeta(meta) => Some(Condition::On(
             meta.cfg_predicate()?.syntax().text().to_string(),
@@ -85,15 +85,20 @@ pub fn condition(attribute: &SyntaxNode) -> Option<Condition> {
                     .collect(),
             ))
         }
-        _ => None,
+        // `#[test]` and `#[kio::test]` are for tests without saying so.
+        meta => {
+            let text = meta.syntax().text().to_string();
+            let name = text.split('(').next().unwrap_or_default().trim();
+            (name.rsplit("::").next() == Some("test")).then(|| Condition::On("test".to_owned()))
+        }
     }
 }
 
 impl Round<'_> {
-    fn truth(&self, position: usize, predicate: &str) -> Result<Truth, SyntaxProblem> {
+    fn holds(&self, position: usize, predicate: &str) -> Result<bool, SyntaxProblem> {
         self.options
             .conditions
-            .truth(predicate)
+            .holds(predicate)
             .map_err(|message| SyntaxProblem { position, message })
     }
 
@@ -134,7 +139,7 @@ impl Round<'_> {
                 let is_inner = source.text[range.start..].starts_with("#!");
                 match condition {
                     Condition::On(predicate) => {
-                        let truth = self.truth(range.start, &predicate)?;
+                        let holds = self.holds(range.start, &predicate)?;
                         if is_inner && host(&node).kind() != SyntaxKind::SOURCE_FILE {
                             let message = "a condition inside what it is about".to_owned();
                             return Err(SyntaxProblem {
@@ -142,30 +147,25 @@ impl Round<'_> {
                                 message,
                             });
                         }
-                        match truth {
-                            Truth::False if is_inner => return Ok(false),
-                            Truth::False => self.remove(view, &host(&node))?,
+                        match holds {
+                            false if is_inner => return Ok(false),
+                            false => self.remove(view, &host(&node))?,
                             _ if step == Step::Remove => {}
-                            Truth::True => self.accept(view, &node, range),
-                            Truth::Test if predicate != "test" => {
-                                self.replace(range, vec![Part::Text("#[cfg(test)]".to_owned())]);
-                            }
-                            Truth::Test | Truth::NotTest => {}
+                            true => self.accept(view, &node, range),
                         }
                     }
                     Condition::Attributes(predicate, attributes) => match self
-                        .truth(range.start, &predicate)?
+                        .holds(range.start, &predicate)?
                     {
-                        Truth::False => self.delete(vec![layout::lines(source.text, range)]),
+                        false => self.delete(vec![layout::lines(source.text, range)]),
                         _ if step == Step::Remove => {}
-                        Truth::True => {
+                        true => {
                             let open = if is_inner { "#![" } else { "#[" };
                             let between = format!("\n{}", layout::indent(source.text, range.start));
                             let attributes: Vec<String> =
                                 attributes.iter().map(|it| format!("{open}{it}]")).collect();
                             self.replace(range, vec![Part::Text(attributes.join(&between))]);
                         }
-                        Truth::Test | Truth::NotTest => {}
                     },
                 }
             }
@@ -210,10 +210,10 @@ impl Round<'_> {
             let Some(next) = last.next_sibling().filter(|_| is_near) else {
                 return Ok(false);
             };
-            match self.truth_of(view, &next)? {
+            match self.all_hold(view, &next)? {
                 None => return Ok(false),
-                Some(Truth::False) if !has_comments(&next) => last = next,
-                Some(Truth::False) => return Ok(false),
+                Some(false) if !has_comments(&next) => last = next,
+                Some(false) => return Ok(false),
                 Some(_) => {
                     return Ok(!has_comments(&next)
                         && name(node) == name(&next)
@@ -224,7 +224,7 @@ impl Round<'_> {
     }
 
     /// What the conditions on a node say together.
-    fn truth_of(&self, view: &View, node: &SyntaxNode) -> Result<Option<Truth>, SyntaxProblem> {
+    fn all_hold(&self, view: &View, node: &SyntaxNode) -> Result<Option<bool>, SyntaxProblem> {
         let mut together = None;
         for attribute in node
             .descendants()
@@ -232,8 +232,8 @@ impl Round<'_> {
         {
             if let Some(Condition::On(predicate)) = condition(&attribute) {
                 let position = view.range_of(&attribute).map_or(0, |it| it.start);
-                let truth = self.truth(position, &predicate)?;
-                together = Some(together.map_or(truth, |it: Truth| it.and(truth)));
+                let holds = self.holds(position, &predicate)?;
+                together = Some(together.unwrap_or(true) && holds);
             }
         }
         Ok(together)
@@ -263,11 +263,8 @@ impl Round<'_> {
                     let predicate = text
                         .get(1..text.len().saturating_sub(1))
                         .unwrap_or_default();
-                    match self.truth(range.start, predicate)? {
-                        Truth::True => self.fold(view, &node, true)?,
-                        Truth::False => self.fold(view, &node, false)?,
-                        Truth::Test | Truth::NotTest => {}
-                    }
+                    let value = self.holds(range.start, predicate)?;
+                    self.fold(view, &node, value)?;
                 } else if name.starts_with("debug_assert") && self.options.removes_debug_asserts {
                     let whole = node
                         .parent()

@@ -1,11 +1,3 @@
-//! `comb`, which `mir2rs` translated from MIR that Rattle proved. Only tests check the translation.
+//! `comb`, which `mir2rs` translates from MIR that Rattle proved. Only tests check the translation.
 
-#[rustfmt::skip]
-mod api;
-#[rustfmt::skip]
-mod mir;
-#[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = "no crate needs all of it")]
-#[rustfmt::skip]
-mod rt;
-
-pub use api::*;
+include!(concat!(env!("OUT_DIR"), "/lib.rs"));

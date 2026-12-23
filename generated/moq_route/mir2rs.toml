@@ -1,4 +1,4 @@
-# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+# Rattle's MIR, which `build.rs` has `mir2rs` translate. `just mir` proves the crate and runs it.
 mir = "../../rattle/moq_route/mir"
 
 # What safe Rust can call.

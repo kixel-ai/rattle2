@@ -22,7 +22,7 @@ pinned sandbox. `just drift` checks the original Rust files against moq main.
   proves both directions and the suffix rule for every path and prefix.
   `codec` proves the round trip and that the UTF-8 output satisfies
   `is_segment`'s contract. `segment_clear` proves it contains no separator.
-  The MIR contracts prove partial correctness, leaving termination unchecked.
+  `#![total]` has Rattle prove that each function ends too.
 - To check either escape rule, change its `% 2 == 1` to `% 2 == 0` in
   [auth](src/strip.rt) or [routing](src/lib.rt) and rerun `just paths`.
   The corresponding `strip-odd-returns` or `escaped-returns` proof fails.

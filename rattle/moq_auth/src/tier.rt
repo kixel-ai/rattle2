@@ -1,0 +1,22 @@
+//! The stats tier a grant or refusal names.
+
+use crate::error::Error;
+
+/// Refuse a tier that is not `/`-joined segments of ASCII letters, digits, `.`, `_`, and `-`.
+///
+/// A relay renders the tier as a metrics label, so this keeps an auth server from forging or breaking a series. The empty
+/// tier is the default one.
+pub fn validate(tier: &str) -> Result<(), Error> {
+    if !tier.is_empty() {
+        for segment in tier.split('/') {
+            if segment.is_empty() || !segment.bytes().all(|byte| is_label(byte)) {
+                return Err(Error::InvalidTier(tier.to_string()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_label(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+}

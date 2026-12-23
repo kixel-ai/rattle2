@@ -1,0 +1,12 @@
+-- How a path lies to a token's root. A path here is the list of its segments.
+
+from Rattle.kixel_net.specs use Segments
+from Rattle.moq_auth.types use Above, Within, claims-Place as Place
+from Rattle.paths.specs use names
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- The path is the root and more, or the root is the path and more.
+unfoldable pub Lies : Segments → Segments → Place → Type 0
+Lies path root (Within more) = path ≡ root ++ names more.now
+Lies path root (Above more) = root ≡ path ++ names more.now

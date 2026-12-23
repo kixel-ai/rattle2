@@ -1,0 +1,67 @@
+-- What each instruction does to the validation's state.
+
+from RattleGenerated.Prelude use ThisTarget
+mod State ⦃this_target : ThisTarget⦄ where
+
+use Rattle.wasm.crate.needs as needs
+from native.List use drop, take, take-append-drop
+from Rattle.wasm.contracts use types-Val-impl-PartialEq-members
+from Rattle.wasm.specs.Instr use list
+from Rattle.wasm.types use F32, F64, I32, I64, types-Val as Val
+from RattleGenerated.Prelude use Some, eqb, inl, inr, length, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.wasm.crate.proofs.Lists use popped, same_last, without_last
+
+pub same_val {𝓁} : (x y : Val) → (types-Val-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same_val I32 I32 _ = refl
+same_val I32 I64 is = absurd (grind only is)
+same_val I32 F32 is = absurd (grind only is)
+same_val I32 F64 is = absurd (grind only is)
+same_val I64 I32 is = absurd (grind only is)
+same_val I64 I64 _ = refl
+same_val I64 F32 is = absurd (grind only is)
+same_val I64 F64 is = absurd (grind only is)
+same_val F32 I32 is = absurd (grind only is)
+same_val F32 I64 is = absurd (grind only is)
+same_val F32 F32 _ = refl
+same_val F32 F64 is = absurd (grind only is)
+same_val F64 I32 is = absurd (grind only is)
+same_val F64 I64 is = absurd (grind only is)
+same_val F64 F32 is = absurd (grind only is)
+same_val F64 F64 _ = refl
+
+pub state-impl-State-apply-returns {𝓁} : needs.state-impl-State-apply-returns-goal {𝓁}
+state-impl-State-apply-returns it =
+    let base = it.base.result in
+    let same : drop base it.args.self.old.stack ≡ it.args.params.now = (let are = sym it.eq.ensures.value ∙ it.if-not-eq.is in
+      sym (rw it.deref.ensures.value at it.index.ensures.value) ∙ same_if_list_eq _ _ _ are (same_val {𝓁})) in
+    let stack : it.args.self.old.stack ≡ take base it.args.self.old.stack ++ it.args.params.now =
+      sym (take-append-drop base it.args.self.old.stack) ∙ ap (take base it.args.self.old.stack ++◌) same in
+    let pushed : it.after-match-gives.self-stack ≡ take base it.args.self.old.stack ++ list it.args.gives =
+      elim it.after-match-gives.branch [
+        | inl way ↦ rw way.in-Some.is
+            (way.self-stack-is ∙ way.push.ensures.value ∙ ap (◌++ [ way.in-Some.field-0 ]) it.truncate.ensures.keeps)
+        | inr way ↦ rw way.in-None.is (way.self-stack-is ∙ it.truncate.ensures.keeps ∙ sym (append-nil _))
+      ] in
+    (it.if-is_dead.is, take base it.args.self.old.stack, stack, it.end-self ∙ rw (pushed, it.if-is_dead.is) refl)
+
+pub state-impl-State-otherwise-returns {𝓁} : needs.state-impl-State-otherwise-returns-goal {𝓁}
+state-impl-State-otherwise-returns it =
+    let (outer, is_if, nesting, stack, after) = rw it.in_ok-end.is at it.end.ensures.value in
+    let is_true : is_if ≡ true =
+      same_last outer _ is_if true (sym nesting ∙ popped it.args.self.old.nesting true
+        (let (_, is) = rw it.in-Some.is at it.last.ensures.value in
+          rw it.deref.ensures.value at is ∙ ap Some (grind only it.if-last-eq.is))) in
+    (outer, rw is_true at nesting, stack, it.end-self ∙ rw (it.push.ensures.value, after) refl)
+
+pub state-impl-State-end-returns {𝓁} : needs.state-impl-State-end-returns-goal {𝓁}
+state-impl-State-end-returns it =
+    let (is_if, is) = without_last it.args.self.old.nesting (λ none. grind only (none, it.if-is_empty.is, it.is_empty.ensures.value)) in
+    let empty = nothing _ (sym it.is_empty-else-is_empty.ensures.value ∙ it.if-not-is_empty.is) in
+    (_, is_if, is, empty, it.end-self ∙ rw (empty, it.pop.ensures.rest) refl)
+  where
+    nothing : (list : List Val) → eqb (length list) 0 ≡ true → list ≡ []
+    nothing [] _ = refl
+    nothing (_ ∷ _) is = absurd (grind only is)

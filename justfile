@@ -49,6 +49,19 @@ mir2rs program:
 first-programs *names: toolchain
     quest gate rattle/first_programs.sh {{ names }}
 
+# Prove rattle/mir2wasm with the pinned Rattle, and rewrite and test the modules that it makes of Rattle's MIR.
+mir2wasm: toolchain
+    quest gate rattle/mir2wasm.sh
+
+# Check that Rattle or the engines see planted bugs in rattle/mir2wasm and the encoder below it.
+mir2wasm-bugs: toolchain
+    quest gate python3 rattle/mir2wasm/bugs.py
+
+# Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
+mir2wasm-bench: toolchain
+    quest gate rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
+    quest gate python3 rattle/mir2wasm/bench/run.py
+
 # Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
 mir2rs-corpus *names: toolchain
     quest gate rattle/corpus.py {{ names }}

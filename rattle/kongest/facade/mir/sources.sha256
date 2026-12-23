@@ -2,7 +2,7 @@
 17a351cca4e58a8386a92e04ee7a41f875e7c37e9c41aa5e6cb8168be8526467  rattle/kio/proofs/Invariants.antt
 2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4  rattle/kio/proofs/Lib.antt
 ad28dec3e1fcb749be34adc1e43d9435e33323da4e1df8928c27636d2762a385  rattle/kio/specs/Lib.antt
-e3e1ca3e2580409da472320d586f2f643382aa54853c080e4465d2877526a114  rattle/kio/src/clock.rt
+84519999a0719857d29dbf911eb8d2d4fb96e1c2667b396e6c4e5d639c6341ee  rattle/kio/src/clock.rt
 3e3ced12112794920ade9f6accf2b4f510803f824810beea226a7cb43f6001fd  rattle/kio/src/clock/deadline.rt
 3a9dadce7f65cb087d532f1a4c73bddd8ece95dc564eeda0f30fd83588729732  rattle/kio/src/clock/wall.rt
 480bffa8da6cc0878ad9a2fc7b518598217b14232b20ade0754ac22dd9120ea9  rattle/kio/src/lib.rt

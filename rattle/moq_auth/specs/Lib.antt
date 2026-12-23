@@ -1,0 +1,9 @@
+-- The names that the crate's clauses use.
+
+pub mod Lemmas
+pub mod Lease
+pub mod Place
+unfoldable pub from Lease use *
+unfoldable pub from Place use *
+
+pub from Rattle.core.specs.Numbers.Int.Duration use nanos

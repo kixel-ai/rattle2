@@ -28252,7 +28252,7 @@ fn moq_route::moq::without(_0: non_null, _1: non_null) -> t0 {
     term t9 = impl "core::slice::iter::impl-IntoIterator-for-a-T"<t1>
     term t10 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t1>
     term t11 = impl "kixel_net::prefix::Prefixes::impl-Drop"
-    term t12 = impl "kixel_net::prefix::Prefix::impl-Clone"
+    term t12 = impl "kixel_net::prefix::impl-Clone-for-Prefix"
     term t13 = impl "core::slice::iter::Iter::impl-Drop"<t1>
     let _2: t0
     let _3: non_null
@@ -28315,7 +28315,7 @@ fn moq_route::moq::without(_0: non_null, _1: non_null) -> t0 {
                                             _28 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_24)
                                         }
                                         cond _14 {
-                                            _21 = call "kixel_net::prefix::Prefix::impl-Clone::clone"(_13)
+                                            _21 = call "kixel_net::prefix::impl-Clone-for-Prefix::clone"(_13)
                                             _20 = address_of *(_3: t4)
                                             _22 = call "alloc::vec::impl-Vec-T-A::push"<t1, t2, t3>(_20, _21)
                                         }
@@ -52030,12 +52030,12 @@ fn "core::convert::impl-Into-U-for-T::into"<t0, t1, t2>(_0: t0) -> t1 {
     return _1
 }
 
-impl "kixel_net::prefix::Prefix::impl-Clone" {
+impl "kixel_net::prefix::impl-Clone-for-Prefix" {
     trait #44d90972256ccd7
     term t0 = kixel_net::prefix::Prefix
-    term t1 = impl "kixel_net::prefix::Prefix::impl-Clone"
+    term t1 = impl "kixel_net::prefix::impl-Clone-for-Prefix"
     part t0
-    method "kixel_net::prefix::Prefix::impl-Clone::clone"
+    method "kixel_net::prefix::impl-Clone-for-Prefix::clone"
     method core::clone::Clone::clone_in_bulk<t0, t1>
     method core::clone::Clone::fill_in_bulk<t0, t1>
 }
@@ -52244,14 +52244,13 @@ fn moq_route::moq::holds(_0: non_null, _1: non_null) -> bool {
     return _2
 }
 
-fn "kixel_net::prefix::Prefix::impl-Clone::clone"(_0: non_null) -> t0 {
-    hint inline
+fn "kixel_net::prefix::impl-Clone-for-Prefix::clone"(_0: non_null) -> t0 {
     term t0 = kixel_net::prefix::Prefix
     term t1 = std::string::String
     term t2 = impl "std::string::impl-Clone-for-String"
-    let _1: non_null
+    let _1: t0
     let _2: t1
-    let _3: t0
+    let _3: non_null
     let _4: non_null
     let _5: non_null
     let _6: usize
@@ -52260,10 +52259,10 @@ fn "kixel_net::prefix::Prefix::impl-Clone::clone"(_0: non_null) -> t0 {
     let _9: raw_pointer
     let _10: non_null
     let _11: non_null
-    _1 = address_of *(_0: t0).0.0
-    _2 = call "std::string::impl-Clone-for-String::clone"(_1)
-    _3 = construct t0.0(_2)
-    return _3
+    _3 = address_of *(_0: t0).0.0
+    _2 = call "std::string::impl-Clone-for-String::clone"(_3)
+    _1 = construct t0.0(_2)
+    return _1
 }
 
 fn "kixel_net::prefix::impl-Prefixes::from_vec"(_0: t4) -> t0 {
@@ -94039,137 +94038,17 @@ fn "kixel_net::prefix::impl-FromStr-for-Prefix::from_str"(_0: t3) -> t2 {
     term t1 = kixel_net::prefix::InvalidPrefix
     term t2 = core::result::Result<t0, t1>
     term t3 = core::str::RefStr
-    term t4 = std::string::String
-    term t5 = paths::Parts
-    term t6 = core::option::Option<t3>
-    term t7 = u32
-    term t8 = impl "core::str::pattern::impl-Pattern-for-char"
-    term t9 = impl "std::fmt::impl-Display-for-str"
-    term t10 = impl "std::string::impl-ToString-for-T"<t3, t9>
-    term t11 = impl "paths::impl-Iterator-for-Parts-a"
-    term t12 = impl "paths::Parts::impl-Drop"
-    let _1: non_null
-    let _2: t2
-    let _3: usize
-    let _4: bool
-    let _5: t3
-    let _6: t2
-    let _7: t1
-    let _8: t4
+    let _1: t2
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
     let _9: non_null
-    let _10: t5
-    let _11: t3
-    let _12: non_null
-    let _13: t6
-    let _14: non_null
-    let _15: non_null
-    let _16: t3
-    let _17: bool
-    let _18: t3
-    let _19: t2
-    let _20: t1
-    let _21: bool
-    let _22: bool
-    let _23: t3
-    let _24: t2
-    let _25: t1
-    let _26: t4
-    let _27: non_null
-    let _28: bool
-    let _29: t2
-    let _30: t1
-    let _31: t0
-    let _32: t4
-    let _33: non_null
-    let _34: non_null
-    let _35: non_null
-    let _36: usize
-    let _37: u32
-    let _38: unit
-    let _39: raw_pointer
-    let _40: non_null
-    let _41: non_null
-    with_storage _1: t3 {
-        store *(_1: t3) = _0
-        _5 = load *(_1: t3)
-        _4 = call "core::str::search::impl-RefStr-a::contains"<t7, t8>(_5, 42:u32)
-        cond _4 {
-            _9 = address_of *(_1: t3)
-            _8 = call "std::string::impl-ToString-for-T::to_string"<t3, t9>(_9)
-            _7 = construct t1.0(_8)
-            _6 = construct t2.1(_7)
-            return _6
-        }
-        _3 = 32:usize
-        _11 = load *(_1: t3)
-        _10 = call paths::parts(_11)
-        block {
-            block {
-                with_storage _12: t5 {
-                    store *(_12: t5) = _10
-                    block {
-                        loop {
-                            _14 = address_of *(_12: t5)
-                            _13 = call "paths::impl-Iterator-for-Parts-a::next"(_14)
-                            _37 = variant_of _13
-                            switch _37 {
-                                1 => {
-                                    with_storage _15: t3 {
-                                        _16 = extract _13.1.0
-                                        store *(_15: t3) = _16
-                                        _18 = load *(_15: t3)
-                                        _17 = call "core::str::impl-RefStr-a::is_empty"(_18)
-                                        cond _17 {
-                                            _20 = construct t1.1()
-                                            _19 = construct t2.1(_20)
-                                            _34 = address_of *(_12: t5)
-                                            _38 = call "paths::Parts::impl-Drop::drop"(_34)
-                                            return _19
-                                        }
-                                        _23 = load *(_15: t3)
-                                        _22 = call paths::is_segment(_23)
-                                        _21 = not bool _22
-                                        cond _21 {
-                                            _27 = address_of *(_15: t3)
-                                            _26 = call "std::string::impl-ToString-for-T::to_string"<t3, t9>(_27)
-                                            _25 = construct t1.2(_26)
-                                            _24 = construct t2.1(_25)
-                                            _34 = address_of *(_12: t5)
-                                            _38 = call "paths::Parts::impl-Drop::drop"(_34)
-                                            return _24
-                                        }
-                                        _28 = eq usize _3, 0:usize
-                                        cond _28 {
-                                            _30 = construct t1.3()
-                                            _29 = construct t2.1(_30)
-                                            _34 = address_of *(_12: t5)
-                                            _38 = call "paths::Parts::impl-Drop::drop"(_34)
-                                            return _29
-                                        }
-                                        _3 = sub.strict usize _3, 1:usize
-                                    }
-                                }
-                                0 => {
-                                    exit 1
-                                }
-                                otherwise => {
-                                    unreachable
-                                }
-                            }
-                        }
-                    }
-                    _34 = address_of *(_12: t5)
-                    _38 = call "paths::Parts::impl-Drop::drop"(_34)
-                }
-                exit 1
-            }
-        }
-        _33 = address_of *(_1: t3)
-        _32 = call "std::string::impl-ToString-for-T::to_string"<t3, t9>(_33)
-        _31 = construct t0.0(_32)
-        _2 = construct t2.0(_31)
-        return _2
-    }
+    _1 = call "kixel_net::prefix::impl-Prefix-2::parse"(_0)
+    return _1
 }
 
 fn "kixel_net::prefix::InvalidPrefix::impl-Drop::drop"(_0: non_null) -> unit {
@@ -106598,198 +106477,142 @@ fn "alloc::boxed::text::impl-BoxStr::from_utf8_unchecked"(_0: t2) -> t0 {
     return _1
 }
 
-impl "std::fmt::impl-Display-for-str" {
-    trait #8469146af55f8568
-    term t0 = core::str::RefStr
-    term t1 = impl "std::fmt::impl-Display-for-str"
-    part t0
-    method "std::fmt::impl-Display-for-str::fmt"
-    method "std::fmt::impl-Display-for-str::fmt_to"
-}
-
-impl "std::string::impl-ToString-for-T"<t0, t1> {
-    trait #5e01384e326a133c
-    term t2 = impl "std::string::impl-ToString-for-T"<t0, t1>
-    part t0
-    method "std::string::impl-ToString-for-T::to_string"<t0, t1>
-}
-
-fn "core::str::search::impl-RefStr-a::contains"<t0, t1>(_0: t2, _1: t0) -> bool {
-    term t2 = core::str::RefStr
-    term t3 = core::str::search::Match
-    term t4 = core::option::Option<t3>
-    term t5 = part t1.2
-    let _2: non_null
-    let _3: bool
-    let _4: non_null
-    let _5: non_null
+fn "kixel_net::prefix::impl-Prefix-2::parse"(_0: t3) -> t2 {
+    term t0 = kixel_net::prefix::Prefix
+    term t1 = kixel_net::prefix::InvalidPrefix
+    term t2 = core::result::Result<t0, t1>
+    term t3 = core::str::RefStr
+    term t4 = std::string::String
+    term t5 = paths::Parts
+    term t6 = core::option::Option<t3>
+    term t7 = u32
+    term t8 = impl "core::str::pattern::impl-Pattern-for-char"
+    term t9 = impl "std::fmt::impl-Display-for-str"
+    term t10 = impl "std::string::impl-ToString-for-T"<t3, t9>
+    term t11 = impl "paths::impl-Iterator-for-Parts-a"
+    term t12 = impl "paths::Parts::impl-Drop"
+    let _1: non_null
+    let _2: t2
+    let _3: usize
+    let _4: bool
+    let _5: t3
     let _6: t2
-    let _7: non_null
+    let _7: t1
     let _8: t4
     let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
+    let _10: t5
+    let _11: t3
+    let _12: non_null
+    let _13: t6
+    let _14: non_null
     let _15: non_null
-    let _16: non_null
-    with_storage _2: t0 {
-        store *(_2: t0) = _1
-        with_storage _5: t4 {
-            _6 = _0
-            _7 = address_of *(_2: t0)
-            _8 = call "core::str::search::impl-RefStr-a::first_match"<t0, t1>(_6, _7, 0:usize)
-            store *(_5: t4) = _8
-            _4 = address_of *(_5: t4)
-            _3 = call "core::option::impl-Option-T::is_some"<t3>(_4)
+    let _16: t3
+    let _17: bool
+    let _18: t3
+    let _19: t2
+    let _20: t1
+    let _21: bool
+    let _22: bool
+    let _23: t3
+    let _24: t2
+    let _25: t1
+    let _26: t4
+    let _27: non_null
+    let _28: bool
+    let _29: t2
+    let _30: t1
+    let _31: t0
+    let _32: t4
+    let _33: non_null
+    let _34: non_null
+    let _35: non_null
+    let _36: usize
+    let _37: u32
+    let _38: unit
+    let _39: raw_pointer
+    let _40: non_null
+    let _41: non_null
+    with_storage _1: t3 {
+        store *(_1: t3) = _0
+        _5 = load *(_1: t3)
+        _4 = call "core::str::search::impl-RefStr-a::contains"<t7, t8>(_5, 42:u32)
+        cond _4 {
+            _9 = address_of *(_1: t3)
+            _8 = call "std::string::impl-ToString-for-T::to_string"<t3, t9>(_9)
+            _7 = construct t1.0(_8)
+            _6 = construct t2.1(_7)
+            return _6
         }
-        _9 = address_of *(_2: t0)
-        _13 = call method t5.#bb6fbcc5043d0a1c.0(_9)
-        return _3
-    }
-}
-
-fn "std::string::impl-ToString-for-T::to_string"<t0, t1>(_0: non_null) -> t2 {
-    term t2 = std::string::String
-    let _1: t2
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = call std::fmt::eager::spell<t0, t1>(_0)
-    return _1
-}
-
-fn paths::is_segment(_0: t0) -> bool {
-    term t0 = core::str::RefStr
-    term t1 = core::str::chars::Bytes
-    term t2 = u8
-    term t3 = core::option::Option<t2>
-    term t4 = impl "core::str::chars::impl-Iterator-for-Bytes"
-    term t5 = impl "core::str::chars::Bytes::impl-Drop"
-    let _1: bool
-    let _2: non_null
-    let _3: t1
-    let _4: t3
-    let _5: non_null
-    let _6: u8
-    let _7: u8
-    let _8: non_null
-    let _9: bool
-    let _10: t3
-    let _11: non_null
-    let _12: bool
-    let _13: bool
-    let _14: u8
-    let _15: u8
-    let _16: non_null
-    let _17: non_null
-    let _18: usize
-    let _19: u32
-    let _20: unit
-    let _21: raw_pointer
-    let _22: non_null
-    let _23: non_null
-    with_storage _2: t1 {
-        _3 = call "core::str::chars::impl-RefStr-a::bytes"(_0)
-        store *(_2: t1) = _3
+        _3 = 32:usize
+        _11 = load *(_1: t3)
+        _10 = call paths::parts(_11)
         block {
-            loop {
-                block {
+            block {
+                with_storage _12: t5 {
+                    store *(_12: t5) = _10
                     block {
-                        _5 = address_of *(_2: t1)
-                        _4 = call "core::str::chars::impl-Iterator-for-Bytes::next"(_5)
-                        _19 = variant_of _4
-                        switch _19 {
-                            1 => {
-                            }
-                            otherwise => {
-                                exit 0
-                            }
-                        }
-                        _6 = extract _4.1.0
-                        block {
-                            block {
-                                _7 = _6
-                                switch _7 {
-                                    92 => {
-                                        block {
-                                            _11 = address_of *(_2: t1)
-                                            _10 = call "core::str::chars::impl-Iterator-for-Bytes::next"(_11)
-                                            block {
-                                                block {
-                                                    _19 = variant_of _10
-                                                    switch _19 {
-                                                        1 => {
-                                                        }
-                                                        otherwise => {
-                                                            exit 0
-                                                        }
-                                                    }
-                                                    block {
-                                                        block {
-                                                            _14 = extract _10.1.0
-                                                            _12 = eq u8 _14, 92:u8
-                                                            cond _12 {
-                                                            } else {
-                                                                exit 0
-                                                            }
-                                                            exit 1
-                                                        }
-                                                        block {
-                                                            _15 = extract _10.1.0
-                                                            _13 = eq u8 _15, 47:u8
-                                                            cond _13 {
-                                                            } else {
-                                                                exit 2
-                                                            }
-                                                            exit 1
-                                                        }
-                                                    }
-                                                    _9 = 1:bool
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _9 = 0:bool
-                                                    exit 1
-                                                }
-                                            }
-                                            cond _9 {
-                                            } else {
-                                                exit 0
-                                            }
-                                            exit 2
+                        loop {
+                            _14 = address_of *(_12: t5)
+                            _13 = call "paths::impl-Iterator-for-Parts-a::next"(_14)
+                            _37 = variant_of _13
+                            switch _37 {
+                                1 => {
+                                    with_storage _15: t3 {
+                                        _16 = extract _13.1.0
+                                        store *(_15: t3) = _16
+                                        _18 = load *(_15: t3)
+                                        _17 = call "core::str::impl-RefStr-a::is_empty"(_18)
+                                        cond _17 {
+                                            _20 = construct t1.1()
+                                            _19 = construct t2.1(_20)
+                                            _34 = address_of *(_12: t5)
+                                            _38 = call "paths::Parts::impl-Drop::drop"(_34)
+                                            return _19
                                         }
-                                        exit 0
-                                    }
-                                    47 => {
-                                        exit 0
-                                    }
-                                    otherwise => {
-                                        exit 1
+                                        _23 = load *(_15: t3)
+                                        _22 = call paths::is_segment(_23)
+                                        _21 = not bool _22
+                                        cond _21 {
+                                            _27 = address_of *(_15: t3)
+                                            _26 = call "std::string::impl-ToString-for-T::to_string"<t3, t9>(_27)
+                                            _25 = construct t1.2(_26)
+                                            _24 = construct t2.1(_25)
+                                            _34 = address_of *(_12: t5)
+                                            _38 = call "paths::Parts::impl-Drop::drop"(_34)
+                                            return _24
+                                        }
+                                        _28 = eq usize _3, 0:usize
+                                        cond _28 {
+                                            _30 = construct t1.3()
+                                            _29 = construct t2.1(_30)
+                                            _34 = address_of *(_12: t5)
+                                            _38 = call "paths::Parts::impl-Drop::drop"(_34)
+                                            return _29
+                                        }
+                                        _3 = sub.strict usize _3, 1:usize
                                     }
                                 }
+                                0 => {
+                                    exit 1
+                                }
+                                otherwise => {
+                                    unreachable
+                                }
                             }
-                            _16 = address_of *(_2: t1)
-                            _20 = call "core::str::chars::Bytes::impl-Drop::drop"(_16)
-                            return 0:bool
                         }
-                        exit 1
                     }
-                    exit 2
+                    _34 = address_of *(_12: t5)
+                    _38 = call "paths::Parts::impl-Drop::drop"(_34)
                 }
+                exit 1
             }
         }
-        _1 = 1:bool
-        _16 = address_of *(_2: t1)
-        _20 = call "core::str::chars::Bytes::impl-Drop::drop"(_16)
+        _33 = address_of *(_1: t3)
+        _32 = call "std::string::impl-ToString-for-T::to_string"<t3, t9>(_33)
+        _31 = construct t0.0(_32)
+        _2 = construct t2.0(_31)
+        return _2
     }
-    return _1
 }
 
 fn kixel_net::prefix::order(_0: t1, _1: t1) -> t0 {
@@ -115346,207 +115169,198 @@ fn "alloc::vec::block::impl-Slots-T::from_vec"<t0>(_0: t4) -> t1 {
     }
 }
 
-fn "std::fmt::impl-Display-for-str::fmt"(_0: non_null, _1: non_null) -> t2 {
-    term t0 = unit
-    term t1 = std::fmt::Error
-    term t2 = core::result::Result<t0, t1>
-    term t3 = core::str::RefStr
-    term t4 = std::string::String
-    term t5 = std::fmt::formatter::Formatter<t4>
-    term t6 = impl "std::fmt::impl-Write-for-String"
-    let _2: t2
-    let _3: non_null
-    let _4: non_null
-    let _5: t3
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    _5 = load *(_0: t3)
-    _4 = address_of *(_1: t5)
-    _2 = call "std::fmt::formatter::impl-Formatter-W::pad"<t4, t6>(_4, _5)
-    return _2
+impl "std::fmt::impl-Display-for-str" {
+    trait #8469146af55f8568
+    term t0 = core::str::RefStr
+    term t1 = impl "std::fmt::impl-Display-for-str"
+    part t0
+    method "std::fmt::impl-Display-for-str::fmt"
+    method "std::fmt::impl-Display-for-str::fmt_to"
 }
 
-fn "std::fmt::impl-Display-for-str::fmt_to"<t0, t1>(_0: non_null, _1: non_null) -> t4 {
-    term t2 = unit
-    term t3 = std::fmt::Error
-    term t4 = core::result::Result<t2, t3>
-    term t5 = core::str::RefStr
-    term t6 = std::fmt::formatter::Formatter<t0>
-    let _2: t4
-    let _3: non_null
-    let _4: non_null
-    let _5: t5
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    _5 = load *(_0: t5)
-    _4 = address_of *(_1: t6)
-    _2 = call "std::fmt::formatter::impl-Formatter-W::pad"<t0, t1>(_4, _5)
-    return _2
+impl "std::string::impl-ToString-for-T"<t0, t1> {
+    trait #5e01384e326a133c
+    term t2 = impl "std::string::impl-ToString-for-T"<t0, t1>
+    part t0
+    method "std::string::impl-ToString-for-T::to_string"<t0, t1>
 }
 
-fn std::fmt::eager::spell<t0, t1>(_0: non_null) -> t2 {
+fn "core::str::search::impl-RefStr-a::contains"<t0, t1>(_0: t2, _1: t0) -> bool {
+    term t2 = core::str::RefStr
+    term t3 = core::str::search::Match
+    term t4 = core::option::Option<t3>
+    term t5 = part t1.2
+    let _2: non_null
+    let _3: bool
+    let _4: non_null
+    let _5: non_null
+    let _6: t2
+    let _7: non_null
+    let _8: t4
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    with_storage _2: t0 {
+        store *(_2: t0) = _1
+        with_storage _5: t4 {
+            _6 = _0
+            _7 = address_of *(_2: t0)
+            _8 = call "core::str::search::impl-RefStr-a::first_match"<t0, t1>(_6, _7, 0:usize)
+            store *(_5: t4) = _8
+            _4 = address_of *(_5: t4)
+            _3 = call "core::option::impl-Option-T::is_some"<t3>(_4)
+        }
+        _9 = address_of *(_2: t0)
+        _13 = call method t5.#bb6fbcc5043d0a1c.0(_9)
+        return _3
+    }
+}
+
+fn "std::string::impl-ToString-for-T::to_string"<t0, t1>(_0: non_null) -> t2 {
     term t2 = std::string::String
-    term t3 = unit
-    term t4 = std::fmt::Error
-    term t5 = core::result::Result<t3, t4>
-    term t6 = std::fmt::formatter::Options
-    term t7 = generated_7f443bcd057b90f4
     let _1: t2
     let _2: non_null
-    let _3: t2
-    let _4: t5
-    let _5: t6
-    let _6: non_null
-    let _7: t7
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
     let _8: non_null
     let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    with_storage _2: t2 {
-        _3 = call "std::string::impl-String::new"()
-        store *(_2: t2) = _3
-        block {
-            block {
-                _5 = call "std::fmt::formatter::impl-Options::new"()
-                _6 = address_of *(_2: t2)
-                _4 = call std::fmt::append<t0, t1>(_0, _5, _6)
-                _11 = variant_of _4
-                switch _11 {
-                    1 => {
-                    }
-                    otherwise => {
-                        exit 0
-                    }
-                }
-                _7 = call std::fmt::impl_failed()
-                unreachable
-            }
-        }
-        _1 = load *(_2: t2)
-    }
+    _1 = call std::fmt::eager::spell<t0, t1>(_0)
     return _1
 }
 
-impl "core::str::chars::impl-Iterator-for-Bytes" {
-    trait #a7db76fad2153770
-    term t0 = core::str::chars::Bytes
-    term t1 = u8
-    term t2 = impl "core::str::chars::impl-Iterator-for-Bytes"
-    part t0
-    part t1
-    method "core::str::chars::impl-Iterator-for-Bytes::next"
-    method "core::str::chars::impl-Iterator-for-Bytes::size_hint"
-    method "core::str::chars::impl-Iterator-for-Bytes::nth"
-    method "core::str::chars::impl-Iterator-for-Bytes::count"
-    method "core::str::chars::impl-Iterator-for-Bytes::last"
-}
-
-impl "core::str::chars::Bytes::impl-Drop" {
-    trait #bb6fbcc5043d0a1c
-    term t0 = core::str::chars::Bytes
-    term t1 = impl "core::str::chars::Bytes::impl-Drop"
-    part t0
-    method "core::str::chars::Bytes::impl-Drop::drop"
-    method core::ops::Drop::drops_nothing<t0, t1>
-}
-
-fn "core::str::chars::impl-RefStr-a::bytes"(_0: t1) -> t0 {
-    hint inline
-    term t0 = core::str::chars::Bytes
-    term t1 = core::str::RefStr
+fn paths::is_segment(_0: t0) -> bool {
+    term t0 = core::str::RefStr
+    term t1 = core::str::chars::Bytes
     term t2 = u8
-    term t3 = core::slice::iter::Iter<t2>
-    term t4 = core::slice::RefSlice<t2>
-    let _1: t0
-    let _2: t3
-    let _3: t4
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = extract _0.0.0
-    _2 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t2>(_3)
-    _1 = construct t0.0(_2)
-    return _1
-}
-
-fn "core::str::chars::impl-Iterator-for-Bytes::next"(_0: non_null) -> t1 {
-    hint inline
-    term t0 = u8
-    term t1 = core::option::Option<t0>
-    term t2 = non_null
     term t3 = core::option::Option<t2>
-    term t4 = core::str::chars::Bytes
-    term t5 = core::slice::iter::Iter<t0>
-    term t6 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
-    let _1: t1
+    term t4 = impl "core::str::chars::impl-Iterator-for-Bytes"
+    term t5 = impl "core::str::chars::Bytes::impl-Drop"
+    let _1: bool
     let _2: non_null
-    let _3: t3
-    let _4: non_null
+    let _3: t1
+    let _4: t3
     let _5: non_null
-    let _6: t1
+    let _6: u8
     let _7: u8
     let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    _4 = address_of *(_0: t4).0.0
-    _3 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_4)
-    _11 = variant_of _3
-    switch _11 {
-        1 => {
-            _5 = extract _3.1.0
-            _2 = _5
+    let _9: bool
+    let _10: t3
+    let _11: non_null
+    let _12: bool
+    let _13: bool
+    let _14: u8
+    let _15: u8
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
+    let _22: non_null
+    let _23: non_null
+    with_storage _2: t1 {
+        _3 = call "core::str::chars::impl-RefStr-a::bytes"(_0)
+        store *(_2: t1) = _3
+        block {
+            loop {
+                block {
+                    block {
+                        _5 = address_of *(_2: t1)
+                        _4 = call "core::str::chars::impl-Iterator-for-Bytes::next"(_5)
+                        _19 = variant_of _4
+                        switch _19 {
+                            1 => {
+                            }
+                            otherwise => {
+                                exit 0
+                            }
+                        }
+                        _6 = extract _4.1.0
+                        block {
+                            block {
+                                _7 = _6
+                                switch _7 {
+                                    92 => {
+                                        block {
+                                            _11 = address_of *(_2: t1)
+                                            _10 = call "core::str::chars::impl-Iterator-for-Bytes::next"(_11)
+                                            block {
+                                                block {
+                                                    _19 = variant_of _10
+                                                    switch _19 {
+                                                        1 => {
+                                                        }
+                                                        otherwise => {
+                                                            exit 0
+                                                        }
+                                                    }
+                                                    block {
+                                                        block {
+                                                            _14 = extract _10.1.0
+                                                            _12 = eq u8 _14, 92:u8
+                                                            cond _12 {
+                                                            } else {
+                                                                exit 0
+                                                            }
+                                                            exit 1
+                                                        }
+                                                        block {
+                                                            _15 = extract _10.1.0
+                                                            _13 = eq u8 _15, 47:u8
+                                                            cond _13 {
+                                                            } else {
+                                                                exit 2
+                                                            }
+                                                            exit 1
+                                                        }
+                                                    }
+                                                    _9 = 1:bool
+                                                    exit 1
+                                                }
+                                                block {
+                                                    _9 = 0:bool
+                                                    exit 1
+                                                }
+                                            }
+                                            cond _9 {
+                                            } else {
+                                                exit 0
+                                            }
+                                            exit 2
+                                        }
+                                        exit 0
+                                    }
+                                    47 => {
+                                        exit 0
+                                    }
+                                    otherwise => {
+                                        exit 1
+                                    }
+                                }
+                            }
+                            _16 = address_of *(_2: t1)
+                            _20 = call "core::str::chars::Bytes::impl-Drop::drop"(_16)
+                            return 0:bool
+                        }
+                        exit 1
+                    }
+                    exit 2
+                }
+            }
         }
-        0 => {
-            _6 = construct t1.0()
-            return _6
-        }
-        otherwise => {
-            unreachable
-        }
+        _1 = 1:bool
+        _16 = address_of *(_2: t1)
+        _20 = call "core::str::chars::Bytes::impl-Drop::drop"(_16)
     }
-    _7 = load *(_2: u8)
-    _1 = construct t1.1(_7)
     return _1
-}
-
-fn "core::str::chars::Bytes::impl-Drop::drop"(_0: non_null) -> unit {
-    hint inline
-    term t0 = core::str::chars::Bytes
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    return 0:unit
 }
 
 impl "core::cell::keyed_cell::Seen::impl-Drop"<t0> {
@@ -123793,253 +123607,18 @@ fn "alloc::vec::impl-Vec-T-A::set_capacity"<t0, t1, t2>(_0: non_null, _1: usize)
     return _2
 }
 
-fn "std::fmt::formatter::impl-Formatter-W::pad"<t0, t1>(_0: non_null, _1: t5) -> t4 {
-    term t2 = unit
-    term t3 = std::fmt::Error
-    term t4 = core::result::Result<t2, t3>
-    term t5 = core::str::RefStr
-    term t6 = usize
-    term t7 = core::option::Option<t6>
-    term t8 = generated_5515cc7a453fbe40<t7, t7>
-    term t9 = std::fmt::formatter::Formatter<t0>
-    term t10 = core::result::Result<t6, t3>
-    term t11 = core::str::chars::Chars
-    term t12 = std::fmt::formatter::Alignment
-    term t13 = std::fmt::formatter::Options
-    let _2: t4
-    let _3: t5
-    let _4: usize
-    let _5: non_null
-    let _6: t7
-    let _7: non_null
-    let _8: t7
-    let _9: non_null
-    let _10: t8
-    let _11: t4
-    let _12: non_null
-    let _13: t7
-    let _14: non_null
-    let _15: usize
-    let _16: t10
-    let _17: non_null
-    let _18: non_null
-    let _19: usize
-    let _20: t11
-    let _21: t12
-    let _22: usize
-    let _23: t3
-    let _24: t4
-    let _25: t4
-    let _26: non_null
-    let _27: unit
-    let _28: unit
-    let _29: t3
-    let _30: t4
-    let _31: non_null
-    let _32: non_null
-    let _33: u32
-    let _34: non_null
-    let _35: non_null
-    let _36: usize
-    let _37: u32
-    let _38: unit
-    let _39: raw_pointer
-    let _40: non_null
-    let _41: non_null
-    block {
-        block {
-            with_storage _5: t8 {
-                _7 = address_of *(_0: t9)
-                _6 = call "std::fmt::formatter::impl-Formatter-a-W::width"<t0>(_7)
-                _9 = address_of *(_0: t9)
-                _8 = call "std::fmt::formatter::impl-Formatter-a-W::precision"<t0>(_9)
-                _10 = construct t8.0(_6, _8)
-                store *(_5: t8) = _10
-                _37 = variant_at *(_5: t8).0.0
-                switch _37 {
-                    0 => {
-                    }
-                    otherwise => {
-                        exit 0
-                    }
-                }
-                _37 = variant_at *(_5: t8).0.1
-                switch _37 {
-                    0 => {
-                    }
-                    otherwise => {
-                        exit 0
-                    }
-                }
-                _12 = address_of *(_0: t9)
-                _11 = call "std::fmt::formatter::impl-Formatter-W::write_str"<t0, t1>(_12, _1)
-                return _11
-            }
-        }
-    }
-    _14 = address_of *(_0: t9)
-    _13 = call "std::fmt::formatter::impl-Formatter-a-W::precision"<t0>(_14)
-    _37 = variant_of _13
-    switch _37 {
-        1 => {
-            _15 = extract _13.1.0
-            _3 = call std::fmt::formatter::first_characters(_1, _15)
-        }
-        0 => {
-            _3 = _1
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _20 = call "core::str::chars::impl-RefStr-a::chars"(_3)
-    _19 = call "core::str::chars::impl-Chars::count"(_20)
-    _21 = construct t12.0()
-    _18 = address_of *(_0: t9)
-    _16 = call "std::fmt::formatter::impl-Formatter-W::pad_before"<t0, t1>(_18, _19, _21)
-    _37 = variant_of _16
-    switch _37 {
-        0 => {
-            _22 = extract _16.0.0
-            _4 = _22
-        }
-        1 => {
-            _23 = extract _16.1.0
-            _24 = construct t4.1(_23)
-            return _24
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _26 = address_of *(_0: t9)
-    _25 = call "std::fmt::formatter::impl-Formatter-W::write_str"<t0, t1>(_26, _3)
-    _37 = variant_of _25
-    switch _37 {
-        0 => {
-            _27 = extract _25.0.0
-            _28 = _27
-        }
-        1 => {
-            _29 = extract _25.1.0
-            _30 = construct t4.1(_29)
-            return _30
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _33 = load *(_0: t9).0.1.0.0
-    _32 = address_of *(_0: t9)
-    _2 = call "std::fmt::formatter::impl-Formatter-W::repeat"<t0, t1>(_32, _33, _4)
-    return _2
-}
-
-fn std::fmt::append<t0, t1>(_0: non_null, _1: t5, _2: non_null) -> t4 {
-    term t2 = unit
-    term t3 = std::fmt::Error
-    term t4 = core::result::Result<t2, t3>
-    term t5 = std::fmt::formatter::Options
-    term t6 = std::string::String
-    term t7 = std::fmt::formatter::Formatter<t6>
-    let _3: t4
-    let _4: non_null
-    let _5: t4
-    let _6: non_null
-    let _7: t7
-    let _8: non_null
-    let _9: unit
-    let _10: t7
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    with_storage _4: t7 {
-        _6 = address_of *(_2: t6)
-        _7 = call "std::fmt::formatter::impl-Formatter-a-W::new"<t6>(_6, _1)
-        store *(_4: t7) = _7
-        _8 = address_of *(_4: t7)
-        _5 = call method t1.#8469146af55f8568.0(_0, _8)
-        _10 = load *(_4: t7)
-        _9 = call "std::fmt::formatter::impl-Formatter-a-W::close"<t6>(_10)
-        _3 = _5
-    }
-    return _3
-}
-
-fn std::fmt::impl_failed() -> t0 {
-    hint inline_never
-    term t0 = generated_7f443bcd057b90f4
-    term t1 = core::str::RefStr
-    term t2 = u8
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = core::panicking::Location
-    term t5 = const 35
-    let _0: t0
-    let _1: t1
-    let _2: non_null
-    let _3: t3
-    let _4: t4
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _2 = static_pointer "std::fmt::impl_failed::string-0"
-    _7 = const_value t5
-    _3 = construct t3.0(_2, _7)
-    _1 = construct t1.0(_3)
-    _4 = construct t4.0()
-    _0 = call core::panicking::abort(_1, _4)
-    return _0
-}
-
-fn "core::str::chars::impl-Iterator-for-Bytes::size_hint"(_0: non_null) -> t2 {
-    hint inline
-    term t0 = usize
-    term t1 = core::option::Option<t0>
-    term t2 = generated_5515cc7a453fbe40<t0, t1>
-    term t3 = core::str::chars::Bytes
-    term t4 = u8
-    term t5 = core::slice::iter::Iter<t4>
-    term t6 = impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t4>
-    let _1: t2
-    let _2: usize
-    let _3: non_null
-    let _4: t1
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _3 = address_of *(_0: t3).0.0
-    _2 = call "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t4>(_3)
-    _4 = construct t1.1(_2)
-    _1 = construct t2.0(_2, _4)
-    return _1
-}
-
-fn "core::str::chars::impl-Iterator-for-Bytes::nth"<t0>(_0: non_null, _1: usize) -> t2 {
-    hint inline
-    term t1 = u8
-    term t2 = core::option::Option<t1>
-    term t3 = core::str::chars::Bytes
-    term t4 = core::slice::iter::Iter<t1>
-    term t5 = impl "core::str::chars::impl-Iterator-for-Bytes"
+fn "std::fmt::impl-Display-for-str::fmt"(_0: non_null, _1: non_null) -> t2 {
+    term t0 = unit
+    term t1 = std::fmt::Error
+    term t2 = core::result::Result<t0, t1>
+    term t3 = core::str::RefStr
+    term t4 = std::string::String
+    term t5 = std::fmt::formatter::Formatter<t4>
+    term t6 = impl "std::fmt::impl-Write-for-String"
     let _2: t2
     let _3: non_null
-    let _4: unit
-    let _5: non_null
+    let _4: non_null
+    let _5: t3
     let _6: non_null
     let _7: non_null
     let _8: usize
@@ -124048,47 +123627,116 @@ fn "core::str::chars::impl-Iterator-for-Bytes::nth"<t0>(_0: non_null, _1: usize)
     let _11: raw_pointer
     let _12: non_null
     let _13: non_null
-    _3 = address_of *(_0: t3).0.0
-    _4 = call "core::slice::iter::impl-Iter-a-T::pass_front"<t1>(_3, _1)
-    _5 = address_of *(_0: t3)
-    _2 = call "core::str::chars::impl-Iterator-for-Bytes::next"(_5)
+    _5 = load *(_0: t3)
+    _4 = address_of *(_1: t5)
+    _2 = call "std::fmt::formatter::impl-Formatter-W::pad"<t4, t6>(_4, _5)
     return _2
 }
 
-fn "core::str::chars::impl-Iterator-for-Bytes::count"<t0, t1>(_0: t2) -> usize {
-    hint inline
-    term t2 = core::str::chars::Bytes
-    term t3 = u8
-    term t4 = core::slice::iter::Iter<t3>
-    term t5 = impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t3>
-    let _1: non_null
-    let _2: usize
+fn "std::fmt::impl-Display-for-str::fmt_to"<t0, t1>(_0: non_null, _1: non_null) -> t4 {
+    term t2 = unit
+    term t3 = std::fmt::Error
+    term t4 = core::result::Result<t2, t3>
+    term t5 = core::str::RefStr
+    term t6 = std::fmt::formatter::Formatter<t0>
+    let _2: t4
     let _3: non_null
     let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    with_storage _1: t2 {
-        store *(_1: t2) = _0
-        _3 = address_of *(_1: t2).0.0
-        _2 = call "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t3>(_3)
-        return _2
-    }
+    let _5: t5
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _5 = load *(_0: t5)
+    _4 = address_of *(_1: t6)
+    _2 = call "std::fmt::formatter::impl-Formatter-W::pad"<t0, t1>(_4, _5)
+    return _2
 }
 
-fn "core::str::chars::impl-Iterator-for-Bytes::last"<t0, t1>(_0: t4) -> t3 {
+fn std::fmt::eager::spell<t0, t1>(_0: non_null) -> t2 {
+    term t2 = std::string::String
+    term t3 = unit
+    term t4 = std::fmt::Error
+    term t5 = core::result::Result<t3, t4>
+    term t6 = std::fmt::formatter::Options
+    term t7 = generated_7f443bcd057b90f4
+    let _1: t2
+    let _2: non_null
+    let _3: t2
+    let _4: t5
+    let _5: t6
+    let _6: non_null
+    let _7: t7
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    with_storage _2: t2 {
+        _3 = call "std::string::impl-String::new"()
+        store *(_2: t2) = _3
+        block {
+            block {
+                _5 = call "std::fmt::formatter::impl-Options::new"()
+                _6 = address_of *(_2: t2)
+                _4 = call std::fmt::append<t0, t1>(_0, _5, _6)
+                _11 = variant_of _4
+                switch _11 {
+                    1 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _7 = call std::fmt::impl_failed()
+                unreachable
+            }
+        }
+        _1 = load *(_2: t2)
+    }
+    return _1
+}
+
+impl "core::str::chars::impl-Iterator-for-Bytes" {
+    trait #a7db76fad2153770
+    term t0 = core::str::chars::Bytes
+    term t1 = u8
+    term t2 = impl "core::str::chars::impl-Iterator-for-Bytes"
+    part t0
+    part t1
+    method "core::str::chars::impl-Iterator-for-Bytes::next"
+    method "core::str::chars::impl-Iterator-for-Bytes::size_hint"
+    method "core::str::chars::impl-Iterator-for-Bytes::nth"
+    method "core::str::chars::impl-Iterator-for-Bytes::count"
+    method "core::str::chars::impl-Iterator-for-Bytes::last"
+}
+
+impl "core::str::chars::Bytes::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = core::str::chars::Bytes
+    term t1 = impl "core::str::chars::Bytes::impl-Drop"
+    part t0
+    method "core::str::chars::Bytes::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+fn "core::str::chars::impl-RefStr-a::bytes"(_0: t1) -> t0 {
     hint inline
+    term t0 = core::str::chars::Bytes
+    term t1 = core::str::RefStr
     term t2 = u8
-    term t3 = core::option::Option<t2>
-    term t4 = core::str::chars::Bytes
-    term t5 = impl "core::str::chars::impl-DoubleEndedIterator-for-Bytes"
-    let _1: non_null
+    term t3 = core::slice::iter::Iter<t2>
+    term t4 = core::slice::RefSlice<t2>
+    let _1: t0
     let _2: t3
-    let _3: non_null
+    let _3: t4
     let _4: non_null
     let _5: non_null
     let _6: usize
@@ -124097,12 +123745,69 @@ fn "core::str::chars::impl-Iterator-for-Bytes::last"<t0, t1>(_0: t4) -> t3 {
     let _9: raw_pointer
     let _10: non_null
     let _11: non_null
-    with_storage _1: t4 {
-        store *(_1: t4) = _0
-        _3 = address_of *(_1: t4)
-        _2 = call "core::str::chars::impl-DoubleEndedIterator-for-Bytes::next_back"(_3)
-        return _2
+    _3 = extract _0.0.0
+    _2 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t2>(_3)
+    _1 = construct t0.0(_2)
+    return _1
+}
+
+fn "core::str::chars::impl-Iterator-for-Bytes::next"(_0: non_null) -> t1 {
+    hint inline
+    term t0 = u8
+    term t1 = core::option::Option<t0>
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = core::str::chars::Bytes
+    term t5 = core::slice::iter::Iter<t0>
+    term t6 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    let _1: t1
+    let _2: non_null
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: t1
+    let _7: u8
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _4 = address_of *(_0: t4).0.0
+    _3 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_4)
+    _11 = variant_of _3
+    switch _11 {
+        1 => {
+            _5 = extract _3.1.0
+            _2 = _5
+        }
+        0 => {
+            _6 = construct t1.0()
+            return _6
+        }
+        otherwise => {
+            unreachable
+        }
     }
+    _7 = load *(_2: u8)
+    _1 = construct t1.1(_7)
+    return _1
+}
+
+fn "core::str::chars::Bytes::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = core::str::chars::Bytes
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
 }
 
 fn core::slice::sort::insertion::insert_last<t0, t1, t2>(_0: t3, _1: non_null) -> unit {
@@ -131173,24 +130878,162 @@ fn alloc::vec::buffer::reallocate_at<t0, t1, t2>(_0: raw_pointer, _1: non_null, 
     return _4
 }
 
-fn std::fmt::formatter::first_characters(_0: t0, _1: usize) -> t0 {
-    term t0 = core::str::RefStr
-    term t1 = usize
-    term t2 = u32
-    term t3 = generated_5515cc7a453fbe40<t1, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = core::str::chars::CharIndices
-    term t6 = generated_5515cc7a453fbe40<t0, t0>
-    term t7 = core::panicking::Location
-    term t8 = impl "core::str::chars::CharIndices::impl-Drop"
-    let _2: t0
-    let _3: non_null
-    let _4: non_null
+fn "std::fmt::formatter::impl-Formatter-W::pad"<t0, t1>(_0: non_null, _1: t5) -> t4 {
+    term t2 = unit
+    term t3 = std::fmt::Error
+    term t4 = core::result::Result<t2, t3>
+    term t5 = core::str::RefStr
+    term t6 = usize
+    term t7 = core::option::Option<t6>
+    term t8 = generated_5515cc7a453fbe40<t7, t7>
+    term t9 = std::fmt::formatter::Formatter<t0>
+    term t10 = core::result::Result<t6, t3>
+    term t11 = core::str::chars::Chars
+    term t12 = std::fmt::formatter::Alignment
+    term t13 = std::fmt::formatter::Options
+    let _2: t4
+    let _3: t5
+    let _4: usize
     let _5: non_null
-    let _6: t5
-    let _7: t4
-    let _8: usize
-    let _9: t6
+    let _6: t7
+    let _7: non_null
+    let _8: t7
+    let _9: non_null
+    let _10: t8
+    let _11: t4
+    let _12: non_null
+    let _13: t7
+    let _14: non_null
+    let _15: usize
+    let _16: t10
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: t11
+    let _21: t12
+    let _22: usize
+    let _23: t3
+    let _24: t4
+    let _25: t4
+    let _26: non_null
+    let _27: unit
+    let _28: unit
+    let _29: t3
+    let _30: t4
+    let _31: non_null
+    let _32: non_null
+    let _33: u32
+    let _34: non_null
+    let _35: non_null
+    let _36: usize
+    let _37: u32
+    let _38: unit
+    let _39: raw_pointer
+    let _40: non_null
+    let _41: non_null
+    block {
+        block {
+            with_storage _5: t8 {
+                _7 = address_of *(_0: t9)
+                _6 = call "std::fmt::formatter::impl-Formatter-a-W::width"<t0>(_7)
+                _9 = address_of *(_0: t9)
+                _8 = call "std::fmt::formatter::impl-Formatter-a-W::precision"<t0>(_9)
+                _10 = construct t8.0(_6, _8)
+                store *(_5: t8) = _10
+                _37 = variant_at *(_5: t8).0.0
+                switch _37 {
+                    0 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _37 = variant_at *(_5: t8).0.1
+                switch _37 {
+                    0 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _12 = address_of *(_0: t9)
+                _11 = call "std::fmt::formatter::impl-Formatter-W::write_str"<t0, t1>(_12, _1)
+                return _11
+            }
+        }
+    }
+    _14 = address_of *(_0: t9)
+    _13 = call "std::fmt::formatter::impl-Formatter-a-W::precision"<t0>(_14)
+    _37 = variant_of _13
+    switch _37 {
+        1 => {
+            _15 = extract _13.1.0
+            _3 = call std::fmt::formatter::first_characters(_1, _15)
+        }
+        0 => {
+            _3 = _1
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _20 = call "core::str::chars::impl-RefStr-a::chars"(_3)
+    _19 = call "core::str::chars::impl-Chars::count"(_20)
+    _21 = construct t12.0()
+    _18 = address_of *(_0: t9)
+    _16 = call "std::fmt::formatter::impl-Formatter-W::pad_before"<t0, t1>(_18, _19, _21)
+    _37 = variant_of _16
+    switch _37 {
+        0 => {
+            _22 = extract _16.0.0
+            _4 = _22
+        }
+        1 => {
+            _23 = extract _16.1.0
+            _24 = construct t4.1(_23)
+            return _24
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _26 = address_of *(_0: t9)
+    _25 = call "std::fmt::formatter::impl-Formatter-W::write_str"<t0, t1>(_26, _3)
+    _37 = variant_of _25
+    switch _37 {
+        0 => {
+            _27 = extract _25.0.0
+            _28 = _27
+        }
+        1 => {
+            _29 = extract _25.1.0
+            _30 = construct t4.1(_29)
+            return _30
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _33 = load *(_0: t9).0.1.0.0
+    _32 = address_of *(_0: t9)
+    _2 = call "std::fmt::formatter::impl-Formatter-W::repeat"<t0, t1>(_32, _33, _4)
+    return _2
+}
+
+fn std::fmt::append<t0, t1>(_0: non_null, _1: t5, _2: non_null) -> t4 {
+    term t2 = unit
+    term t3 = std::fmt::Error
+    term t4 = core::result::Result<t2, t3>
+    term t5 = std::fmt::formatter::Options
+    term t6 = std::string::String
+    term t7 = std::fmt::formatter::Formatter<t6>
+    let _3: t4
+    let _4: non_null
+    let _5: t4
+    let _6: non_null
+    let _7: t7
+    let _8: non_null
+    let _9: unit
     let _10: t7
     let _11: non_null
     let _12: non_null
@@ -131200,121 +131043,151 @@ fn std::fmt::formatter::first_characters(_0: t0, _1: usize) -> t0 {
     let _16: raw_pointer
     let _17: non_null
     let _18: non_null
-    with_storage _3: t4 {
-        with_storage _4: t5 {
-            _6 = call "core::str::chars::impl-RefStr-a::char_indices"(_0)
-            store *(_4: t5) = _6
-            _5 = address_of *(_4: t5)
-            _7 = call "core::str::chars::impl-CharIndices-a::nth"(_5, _1)
-            store *(_3: t4) = _7
-            _14 = variant_at *(_3: t4)
-            switch _14 {
-                1 => {
-                    _8 = load *(_3: t4).1.0.0.0
-                    _10 = construct t7.0()
-                    _9 = call "core::str::impl-RefStr-a::split_at"(_0, _8, _10)
-                    _2 = extract _9.0.0
-                }
-                0 => {
-                    _2 = _0
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            _11 = address_of *(_4: t5)
-            _15 = call "core::str::chars::CharIndices::impl-Drop::drop"(_11)
-        }
+    with_storage _4: t7 {
+        _6 = address_of *(_2: t6)
+        _7 = call "std::fmt::formatter::impl-Formatter-a-W::new"<t6>(_6, _1)
+        store *(_4: t7) = _7
+        _8 = address_of *(_4: t7)
+        _5 = call method t1.#8469146af55f8568.0(_0, _8)
+        _10 = load *(_4: t7)
+        _9 = call "std::fmt::formatter::impl-Formatter-a-W::close"<t6>(_10)
+        _3 = _5
     }
-    return _2
+    return _3
 }
 
-static "std::fmt::impl_failed::string-0": t0 {
-    term t0 = [u8; 35]
-    initial bytes t0.0 "6120666f726d617474696e6720696d706c2072657475726e656420616e206572726f72"
-}
-
-impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t0> {
-    trait #2522fb8cc87757e5
-    term t1 = core::slice::iter::Iter<t0>
-    term t2 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
-    term t3 = impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t0>
-    part t1
-    part t2
-    method "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t0>
-}
-
-fn "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t0>(_0: non_null) -> usize {
-    term t1 = core::slice::RefSlice<t0>
-    let _1: usize
-    let _2: t1
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = call "core::slice::iter::impl-Iter-a-T::as_slice"<t0>(_0)
-    _1 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_2)
-    return _1
-}
-
-impl "core::str::chars::impl-DoubleEndedIterator-for-Bytes" {
-    trait #17a6cb88c77a69fa
-    term t0 = core::str::chars::Bytes
-    term t1 = impl "core::str::chars::impl-Iterator-for-Bytes"
-    term t2 = impl "core::str::chars::impl-DoubleEndedIterator-for-Bytes"
-    part t0
-    part t1
-    method "core::str::chars::impl-DoubleEndedIterator-for-Bytes::next_back"
-    method core::iter::traits::DoubleEndedIterator::nth_back<t0, t2>
-}
-
-fn "core::str::chars::impl-DoubleEndedIterator-for-Bytes::next_back"(_0: non_null) -> t1 {
-    hint inline
-    term t0 = u8
-    term t1 = core::option::Option<t0>
-    term t2 = non_null
-    term t3 = core::option::Option<t2>
-    term t4 = core::str::chars::Bytes
-    term t5 = core::slice::iter::Iter<t0>
-    term t6 = impl "core::slice::iter::impl-DoubleEndedIterator-for-Iter-a-T"<t0>
+fn std::fmt::impl_failed() -> t0 {
+    hint inline_never
+    term t0 = generated_7f443bcd057b90f4
+    term t1 = core::str::RefStr
+    term t2 = u8
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = core::panicking::Location
+    term t5 = const 35
+    let _0: t0
     let _1: t1
     let _2: non_null
     let _3: t3
+    let _4: t4
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = static_pointer "std::fmt::impl_failed::string-0"
+    _7 = const_value t5
+    _3 = construct t3.0(_2, _7)
+    _1 = construct t1.0(_3)
+    _4 = construct t4.0()
+    _0 = call core::panicking::abort(_1, _4)
+    return _0
+}
+
+fn "core::str::chars::impl-Iterator-for-Bytes::size_hint"(_0: non_null) -> t2 {
+    hint inline
+    term t0 = usize
+    term t1 = core::option::Option<t0>
+    term t2 = generated_5515cc7a453fbe40<t0, t1>
+    term t3 = core::str::chars::Bytes
+    term t4 = u8
+    term t5 = core::slice::iter::Iter<t4>
+    term t6 = impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t4>
+    let _1: t2
+    let _2: usize
+    let _3: non_null
+    let _4: t1
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = address_of *(_0: t3).0.0
+    _2 = call "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t4>(_3)
+    _4 = construct t1.1(_2)
+    _1 = construct t2.0(_2, _4)
+    return _1
+}
+
+fn "core::str::chars::impl-Iterator-for-Bytes::nth"<t0>(_0: non_null, _1: usize) -> t2 {
+    hint inline
+    term t1 = u8
+    term t2 = core::option::Option<t1>
+    term t3 = core::str::chars::Bytes
+    term t4 = core::slice::iter::Iter<t1>
+    term t5 = impl "core::str::chars::impl-Iterator-for-Bytes"
+    let _2: t2
+    let _3: non_null
+    let _4: unit
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = address_of *(_0: t3).0.0
+    _4 = call "core::slice::iter::impl-Iter-a-T::pass_front"<t1>(_3, _1)
+    _5 = address_of *(_0: t3)
+    _2 = call "core::str::chars::impl-Iterator-for-Bytes::next"(_5)
+    return _2
+}
+
+fn "core::str::chars::impl-Iterator-for-Bytes::count"<t0, t1>(_0: t2) -> usize {
+    hint inline
+    term t2 = core::str::chars::Bytes
+    term t3 = u8
+    term t4 = core::slice::iter::Iter<t3>
+    term t5 = impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t3>
+    let _1: non_null
+    let _2: usize
+    let _3: non_null
     let _4: non_null
     let _5: non_null
-    let _6: t1
-    let _7: u8
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    _4 = address_of *(_0: t4).0.0
-    _3 = call "core::slice::iter::impl-DoubleEndedIterator-for-Iter-a-T::next_back"<t0>(_4)
-    _11 = variant_of _3
-    switch _11 {
-        1 => {
-            _5 = extract _3.1.0
-            _2 = _5
-        }
-        0 => {
-            _6 = construct t1.0()
-            return _6
-        }
-        otherwise => {
-            unreachable
-        }
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    with_storage _1: t2 {
+        store *(_1: t2) = _0
+        _3 = address_of *(_1: t2).0.0
+        _2 = call "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t3>(_3)
+        return _2
     }
-    _7 = load *(_2: u8)
-    _1 = construct t1.1(_7)
-    return _1
+}
+
+fn "core::str::chars::impl-Iterator-for-Bytes::last"<t0, t1>(_0: t4) -> t3 {
+    hint inline
+    term t2 = u8
+    term t3 = core::option::Option<t2>
+    term t4 = core::str::chars::Bytes
+    term t5 = impl "core::str::chars::impl-DoubleEndedIterator-for-Bytes"
+    let _1: non_null
+    let _2: t3
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    with_storage _1: t4 {
+        store *(_1: t4) = _0
+        _3 = address_of *(_1: t4)
+        _2 = call "core::str::chars::impl-DoubleEndedIterator-for-Bytes::next_back"(_3)
+        return _2
+    }
 }
 
 impl "core::slice::sort::insertion::insert_last::closure-1::FnOnce"<t0, t1, t2> {
@@ -135172,57 +135045,25 @@ fn alloc::vec::buffer::reallocate<t0, t1, t2>(_0: non_null, _1: non_null, _2: us
     return _4
 }
 
-impl "core::str::chars::CharIndices::impl-Drop" {
-    trait #bb6fbcc5043d0a1c
-    term t0 = core::str::chars::CharIndices
-    term t1 = impl "core::str::chars::CharIndices::impl-Drop"
-    part t0
-    method "core::str::chars::CharIndices::impl-Drop::drop"
-    method core::ops::Drop::drops_nothing<t0, t1>
-}
-
-fn "core::str::chars::impl-RefStr-a::char_indices"(_0: t1) -> t0 {
-    hint inline
-    term t0 = core::str::chars::CharIndices
-    term t1 = core::str::RefStr
-    term t2 = core::str::chars::Chars
-    let _1: t0
-    let _2: t2
+fn std::fmt::formatter::first_characters(_0: t0, _1: usize) -> t0 {
+    term t0 = core::str::RefStr
+    term t1 = usize
+    term t2 = u32
+    term t3 = generated_5515cc7a453fbe40<t1, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = core::str::chars::CharIndices
+    term t6 = generated_5515cc7a453fbe40<t0, t0>
+    term t7 = core::panicking::Location
+    term t8 = impl "core::str::chars::CharIndices::impl-Drop"
+    let _2: t0
     let _3: non_null
     let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = call "core::str::chars::impl-RefStr-a::chars"(_0)
-    _1 = construct t0.0(0:usize, _2)
-    return _1
-}
-
-fn "core::str::chars::impl-CharIndices-a::nth"(_0: non_null, _1: usize) -> t3 {
-    hint inline
-    term t0 = usize
-    term t1 = u32
-    term t2 = generated_5515cc7a453fbe40<t0, t1>
-    term t3 = core::option::Option<t2>
-    term t4 = u8
-    term t5 = core::slice::RefSlice<t4>
-    term t6 = core::str::chars::CharIndices
-    term t7 = core::str::chars::Chars
-    term t8 = core::str::RefStr
-    term t9 = generated_5515cc7a453fbe40<t8, t8>
-    term t10 = impl "core::str::chars::impl-Iterator-for-CharIndices"
-    let _2: t3
-    let _3: usize
-    let _4: t5
-    let _5: t8
-    let _6: t9
-    let _7: t8
+    let _5: non_null
+    let _6: t5
+    let _7: t4
     let _8: usize
-    let _9: usize
-    let _10: non_null
+    let _9: t6
+    let _10: t7
     let _11: non_null
     let _12: non_null
     let _13: usize
@@ -135231,71 +135072,121 @@ fn "core::str::chars::impl-CharIndices-a::nth"(_0: non_null, _1: usize) -> t3 {
     let _16: raw_pointer
     let _17: non_null
     let _18: non_null
-    _13 = load *(_0: t6).0.1.0.0.0.0.0.1
-    _11 = load *(_0: t6).0.1.0.0.0.0.0.0
-    _4 = construct t5.0(_11, _13)
-    _3 = call core::str::chars::start_after(_4, _1)
-    _7 = load *(_0: t6).0.1.0.0
-    _6 = call "core::str::impl-RefStr-a::cut_at"(_7, _3)
-    _5 = extract _6.0.1
-    store *(_0: t6).0.1.0.0 = _5
-    _9 = load *(_0: t6).0.0
-    _8 = add.wrapping usize _9, _3
-    store *(_0: t6).0.0 = _8
-    _10 = address_of *(_0: t6)
-    _2 = call "core::str::chars::impl-Iterator-for-CharIndices::next"(_10)
+    with_storage _3: t4 {
+        with_storage _4: t5 {
+            _6 = call "core::str::chars::impl-RefStr-a::char_indices"(_0)
+            store *(_4: t5) = _6
+            _5 = address_of *(_4: t5)
+            _7 = call "core::str::chars::impl-CharIndices-a::nth"(_5, _1)
+            store *(_3: t4) = _7
+            _14 = variant_at *(_3: t4)
+            switch _14 {
+                1 => {
+                    _8 = load *(_3: t4).1.0.0.0
+                    _10 = construct t7.0()
+                    _9 = call "core::str::impl-RefStr-a::split_at"(_0, _8, _10)
+                    _2 = extract _9.0.0
+                }
+                0 => {
+                    _2 = _0
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _11 = address_of *(_4: t5)
+            _15 = call "core::str::chars::CharIndices::impl-Drop::drop"(_11)
+        }
+    }
     return _2
 }
 
-fn "core::str::impl-RefStr-a::split_at"(_0: t0, _1: usize, _2: t2) -> t1 {
-    hint inline
-    term t0 = core::str::RefStr
-    term t1 = generated_5515cc7a453fbe40<t0, t0>
-    term t2 = core::panicking::Location
-    term t3 = u8
-    term t4 = core::slice::RefSlice<t3>
-    term t5 = generated_7f443bcd057b90f4
-    term t6 = const 34
-    let _3: t1
-    let _4: bool
-    let _5: t0
-    let _6: non_null
-    let _7: t4
-    let _8: t5
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _4 = call "core::str::impl-RefStr-a::is_char_boundary"(_0, _1)
-    cond _4 {
-        _3 = call "core::str::impl-RefStr-a::cut_at"(_0, _1)
-    } else {
-        _6 = static_pointer "core::str::impl-RefStr-a::split_at::string-0"
-        _11 = const_value t6
-        _7 = construct t4.0(_6, _11)
-        _5 = construct t0.0(_7)
-        _8 = call core::panicking::abort(_5, _2)
-        unreachable
-    }
-    return _3
+static "std::fmt::impl_failed::string-0": t0 {
+    term t0 = [u8; 35]
+    initial bytes t0.0 "6120666f726d617474696e6720696d706c2072657475726e656420616e206572726f72"
 }
 
-fn "core::str::chars::CharIndices::impl-Drop::drop"(_0: non_null) -> unit {
+impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t0> {
+    trait #2522fb8cc87757e5
+    term t1 = core::slice::iter::Iter<t0>
+    term t2 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t3 = impl "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T"<t0>
+    part t1
+    part t2
+    method "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t0>
+}
+
+fn "core::slice::iter::impl-ExactSizeIterator-for-Iter-a-T::len"<t0>(_0: non_null) -> usize {
+    term t1 = core::slice::RefSlice<t0>
+    let _1: usize
+    let _2: t1
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "core::slice::iter::impl-Iter-a-T::as_slice"<t0>(_0)
+    _1 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_2)
+    return _1
+}
+
+impl "core::str::chars::impl-DoubleEndedIterator-for-Bytes" {
+    trait #17a6cb88c77a69fa
+    term t0 = core::str::chars::Bytes
+    term t1 = impl "core::str::chars::impl-Iterator-for-Bytes"
+    term t2 = impl "core::str::chars::impl-DoubleEndedIterator-for-Bytes"
+    part t0
+    part t1
+    method "core::str::chars::impl-DoubleEndedIterator-for-Bytes::next_back"
+    method core::iter::traits::DoubleEndedIterator::nth_back<t0, t2>
+}
+
+fn "core::str::chars::impl-DoubleEndedIterator-for-Bytes::next_back"(_0: non_null) -> t1 {
     hint inline
-    term t0 = core::str::chars::CharIndices
-    let _1: non_null
+    term t0 = u8
+    term t1 = core::option::Option<t0>
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = core::str::chars::Bytes
+    term t5 = core::slice::iter::Iter<t0>
+    term t6 = impl "core::slice::iter::impl-DoubleEndedIterator-for-Iter-a-T"<t0>
+    let _1: t1
     let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: t1
+    let _7: u8
     let _8: non_null
-    return 0:unit
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _4 = address_of *(_0: t4).0.0
+    _3 = call "core::slice::iter::impl-DoubleEndedIterator-for-Iter-a-T::next_back"<t0>(_4)
+    _11 = variant_of _3
+    switch _11 {
+        1 => {
+            _5 = extract _3.1.0
+            _2 = _5
+        }
+        0 => {
+            _6 = construct t1.0()
+            return _6
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _7 = load *(_2: u8)
+    _1 = construct t1.1(_7)
+    return _1
 }
 
 fn "core::slice::sort::insertion::insert_last::closure-1::FnOnce::call_once"<t0, t1, t2>(_0: t4, _1: t7) -> unit {
@@ -137867,77 +137758,130 @@ fn core::third_party::memchr::two_way::precedes(_0: u8, _1: u8, _2: bool) -> boo
     return _3
 }
 
-impl "core::str::chars::impl-Iterator-for-CharIndices" {
-    trait #a7db76fad2153770
+impl "core::str::chars::CharIndices::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
     term t0 = core::str::chars::CharIndices
-    term t1 = usize
-    term t2 = u32
-    term t3 = generated_5515cc7a453fbe40<t1, t2>
-    term t4 = impl "core::str::chars::impl-Iterator-for-CharIndices"
+    term t1 = impl "core::str::chars::CharIndices::impl-Drop"
     part t0
-    part t3
-    method "core::str::chars::impl-Iterator-for-CharIndices::next"
-    method "core::str::chars::impl-Iterator-for-CharIndices::size_hint"
-    method "core::str::chars::impl-Iterator-for-CharIndices::nth"
-    method "core::str::chars::impl-Iterator-for-CharIndices::count"
-    method "core::str::chars::impl-Iterator-for-CharIndices::last"
+    method "core::str::chars::CharIndices::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
 }
 
-fn "core::str::chars::impl-Iterator-for-CharIndices::next"(_0: non_null) -> t3 {
+fn "core::str::chars::impl-RefStr-a::char_indices"(_0: t1) -> t0 {
+    hint inline
+    term t0 = core::str::chars::CharIndices
+    term t1 = core::str::RefStr
+    term t2 = core::str::chars::Chars
+    let _1: t0
+    let _2: t2
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "core::str::chars::impl-RefStr-a::chars"(_0)
+    _1 = construct t0.0(0:usize, _2)
+    return _1
+}
+
+fn "core::str::chars::impl-CharIndices-a::nth"(_0: non_null, _1: usize) -> t3 {
     hint inline
     term t0 = usize
     term t1 = u32
     term t2 = generated_5515cc7a453fbe40<t0, t1>
     term t3 = core::option::Option<t2>
-    term t4 = core::str::RefStr
-    term t5 = core::str::chars::CharIndices
-    term t6 = core::str::chars::Chars
-    term t7 = generated_2ddfb47c19085556<t1, t0, t4>
-    let _1: t3
-    let _2: u32
+    term t4 = u8
+    term t5 = core::slice::RefSlice<t4>
+    term t6 = core::str::chars::CharIndices
+    term t7 = core::str::chars::Chars
+    term t8 = core::str::RefStr
+    term t9 = generated_5515cc7a453fbe40<t8, t8>
+    term t10 = impl "core::str::chars::impl-Iterator-for-CharIndices"
+    let _2: t3
     let _3: usize
-    let _4: t4
-    let _5: usize
-    let _6: bool
-    let _7: t4
-    let _8: t3
-    let _9: t7
-    let _10: t4
-    let _11: t4
-    let _12: usize
-    let _13: t2
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
-    let _20: non_null
-    let _21: non_null
-    _7 = load *(_0: t5).0.1.0.0
-    _6 = call "core::str::impl-RefStr-a::is_empty"(_7)
-    cond _6 {
-        _8 = construct t3.0()
-        return _8
-    }
-    _10 = load *(_0: t5).0.1.0.0
-    _9 = call "core::str::ends::impl-RefStr-a::first_len_and_rest"(_10)
-    _2 = extract _9.0.0
-    _3 = extract _9.0.1
-    _4 = extract _9.0.2
-    _5 = load *(_0: t5).0.0
-    _11 = _4
-    store *(_0: t5).0.1.0.0 = _11
-    _12 = add.wrapping usize _5, _3
-    store *(_0: t5).0.0 = _12
-    _13 = construct t2.0(_5, _2)
-    _1 = construct t3.1(_13)
-    return _1
+    let _4: t5
+    let _5: t8
+    let _6: t9
+    let _7: t8
+    let _8: usize
+    let _9: usize
+    let _10: non_null
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _13 = load *(_0: t6).0.1.0.0.0.0.0.1
+    _11 = load *(_0: t6).0.1.0.0.0.0.0.0
+    _4 = construct t5.0(_11, _13)
+    _3 = call core::str::chars::start_after(_4, _1)
+    _7 = load *(_0: t6).0.1.0.0
+    _6 = call "core::str::impl-RefStr-a::cut_at"(_7, _3)
+    _5 = extract _6.0.1
+    store *(_0: t6).0.1.0.0 = _5
+    _9 = load *(_0: t6).0.0
+    _8 = add.wrapping usize _9, _3
+    store *(_0: t6).0.0 = _8
+    _10 = address_of *(_0: t6)
+    _2 = call "core::str::chars::impl-Iterator-for-CharIndices::next"(_10)
+    return _2
 }
 
-static "core::str::impl-RefStr-a::split_at::string-0": t0 {
-    term t0 = [u8; 34]
-    initial bytes t0.0 "74686520696e6465782069736e2774206f6e2061206368617220626f756e64617279"
+fn "core::str::impl-RefStr-a::split_at"(_0: t0, _1: usize, _2: t2) -> t1 {
+    hint inline
+    term t0 = core::str::RefStr
+    term t1 = generated_5515cc7a453fbe40<t0, t0>
+    term t2 = core::panicking::Location
+    term t3 = u8
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = generated_7f443bcd057b90f4
+    term t6 = const 34
+    let _3: t1
+    let _4: bool
+    let _5: t0
+    let _6: non_null
+    let _7: t4
+    let _8: t5
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _4 = call "core::str::impl-RefStr-a::is_char_boundary"(_0, _1)
+    cond _4 {
+        _3 = call "core::str::impl-RefStr-a::cut_at"(_0, _1)
+    } else {
+        _6 = static_pointer "core::str::impl-RefStr-a::split_at::string-0"
+        _11 = const_value t6
+        _7 = construct t4.0(_6, _11)
+        _5 = construct t0.0(_7)
+        _8 = call core::panicking::abort(_5, _2)
+        unreachable
+    }
+    return _3
+}
+
+fn "core::str::chars::CharIndices::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = core::str::chars::CharIndices
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
 }
 
 fn core::slice::sort::network::EXCHANGES() -> non_null {
@@ -139304,111 +139248,45 @@ fn core::num::unsigned::logarithms::of_u64(_0: u64) -> u32 {
     return _1
 }
 
-fn "core::str::chars::impl-Iterator-for-CharIndices::size_hint"(_0: non_null) -> t2 {
-    hint inline
-    term t0 = usize
-    term t1 = core::option::Option<t0>
-    term t2 = generated_5515cc7a453fbe40<t0, t1>
-    term t3 = core::str::chars::Chars
-    term t4 = core::str::RefStr
-    term t5 = impl "core::str::chars::impl-Iterator-for-Chars"
-    let _1: t2
-    let _2: non_null
-    let _3: non_null
-    let _4: t4
-    let _5: t3
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    with_storage _3: t3 {
-        _4 = call "core::str::chars::impl-CharIndices-a::as_str"(_0)
-        _5 = call "core::str::chars::impl-RefStr-a::chars"(_4)
-        store *(_3: t3) = _5
-        _2 = address_of *(_3: t3)
-        _1 = call "core::str::chars::impl-Iterator-for-Chars::size_hint"(_2)
-    }
-    return _1
-}
-
-fn "core::str::chars::impl-Iterator-for-CharIndices::nth"<t0>(_0: non_null, _1: usize) -> t4 {
-    hint inline
+impl "core::str::chars::impl-Iterator-for-CharIndices" {
+    trait #a7db76fad2153770
+    term t0 = core::str::chars::CharIndices
     term t1 = usize
     term t2 = u32
     term t3 = generated_5515cc7a453fbe40<t1, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = core::str::chars::CharIndices
-    let _2: t4
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = address_of *(_0: t5)
-    _2 = call "core::str::chars::impl-CharIndices-a::nth"(_3, _1)
-    return _2
+    term t4 = impl "core::str::chars::impl-Iterator-for-CharIndices"
+    part t0
+    part t3
+    method "core::str::chars::impl-Iterator-for-CharIndices::next"
+    method "core::str::chars::impl-Iterator-for-CharIndices::size_hint"
+    method "core::str::chars::impl-Iterator-for-CharIndices::nth"
+    method "core::str::chars::impl-Iterator-for-CharIndices::count"
+    method "core::str::chars::impl-Iterator-for-CharIndices::last"
 }
 
-fn "core::str::chars::impl-Iterator-for-CharIndices::count"<t0, t1>(_0: t2) -> usize {
+fn "core::str::chars::impl-Iterator-for-CharIndices::next"(_0: non_null) -> t3 {
     hint inline
-    term t2 = core::str::chars::CharIndices
-    term t3 = core::str::chars::Chars
+    term t0 = usize
+    term t1 = u32
+    term t2 = generated_5515cc7a453fbe40<t0, t1>
+    term t3 = core::option::Option<t2>
     term t4 = core::str::RefStr
-    let _1: non_null
-    let _2: usize
-    let _3: t3
+    term t5 = core::str::chars::CharIndices
+    term t6 = core::str::chars::Chars
+    term t7 = generated_2ddfb47c19085556<t1, t0, t4>
+    let _1: t3
+    let _2: u32
+    let _3: usize
     let _4: t4
-    let _5: non_null
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    with_storage _1: t2 {
-        store *(_1: t2) = _0
-        _5 = address_of *(_1: t2)
-        _4 = call "core::str::chars::impl-CharIndices-a::as_str"(_5)
-        _3 = call "core::str::chars::impl-RefStr-a::chars"(_4)
-        _2 = call "core::str::chars::impl-Chars::count"(_3)
-        return _2
-    }
-}
-
-fn "core::str::chars::impl-Iterator-for-CharIndices::last"<t0, t1>(_0: t6) -> t5 {
-    hint inline
-    term t2 = usize
-    term t3 = u32
-    term t4 = generated_5515cc7a453fbe40<t2, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = core::str::chars::CharIndices
-    term t7 = core::option::Option<t3>
-    term t8 = core::str::RefStr
-    term t9 = generated_5515cc7a453fbe40<t7, t8>
-    term t10 = core::str::chars::Chars
-    let _1: non_null
-    let _2: t5
-    let _3: t7
-    let _4: t8
-    let _5: t9
-    let _6: t8
+    let _5: usize
+    let _6: bool
     let _7: t4
-    let _8: usize
-    let _9: usize
-    let _10: usize
-    let _11: u32
-    let _12: u32
-    let _13: t5
+    let _8: t3
+    let _9: t7
+    let _10: t4
+    let _11: t4
+    let _12: usize
+    let _13: t2
     let _14: non_null
     let _15: non_null
     let _16: usize
@@ -139417,80 +139295,30 @@ fn "core::str::chars::impl-Iterator-for-CharIndices::last"<t0, t1>(_0: t6) -> t5
     let _19: raw_pointer
     let _20: non_null
     let _21: non_null
-    with_storage _1: t6 {
-        store *(_1: t6) = _0
-        _6 = load *(_1: t6).0.1.0.0
-        _5 = call "core::str::ends::impl-RefStr-a::split_last_char"(_6)
-        _3 = extract _5.0.0
-        _4 = extract _5.0.1
-        _9 = load *(_1: t6).0.0
-        _10 = call "core::str::impl-RefStr-a::len"(_4)
-        _8 = add.wrapping usize _9, _10
-        _17 = variant_of _3
-        switch _17 {
-            1 => {
-                _12 = extract _3.1.0
-                _11 = _12
-            }
-            0 => {
-                _13 = construct t5.0()
-                return _13
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        _7 = construct t4.0(_8, _11)
-        _2 = construct t5.1(_7)
-        return _2
+    _7 = load *(_0: t5).0.1.0.0
+    _6 = call "core::str::impl-RefStr-a::is_empty"(_7)
+    cond _6 {
+        _8 = construct t3.0()
+        return _8
     }
+    _10 = load *(_0: t5).0.1.0.0
+    _9 = call "core::str::ends::impl-RefStr-a::first_len_and_rest"(_10)
+    _2 = extract _9.0.0
+    _3 = extract _9.0.1
+    _4 = extract _9.0.2
+    _5 = load *(_0: t5).0.0
+    _11 = _4
+    store *(_0: t5).0.1.0.0 = _11
+    _12 = add.wrapping usize _5, _3
+    store *(_0: t5).0.0 = _12
+    _13 = construct t2.0(_5, _2)
+    _1 = construct t3.1(_13)
+    return _1
 }
 
-fn "core::str::ends::impl-RefStr-a::first_len_and_rest"(_0: t2) -> t3 {
-    hint inline
-    term t0 = u32
-    term t1 = usize
-    term t2 = core::str::RefStr
-    term t3 = generated_2ddfb47c19085556<t0, t1, t2>
-    term t4 = u8
-    term t5 = core::slice::RefSlice<t4>
-    term t6 = generated_5515cc7a453fbe40<t0, t1>
-    term t7 = generated_5515cc7a453fbe40<t5, t5>
-    let _1: t3
-    let _2: t5
-    let _3: u32
-    let _4: usize
-    let _5: t6
-    let _6: t5
-    let _7: t2
-    let _8: t5
-    let _9: non_null
-    let _10: t7
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    _2 = extract _0.0.0
-    _13 = extract _2.0.1
-    _11 = extract _2.0.0
-    _6 = construct t5.0(_11, _13)
-    _5 = call core::str::ends::decode_first(_6)
-    _3 = extract _5.0.0
-    _4 = extract _5.0.1
-    with_storage _9: t7 {
-        _10 = call "core::slice::impl-RefSlice-a-T::split_at"<t4>(_2, _4)
-        store *(_9: t7) = _10
-        _13 = load *(_9: t7).0.1.0.1
-        _11 = load *(_9: t7).0.1.0.0
-        _8 = construct t5.0(_11, _13)
-        _7 = construct t2.0(_8)
-        _1 = construct t3.0(_3, _4, _7)
-    }
-    return _1
+static "core::str::impl-RefStr-a::split_at::string-0": t0 {
+    term t0 = [u8; 34]
+    initial bytes t0.0 "74686520696e6465782069736e2774206f6e2061206368617220626f756e64617279"
 }
 
 static "core::slice::sort::network::EXCHANGES::promoted-0": t2 {
@@ -140275,23 +140103,192 @@ fn core::num::unsigned::logarithms::ten_to(_0: u32) -> u64 {
     return _1
 }
 
-fn "core::str::chars::impl-CharIndices-a::as_str"(_0: non_null) -> t0 {
+fn "core::str::chars::impl-Iterator-for-CharIndices::size_hint"(_0: non_null) -> t2 {
     hint inline
-    term t0 = core::str::RefStr
-    term t1 = core::str::chars::CharIndices
-    term t2 = core::str::chars::Chars
-    let _1: t0
+    term t0 = usize
+    term t1 = core::option::Option<t0>
+    term t2 = generated_5515cc7a453fbe40<t0, t1>
+    term t3 = core::str::chars::Chars
+    term t4 = core::str::RefStr
+    term t5 = impl "core::str::chars::impl-Iterator-for-Chars"
+    let _1: t2
     let _2: non_null
     let _3: non_null
+    let _4: t4
+    let _5: t3
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    with_storage _3: t3 {
+        _4 = call "core::str::chars::impl-CharIndices-a::as_str"(_0)
+        _5 = call "core::str::chars::impl-RefStr-a::chars"(_4)
+        store *(_3: t3) = _5
+        _2 = address_of *(_3: t3)
+        _1 = call "core::str::chars::impl-Iterator-for-Chars::size_hint"(_2)
+    }
+    return _1
+}
+
+fn "core::str::chars::impl-Iterator-for-CharIndices::nth"<t0>(_0: non_null, _1: usize) -> t4 {
+    hint inline
+    term t1 = usize
+    term t2 = u32
+    term t3 = generated_5515cc7a453fbe40<t1, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = core::str::chars::CharIndices
+    let _2: t4
+    let _3: non_null
     let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
     let _10: non_null
-    _2 = address_of *(_0: t1).0.1
-    _1 = call "core::str::chars::impl-Chars-a::as_str"(_2)
+    let _11: non_null
+    _3 = address_of *(_0: t5)
+    _2 = call "core::str::chars::impl-CharIndices-a::nth"(_3, _1)
+    return _2
+}
+
+fn "core::str::chars::impl-Iterator-for-CharIndices::count"<t0, t1>(_0: t2) -> usize {
+    hint inline
+    term t2 = core::str::chars::CharIndices
+    term t3 = core::str::chars::Chars
+    term t4 = core::str::RefStr
+    let _1: non_null
+    let _2: usize
+    let _3: t3
+    let _4: t4
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    with_storage _1: t2 {
+        store *(_1: t2) = _0
+        _5 = address_of *(_1: t2)
+        _4 = call "core::str::chars::impl-CharIndices-a::as_str"(_5)
+        _3 = call "core::str::chars::impl-RefStr-a::chars"(_4)
+        _2 = call "core::str::chars::impl-Chars::count"(_3)
+        return _2
+    }
+}
+
+fn "core::str::chars::impl-Iterator-for-CharIndices::last"<t0, t1>(_0: t6) -> t5 {
+    hint inline
+    term t2 = usize
+    term t3 = u32
+    term t4 = generated_5515cc7a453fbe40<t2, t3>
+    term t5 = core::option::Option<t4>
+    term t6 = core::str::chars::CharIndices
+    term t7 = core::option::Option<t3>
+    term t8 = core::str::RefStr
+    term t9 = generated_5515cc7a453fbe40<t7, t8>
+    term t10 = core::str::chars::Chars
+    let _1: non_null
+    let _2: t5
+    let _3: t7
+    let _4: t8
+    let _5: t9
+    let _6: t8
+    let _7: t4
+    let _8: usize
+    let _9: usize
+    let _10: usize
+    let _11: u32
+    let _12: u32
+    let _13: t5
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    with_storage _1: t6 {
+        store *(_1: t6) = _0
+        _6 = load *(_1: t6).0.1.0.0
+        _5 = call "core::str::ends::impl-RefStr-a::split_last_char"(_6)
+        _3 = extract _5.0.0
+        _4 = extract _5.0.1
+        _9 = load *(_1: t6).0.0
+        _10 = call "core::str::impl-RefStr-a::len"(_4)
+        _8 = add.wrapping usize _9, _10
+        _17 = variant_of _3
+        switch _17 {
+            1 => {
+                _12 = extract _3.1.0
+                _11 = _12
+            }
+            0 => {
+                _13 = construct t5.0()
+                return _13
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _7 = construct t4.0(_8, _11)
+        _2 = construct t5.1(_7)
+        return _2
+    }
+}
+
+fn "core::str::ends::impl-RefStr-a::first_len_and_rest"(_0: t2) -> t3 {
+    hint inline
+    term t0 = u32
+    term t1 = usize
+    term t2 = core::str::RefStr
+    term t3 = generated_2ddfb47c19085556<t0, t1, t2>
+    term t4 = u8
+    term t5 = core::slice::RefSlice<t4>
+    term t6 = generated_5515cc7a453fbe40<t0, t1>
+    term t7 = generated_5515cc7a453fbe40<t5, t5>
+    let _1: t3
+    let _2: t5
+    let _3: u32
+    let _4: usize
+    let _5: t6
+    let _6: t5
+    let _7: t2
+    let _8: t5
+    let _9: non_null
+    let _10: t7
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _2 = extract _0.0.0
+    _13 = extract _2.0.1
+    _11 = extract _2.0.0
+    _6 = construct t5.0(_11, _13)
+    _5 = call core::str::ends::decode_first(_6)
+    _3 = extract _5.0.0
+    _4 = extract _5.0.1
+    with_storage _9: t7 {
+        _10 = call "core::slice::impl-RefSlice-a-T::split_at"<t4>(_2, _4)
+        store *(_9: t7) = _10
+        _13 = load *(_9: t7).0.1.0.1
+        _11 = load *(_9: t7).0.1.0.0
+        _8 = construct t5.0(_11, _13)
+        _7 = construct t2.0(_8)
+        _1 = construct t3.0(_3, _4, _7)
+    }
     return _1
 }
 
@@ -140569,6 +140566,26 @@ fn core::num::unsigned::logarithms::POWERS_OF_TEN() -> non_null {
     _1 = static_pointer "core::num::unsigned::logarithms::POWERS_OF_TEN::promoted-0"
     _0 = address_of *(_1: t2)
     return _0
+}
+
+fn "core::str::chars::impl-CharIndices-a::as_str"(_0: non_null) -> t0 {
+    hint inline
+    term t0 = core::str::RefStr
+    term t1 = core::str::chars::CharIndices
+    term t2 = core::str::chars::Chars
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t1).0.1
+    _1 = call "core::str::chars::impl-Chars-a::as_str"(_2)
+    return _1
 }
 
 fn heap::page::word::more(_0: usize) -> usize {
@@ -142294,12 +142311,6 @@ type std::collections::btree_map::room::Spare {
     variant()
 }
 
-type core::str::chars::Bytes {
-    term t0 = u8
-    term t1 = core::slice::iter::Iter<t0>
-    variant(t1)
-}
-
 type core::sync::atomic::plain::Atomic<t0> {
     term t1 = core::cell::UnsafeCell<t0>
     variant(t1)
@@ -142368,6 +142379,12 @@ type "std::collections::btree_map::edges::count_before::closure-1"<t0, t1, t2, t
     term t8 = generated_5515cc7a453fbe40<t2, t7>
     term t9 = core::cmp::Ordering
     variant(t5, t6)
+}
+
+type core::str::chars::Bytes {
+    term t0 = u8
+    term t1 = core::slice::iter::Iter<t0>
+    variant(t1)
 }
 
 type heap::recent::Recent {
@@ -142441,11 +142458,6 @@ type core::third_party::memchr::two_way::Suffix {
     variant(usize, usize)
 }
 
-type core::str::chars::CharIndices {
-    term t0 = core::str::chars::Chars
-    variant(usize, t0)
-}
-
 type "core::slice::sort::heap::sift_down::closure-1"<t0, t1, t2, t3, t4> {
     variant(t3, t4)
 }
@@ -142460,6 +142472,11 @@ type os::thread_local::Slot<t0> {
 
 type os::thread_local::Node {
     variant(raw_pointer, raw_pointer, raw_pointer, u64)
+}
+
+type core::str::chars::CharIndices {
+    term t0 = core::str::chars::Chars
+    variant(usize, t0)
 }
 
 type os::thread_local::Registered {

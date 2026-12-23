@@ -1,3 +1,7 @@
+-- What the contracts say. `Segments` is about whole paths, and this about one step.
+pub mod Lemmas
+pub mod Segments
+unfoldable pub from Segments use *
 pub from Rattle.core.specs.Traits.Iterator.Ending use endless
 pub from Rattle.std.specs.Borrow use contents
 from Rattle.core.specs.Text.Utf8 use Encodes, encode_all

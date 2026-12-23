@@ -372,6 +372,8 @@ Nothing here is proven beyond the MIR. All of this is **tested**:
 
 It runs 2% to 7% more instructions than `kio` to wake all, 46% to 50% more for the queue, and a tenth when one of 128 waits. `channel` runs 65% to 71% more to wake all. `kio` wakes every waiter, and skips its locks for one that still waits.
 
+**What `moq` takes.** `kio` is to adopt the design, a `Wait` with a key, and keep its own locks and wakers ([decision](https://github.com/moq-dev/moq/issues/13169#issuecomment-7976661710)). This crate stays here as a reference to test `kio` against.
+
 **What Rattle's memory model costs.** MIR has no weaker order than acquire and release together. On ARM64 a copy whose lock has only what it needs is 0.5% to 4.2% faster. A lock by itself takes the same time with either, and with `Relaxed`, on both machines.
 
 ## kongest

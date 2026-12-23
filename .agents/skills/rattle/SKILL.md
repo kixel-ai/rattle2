@@ -16,7 +16,7 @@ license: Apache-2.0
 > | `bazel test`, `.tests.dev` | `just prove --tests path/to/lib` |
 > | `proved = False`, `o3 = True` | `just prove --unproved path/to/bin`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved` |
 > | `deps`, `const_eval`, a crate's name | The folders' order, always on, and the folder's name |
-> | A verdict | A program's proven MIR in `.tmp/proofs/NAME.mir`. `just mir` rewrites the MIR and Rust that we ship, and `just mir2rs` only the Rust. |
+> | A verdict | A program's proven MIR in `.tmp/proofs/NAME.mir`. `just mir` rewrites the MIR that we ship, whose Rust each build makes, and `just mir2rs NAME` writes that Rust to `.tmp/generated/NAME` to read. |
 >
 > Upstream paths such as `rattle/docs/GUIDE.md` and `antt/lib` start at `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/`, which `just toolchain` fills, and not at this repository. Read our [`rattle/GUIDE.md`](../../../rattle/GUIDE.md) next.
 

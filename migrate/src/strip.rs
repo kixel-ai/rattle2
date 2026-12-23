@@ -1,14 +1,18 @@
 //! A `.rt` file has no condition but `cfg(test)`, always runs a `debug_assert!`, and has neither lints nor `Sized`.
+//!
+//! Tests go too, with the files that only they name, since most need what Rattle doesn't have.
 
 use crate::Outcome;
 use crate::cfg::{Conditions, Target};
-use crate::conditions::{self, Condition};
+use crate::conditions;
 use crate::edit::{self, Edit};
 use crate::files;
 use crate::layout;
+use crate::modules;
 use crate::view::{Source, SyntaxProblem};
 use ra_ap_syntax::ast::{self, AstNode};
 use ra_ap_syntax::{Direction, SyntaxKind, TextRange};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The lints, which Rattle doesn't have.
@@ -40,7 +44,7 @@ fn target() -> Conditions {
     Conditions {
         target: Target {
             on: names(&["unix"]),
-            off: names(&["windows", "miri", "debug_assertions"]),
+            off: names(&["windows", "miri", "debug_assertions", "test"]),
             values: values
                 .chain([("target_feature".to_owned(), Vec::new())])
                 .collect(),
@@ -91,15 +95,22 @@ fn is_lint(written: &str) -> bool {
     LINTS.iter().any(|it| is(written, it))
 }
 
-/// What to delete of a list of bounds so that it doesn't have `Sized`, which each type is in Rattle.
+/// What to delete of a list of bounds so that it has neither `Sized`, which each type is in Rattle, nor `?Sized`,
+/// which it refuses.
 fn sized(list: &ast::TypeBoundList) -> Vec<TextRange> {
     let bounds: Vec<_> = list.bounds().map(|it| it.syntax().clone()).collect();
-    let is_sized: Vec<_> = bounds.iter().map(|it| it.text() == "Sized").collect();
+    let is_sized: Vec<_> = bounds
+        .iter()
+        .map(|it| it.text() == "Sized" || it.text() == "?Sized")
+        .collect();
     let range = |it: usize| bounds[it].text_range();
     let Some(last) = is_sized.iter().rposition(|it| !it) else {
         // Elsewhere a bound has to be there, so Rattle names those.
         let parent = list.syntax().parent().map(|it| it.kind());
-        if !matches!(parent, Some(SyntaxKind::TRAIT | SyntaxKind::TYPE_PARAM)) {
+        if !matches!(
+            parent,
+            Some(SyntaxKind::TRAIT | SyntaxKind::TYPE_PARAM | SyntaxKind::TYPE_ALIAS)
+        ) {
             return Vec::new();
         }
         let colon = list
@@ -144,23 +155,6 @@ fn without_lints_and_sized(text: &str) -> Result<String, SyntaxProblem> {
             }
             if is_lint(written) {
                 edits.push(Edit::delete(layout::lines(text, range)).tidy());
-            } else if let Some(Condition::Attributes(predicate, attributes)) =
-                conditions::condition(&node)
-            {
-                // Its condition is about tests, or it would be gone.
-                let kept: Vec<_> = attributes.iter().filter(|it| !is_lint(it)).collect();
-                if kept.is_empty() {
-                    edits.push(Edit::delete(layout::lines(text, range)).tidy());
-                } else if kept.len() < attributes.len() {
-                    let open = if text[range.start..].starts_with("#!") {
-                        "#!["
-                    } else {
-                        "#["
-                    };
-                    let kept: Vec<_> = kept.iter().map(|it| it.as_str()).collect();
-                    let new = format!("{open}cfg_attr({predicate}, {})]", kept.join(", "));
-                    edits.push(Edit::replace(range, new));
-                }
             }
         }
         for list in view.nodes().filter_map(ast::TypeBoundList::cast) {
@@ -196,23 +190,63 @@ pub fn run(from: &Path, to: &Path, options: &[&str]) -> Result<Outcome, String> 
         removes_debug_asserts: true,
     };
 
+    let all = files::below(from)?;
+    let is_rust = |it: &&PathBuf| it.extension().is_some_and(|it| it == "rs");
+    let sources: BTreeSet<_> = all.iter().filter(is_rust).cloned().collect();
+    let roots = modules::roots(from, &sources);
+    let before = modules::reach(&roots, |path, is_folder| {
+        modules::declared(&files::read(path)?, path, is_folder, &sources)
+    })?;
+    // `None` is a file whose `#![cfg]` is false.
+    let mut resolved: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
+    let resolve = |path: &Path| {
+        let text = files::read(path)?;
+        let text = conditions::run(&text, &options).map_err(|it| files::at(path, &text, &it))?;
+        text.map(|it| without_lints_and_sized(&it).map_err(|error| files::at(path, &it, &error)))
+            .transpose()
+    };
+    let after = modules::reach(&roots, |path, is_folder| {
+        let text = resolve(path)?;
+        let declared = text
+            .as_ref()
+            .map(|it| modules::declared(it, path, is_folder, &sources))
+            .transpose()?;
+        resolved.insert(path.to_owned(), text);
+        Ok(declared.unwrap_or_default())
+    })?;
+
     let (mut new, mut left) = (Vec::new(), Vec::new());
-    for path in files::below(from)? {
+    for path in &all {
         let inside = path.strip_prefix(from).expect("it is below that folder");
-        if path.extension().is_none_or(|it| it != "rs") {
-            new.push((path.clone(), to.join(inside), None));
+        if !sources.contains(path) {
+            new.push((path, to.join(inside), None));
             continue;
         }
-        let text = files::read(&path)?;
-        let Some(resolved) =
-            conditions::run(&text, &options).map_err(|it| files::at(&path, &text, &it))?
-        else {
+        if before.contains_key(path) && !after.contains_key(path) {
+            left.push(format!(
+                "{}: only a module that goes has it",
+                path.display()
+            ));
+            continue;
+        }
+        let text = match resolved.get(path) {
+            Some(text) => text.clone(),
+            // Nothing that we know of has it.
+            None => resolve(path)?,
+        };
+        let Some(mut text) = text else {
             left.push(format!("{}: its `#![cfg]` is false", path.display()));
             continue;
         };
-        let resolved =
-            without_lints_and_sized(&resolved).map_err(|it| files::at(&path, &resolved, &it))?;
-        new.push((path.clone(), to.join(place(inside)), Some(resolved)));
+        if let Some(&is_folder) = after.get(path) {
+            let gone = modules::declared(&text, path, is_folder, &sources)?
+                .into_iter()
+                .filter(|it| resolved.get(&it.file) == Some(&None))
+                .flat_map(|it| it.removal);
+            let edits = gone.map(|it| Edit::delete(it).tidy()).collect();
+            text = edit::apply(&text, edits).map_err(|it| format!("{}: {it}", path.display()))?;
+        }
+        new.push((path, to.join(place(inside)), Some(text)));
     }
     let mut places: Vec<_> = new.iter().map(|it| &it.1).collect();
     places.sort();

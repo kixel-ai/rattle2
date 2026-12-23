@@ -1,7 +1,6 @@
 quest/**/*.md merge=quest
 
 # Large, and written by `just mir`.
-generated/*/src/mir.rs linguist-generated -diff
 rattle/*/mir/** linguist-generated -diff
 rattle/kongest/facade/mir/** linguist-generated -diff
 # A copy of kodecs' own.
@@ -9,3 +8,5 @@ generated/comb/tests/kodecs/comb.rs linguist-vendored
 # Written by `just wire-record` and `just archive-record`.
 rattle/moq_wire/moq.txt linguist-generated -diff
 rattle/moq_archive/moq.txt linguist-generated -diff
+# Written by `just kuic-base-record`.
+rattle/kuic_base/moq.txt linguist-generated -diff

@@ -1,0 +1,5 @@
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+
+abbrev pub at : ℕ → Option ℕ
+at level = some level

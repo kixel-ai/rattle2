@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_base.crate.given use array_range_set-ending_before-given, array_range_set-starting_before-given
+from Rattle.kuic_base.specs.Sets use All, passes
+from RattleGenerated.Prelude use drop, false, length, take, true, ℕ, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub array_range_set-ending_before {𝓁} : array_range_set-ending_before-given {𝓁, _}
+array_range_set-ending_before = record {
+  search = λ now. record {
+    within : (now.low ≤ now.high) × (now.high ≤ length now.ranges.now);
+    front : All (λ (it : ℕ × ℕ). passes now.with it.1 now.at ≡ true) (take now.low now.ranges.now);
+    rest : All (λ (it : ℕ × ℕ). passes now.with it.1 now.at ≡ false) (drop now.high now.ranges.now);
+  };
+  search-measure = λ now. now.high - now.low;
+}
+
+abbrev pub array_range_set-starting_before {𝓁} : array_range_set-starting_before-given {𝓁, _}
+array_range_set-starting_before = record {
+  search = λ now. record {
+    within : (now.low ≤ now.high) × (now.high ≤ length now.ranges.now);
+    front : All (λ (it : ℕ × ℕ). passes now.with it.0 now.at ≡ true) (take now.low now.ranges.now);
+    rest : All (λ (it : ℕ × ℕ). passes now.with it.0 now.at ≡ false) (drop now.high now.ranges.now);
+  };
+  search-measure = λ now. now.high - now.low;
+}

@@ -325,6 +325,22 @@ fn contended_engine() {
     });
 }
 
+/// Pairs of threads that each have an engine of their own, so only what all locks share can slow one pair for another.
+#[bench(args = [1, 4], items = |pairs| pairs * 2 * WRITES)]
+fn contended_pairs(pairs: usize) {
+    let engines: Vec<_> = (0..pairs).map(|_| Notifier::new()).collect();
+    thread::scope(|scope| {
+        for at in 0..pairs * 2 {
+            let engine = &engines[at / 2];
+            scope.spawn(move || {
+                for _ in 0..WRITES {
+                    black_box(engine.publish(|_| ()).expect("it is open"));
+                }
+            });
+        }
+    });
+}
+
 // ---- What Rattle's memory model costs
 
 const PAIRS: usize = 1_000;

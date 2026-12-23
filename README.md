@@ -256,12 +256,12 @@ What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes
 
 | | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
 |---|---|---|---|
-| [`moq_wire`](#wire-codecs) | 448,795 and 157,113 | 405,458 and 143,192 | 1,079,124 and 273,510 |
-| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,839 | 68,954 and 19,348 |
-| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,593 | 7,876 and 3,622 | 15,989 and 6,044 |
+| [`moq_wire`](#wire-codecs) | 448,795 and 157,113 | 405,765 and 143,394 | 1,079,206 and 273,361 |
+| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,830 | 68,955 and 19,337 |
+| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,593 | 7,876 and 3,619 | 15,989 and 6,042 |
 | [`slab`](#slabs), its store | 6,647 and 3,012 | 6,508 and 2,965 | 2,909 and 1,280 |
 
-At `"s"`, `moq_wire` went from 501,250 to 463,524, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be.
+At `"s"`, `moq_wire` went from 501,250 to 463,723, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be.
 
 - **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
 - **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.

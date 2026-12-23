@@ -1,0 +1,50 @@
+//! Two threads use all of an exporter's locks at once. `main` is total, so Rattle proves that they end, whatever the
+//! schedule: neither waits for a lock for ever.
+#![total]
+#![never_panics]
+
+use hls::export::Exporter;
+use std::thread;
+
+/// The catalog: it replaces, removes, restarts and at last cuts.
+fn publish(exporter: &Exporter)
+    total_if { 7 < this-call.lock_limit }
+{
+    for i in 0..200_u64 {
+        exporter.configure(i % 3, i, 0);
+        exporter.refresh(i % 3, i, 1);
+        exporter.set_generation(i % 5);
+        if i % 7 == 0 {
+            exporter.remove(i % 3);
+        }
+    }
+    exporter.fail(1);
+    exporter.cut();
+}
+
+/// A player: often it is the last to have a rendition.
+fn play(exporter: &Exporter)
+    total_if { 7 < this-call.lock_limit }
+{
+    for i in 0..200_u64 {
+        if let Some(cursor) = exporter.cursor(i % 3) {
+            cursor.demand();
+            cursor.list(i, i % 11 == 0);
+            cursor.bandwidth();
+            cursor.release();
+            cursor.expire();
+        }
+    }
+}
+
+/// Exits with 0 once both have ended.
+fn main() -> u8 {
+    for _ in 0..50_u8 {
+        let exporter = Exporter::new(3);
+        thread::join(
+            || total_if { 7 < this-call.lock_limit } { publish(&exporter) },
+            || total_if { 7 < this-call.lock_limit } { play(&exporter) },
+        );
+    }
+    0
+}

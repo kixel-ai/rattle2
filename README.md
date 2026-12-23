@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [50 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [53 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -35,6 +35,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
+| [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
 | [`slab`](#slabs), a store for moq's frames, never uses memory again that someone still reads, and never changes what they read | **Proven** by Rattle, about its MIR, [as below](#slabs) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
@@ -430,6 +431,52 @@ By `just wait-bench sim`, `engine` runs 11% more instructions than `kio` to wake
 
 **What Rattle's memory model costs.** MIR has no weaker order than acquire and release together. On ARM64 a copy whose lock has only what it needs is 0.5% to 4.2% faster. A lock by itself takes the same time with either, and with `Relaxed`, on both machines.
 
+## Locks
+
+[`rattle/hls`](rattle/hls) is a model of the locks in moq-hls's [`rendition.rs`](https://github.com/moq-dev/moq/blob/da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1/rs/moq-hls/src/export/rendition.rs) and [`renditions.rs`](https://github.com/moq-dev/moq/blob/da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1/rs/moq-hls/src/export/renditions.rs), each a `Mutex<T, Leveled>` or `RwLock<T, Leveled>`. A thread takes them from left to right:
+
+| 6 | 5 | 4 | 3 | 2 | 1 | 0 |
+|---|---|---|---|---|---|---|
+| Set of renditions | Claim | Feed | Watcher | Lineage | Window | Metadata |
+
+There, a rendition's last owner may let go of it under the feed's lock, and its drop takes that lock again. `main` still has [that bug](https://github.com/moq-dev/moq/blob/main/quest/0.22.0/oss-scan/hls-fanout-locks.md).
+
+**Rattle refuses it.** An `Arc<T>`'s drop ends only if `T`'s does, and each guard lowers the level of what may be locked. So a drop that takes a lock has to say so, and then each place that might drop the last `Arc` has a goal:
+
+| [Planted bug](rattle/hls/bugs.py) | What Rattle says |
+|---|---|
+| **A rendition's drop locks the feed** (ANT-2026-YR9JSMBK). `register` drops the last `Arc` under that lock | `drop-ends` is open, at that line. Run without proofs, the program hangs |
+| The same, but the drop's contract doesn't say so | `drop-value-handle-ends` is open, in the drop |
+| The feed is locked under the watcher's lock, while `cut` does the reverse (ANT-2026-N6WFDVH9) | `lock-feed-ends` is open |
+| Two reads of one `RwLock` at once, which hang if a writer comes in between | `read-second-ends` is open |
+| `Weak::upgrade` under the feed's lock, as moq-hls does for each target | `upgrade-ends` is open. It retries in a loop that isn't proven to end |
+| Each window links to the one it replaced | The type is refused, as contracts can't see through its `Arc` and `Mutex` |
+
+| Claim | How we know |
+|---|---|
+| **No deadlock and no panic**, if a caller holds none of these locks. Safe Rust can't get at one | **Proven**, by Rattle's default tactic. We only gave levels, four loop measures and a `total_if` for whatever locks |
+| [Two threads](rattle/hls/players/src/main.rt) that replace, list and drop renditions end, whatever the schedule | **Proven** |
+| What is listed, numbered or evicted | Nothing is proven. **Tested**: no segment is listed twice |
+| [The translation](generated/hls/mir2rs.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/hls/tests/interpreter.rs), in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
+| [Four threads](generated/hls/tests/threads.rs) work on the translation | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
+| The model locks as moq-hls does | Only by reading. It leaves out wakers, tasks, time, `Media`, and the locks of init builds and fetches |
+
+**Two things differ from moq-hls,** since Rattle refuses the last two bugs. The feed owns the part of a rendition that it reaches, which has no way back to the feed, and prunes it at the next `register`. The lineage is a flat list, which moq [plans too](https://github.com/moq-dev/moq/blob/main/quest/0.22.0/oss-scan/hls-lineage.md).
+
+### Levels, or one owner?
+
+**For moq-hls as it is, keep the locks and borrow the order.** The fix that moq plans, one `Arc` around the fanout and a `window` outside the lock, is what this proves in the small: no drop reaches the feed. Rust can't check levels, so nothing there stops the next such drop.
+
+**For a rewrite in Rattle, prefer one owner that takes commands.** We haven't built that, so this is a judgment:
+
+| | Leveled locks | One owner, `&mut self` |
+|---|---|---|
+| Deadlock | Ruled out by a proof, with a `total_if` on nearly each method | Nothing to lock but the queue |
+| Drop | Its level is part of a type's contract. A new lock in one changes that of every owner | A handle's drop sends a command |
+| Rust callers | Lose the order, so no lock or callback may cross | Only see the queue |
+| Reading a playlist | Locks and reads | Needs a published snapshot, or a round trip |
+| Change to moq-hls | Small | Large, though its [driver](https://github.com/moq-dev/moq/blob/da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1/rs/moq-hls/src/export/driver.rs) already runs every background task |
+
 ## Slabs
 
 [`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
@@ -629,6 +676,7 @@ These are medians of 5 rounds with nothing proven yet, but one run for the stand
 nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
+just hls                        # prove rattle/hls, run it, and check that planted bugs are refused
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)

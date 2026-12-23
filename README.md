@@ -526,13 +526,29 @@ just migrate path/to/rust path/to/new --off feature=lab
 |---|---|---|
 | The first time | 2.0 to 2.5 s | 5.3 to 6.5 s |
 | After an edit | 2.0 to 2.1 s | 5.2 to 6.0 s |
-| Nothing changed | 0.1 s | 0.3 s |
+| Nothing changed | 0.1 s | 0.4 to 0.6 s |
+
+The times on Ubuntu are from before each run hashed the compiler, which adds 0.1 to 0.2 s.
 
 `just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
 
 **What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict, of its crate or of those named after it.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops lints and debug assertions, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. The rest it leaves to you, and names. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
+
+### Why we don't fork Rattle
+
+We tried a [fork](https://github.com/kixel-ai/rattle/compare/main...perf) with the performance fixes of 13 pull requests that Anthropic hasn't merged. It proved the same crates and gave the same MIR, but took 1 to 9% more CPU time, on a host busy with other work, so some of that may be noise:
+
+| CPU time | Anthropic's | Fork |
+|---|---|---|
+| `spike` | 11.6 s | 12.6 s |
+| `wait` and `race` | 40.1 s | 40.5 s |
+| `paths` | 9.7 s | 10.1 s |
+| `kongest` | 76.2 s | 77.1 s |
+| The standard library | 2139 s | 2187 s |
+
+These are medians of 5 rounds with nothing proven yet, but one run for the standard library. After an edit of the last crate, it took 3 to 5% more. Most of the time goes to AnTT, which none of the 13 changes. So we dropped it, and trust one compiler instead of two. A faster `just prove` has to come from AnTT, or from giving it less to check.
 
 ## Development
 

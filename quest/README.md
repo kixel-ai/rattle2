@@ -2,14 +2,14 @@
 
 ## Goal
 
-Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox, perf/bugfix fork) and single `MIR -> unsafe Rust` backend (`mir2rs`) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
+Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox) and single `MIR -> unsafe Rust` backend (`mir2rs`) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
 
 Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding language features to Rattle, or a big-bang rewrite.
 
 ## Plan
 
 - **m0** was a spike through C. Its successor `mir2rs` works, as the [README](/README.md) shows.
-- **m1** makes the local toolchain (`just prove` and `just migrate`, see the [README](/README.md)) faster with a perf/bugfix `kixel-ai/rattle` fork, ships `kongest` and the Opus comb filter through `mir2rs`, proves that MoQ's two path parsers agree, and audits sans-IO `moq-net` / `kixel-net`.
+- **m1** built the local toolchain (`just prove` and `just migrate`, see the [README](/README.md)) and [dropped a performance fork of Rattle](/README.md#why-we-dont-fork-rattle) that made no proof faster. It ships `kongest` and the Opus comb filter through `mir2rs`, proves that MoQ's two path parsers agree, and audits sans-IO `moq-net` / `kixel-net`.
 - **m2** built the [native Rattle `Wait` core](/README.md#waiting), whose design `kio` is to adopt while the crate stays here as a reference, and [ported moq's wire codecs](/README.md#wire-codecs): `kixel-net-core` (`path`/`identity`/`node`/`rate`) and the sans-IO part of `moq-net` below its `route`, which follows in Stage 3 `kixel-net-route`.
 - **m3** upgrades `mir2rs` (codegen performance, 32-bit/`armv7` support, data-carrying enums, `CopyWrapper` slices, and zero-copy `Vec<u8>`), optimizes and re-evaluates `kongest` against `moq`'s oracle, ports and proves Stages 3–4 of [`rattle/PORTING.md`](/rattle/PORTING.md) (`kixel-net-route`, `rangemap`, single-owner `StreamSlab`/`SliceRef`, and `moq-model-data`) as sans-IO single-owner (`&mut self`) native Rattle crates behind Rust's `moq-tokio`/`moq-uring` runtimes and `moq`'s `0.23` `rust2-ffi`/`rust2-wasm` FFI/JS layers, and runs empirical trials on `kuic` and `moq-auth` (deferring Stage 5 `moq-model-state` until Stages 3–4 validate).
 
@@ -23,4 +23,4 @@ Rules for every port:
 - **MoQ's public API may change** where a newtype or the `Wait` API says what a function needs; caller panics inside callbacks abort the process since Rattle has no unwinding.
 - **Every platform goes through `rustc`.** `mir2rs` computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit, `wasm32` and `armv7`.
 - **Test a theorem before proving it**, by brute force on the real code, and test stand-in contracts differentially against the real Rust crates they model.
-- **Keep the trust base explicit:** use the perf/bugfix fork and pre-checked stdlib bundle for fast iteration, and re-check published verdicts with the unpatched upstream judge and a fresh empty cache.
+- **Keep the trust base explicit:** prove with Anthropic's unpatched Rattle, pinned with its pre-checked stdlib bundle, and start every step without AnTT's cache.

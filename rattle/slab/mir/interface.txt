@@ -6,11 +6,20 @@ public_type slab::arena::GroupId {
     send
     sync
 }
+public_type slab::cache::TrackId {
+    derive "Clone"
+    derive "Copy"
+    field "slot" "u32" private
+    field "serial" "u64" private
+    send
+    sync
+}
 public_type slab::cache::Frame {
     derive "Clone"
     derive "Copy"
     field "first" "u32" private
     field "end" "u32" private
+    field "finished" "bool" private
     send
     sync
 }
@@ -24,11 +33,18 @@ public_fn "slab::cache::impl-Frame::end" {
     receiver "&self" "slab::cache::Frame"
     result "u32"
 }
+public_fn "slab::cache::impl-Frame::is_finished" {
+    on "Frame" "slab::cache::Frame"
+    receiver "&self" "slab::cache::Frame"
+    result "bool"
+}
 public_type slab::cache::Cache {
     derive "Drop"
     field "store" "StreamSlab" private
     field "arena" "Arena" private
     field "tracks" "Vec<Track>" private
+    field "closed" "Vec<u32>" private
+    field "serial" "u64" private
     field "next" "u32" private
     ghost "held"
     send
@@ -65,18 +81,24 @@ public_fn "slab::cache::impl-Cache::advance" {
 public_fn "slab::cache::impl-Cache::open" {
     on "Cache" "slab::cache::Cache"
     receiver "&mut self" "slab::cache::Cache"
-    result "Option<u32>"
+    result "Option<TrackId>" "slab::cache::TrackId"
 }
 public_fn "slab::cache::impl-Cache::close" {
     on "Cache" "slab::cache::Cache"
     receiver "&mut self" "slab::cache::Cache"
-    parameter "u32"
+    parameter "TrackId" "slab::cache::TrackId"
 }
 public_fn "slab::cache::impl-Cache::begin" {
     on "Cache" "slab::cache::Cache"
     receiver "&mut self" "slab::cache::Cache"
-    parameter "u32"
+    parameter "TrackId" "slab::cache::TrackId"
     result "Option<GroupId>" "slab::arena::GroupId"
+}
+public_fn "slab::cache::impl-Cache::contains" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&self" "slab::cache::Cache"
+    parameter "GroupId" "slab::arena::GroupId"
+    result "bool"
 }
 public_fn "slab::cache::impl-Cache::append" {
     on "Cache" "slab::cache::Cache"
@@ -135,6 +157,11 @@ public_fn "slab::cache::impl-Cache::resize" {
     parameter "u64"
     clause "ensures"
 }
+public_fn "slab::cache::impl-Cache::trim" {
+    on "Cache" "slab::cache::Cache"
+    receiver "&mut self" "slab::cache::Cache"
+    clause "ensures"
+}
 public_fn "slab::cache::impl-Cache::expire" {
     on "Cache" "slab::cache::Cache"
     receiver "&mut self" "slab::cache::Cache"
@@ -160,13 +187,12 @@ public_fn "slab::store::impl-SliceRef::len" {
 }
 public_type slab::store::StreamSlab {
     derive "Drop"
-    field "slabs" "Vec<Slab>" private invariant
+    field "slabs" "Vec<Slab>" private
     field "free" "Vec<u32>" private
     field "stream" "Option<u32>" private
     field "small" "Option<u32>" private
-    field "size" "u32" private invariant
+    field "size" "u32" private
     field "limit" "u32" private
-    ghost "even"
     send
     sync
     drop "slab::store::StreamSlab::impl-Drop::drop"

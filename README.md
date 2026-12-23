@@ -407,7 +407,7 @@ It runs 2% to 7% more instructions than `kio` to wake all, 46% to 50% more for t
 
 ## Slabs
 
-[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs).
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a fixed number of slabs, so a write that finds none evicts for one, also below the capacity. `trim` and `resize` give the memory of unread slabs back.
 
 ```rust
 let mut store = StreamSlab::new(64 * 1024, 16);
@@ -422,7 +422,7 @@ assert_eq!(store.get(&reader), Some(&b"hello"[..]));
 | **No slab is used again while someone reads it.** Its count is exactly the `SliceRef`s that are out, plus those that were lost, which only keep it | **Proven** ([`Accounts`](rattle/slab/specs/Lib.antt)) |
 | **Published bytes don't change.** Whatever one call writes, evicts or gives back, every other `SliceRef` has the same bytes as before | **Proven** (`Unmoved`) |
 | Each write adds the bytes it was given, and a read returns them | **Proven** for the store, and for a write to a frame |
-| The cache loses no `SliceRef`, so it never keeps a slab that nobody reads | **Proven** (`AllOut`) |
+| The cache loses no `SliceRef`, so a slab that none of its groups is in can be used again | **Proven** (`AllOut`) |
 | Eviction, expiry and shrinking spare each track's newest group and those with a pin, and the sums of what the groups cost are exact | **Proven** (`Spares` and `Tallied`) |
 | No panic, no overflow and no index out of bounds, and each function ends | **Proven**, for a 32-bit and a 64-bit `usize` |
 | The translation does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer and wasm32, and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/slab/tests/interpreter.rs) to the store gets the same |
@@ -431,7 +431,7 @@ assert_eq!(store.get(&reader), Some(&b"hello"[..]));
 
 Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reason: emptying a slab that has readers, a reader that nobody counts, writing over the last published byte, writing one byte too many, lending more than a piece has, losing pieces, and evicting a group with a pin. Without proofs, each gives other answers than the interpreter.
 
-**What isn't ported.** moq's cache also has budgets for each session, floors and holds of its readers, encoders, wakers, and dropping the front of a group that still grows. Those work on the state of tracks and groups, which is [a later stage](rattle/PORTING.md#5-recommended-bottom-up-port-order). A pin here also outlasts expiry, unlike in moq, since the kernel may still send from the group.
+**What isn't ported.** moq's cache also has budgets for each session, floors and holds of its readers, encoders, wakers, and dropping the front of a group that still grows. Those work on the state of tracks and groups, which is [a later stage](rattle/PORTING.md#5-recommended-bottom-up-port-order). A pin here also outlasts expiry, unlike in moq, since the kernel may still send from the group. And moq has no slabs to run out of, so evicting for one is ours, and only [tested](slab/tests/cache.rs).
 
 `just slab-bench` compares the store with moq's two ways to share a growing frame: [`segment.rs`](slab/benches/moq/segment.rs), which has `unsafe`, and [`safe.rs`](slab/benches/moq/safe.rs), which copies for each reader. Both are moq's code, only formatted. moq also takes a lock around each call, which isn't counted. On a shared Xeon 6973P-C, in 64 KiB slabs:
 

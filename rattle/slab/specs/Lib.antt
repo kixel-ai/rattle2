@@ -61,9 +61,6 @@ Ready slabs index need =
     (slab : store-Slab) × (get_elem? slabs index ≡ Some slab) × (slab.published + need ≤ length slab.bytes)
         × (slab.readers + 1 < 2 ^ 32)
 
-abbrev pub Even : ℕ → List store-Slab → Type 0
-Even size slabs = (i : ℕ) (slab : store-Slab) → get_elem? slabs i ≡ Some slab → length slab.bytes ≡ size
-
 -- ---- What a group counts for
 
 -- Eviction spares a track's newest group, and those with a pin.

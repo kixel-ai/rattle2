@@ -206,6 +206,15 @@ out_released slabs slabs' first all pieces others x at is release accounts stays
 pub spares_still : (slabs : Slabs) (groups : Groups) → Spares slabs groups slabs groups
 spares_still slabs groups i group at _ = (at, unmoved slabs group.frames.pieces)
 
+-- The slabs changed, and the pieces are as before.
+pub out_moved : (slabs slabs' : Slabs) (groups : Groups) → Follows slabs [] slabs' → AllOut slabs groups → AllOut slabs' groups
+out_moved slabs slabs' groups follows out = (follows None (pieces_of groups) out).0
+
+pub spares_moved : (slabs slabs' : Slabs) (groups : Groups) → Follows slabs [] slabs' → AllOut slabs groups
+    → Spares slabs groups slabs' groups
+spares_moved slabs slabs' groups follows out i group at _ =
+    (at, of_group _ groups i group at (follows None (pieces_of groups) out).1)
+
 pub spares_then : (a b c : Slabs) (ga gb gc : Groups) → Spares a ga b gb → Spares b gb c gc → Spares a ga c gc
 spares_then a b c ga gb gc one two i group at is =
     let first = one i group at is in

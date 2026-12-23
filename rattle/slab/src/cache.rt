@@ -12,14 +12,28 @@ use std::collections::VecDeque;
 /// How many groups a write looks at to pay its debt.
 const EVICT_SCAN: usize = 4;
 
+/// How many dead entries a track's order may have for sure.
+const ORDER_SLACK: usize = 16;
+
+/// Bookkeeping of a frame's end.
+const FRAME_COST: u64 = std::mem::size_of::<u32>() as u64;
+
 /// After how many bytes a track pays even if it starts no group.
 const SETTLE_BYTES: u64 = 256 * 1024;
+
+/// A track, until it is closed. No later track has the same one.
+#[derive(Clone, Copy)]
+pub struct TrackId {
+    slot: u32,
+    serial: u64,
+}
 
 /// The chunks of one frame, by their numbers in the group.
 #[derive(Clone, Copy)]
 pub struct Frame {
     first: u32,
     end: u32,
+    finished: bool,
 }
 
 impl Frame {
@@ -32,14 +46,23 @@ impl Frame {
     pub fn end(&self) -> u32 {
         self.end
     }
+
+    /// Whether it has all of its chunks.
+    #[total]
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
 }
 
 #[derive(Drop)]
 struct Track {
+    serial: u64,
     is_open: bool,
     edge: Option<GroupId>,
     /// All others, in the order in which they are tried.
     order: VecDeque<GroupId>,
+    /// How long that gets before the entries of evicted groups are dropped.
+    longest: usize,
     debt: u64,
     written: u64,
 }
@@ -63,6 +86,8 @@ pub struct Cache {
     store: StreamSlab,
     arena: Arena,
     tracks: Vec<Track>,
+    closed: Vec<u32>,
+    serial: u64,
     /// The slot that `expire` looks at next.
     next: u32,
     ghost held: { specs.AllOut store.slabs arena.groups },
@@ -72,7 +97,14 @@ impl Cache {
     /// At most `slabs` slabs of `slab_size` bytes. Groups are evicted to keep what they cost near `capacity`.
     #[total]
     pub fn new(slab_size: u32, slabs: u32, capacity: u64) -> Cache {
-        Cache { store: StreamSlab::new(slab_size, slabs), arena: Arena::new(capacity), tracks: Vec::new(), next: 0 }
+        Cache {
+            store: StreamSlab::new(slab_size, slabs),
+            arena: Arena::new(capacity),
+            tracks: Vec::new(),
+            closed: Vec::new(),
+            serial: 0,
+            next: 0,
+        }
     }
 
     /// What all groups cost: their bytes and their bookkeeping.
@@ -99,19 +131,35 @@ impl Cache {
         self.arena.advance(tick);
     }
 
-    /// A new track. `None` after 2^32 of them.
+    /// A new track. `None` if 2^32 are open.
     #[total]
-    pub fn open(&mut self) -> Option<u32> {
-        let track = u32::try_from(self.tracks.len()).ok()?;
-        self.tracks.push(Track { is_open: true, edge: None, order: VecDeque::new(), debt: 0, written: 0 });
-        Some(track)
+    pub fn open(&mut self) -> Option<TrackId> {
+        let serial = self.serial;
+        self.serial = serial.checked_add(1)?;
+        let order = VecDeque::new();
+        let track = Track { serial, is_open: true, edge: None, order, longest: ORDER_SLACK, debt: 0, written: 0 };
+        if let Some(slot) = self.closed.pop() {
+            if let Some(old) = self.tracks.get_mut(slot as usize) {
+                if !old.is_open {
+                    *old = track;
+                    return Some(TrackId { slot, serial });
+                }
+            }
+        }
+        let slot = u32::try_from(self.tracks.len()).ok()?;
+        self.tracks.push(track);
+        Some(TrackId { slot, serial })
     }
 
     /// Evicts all of a track, but what has a pin only once that is gone.
     #[total]
-    pub fn close(&mut self, track: u32) {
-        let Some(state) = self.tracks.get_mut(track as usize) else { return };
+    pub fn close(&mut self, track: TrackId) {
+        let Some(state) = self.tracks.get_mut(track.slot as usize) else { return };
+        if !state.is_open || state.serial != track.serial {
+            return;
+        }
         state.is_open = false;
+        self.closed.push(track.slot);
         if let Some(edge) = state.edge.take() {
             state.order.push_back(edge);
         }
@@ -126,10 +174,12 @@ impl Cache {
 
     /// Starts a track's next group. The one before it may be evicted from now on.
     #[total]
-    pub fn begin(&mut self, track: u32) -> Option<GroupId> {
-        if !self.tracks.get(track as usize)?.is_open {
+    pub fn begin(&mut self, track: TrackId) -> Option<GroupId> {
+        let state = self.tracks.get(track.slot as usize)?;
+        if !state.is_open || state.serial != track.serial {
             return None;
         }
+        let track = track.slot;
         let cost = Arena::overhead();
         let stamp = self.arena.pool().stamp(0);
         let id = self.arena.begin(Meta { track, edge: true, closed: false, pins: 0, cost, stamp })?;
@@ -140,24 +190,67 @@ impl Cache {
                 self.arena.set(before, Meta { edge: false, ..meta });
             }
         }
+        self.forget(track);
         self.wrote(track, cost);
         self.settle(track);
         Some(id)
     }
 
+    /// Whether the group is still here.
+    #[total]
+    pub fn contains(&self, id: GroupId) -> bool {
+        self.arena.meta(id).is_some()
+    }
+
     /// Adds to the frame at a group's end, and returns how many of the bytes it took. It is less than all of them at the
-    /// end of a slab, and 0 if the group is gone or there is no room.
+    /// end of a slab. If all slabs have readers, it evicts for one, so it is 0 only if the group is gone, or if eviction
+    /// spares all that is left.
     #[total]
     pub fn append(&mut self, id: GroupId, bytes: &[u8]) -> u32 {
+        if bytes.is_empty() {
+            return 0;
+        }
+        'room: for _ in 0..=self.arena.slots() {
+            let count = self.try_append(id, bytes);
+            if count > 0 {
+                return count;
+            }
+            if !self.contains(id) || !self.reclaim() {
+                break;
+            }
+        }
+        0
+    }
+
+    /// Adds a whole frame, in one piece, and evicts as `append` does. False also if it is larger than a slab.
+    #[total]
+    pub fn push(&mut self, id: GroupId, bytes: &[u8]) -> bool {
+        if !self.store.fits(bytes.len()) {
+            return false;
+        }
+        'room: for _ in 0..=self.arena.slots() {
+            if self.try_push(id, bytes) {
+                return true;
+            }
+            if !self.contains(id) || !self.reclaim() {
+                break;
+            }
+        }
+        false
+    }
+
+    #[total]
+    fn try_append(&mut self, id: GroupId, bytes: &[u8]) -> u32 {
         let Some(frames) = self.arena.frames_mut(id) else { return 0 };
         let written = write(&mut self.store, frames, bytes);
-        self.grew(id, written.cost);
+        if written.count > 0 {
+            self.grew(id, written.cost);
+        }
         written.count
     }
 
-    /// Adds a whole frame, in one piece. False if the group is gone, or there is no room.
     #[total]
-    pub fn push(&mut self, id: GroupId, bytes: &[u8]) -> bool {
+    fn try_push(&mut self, id: GroupId, bytes: &[u8]) -> bool {
         let Some(frames) = self.arena.frames_mut(id) else { return false };
         let Some(cost) = write_whole(&mut self.store, frames, bytes) else { return false };
         self.grew(id, cost);
@@ -170,20 +263,21 @@ impl Cache {
         let Some(frames) = self.arena.frames_mut(id) else { return false };
         let Ok(end) = u32::try_from(frames.pieces.len()) else { return false };
         frames.ends.push(end);
+        self.grew(id, FRAME_COST);
         true
     }
 
-    /// The chunks of a frame. The last frame may still grow.
+    /// The chunks of a frame, which may still grow if it isn't finished. `None` if it has none yet.
     #[total]
     pub fn frame(&self, id: GroupId, index: u32) -> Option<Frame> {
         let frames = self.arena.frames(id)?;
         let index = index as usize;
         let first = if index == 0 { 0 } else { *frames.ends.get(index - 1)? };
-        let end = match frames.ends.get(index) {
-            Some(end) => *end,
-            None => u32::try_from(frames.pieces.len()).ok()?,
-        };
-        Some(Frame { first, end })
+        if let Some(end) = frames.ends.get(index) {
+            return Some(Frame { first, end: *end, finished: true });
+        }
+        let end = u32::try_from(frames.pieces.len()).ok()?;
+        if end > first { Some(Frame { first, end, finished: false }) } else { None }
     }
 
     /// The bytes of a chunk.
@@ -243,6 +337,15 @@ impl Cache {
                 track += 1;
             }
         }
+        self.trim();
+    }
+
+    /// Frees the slabs that no group is in, such as after `expire`.
+    #[total]
+    pub fn trim(&mut self)
+        ensures { specs.Spares self.old.store.slabs self.old.arena.groups self.new.store.slabs self.new.arena.groups }
+    {
+        self.store.trim();
     }
 
     /// Looks at the next `scan` groups, and evicts those that nobody used since `since`. It spares what `kept` does.
@@ -252,19 +355,59 @@ impl Cache {
         ensures { specs.Spares self.old.store.slabs self.old.arena.groups self.new.store.slabs self.new.arena.groups }
     {
         let mut gone = 0;
-        let mut left = scan;
+        let mut left = scan.min(self.arena.slots());
         let limit = since.saturating_mul(4);
         'scan: while left > 0 {
             left -= 1;
-            let slot = if self.next < self.arena.slots() { self.next } else { 0 };
-            self.next = slot.saturating_add(1);
-            if let Some(meta) = self.arena.at(slot) {
-                if meta.stamp < limit && self.evict(slot) > 0 {
-                    gone += 1;
-                }
+            if self.step(limit) {
+                gone += 1;
             }
         }
         gone
+    }
+
+    /// Looks at the next group, and evicts it if it was stamped before `limit`. Returns whether it did.
+    #[total]
+    fn step(&mut self, limit: u64) -> bool
+        ensures { specs.Spares self.old.store.slabs self.old.arena.groups self.new.store.slabs self.new.arena.groups }
+    {
+        let slot = if self.next < self.arena.slots() { self.next } else { 0 };
+        self.next = slot.saturating_add(1);
+        let Some(meta) = self.arena.at(slot) else { return false };
+        meta.stamp < limit && self.evict(slot) > 0
+    }
+
+    /// Evicts one more group for its slabs, though the bytes are within the capacity. It is one that wasn't used since
+    /// the average, and there is one unless eviction spares all.
+    #[total]
+    fn reclaim(&mut self) -> bool {
+        let Some(average) = self.arena.pool().average() else { return false };
+        'round: for _ in 0..self.arena.slots() {
+            if self.step(average.saturating_add(1)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Drops the entries of evicted groups once the order is twice as long as it was without them.
+    #[total]
+    fn forget(&mut self, track: u32) {
+        let Some(state) = self.tracks.get_mut(track as usize) else { return };
+        if state.order.len() < state.longest {
+            return;
+        }
+        let mut order = std::mem::replace(&mut state.order, VecDeque::new());
+        let mut live = VecDeque::new();
+        'entries: while let Some(id) = order.pop_front() {
+            if self.arena.meta(id).is_some() {
+                live.push_back(id);
+            }
+        }
+        if let Some(state) = self.tracks.get_mut(track as usize) {
+            state.longest = live.len().saturating_mul(2).max(ORDER_SLACK);
+            state.order = live;
+        }
     }
 
     /// What is above the capacity and could go.
@@ -296,7 +439,8 @@ impl Cache {
         let Some(meta) = self.arena.meta(id) else { return };
         let stamp = self.arena.pool().stamp(WRITE_BOOST).max(meta.stamp);
         self.arena.set(id, Meta { cost: meta.cost.saturating_add(cost), stamp, ..meta });
-        if self.wrote(meta.track, cost) >= SETTLE_BYTES {
+        // Another track may have its slot by now.
+        if !meta.closed && self.wrote(meta.track, cost) >= SETTLE_BYTES {
             self.settle(meta.track);
         }
     }
@@ -413,7 +557,7 @@ fn write_whole(store: &mut StreamSlab, frames: &mut Frames, bytes: &[u8]) -> Opt
     let before = u32::try_from(frames.pieces.len()).ok()?;
     let end = before.checked_add(1)?;
     let piece = store.append_whole(bytes)?;
-    let cost = piece.len() as u64 + std::mem::size_of::<SliceRef>() as u64;
+    let cost = piece.len() as u64 + std::mem::size_of::<SliceRef>() as u64 + FRAME_COST;
     frames.pieces.push(piece);
     frames.ends.push(end);
     Some(cost)

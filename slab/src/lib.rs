@@ -29,16 +29,18 @@
 )]
 
 use bytes::Bytes;
-pub use slab::{Cache, Frame, GroupId, SliceRef, StreamSlab};
+pub use slab::{Cache, Frame, GroupId, SliceRef, StreamSlab, TrackId};
 
 /// Copies a piece out, for a caller that needs an owner. Only here do the slabs meet `Bytes`.
 pub fn piece_bytes(store: &StreamSlab, piece: &SliceRef) -> Option<Bytes> {
     store.get(piece).map(Bytes::copy_from_slice)
 }
 
-/// Copies a frame of a cached group out, all its chunks in one.
+/// Copies a frame of a cached group out, all its chunks in one. `None` until the frame is finished.
 pub fn frame_bytes(cache: &Cache, group: GroupId, index: u32) -> Option<Bytes> {
-    let frame = cache.frame(group, index)?;
+    let frame = cache
+        .frame(group, index)
+        .filter(|frame| frame.is_finished())?;
     let mut chunks = frame.first()..frame.end();
     if chunks.len() == 1 {
         return cache

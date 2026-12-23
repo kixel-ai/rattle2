@@ -1,11 +1,13 @@
 //! What the cache evicts, compared with a plain model of moq's policy that sums over all groups again each time. The
 //! proofs say nothing about which groups go, only that kept ones don't.
 
-use rattle_slab::{Cache, GroupId};
+use rattle_slab::{Cache, GroupId, TrackId, frame_bytes};
 use std::collections::VecDeque;
 
 const GROUP: u64 = 96;
 const PIECE: u64 = 12;
+const FRAME: u64 = 4;
+const SLACK: usize = 16;
 const SETTLE: u64 = 256 * 1024;
 
 #[derive(Default)]
@@ -30,6 +32,7 @@ struct Track {
     is_closed: bool,
     edge: Option<usize>,
     order: VecDeque<usize>,
+    longest: usize,
     debt: u64,
     written: u64,
 }
@@ -103,6 +106,7 @@ impl Model {
             self.tracks[track].order.push_back(before);
             self.groups[before].is_edge = false;
         }
+        self.forget(track);
         self.tracks[track].written += GROUP;
         self.settle(track);
         true
@@ -113,14 +117,28 @@ impl Model {
         if !it.is_live {
             return false;
         }
-        it.cost += len + PIECE;
+        let cost = len + PIECE + FRAME;
+        it.cost += cost;
         it.stamp = it.stamp.max(self.tick * 4 + 1);
+        // Its slot may be another track's by now.
+        if it.is_closed {
+            return true;
+        }
         let track = it.track;
-        self.tracks[track].written += len + PIECE;
+        self.tracks[track].written += cost;
         if self.tracks[track].written >= SETTLE {
             self.settle(track);
         }
         true
+    }
+
+    /// Drops the entries of evicted groups now and then.
+    fn forget(&mut self, track: usize) {
+        let track = &mut self.tracks[track];
+        if track.order.len() >= track.longest.max(SLACK) {
+            track.order.retain(|group| self.groups[*group].is_live);
+            track.longest = 2 * track.order.len();
+        }
     }
 
     fn settle(&mut self, track: usize) {
@@ -238,10 +256,12 @@ fn run(seed: u64, steps: usize, largest: usize) -> usize {
     };
     let mut ids: Vec<GroupId> = Vec::new();
     let mut bytes: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut tracks: Vec<TrackId> = Vec::new();
     for _ in 0..4 {
-        cache.open().expect("a track");
+        tracks.push(cache.open().expect("a track"));
         model.tracks.push(Track::default());
     }
+    let mut closed: Vec<usize> = Vec::new();
     let mut evicted = 0;
     for step in 0..steps {
         // Mostly the newest ones.
@@ -249,7 +269,7 @@ fn run(seed: u64, steps: usize, largest: usize) -> usize {
         match (random.below(20), picked) {
             (0..5, _) | (_, None) => {
                 let track = random.below(4);
-                let id = cache.begin(track as u32);
+                let id = cache.begin(tracks[track]);
                 assert_eq!(id.is_some(), model.begin(track));
                 if let Some(id) = id {
                     ids.push(id);
@@ -296,8 +316,21 @@ fn run(seed: u64, steps: usize, largest: usize) -> usize {
                 let track = random.below(4);
                 // One stays, so that writes go on.
                 if track > 0 {
-                    cache.close(track as u32);
-                    model.close(track);
+                    cache.close(tracks[track]);
+                    if !model.tracks[track].is_closed {
+                        model.close(track);
+                        closed.push(track);
+                    }
+                }
+            }
+            (18, _) if random.below(4) == 0 => {
+                // The new track is in the old one's slot, and the old id stays closed.
+                if let Some(track) = closed.pop() {
+                    let stale =
+                        std::mem::replace(&mut tracks[track], cache.open().expect("a slot"));
+                    model.tracks[track] = Track::default();
+                    assert!(cache.begin(stale).is_none(), "it was closed");
+                    cache.close(stale);
                 }
             }
             (18, _) => {}
@@ -315,7 +348,7 @@ fn run(seed: u64, steps: usize, largest: usize) -> usize {
         for (group, id) in ids.iter().enumerate() {
             let is_live = model.groups[group].is_live;
             assert_eq!(
-                cache.frame(*id, 0).is_some(),
+                cache.contains(*id),
                 is_live,
                 "seed {seed}, step {step}, group {group}"
             );
@@ -328,7 +361,7 @@ fn run(seed: u64, steps: usize, largest: usize) -> usize {
         }
         for (index, frame) in bytes[group].iter().enumerate() {
             assert_eq!(
-                rattle_slab::frame_bytes(&cache, *id, index as u32).as_deref(),
+                frame_bytes(&cache, *id, index as u32).as_deref(),
                 Some(&frame[..])
             );
         }
@@ -356,7 +389,7 @@ fn large_groups_pay_between() {
 fn writes_keep_it_near_the_capacity() {
     const CAPACITY: u64 = 100_000;
     let mut cache = Cache::new(4096, 1000, CAPACITY);
-    let tracks: Vec<u32> = (0..8).map(|_| cache.open().expect("a track")).collect();
+    let tracks: Vec<TrackId> = (0..8).map(|_| cache.open().expect("a track")).collect();
     let groups = if cfg!(miri) { 300 } else { 3000 };
     let mut most = 0;
     for step in 0..groups {
@@ -370,7 +403,88 @@ fn writes_keep_it_near_the_capacity() {
     assert!(most > CAPACITY, "nothing had to go");
     // What each track writes between two payments may be on top.
     assert!(
-        most < CAPACITY + 8 * 2 * (GROUP + 4 * (250 + PIECE)),
+        most < CAPACITY + 8 * 2 * (GROUP + 4 * (250 + PIECE + FRAME)),
         "{most}"
     );
+}
+
+/// Frames of 40 KB fill 64 KB slabs badly, so the slabs run out while the bytes are far below the capacity.
+#[test]
+fn evicts_for_a_slab() {
+    let mut cache = Cache::new(64 << 10, 4, 1 << 30);
+    let track = cache.open().expect("a track");
+    let mut last = None;
+    for step in 0..40 {
+        let group = cache.begin(track).expect("a group");
+        let frame = vec![step; 40_000];
+        if step % 2 == 0 {
+            assert!(cache.push(group, &frame), "frame {step}");
+        } else {
+            let mut left = &frame[..];
+            while !left.is_empty() {
+                let count = cache.append(group, left) as usize;
+                assert_ne!(count, 0, "frame {step}");
+                left = &left[count..];
+            }
+            assert!(cache.finish(group));
+        }
+        assert_eq!(frame_bytes(&cache, group, 0).as_deref(), Some(&frame[..]));
+        last = Some(group);
+    }
+    assert!(cache.allocated() <= 4 * (64 << 10));
+    // Nothing goes for a frame that no slab can take.
+    let used = cache.used();
+    assert!(!cache.push(last.expect("a group"), &[0; (64 << 10) + 1]));
+    assert_eq!(cache.used(), used);
+}
+
+/// A full cache refuses a write only if all is kept, and then nothing is lost.
+#[test]
+fn a_pin_keeps_its_slab() {
+    let mut cache = Cache::new(8, 2, 1 << 20);
+    let track = cache.open().expect("a track");
+    let first = cache.begin(track).expect("a group");
+    assert!(cache.push(first, b"firstone"));
+    assert!(cache.pin(first));
+    let second = cache.begin(track).expect("a group");
+    assert!(cache.push(second, b"secondly"));
+    assert!(!cache.push(second, b"!"));
+    assert_eq!(cache.append(second, b"!"), 0);
+    assert_eq!(
+        frame_bytes(&cache, first, 0).as_deref(),
+        Some(&b"firstone"[..])
+    );
+    cache.unpin(first);
+    assert!(cache.push(second, b"!"));
+    assert!(!cache.contains(first));
+    assert_eq!(
+        frame_bytes(&cache, second, 0).as_deref(),
+        Some(&b"secondly"[..])
+    );
+}
+
+/// What was evicted goes back to the heap, and can be allocated again.
+#[test]
+fn a_shrink_frees_slabs() {
+    let mut cache = Cache::new(1024, 64, 1 << 20);
+    let track = cache.open().expect("a track");
+    for _ in 0..32 {
+        let group = cache.begin(track).expect("a group");
+        assert!(cache.push(group, &[1; 1000]));
+    }
+    assert_eq!(cache.allocated(), 32 * 1024);
+    cache.resize(0);
+    assert_eq!(cache.allocated(), 1024);
+    for _ in 0..32 {
+        let group = cache.begin(track).expect("a group");
+        assert!(cache.push(group, &[2; 1000]));
+        assert_eq!(
+            frame_bytes(&cache, group, 0).as_deref(),
+            Some(&[2; 1000][..])
+        );
+    }
+    cache.close(track);
+    assert_eq!(cache.used(), 0);
+    cache.trim();
+    assert_eq!(cache.allocated(), 0);
 }

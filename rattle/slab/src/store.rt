@@ -81,7 +81,6 @@ pub struct StreamSlab {
     small: Option<u32>,
     size: u32,
     limit: u32,
-    ghost even: { specs.Even size slabs },
 }
 
 impl StreamSlab {
@@ -96,7 +95,17 @@ impl StreamSlab {
     /// Bytes on the heap for payload: exactly the slabs.
     #[total]
     pub fn allocated(&self) -> u64 {
-        (self.slabs.len() as u64).saturating_mul(self.size as u64)
+        let mut all: u64 = 0;
+        'slabs: for slab in self.slabs.iter() {
+            all = all.saturating_add(slab.bytes.len() as u64);
+        }
+        all
+    }
+
+    /// Whether `append_whole` can ever take so many bytes.
+    #[total]
+    pub(crate) fn fits(&self, len: usize) -> bool {
+        len <= self.size as usize
     }
 
     /// Publishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.
@@ -247,16 +256,22 @@ impl StreamSlab {
         Some(SliceRef { slab: index, offset, len: count })
     }
 
-    /// Frees the slabs at the end that nobody reads.
+    /// Frees the bytes of each slab that nobody reads.
     #[total]
     pub fn trim(&mut self)
         ensures { specs.Follows self.old.slabs [] self.new.slabs }
     {
-        'idle: while let Some(last) = self.slabs.last() {
-            if last.readers > 0 {
-                return;
+        self.stream = None;
+        self.small = None;
+        self.free = Vec::new();
+        'slabs: for index in 0..u32::try_from(self.slabs.len()).unwrap_or(u32::MAX) {
+            if let Some(slab) = self.slabs.get_mut(index as usize) {
+                if slab.readers == 0 {
+                    slab.bytes = Vec::new();
+                    slab.published = 0;
+                    self.free.push(index);
+                }
             }
-            self.slabs.pop();
         }
     }
 
@@ -325,6 +340,9 @@ impl StreamSlab {
         'reuse: while let Some(index) = self.free.pop() {
             if let Some(slab) = self.slabs.get_mut(index as usize) {
                 if slab.readers == 0 {
+                    if slab.bytes.len() < self.size as usize {
+                        slab.bytes = Vec::zeroed(self.size as usize);
+                    }
                     slab.published = 0;
                     return Some(index);
                 }

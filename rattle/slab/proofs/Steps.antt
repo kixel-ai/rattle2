@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use
     ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, same_or_not
-from Rattle.slab.specs use Accounts, AllHeld, Even, Follows, Held, Unmoved, content, cut, readers_of
+from Rattle.slab.specs use Accounts, AllHeld, Follows, Held, Unmoved, content, cut, readers_of
 from Rattle.slab.types use store-Slab, store-SliceRef
 from native.List use
     drop-append, drop-append_of_le, drop-drop, drop-take, drop_left, get_elem?, length-append, length-set, length-take, length-take_of_le, set,
@@ -155,7 +155,7 @@ pub some_reader : (slabs : Slabs) (s : store-Slab) (piece : store-SliceRef) (los
     → get_elem? slabs piece.slab ≡ Some s → Accounts slabs lost (piece ∷ pieces) → 1 ≤ s.readers
 some_reader slabs s piece lost pieces at accounts = omega (readers_one piece pieces, accounts.0 piece.slab s at)
 
--- ---- A slab more, or one less
+-- ---- A slab more
 
 pub all_front : (slabs more : Slabs) (pieces : Pieces) → AllHeld slabs pieces
     → AllHeld (slabs ++ more) pieces × Unmoved slabs (slabs ++ more) pieces
@@ -193,30 +193,6 @@ pushed slabs t lost pieces fresh accounts =
       (λ k far. accounts.1 k (omega (length-append slabs [ t ], far))),
       moved.0), moved.1)
 
-all_fewer : (slabs : Slabs) (n : ℕ) (pieces : Pieces) → n + 1 ≡ length slabs → readers_of n pieces ≡ 0 → AllHeld slabs pieces
-    → AllHeld (take n slabs) pieces × Unmoved slabs (take n slabs) pieces
-all_fewer _ _ [] _ _ _ = (_, _)
-all_fewer slabs n (piece ∷ rest) long none held =
-    let inside = at_bound slabs piece.slab held.0.1 in
-    let other : piece.slab ≢ n = λ e. grind in
-    let same = at_take slabs n piece.slab (omega (other, inside, long)) in
-    let others = all_fewer slabs n rest long (omega none) held.1 in
-    (((held.0.0, same ∙ held.0.1, held.0.2), others.0), (ap (cut piece) same, others.1))
-
-pub popped : (slabs : Slabs) (n : ℕ) (s : store-Slab) (lost : Lost) (pieces : Pieces) → n + 1 ≡ length slabs → get_elem? slabs n ≡ Some s
-    → s.readers ≡ 0 → Accounts slabs lost pieces
-    → Accounts (take n slabs) lost pieces × Unmoved slabs (take n slabs) pieces
-popped slabs n s lost pieces long at idle accounts =
-    let moved = all_fewer slabs n pieces long (omega (accounts.0 n s at, idle)) accounts.2 in
-    ((λ k slab found.
-        let inside : k < length (take n slabs) = at_bound (take n slabs) k found in
-        let below : k < n = grind (length-take) in
-        accounts.0 k slab (sym (at_take slabs n k below) ∙ found),
-      (λ k far.
-        let there : (k ≡ n) ⊎ (length slabs ≤ k) = omega (length-take n slabs, long, far) in
-        elim there [ inl e ↦ (rw e (omega (accounts.0 n s at, idle))) | inr more ↦ accounts.1 k more ]),
-      moved.0), moved.1)
-
 -- ---- One step after another
 
 pub unmoved : (slabs : Slabs) (pieces : Pieces) → Unmoved slabs slabs pieces
@@ -235,27 +211,6 @@ follows_then a b c new one two lost pieces accounts =
     let first = one lost pieces accounts in
     let second = two lost pieces first.0 in
     (second.0, unmoved_then a b c pieces first.1 second.1)
-
--- ---- Every slab is of one size
-
-pub even_set : (size : ℕ) (slabs : Slabs) (i : ℕ) (s t : store-Slab) → get_elem? slabs i ≡ Some s → length t.bytes ≡ length s.bytes
-    → Even size slabs → Even size (set slabs i t)
-even_set size slabs i s t at same even k slab found =
-    elim (at_set slabs i k t found) [ inl here ↦ grind (here.1, same, even i s at) | inr other ↦ even k slab other.1 ]
-
-pub even_push : (size : ℕ) (slabs : Slabs) (t : store-Slab) → length t.bytes ≡ size → Even size slabs → Even size (slabs ++ [ t ])
-even_push size slabs t same even k slab found =
-    let split : (k < length slabs) ⊎ (length slabs ≤ k) = omega in
-    elim split [
-      | inl inside ↦ even k slab (sym (at_front slabs [ t ] k inside) ∙ found)
-      | inr behind ↦ ap (λ it. length it.bytes) (sym (last_is slabs t k slab behind found)) ∙ same
-      ]
-
-pub even_take : (size : ℕ) (slabs : Slabs) (n : ℕ) → Even size slabs → Even size (take n slabs)
-even_take size slabs n even k slab found =
-    let inside : k < length (take n slabs) = at_bound (take n slabs) k found in
-    let below : k < n = grind (length-take) in
-    even k slab (sym (at_take slabs n k below) ∙ found)
 
 -- ---- What a write leaves
 

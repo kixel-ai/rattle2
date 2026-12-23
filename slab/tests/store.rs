@@ -72,13 +72,18 @@ fn a_frame_is_in_chunks() {
     let mut cache = Cache::new(4, 8, 1 << 20);
     let track = cache.open().expect("a track");
     let group = cache.begin(track).expect("a group");
+    assert!(cache.frame(group, 0).is_none(), "no chunk yet");
     let mut left = &b"hello world"[..];
     while !left.is_empty() {
         let count = cache.append(group, left) as usize;
         assert_ne!(count, 0);
         left = &left[count..];
     }
+    let grows = cache.frame(group, 0).expect("chunks");
+    assert!(!grows.is_finished());
+    assert_eq!(frame_bytes(&cache, group, 0), None, "it may still grow");
     assert!(cache.finish(group));
+    assert!(cache.frame(group, 0).is_some_and(|it| it.is_finished()));
     assert!(cache.push(group, b"next"));
     assert!(cache.push(group, b""));
     assert!(!cache.push(group, b"more than a slab"));
@@ -88,5 +93,5 @@ fn a_frame_is_in_chunks() {
     );
     assert_eq!(frame_bytes(&cache, group, 1).as_deref(), Some(&b"next"[..]));
     assert_eq!(frame_bytes(&cache, group, 2).as_deref(), Some(&b""[..]));
-    assert_eq!(frame_bytes(&cache, group, 4), None);
+    assert_eq!(frame_bytes(&cache, group, 3), None);
 }

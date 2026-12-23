@@ -24,7 +24,7 @@ wait-precondition|wait|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.u
 wait-leak|wait|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 slab-saturating|slab|interpreter|debug|ops.rs|format!("{a}.saturating_{name}({b})")|format!("{a}.wrapping_{name}({b})")|left == right
 slab-precondition|slab|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
-slab-bounds|slab|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|left == right
+slab-bounds|slab|interpreter|debug|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|unsafe precondition
 slab-leak|slab|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 comb-float|comb|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
 comb-precondition|comb|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
@@ -58,6 +58,8 @@ plant() {
 	PY
 	cd "$copy"
 	export CARGO_TARGET_DIR=$copy/target
+	# With more threads, chance decides which of two crashes is the one that is reported.
+	export RUST_TEST_THREADS=1
 	configs=() arguments=(test --no-fail-fast)
 	read -ra selected <<<"$test"
 	arguments+=(--test "${selected[@]}")

@@ -2,7 +2,7 @@
 //! answers 0 as soon as a byte differs from it.
 
 use crate::arena::GroupId;
-use crate::cache::Cache;
+use crate::cache::{Cache, TrackId};
 use crate::store::{SliceRef, StreamSlab};
 
 #[total]
@@ -157,7 +157,9 @@ struct Written {
 /// What `cache` has of a group: `None` if it is evicted, or if a byte is wrong.
 #[total]
 fn matches(cache: &Cache, group: &Written) -> Option<bool> {
-    let _ = cache.frame(group.id, 0)?;
+    if !cache.contains(group.id) {
+        return None;
+    }
     let mut wanted = group.wanted.as_slice();
     for chunk in 0..=u32::MAX {
         let Some(found) = cache.chunk(group.id, chunk) else { return Some(wanted.is_empty()) };
@@ -173,7 +175,7 @@ fn matches(cache: &Cache, group: &Written) -> Option<bool> {
     Some(false)
 }
 
-/// Does what the bytes say to a cache of 8 slabs of 64 bytes, and 3 tracks.
+/// Does what the bytes say to a cache of 8 slabs of 64 bytes, and 3 tracks. A track that is closed is followed by another.
 #[total]
 pub fn cache_cases(bytes: &[u8]) -> u64 {
     let mut cache = Cache::new(64, 8, 600);
@@ -181,20 +183,26 @@ pub fn cache_cases(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     let mut tick: u64 = 0;
     let mut rest = bytes;
+    let mut tracks: Vec<TrackId> = Vec::new();
     for _ in 0..3 {
-        cache.open();
+        if let Some(track) = cache.open() {
+            tracks.push(track);
+        }
     }
     for it in bytes.iter() {
         let number = (*it / 16) as usize;
         rest = rest.split_at(rest.len().min(1)).1;
         let source = payload(rest, number * 5);
         let answer = match *it % 16 {
-            0 | 1 | 2 => match cache.begin(number as u32 % 4) {
-                Some(id) => {
-                    groups.push(Written { id, wanted: Vec::new(), pins: 0 });
-                    1
-                }
-                None => 0,
+            0 | 1 | 2 => match tracks.get(number % 4) {
+                Some(track) => match cache.begin(*track) {
+                    Some(id) => {
+                        groups.push(Written { id, wanted: Vec::new(), pins: 0 });
+                        1
+                    }
+                    None => 0,
+                },
+                None => 1000,
             },
             3 | 4 | 5 => match groups.last_mut() {
                 Some(group) => {
@@ -251,8 +259,21 @@ pub fn cache_cases(bytes: &[u8]) -> u64 {
                 0
             }
             13 => cache.expire(tick, number as u32) as u64,
-            14 if number > 13 => {
-                cache.close(number as u32 % 2);
+            14 if number > 13 => match tracks.get(number % 2) {
+                Some(track) => {
+                    let old = *track;
+                    cache.close(old);
+                    let is_gone = cache.begin(old).is_none();
+                    if let Some(new) = cache.open() {
+                        tracks.push(new);
+                        tracks.swap_remove(number % 2);
+                    }
+                    is_gone as u64
+                }
+                None => 1000,
+            },
+            14 if number == 13 => {
+                cache.trim();
                 0
             }
             14 => {
@@ -261,7 +282,10 @@ pub fn cache_cases(bytes: &[u8]) -> u64 {
             }
             _ => match groups.get(number) {
                 Some(group) => match cache.frame(group.id, 1) {
-                    Some(frame) => (frame.first() as u64).wrapping_mul(1000).wrapping_add(frame.end() as u64),
+                    Some(frame) => {
+                        let chunks = (frame.first() as u64).wrapping_mul(1000).wrapping_add(frame.end() as u64);
+                        chunks.wrapping_mul(2).wrapping_add(frame.is_finished() as u64)
+                    }
                     None => 1000,
                 },
                 None => 1001,

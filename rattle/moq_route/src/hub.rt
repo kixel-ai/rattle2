@@ -366,10 +366,11 @@ impl Hubs {
             }
             27 => {
                 let (at, key) = self.end(script)?;
-                match script.below(4) {
+                match script.below(5) {
                     0 => self.hub(at)?.goaway(key),
                     1 => self.hub(at)?.stale(key, true),
                     2 => self.hub(at)?.stale(key, false),
+                    3 => self.hub(at)?.leave(key),
                     _ => self.hub(at)?.finished(key),
                 }
             }

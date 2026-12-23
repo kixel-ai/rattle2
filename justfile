@@ -96,6 +96,10 @@ slab-bench mode *args:
 rangemap-bugs: toolchain
     quest gate python3 -I rattle/rangemap/bugs.py
 
+# Check that Rattle refuses planted bugs in rattle/kongest. `just kongest` proves it.
+kongest-bugs: toolchain
+    quest gate python3 -I rattle/kongest/bugs.py
+
 # Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
 comb-bugs: toolchain
     quest gate python3 -I rattle/comb/bugs.py

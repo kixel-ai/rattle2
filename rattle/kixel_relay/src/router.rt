@@ -7,10 +7,11 @@ use kio::clock::Instant;
 use kixel_net::{Identity, Path};
 use kixel_route::claim::Of;
 use kixel_route::{
-    Best, Broadcast, Claim, Event, Hop, Id, Key, MAX_HOPS, Msg, Next, NodeName, Queued, Reader, Rev, Shown,
+    Broadcast, Claim, Event, Hop, Id, Key, MAX_HOPS, Msg, Next, NodeName, Queued, Reader, Rev, Shown,
 };
 
-use crate::peer::{Ended, Gone, Heard, Known, Loose, Peer, Source, Ways};
+use crate::peer::{Ended, Gone, Known, Loose, Peer, Source, Ways};
+use crate::table::Routes;
 
 /// How long a reader shows a claim unavailable before offline: the longest path a route may take, times a hop's delay,
 /// since a reroute settles within that.
@@ -49,11 +50,8 @@ pub struct Way {
 /// One node's router.
 #[derive(Clone, Drop)]
 pub struct Router {
-    pub(crate) me: NodeName,
-    /// The Node ID it announces the claims it took over a marked link under: `me` with the Marked bit, whose route is
-    /// marked from the start, so no such claim ever crosses another marked link while every neighbour still gets each
-    /// copy whole.
-    pub(crate) me_marked: NodeName,
+    /// Its own name, and the routes it heard, uses and sent.
+    pub(crate) routes: Routes,
     /// Whether it carries claims between its peers, as a relay does: one that does names itself in the chain of every
     /// claim it takes from, or tells, a peer it exchanges no routes with. An application publishing its own claims names
     /// itself in no chain.
@@ -67,7 +65,6 @@ pub struct Router {
     pub(crate) routing: BTreeSet<Key>,
     /// Routing neighbours that newly asked, owed every route as it stands.
     pub(crate) fresh: BTreeSet<Key>,
-    pub(crate) heard: BTreeMap<NodeName, BTreeMap<Key, Heard>>,
     /// The heard routes whose path holds each hop, ended or not.
     pub(crate) rx_hops: BTreeMap<Hop, BTreeMap<Key, BTreeSet<NodeName>>>,
     /// The heard routes whose path joins each pair of relays, as the floor files them.
@@ -88,7 +85,6 @@ pub struct Router {
     pub(crate) draining: BTreeSet<NodeName>,
     /// Forwarding nodes whose route changed since the neighbours were last told.
     pub(crate) stale: BTreeSet<NodeName>,
-    pub(crate) best: BTreeMap<NodeName, Best>,
     /// What each forwarding node's usable routes give the ways to its claims.
     pub(crate) ways: BTreeMap<NodeName, Ways>,
     /// The forwarding nodes whose last selected route was marked, kept while no route reaches them and their claims stay
@@ -140,8 +136,7 @@ impl Router {
     /// A node with no sessions, naming itself `me`, whose reader waits `debounce` before showing a lost claim offline.
     pub fn new(me: NodeName, debounce: Duration) -> Router {
         Router {
-            me,
-            me_marked: me.as_marked(),
+            routes: Routes::new(me),
             forwards: true,
             debounce,
             now: Instant::ZERO,
@@ -149,7 +144,6 @@ impl Router {
             peers: BTreeMap::new(),
             routing: BTreeSet::new(),
             fresh: BTreeSet::new(),
-            heard: BTreeMap::new(),
             rx_hops: BTreeMap::new(),
             rx_pairs: BTreeMap::new(),
             live: BTreeMap::new(),
@@ -160,7 +154,6 @@ impl Router {
             loose: Loose::default(),
             draining: BTreeSet::new(),
             stale: BTreeSet::new(),
-            best: BTreeMap::new(),
             ways: BTreeMap::new(),
             marks: BTreeSet::new(),
             tx_hops: BTreeMap::new(),
@@ -188,8 +181,17 @@ impl Router {
     }
 
     /// How this node names itself on a path.
-    pub fn me(&self) -> NodeName {
-        self.me
+    pub fn me(&self) -> NodeName
+        ensures { result ≡ self.now.routes.me }
+    {
+        self.routes.me()
+    }
+
+    /// The Node ID it announces the claims it took over a marked link under: `me` with the Marked bit, whose route is
+    /// marked from the start, so no such claim ever crosses another marked link while every neighbour still gets each
+    /// copy whole.
+    pub(crate) fn me_marked(&self) -> NodeName {
+        self.routes.me().as_marked()
     }
 
     /// Whether every restatement ended with nothing pending, rather than at its bound.
@@ -204,8 +206,10 @@ impl Router {
     }
 
     /// Whether `origin` is one of this node's own identities.
-    pub(crate) fn is_self(&self, origin: NodeName) -> bool {
-        origin == self.me || origin == self.me_marked
+    pub(crate) fn is_self(&self, origin: NodeName) -> bool
+        ensures { result ≡ specs.is_own self.now.routes.me origin }
+    {
+        self.routes.is_self(origin)
     }
 
     /// What to send, with every route as it stands now: a burst of input is read first.

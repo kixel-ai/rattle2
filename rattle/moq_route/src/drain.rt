@@ -68,6 +68,7 @@ pub fn run(bytes: &[u8]) -> Vec<u8> {
                 }
             }
             4 | 5 => drains.advance(script.duration()),
+            6 => drains.leave(),
             _ => {}
         }
         match drains.triggered() {
@@ -84,6 +85,7 @@ pub fn run(bytes: &[u8]) -> Vec<u8> {
             Some(Ok(goaway)) => put_goaway(&mut out, &goaway),
         }
         put_bool(&mut out, drains.is_going_away());
+        put_bool(&mut out, drains.is_sent());
         put_bool(&mut out, drains.is_draining());
         put_bool(&mut out, drains.is_demoted());
         put_changed(&mut out, drains.demoted_since(step / 8 % 2 == 0));

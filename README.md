@@ -651,13 +651,16 @@ Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reaso
 |---|---|
 | No function in [`kongest`](rattle/kongest/src) panics, overflows, divides by zero or indexes out of bounds, and no float operator gives a NaN | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
 | Every function in it ends, except `clone_box`, which copies a controller behind a `dyn` | **Proven** |
-| The port does what moq's `kongest` does | **Tested.** Both give the same answers to 1.8 million calls, from a [simulated bottleneck](parity/kongest/src/simulate.rs) that runs each controller on 12 paths. Of six planted mistakes in the port, five fail that test. A 1% change to how fast the delay detector's threshold falls passes it |
+| BBR3's window is never below 4 datagrams, nor CUBIC's below 2. BBR3's send quantum is 1,200 bytes to 64 KiB | **Proven** |
+| A bucket never holds more than its burst, and holds no credit while it is in debt. At a given rate, a packet only leaves once all before it are paid for. The time to earn some bytes is rounded up, by less than a nanosecond | **Proven** |
+| Rattle would see it if one of these didn't hold | **Tested.** It refuses [14 planted bugs](rattle/kongest/bugs.py), each in the function that has it |
+| The port does what moq's `kongest` does | **Tested.** Both give the same answers to 2.2 million calls, from a [simulated bottleneck](parity/kongest/src/simulate.rs) that runs each controller on 14 paths. Of six planted mistakes in the port, five fail that test. A 1% change to how fast the delay detector's threshold falls passes it |
 | [`kio::clock::Instant`](rattle/kio) and [`rand_pcg`](rattle/rand_pcg) stand in for the real crates | **Tested** against them on [557 calls](parity/stand_ins.txt). Three planted mistakes all fail that test |
 | BBR3 and CUBIC are good congestion controllers | Neither |
 
-A few things differ from moq's code. The struct that holds each bandwidth, gain or time also states how large it can be, which is what rules out a NaN. Many counters saturate where moq's would panic in a debug build. CUBIC takes an MTU of 0 as 1. Its cube root is the nearest float, where Rust's depends on the platform. `lab`'s controllers aren't ported.
+A few things differ from moq's code. The struct that holds each bandwidth, gain or time also states how large it can be, which is what rules out a NaN. Many counters saturate where moq's would panic in a debug build. CUBIC takes an MTU of 0 as 1. Its cube root is the nearest float, where Rust's depends on the platform. `lab`'s controllers aren't ported. Unlike moq's code, the port keeps what several packets or ACKs would work out again: the pacing rate in whole bytes, the burst, the bytes a delayed ACK may hold back, and CUBIC's curves.
 
-[`just kongest`](rattle/kongest.sh) proves it and makes both comparisons. `just ci` makes only the second, from what the first recorded. `just drift` lists [the files that we ported](rattle/moq.tsv) and have changed on moq's `main` since.
+[`just kongest`](rattle/kongest.sh) proves it and makes both comparisons, and `just kongest-bugs` plants the bugs. `just ci` makes only the second, from what the first recorded. `just drift` lists [the files that we ported](rattle/moq.tsv) and have changed on moq's `main` since.
 
 ### Inside moq
 
@@ -675,21 +678,28 @@ We ran that in a copy of moq at [`7274b5e`](https://github.com/moq-dev/moq/tree/
 | The same, with AddressSanitizer, but for 7 of `kuic`'s that leak in the original too | All 1,533 pass | All 1,660 pass |
 | `just rs quic-sim`, 4,096 random connections and the long comparisons | Pass | Pass |
 | `bench/cc-sim`, which compares stacks behind a bottleneck | The same scorecard | The same scorecard |
+| `kongest` and `kuic` on ARM64 Linux, in release | Not run | All 1,666 pass |
 
 - 127 tests read or write private fields of moq's, so `replace` leaves them out. Once such a test changes moq's state itself, `lockstep` stops comparing, as it does in 60 of `kongest`'s.
 - The [`_ablation`](https://github.com/moq-dev/moq/blob/7274b5ec45122df3e38b0712f8ce0416d17b1f78/rs/kongest/Cargo.toml) switches aren't ported. With one, `replace` runs moq's own BBR3. `cc-sim` sets one on each BBR3, so there only `lockstep` says anything about it.
 
-**It isn't faster.** By `swole sim`:
+**It takes fewer instructions**, by `swole sim` on x86-64:
 
 | Against moq's own | Instructions |
 |---|---|
 | `kuic`'s 166 benchmarks, whose controller does nothing, so only `Delivery` differs | -0.2% to +0.1%, median 0 |
-| 8 of those with BBR3 as moq configures it | -0.1% to +0.8%, median 0 |
-| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | -3.1% to +2.2%, median +1.4% |
+| 8 of those with BBR3 as moq configures it | -2.1% to 0%, median -1.0% |
+| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | BBR3: -30% to -16%. CUBIC: -17% to -5% |
 
-The pacer takes fewer, as nothing in it checks for overflow. BBR3's `on_ack` takes more: the translation copies whole structs where the original changes a field, and it takes an ACK's packets one by one. Each loss event allocates once, for the list of its packets.
+Most of that is not from Rattle: before the port kept those values, it took 3% fewer to 2% more. moq's own Rust could keep them too.
 
-**So moq keeps its own `kongest`**, and `lockstep` checks it against the translation. To ship the translation instead, moq's next breaking release would have to say:
+- With one packet an ACK, BBR3 but for its pacer goes from 13.1 to 8.6 million. The rate sample stays a local, and the bandwidth's product with the ACK delay is only worked out when one of the two changes.
+- Its pacer's `delay` goes from 5.3 to 3.6 million. It divides 64 bits, not 128, whenever they are enough, and a new burst is only worked out for a new rate.
+- BBR3's gain is smallest with 64 packets an ACK, where less of the work is on ACKs.
+- CUBIC gains least with one packet an ACK, as it then still works out its curves for each packet.
+- Each loss event allocates once, for the list of its packets, where the original never does. The benchmark's executable has 10% more code.
+
+**So moq keeps its own `kongest`**, to get the same optimizations by hand, and `lockstep` checks it against the translation. To ship the translation instead, moq's next breaking release would have to say:
 
 - `kongest`, and all that uses it, no longer compiles for 32-bit targets but wasm32 and armv7. moq ships its CLI and its Android library for armv7, where we test `kongest` alone and not inside moq.
 - `kio::clock::Instant` gets `to_nanos` and `from_nanos`, which only `kio` has now.
@@ -700,7 +710,7 @@ The pacer takes fewer, as nothing in it checks for overflow. BBR3's `on_ack` tak
 
 ## Wire codecs
 
-moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
+moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
 
 | Claim | How we know |
 |---|---|
@@ -750,8 +760,11 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 | No route that follows the rule meets a node twice or crosses more than 32, even if every node acts on old news, and no relay is twice on a claim's chain | **Proven** [of the rule](rattle/kixel_route/proofs/Rule.antt): `walk-has-no-loop`, `walk-is-short` and `adopted-has-no-loop` |
 | No link improves a route, and one that costs something makes it worse | **Proven** of the rule. It's what `kixel-net`'s Agda proof of convergence needs of it |
 | Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. But [its rule is ours](#the-rule-of-the-agda-proof) |
-| `below`, `below_set` and `has_below` find what a scan of the whole map does | **Proven**. The other lookups by prefix are only **tested**, against `kixel-net`'s and some a scan ([quest](quest/m3/kixel-net-route.md)) |
-| The router and the node keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end, don't panic and keep no route through themselves that a neighbour sent ([quest](quest/m3/kixel-net-route.md)) |
+| Every lookup by prefix finds what a scan of the whole map does | **Proven** of [all seven](rattle/kixel_route/src/prefix.rt), for any map or set. So is that no `Path` ends in a `\` that escapes, since such a text would have nothing below it. Beyond that, only what `Path::new` makes is **proven** to be a valid path: of the other ways to make one, it's **tested** |
+| The router's steps for a route are the rule: what it may use of a neighbour's, the least of those by its order, and what it offers on | **Proven** of [`usable`, `reselect` and `offer_for`](rattle/kixel_relay/src/routes.rt) |
+| No route that a router heard, uses or sent leads through itself or crosses more than 32 nodes | **Proven**, always: it's an invariant of [`Routes`](rattle/kixel_relay/src/table.rt), which owns them all. A route it sent ends with this node, which is on it nowhere else, unless as its own marked identity, where that route starts |
+| The router takes these steps whenever it should, its 15 or so indexes agree, and a neighbour is sent what `Routes` says it was | **Tested** |
+| The router's steps for a claim, and the node, keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end and don't panic |
 | Restating claims stops because nothing is left, and not after its limit of turns | **Tested**: `Router::is_settled`. `kixel-net` has no limit |
 | All of it does the same as `kixel-net` and `moq-net` | **Tested** by `just route`: 500,000 random scripts for each of five parts. They reach 96% of the router's lines, 91% of the node's and 89% of the outbox's |
 
@@ -765,7 +778,7 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 | [`AgdaRoute.antt`](rattle/kixel_route/proofs/AgdaRoute.antt) and [`AgdaClaim.antt`](rattle/kixel_route/proofs/AgdaClaim.antt) are Agda's rule | **Tested**. [`agda.py`](rattle/agda.py) writes them from `Route.agda`, `Claim.agda` and `Increasing.agda`, and refuses what it doesn't know. What Agda's libraries and `Order.agda` define is [by hand](rattle/kixel_route/proofs/Agda.antt). The translation gives Agda's result in all 649 cases that tie the proof to `kixel-net`'s router |
 | Our rule for a route is that one: a node's own, each step, and the better of two | **Proven** for [every route that nodes can hold](rattle/kixel_route/proofs/BridgeRoute.antt), of any length and over any link |
 | Our rule for a claim is that one: given by its publisher or across a grant, taken over a route in a domain, and the better of two | **Proven** for [every claim within the limits below](rattle/kixel_route/proofs/BridgeClaim.antt) |
-| The code's steps are our rule | **Proven**, as above. That the router calls them as the rule says is **tested** |
+| The code's steps are our rule | **Proven**, as above. For a route, so are the router's own steps. That it takes them whenever it should is **tested** |
 
 The proofs that the rules are equal assume, and don't show of the router, that:
 
@@ -782,9 +795,9 @@ Agda has no unavailable claims, so nothing here speaks of those. Its down links 
 
 **The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
-**It sees mistakes.** `just route-bugs` plants 17 bugs. Rattle refuses 12, such as offering a route to a relay that is on it, or taking one that leads through this one. The other five, such as a router that never says which session closed, are proven all the same, and the recorded scripts find each. They miss three of the 12: a path at the longest length, a session closed at exactly its floor, which another map refuses too, and a count of what waits that overflows. A loop with no end isn't run.
+**It sees mistakes.** `just route-bugs` plants 38 bugs. Rattle refuses 29, such as offering a route to a relay that is on it, or taking one that leads through this one. The other nine, such as a router that never says which session closed or forgets that it is leaving one, are proven all the same, and the recorded scripts find each. They miss nine of the 29, such as a path at the longest length, moving to a route that is no better than the one in use, and offering a route back to the neighbour that it came from. Two more aren't run: a loop with no end, and one that only drops what a function asks of its caller.
 
-`kixel-net` has since added leaving a session for another, which this [doesn't have](quest/m5/kixel-relay-leave.md).
+**Leaving a session** for another to the same peer ranks its routes last at both ends, and names neither node as draining to the rest of the mesh. That the routes over a session marked as being left rank as draining, those it gives and those it is offered, is **proven**, as part of the router's steps above. That leaving marks the session, says so at once and names no node is **tested**, by those scripts and four of the bugs.
 
 ## Groups and frames
 
@@ -902,6 +915,7 @@ just slab-bugs                  # check that Rattle refuses planted bugs in ratt
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
+just kongest-bugs               # check that Rattle refuses planted bugs in it
 just drift                      # list what changed in moq since we ported it
 just mir                        # prove what we ship as Rust again, and rewrite their MIR and answers (or name some: just mir moq_wire)
 just wire                       # compare the wire codecs with moq's own crates on random inputs

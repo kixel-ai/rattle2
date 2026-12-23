@@ -661,6 +661,14 @@ impl Node {
         self.flush();
     }
 
+    /// This side is leaving the session: every route over it, either way, ranks below everything else, without naming
+    /// either node draining to the mesh.
+    pub fn leave(&mut self, key: Key) {
+        self.router.leave(key);
+        self.note(Some(key));
+        self.flush();
+    }
+
     /// The peer turned stale, or live again: while stale, what it gave ranks below everything else.
     pub fn stale(&mut self, key: Key, stale: bool) {
         self.router.stale(key, stale);

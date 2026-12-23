@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # armv7.sh [CARGO_ARGUMENTS...]
 #
-# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_wire` and the runtime on 32-bit
-# ARM, in QEMU, and checks that it refuses `spike`, which Rattle proved only for x86-64. With arguments, it only runs cargo for that target.
+# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_wire`, `kuic_base` and the runtime
+# on 32-bit ARM, in QEMU, and checks that it refuses `spike`, which Rattle proved only for x86-64. With arguments, it only
+# runs cargo for that target.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -17,7 +18,7 @@ ulimit -c 0
 if [ $# -gt 0 ]; then exec cargo "$@" --target "$target"; fi
 
 # Rust's `rangemap`, which ours is compared with, has the same name.
-crates=(boundary comb rangemap@0.0.0 slab rattle-slab wait rattle-wait hls kongest moq_wire)
+crates=(boundary comb rangemap@0.0.0 slab rattle-slab wait rattle-wait hls kongest moq_wire kuic_base)
 packages=("${crates[@]/#/-p}")
 cargo build "${packages[@]}" --target armv7-unknown-linux-gnueabihf
 if output=$(cargo build -p spike --target "$target" 2>&1); then

@@ -1,0 +1,326 @@
+//! A set of stream offsets, which may have very many ranges, for `kuic`'s streams.
+
+use rangemap::runs::Runs;
+use std::collections::btree_map;
+use std::iter::FusedIterator;
+use std::marker::Model;
+use std::ops::Range;
+
+/// Ranges in order. There is a gap between any two. It needs no heap until it has a second range, and then keeps its
+/// tree until it is empty.
+#[derive(Drop)]
+pub enum RangeSet {
+    Empty,
+    One {
+        start: u64,
+        end: u64,
+        ghost ordered: { start < end },
+    },
+    Tree {
+        /// `rangemap`'s runs have their last number, and not the one after it.
+        runs: Runs<()>,
+        ghost keeps: { specs.Tree runs },
+        ghost apart: { specs.Apart (specs.halves runs) },
+    },
+}
+
+impl Model for RangeSet {
+    ghost Value = { specs.Intervals };
+    ghost Empty = { [] };
+    ghost One = { λ start end. [ (start, end) ] };
+    ghost Tree = { λ runs. specs.halves runs };
+}
+
+impl RangeSet {
+    #[total]
+    pub fn new() -> RangeSet
+        ensures { result ≡ [] }
+    {
+        RangeSet::Empty
+    }
+
+    /// How many ranges there are.
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+        ensures apart { specs.Apart self.now }
+    {
+        match self {
+            RangeSet::Empty => 0,
+            RangeSet::One { start: _start, .. } => 1,
+            RangeSet::Tree { runs } => runs.len(),
+        }
+    }
+
+    #[total]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        match self {
+            RangeSet::Empty => true,
+            RangeSet::One { .. } => false,
+            RangeSet::Tree { runs } => runs.is_empty(),
+        }
+    }
+
+    #[total]
+    pub fn contains(&self, x: u64) -> bool
+        ensures { result ≡ specs.covers self.now x }
+    {
+        match self {
+            RangeSet::Empty => false,
+            RangeSet::One { start, end } => *start <= x && x < *end,
+            RangeSet::Tree { runs } => runs.get(x).is_some(),
+        }
+    }
+
+    /// Adds numbers, and says whether any is new.
+    #[total]
+    pub fn insert(&mut self, x: Range<u64>) -> bool
+        ensures { specs.Inserts (x.start, x.end) self.old self.new result }
+        ensures apart { specs.Apart self.new }
+    {
+        let Range { start, end } = x;
+        match self {
+            RangeSet::Empty => {
+                if end <= start {
+                    return false;
+                }
+                *self = RangeSet::One { start, end };
+            }
+            RangeSet::One { start: first, end: last } => {
+                if end <= start || *first <= start && end <= *last {
+                    return false;
+                }
+                if start <= *last && *first <= end {
+                    *self = RangeSet::One { start: start.min(*first), end: end.max(*last) };
+                } else {
+                    *self = two((*first, *last), (start, end));
+                }
+            }
+            RangeSet::Tree { runs } => {
+                return insert(runs, start, end);
+            }
+        }
+        true
+    }
+
+    /// Takes out numbers, and says whether any was there.
+    #[total]
+    pub fn remove(&mut self, x: Range<u64>) -> bool
+        ensures { specs.Removes (x.start, x.end) self.old self.new result }
+        ensures apart { specs.Apart self.new }
+    {
+        let Range { start, end } = x;
+        match self {
+            RangeSet::Empty => return false,
+            RangeSet::One { start: first, end: last } => {
+                let (first, last) = (*first, *last);
+                if end <= start || last <= start || end <= first {
+                    return false;
+                }
+                *self = if first < start && end < last {
+                    two((first, start), (end, last))
+                } else if first < start {
+                    RangeSet::One { start: first, end: start }
+                } else if end < last {
+                    RangeSet::One { start: end, end: last }
+                } else {
+                    RangeSet::Empty
+                };
+            }
+            RangeSet::Tree { runs } => {
+                if !remove(runs, start, end) {
+                    return false;
+                }
+                if runs.is_empty() {
+                    *self = RangeSet::Empty;
+                }
+            }
+        }
+        true
+    }
+
+    /// The smallest number.
+    #[total]
+    pub fn min(&self) -> Option<u64>
+        ensures { result ≡ specs.first_start self.now }
+    {
+        match self {
+            RangeSet::Empty => None,
+            RangeSet::One { start, .. } => Some(*start),
+            RangeSet::Tree { runs } => Some(*runs.iter().next()?.0),
+        }
+    }
+
+    /// Takes out the first range.
+    #[total]
+    pub fn pop_min(&mut self) -> Option<Range<u64>>
+        ensures {
+            elim result [
+                Some it ↦ (self.old ≡ (it.start, it.end) ∷ self.new) × it.start < it.end
+                | None ↦ (self.old ≡ []) × (self.new ≡ [])
+            ]
+        }
+    {
+        match self {
+            RangeSet::Empty => None,
+            RangeSet::One { start, end } => {
+                let first = *start..*end;
+                *self = RangeSet::Empty;
+                Some(first)
+            }
+            RangeSet::Tree { runs } => {
+                let (start, (last, ())) = runs.pop_first()?;
+                if runs.is_empty() {
+                    *self = RangeSet::Empty;
+                }
+                Some(start..last + 1)
+            }
+        }
+    }
+
+    /// The ranges that share a number with this one, in order.
+    #[total]
+    pub fn overlapping(&self, x: Range<u64>) -> Overlapping<'_>
+        ensures { result ≡ cond (ltb x.start x.end) (specs.meeting (x.start, x.end) self.now) [] }
+    {
+        let Range { start, end } = x;
+        if end <= start {
+            return Overlapping::One(None);
+        }
+        match self {
+            RangeSet::Empty => Overlapping::One(None),
+            RangeSet::One { start: first, end: last } => {
+                Overlapping::One(if *first < end && start < *last { Some((*first, *last)) } else { None })
+            }
+            RangeSet::Tree { runs } => Overlapping::Many { runs: runs.overlapping(start, end - 1) },
+        }
+    }
+}
+
+#[total]
+fn insert(runs: &mut Runs<()>, start: u64, end: u64) -> bool
+    requires keeps { specs.Tree runs.old × specs.Apart (specs.halves runs.old) }
+    ensures { specs.Inserts (start, end) (specs.halves runs.old) (specs.halves runs.new) result }
+    ensures keeps { specs.Tree runs.new × specs.Apart (specs.halves runs.new) }
+{
+    if end <= start {
+        return false;
+    }
+    if let Some((_, run)) = runs.get(start) && run.0 >= end - 1 {
+        return false;
+    }
+    runs.insert(start, end - 1, ());
+    true
+}
+
+#[total]
+fn remove(runs: &mut Runs<()>, start: u64, end: u64) -> bool
+    requires keeps { specs.Tree runs.old × specs.Apart (specs.halves runs.old) }
+    ensures { specs.Removes (start, end) (specs.halves runs.old) (specs.halves runs.new) result }
+    ensures keeps { specs.Tree runs.new × specs.Apart (specs.halves runs.new) }
+{
+    if end <= start {
+        return false;
+    }
+    if runs.overlapping(start, end - 1).next().is_none() {
+        return false;
+    }
+    runs.remove(start, end - 1);
+    true
+}
+
+/// A tree of two ranges, the first of which may be after the second.
+#[total]
+fn two(a: (u64, u64), b: (u64, u64)) -> RangeSet
+    requires ordered { a.0 < a.1 × b.0 < b.1 }
+    requires apart { a.1 < b.0 ⊎ b.1 < a.0 }
+    ensures { (key : ℕ) → specs.covers result key ≡ specs.within a key || specs.within b key }
+    ensures apart { specs.Apart result }
+{
+    let mut runs = Runs::new();
+    runs.insert(a.0, a.1 - 1, ());
+    runs.insert(b.0, b.1 - 1, ());
+    RangeSet::Tree { runs }
+}
+
+/// Ranges, in order.
+#[derive(Drop)]
+pub enum Overlapping<'a> {
+    One(Option<(u64, u64)>),
+    Many {
+        runs: btree_map::Range<'a, u64, (u64, ())>,
+        ghost fits: { specs.AllFit (2 ^ 64 - 1) runs },
+    },
+}
+
+impl<'a> Model for Overlapping<'a> {
+    ghost Value = { specs.Intervals };
+    ghost One = { λ it. elim it [ Some it ↦ [ it ] | None ↦ [] ] };
+    ghost Many = { λ runs. specs.halves runs };
+}
+
+impl<'a> Iterator for Overlapping<'a> {
+    type Item = Range<u64>;
+
+    ghost next_gives = { specs.Lifted (specs.YieldsFirstBy λ it. (it.start, it.end)) };
+    ghost remaining = { specs.from_first λ it. (it.start, it.end) };
+
+    #[total]
+    fn next(&mut self) -> Option<Range<u64>> {
+        match self {
+            Overlapping::One(one) => {
+                let (start, end) = one.take()?;
+                Some(start..end)
+            }
+            Overlapping::Many { runs } => {
+                let (start, run) = runs.next()?;
+                Some(*start..run.0 + 1)
+            }
+        }
+    }
+}
+
+impl<'a> DoubleEndedIterator for Overlapping<'a> {
+    ghost next_back_gives = { specs.Lifted (specs.YieldsLastBy λ it. (it.start, it.end)) };
+    ghost remaining_back = { specs.from_last λ it. (it.start, it.end) };
+
+    #[total]
+    fn next_back(&mut self) -> Option<Range<u64>> {
+        match self {
+            Overlapping::One(one) => {
+                let (start, end) = one.take()?;
+                Some(start..end)
+            }
+            Overlapping::Many { runs } => {
+                let (start, run) = runs.next_back()?;
+                Some(*start..run.0 + 1)
+            }
+        }
+    }
+}
+
+impl<'a> FusedIterator for Overlapping<'a> {}
+
+impl Clone for RangeSet {
+    ghost is_clone = { specs.Equal };
+
+    #[total]
+    fn clone(&self) -> RangeSet {
+        match self {
+            RangeSet::Empty => RangeSet::Empty,
+            RangeSet::One { start, end } => RangeSet::One { start: *start, end: *end },
+            RangeSet::Tree { runs } => RangeSet::Tree { runs: runs.clone() },
+        }
+    }
+}
+
+impl Default for RangeSet {
+    ghost is_default = { λ it. it ≡ [] };
+
+    #[total]
+    fn default() -> RangeSet {
+        RangeSet::new()
+    }
+}

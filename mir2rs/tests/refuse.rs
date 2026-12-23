@@ -21,9 +21,18 @@ fn refuses(statement: &str, message: &str) {
 fn constructs_without_a_rule() {
     assert!(translate("_2 = load *(_1: t0).0.1").is_ok());
 
-    refuses("_2 = neg u32 _2", "no translation for `neg`");
-    refuses("other SystemCall(1)", "no translation for `SystemCall`");
-    refuses("other ThreadSpawn", "no translation for `ThreadSpawn`");
+    refuses(
+        "_2 = neg u32 _2",
+        "no translation for the operator `Neg` on `u32`",
+    );
+    refuses(
+        "_2 = vector other swizzle",
+        "no translation for `vector swizzle`",
+    );
+    refuses(
+        "_2 = intrinsic spawn(_1, _2)",
+        "no translation for `intrinsic spawn`",
+    );
     refuses(
         "_2 = intrinsic made_up.u32(_2)",
         "no translation for `intrinsic made_up`",
@@ -66,7 +75,10 @@ fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    write("mir2rs.toml", &format!("mir = \".\"\nexports = [\"c::f\"]\n{extra}"));
+    write(
+        "mir2rs.toml",
+        &format!("mir = \".\"\nexports = [\"c::f\"]\n{extra}"),
+    );
     write("program.mir", mir);
     write("interface.txt", interface);
     write("sources.sha256", "");
@@ -99,26 +111,59 @@ fn what_a_function_asks_of_a_caller() {
 
     cannot_export("", IDENTITY, "it isn't a public function");
     cannot_export(&with("unsafe"), IDENTITY, "it is `unsafe`");
-    cannot_export(&with("clause \"requires\""), IDENTITY, "it has a `requires`");
-    cannot_export(&with("clause \"requires*\""), IDENTITY, "it has a `requires*`");
-    cannot_export(&with("clause \"ghost\""), IDENTITY, "no translation for its `ghost`");
-    cannot_export(&with("clause \"where\""), IDENTITY, "no translation for its `where`");
-    cannot_export(&with("generic \"T\""), IDENTITY, "its generic parameter or bound `T`");
+    cannot_export(
+        &with("clause \"requires\""),
+        IDENTITY,
+        "it has a `requires`",
+    );
+    cannot_export(
+        &with("clause \"requires*\""),
+        IDENTITY,
+        "it has a `requires*`",
+    );
+    cannot_export(
+        &with("clause \"ghost\""),
+        IDENTITY,
+        "no translation for its `ghost`",
+    );
+    cannot_export(
+        &with("clause \"where\""),
+        IDENTITY,
+        "no translation for its `where`",
+    );
+    cannot_export(
+        &with("generic \"T\""),
+        IDENTITY,
+        "its generic parameter or bound `T`",
+    );
 }
 
 #[test]
 fn types_that_safe_rust_cannot_give() {
     let takes = |ty: &str| function(&format!("parameter \"{ty}\"\nresult \"u32\""));
     let mir = |ty: &str| format!("fn c::f(_0: {ty}) -> u32 {{ return 0:u32 }}");
-    let dynamic = "fn c::f(_0: t1) -> u32 { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:u32 }
+    let dynamic =
+        "fn c::f(_0: t1) -> u32 { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:u32 }
         type core::object::MutDyn<t0> { variant(non_null, non_null) }";
 
-    cannot_export(&takes("u64"), &mir("u32"), "`u64` in the source is u32 in its MIR");
+    cannot_export(
+        &takes("u64"),
+        &mir("u32"),
+        "`u64` in the source is u32 in its MIR",
+    );
     assert!(export(&takes("f32"), &mir("f32"), "").is_ok());
-    assert!(export(&takes("MaybeNan<f32>"), &mir("maybe_nan f32"), "").is_ok());
-    cannot_export(&takes("&u8"), &mir("non_null"), "no rule for what its reference leads to");
+    assert!(export(&takes("MaybeNan<f32>"), &mir("maybe_nan_f32"), "").is_ok());
+    cannot_export(
+        &takes("&u8"),
+        &mir("non_null"),
+        "no rule for what its reference leads to",
+    );
     cannot_export(&takes("Vec<u8>"), &mir("u32"), "it has generic arguments");
-    cannot_export(&takes("fn(u8)"), &mir("non_null"), "no safe Rust type for `fn(u8)`");
+    cannot_export(
+        &takes("fn(u8)"),
+        &mir("non_null"),
+        "no safe Rust type for `fn(u8)`",
+    );
     cannot_export(
         &takes("&mut (dyn FnMut(u8) -> bool + Drop)"),
         dynamic,
@@ -139,7 +184,11 @@ fn types_whose_invariant_safe_rust_could_break() {
         let takes = function("parameter \"T\"\nresult \"u32\"");
         format!("{takes}public_type c::T {{\n{lines}\n}}\n")
     };
-    let api = export(&with("derive \"Copy\"\nfield \"n\" \"u32\" public"), mir, "");
+    let api = export(
+        &with("derive \"Copy\"\nfield \"n\" \"u32\" public"),
+        mir,
+        "",
+    );
     assert!(api.expect("a plain type").contains("pub struct T(mir::"));
 
     let takes = function("parameter \"T\"\nresult \"u32\"");
@@ -151,9 +200,17 @@ fn types_whose_invariant_safe_rust_could_break() {
     );
     cannot_export(&with("field \"n\" \"u32\" private"), mir, "it is linear");
     cannot_export(&with("derive \"Drop\""), mir, "isn't `Copy`");
-    cannot_export(&with("generic \"T\"\nderive \"Copy\""), mir, "generic parameter or bound `T`");
+    cannot_export(
+        &with("generic \"T\"\nderive \"Copy\""),
+        mir,
+        "generic parameter or bound `T`",
+    );
     let bounded = with("derive \"Copy\"") + "public_impl c \"From<u32>\" for \"T\" where\n";
-    cannot_export(&bounded, mir, "its `From<u32> for T`: no translation for its bounds");
+    cannot_export(
+        &bounded,
+        mir,
+        "its `From<u32> for T`: no translation for its bounds",
+    );
     let missing = with("derive \"Copy\"") + "public_impl c \"From<u32>\" for \"T\"\n";
     cannot_export(&missing, mir, "its MIR has 0 functions for it");
 }
@@ -166,8 +223,12 @@ fn other_crates() {
     cannot_export(&plain, mir, "the crate d, which has no interface here");
     assert!(export(&plain, mir, "[stand-ins]\nd = \"real::d\"").is_ok());
 
-    let pointers = "fn c::f(_0: u32) -> u32 { term t0 = u8 let _1: non_null _1 = call d::g(_0) return _0 }
+    let pointers =
+        "fn c::f(_0: u32) -> u32 { term t0 = u8 let _1: non_null _1 = call d::g(_0) return _0 }
         fn d::g(_0: u32) -> non_null { let _1: non_null return _1 }";
     let error = export(&plain, pointers, "[stand-ins]\nd = \"real::d\"").expect_err("a pointer");
-    assert!(error.contains("a stand-in takes and gives only numbers"), "{error}");
+    assert!(
+        error.contains("a stand-in takes and gives only numbers"),
+        "{error}"
+    );
 }

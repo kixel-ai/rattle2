@@ -3,5 +3,5 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-git ls-files -co --exclude-standard -- 'rattle/*.rt' 'rattle/*.antt' 'rattle/*.bazel*' rattle/pin.sh rattle/prove.sh rattle/cases.py |
-	LC_ALL=C sort -u | while read -r file; do if [ -f "$file" ]; then sha256sum "$file"; fi; done
+git ls-files -co --exclude-standard -- rattle/{spike,boundary,clock,mirtext} rattle/{.bazelrc,.bazelversion,MODULE.bazel,MODULE.bazel.lock,pin.sh,print.sh,cases.py} |
+	grep -v '^rattle/[a-z]*/mir/' | LC_ALL=C sort -u | xargs -d '\n' sha256sum

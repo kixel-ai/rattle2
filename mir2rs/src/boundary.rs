@@ -121,7 +121,9 @@ impl Emitter<'_, '_> {
         let shape = &interface.types[&path];
         let has = |derive: &str| shape.derives.iter().any(|it| it == derive);
         if let Some(it) = shape.generics.first() {
-            return Err(format!("no translation for its generic parameter or bound `{it}`"));
+            return Err(format!(
+                "no translation for its generic parameter or bound `{it}`"
+            ));
         }
         if let Some(field) = shape.exposed.first() {
             return Err(format!("its invariant mentions its public field `{field}`"));
@@ -129,9 +131,8 @@ impl Emitter<'_, '_> {
         if !has("Copy") {
             return Err(match has("Drop") {
                 true => "no translation for a type that isn't `Copy`".into(),
-                false => {
-                    "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`".into()
-                }
+                false => "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`"
+                    .into(),
             });
         }
 
@@ -265,7 +266,10 @@ impl Emitter<'_, '_> {
         match (own, Scalar::of(own)) {
             (Type::Unit, _) => Ok(Surface::Unit),
             (_, Some(Scalar::Bool | Scalar::Number(_))) => Ok(Surface::Scalar(self.types.name(id))),
-            _ => Err(format!("no safe Rust type for its error {}", self.types.name(id))),
+            _ => Err(format!(
+                "no safe Rust type for its error {}",
+                self.types.name(id)
+            )),
         }
     }
 
@@ -405,7 +409,9 @@ fn check_contract(signature: &Signature) -> Result<()> {
         return Err("it is `unsafe`".into());
     }
     if let Some(it) = signature.generics.first() {
-        return Err(format!("no translation for its generic parameter or bound `{it}`"));
+        return Err(format!(
+            "no translation for its generic parameter or bound `{it}`"
+        ));
     }
     for clause in &signature.clauses {
         match clause.as_str() {

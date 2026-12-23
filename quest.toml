@@ -15,24 +15,75 @@ git ls-files -z -- '*.nix' | xargs -0 -r nixfmt --check
 git ls-files -z -- '*.toml' | xargs -0 -r taplo format --check
 """
 
-[tests.mir2c]
+[tests.rust]
 tier = "gate"
 paths = [
   "Cargo.*",
   "rust-toolchain.toml",
-  "mir2c/**",
+  "generated/**",
+  "mir2rs/**",
   "python/**",
-  "rattle/spike/mir/**",
+  "rattle/**",
+  "stand-ins/**",
 ]
 run = """
+rattle/sources.sh | diff rattle/spike/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/boundary/mir/sources.sha256 -
+cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test --release -p spike -p boundary
 """
+
+# AddressSanitizer, also for leaks.
+[tests.asan]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/**",
+  "mir2rs/tests/asan.sh",
+  "rattle/*/mir/**",
+  "stand-ins/**",
+]
+run = "mir2rs/tests/asan.sh test -p spike -p boundary --tests"
+
+# The interpreter's answers have to hold for pointers of 32 bits too.
+[tests.wasm32]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/**",
+  "mir2rs/tests/wasm32.sh",
+  "rattle/*/mir/**",
+  "stand-ins/**",
+]
+run = "mir2rs/tests/wasm32.sh"
+
+# That the tests above would see a mistake in the translator.
+[tests.planted]
+tier = "gate"
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/**",
+  "mir2rs/**",
+  "rattle/*/mir/**",
+  "stand-ins/**",
+]
+run = "mir2rs/tests/planted.sh"
 
 [tests.python]
 tier = "gate"
-paths = ["Cargo.*", "rust-toolchain.toml", "python/**", "rattle/spike/mir/**"]
+paths = [
+  "Cargo.*",
+  "rust-toolchain.toml",
+  "generated/spike/**",
+  "python/**",
+  "rattle/spike/mir/**",
+]
 run = "python/test.sh"
 
 # Reads every quest and root file it links.

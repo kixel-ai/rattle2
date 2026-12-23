@@ -554,11 +554,7 @@ impl Parser {
                     _ => return self.refuse(&word),
                 };
                 self.expect("(")?;
-                return Ok(Statement::Bulk(
-                    local,
-                    bulk,
-                    self.list(")", Self::operand)?,
-                ));
+                return Ok(Statement::Bulk(local, bulk, self.list(")", Self::operand)?));
             }
             if self.takes("vector") {
                 return Ok(Statement::Vector(local, self.vector()?));

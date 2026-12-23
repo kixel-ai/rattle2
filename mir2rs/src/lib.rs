@@ -3,6 +3,11 @@
 //!
 //! Only tests check this. It refuses what it has no rule for, and names it.
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
+
 mod body;
 mod boundary;
 mod config;
@@ -12,9 +17,16 @@ mod layout;
 mod ops;
 mod parse;
 #[cfg(test)]
+#[expect(
+    dead_code,
+    improper_ctypes_definitions,
+    reason = "translations use the rest"
+)]
 mod rt;
 mod surface;
 mod syntax;
+#[cfg(test)]
+mod test;
 mod types;
 
 pub use config::generate;
@@ -30,7 +42,7 @@ const LINTS: &str = "\
 
 fn module(items: &str) -> String {
     format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::rt;\n\n\
+        "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\n\nuse crate::rt;\n\n\
          #[cfg(not(all(target_endian = \"little\", any(target_pointer_width = \"64\", target_arch = \"wasm32\"))))]\n\
          compile_error!(\"mir2rs translates for little-endian targets with 64 bits, and for wasm32\");\n\n{items}"
     )

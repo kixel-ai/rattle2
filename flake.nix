@@ -85,8 +85,8 @@
             ];
           };
           shell.packages = lib.optionals isLinux [ pkgs.bubblewrap ] ++ [
-            pkgs.clang
             pkgs.python3
+            pkgs.wasmtime
             rust2.packages.${system}.ffi
           ];
         };

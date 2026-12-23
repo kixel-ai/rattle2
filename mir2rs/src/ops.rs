@@ -119,7 +119,9 @@ pub fn unary(op: Unary, scalar: Scalar, a: &str) -> Result<String> {
             Mode::AnyNan => return no_rule("the operator", op, scalar),
         },
         // These give the operand's own type.
-        (Scalar::Number(it), Unary::LeadingZeros) => format!("{a}.leading_zeros() as {}", it.rust()),
+        (Scalar::Number(it), Unary::LeadingZeros) => {
+            format!("{a}.leading_zeros() as {}", it.rust())
+        }
         (Scalar::Number(it), Unary::TrailingZeros) => {
             format!("{a}.trailing_zeros() as {}", it.rust())
         }
@@ -189,12 +191,14 @@ pub fn binary(op: Binary, left: Scalar, right: Scalar, a: &str, b: &str) -> Resu
 }
 
 fn number_binary(op: Binary, it: Number, a: &str, b: &str) -> Result<String> {
-    let by_mode = |name: &str, mode: Mode| -> Result<String> { match mode {
-        Mode::Strict => Ok(format!("rt::Int::{name}({a}, {b})")),
-        Mode::Wrapping => Ok(format!("{a}.wrapping_{name}({b})")),
-        Mode::Saturating => Ok(format!("{a}.saturating_{name}({b})")),
-        Mode::AnyNan => no_rule("the operator", op, Scalar::Number(it)),
-    }};
+    let by_mode = |name: &str, mode: Mode| -> Result<String> {
+        match mode {
+            Mode::Strict => Ok(format!("rt::Int::{name}({a}, {b})")),
+            Mode::Wrapping => Ok(format!("{a}.wrapping_{name}({b})")),
+            Mode::Saturating => Ok(format!("{a}.saturating_{name}({b})")),
+            Mode::AnyNan => no_rule("the operator", op, Scalar::Number(it)),
+        }
+    };
     // Every mode divides only by what isn't zero.
     let divided = |name: &str, mode: Mode| -> Result<String> {
         let text = by_mode(name, mode)?;
@@ -272,14 +276,10 @@ pub fn cast(kind: Cast, from: Scalar, to: Scalar, a: &str) -> Result<String> {
         // Rust stops at the ends of the range too, and gives 0 for a NaN.
         (Cast::Saturating, Scalar::Float(_), Scalar::Number(_)) => format!("{a} as {ty}"),
         // To the nearest, and to an even one if two are.
-        (
-            Cast::Exact | Cast::Rounding,
-            Scalar::Number(_) | Scalar::Float(_),
-            Scalar::Float(_),
-        ) => format!("{a} as {ty}"),
-        (Cast::Bits, Scalar::Float(_), Scalar::Number(to))
-            if !to.is_signed && !to.is_word() =>
-        {
+        (Cast::Exact | Cast::Rounding, Scalar::Number(_) | Scalar::Float(_), Scalar::Float(_)) => {
+            format!("{a} as {ty}")
+        }
+        (Cast::Bits, Scalar::Float(_), Scalar::Number(to)) if !to.is_signed && !to.is_word() => {
             format!("{a}.to_bits()")
         }
         (Cast::Bits, Scalar::Number(from), Scalar::Float(_))
@@ -289,7 +289,9 @@ pub fn cast(kind: Cast, from: Scalar, to: Scalar, a: &str) -> Result<String> {
         }
         _ => {
             let from = from.rust();
-            return Err(format!("no translation for the cast `{kind:?}` from `{from}` to `{ty}`"));
+            return Err(format!(
+                "no translation for the cast `{kind:?}` from `{from}` to `{ty}`"
+            ));
         }
     })
 }
@@ -355,7 +357,14 @@ pub fn literal(it: Number, bits: u128) -> Result<String> {
         } else {
             ("word", "u64")
         };
-        return Ok(format!("{{ const WORD: {ty} = rt::{function}({}{wide}); WORD }}", if is_negative { value.to_string() } else { bits.to_string() }));
+        return Ok(format!(
+            "{{ const WORD: {ty} = rt::{function}({}{wide}); WORD }}",
+            if is_negative {
+                value.to_string()
+            } else {
+                bits.to_string()
+            }
+        ));
     }
     Ok(if is_negative {
         format!("({value}{ty})")

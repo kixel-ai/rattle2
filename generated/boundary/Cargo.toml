@@ -6,3 +6,6 @@ publish.workspace = true
 
 [dependencies]
 stand-ins = { workspace = true }
+
+[lints]
+workspace = true

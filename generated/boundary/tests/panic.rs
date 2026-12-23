@@ -9,7 +9,9 @@ const CHILD: &str = "RATTLE2_PANICS";
 fn a_callback_panics() {
     if std::env::var_os(CHILD).is_some() {
         let outcome = std::panic::catch_unwind(|| {
-            boundary::count_if(b"abc", &mut |it| if it == b'b' { panic!("in Rust") } else { true })
+            boundary::count_if(b"abc", &mut |it| {
+                if it == b'b' { panic!("in Rust") } else { true }
+            })
         });
         println!("it came back: {}", outcome.is_err());
         return;
@@ -22,7 +24,10 @@ fn a_callback_panics() {
         .expect("it runs");
     let (stdout, stderr) = (output.stdout, output.stderr);
     let stdout = String::from_utf8_lossy(&stdout);
-    assert!(!output.status.success() && !stdout.contains("it came back"), "{stdout}");
+    assert!(
+        !output.status.success() && !stdout.contains("it came back"),
+        "{stdout}"
+    );
     assert!(String::from_utf8_lossy(&stderr).contains("in Rust"));
     #[cfg(unix)]
     {

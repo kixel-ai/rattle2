@@ -45,12 +45,18 @@ pub const unsafe fn unreachable() -> ! {
 
 /// A number that Rattle's `usize` has room for. One that the target's doesn't stops the build.
 pub const fn word(number: u64) -> usize {
-    assert!(number as usize as u64 == number, "a number is too large for a 32-bit target");
+    assert!(
+        number as usize as u64 == number,
+        "a number is too large for a 32-bit target"
+    );
     number as usize
 }
 
 pub const fn signed_word(number: i64) -> isize {
-    assert!(number as isize as i64 == number, "a number is too large for a 32-bit target");
+    assert!(
+        number as isize as i64 == number,
+        "a number is too large for a 32-bit target"
+    );
     number as isize
 }
 
@@ -69,7 +75,10 @@ pub const fn pick_tag(narrow: u64, wide: u64) -> u64 {
 
 /// An offset that Rattle computed for its own target.
 pub const fn only_wide(offset: usize) -> usize {
-    assert!(size_of::<usize>() == 8, "a static has another layout on a 32-bit target");
+    assert!(
+        size_of::<usize>() == 8,
+        "a static has another layout on a 32-bit target"
+    );
     offset
 }
 
@@ -286,6 +295,10 @@ pub const unsafe fn zeroed<T: Copy>() -> T {
 /// # Safety
 /// The type has to be a [`Blob`], or an enum that is one.
 #[inline(always)]
+#[expect(
+    clippy::uninit_assumed_init,
+    reason = "a `Blob` is of `MaybeUninit`, which any bytes are"
+)]
 pub const unsafe fn uninit<T: Copy>() -> T {
     // SAFETY: the caller promises that any bytes are a value.
     unsafe { MaybeUninit::uninit().assume_init() }

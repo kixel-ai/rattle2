@@ -43,10 +43,7 @@ impl Int {
     }
 
     pub fn is_signed(self) -> bool {
-        matches!(
-            self,
-            Int::I8 | Int::I16 | Int::I32 | Int::I64 | Int::I128
-        )
+        matches!(self, Int::I8 | Int::I16 | Int::I32 | Int::I64 | Int::I128)
     }
 }
 

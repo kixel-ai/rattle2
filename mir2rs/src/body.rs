@@ -80,12 +80,7 @@ pub fn text(
 fn ends(statements: &[Statement]) -> bool {
     matches!(
         statements.last(),
-        Some(
-            Statement::Return(_)
-                | Statement::Abort
-                | Statement::Unreachable
-                | Statement::Exit(_)
-        )
+        Some(Statement::Return(_) | Statement::Abort | Statement::Unreachable | Statement::Exit(_))
     )
 }
 
@@ -171,7 +166,8 @@ impl Body<'_, '_, '_> {
 
     fn assign(&mut self, local: usize, value: &str, ty: Id) -> Result<()> {
         let own = self.local(local)?;
-        self.same(ty, own).map_err(|it| format!("at _{local}: {it}"))?;
+        self.same(ty, own)
+            .map_err(|it| format!("at _{local}: {it}"))?;
         self.line(&format!("_{local} = {value};"));
         Ok(())
     }
@@ -191,7 +187,11 @@ impl Body<'_, '_, '_> {
                 let place = self.place(place)?;
                 let (value, ty) = self.operand(operand)?;
                 self.same(ty, place.ty)?;
-                let method = if place.is_unaligned { "write_unaligned" } else { "write" };
+                let method = if place.is_unaligned {
+                    "write_unaligned"
+                } else {
+                    "write"
+                };
                 let pointer = self.cast(&place)?;
                 self.line(&format!("{pointer}.{method}({value});"));
             }
@@ -235,7 +235,9 @@ impl Body<'_, '_, '_> {
                 self.local(*local)?;
                 self.line("{");
                 self.depth += 1;
-                self.line(&format!("let mut storage = core::mem::MaybeUninit::<{ty}>::uninit();"));
+                self.line(&format!(
+                    "let mut storage = core::mem::MaybeUninit::<{ty}>::uninit();"
+                ));
                 self.line(&format!("_{local} = (&raw mut storage).cast::<u8>();"));
                 self.statements(body)?;
                 self.depth -= 1;
@@ -364,7 +366,10 @@ impl Body<'_, '_, '_> {
         let (size, _) = self.operand(size)?;
         let unit = self.unit();
         let (value, ty) = match bulk {
-            Bulk::Copy => (format!("core::ptr::copy::<u8>({second}, {first}, {size})"), unit),
+            Bulk::Copy => (
+                format!("core::ptr::copy::<u8>({second}, {first}, {size})"),
+                unit,
+            ),
             Bulk::CopyNonoverlapping => (
                 format!("core::ptr::copy_nonoverlapping::<u8>({second}, {first}, {size})"),
                 unit,
@@ -574,12 +579,9 @@ impl Body<'_, '_, '_> {
                 let right = self.scalar(right)?;
                 let value = ops::binary(*op, left, right, &a, &b)?;
                 let result = match op {
-                    Binary::Eq
-                    | Binary::Ne
-                    | Binary::Lt
-                    | Binary::Le
-                    | Binary::Gt
-                    | Binary::Ge => bool,
+                    Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
+                        bool
+                    }
                     Binary::ThreeWay => self.emitter.types.intern(Type::Int(Int::I8)),
                     _ => self.float_or(*ty, hint)?,
                 };
@@ -601,7 +603,10 @@ impl Body<'_, '_, '_> {
                 let (value, from) = self.operand_as(*from, operand)?;
                 let ty = self.resolve(*to)?;
                 let to_scalar = self.scalar(ty)?;
-                (ops::cast(*kind, from, to_scalar, &value)?, self.float_or(*to, hint)?)
+                (
+                    ops::cast(*kind, from, to_scalar, &value)?,
+                    self.float_or(*to, hint)?,
+                )
             }
             // The NaN has bits already. MIR lets us choose which.
             Rvalue::ChooseBits(format, operand) => {
@@ -633,8 +638,10 @@ impl Body<'_, '_, '_> {
                     _ if self.emitter.is_struct(ty)? => format!("{value}.f{index}"),
                     _ => {
                         let [narrow, wide] = self.emitter.layouts(ty)?;
-                        let offset =
-                            number(narrow.offsets[*variant][*index], wide.offsets[*variant][*index]);
+                        let offset = number(
+                            narrow.offsets[*variant][*index],
+                            wide.offsets[*variant][*index],
+                        );
                         let field = self.emitter.ty(field)?;
                         format!("rt::field::<_, {field}>(&{value}, {variant}, {offset})")
                     }
@@ -662,7 +669,11 @@ impl Body<'_, '_, '_> {
             }
             Rvalue::Load(place) => {
                 let place = self.place(place)?;
-                let method = if place.is_unaligned { "read_unaligned" } else { "read" };
+                let method = if place.is_unaligned {
+                    "read_unaligned"
+                } else {
+                    "read"
+                };
                 (format!("{}.{method}()", self.cast(&place)?), place.ty)
             }
             Rvalue::AddressOf(place) => (self.place(place)?.pointer, pointer),
@@ -684,16 +695,20 @@ impl Body<'_, '_, '_> {
             Rvalue::IsSame(left, right) => {
                 let (left, right) = (self.table_of(left)?, self.table_of(right)?);
                 self.emitter.check_types_differ()?;
-                (format!("rt::table({left}).id == rt::table({right}).id"), bool)
+                (
+                    format!("rt::table({left}).id == rt::table({right}).id"),
+                    bool,
+                )
             }
             Rvalue::FunctionPointer(callee) => (self.function_pointer(callee)?, pointer),
             Rvalue::TablePointer(term) => {
                 let witness = lookup(&self.environment, *term)?;
                 (self.emitter.table_pointer(witness)?, pointer)
             }
-            Rvalue::StaticPointer(path) => {
-                (format!("{}.get()", self.emitter.static_name(path)?), pointer)
-            }
+            Rvalue::StaticPointer(path) => (
+                format!("{}.get()", self.emitter.static_name(path)?),
+                pointer,
+            ),
             Rvalue::ThreadLocalPointer(path) => {
                 let name = self.emitter.thread_local_name(path)?;
                 (format!("{name}.with(|it| it.get())"), pointer)
@@ -834,9 +849,10 @@ impl Body<'_, '_, '_> {
                             .emitter
                             .layouts(at.ty)?
                             .map(|it| it.offsets[*variant][*index]),
-                        Fields::Same(..) => {
-                            self.emitter.layouts(field)?.map(|it| it.size * *index as u64)
-                        }
+                        Fields::Same(..) => self
+                            .emitter
+                            .layouts(field)?
+                            .map(|it| it.size * *index as u64),
                     };
                     offset = (offset.0 + narrow, offset.1 + wide);
                     at.ty = field;
@@ -871,7 +887,11 @@ impl Body<'_, '_, '_> {
             _ => return Err("an index isn't a `usize` or an `isize`".into()),
         };
         let start = self.cast(at)?;
-        let back = if start == at.pointer { "" } else { ".cast::<u8>()" };
+        let back = if start == at.pointer {
+            ""
+        } else {
+            ".cast::<u8>()"
+        };
         at.pointer = format!("{start}.{method}({count}){back}");
         Ok(())
     }
@@ -907,17 +927,22 @@ impl Body<'_, '_, '_> {
             })
         };
         let first_is_pointer = is_pointer(found.first());
-        let number_of = |ty: Option<&Id>| {
-            match ty.and_then(|&it| Scalar::of(self.emitter.types.get(it))) {
+        let number_of =
+            |ty: Option<&Id>| match ty.and_then(|&it| Scalar::of(self.emitter.types.get(it))) {
                 Some(Scalar::Number(it)) => Ok(it),
                 _ => Err(wrong()),
-            }
-        };
+            };
         let atomic = |ty: Option<&Id>| -> Result<(&'static str, Scalar)> {
             let ty = *ty.ok_or_else(wrong)?;
             let own = self.emitter.types.get(ty);
             let scalar = Scalar::of(own).ok_or_else(wrong)?;
-            Ok((atomic(own).ok_or(format!("no translation for an atomic {}", self.emitter.types.name(ty)))?, scalar))
+            Ok((
+                atomic(own).ok_or(format!(
+                    "no translation for an atomic {}",
+                    self.emitter.types.name(ty)
+                ))?,
+                scalar,
+            ))
         };
         Ok(match (intrinsic, &texts[..]) {
             (
@@ -953,13 +978,15 @@ impl Body<'_, '_, '_> {
                 self.same(found[2], named[0])?;
                 (format!("if {condition} {{ {a} }} else {{ {b} }}"), named[0])
             }
-            (Intrinsic::Repeat, [value]) => match named.first().map(|&it| (it, self.emitter.types.get(it))) {
-                Some((ty, &Type::Array(element, count))) => {
-                    self.same(found[0], element)?;
-                    (format!("[{value}; {count}]"), ty)
+            (Intrinsic::Repeat, [value]) => {
+                match named.first().map(|&it| (it, self.emitter.types.get(it))) {
+                    Some((ty, &Type::Array(element, count))) => {
+                        self.same(found[0], element)?;
+                        (format!("[{value}; {count}]"), ty)
+                    }
+                    _ => return Err(wrong()),
                 }
-                _ => return Err(wrong()),
-            },
+            }
             (Intrinsic::BlackBox, [value]) => (format!("core::hint::black_box({value})"), found[0]),
             (Intrinsic::Transmute, [value]) if named.len() == 2 => {
                 self.same(found[0], named[0])?;
@@ -972,9 +999,10 @@ impl Body<'_, '_, '_> {
             (Intrinsic::Offset, [at, bytes]) if first_is_pointer && found[1] == isize => {
                 (format!("{at}.wrapping_offset({bytes})"), pointer)
             }
-            (Intrinsic::Distance, [to, from]) if first_is_pointer => {
-                (format!("{to}.addr().wrapping_sub({from}.addr()) as isize"), isize)
-            }
+            (Intrinsic::Distance, [to, from]) if first_is_pointer => (
+                format!("{to}.addr().wrapping_sub({from}.addr()) as isize"),
+                isize,
+            ),
             (Intrinsic::Addr, [at]) if first_is_pointer => (format!("{at}.addr()"), usize),
             (Intrinsic::WithAddr, [at, address]) if first_is_pointer && found[1] == usize => {
                 (format!("{at}.with_addr({address})"), pointer)
@@ -995,13 +1023,19 @@ impl Body<'_, '_, '_> {
                 let (name, _) = atomic(named.first())?;
                 self.same(found[1], named[0])?;
                 let order = ordering(*order, "Release");
-                (format!("{}.store({value}, {order})", at_atomic(name, at)), unit)
+                (
+                    format!("{}.store({value}, {order})", at_atomic(name, at)),
+                    unit,
+                )
             }
             (Intrinsic::Swap(order), [at, value]) if first_is_pointer => {
                 let (name, _) = atomic(named.first())?;
                 self.same(found[1], named[0])?;
                 let order = ordering(*order, "AcqRel");
-                (format!("{}.swap({value}, {order})", at_atomic(name, at)), named[0])
+                (
+                    format!("{}.swap({value}, {order})", at_atomic(name, at)),
+                    named[0],
+                )
             }
             (Intrinsic::CompareExchange(order), [at, old, new]) if first_is_pointer => {
                 let (name, _) = atomic(named.first())?;
@@ -1030,9 +1064,16 @@ impl Body<'_, '_, '_> {
                     (Binary::Max, Scalar::Number(_)) => "fetch_max",
                     _ => return Err(format!("no translation for an atomic `{op:?}` on {name}")),
                 };
-                let expected = if scalar == Scalar::Pointer { usize } else { named[0] };
+                let expected = if scalar == Scalar::Pointer {
+                    usize
+                } else {
+                    named[0]
+                };
                 self.same(found[1], expected)?;
-                (format!("{}.{method}({value}, {order})", at_atomic(name, at)), named[0])
+                (
+                    format!("{}.{method}({value}, {order})", at_atomic(name, at)),
+                    named[0],
+                )
             }
             (Intrinsic::Fence, []) => (
                 "core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst)".into(),
@@ -1071,9 +1112,9 @@ impl Body<'_, '_, '_> {
         if !self.emitter.is_struct(*ty)? {
             return Err("an operator's two results aren't in a struct".into());
         }
-        let value = self
-            .emitter
-            .construct(*ty, 0, &["pair.0".to_string(), "pair.1".to_string()])?;
+        let value =
+            self.emitter
+                .construct(*ty, 0, &["pair.0".to_string(), "pair.1".to_string()])?;
         Ok((format!("{{ let pair = {tuple}; {value} }}"), *ty))
     }
 }

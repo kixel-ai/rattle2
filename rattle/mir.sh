@@ -18,7 +18,7 @@ config = tomllib.load(open(sys.argv[1], "rb"))
 for name in ("shown", "exports", "interpreted"): print(*config.get(name, []))' "generated/$crate/mir2rs.toml")
 	# The sandbox could plant links in its folders, so we never open a file there. The results come through a pipe, and
 	# go only to files with these names.
-	rattle/sandbox.sh --offline /ours/prove.sh "$crate" "${lists[@]}" <"$out/cases.txt" | awk -v out="$out" '
+	rattle/sandbox.sh --offline /ours/print.sh "$crate" "${lists[@]}" <"$out/cases.txt" | awk -v out="$out" '
 		/^== / { file = ""; if ($2 ~ /^(shown|program)\.mir$|^[a-z_]+\.txt$/ && $2 != "cases.txt") file = out "/" $2; next }
 		file { print > file }'
 	echo "$sources" >"$out/sources.sha256"

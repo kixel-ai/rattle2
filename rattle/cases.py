@@ -1,4 +1,4 @@
-"""Prints the inputs that the interpreter and the C both run, each as a line of hexadecimal."""
+"""Prints the inputs that the interpreter and the translation both run, each as a line of hexadecimal."""
 
 import random
 

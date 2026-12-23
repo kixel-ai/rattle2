@@ -40,8 +40,8 @@ fn translate(entries: &[&str]) -> Result<(), String> {
 
 fn each(configs: &[&str], act: fn(&Path, &str) -> Result<(), String>) -> Result<(), String> {
     for config in configs {
-        for (path, text) in mir2rs::generate(Path::new(config))
-            .map_err(|error| format!("{config}: {error}"))?
+        for (path, text) in
+            mir2rs::generate(Path::new(config)).map_err(|error| format!("{config}: {error}"))?
         {
             act(&path, &text)?;
         }

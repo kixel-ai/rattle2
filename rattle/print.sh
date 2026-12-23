@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prove.sh CRATE SHOWN EXPORTS INTERPRETED
+# print.sh CRATE SHOWN EXPORTS INTERPRETED
 #
 # Runs in the sandbox, with the inputs on stdin; each list is of functions, with spaces between. Proves the crate, and
 # prints the MIR that the verdict covers, what the crate's public items ask of a caller, and what the interpreter answers.
@@ -27,7 +27,7 @@ bin=$(bazel info bazel-bin 2>/dev/null)
 cd "$(bazel info execution_root 2>/dev/null)"
 
 "$bin/$crate/$crate"
-eval "$(sed "s#/$crate\.verdict#& --mir --output $work/program.verdict#" <<<"$verdict")"
+eval "${verdict/"/$crate.verdict"/"/$crate.verdict --mir --output $work/program.verdict"}"
 # The items that macros write, from the command that reads the crate's source.
 expand=$(sed -E "s# +interface +# expand #; s#--codegen-output +[^ ]+##; s#--output +[^ ]+#--output $work/expansion.txt#" <<<"$interface")
 eval "$expand"

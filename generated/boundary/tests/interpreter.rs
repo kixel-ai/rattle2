@@ -7,8 +7,8 @@ fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
     assert_eq!(cases.lines().count(), 203);
     assert_eq!(answers.lines().count(), 203);
     for (case, answer) in cases.lines().zip(answers.lines()) {
-        // Miri would take an hour for the long ones.
-        if cfg!(miri) && case.len() > 2 * 24 {
+        // Miri would take hours for the long ones.
+        if cfg!(miri) && case.len() > 2 * 12 {
             continue;
         }
         let bytes: Box<[u8]> = (0..case.len() / 2)

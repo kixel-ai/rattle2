@@ -104,8 +104,7 @@ pub fn generate(config: &Path) -> Result<Vec<(PathBuf, String)>> {
 }
 
 pub fn read(path: &Path) -> Result<String> {
-    std::fs::read_to_string(path)
-        .map_err(|error| format!("can't read {}: {error}", path.display()))
+    std::fs::read_to_string(path).map_err(|error| format!("can't read {}: {error}", path.display()))
 }
 
 fn hash(texts: &[&str]) -> String {
@@ -114,5 +113,8 @@ fn hash(texts: &[&str]) -> String {
         hash.update(text.len().to_le_bytes());
         hash.update(text);
     }
-    hash.finalize().iter().map(|it| format!("{it:02x}")).collect()
+    hash.finalize()
+        .iter()
+        .map(|it| format!("{it:02x}"))
+        .collect()
 }

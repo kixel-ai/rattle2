@@ -86,9 +86,17 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
         (Open::Nothing, ["public_type", path, "{"]) => {
             *open = Open::Type(path.to_string(), Shape::default());
         }
-        (Open::Nothing, ["public_impl", module, trait_text, "for", type_text, end @ ..])
-            if matches!(end, [] | ["where"]) =>
-        {
+        (
+            Open::Nothing,
+            [
+                "public_impl",
+                module,
+                trait_text,
+                "for",
+                type_text,
+                end @ ..,
+            ],
+        ) if matches!(end, [] | ["where"]) => {
             interface.impls.push(Impl {
                 module: module.to_string(),
                 trait_text: trait_text.to_string(),

@@ -6,11 +6,12 @@ resolver = "3"
 edition = "2024"
 publish = false
 
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
 [workspace.dependencies]
-boundary = { path = "generated/boundary" }
 getrandom = "0.4"
 kio = "0.7.3"
-mir2rs = { path = "mir2rs" }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"
 spike = { path = "generated/spike" }

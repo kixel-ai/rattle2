@@ -20,6 +20,18 @@ toolchain:
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove rattle/spike with the pinned Rattle, and rewrite its MIR, the interpreter's answers and our C.
+# Prove rattle/spike and rattle/boundary with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
 mir: toolchain
     quest gate rattle/mir.sh
+
+# Write only our Rust again, from the MIR we have.
+mir2rs:
+    cargo run -q -p mir2rs -- generated/*/mir2rs.toml
+
+# Translate Rattle's own first programs, and compare what they print with its answers.
+first-programs *names: toolchain
+    quest gate rattle/first_programs.sh {{ names }}
+
+# Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
+miri *args:
+    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}

@@ -190,7 +190,7 @@ impl<'p> Types<'p> {
             Term::FixedSimd(lane, count) => {
                 let lane = self.resolve(*lane, known)?;
                 self.simd(lane, *count)?
-            },
+            }
             Term::Simd(lane, count) => {
                 let count = self.number(lookup(known, *count)?)?;
                 self.simd(lookup(known, *lane)?, count)?
@@ -269,10 +269,7 @@ impl<'p> Types<'p> {
             .methods
             .get(index)
             .ok_or(format!("{} has no method {index}", self.name(witness)))?;
-        Ok((
-            name.clone(),
-            [&pick(&environment, own)?[..], more].concat(),
-        ))
+        Ok((name.clone(), [&pick(&environment, own)?[..], more].concat()))
     }
 
     pub fn constant(&mut self, witness: Id, trait_name: &str, index: usize) -> Result<Held> {

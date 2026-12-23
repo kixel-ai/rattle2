@@ -10,3 +10,6 @@ kio = { workspace = true }
 # `kio` needs a source of random numbers, which this target has only from JavaScript.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { workspace = true, features = ["wasm_js"] }
+
+[lints]
+workspace = true

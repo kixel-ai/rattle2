@@ -232,7 +232,9 @@ impl Emitter<'_, '_> {
             return self.allocator_text(name, path, operation);
         }
         if path == HAS_KEPT {
-            return Ok(format!("pub unsafe fn {name}(_size: usize) -> bool {{\n    false\n}}\n"));
+            return Ok(format!(
+                "pub unsafe fn {name}(_size: usize) -> bool {{\n    false\n}}\n"
+            ));
         }
         if let Some((first, _)) = path.split_once("::") {
             self.crates.insert(first.to_string());
@@ -278,7 +280,11 @@ impl Emitter<'_, '_> {
         let result = self.ty(result)?;
         let mut parameters = String::new();
         for (parameter, name) in words.iter().zip(["a", "b", "c", "d"]) {
-            let ty = if parameter == "usize" { "usize" } else { "*mut u8" };
+            let ty = if parameter == "usize" {
+                "usize"
+            } else {
+                "*mut u8"
+            };
             let _ = write!(parameters, "{name}: {ty}, ");
         }
         Ok(format!(
@@ -316,7 +322,11 @@ impl Emitter<'_, '_> {
     }
 
     /// The tables that can be where one of this trait is asked for, with the witness of the trait in each.
-    pub fn candidates(&mut self, trait_name: &str, part: Option<usize>) -> Result<Vec<(usize, Id)>> {
+    pub fn candidates(
+        &mut self,
+        trait_name: &str,
+        part: Option<usize>,
+    ) -> Result<Vec<(usize, Id)>> {
         let mut found = Vec::new();
         for (number, table) in self.tables.clone().into_iter().enumerate() {
             let witness = match part {
@@ -391,9 +401,10 @@ impl Emitter<'_, '_> {
                 }
                 (format!("method {}", method.index), self.ty(method.result)?)
             }
-            Purpose::Pointer(method) => {
-                (format!("pointer to method {}", method.index), "*mut u8".into())
-            }
+            Purpose::Pointer(method) => (
+                format!("pointer to method {}", method.index),
+                "*mut u8".into(),
+            ),
             Purpose::Constant(index, ty) => (format!("constant {index}"), self.ty(*ty)?),
         };
         Ok(format!(
@@ -425,7 +436,6 @@ impl Emitter<'_, '_> {
             .replace("usize", "u64")
             .replace("isize", "i64")
     }
-
 
     /// The value of a witness's constant.
     pub fn constant_of(
@@ -518,7 +528,9 @@ impl Emitter<'_, '_> {
             }
             Constant::Bytes(ty, 0, bytes) => {
                 let ty = self.types.resolve(*ty, environment)?;
-                let byte = self.types.resolve(Ty::Int(crate::syntax::Int::U8), environment)?;
+                let byte = self
+                    .types
+                    .resolve(Ty::Int(crate::syntax::Int::U8), environment)?;
                 if *self.types.get(ty) != Type::Array(byte, bytes.len() as u64) {
                     return Err("some bytes aren't an array's".into());
                 }

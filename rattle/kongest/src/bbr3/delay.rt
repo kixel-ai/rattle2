@@ -204,18 +204,24 @@ impl Detector {
         std::mem::take(&mut self.signaled)
     }
 
-    /// The packets an ACK arriving at `acked` newly acknowledged, skipping any without a receive
-    /// timestamp.
+    /// A packet that the ACK in progress newly acknowledged, skipped if it has no receive
+    /// timestamp. [`Detector::on_ack`] ends the ACK.
+    pub(super) fn on_acked(&mut self, packet: &Acked) {
+        if let Some(received) = packet.received {
+            self.batch.push((received, packet.sent));
+        }
+    }
+
+    /// Ends an ACK arriving at `acked`, whose packets [`Detector::on_acked`] took.
     ///
     /// They are fed in the order they arrived, as `DelayBasedBwe` sorts each feedback by
     /// receive time. Fed in send order, a reordered packet would show a negative arrival delta,
     /// which is discarded, while the rebound after it counts as delay, so reordering would
     /// accumulate into false queue growth. In arrival order, a packet sent before the group in
     /// progress is skipped instead.
-    pub(super) fn on_ack(&mut self, packets: &[Acked], acked: Instant) {
+    pub(super) fn on_ack(&mut self, acked: Instant) {
         // Taken, since a reset in `on_packet` replaces the whole detector.
         let mut batch = std::mem::take(&mut self.batch);
-        batch.extend(packets.iter().filter_map(|p| Some((p.received?, p.sent))));
         // Stable, so arrivals a grant released together stay in send order.
         batch.sort_by_key(|&(received, _)| received);
         for &(received, sent) in &batch {

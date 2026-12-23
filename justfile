@@ -33,7 +33,7 @@ test-prove: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove rattle/spike, rattle/boundary, rattle/comb and rattle/wait with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
+# Prove rattle/spike, rattle/boundary, rattle/comb, rattle/wait and rattle/kongest with the pinned Rattle, and rewrite their MIR, the interpreter's answers and our Rust.
 mir: toolchain
     quest gate rattle/mir.sh
 
@@ -73,6 +73,10 @@ comb-bugs: toolchain
 # Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Run moq's own tests on the translated kongest (replace or lockstep; debug, release, asan, sims or cc-sim), or compare its instructions (count; controllers, kuic or kuic-kbr).
+moq patch what:
+    quest gate generated/kongest/moq.sh {{ patch }} {{ what }}
 
 # Compare the ported sources with one snapshot of moq main (commit, blob ID, path).
 drift:

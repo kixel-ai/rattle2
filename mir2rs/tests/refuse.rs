@@ -405,6 +405,8 @@ fn other_crates() {
     let plain = function("parameter \"u32\"\nresult \"u32\"");
     cannot_export(&plain, mir, "the crate d, which has no interface here");
     assert!(export(&plain, mir, "[stand-ins]\nd = \"real::d\"").is_ok());
+    // One that was proven with it says so, and for which targets.
+    assert!(export(&format!("{plain}crate d\n"), mir, "").is_ok());
 
     let pointers =
         "fn c::f(_0: u32) -> u32 { term t0 = u8 let _1: non_null _1 = call d::g(_0) return _0 }

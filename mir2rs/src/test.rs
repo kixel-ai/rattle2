@@ -87,6 +87,68 @@ fn a_futex_sleeps_only_while_its_word_is_the_same() {
             }
         });
         word.store(2, Ordering::Release);
-        rt::wake(word.as_ptr().cast());
+        rt::wake(word.as_ptr().cast(), 1);
     });
+}
+
+#[test]
+fn a_futex_wakes_by_itself_when_its_time_is_up() {
+    let word = std::sync::atomic::AtomicU32::new(1);
+    // Zero only yields. With no wake, any that slept without a timeout would hang this.
+    for nanoseconds in [0, 1, 2_000_000] {
+        // SAFETY: the word outlives the call.
+        unsafe {
+            rt::wait(
+                word.as_ptr().cast(),
+                1,
+                Some(Duration::from_nanos(nanoseconds)),
+            )
+        };
+    }
+}
+
+/// Only Linux's own futexes say how many they woke.
+#[cfg(all(target_os = "linux", not(miri)))]
+#[test]
+fn a_futex_wakes_as_many_as_asked_and_only_of_its_word() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let (word, other) = (AtomicU32::new(0), AtomicU32::new(0));
+    let sleep = |word: &AtomicU32| {
+        while word.load(Ordering::Acquire) == 0 {
+            // SAFETY: the word outlives the call.
+            unsafe { rt::wait(word.as_ptr().cast(), 0, None) };
+        }
+    };
+    let wake = |word: &AtomicU32, count| rt::sleepers::wake(word.as_ptr(), count);
+    /// Whether a wake ever has exactly this many, and none before it has more.
+    fn reaches(count: u32, wake: impl Fn(u32) -> std::ffi::c_long) -> bool {
+        loop {
+            let woken = wake(count);
+            if woken == count.into() {
+                return true;
+            }
+            if !(0..count.into()).contains(&woken) {
+                return false;
+            }
+            std::thread::yield_now();
+        }
+    }
+    let is_exact = std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| sleep(&word));
+        }
+        scope.spawn(|| sleep(&other));
+        // Each goes back to sleep, so all four sleep at once again. The fifth is never one of them.
+        let is_exact = [4, 1, 2, 3, 1, 4]
+            .repeat(100)
+            .into_iter()
+            .all(|count| reaches(count, |it| wake(&word, it)))
+            && reaches(1, |it| wake(&other, it));
+        for word in [&word, &other] {
+            word.store(1, Ordering::Release);
+            wake(word, u32::MAX);
+        }
+        is_exact
+    });
+    assert!(is_exact, "it woke more than it was asked to");
 }

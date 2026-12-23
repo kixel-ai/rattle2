@@ -402,6 +402,21 @@ It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.
 - **Endless work**: a type's name could double with each level, and a function could need a copy for each of endlessly many types. The first now has a bound, and the second is refused.
 - **Refused for nothing**: a `dyn` whose code is written for each table that could be behind it, also calls what only some of them have. The others are now left out.
 
+### Programs that others wrote
+
+`just mir2rs-third-party` does the same with Rattle programs that neither we nor Anthropic wrote: [`rattle-http1`](https://github.com/mikekelly/rattle-http1), [`rattle-cat`](https://github.com/mikekelly/rattle-cat) and the ten repositories that it uses, each at [a pinned commit](rattle/corpus/third_party.tsv). They are MIT, and none of their code is here.
+
+| | Programs | The same | Refused by name | Skipped | Wrong |
+|---|---|---|---|---|---|
+| `rattle-http1` | 1 | 0 | 1 | 0 | 0 |
+| `rattle-cat` | 6 | 0 | 6 | 0 | 0 |
+| The ten others | 10 | 0 | 10 | 0 | 0 |
+| All | 17 | 0 | 17 | 0 | 0 |
+
+**`mir2rs` can't run any of them yet, because of how they read their input.** That is the first run, and it found no bug to fix. `mir2rs` translates only one system call, `write`. It stops at the first thing that it can't translate: 13 times at `read`, twice at the program's arguments, and once each at `close` and `getrandom`. So this says nothing of whether it would get their HTTP, TLS or cryptography right, and what their authors proved doesn't carry over to it.
+
+We don't trust these programs, or their `BUILD.bazel` files, which run as Python. So they are compiled, translated and run only in [the sandbox](rattle/sandbox.sh), with no network, home directory or credentials, and can't write to our proofs. Only `git` runs outside it, to fetch them.
+
 ## The comb filter
 
 [`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/comb/mir2rs.toml) checks only how long the slices are:
@@ -1210,6 +1225,7 @@ just mir2wasm-bugs              # check that Rattle or the engines see planted b
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
+just mir2rs-third-party         # do the same with programs that others wrote, from GitHub
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes

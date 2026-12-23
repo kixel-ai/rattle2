@@ -66,6 +66,11 @@ mir2wasm-bench: toolchain
 mir2rs-corpus *names: toolchain
     quest gate rattle/corpus.py {{ names }}
 
+# Do the same with programs that others wrote, which rattle/corpus/third_party.tsv pins. It gets them from GitHub.
+mir2rs-third-party *names: toolchain
+    rattle/corpus/fetch.sh
+    quest gate rattle/corpus.py --third-party {{ names }}
+
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
 miri *args:
     nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}

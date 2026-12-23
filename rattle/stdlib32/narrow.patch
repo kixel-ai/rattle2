@@ -1,0 +1,498 @@
+--- a/rattle/compiler/backend/abi/layout/src/concrete.rt
++++ b/rattle/compiler/backend/abi/layout/src/concrete.rt
+@@ -95,10 +95,10 @@
+             Ty::Int(IntTy::I8) => 9,
+             Ty::Int(IntTy::U16) => 10,
+             Ty::Int(IntTy::I16) => 11,
+-            Ty::Int(IntTy::U32) => 12,
+-            Ty::Int(IntTy::I32) => 13,
+-            Ty::Int(IntTy::U64) | Ty::Usize => 14,
+-            Ty::Int(IntTy::I64) | Ty::Isize => 15,
++            Ty::Int(IntTy::U32) | Ty::Usize => 12,
++            Ty::Int(IntTy::I32) | Ty::Isize => 13,
++            Ty::Int(IntTy::U64) => 14,
++            Ty::Int(IntTy::I64) => 15,
+             Ty::Int(IntTy::U128) => 16,
+             Ty::Int(IntTy::I128) => 17,
+             Ty::Term(_) => unreachable!(),
+--- a/rattle/compiler/backend/abi/layout/src/layout.rt
++++ b/rattle/compiler/backend/abi/layout/src/layout.rt
+@@ -121,20 +121,20 @@
+                 },
+             ),
+             Ty::RawPointer => Layout::number(
+-                8,
++                4,
+                 Niche {
+                     offset: 0,
+-                    size: 8,
++                    size: 4,
+                     first: 0,
+                     count: 0,
+                     has_wrapped: false,
+                 },
+             ),
+             Ty::NonNull => Layout::number(
+-                8,
++                4,
+                 Niche {
+                     offset: 0,
+-                    size: 8,
++                    size: 4,
+                     first: 0,
+                     count: 1,
+                     has_wrapped: false,
+--- a/rattle/compiler/interpreter/src/denotation/intrinsics.rt
++++ b/rattle/compiler/interpreter/src/denotation/intrinsics.rt
+@@ -39,7 +39,7 @@
+         in_one_block || to.address == from.address,
+         Fault::DifferentBlocks,
+     )?;
+-    Ok(wrapped(IntTy::I64, to.address.wrapping_sub(from.address) as u128))
++    Ok(wrapped(IntTy::I32, to.address.wrapping_sub(from.address) as u128))
+ }
+ 
+ /// The operators that an atomic can apply, none of which can fault.
+@@ -67,7 +67,7 @@
+         ensures { IfOk result (IsPlain {l}) }
+     {
+         match (name, operands) {
+-            (Intrinsic::Offset, [Value::Pointer(pointer), Value::Int(IntTy::I64, bytes)]) => {
++            (Intrinsic::Offset, [Value::Pointer(pointer), Value::Int(IntTy::I32, bytes)]) => {
+                 Ok(Value::Pointer(pointer.moved_by(*bytes)))
+             }
+             (Intrinsic::Distance, [Value::Pointer(to), Value::Pointer(from)]) => distance(
+--- a/rattle/compiler/interpreter/src/denotation/operands.rt
++++ b/rattle/compiler/interpreter/src/denotation/operands.rt
+@@ -359,7 +359,7 @@
+         requires { (Owns {l}) self.old.types place.ty }
+         ensures { (Gives {l}) self.old.types self.new.types (λ known it. (Owns {l}) known it.ty) result }
+     {
+-        let &Value::Int(IntTy::U64 | IntTy::I64, count) = count else {
++        let &Value::Int(IntTy::U32 | IntTy::I32, count) = count else {
+             return Err(Outcome::Faulted(Fault::WrongType));
+         };
+         let size = Integer::natural(self.layout(place.ty)?.size());
+--- a/rattle/compiler/interpreter/src/language/value.rt
++++ b/rattle/compiler/interpreter/src/language/value.rt
+@@ -286,7 +286,7 @@
+         logic l
+         ensures { (IsPlain {l}) result }
+     {
+-        Value::Int(IntTy::U64, Integer::natural(number))
++        Value::Int(IntTy::U32, Integer::natural(number))
+     }
+ 
+     pub(crate) fn u32<level l>(number: u32) -> Value
+@@ -356,7 +356,7 @@
+     }
+ 
+     pub(crate) fn as_usize(&self) -> Result<u64, Fault> {
+-        self.as_number(IntTy::U64)
++        self.as_number(IntTy::U32)
+     }
+ 
+     pub(crate) fn as_float(&self) -> Result<Float, Fault> {
+--- a/rattle/compiler/interpreter/src/machine/lazy_statics.rt
++++ b/rattle/compiler/interpreter/src/machine/lazy_statics.rt
+@@ -15,7 +15,7 @@
+ pub(crate) const FIRST_STATIC: BlockId = 0x8000_0000;
+ 
+ /// The distance from one static to the next.
+-pub(crate) const SPACING: u64 = 0x1_0000_0000;
++pub(crate) const SPACING: u64 = 0x1_0000;
+ 
+ #[derive(Drop)]
+ pub(crate) struct LazyStatics {
+@@ -27,7 +27,7 @@
+ }
+ 
+ pub(crate) fn start_of(block: BlockId) -> u64 {
+-    (block as u64).wrapping_mul(SPACING)
++    FIRST_STATIC as u64 + (block as u64).wrapping_sub(FIRST_STATIC as u64).wrapping_mul(SPACING)
+ }
+ 
+ impl LazyStatics {
+--- a/rattle/compiler/interpreter/src/machine/memory.rt
++++ b/rattle/compiler/interpreter/src/machine/memory.rt
+@@ -199,7 +199,7 @@
+             let near = if choices.one_in(2) {
+                 self.last_freed
+             } else {
+-                choices.bits()
++                choices.bits() % 0x7000_0000
+             };
+             let start = near.checked_next_multiple_of(align).unwrap_or(0);
+             let addresses = Range { start, size };
+--- a/rattle/compiler/proving/goals/src/mentions.rt
++++ b/rattle/compiler/proving/goals/src/mentions.rt
+@@ -342,7 +342,7 @@
+ 
+ fn is_wide_word(operand: Operand) -> bool {
+     match operand {
+-        Operand::Constant(mir::Ty::Usize, bits) => bits > u32::MAX as u64,
++        Operand::Constant(mir::Ty::Usize, bits) => bits > i32::MAX as u64,
+         Operand::Constant(mir::Ty::Isize, bits) => bits > i32::MAX as u64,
+         _ => false,
+     }
+--- a/rattle/compiler/proving/proof-terms/src/callees/statics/literals.rt
++++ b/rattle/compiler/proving/proof-terms/src/callees/statics/literals.rt
+@@ -124,7 +124,7 @@
+             Scalar::Int(IntTy::U128) => wide(bits),
+             Scalar::Int(IntTy::I128) if bits <= u128::MAX / 2 => integer(bits),
+             Scalar::Int(IntTy::I128) => x.call("integer_neg", &[integer(0u128.wrapping_sub(bits))]),
+-            Scalar::Int(IntTy::Isize) => self.signed_term(IntTy::I64, u64::try_from(bits).ok()?),
++            Scalar::Int(IntTy::Isize) => self.signed_term(IntTy::I32, u64::try_from(bits).ok()?),
+             _ => self.literal_term(scalar, u64::try_from(bits).ok()?).term,
+         })
+     }
+--- a/rattle/compiler/proving/proof-terms/src/callees/statics/values.rt
++++ b/rattle/compiler/proving/proof-terms/src/callees/statics/values.rt
+@@ -207,7 +207,7 @@
+             return target;
+         }
+         let size = Typed {
+-            term: x.library("bits64"),
++            term: x.library("bits32"),
+             path: x.on(self.wide_pointers()),
+         };
+         Typed::apply(x, x.library("resized"), &[target, size])
+--- a/rattle/compiler/proving/proof-terms/src/scalars.rt
++++ b/rattle/compiler/proving/proof-terms/src/scalars.rt
+@@ -92,7 +92,7 @@
+         let size = self.equation(
+             x.library("PointerSize"),
+             target.field(x, "pointer_size"),
+-            Typed::fixed(x.library("bits64")),
++            Typed::fixed(x.library("bits32")),
+         );
+         let is_wide = self.wide_pointers();
+         self.add_fact(entry, "pointer_size", size, is_wide);
+@@ -100,7 +100,7 @@
+         let space = self.equation(
+             x.library("Natural"),
+             Typed::apply(x, x.library("address_space"), &[target]),
+-            Typed::fixed(x.call("natural_power", &[x.number(2), x.number(64)])),
++            Typed::fixed(x.call("natural_power", &[x.number(2), x.number(32)])),
+         );
+         let computes = x.call("address_space", &[self.with_known_size(target).path]);
+         self.add_fact(entry, "address_space", space, x.along(computes));
+@@ -322,7 +322,7 @@
+         self.tables.has_wide_words = true;
+         let x = self.exprs;
+         Typed {
+-            term: self.sort(Scalar::Int(IntTy::I64)).term,
++            term: self.sort(Scalar::Int(IntTy::I32)).term,
+             path: x.on(x.call("wide_sort", &[self.pointer_size()])),
+         }
+     }
+@@ -363,7 +363,7 @@
+                 );
+                 return self.after_equation(
+                     decodes,
+-                    Typed::fixed(self.signed_term(IntTy::I64, bits)),
++                    Typed::fixed(self.signed_term(IntTy::I32, bits)),
+                 );
+             }
+             Scalar::Int(int) => self.signed_term(int, bits),
+--- a/rattle/compiler/proving/prover/src/target.rt
++++ b/rattle/compiler/proving/prover/src/target.rt
+@@ -33,7 +33,7 @@
+     logic l
+     ensures { term_of result ≡ (for_the_build {l}) (term_of term) }
+ {
+-    let target = cite("RattleLanguage", "Target", "x86_64");
++    let target = cite("RattleLanguage", "Target", "wasm32");
+     let instance = cite("RattleGlue", "Linking", "targeting").apply(target);
+     Term::LetInstance(Box::new(instance), Box::new(term))
+ }
+--- a/rattle/compiler/types/src/head.rt
++++ b/rattle/compiler/types/src/head.rt
+@@ -105,8 +105,8 @@
+         match self {
+             IntTy::U8 | IntTy::I8 => u8::MAX as u128,
+             IntTy::U16 | IntTy::I16 => u16::MAX as u128,
+-            IntTy::U32 | IntTy::I32 => u32::MAX as u128,
+-            IntTy::U64 | IntTy::I64 | IntTy::Usize | IntTy::Isize => u64::MAX as u128,
++            IntTy::U32 | IntTy::I32 | IntTy::Usize | IntTy::Isize => u32::MAX as u128,
++            IntTy::U64 | IntTy::I64 => u64::MAX as u128,
+             IntTy::U128 | IntTy::I128 => u128::MAX,
+         }
+     }
+--- a/rattle/logic/checker/src/Contracts.antt
++++ b/rattle/logic/checker/src/Contracts.antt
+@@ -31,7 +31,7 @@
+ from RattleLanguage.Options use traverse
+ use RattleLanguage.Syntax as Mir
+ from RattleLanguage.Syntax use heap_overflow, user_abort
+-from RattleLanguage.Target use address_space, bits64
++from RattleLanguage.Target use address_space, bits32
+ from RattleLanguage.Types use Concrete
+ from RattleLanguage.Value use Pointer, Value
+ from RattleOwnership.Atom {𝓁} use has_room
+@@ -497,17 +497,17 @@
+     }
+ 
+   abbrev pub HasWords : Tables → Type 0
+-  HasWords tables = When tables.has_wide_words (S.declarations.target.pointer_size ≡ bits64)
++  HasWords tables = When tables.has_wide_words (S.declarations.target.pointer_size ≡ bits32)
+ 
+   pub words_law : (tables : Tables)
+       → HasWords tables
+       → tables.has_wide_words ≡ true
+-      → S.declarations.target.pointer_size ≡ bits64
+-  words_law tables it e = subst (λ b. When b (S.declarations.target.pointer_size ≡ bits64)) e it
++      → S.declarations.target.pointer_size ≡ bits32
++  words_law tables it e = subst (λ b. When b (S.declarations.target.pointer_size ≡ bits32)) e it
+ 
+   pub wide_pointers : (G : Givens)
+       → Uses G (of_the_host 2 Has64BitPointers)
+-      → S.declarations.target.pointer_size ≡ bits64
++      → S.declarations.target.pointer_size ≡ bits32
+   wide_pointers G used = (by_use G (of_the_host 2 Has64BitPointers) used).lower.size
+ 
+   pub word_size : ⦃this : ThisTarget⦄ (G : Givens)
+--- a/rattle/logic/checker/src/Meaning.antt
++++ b/rattle/logic/checker/src/Meaning.antt
+@@ -30,7 +30,7 @@
+ from RattleGenerated.Ranges {𝓁} use OwnedIn
+ from RattleLanguage.Options use bind, is_some, traverse
+ use RattleLanguage.Syntax as Mir
+-from RattleLanguage.Target use address_space, bits64
++from RattleLanguage.Target use address_space, bits32
+ from RattleLanguage.Types use Concrete, Declarations, a_const, as_const, lookup
+ from RattleLanguage.Value use Pointer, Value, ptr
+ from RattleOwnership.Alive {𝓁} use alive
+@@ -799,7 +799,7 @@
+       pub is_bool : (κ : Regions) → (meaning_of Z.types bool_id).name κ ≡ Scalar Mir.Ty.bool
+       pub target : Z.claims.target ≡ S.declarations.target
+       pub constants : Z.claims.constants ≡ constant_at Z.typing.frame
+-      pub words : Z.tables.has_wide_words ≡ true → S.declarations.target.pointer_size ≡ bits64
++      pub words : Z.tables.has_wide_words ≡ true → S.declarations.target.pointer_size ≡ bits32
+       pub callees :
+           (account : Model) → ForEachBelow (length (Z.claims.calls account)) (ListedLaws account)
+       pub panics : (now : Moment) (A : Assigned) (s : Stack)
+--- a/rattle/logic/checker/src/Operators.antt
++++ b/rattle/logic/checker/src/Operators.antt
+@@ -60,8 +60,8 @@
+ is_portable _ _ = false
+ 
+ abbrev pub is_wide_word : Mir.Ty → (bits : ℕ) → Bool
+-is_wide_word Mir.usize bits = ltb bits (2 ^ 64)
+-is_wide_word Mir.isize bits = ltb bits (2 ^ 64)
++is_wide_word Mir.usize bits = ltb bits (2 ^ 32)
++is_wide_word Mir.isize bits = ltb bits (2 ^ 32)
+ is_wide_word _ _ = false
+ 
+ abbrev pub is_literal : (has_wide_words : Bool) → Mir.Ty → (bits : ℕ) → Bool
+@@ -78,7 +78,7 @@
+ model_of_bits (Mir.Ty.maybe_nan format) bits = scalar_model (forget_nan format bits)
+ model_of_bits Mir.isize bits =
+     cond (ltb bits (2 ^ 31)) (number bits)
+-      (scalar_model (Value.int Mir.i64 (from_bits Mir.i64 bits)))
++      (scalar_model (Value.int Mir.i32 (from_bits Mir.i32 bits)))
+ model_of_bits _ bits = number bits
+ 
+ -- As `are_keys`, on every target that the function allows.
+@@ -86,7 +86,7 @@
+ are_keys_of _ (Mir.Ty.int t) keys = are_keys (int_sort t) keys
+ are_keys_of _ Mir.usize _ = true
+ are_keys_of has_wide_words Mir.isize keys =
+-    cond has_wide_words true (are_keys (integers Mir.i32) keys) && are_keys (integers Mir.i64) keys
++    cond has_wide_words true (are_keys (integers Mir.i64) keys) && are_keys (integers Mir.i32) keys
+ are_keys_of _ _ _ = false
+ 
+ -- ---- Operators
+--- a/rattle/logic/checker/src/Proofs/Constants/Conditions.antt
++++ b/rattle/logic/checker/src/Proofs/Constants/Conditions.antt
+@@ -5,7 +5,7 @@
+ mod Conditions {𝓁} where
+ from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌, ◌≤◌
+ from RattleIntegers.Integer use leb_ℤ, ℤ, ◌≤ℤ◌
+-from RattleLanguage.Syntax use i32, i64
++from RattleLanguage.Syntax use i32
+ from RattleLanguage.Target use
+     PointerSize, Target, address_space, bits32, bits64, signed_word, unsigned_word, x86_64
+ from RattleLanguage.Value use fits, width
+@@ -52,11 +52,11 @@
+   pub literal_shifts_isize : n < width (signed_word target)
+   literal_shifts_isize = (is_amount target.pointer_size n is_small).1
+ 
+-mod _ (target : Target) (is_wide : target.pointer_size ≡ bits64) where
+-  pub literal_is_wide_usize : (n : ℕ) → ltb n (2 ^ 64) ≡ true → n < address_space target
++mod _ (target : Target) (is_wide : target.pointer_size ≡ bits32) where
++  pub literal_is_wide_usize : (n : ℕ) → ltb n (2 ^ 32) ≡ true → n < address_space target
+   literal_is_wide_usize n e =
+       subst (λ size. n < address_space (of_size size)) (sym is_wide) grind_qf
+ 
+-  pub literal_is_wide_isize : (n : ℤ) → fits i64 n ≡ true → FitsIn (signed_word target) n
++  pub literal_is_wide_isize : (n : ℤ) → fits i32 n ≡ true → FitsIn (signed_word target) n
+   literal_is_wide_isize n e =
+-      subst (λ size. FitsIn (signed_word (of_size size)) n) (sym is_wide) (literal_fits i64 n e)
++      subst (λ size. FitsIn (signed_word (of_size size)) n) (sym is_wide) (literal_fits i32 n e)
+--- a/rattle/logic/checker/src/Proofs/Constants/Holding.antt
++++ b/rattle/logic/checker/src/Proofs/Constants/Holding.antt
+@@ -29,7 +29,7 @@
+ from RattleDescriptions.Use {𝓁} use Basics, Use, UsesHold, of_the_host
+ from RattleIntegers.Integer use ℤ
+ from RattleLanguage.Syntax use Static
+-from RattleLanguage.Target use PointerSize, bits64
++from RattleLanguage.Target use PointerSize, bits32
+ from RattleLanguage.Types use Declarations, array_of
+ from RattleOwnership.Builtin {𝓁} use HasBuiltins, Ref
+ from RattleOwnership.Ends use Ends
+@@ -342,7 +342,7 @@
+       -- A negative `isize` has its value only where words are wide.
+       pub holds_it_if_wide :
+           Uses G (of_the_host 2 Has64BitPointers)
+-          → IsAtSize bits64
++          → IsAtSize bits32
+           → CanStart (constant_item s held)
+       holds_it_if_wide is_wide is_it =
+           holds_it (subst IsAtSize (sym (wide_pointers G is_wide)) is_it)
+--- a/rattle/logic/checker/src/Proofs/Constants/Wide.antt
++++ b/rattle/logic/checker/src/Proofs/Constants/Wide.antt
+@@ -26,7 +26,7 @@
+ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+   pub wide_count : (G : Givens) (n : ℕ)
+       → Uses G (of_the_host 2 Has64BitPointers)
+-      → ltb n (2 ^ 64) ≡ true
++      → ltb n (2 ^ 32) ≡ true
+       → n < address_space S.declarations.target
+   wide_count G n used =
+       let host = by_use G (of_the_host 2 Has64BitPointers) used in
+@@ -35,7 +35,7 @@
+   pub wide_term : {subject : Subject} (p : Premises subject) (n : ℕ)
+       → (let wide = of_the_host 2 Has64BitPointers in
+         find_use (key_of_use wide) subject.uses ≡ some wide)
+-      → ltb n (2 ^ 64) ≡ true
++      → ltb n (2 ^ 32) ≡ true
+       → term_value [] (const_term n) ≡ some (a_const n)
+   wide_term {subject} p n used fits =
+       let target = S.declarations.target in
+--- a/rattle/logic/checker/src/Proofs/Operators.antt
++++ b/rattle/logic/checker/src/Proofs/Operators.antt
+@@ -177,7 +177,7 @@
+         found = λ i. cond (e i) (some (scalar_concrete Mir.isize, r)) other;
+         model = λ i.
+             cond (sym e i) (number bits)
+-              (scalar_model (Value.int Mir.i64 (from_bits Mir.i64 bits)));
++              (scalar_model (Value.int Mir.i32 (from_bits Mir.i32 bits)));
+       }
+   portable_is Mir.raw_pointer _ e = never_both refl e
+   portable_is Mir.non_null _ e = never_both refl e
+@@ -194,17 +194,17 @@
+         model = refl;
+       }
+ 
+-  mod _ (is_wide : S.declarations.target.pointer_size ≡ bits64) where
++  mod _ (is_wide : S.declarations.target.pointer_size ≡ bits32) where
+     abbrev words_at : PointerSize → Mir.IntTy × Mir.IntTy
+     words_at size =
+         let it = record S.declarations.target { pointer_size = size } in
+         (unsigned_word it, signed_word it)
+ 
+-    abbrev pub wide_sort : sort_for Mir.isize ≡ int_sort Mir.i64
++    abbrev pub wide_sort : sort_for Mir.isize ≡ int_sort Mir.i32
+     wide_sort i = integers (words_at (is_wide i)).1
+ 
+     pub as_wide :
+-        (m : Model) → decode_scalar (sort_for Mir.isize) m ≡ decode_scalar (int_sort Mir.i64) m
++        (m : Model) → decode_scalar (sort_for Mir.isize) m ≡ decode_scalar (int_sort Mir.i32) m
+     as_wide m i = decode_scalar (wide_sort i) m
+ 
+     wide_is : (ty : Mir.Ty) (bits : ℕ)
+@@ -215,7 +215,7 @@
+         let t = unsigned_word S.declarations.target in
+         let r = Value.int t (from_bits t bits) in
+         let in_range = ap (λ size. ltb bits (2 ^ width (words_at size).0)) is_wide ∙ fitting in
+-        let bound = is_less bits (2 ^ 64) fitting in
++        let bound = is_less bits (2 ^ 32) fitting in
+         record {
+           value = r;
+           found = λ i.
+@@ -225,8 +225,8 @@
+               ap
+                 (λ size. let u = (words_at size).0 in scalar_model (Value.int u (from_bits u bits)))
+                 is_wide
+-              ∙ ap (λ n. scalar_model (Value.int Mir.u64 n))
+-                  (same_bits Mir.u64 bits ((fits_iff Mir.u64 (pos bits)).1 (omega, omega)));
++              ∙ ap (λ n. scalar_model (Value.int Mir.u32 n))
++                  (same_bits Mir.u32 bits ((fits_iff Mir.u32 (pos bits)).1 (omega, omega)));
+         }
+     wide_is Mir.isize bits large fitting =
+         let t = signed_word S.declarations.target in
+@@ -244,7 +244,7 @@
+     wide_is _ _ _ e = never_both refl e
+ 
+   pub literal_is : {has_wide_words : Bool}
+-      → (has_wide_words ≡ true → S.declarations.target.pointer_size ≡ bits64)
++      → (has_wide_words ≡ true → S.declarations.target.pointer_size ≡ bits32)
+       → (ty : Mir.Ty) (bits : ℕ) → is_literal has_wide_words ty bits ≡ true
+       → IsLiteral ty bits
+   literal_is {has_wide_words} is_wide ty bits =
+@@ -256,7 +256,7 @@
+           wide_is (is_wide both.0) ty bits large both.1
+ 
+   pub keys_fit_sort : (has_wide_words : Bool)
+-      → (has_wide_words ≡ true → S.declarations.target.pointer_size ≡ bits64)
++      → (has_wide_words ≡ true → S.declarations.target.pointer_size ≡ bits32)
+       → (ty : Mir.Ty) (keys : List ℕ) → are_keys_of has_wide_words ty keys ≡ true
+       → are_keys (sort_for ty) keys ≡ true
+   keys_fit_sort _ _ (Mir.Ty.int _) _ e = e
+@@ -265,8 +265,8 @@
+       ap (λ sort. are_keys sort keys) (wide_sort (is_wide refl)) ∙ e
+   keys_fit_sort false _ Mir.isize keys e =
+       let target = S.declarations.target in
+-      let (narrow, wide) =
+-        each_of (are_keys (integers Mir.i32) keys) (are_keys (integers Mir.i64) keys) e in
++      let (wide, narrow) =
++        each_of (are_keys (integers Mir.i64) keys) (are_keys (integers Mir.i32) keys) e in
+       elim target.pointer_size
+         as (λ size.
+           are_keys (sort_of (record target { pointer_size = size }) Mir.isize) keys ≡ true) [
+--- a/rattle/logic/checker/src/Terms.antt
++++ b/rattle/logic/checker/src/Terms.antt
+@@ -292,7 +292,7 @@
+     trailing_zeros as op_trailing_zeros, truncating_cast, u16, u32, u64, u8, unit as ty_unit,
+     usize as ty_usize, wrapping as mode_wrapping
+ pub from RattleLanguage.Target use
+-    PointerSize, Target, address_space, bits64, signed_word, unsigned_word
++    PointerSize, Target, address_space, bits32, signed_word, unsigned_word
+ pub from RattleLanguage.Types use Declarations
+ pub from RattleLanguage.Value use Value, width
+ pub from RattleMemory.Result use required
+--- a/rattle/logic/descriptions/src/Linking/HostFacts.antt
++++ b/rattle/logic/descriptions/src/Linking/HostFacts.antt
+@@ -10,7 +10,7 @@
+ from Prim.Native.String use String
+ use Prim.Native.String as Text
+ from RattleDescriptions.Use {𝓁} use Host, Use, of_the_host
+-from RattleLanguage.Target use bits64, is_report, word_bytes
++from RattleLanguage.Target use bits32, is_report, word_bytes
+ from RattleSpecs.SystemCalls use CallSignature, HasCallAs
+ from RattleSpecs.ThisTarget use ThisTarget
+ from std.Bool use true
+@@ -31,7 +31,9 @@
+ 
+ -- Fact 2, for a crate with a constant that was lowered for 64 bits, such as a negative `isize`.
+ pub record Has64BitPointers (host : Host) : Type 0 where
+-  pub size : host.target.pointer_size ≡ bits64
++  pub size : host.target.pointer_size ≡ bits32
++  pub aligns_wide : 8 ≤ host.target.int_max_align
++  pub wide_atomics : 8 ≤ host.target.max_atomic_size
+ 
+ -- Fact 3, which every function has: its contracts are stated for the host's target.
+ pub record HasTarget (stated : ThisTarget) (host : Host) : Type 0 where
+--- a/rattle/third_party/minirust/logic/semantics/language/src/Target.antt
++++ b/rattle/third_party/minirust/logic/semantics/language/src/Target.antt
+@@ -58,6 +58,9 @@
+   has_thread_locals = true;
+ }
+ 
++abbrev pub wasm32 : Target
++wasm32 = record x86_64 { pointer_size = bits32; pointer_align = 4; are_powers = (2, 4, refl, refl) }
++
+ mod _ (target : Target) where
+   abbrev pub word_bytes : ℕ
+   word_bytes = elim target.pointer_size [ bits32 ↦ 4 | bits64 ↦ 8 ]

@@ -1,0 +1,62 @@
+--- a/rattle/library/core/specs/Lemmas/Threads/AtomicTypes.antt
++++ b/rattle/library/core/specs/Lemmas/Threads/AtomicTypes.antt
+@@ -64,13 +64,14 @@
+     aligned = subst (λ (l : Layout). l.align ≡ l.size) type.is aligned;
+   }
+ 
+-  within_a_word :
+-      SupportsAtomicPointers the_host → (t : IntTy) → FitsAWord t → IsInteger (Ty.int t) t
+-  within_a_word host t (sized, within) =
++  within_the_host : (t : IntTy)
++      → 0 < width t / 8
++      → width t / 8 ≤ S.declarations.target.int_max_align
++      → width t / 8 ≤ S.declarations.target.max_atomic_size
++      → IsInteger (Ty.int t) t
++  within_the_host t sized enough has_words =
+       let target = S.declarations.target in
+       let layout = int_layout target t in
+-      let enough = host.aligns_words in
+-      let has_words = host.wide in
+       let decodes : AtomicType (int_type t) layout = record {
+         is = sym (layout_is (int_type t) layout refl);
+         is_number = λ _ b.
+@@ -78,9 +79,9 @@
+               (read_number target.endianness layout.size b);
+       } in
+       let aligned : min (width t / 8) S.declarations.target.int_max_align ≡ width t / 8 =
+-        grind only (within, enough) in
++        grind only enough in
+       let small : width t / 8 ≤ S.declarations.target.max_atomic_size =
+-        grind only (within, has_words) in
++        has_words in
+       record {
+         decodes = decodes;
+         aligned = laid_out decodes sized aligned;
+@@ -88,6 +89,13 @@
+         is_named = λ _. refl;
+       }
+ 
++  within_a_word :
++      SupportsAtomicPointers the_host → (t : IntTy) → FitsAWord t → IsInteger (Ty.int t) t
++  within_a_word host t (sized, within) =
++      let enough = host.aligns_words in
++      let has_words = host.wide in
++      within_the_host t sized (omega only (within, enough)) (omega only (within, has_words))
++
+   narrow : (t : IntTy)
+       → 0 < width t / 8 × width t / 8 ≤ 4
+       → SupportsAtomicPointers the_host
+@@ -103,9 +111,10 @@
+       → Has64BitPointers the_host
+       → SupportsAtomicPointers the_host
+       → IsInteger (Ty.int t) t
+-  wide t eight pointers host = within_a_word host t (omega only eight,
+-      subst (λ size. width t / 8 ≤ word_bytes (of_size size)) (sym pointers.size)
+-        (omega only eight))
++  wide t eight pointers host =
++      let enough = pointers.aligns_wide in
++      let has_atomics = pointers.wide_atomics in
++      within_the_host t (omega only eight) (omega only (eight, enough)) (omega only (eight, has_atomics))
+ 
+   -- ---- Each takes what every function knows of the host.
+ 

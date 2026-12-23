@@ -85,6 +85,7 @@ impl<R: Shape, V: Eq> Map<R, V> {
     #[total]
     pub fn iter(&self) -> Iter<'_, R, V>
         ensures { result ≡ self.now }
+        ensures ends { length result < specs.endless }
     {
         Iter::new(self.runs.iter())
     }
@@ -96,6 +97,7 @@ impl<R: Shape, V: Eq> Map<R, V> {
             result
             ≡ elim (R-Shape.closed range.now) [ Some it ↦ specs.overlapping it.0 it.1 self.now | None ↦ [] ]
         }
+        ensures ends { length result < specs.endless }
     {
         Iter::new(match range.closed() {
             Some((first, last)) => self.runs.overlapping(first, last),
@@ -124,6 +126,7 @@ impl<R: Shape, V: Eq> Map<R, V> {
         ensures {
             elim (R-Shape.closed range.now) [ Some it ↦ specs.AreGaps it.0 it.1 self.now result | None ↦ result ≡ [] ]
         }
+        ensures ends { length result < specs.endless }
     {
         match range.closed() {
             Some((first, last)) => Gaps::new(self.runs.overlapping(first, last), Some((first, last))),
@@ -200,6 +203,7 @@ impl<R: Shape, V: Eq + Clone + ExactClone> Clone for Map<R, V> {
 impl<R: Shape, V: Eq> PartialEq for Map<R, V> {
     ghost eq = { specs.runs_eq V-PartialEq.eq };
 
+    #[total]
     fn eq(&self, other: &Map<R, V>) -> bool {
         self.runs == other.runs
     }

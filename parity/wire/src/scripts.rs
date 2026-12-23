@@ -66,6 +66,34 @@ pub const ROUTES: [(&str, Run, Run); 5] = [
     }),
 ];
 
+/// The same for the parts of moq-net's model.
+pub const MODEL: [(&str, Run, Run); 8] = [
+    ("hashed", open::tables::hashed, |it| {
+        moq_model::hashed(it).bytes().to_vec()
+    }),
+    ("sorted", open::tables::sorted, |it| {
+        moq_model::sorted(it).bytes().to_vec()
+    }),
+    ("delivered", open::reader::delivered, |it| {
+        moq_model::delivered(it).bytes().to_vec()
+    }),
+    ("skips", open::reader::skips, |it| {
+        moq_model::skips(it).bytes().to_vec()
+    }),
+    ("record", open::reader::record, |it| {
+        moq_model::record(it).bytes().to_vec()
+    }),
+    ("expiry", open::pacing::expiry, |it| {
+        moq_model::expiry(it).bytes().to_vec()
+    }),
+    ("pace", open::pacing::pace, |it| {
+        moq_model::pace(it).bytes().to_vec()
+    }),
+    ("waking", open::waking::waking, |it| {
+        moq_model::waking(it).bytes().to_vec()
+    }),
+];
+
 /// Whether the two disagree, or either panics.
 fn fails(real: Run, port: Run, script: &[u8]) -> bool {
     let run = |run: Run| std::panic::catch_unwind(|| run(script)).ok();

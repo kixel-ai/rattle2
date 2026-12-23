@@ -7,11 +7,11 @@ cd "$(dirname "$0")/../.."
 PATH=$(tr ':' '\n' <<<"$PATH" | grep -v mbx | paste -sd:)
 export PATH MIRIFLAGS=-Zmiri-strict-provenance CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}/miri
 unset RUSTC_WRAPPER
-cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p kuic_base -p kuic_buffer -p rattle-kuic-buffer --no-run
+cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p h264_transform -p wire_simd --no-run
 cargo miri test -p mir2rs --lib --no-run
 tests=("$@")
 if [ $# = 0 ]; then
-	tests=(sum tallies zoo levels operators count_cases crossing_cases deposit_cases digit_cases mask_cases owned_cases remaining_cases reverse_cases)
+	tests=(sum tallies zoo levels operators count_cases crossing_cases deposit_cases digit_cases mask_cases owned_cases remaining_cases reverse_cases vectors)
 	tests+=(an_invariant borrows_cross a_callback_keeps time_stops threads_share)
 	tests+=(owned_values borrows_of_owned a_shared_borrow markers_are)
 	tests+=(crossing_values a_vec_crosses either_side slices_of_a_type a_fieldless)
@@ -28,12 +28,18 @@ if [ $# = 0 ]; then
 	tests+=(lite_cases ietf_cases announces_cases clock_cases ledger_cases paths_cases times_cases codes_cases)
 	tests+=(objects_cases options_cases ranges_cases requests_cases adverts_cases sessions_cases real_crates_agree messages_come_back unknown_versions)
 	tests+=(claims_cases text_cases grant_cases wire_cases lease_cases the_real_crate_agrees answers_are_text)
+	tests+=(transform_cases blocks_match the_largest_coefficients only_52 a_block_needs)
+	tests+=(varint_run_cases xor_cases the_examples_of varints_of_every the_example_of the_packet_number masks_of_every)
 	tests+=(mesh_cases hub_cases drain_cases tree_cases moved_cases real_routes_agree routers_settle)
+	tests+=(hashed_cases sorted_cases delivered_cases skips_cases record_cases expiry_cases pace_cases waking_cases flate_cases peer_cases moq_net_agrees)
+	tests+=(frames_come_back a_reset_forgets another_size what_is_not_deflate keeps_the_order takes_any_bytes)
 fi
 # The runtime's own, where the futex is the one of targets that aren't tested.
 if [ $# = 0 ]; then cargo miri test -p mir2rs --lib; fi
+# Miri runs the SSE2 of an x86-64 host. This is the loops that a target without vectors gets.
+if [ $# = 0 ]; then RUSTFLAGS="--cfg mir2rs_scalar" cargo miri test -p h264_transform -p wire_simd --test interpreter; fi
 # Each is a program of its own, and Miri runs on one core.
 # shellcheck disable=SC2016 # The inner Bash expands it.
 printf '%s\n' "${tests[@]}" | xargs -P 12 -I{} bash -c '
-	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p kuic_base -p kuic_buffer -p rattle-kuic-buffer --tests {} 2>&1) || { echo "$output"; exit 1; }
+	output=$(cargo miri test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p h264_transform -p wire_simd --tests {} 2>&1) || { echo "$output"; exit 1; }
 	grep "^test .*ok$" <<<"$output"'

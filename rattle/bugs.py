@@ -59,10 +59,14 @@ def refusals(crate):
         elif at := re.search(r"^ +--> /crates/\w+/(proofs/\w+\.antt):(\d+)", part, re.M):
             # The bugs don't change the lines of `proofs`, so this is the answer that no longer holds, or whose goal is gone.
             lines = (RATTLE / crate / at[1]).read_text().splitlines()[: int(at[2])]
-            broken[next((it.split()[1] for it in reversed(lines) if it.startswith("pub ")), at[1])] = at[1]
+            broken[next((it.split()[1] for it in reversed(lines) if it.lstrip().startswith("pub ")), at[1])] = at[1]
+    goals = [bug[4] for bug in BUGS[crate]]
     for _, _, _, function, goal, _ in BUGS[crate]:
-        # A goal that has a proof by hand isn't open. That proof doesn't check.
-        if goal in refused.pop(function, []) or goal in broken.values() or f"{function}-{goal}" in broken:
+        # A goal that has a proof by hand isn't open. That proof doesn't check. If several bugs name a file, each has to
+        # break an answer for its own function there.
+        answers = [name for name, file in broken.items() if file == goal]
+        breaks = answers if goals.count(goal) == 1 else [name for name in answers if name.startswith(f"{function}-")]
+        if goal in refused.pop(function, []) or breaks or f"{function}-{goal}" in broken:
             print(f"{crate}: {function} is refused, for {goal}")
         else:
             failures.append(f"{function} wasn't refused for {goal}:\n{printed}")
@@ -118,7 +122,7 @@ def answers(crate, bugs, target):
     """What is wrong with what the interpreter gives."""
     ended = interpret(crate, bugs, target)
     what = f"{crate}/{bugs[0][0]}: {(bugs[0][2] or "without " + bugs[0][1].strip()).strip().splitlines()[0]}" if bugs else "no bug"
-    if re.match(r"returned 0$" if not bugs else r"returned 1$|faulted: |ran out of steps", ended):
+    if re.match(r"returned 0$" if not bugs else r"returned 1$|faulted: |aborted: |ran out of steps", ended):
         print(f"{target}, with {what}: {ended.splitlines()[0]}")
         return []
     return [f"the interpreter gives on {target}, with {what}: {ended}"]

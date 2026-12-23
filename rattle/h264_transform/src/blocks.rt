@@ -1,0 +1,42 @@
+//! What the kernels take and give.
+
+use core::slice::copy_chunk_at;
+
+/// The rows of two blocks.
+#[derive(Clone, Copy)]
+pub struct Rows {
+    pub src: [[u8; 4]; 4],
+    pub pred: [[u8; 4]; 4],
+}
+
+/// `None` if a slice ends before its last row does.
+#[inline(always)]
+pub fn rows(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<Rows>
+    ensures {
+        specs.Of_blocks (λ it a b. (specs.joined it.src ≡ a) × (specs.joined it.pred ≡ b))
+            src.now src_stride pred.now pred_stride result
+    }
+{
+    Some(Rows { src: block(src, src_stride)?, pred: block(pred, pred_stride)? })
+}
+
+#[inline(always)]
+fn block(samples: &[u8], stride: usize) -> Option<[[u8; 4]; 4]>
+    ensures {
+        elim result [
+            Some rows ↦ (specs.has_block samples.now stride ≡ true)
+                × (specs.joined rows ≡ specs.block samples.now stride)
+            | None ↦ specs.has_block samples.now stride ≡ false
+        ]
+    }
+{
+    if samples.len() < 4 || stride > (samples.len() - 4) / 3 {
+        return None;
+    }
+    Some([
+        copy_chunk_at(samples, 0),
+        copy_chunk_at(samples, stride),
+        copy_chunk_at(samples, 2 * stride),
+        copy_chunk_at(samples, 3 * stride),
+    ])
+}

@@ -62,8 +62,13 @@ impl Number {
         self.int.is_none()
     }
 
+    /// Whether a lane of a vector register can hold it.
+    pub fn fits_register(self) -> bool {
+        self.int.is_none_or(|it| it.bits() <= 64)
+    }
+
     /// Whether every number of this type is one of the other, on each target.
-    fn always_fits(self, other: Number) -> bool {
+    pub fn always_fits(self, other: Number) -> bool {
         let from = self.int.map_or(64, Int::bits);
         let to = other.int.map_or(32, Int::bits);
         match (self.is_signed, other.is_signed) {

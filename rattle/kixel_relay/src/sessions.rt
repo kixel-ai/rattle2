@@ -81,7 +81,6 @@ impl Router {
                 projected: ask,
                 asks: BTreeSet::new(),
                 offers: BTreeSet::new(),
-                sent: BTreeMap::new(),
                 given: BTreeMap::new(),
                 told: BTreeMap::new(),
             },
@@ -146,10 +145,12 @@ impl Router {
     pub fn held(&self, peer: Key) -> usize {
         let Some(state) = self.peers.get(&peer) else { return 0 };
         let mut held: usize = 0;
-        for origin in state.sent.keys() {
-            held = held.saturating_add(1);
-            if let Some(known) = self.known.get(origin) {
-                held = held.saturating_add(known.items.len());
+        if let Some(sent) = self.routes.sent(peer) {
+            for origin in sent.keys() {
+                held = held.saturating_add(1);
+                if let Some(known) = self.known.get(origin) {
+                    held = held.saturating_add(known.items.len());
+                }
             }
         }
         for told in state.told.values() {
@@ -159,8 +160,8 @@ impl Router {
     }
 
     /// Forget each route sent to `peer`, which holds none any more.
-    fn unsend_all(&mut self, peer: Key, sent: BTreeMap<NodeName, Option<Offer>>) {
-        for (origin, offer) in sent {
+    fn unsend_all(&mut self, peer: Key) {
+        for (origin, offer) in self.routes.unsend(peer) {
             self.unsend(peer, origin, offer);
             unfile(&mut self.sent_to, &origin, &peer);
         }
@@ -187,7 +188,7 @@ impl Router {
         }
         let given = gone.broadcasts();
         let role = gone.routing();
-        self.unsend_all(peer, gone.sent);
+        self.unsend_all(peer);
         let mut touched: BTreeSet<NodeName> = BTreeSet::new();
         for origin in gone.offers.iter() {
             self.unhear(*origin, peer);
@@ -220,7 +221,7 @@ impl Router {
                 }
             }
             if !has_older {
-                self.close_hop(Hop { node: self.me, session: gone.session }, far, None, &mut touched);
+                self.close_hop(Hop { node: self.me(), session: gone.session }, far, None, &mut touched);
             }
         }
         self.forget();
@@ -291,10 +292,9 @@ impl Router {
             if !was_empty && is_empty {
                 edited.clear = Clear::Routes;
                 // Both sides drop the routes at the marker.
-                let sent = std::mem::take(&mut state.sent);
                 self.routing.remove(&peer);
                 self.fresh.remove(&peer);
-                self.unsend_all(peer, sent);
+                self.unsend_all(peer);
             }
             self.out.push((peer, edited));
             if was_empty && !is_empty {

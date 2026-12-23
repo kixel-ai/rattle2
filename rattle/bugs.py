@@ -59,7 +59,7 @@ def refusals(crate):
         elif at := re.search(r"^ +--> /crates/\w+/(proofs/\w+\.antt):(\d+)", part, re.M):
             # The bugs don't change the lines of `proofs`, so this is the answer that no longer holds, or whose goal is gone.
             lines = (RATTLE / crate / at[1]).read_text().splitlines()[: int(at[2])]
-            broken[next((it.split()[1] for it in reversed(lines) if it.startswith("pub ")), at[1])] = at[1]
+            broken[next((it.split()[1] for it in reversed(lines) if it.lstrip().startswith("pub ")), at[1])] = at[1]
     goals = [bug[4] for bug in BUGS[crate]]
     for _, _, _, function, goal, _ in BUGS[crate]:
         # A goal that has a proof by hand isn't open. That proof doesn't check. If several bugs name a file, each has to

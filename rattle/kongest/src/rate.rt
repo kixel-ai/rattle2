@@ -11,7 +11,7 @@ use std::num::NonZeroU16;
 use std::time::Duration;
 
 use crate::float::Bandwidth;
-use crate::{Ack, Loss, Sent};
+use crate::{Ack, Acked, Loss, Sent};
 
 /// The delivery counters stamped on one sent packet, which the transport stores and hands back.
 ///
@@ -161,7 +161,7 @@ impl Delivery {
 }
 
 /// The most recently sent packet an ACK acknowledged: the last, since they come in send order.
-fn newest<'a>(ack: &Ack<'a>) -> Option<&'a crate::Acked> {
+fn newest<'a>(ack: &Ack<'a>) -> Option<&'a Acked> {
     match ack.packets.len() {
         0 => None,
         len => Some(&ack.packets[len - 1]),
@@ -210,16 +210,15 @@ impl Sample {
 
     /// equivalent to GenerateRateSample, for an ACK [`Delivery::on_ack`] already counted.
     ///
-    /// Samples the most recently sent packet acked, if any. A sample whose interval is shorter
+    /// Samples `newest`, the most recently sent packet that the ACK at `now` acknowledged. A sample whose interval is shorter
     /// than `min_rtt` (or this sample's own RTT, if lower) carries no rate, as the draft discards
     /// it, but still describes the ACK.
     /// <https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-07.html#section-4.1.2.3>
-    pub fn from_ack(delivery: &Delivery, ack: &Ack<'_>, min_rtt: Duration) -> Option<Self> {
-        let newest = newest(ack)?;
+    pub fn from_ack(delivery: &Delivery, newest: &Acked, now: Instant, min_rtt: Duration) -> Self {
         let p = newest.packet;
         let send_elapsed = newest.sent.saturating_duration_since(p.first_send_time);
-        let ack_elapsed = ack.now.saturating_duration_since(p.delivered_time);
-        let rtt = ack.now.saturating_duration_since(newest.sent);
+        let ack_elapsed = now.saturating_duration_since(p.delivered_time);
+        let rtt = now.saturating_duration_since(newest.sent);
         let interval = Ord::max(send_elapsed, ack_elapsed);
         let delivered = delivery.delivered.saturating_sub(p.delivered);
         let mut delivery_rate = Bandwidth::ZERO;
@@ -232,7 +231,7 @@ impl Sample {
             // clock's resolution or with no latency at all samples a rate as it paces one.
             delivery_rate = Bandwidth::new(delivered, interval.max(MIN_INTERVAL));
         }
-        Some(Self {
+        Self {
             delivery_rate,
             is_app_limited: p.is_app_limited,
             delivered,
@@ -240,7 +239,7 @@ impl Sample {
             rtt,
             tx_in_flight: p.tx_in_flight.into(),
             lost: delivery.lost.saturating_sub(p.lost),
-        })
+        }
     }
 }
 

@@ -1,0 +1,416 @@
+//! What Rust calls of `kongest`. `mir2rs` can't hand over a `dyn Controller`, a slice of packets, or another crate's
+//! `Instant` and `Duration`, so these types take instants as nanoseconds from the clock's origin, durations as a [`Time`],
+//! and an ACK's packets one at a time. Everything else is `kongest`'s own.
+
+#![total]
+
+mod cases;
+
+use kio::clock::Instant;
+use kongest::{Ack, Acked, Ce, Controller, Init, Loss, Sent};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn at(nanos: Option<Instant>) -> Option<u64> {
+    nanos.map(|it| it.to_nanos())
+}
+
+/// A `Duration`.
+#[derive(Clone, Copy)]
+pub struct Time {
+    inner: Duration,
+}
+
+impl Time {
+    /// A second has `10^9` nanoseconds, so more of them count as one less.
+    pub fn new(seconds: u64, nanos: u32) -> Time {
+        Time { inner: Duration::new(seconds, Ord::min(nanos, 999_999_999)) }
+    }
+}
+
+/// The delivery counters stamped on one sent packet.
+#[derive(Clone, Copy)]
+pub struct Packet {
+    inner: kongest::Packet,
+}
+
+impl Packet {
+    pub fn new(
+        delivered: u64,
+        delivered_time: u64,
+        first_send_time: u64,
+        lost: u64,
+        tx_in_flight: u32,
+        is_app_limited: bool,
+    ) -> Packet {
+        Packet {
+            inner: kongest::Packet {
+                delivered,
+                delivered_time: Instant::from_nanos(delivered_time),
+                first_send_time: Instant::from_nanos(first_send_time),
+                lost,
+                tx_in_flight,
+                is_app_limited,
+                probe_cluster: None,
+            },
+        }
+    }
+
+    pub fn delivered(self) -> u64 {
+        self.inner.delivered
+    }
+
+    pub fn delivered_time(self) -> u64 {
+        self.inner.delivered_time.to_nanos()
+    }
+
+    pub fn first_send_time(self) -> u64 {
+        self.inner.first_send_time.to_nanos()
+    }
+
+    pub fn lost(self) -> u64 {
+        self.inner.lost
+    }
+
+    pub fn tx_in_flight(self) -> u32 {
+        self.inner.tx_in_flight
+    }
+
+    pub fn is_app_limited(self) -> bool {
+        self.inner.is_app_limited
+    }
+}
+
+/// One path's delivery counters.
+#[derive(Drop)]
+pub struct Delivery {
+    inner: kongest::Delivery,
+}
+
+impl Delivery {
+    pub fn new() -> Delivery {
+        Delivery { inner: kongest::Delivery::default() }
+    }
+
+    pub fn duplicate(&self) -> Delivery {
+        Delivery { inner: self.inner.clone() }
+    }
+
+    pub fn on_sent(&mut self, now: u64, bytes: u16, in_flight: u64) -> Packet {
+        Packet { inner: self.inner.on_sent(Sent::new(Instant::from_nanos(now), bytes, in_flight)) }
+    }
+
+    /// One packet that the ACK at `now` newly acknowledged, in the order they were sent.
+    pub fn on_acked(&mut self, now: u64, sent: u64, bytes: u16) {
+        let packet = Acked::new(Instant::from_nanos(sent), bytes, kongest::Packet::default());
+        self.inner.on_ack(&Ack::new(Instant::from_nanos(now), &[packet], 0, Duration::ZERO));
+    }
+
+    /// One packet that was declared lost.
+    pub fn on_lost(&mut self, bytes: u16) {
+        let packet = kongest::Lost::new(Instant::ZERO, bytes, kongest::Packet::default());
+        self.inner.on_loss(&Loss::new(Instant::ZERO, &[packet], 0));
+    }
+
+    pub fn mark_app_limited(&mut self, in_flight: u64) {
+        self.inner.mark_app_limited(in_flight);
+    }
+
+    pub fn delivered(&self) -> u64 {
+        self.inner.delivered()
+    }
+
+    pub fn delivered_time(&self) -> Option<u64> {
+        at(self.inner.delivered_time())
+    }
+
+    pub fn first_send_time(&self) -> Option<u64> {
+        at(self.inner.first_send_time())
+    }
+
+    pub fn lost(&self) -> u64 {
+        self.inner.lost()
+    }
+
+    pub fn is_app_limited(&self) -> bool {
+        self.inner.is_app_limited()
+    }
+}
+
+/// Packets that were declared lost together, in the order they were sent.
+#[derive(Drop)]
+pub struct Losses {
+    packets: Vec<kongest::Lost>,
+}
+
+impl Losses {
+    pub fn new() -> Losses {
+        Losses { packets: Vec::new() }
+    }
+
+    pub fn push(&mut self, sent: u64, bytes: u16, packet: Packet) {
+        self.packets.push(kongest::Lost::new(Instant::from_nanos(sent), bytes, packet.inner));
+    }
+
+    fn loss(&self, now: u64, in_flight: u64, persistent: bool) -> Loss<'_> {
+        let mut loss = Loss::new(Instant::from_nanos(now), &self.packets, in_flight);
+        loss.persistent = persistent;
+        loss
+    }
+}
+
+/// What a controller reports for statistics.
+#[derive(Clone, Copy)]
+pub struct Metrics {
+    ssthresh: Option<u64>,
+    pacing_rate: Option<u64>,
+    bandwidth_estimate: Option<u64>,
+    probe_inflight: Option<u64>,
+}
+
+impl Metrics {
+    fn of(it: kongest::Metrics) -> Metrics {
+        Metrics {
+            ssthresh: it.ssthresh,
+            pacing_rate: it.pacing_rate,
+            bandwidth_estimate: it.bandwidth_estimate,
+            probe_inflight: it.probe_inflight,
+        }
+    }
+
+    pub fn ssthresh(self) -> Option<u64> {
+        self.ssthresh
+    }
+
+    pub fn pacing_rate(self) -> Option<u64> {
+        self.pacing_rate
+    }
+
+    pub fn bandwidth_estimate(self) -> Option<u64> {
+        self.bandwidth_estimate
+    }
+
+    pub fn probe_inflight(self) -> Option<u64> {
+        self.probe_inflight
+    }
+}
+
+/// Which BBR3 to build, and on which path.
+#[derive(Clone, Copy)]
+pub struct Path {
+    inner: Init,
+}
+
+impl Path {
+    pub fn new(now: u64, mtu: u16, rtt: Time, seed: u64) -> Path {
+        let mut inner = Init::new(Instant::from_nanos(now), mtu, rtt.inner);
+        inner.seed = seed;
+        Path { inner }
+    }
+}
+
+/// BBR3, or KBR.
+#[derive(Drop)]
+pub struct Bbr3 {
+    inner: kongest::bbr3::Bbr3,
+}
+
+impl Bbr3 {
+    /// `is_kbr` adds the RTT-based step-down, and `delay_bound` the brake on receive timestamps.
+    pub fn new(initial_window: u64, is_kbr: bool, delay_bound: bool, path: Path) -> Bbr3 {
+        let mut config = if is_kbr { kongest::bbr3::Config::kbr() } else { kongest::bbr3::Config::default() };
+        config.initial_window(initial_window);
+        config.delay_bound(delay_bound);
+        Bbr3 { inner: kongest::bbr3::Bbr3::new(Arc::new(config), path.inner) }
+    }
+
+    pub fn duplicate(&self) -> Bbr3 {
+        Bbr3 { inner: self.inner.clone() }
+    }
+
+    /// Of the packet's stamp, BBR3 reads only `is_app_limited`.
+    pub fn on_sent(&mut self, now: u64, bytes: u16, in_flight: u64, is_app_limited: bool) {
+        let mut packet = kongest::Packet { is_app_limited, ..kongest::Packet::default() };
+        self.inner.on_sent(Sent::new(Instant::from_nanos(now), bytes, in_flight), &mut packet);
+    }
+
+    /// One packet that an ACK newly acknowledged, in the order they were sent. [`Bbr3::on_ack`] ends the ACK.
+    pub fn on_acked(&mut self, sent: u64, bytes: u16, packet: Packet, received: Option<Time>) {
+        let mut acked = Acked::new(Instant::from_nanos(sent), bytes, packet.inner);
+        acked.received = received.map(|it| it.inner);
+        self.inner.on_acked(acked);
+    }
+
+    pub fn on_ack(&mut self, now: u64, in_flight: u64, app_limited: bool, delivery: &mut Delivery) {
+        self.inner.finish_ack(Instant::from_nanos(now), in_flight, app_limited, &mut delivery.inner);
+    }
+
+    pub fn on_loss(&mut self, now: u64, losses: &Losses, in_flight: u64, persistent: bool, delivery: &Delivery) {
+        self.inner.on_loss(losses.loss(now, in_flight, persistent), &delivery.inner);
+    }
+
+    pub fn on_ce(&mut self, now: u64, sent: u64) {
+        self.inner.on_ce(Ce::new(Instant::from_nanos(now), Instant::from_nanos(sent)));
+    }
+
+    pub fn on_spurious_loss(&mut self) {
+        self.inner.on_spurious_loss();
+    }
+
+    pub fn on_cwnd_limited(&mut self) {
+        self.inner.on_cwnd_limited();
+    }
+
+    pub fn on_app_limited(&mut self, in_flight: u64, delivery: &mut Delivery) {
+        self.inner.on_app_limited(in_flight, &mut delivery.inner);
+    }
+
+    pub fn on_probe_filled(&mut self, in_flight: u64, delivery: &mut Delivery) {
+        self.inner.on_probe_filled(in_flight, &mut delivery.inner);
+    }
+
+    pub fn on_mtu_update(&mut self, mtu: u16) {
+        self.inner.on_mtu_update(mtu);
+    }
+
+    pub fn on_ack_frequency_update(&mut self, ack_eliciting_threshold: u64, requested_max_ack_delay: Time) {
+        self.inner.on_ack_frequency_update(ack_eliciting_threshold, requested_max_ack_delay.inner);
+    }
+
+    pub fn needs_dense_acks(&self) -> bool {
+        self.inner.needs_dense_acks()
+    }
+
+    pub fn window(&self) -> u64 {
+        self.inner.window()
+    }
+
+    /// When a packet of `bytes` may leave: `None` for now, or the instant to ask again.
+    pub fn pace(&mut self, now: u64, bytes: u64) -> Option<u64> {
+        at(self.inner.pace(Instant::from_nanos(now), bytes))
+    }
+
+    pub fn burst(&self) -> Option<u64> {
+        self.inner.burst()
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        Metrics::of(self.inner.metrics())
+    }
+}
+
+/// CUBIC.
+#[derive(Drop)]
+pub struct Cubic {
+    inner: kongest::cubic::Cubic,
+}
+
+impl Cubic {
+    pub fn new(initial_window: u64, path: Path) -> Cubic {
+        let mut config = kongest::cubic::Config::default();
+        config.initial_window(initial_window);
+        Cubic { inner: kongest::cubic::Cubic::new(Arc::new(config), path.inner) }
+    }
+
+    pub fn duplicate(&self) -> Cubic {
+        Cubic { inner: self.inner.clone() }
+    }
+
+    pub fn on_sent(&mut self, now: u64, bytes: u16, in_flight: u64) {
+        let mut packet = kongest::Packet::default();
+        self.inner.on_sent(Sent::new(Instant::from_nanos(now), bytes, in_flight), &mut packet);
+    }
+
+    /// An ACK, whose smoothed RTT is `rtt`. Its packets come next, by [`Cubic::on_acked`].
+    pub fn on_ack(&mut self, rtt: Time) {
+        self.inner.on_rtt(rtt.inner);
+    }
+
+    /// One packet that the ACK at `now` newly acknowledged, in the order they were sent.
+    pub fn on_acked(&mut self, now: u64, sent: u64, bytes: u16, app_limited: bool) {
+        self.inner.on_acked(Instant::from_nanos(now), Instant::from_nanos(sent), bytes.into(), app_limited);
+    }
+
+    /// Of the packets that were declared lost, CUBIC reads only when the newest was sent.
+    pub fn on_loss(&mut self, now: u64, losses: &Losses, persistent: bool) {
+        self.inner.on_loss(losses.loss(now, 0, persistent), &kongest::Delivery::default());
+    }
+
+    pub fn on_ce(&mut self, now: u64, sent: u64) {
+        self.inner.on_ce(Ce::new(Instant::from_nanos(now), Instant::from_nanos(sent)));
+    }
+
+    pub fn on_spurious_loss(&mut self) {
+        self.inner.on_spurious_loss();
+    }
+
+    pub fn on_mtu_update(&mut self, mtu: u16) {
+        self.inner.on_mtu_update(mtu);
+    }
+
+    pub fn needs_dense_acks(&self) -> bool {
+        self.inner.needs_dense_acks()
+    }
+
+    pub fn window(&self) -> u64 {
+        self.inner.window()
+    }
+
+    /// When a packet of `bytes` may leave: `None` for now, or the instant to ask again.
+    pub fn pace(&mut self, now: u64, bytes: u64) -> Option<u64> {
+        at(self.inner.pace(Instant::from_nanos(now), bytes))
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        Metrics::of(self.inner.metrics())
+    }
+}
+
+/// A token bucket for packet payloads.
+#[derive(Drop)]
+pub struct Pacer {
+    inner: kongest::Pacer,
+}
+
+impl Pacer {
+    pub fn new(bits_per_second: u64, burst: Time, now: u64) -> Pacer {
+        Pacer { inner: kongest::Pacer::new(bits_per_second, burst.inner, Instant::from_nanos(now)) }
+    }
+
+    pub fn duplicate(&self) -> Pacer {
+        Pacer { inner: self.inner.clone() }
+    }
+
+    pub fn set(&mut self, bits_per_second: u64, burst: Time, now: u64) {
+        self.inner.set(bits_per_second, burst.inner, Instant::from_nanos(now));
+    }
+
+    pub fn available(&mut self, now: u64) -> u64 {
+        self.inner.available(Instant::from_nanos(now))
+    }
+
+    pub fn capacity(&self) -> u64 {
+        self.inner.capacity()
+    }
+
+    pub fn preempt(&mut self, now: u64) {
+        self.inner.preempt(Instant::from_nanos(now));
+    }
+
+    pub fn cancel_wait(&mut self) {
+        self.inner.cancel_wait();
+    }
+
+    pub fn take(&mut self, bytes: u64, now: u64) -> bool {
+        self.inner.take(bytes, Instant::from_nanos(now))
+    }
+
+    pub fn ready_at(&mut self, bytes: u64, now: u64) -> Option<u64> {
+        at(self.inner.ready_at(bytes, Instant::from_nanos(now)))
+    }
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if cases::kongest_cases(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) == 0 { 1 } else { 0 }
+}

@@ -11,7 +11,7 @@ import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
 
-**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). We don't translate it to other languages yet.
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original.
 
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
@@ -20,12 +20,14 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, and five more fail those of [owned types](#owned-types) |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and [five planted mistakes](mir2rs/tests/planted.sh) in `mir2rs` all fail those tests, three more fail `comb`'s, four more fail `kongest`'s, and five more fail those of [owned types](#owned-types) |
 | The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
+| [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
+| `kongest` decides the same as moq's own, in Rattle and in Rust | **Tested**, [inside moq](#inside-moq) too |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does.
@@ -268,15 +270,16 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 
 ## What is tested
 
-| | `sum`, `tally` | `boundary`, with and without owned types | Rattle's first programs |
-|---|---|---|---|
-| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 26 |
-| In release | 203 inputs | 203 inputs | 26 |
-| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 26 |
-| Miri, also for leaks | 203 inputs | those of up to 12 bytes | |
-| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 26, only compiled |
+| | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Rattle's first programs |
+|---|---|---|---|---|
+| In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 26 |
+| In release | 203 inputs | 203 inputs | 180 | 26 |
+| AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 26 |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | |
+| wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 26, only compiled |
+| aarch64 Linux, by hand, in debug | | 203 inputs | 180 | |
 
-`just ci` runs the first two columns, except for Miri, which needs a nightly Rust. Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match. We have only run the 64-bit Rust on x86-64 Linux.
+`just ci` runs the first three columns, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
 
 ## The comb filter
 
@@ -343,6 +346,44 @@ A few things differ from moq's code. The struct that holds each bandwidth, gain 
 
 [`just kongest`](rattle/kongest.sh) proves it and makes both comparisons. `just ci` makes only the second, from what the first recorded. `just drift` lists [the files that we ported](rattle/moq.tsv) and have changed on moq's `main` since.
 
+### Inside moq
+
+`mir2rs` can't export a trait object or a `Duration`, so a second proven crate, [`facade`](rattle/kongest/facade/src/main.rt), has a plain type for each controller, which takes times as integers. [`generated/kongest`](generated/kongest) is its Rust. [One file](generated/kongest/moq/translated.rs), which is only tested, puts that behind moq's own types and traits, so nothing that uses `kongest` changes.
+
+We ran that in a copy of moq at [`7274b5e`](https://github.com/moq-dev/moq/tree/7274b5ec45122df3e38b0712f8ce0416d17b1f78), in two ways:
+
+- **`replace`**: moq gets the translation wherever it makes BBR3, CUBIC, their `Delivery` or a `Pacer`. 23 of its tests fail if one `<` is translated as `<=`.
+- **`lockstep`**: moq's own code runs, and asks the translation the same. The first answer or counter that isn't the same, to the last bit, panics. That same mistake fails 637 tests.
+
+| **Tested**, each both ways | `replace` | `lockstep` |
+|---|---|---|
+| `kongest`, `kuic`, `moq-tokio` and `moq-uring`, in debug, with `lab` | All 2,340 pass | All 2,467 pass |
+| `kongest` and `kuic`, in release | All 1,539 pass | All 1,666 pass |
+| The same, with AddressSanitizer, but for 7 of `kuic`'s that leak in the original too | All 1,533 pass | All 1,660 pass |
+| `just rs quic-sim`, 4,096 random connections and the long comparisons | Pass | Pass |
+| `bench/cc-sim`, which compares stacks behind a bottleneck | The same scorecard | The same scorecard |
+
+- 127 tests read or write private fields of moq's, so `replace` leaves them out. Once such a test changes moq's state itself, `lockstep` stops comparing, as it does in 60 of `kongest`'s.
+- The [`_ablation`](https://github.com/moq-dev/moq/blob/7274b5ec45122df3e38b0712f8ce0416d17b1f78/rs/kongest/Cargo.toml) switches aren't ported. With one, `replace` runs moq's own BBR3. `cc-sim` sets one on each BBR3, so there only `lockstep` says anything about it.
+
+**It isn't faster.** By `swole sim`:
+
+| Against moq's own | Instructions |
+|---|---|
+| `kuic`'s 166 benchmarks, whose controller does nothing, so only `Delivery` differs | -0.2% to +0.1%, median 0 |
+| 8 of those with BBR3 as moq configures it | +0.0% to +0.9% |
+| [Only a controller](generated/kongest/moq/congestion.rs), sending 10,000 packets over a bottleneck | -2.0% to +4.5%, median +2.4% |
+
+The pacer takes 7% fewer, as nothing in it checks for overflow. BBR3's `on_ack` takes 22% more: the translation copies whole structs where the original changes a field, and it takes an ACK's packets one by one. Each loss event allocates once, for the list of its packets.
+
+moq's next breaking release would have to say:
+
+- `kio::clock::Instant` gets `to_nanos` and `from_nanos`, which only `kio` has now.
+- What moq's debug builds panic at, such as a counter that overflows, saturates.
+- What isn't proven, such as running out of memory, aborts rather than panics.
+- `Debug` of `Delivery` and `Pacer` leaves out their private fields.
+- CUBIC takes an MTU of 0 as 1.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -384,8 +425,9 @@ just toolchain                  # download the pinned Rattle and its proven stan
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just drift                      # list what changed in moq since we ported it
-just mir                        # prove rattle/spike, rattle/boundary and rattle/comb again, and rewrite their MIR, answers and Rust
+just mir                        # prove rattle/spike, rattle/boundary, rattle/comb and rattle/kongest again, and rewrite their MIR, answers and Rust
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
+just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs                     # rewrite only the Rust, from the MIR we have
 just first-programs             # translate Rattle's first programs, and compare what they print

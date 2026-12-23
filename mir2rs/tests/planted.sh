@@ -19,6 +19,10 @@ leak|spike boundary|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|le
 comb-float|comb|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
 comb-precondition|comb|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 comb-bounds|comb|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+kongest-float|kongest|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
+kongest-precondition|kongest|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+kongest-less|kongest|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some("<=")|left == right
+kongest-leak|kongest|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 owned-leak|boundary|owned|asan|boundary.rs|mir::{function}(self.0.get().cast())|let _ = self.0.get();|LeakSanitizer
 owned-twice|boundary|owned|asan|surface.rs|"core::mem::ManuallyDrop::new({place}).0.get().read()"|"{place}.0.get().read()"|freed by thread
 owned-send|boundary|owned|debug|boundary.rs|("Send", shape.is_send)|("Send", true)|as Rattle has them

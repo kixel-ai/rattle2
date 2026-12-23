@@ -733,19 +733,57 @@ fn references_to_what_rust_lays_out_itself() {
     );
     let mir = format!("fn c::f(_0: t3) -> unit {{ {BYTES} return 0:unit }} {VEC}");
     assert!(export(&other, &mir, "").is_ok());
-    // So could the crate's own `#[global_allocator]`.
-    let heap = |callee: &str| {
+    // So could the crate's own `#[global_allocator]`, even one that calls Rattle's heap.
+    let heap = |name: &str, body: &str| {
+        let body = body.replace("HEAP::", "heap::alloc::impl-Allocator-for-Heap::");
         format!(
-            "{mir} fn \"global::extern-allocate\"(_0: usize) -> unit {{ let _1: unit _1 = call {callee}(_0) return _1 }}"
+            "{mir} fn \"global::extern-{name}\"(_0: usize, _1: usize) -> unit {{
+                 let _2: unit let _3: non_null let _4: non_null _4 = static_pointer c::HEAP _3 = address_of *(_4: unit) {body}
+             }}"
         )
     };
-    let own = heap("\"heap::alloc::impl-Allocator-for-Heap::allocate\"");
-    assert!(export(&other, &own, "").is_ok());
-    cannot_export(
-        &other,
-        &heap("c::allocate"),
-        "the crate has a `#[global_allocator]`",
-    );
+    for (name, body) in [
+        (
+            "allocate",
+            "_2 = call \"HEAP::allocate\"(_3, _0, _1) return _2",
+        ),
+        (
+            "deallocate",
+            "_2 = call \"HEAP::deallocate\"(_3, _0, _1) return 0:unit",
+        ),
+    ] {
+        assert!(export(&other, &heap(name, body), "").is_ok(), "{body}");
+    }
+    for (name, body) in [
+        ("allocate", "_2 = call c::allocate(_3, _0, _1) return _2"),
+        (
+            "allocate",
+            "_2 = call \"HEAP::allocate\"(_3, 8:usize, _1) return _2",
+        ),
+        (
+            "allocate",
+            "_2 = call \"HEAP::allocate\"(_3, _1, _0) return _2",
+        ),
+        (
+            "allocate",
+            "_0 = add usize _0, 8:usize _2 = call \"HEAP::allocate\"(_3, _0, _1) return _2",
+        ),
+        (
+            "allocate_zeroed",
+            "_2 = call \"HEAP::allocate\"(_3, _0, _1) return _2",
+        ),
+        (
+            "reallocate",
+            "_2 = call c::reallocate(_3, _0, _1) return _2",
+        ),
+        ("reallocate", "_2 = vector other gather return _2"),
+    ] {
+        cannot_export(
+            &other,
+            &heap(name, body),
+            "the crate has a `#[global_allocator]`",
+        );
+    }
     let mir = mir.replace(
         "variant(non_null, usize, usize)",
         "variant(usize, non_null, usize)",

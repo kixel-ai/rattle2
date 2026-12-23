@@ -1,7 +1,10 @@
 //! Types and witnesses with nothing generic left. `logic/semantics/language/src/Types.antt` in Rattle has the rules.
 
 use crate::layout::{Layout, Width};
-use crate::syntax::{Callee, Format, Generics, ImplConstant, Int, Program, Statement, Term, Ty};
+use crate::syntax::{
+    Callee, Format, Function, Generics, ImplConstant, Int, Operand, Program, Rvalue, Statement,
+    Term, Ty,
+};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -45,6 +48,30 @@ pub enum Type {
     Named(String, Vec<Id>),
     Const(u64),
     Witness(String, Vec<Id>),
+}
+
+/// Whether all the function does is to call this method of a static with its own arguments, and give its result.
+fn passes_on(function: &Function, method: &str) -> bool {
+    let Ok(
+        [
+            Statement::Assign(_, Rvalue::StaticPointer(_)),
+            Statement::Assign(_, Rvalue::AddressOf(_)),
+            Statement::Call(given, Callee::Function(path, _), arguments),
+            Statement::Return(result),
+        ],
+    ) = function.body.as_deref()
+    else {
+        return false;
+    };
+    let gives_it = match result {
+        Operand::Copy(local) => local == given,
+        Operand::Constant(_, ty) => *ty == Ty::Unit,
+    };
+    let mut own = arguments.iter().skip(1).enumerate();
+    path == method
+        && gives_it
+        && arguments.len() == function.parameters + 1
+        && own.all(|(index, it)| matches!(it, Operand::Copy(local) if *local == index))
 }
 
 /// The values of an item's parameters and terms. One with no value only matters if something uses it.
@@ -222,15 +249,19 @@ impl<'p> Types<'p> {
         same
     }
 
-    /// Whether the program's allocator is Rattle's own heap, for which Rust's allocator stands in.
+    /// Whether the program's allocator is Rattle's own heap, for which Rust's allocator stands in. One that does anything
+    /// but pass its arguments on to the heap isn't, as it could have put a header before each block.
     pub fn has_own_heap(&self) -> bool {
-        let is_heap = |statement: &Statement| matches!(statement, Statement::Call(_, Callee::Function(path, _), _) if path.starts_with(HEAP));
-        let functions = &self.program.functions;
-        let body = |name: &str| functions.get(name).and_then(|it| it.body.as_ref().ok());
-        ["allocate", "deallocate"].iter().all(|it| {
-            // A program with neither has no use for one.
-            body(&format!("global::extern-{it}")).is_none_or(|it| it.iter().any(is_heap))
-        })
+        ["allocate", "allocate_zeroed", "reallocate", "deallocate"]
+            .iter()
+            .all(|name| {
+                let function = self
+                    .program
+                    .functions
+                    .get(&format!("global::extern-{name}"));
+                // A program without it has no use for it.
+                function.is_none_or(|it| passes_on(it, &format!("{HEAP}{name}")))
+            })
     }
 
     pub fn resolve(&mut self, ty: Ty, environment: &Environment) -> Result<Id> {

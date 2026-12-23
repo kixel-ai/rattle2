@@ -1,0 +1,201 @@
+-- Transport parameters by slot, and their bytes.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Fields use prefixed
+from Rattle.kuic_fields.types use stream-Side as Side
+from Rattle.kuic_params.types use
+    slot-Kind as Kind, value-AddressDiscovery as Discovery, value-PreferredAddress as Address, value-Value as Value
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Slots
+
+abbrev pub ids : List ℕ
+ids = [ 0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0e, 0x1b, 0x02, 0x0c, 0x20, 0x0d, 0x00,
+    0x0f, 0x10, 0x2ab2, 0xff04de1b, 0x1d, 0x4ac07, 0x4ac26, 0x3e, 0x9f81a176 ]
+
+abbrev pub kinds : List Kind
+kinds = [ Kind.Number, Kind.Number, Kind.Number, Kind.Number, Kind.Number, Kind.Number, Kind.Number, Kind.Number,
+    Kind.Number, Kind.Number, Kind.Number, Kind.Reserved, Kind.Token, Kind.Flag, Kind.Number, Kind.Address,
+    Kind.Cid, Kind.Cid, Kind.Cid, Kind.Flag, Kind.Number, Kind.Flag, Kind.Number, Kind.Number, Kind.Path,
+    Kind.Discovery ]
+
+abbrev pub defaults : List (Option ℕ)
+defaults = [ some 0, some 65527, some 0, some 0, some 0, some 0, some 0, some 0, some 3, some 25, some 2, none, none,
+    none, none, none, none, none, none, none, none, none, some 0, some 0, none, none ]
+
+abbrev pub id : (slot : ℕ) → ℕ
+id slot = get_or ids slot 0
+
+abbrev pub kind : (slot : ℕ) → Kind
+kind slot = get_or kinds slot Kind.Reserved
+
+abbrev pub default : (slot : ℕ) → Option ℕ
+default slot = get_or defaults slot none
+
+-- ---- Values
+
+abbrev pub kind_of : Value → Kind
+kind_of (Value.Number _) = Kind.Number
+kind_of Value.Flag = Kind.Flag
+kind_of (Value.Cid _) = Kind.Cid
+kind_of (Value.Token _) = Kind.Token
+kind_of (Value.Address _) = Kind.Address
+kind_of (Value.Discovery _) = Kind.Discovery
+kind_of (Value.Path _) = Kind.Path
+
+abbrev pub discovery : Discovery → ℕ
+discovery Discovery.Send = 0
+discovery Discovery.Receive = 1
+discovery Discovery.Both = 2
+
+-- It says one address, or both.
+abbrev pub Reachable : (v4 v6 : ℕ × ℕ) → Type 0
+Reachable v4 v6 = 0 < v4.0 + v4.1 + v6.0 + v6.1
+
+abbrev pub address : Address → List ℕ
+address it =
+    (big_endian 4 it.v4.0 ++ big_endian 2 it.v4.1)
+    ++ ((big_endian 16 it.v6.0 ++ big_endian 2 it.v6.1) ++ ((length it.cid ∷ it.cid) ++ it.token.field-0))
+
+abbrev pub AddressFits : Address → Type 0
+AddressFits it =
+    ((it.v4.0 < 256 ^ 4) × (it.v4.1 < 256 ^ 2)) × ((it.v6.0 < 256 ^ 16) × (it.v6.1 < 256 ^ 2))
+    × (length it.cid ≤ 20) × (length it.token.field-0 ≡ 16) × Reachable it.v4 it.v6
+
+abbrev pub value : Value → List ℕ
+value (Value.Number number) = varint number
+value Value.Flag = []
+value (Value.Cid cid) = cid
+value (Value.Token token) = token.field-0
+value (Value.Address it) = address it
+value (Value.Discovery it) = varint (discovery it)
+value (Value.Path path) = varint path.field-0
+
+-- The bytes say all of it.
+abbrev pub Small : Value → Type 0
+Small (Value.Number number) = number < 2 ^ 62
+Small Value.Flag = Unit {0}
+Small (Value.Cid cid) = length cid ≤ 20
+Small (Value.Token token) = length token.field-0 ≡ 16
+Small (Value.Address it) = AddressFits it
+Small (Value.Discovery _) = Unit {0}
+Small (Value.Path path) = path.field-0 < 2 ^ 32
+
+abbrev pub is_default : Option ℕ → Value → Bool
+is_default (some number) (Value.Number other) = eqb other number
+is_default (some _) _ = false
+is_default none _ = false
+
+-- ---- All of them
+
+abbrev pub at : List (Option Value) → (slot : ℕ) → Option Value
+at values slot = get_or values slot none
+
+abbrev pub nothing : List (Option Value)
+nothing = native.List.replicate 26 none
+
+abbrev pub kept : (slot : ℕ) → Value → Option Value
+kept slot it = cond (is_default (default slot) it) none (some it)
+
+-- Each value is of its slot's kind, and says something.
+abbrev pub Holds : List (Option Value) → Type 0
+Holds values =
+    (slot : ℕ) (it : Value) → slot < 26 → at values slot ≡ some it
+    → (kind_of it ≡ kind slot) × Small it × (is_default (default slot) it ≡ false)
+
+abbrev pub entry : (slot : ℕ) → Option Value → List ℕ
+entry _ none = []
+entry slot (some it) = varint (id slot) ++ prefixed (value it)
+
+-- Slot 11 is where a reserved parameter goes.
+abbrev pub entry_or : List (Option Value) → (extra : List ℕ) → (slot : ℕ) → List ℕ
+entry_or values extra slot = cond (eqb slot 11) extra (entry slot (at values slot))
+
+abbrev pub written : List (Option Value) → (extra : List ℕ) → (order : List ℕ) → List ℕ
+written _ _ [] = []
+written values extra (slot ∷ order) = entry_or values extra slot ++ written values extra order
+
+-- No parameter has this number. That it is `31 * N + 27` doesn't suffice: so are those of slots 22 and 23.
+abbrev pub Meaningless : (number : ℕ) → Type 0
+Meaningless number = (slot : ℕ) → slot < 26 → slot ≢ 11 → number ≢ id slot
+
+abbrev pub Extra : List ℕ → Type 0
+Extra extra =
+    (extra ≡ []) ⊎ ((number : ℕ) × (payload : List ℕ) × (extra ≡ varint number ++ prefixed payload)
+      × (number < 2 ^ 62) × (length payload < 2 ^ 62) × Meaningless number)
+
+-- ---- Orders
+
+abbrev pub has : (slot : ℕ) → List ℕ → Bool
+has _ [] = false
+has slot (first ∷ rest) = cond (eqb first slot) true (has slot rest)
+
+abbrev pub Distinct : List ℕ → Type 0
+Distinct [] = Unit {0}
+Distinct (first ∷ rest) = (first < 26) × (has first rest ≡ false) × Distinct rest
+
+abbrev pub Permutes : List ℕ → Type 0
+Permutes order = Distinct order × ((slot : ℕ) → slot < 26 → has slot order ≡ true)
+
+-- ---- What a peer may say
+
+abbrev pub number_or : Option ℕ → ℕ
+number_or none = 0
+number_or (some it) = it
+
+abbrev pub number_of : Option Value → (otherwise_ : ℕ) → ℕ
+number_of (some (Value.Number it)) _ = it
+number_of _ otherwise_ = otherwise_
+
+abbrev pub number : List (Option Value) → (slot : ℕ) → ℕ
+number values slot = number_of (at values slot) (number_or (default slot))
+
+abbrev pub has_value : Option Value → Bool
+has_value none = false
+has_value (some _) = true
+
+abbrev pub both : Bool → Bool → Bool
+both a b = cond a b false
+
+abbrev pub either_ : Bool → Bool → Bool
+either_ a b = cond a true b
+
+abbrev pub not_ : Bool → Bool
+not_ a = cond a false true
+
+abbrev pub numbers_legal : List (Option Value) → Bool
+numbers_legal values =
+    both (leb 2 (number values 10))
+      (both (leb 1200 (number values 1)) (both (leb (number values 6) (2 ^ 60)) (leb (number values 7) (2 ^ 60))))
+
+abbrev pub timing_legal : List (Option Value) → Bool
+timing_legal values =
+    both (leb (number values 8) 20)
+      (both (either_ (eqb (number values 22) 0) (leb (number values 23) 20))
+        (both (ltb (number values 9) (2 ^ 14)) (leb (number values 20) (number values 9 * 1000))))
+
+abbrev pub is_server : Side → Bool
+is_server Side.Client = false
+is_server Side.Server = true
+
+abbrev pub addressed : Option Value → Bool
+addressed (some (Value.Address it)) = not_ (eqb (length it.cid) 0)
+addressed _ = true
+
+-- Only a server says these.
+abbrev pub by_server : List (Option Value) → Bool
+by_server values =
+    either_ (has_value (at values 16)) (either_ (has_value (at values 15)) (either_ (has_value (at values 18)) (has_value (at values 12))))
+
+abbrev pub address_legal : Side → List (Option Value) → Bool
+address_legal side values = both (not_ (both (is_server side) (by_server values))) (addressed (at values 15))
+
+abbrev pub legal : Side → List (Option Value) → Bool
+legal side values = both (numbers_legal values) (both (timing_legal values) (address_legal side values))

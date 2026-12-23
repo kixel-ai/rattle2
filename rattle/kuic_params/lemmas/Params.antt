@@ -1,0 +1,306 @@
+-- What is written is one parameter after another, and reading each leaves those that are still to come.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Fields use prefixed
+from Rattle.kuic_params.specs.Params use
+    Distinct, Extra, Holds, Meaningless, Permutes, Small, at, default, discovery, entry, has, id, is_default,
+    kept, kind, kind_of, nothing, value, written
+from Rattle.kuic_params.types use slot-Kind as Kind, value-Value as Value
+from native.Bool use eqb
+from native.List use drop, drop-eq-get_or-cons, drop_of_length-le, get_elem?, get_or, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub found_at : {A : Type 0} (all : List A) (at_ : ℕ) (it d : A) → get_elem? all at_ ≡ some it → get_or all at_ d ≡ it
+found_at [] _ it d is = absurd (grind_qf only is)
+found_at (x ∷ _) zero it d is = grind_qf only is
+found_at (_ ∷ rest) (suc at_) it d is = found_at rest at_ it d is
+
+-- ---- Orders
+
+-- Whether a slot is the first of some, with an equation for each case.
+which : (first slot : ℕ) → ((eqb first slot ≡ true) × (first ≡ slot)) ⊎ ((eqb first slot ≡ false) × (first ≢ slot))
+which first slot = go (eqb first slot) refl
+  where
+    go : (is : Bool) → eqb first slot ≡ is
+        → ((eqb first slot ≡ true) × (first ≡ slot)) ⊎ ((eqb first slot ≡ false) × (first ≢ slot))
+    go true is = inl (is, grind (is))
+    go false is = inr (is, grind (is))
+
+pub last_split : (left front : List ℕ) (it : ℕ) → 0 < length left → get_elem? left (length left - 1) ≡ some it
+    → left ≡ front ++ drop (length left - 1) left → left ≡ front ++ (it ∷ [])
+last_split left front it any is split =
+    split ∙ ap (λ back. front ++ back)
+      (drop-eq-get_or-cons left (length left - 1) 0 (omega any)
+        ∙ ap (λ first. first ∷ drop (suc (length left - 1)) left) (found_at left (length left - 1) it 0 is)
+        ∙ ap (λ back. it ∷ back) (drop_of_length-le left {i = suc (length left - 1)} (omega any)))
+
+pub has_first : (slot : ℕ) (left : List ℕ) → has slot (slot ∷ left) ≡ true
+has_first slot left = elim (which slot slot) [
+    inl it ↦ ap (λ any. cond any true (has slot left)) it.0
+    | inr it ↦ absurd (it.1 refl)
+  ]
+
+pub start_order : (slot : ℕ) → slot < 26 → get_or (native.List.replicate 26 false) slot true ≡ has slot []
+start_order slot below = get_or-replicate false true 26 below
+
+pub mark : (seen : List Bool) (first : ℕ) (done : List ℕ) → length seen ≡ 26 → first < 26
+    → ((slot : ℕ) → slot < 26 → get_or seen slot true ≡ has slot done)
+    → (slot : ℕ) → slot < 26 → get_or (set seen first true) slot true ≡ has slot (first ∷ done)
+mark seen first done sized small before slot below =
+    elim (which first slot) [
+      inl it ↦
+        subst (λ at_. get_or (set seen first true) at_ true ≡ true) it.1 (get_or-set_same seen first true true (omega (sized, small)))
+        ∙ sym (ap (λ any. cond any true (has slot done)) it.0)
+      | inr it ↦
+        get_or-set-ne seen first slot true true it.1 ∙ before slot below ∙ sym (ap (λ any. cond any true (has slot done)) it.0)
+    ]
+
+-- ---- What was read
+
+-- A slot that is still to come wasn't seen, and any other has the value that was written.
+abbrev pub Slotwise : Bool → (is found : Option Value) → (seen : Bool) → Type 0
+Slotwise true _ found seen = (found ≡ none) × (seen ≡ false)
+Slotwise false is found _ = found ≡ is
+
+abbrev pub Agrees : (values : List (Option Value)) (left : List ℕ) (found : List (Option Value)) (seen : List Bool) → Type 0
+Agrees values left found seen =
+    (slot : ℕ) → slot < 26 → Slotwise (has slot left) (at values slot) (at found slot) (get_or seen slot true)
+
+pub start : (values : List (Option Value)) (order : List ℕ) → Permutes order
+    → Agrees values order nothing (native.List.replicate 26 false)
+start values order all slot below =
+    subst (λ it. Slotwise it (at values slot) (at nothing slot) (get_or (native.List.replicate 26 false) slot true))
+      (sym (all.1 slot below)) (get_or-replicate none none 26 below, get_or-replicate false true 26 below)
+
+-- A slot that says nothing.
+pub skip : (values : List (Option Value)) (first : ℕ) (left : List ℕ) (found : List (Option Value)) (seen : List Bool)
+    → has first left ≡ false → at values first ≡ none → Agrees values (first ∷ left) found seen → Agrees values left found seen
+skip values first left found seen once empty before slot below =
+    elim (which first slot) [
+      inl it ↦
+        let here = subst (λ is. Slotwise (cond is true (has slot left)) (at values slot) (at found slot) (get_or seen slot true))
+          it.0 (before slot below) in
+        subst (λ is. Slotwise is (at values slot) (at found slot) (get_or seen slot true))
+          (sym (ap (λ at_. has at_ left) (sym it.1) ∙ once))
+          (here.0 ∙ sym (ap (λ at_. at values at_) (sym it.1) ∙ empty))
+      | inr it ↦ subst (λ is. Slotwise (cond is true (has slot left)) (at values slot) (at found slot) (get_or seen slot true))
+          it.0 (before slot below)
+    ]
+
+-- A slot whose value was read.
+pub put : (values : List (Option Value)) (first : ℕ) (it : Value) (left : List ℕ) (found : List (Option Value)) (seen : List Bool)
+    → length found ≡ 26 → length seen ≡ 26 → first < 26 → has first left ≡ false → at values first ≡ some it
+    → Agrees values (first ∷ left) found seen → Agrees values left (set found first (some it)) (set seen first true)
+put values first it left found seen found_len seen_len small once is before slot below =
+    elim (which first slot) [
+      inl same ↦
+        subst (λ any. Slotwise any (at values slot) (at (set found first (some it)) slot) (get_or (set seen first true) slot true))
+          (sym (ap (λ at_. has at_ left) (sym same.1) ∙ once))
+          (subst (λ at_. at (set found first (some it)) at_ ≡ at values at_) same.1
+            (get_or-set_same found first (some it) none (omega (found_len, small)) ∙ sym is))
+      | inr other ↦
+        let old = subst (λ any. Slotwise (cond any true (has slot left)) (at values slot) (at found slot) (get_or seen slot true))
+          other.0 (before slot below) in
+        subst (λ any. Slotwise (has slot left) (at values slot) any (get_or (set seen first true) slot true))
+          (sym (get_or-set-ne found first slot (some it) none other.1))
+          (subst (λ any. Slotwise (has slot left) (at values slot) (at found slot) any)
+            (sym (get_or-set-ne seen first slot true true other.1)) old)
+    ]
+
+pub same : {A : Type 0} (d : A) (one two : List A) (n : ℕ) → length one ≡ n → length two ≡ n
+    → ((i : ℕ) → i < n → get_or one i d ≡ get_or two i d) → one ≡ two
+same d [] [] _ _ _ _ = refl
+same d [] (_ ∷ _) _ a b _ = absurd (omega (a, b))
+same d (_ ∷ _) [] _ a b _ = absurd (omega (a, b))
+same d (x ∷ one) (y ∷ two) zero a _ _ = absurd (omega a)
+same d (x ∷ one) (y ∷ two) (suc n) a b each =
+    let first : x ≡ y = each zero omega in
+    let rest = same d one two n (omega a) (omega b) (λ i below. each (suc i) (omega below)) in
+    ap (λ it. it ∷ one) first ∙ ap (λ it. y ∷ it) rest
+
+pub final : (values found : List (Option Value)) (seen : List Bool) → length values ≡ 26 → length found ≡ 26
+    → Agrees values [] found seen → found ≡ values
+final values found seen a b all = same none found values 26 b a all
+
+-- Changing one keeps the others as they are.
+pub hold : (values : List (Option Value)) (slot : ℕ) (it : Value) → length values ≡ 26 → slot < 26 → Holds values
+    → kind_of it ≡ kind slot → Small it → Holds (set values slot (kept slot it))
+hold values slot it sized small holds kinds fits other value_ below is =
+    elim (which slot other) [
+      inl same_ ↦
+        let here : kept slot it ≡ some value_ =
+          sym (get_or-set_same values slot (kept slot it) none (omega (sized, small)))
+          ∙ ap (λ at_. at (set values slot (kept slot it)) at_) same_.1 ∙ is in
+        subst (λ at_. (kind_of value_ ≡ kind at_) × Small value_ × (is_default (default at_) value_ ≡ false)) same_.1
+          (go here (is_default (default slot) it) refl)
+      | inr differs ↦ holds other value_ below (sym (get_or-set-ne values slot other (kept slot it) none differs.1) ∙ is)
+    ]
+  where
+    go : kept slot it ≡ some value_ → (any : Bool) → is_default (default slot) it ≡ any
+        → (kind_of value_ ≡ kind slot) × Small value_ × (is_default (default slot) value_ ≡ false)
+    go here true default_ = absurd (grind_qf only (here, default_))
+    go here false default_ =
+        let one : it ≡ value_ = grind_qf only (here, default_) in
+        subst (λ any. (kind_of any ≡ kind slot) × Small any × (is_default (default slot) any ≡ false)) one (kinds, fits, default_)
+
+-- ---- What is still to come
+
+never : (it : Value) → kind_of it ≢ Kind.Reserved
+never (Value.Number _) = λ is. absurd (grind_qf only is)
+never Value.Flag = λ is. absurd (grind_qf only is)
+never (Value.Cid _) = λ is. absurd (grind_qf only is)
+never (Value.Token _) = λ is. absurd (grind_qf only is)
+never (Value.Address _) = λ is. absurd (grind_qf only is)
+never (Value.Discovery _) = λ is. absurd (grind_qf only is)
+never (Value.Path _) = λ is. absurd (grind_qf only is)
+
+-- The reserved slot has no value.
+reserved : (values : List (Option Value)) → Holds values → at values 11 ≡ none
+reserved values holds = go (at values 11) refl
+  where
+    go : (is : Option Value) → at values 11 ≡ is → at values 11 ≡ none
+    go none is = is
+    go (some it) is = absurd (never it (holds 11 it omega is).0)
+
+-- What a reader sees next: a parameter, or the reserved one.
+abbrev pub One : (values : List (Option Value)) (extra bytes : List ℕ) (found : List (Option Value)) (seen : List Bool) → Type 0
+One values extra bytes found seen =
+    (slot : ℕ) × (it : Value) × (left : List ℕ)
+    × (slot < 26) × (slot ≢ 11) × (at values slot ≡ some it) × (has slot left ≡ false) × Distinct left
+    × (bytes ≡ varint (id slot) ++ (prefixed (value it) ++ written values extra left))
+    × Agrees values (slot ∷ left) found seen
+
+abbrev pub Skipped : (values : List (Option Value)) (extra bytes : List ℕ) (found : List (Option Value)) (seen : List Bool) → Type 0
+Skipped values extra bytes found seen =
+    (number : ℕ) × (payload left : List ℕ)
+    × (number < 2 ^ 62) × (length payload < 2 ^ 62) × Meaningless number × Distinct left
+    × (bytes ≡ varint number ++ (prefixed payload ++ written values extra left))
+    × Agrees values left found seen
+
+abbrev pub Next : (values : List (Option Value)) (extra bytes : List ℕ) (found : List (Option Value)) (seen : List Bool) → Type 0
+Next values extra bytes found seen =
+    ((bytes ≡ []) × Agrees values [] found seen)
+    ⊎ (One values extra bytes found seen ⊎ Skipped values extra bytes found seen)
+
+pub next : (values : List (Option Value)) (extra left : List ℕ) (found : List (Option Value)) (seen : List Bool)
+    → Holds values → Extra extra → Distinct left → Agrees values left found seen
+    → Next values extra (written values extra left) found seen
+next values extra [] found seen _ _ _ agrees = inl (refl, agrees)
+next values extra (first ∷ left) found seen holds some_ distinct agrees =
+    let rest = next values extra left found seen holds some_ distinct.2 in
+    elim (which first 11) [
+      inl it ↦
+        let all : written values extra (first ∷ left) ≡ extra ++ written values extra left =
+          ap (λ any. cond any extra (entry first (at values first)) ++ written values extra left) it.0 in
+        let empty : at values first ≡ none = ap (λ any. at values any) it.1 ∙ reserved values holds in
+        let after = skip values first left found seen distinct.1 empty agrees in
+        elim some_ [
+          inl none_ ↦
+            subst (λ any. Next values extra any found seen) (sym (all ∙ ap (λ any. any ++ written values extra left) none_))
+              (rest after)
+          | inr one ↦
+            inr (inr (one.0, one.1, left, one.3, one.4, one.5, distinct.2,
+              all ∙ ap (λ any. any ++ written values extra left) one.2
+                ∙ append_assoc (varint one.0) (prefixed one.1) (written values extra left), after))
+        ]
+      | inr it ↦
+        let all : written values extra (first ∷ left) ≡ entry first (at values first) ++ written values extra left =
+          ap (λ any. cond any extra (entry first (at values first)) ++ written values extra left) it.0 in
+        go it.1 all rest (at values first) refl
+    ]
+  where
+    go : first ≢ 11 → written values extra (first ∷ left) ≡ entry first (at values first) ++ written values extra left
+        → (Agrees values left found seen → Next values extra (written values extra left) found seen)
+        → (is : Option Value) → at values first ≡ is → Next values extra (written values extra (first ∷ left)) found seen
+    go _ all rest none is =
+        subst (λ any. Next values extra any found seen)
+          (sym (all ∙ ap (λ any. entry first any ++ written values extra left) is))
+          (rest (skip values first left found seen distinct.1 is agrees))
+    go other all rest (some it) is =
+        inr (inl (first, it, left, distinct.0, other, is, distinct.1, distinct.2,
+          all ∙ ap (λ any. entry first any ++ written values extra left) is
+            ∙ append_assoc (varint (id first)) (prefixed (value it)) (written values extra left), agrees))
+
+-- ---- Numbers
+
+abbrev pub every : (n : ℕ) → (ℕ → Bool) → Bool
+every zero _ = true
+every (suc n) test = cond (test n) (every n test) false
+
+pub every_is : (n : ℕ) (test : ℕ → Bool) → every n test ≡ true → (slot : ℕ) → slot < n → test slot ≡ true
+every_is zero _ _ slot below = absurd (omega below)
+every_is (suc n) test all slot below = go (every_is n test) (test n) refl
+  where
+    go : (every n test ≡ true → (slot : ℕ) → slot < n → test slot ≡ true) → (is : Bool) → test n ≡ is → test slot ≡ true
+    go _ false is = absurd (grind_qf only (is, all))
+    go rest true is =
+        elim (which n slot) [
+          inl it ↦ ap test (sym it.1) ∙ is
+          | inr it ↦ rest (grind_qf only (is, all)) slot (omega (below, it.1))
+        ]
+
+-- No two parameters have the same number.
+apart : (one two : ℕ) → Bool
+apart one two = cond (eqb (id one) (id two)) (eqb one two) true
+
+pub own : (one two : ℕ) → one < 26 → two < 26 → id one ≡ id two → one ≡ two
+unfolding apart
+own one two a b is =
+    let all = every_is 26 (λ i. every 26 (λ j. apart i j)) refl one a in
+    let here = every_is 26 (λ j. apart one j) all two b in
+    grind (here, is)
+
+small_ : (slot : ℕ) → Bool
+small_ slot = native.Bool.ltb (id slot) (2 ^ 62)
+
+pub id_small : (slot : ℕ) → slot < 26 → id slot < 2 ^ 62
+unfolding small_
+id_small slot below = grind (every_is 26 small_ refl slot below)
+
+-- ---- What a reader does with it
+
+varint_short : (number : ℕ) → length (varint number) ≤ 8
+varint_short number = grind
+
+pub short : (it : Value) → Small it → length (value it) < 2 ^ 62
+short (Value.Number number) small = grind (varint_short number)
+short Value.Flag _ = omega
+short (Value.Cid _) small = omega small
+short (Value.Token _) small = omega small
+short (Value.Address _) small = grind (small, length-append)
+short (Value.Discovery it) _ = grind (varint_short (discovery it))
+short (Value.Path path) _ = grind (varint_short path.field-0)
+
+-- It starts with a number and some bytes.
+abbrev pub Front : (bytes : List ℕ) → Type 0
+Front bytes =
+    (number : ℕ) × (payload after : List ℕ) × (number < 2 ^ 62) × (length payload < 2 ^ 62)
+    × (bytes ≡ varint number ++ (prefixed payload ++ after))
+
+pub front : (values : List (Option Value)) (extra bytes : List ℕ) (found : List (Option Value)) (seen : List Bool)
+    → Holds values → 0 < length bytes → Next values extra bytes found seen → Front bytes
+front values extra bytes found seen holds some_ (inl it) = absurd (omega (some_, ap length it.0))
+front values extra bytes found seen holds some_ (inr (inl it)) =
+    (id it.0, value it.1, written values extra it.2, id_small it.0 it.3, short it.1 (holds it.0 it.1 it.3 it.5).1, it.8)
+front values extra bytes found seen holds some_ (inr (inr it)) =
+    (it.0, it.1, written values extra it.2, it.3, it.4, it.7)
+
+varint_some : (number : ℕ) → 0 < length (varint number)
+varint_some number = grind
+
+nothing_left : (bytes : List ℕ) → length bytes ≡ 0 → Front bytes → ⊥
+nothing_left bytes none_ here = grind (none_, here.5, varint_some here.0, length-append)
+
+pub ended : (values : List (Option Value)) (extra bytes : List ℕ) (found : List (Option Value)) (seen : List Bool)
+    → Holds values → length bytes ≡ 0 → Next values extra bytes found seen → Agrees values [] found seen
+ended values extra bytes found seen holds none_ (inl it) = it.1
+ended values extra bytes found seen holds none_ (inr it) =
+    absurd (nothing_left bytes none_ (go it))
+  where
+    go : (One values extra bytes found seen ⊎ Skipped values extra bytes found seen) → Front bytes
+    go (inl it) = (id it.0, value it.1, written values extra it.2, id_small it.0 it.3, short it.1 (holds it.0 it.1 it.3 it.5).1, it.8)
+    go (inr it) = (it.0, it.1, written values extra it.2, it.3, it.4, it.7)

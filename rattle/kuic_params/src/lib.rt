@@ -1,0 +1,55 @@
+//! QUIC's transport parameters, which the peers tell each other in their handshake.
+//!
+//! Each has a slot of its own, so one proof covers reading and writing all of them.
+#![total]
+
+pub mod order;
+pub mod params;
+pub mod slot;
+pub mod value;
+
+pub use order::Order;
+pub use params::{Reserved, TransportParameters};
+pub use slot::{COUNT, Kind, Slot};
+pub use value::{AddressDiscovery, PreferredAddress, Value};
+
+use kuic_base::coding::UnexpectedEnd;
+use kuic_frame::{Code, TransportError};
+
+/// Why parameters can't be read.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Drop)]
+pub enum Error {
+    /// One has a value that it may not have.
+    IllegalValue,
+    /// The bytes aren't parameters, or one is there twice.
+    Malformed,
+}
+
+impl Error {
+    /// What the connection ends with.
+    pub fn error(self) -> TransportError {
+        TransportError::new(
+            Code::TRANSPORT_PARAMETER_ERROR,
+            match self {
+                Error::IllegalValue => "illegal value",
+                Error::Malformed => "malformed",
+            },
+        )
+    }
+}
+
+impl From<UnexpectedEnd> for Error {
+    ghost from_gives = { λ _ result. result ≡ types.Malformed };
+
+    fn from(_: UnexpectedEnd) -> Error {
+        Error::Malformed
+    }
+}
+
+impl From<kuic_fields::Error> for Error {
+    ghost from_gives = { λ _ result. result ≡ types.Malformed };
+
+    fn from(_: kuic_fields::Error) -> Error {
+        Error::Malformed
+    }
+}

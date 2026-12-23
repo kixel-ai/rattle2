@@ -1,0 +1,107 @@
+//! moq-net's media times and `kixel-net`'s rates.
+
+use std::cmp::Ordering;
+use std::time::Duration;
+
+use crate::api::{Rate, TimeOverflow, Timescale, Timestamp, compare, duration_of, of_duration};
+use crate::script::{Script, put, put_bool, put_option};
+
+fn scale(script: &mut Script<'_>) -> Timescale {
+    match script.byte() % 8 {
+        0 | 1 => Timescale::SECOND,
+        2 => Timescale::MILLI,
+        3 => Timescale::MICRO,
+        4 => Timescale::NANO,
+        _ => Timescale::new(script.number()).unwrap_or(Timescale::MILLI),
+    }
+}
+
+fn put_time(out: &mut Vec<u8>, it: Result<Timestamp, TimeOverflow>) {
+    put_bool(out, it.is_ok());
+    let it = it.unwrap_or(Timestamp::ZERO);
+    put(out, it.value());
+    put_option(out, it.scale().map(|it| it.as_u64()));
+}
+
+fn put_long(out: &mut Vec<u8>, it: Result<u128, TimeOverflow>) {
+    put_bool(out, it.is_ok());
+    let it = it.unwrap_or(0);
+    put(out, (it % (1 << 64)) as u64);
+    put(out, (it / (1 << 64)) as u64);
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut time = Timestamp::ZERO;
+    let mut rate = Rate::ZERO;
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 8 {
+            0 => {
+                let value = script.number();
+                time = Timestamp::new(value, scale(&mut script)).unwrap_or(time);
+            }
+            1 => time = Timestamp::unscaled(script.number()),
+            2 => {
+                let value = script.number();
+                put_time(&mut out, Timestamp::from_scale(value, script.number()));
+                put_time(&mut out, Timestamp::from_secs(value));
+                put_time(&mut out, Timestamp::from_millis(value));
+                put_time(&mut out, Timestamp::from_micros(value));
+                put_time(&mut out, Timestamp::from_nanos(value));
+                put_time(&mut out, of_duration(Duration::from_micros(value)));
+            }
+            3 => {
+                let to = scale(&mut script);
+                put_time(&mut out, time.convert(to));
+                put_long(&mut out, time.as_scale(to));
+            }
+            4 | 5 => {
+                let value = script.number();
+                let other =
+                    Timestamp::new(value, scale(&mut script)).unwrap_or(Timestamp::unscaled(value));
+                put_time(&mut out, time.checked_add(other));
+                put_time(&mut out, time.checked_sub(other));
+                put_time(&mut out, other.checked_sub(time));
+                out.push(match compare(time, other) {
+                    None => 0,
+                    Some(Ordering::Less) => 1,
+                    Some(Ordering::Equal) => 2,
+                    Some(Ordering::Greater) => 3,
+                });
+                put_bool(&mut out, time == other);
+            }
+            6 => {
+                put_bool(&mut out, time.as_secs().is_ok());
+                put(&mut out, time.as_secs().unwrap_or(0));
+                put_long(&mut out, time.as_millis());
+                put_long(&mut out, time.as_micros());
+                put_long(&mut out, time.as_nanos());
+                put_bool(&mut out, time.is_zero());
+                match duration_of(time) {
+                    Ok(it) => {
+                        put(&mut out, it.as_secs());
+                        put(&mut out, it.subsec_nanos() as u64);
+                    }
+                    Err(_) => out.push(0),
+                }
+            }
+            _ => {
+                let factors = [0.0, 0.5, 1.0, 1.1, 0.9999, -2.0, 1e30, 1e-30];
+                let scaled = rate.scaled(factors[(step / 8 % 8) as usize]);
+                put(&mut out, scaled.as_bps());
+                let number = script.number();
+                rate = match step / 64 {
+                    0 => Rate::from_kbps(number),
+                    1 => Rate::from_mbps(number),
+                    _ => Rate::from_bps(number),
+                };
+                put(&mut out, rate.as_bps());
+                put(&mut out, rate.abs_diff(scaled).as_bps());
+            }
+        }
+    }
+    out
+}

@@ -1,0 +1,115 @@
+//! Steps for the parts that have no wire messages: `clock`, `ledger`, `paths` and `times` run them, and give all that the
+//! parts answer.
+//!
+//! `parity/wire` compiles those same files as Rust, with the real crates behind `api`. So the two run the same steps, and
+//! their answers have to be the same bytes.
+
+use std::fmt::{Display, Write};
+use std::time::Duration;
+
+/// Bytes that say what to do.
+#[derive(Clone, Copy)]
+pub struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Script<'a> {
+    pub fn new(rest: &'a [u8]) -> Script<'a> {
+        Script { rest }
+    }
+
+    /// No script has more steps than bytes.
+    pub fn len(&self) -> usize {
+        self.rest.len()
+    }
+
+    pub fn next(&mut self) -> Option<u8> {
+        let (first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(*first)
+    }
+
+    /// 0 at the end.
+    pub fn byte(&mut self) -> u8 {
+        self.next().unwrap_or(0)
+    }
+
+    /// Mostly small or at an edge, where mistakes are.
+    pub fn number(&mut self) -> u64 {
+        let byte = self.byte();
+        let small = (byte / 8) as u64;
+        match byte % 8 {
+            0 | 1 | 2 => small,
+            3 => small * 1_000_000_007,
+            4 => u64::MAX - small,
+            5 => (1_u64 << (self.byte() % 64)).wrapping_sub(small % 3),
+            6 => (self.byte() as u64) * 256 + self.byte() as u64,
+            _ => {
+                let mut number: u64 = 0;
+                for _ in 0..8 {
+                    number = number.wrapping_mul(256).wrapping_add(self.byte() as u64);
+                }
+                number
+            }
+        }
+    }
+
+    /// Text of the characters that paths treat in their own way, and a few others.
+    pub fn text(&mut self) -> String {
+        let mut text = String::new();
+        let first = self.byte();
+        let count = if first < 250 { first % 12 } else { first };
+        for _ in 0..count {
+            text.push_str(match self.byte() % 16 {
+                0 | 1 | 2 => "a",
+                3 | 4 => "b",
+                5 | 6 | 7 | 8 => "/",
+                9 => "\\",
+                10 => "..",
+                11 => "*",
+                12 => ".",
+                13 => "é",
+                14 => "a/b",
+                _ => "\\/",
+            });
+        }
+        text
+    }
+}
+
+pub fn put(out: &mut Vec<u8>, number: u64) {
+    out.extend_from_slice(&number.to_le_bytes());
+}
+
+pub fn put_option(out: &mut Vec<u8>, number: Option<u64>) {
+    match number {
+        Some(number) => {
+            out.push(1);
+            put(out, number);
+        }
+        None => out.push(0),
+    }
+}
+
+pub fn put_bool(out: &mut Vec<u8>, it: bool) {
+    out.push(if it { 1 } else { 0 });
+}
+
+pub fn put_text(out: &mut Vec<u8>, text: &str) {
+    put(out, text.len() as u64);
+    out.extend_from_slice(text.as_bytes());
+}
+
+pub fn put_duration(out: &mut Vec<u8>, it: Duration) {
+    put(out, it.as_secs());
+    put(out, it.subsec_nanos() as u64);
+}
+
+/// As `format!` gives it.
+pub fn shown<T: Display>(it: &T) -> String {
+    let mut text = String::new();
+    if write!(text, "{it}").is_err() {
+        text.push('?');
+    }
+    text
+}

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 /// How many bytes a message had, and what it was written as again.
 type Answer = Option<(usize, Option<String>)>;
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|it| format!("{it:02x}")).collect()
 }
 
@@ -16,10 +16,7 @@ pub fn real(target: &str, data: &[u8]) -> Answer {
     let record = serde_json::to_value(moq_net::fuzz::record(target, data)).expect("JSON");
     let result = &record["result"];
     let consumed = result["consumed"].as_u64()? as usize;
-    Some((
-        consumed,
-        result["reencoded"].as_str().map(str::to_string),
-    ))
+    Some((consumed, result["reencoded"].as_str().map(str::to_string)))
 }
 
 /// What the translation of the port answers.
@@ -32,7 +29,11 @@ pub fn port(target: &str, data: &[u8]) -> Answer {
     let decoded = match target {
         "lite" => moq_wire::lite(version % 7 + 1, kind % 33, rest),
         _ => {
-            let draft = if *version == 23 { 23 } else { 18 + version % 3 * 2 };
+            let draft = if *version == 23 {
+                23
+            } else {
+                18 + version % 3 * 2
+            };
             moq_wire::ietf(draft, kind % 27, rest)
         }
     }?;
@@ -68,7 +69,7 @@ fn mutate_message(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
     }
 }
 
-fn mutate(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
+pub fn mutate(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
     for _ in 0..random.random_range(1..4) {
         let at = random.random_range(0..=data.len());
         match random.random_range(0..7) {
@@ -114,7 +115,11 @@ pub fn fuzz(count: u64) {
         }
     }
     let least = all.iter().min_by_key(|it| it.1).expect("some were read");
-    assert_eq!(all.len(), 33 + 27, "no input of some message is read: {all:?}");
+    assert_eq!(
+        all.len(),
+        33 + 27,
+        "no input of some message is read: {all:?}"
+    );
     println!(
         "codecs: the same answers to {} inputs, of which {} are messages, and at least {} of each kind {:?}",
         parts.iter().map(|it| it.1).sum::<u64>(),
@@ -132,7 +137,12 @@ fn fuzz_part(count: u64, seed: u64) -> (Counts, u64) {
     let mut check = |target: &'static str, data: &[u8]| {
         let expected = real(target, data);
         let found = port(target, data);
-        assert_eq!(expected, found, "the real one, and the port, on {target} {}", hex(data));
+        assert_eq!(
+            expected,
+            found,
+            "the real one, and the port, on {target} {}",
+            hex(data)
+        );
         total += 1;
         expected.is_some()
     };

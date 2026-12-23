@@ -5,11 +5,30 @@ mir = "../../rattle/moq_wire/mir"
 exports = [
   "moq_wire::lite",
   "moq_wire::ietf",
+  "moq_wire::clock",
+  "moq_wire::ledger",
+  "moq_wire::paths",
+  "moq_wire::times",
+  "moq_wire::announces",
   "moq_wire::lite_cases",
   "moq_wire::ietf_cases",
+  "moq_wire::clock_cases",
+  "moq_wire::ledger_cases",
+  "moq_wire::paths_cases",
+  "moq_wire::times_cases",
+  "moq_wire::announces_cases",
   "moq_wire::impl-Decoded::consumed",
   "moq_wire::impl-Decoded::written",
+  "moq_wire::impl-Trace::bytes",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = ["moq_wire::lite_cases", "moq_wire::ietf_cases"]
+interpreted = [
+  "moq_wire::lite_cases",
+  "moq_wire::ietf_cases",
+  "moq_wire::clock_cases",
+  "moq_wire::ledger_cases",
+  "moq_wire::paths_cases",
+  "moq_wire::times_cases",
+  "moq_wire::announces_cases",
+]

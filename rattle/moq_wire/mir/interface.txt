@@ -28,11 +28,64 @@ public_fn moq_wire::ietf {
     parameter "&[u8]"
     result "Option<Decoded>" "moq_wire::Decoded"
 }
+public_type moq_wire::Trace {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    send
+    sync
+    drop "moq_wire::Trace::impl-Drop::drop"
+}
+public_fn "moq_wire::impl-Trace::bytes" {
+    on "Trace" "moq_wire::Trace"
+    receiver "&self" "moq_wire::Trace"
+    result "&[u8]"
+}
+public_fn moq_wire::clock {
+    parameter "&[u8]"
+    result "Trace" "moq_wire::Trace"
+}
+public_fn moq_wire::ledger {
+    parameter "&[u8]"
+    result "Trace" "moq_wire::Trace"
+}
+public_fn moq_wire::paths {
+    parameter "&[u8]"
+    result "Trace" "moq_wire::Trace"
+}
+public_fn moq_wire::times {
+    parameter "&[u8]"
+    result "Trace" "moq_wire::Trace"
+}
+public_fn moq_wire::announces {
+    parameter "u8"
+    parameter "&[u8]"
+    result "Option<Trace>" "moq_wire::Trace"
+}
 public_fn moq_wire::lite_cases {
     parameter "&[u8]"
     result "u64"
 }
 public_fn moq_wire::ietf_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::clock_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::ledger_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::paths_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::times_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::announces_cases {
     parameter "&[u8]"
     result "u64"
 }

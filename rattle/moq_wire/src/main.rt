@@ -4,8 +4,15 @@
 
 #![total]
 
+mod announce;
+mod api;
+mod clock;
 mod ietf;
+mod ledger;
 mod lite;
+mod paths;
+mod script;
+mod times;
 
 use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 
@@ -49,6 +56,44 @@ pub fn ietf(draft: u8, kind: u8, bytes: &[u8]) -> Option<Decoded> {
     ietf::decode(ietf::version(draft)?, kind, bytes).ok()
 }
 
+/// Bytes that a script or a stream gave.
+#[derive(Drop)]
+pub struct Trace {
+    bytes: Vec<u8>,
+}
+
+impl Trace {
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+}
+
+/// Runs the script on `clock.rt`.
+pub fn clock(bytes: &[u8]) -> Trace {
+    Trace { bytes: clock::run(bytes) }
+}
+
+/// Runs the script on `ledger.rt`.
+pub fn ledger(bytes: &[u8]) -> Trace {
+    Trace { bytes: ledger::run(bytes) }
+}
+
+/// Runs the script on `paths.rt`.
+pub fn paths(bytes: &[u8]) -> Trace {
+    Trace { bytes: paths::run(bytes) }
+}
+
+/// Runs the script on `times.rt`.
+pub fn times(bytes: &[u8]) -> Trace {
+    Trace { bytes: times::run(bytes) }
+}
+
+/// Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events, and
+/// then how much it read.
+pub fn announces(version: u8, bytes: &[u8]) -> Option<Trace> {
+    Some(Trace { bytes: announce::resolve(lite::version(version)?, bytes) })
+}
+
 /// Folds bytes into a hash.
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
     let mut hash = hash;
@@ -86,7 +131,36 @@ pub fn ietf_cases(bytes: &[u8]) -> u64 {
     }
 }
 
+pub fn clock_cases(bytes: &[u8]) -> u64 {
+    mix(1, clock(bytes).bytes())
+}
+
+pub fn ledger_cases(bytes: &[u8]) -> u64 {
+    mix(1, ledger(bytes).bytes())
+}
+
+pub fn paths_cases(bytes: &[u8]) -> u64 {
+    mix(1, paths(bytes).bytes())
+}
+
+pub fn times_cases(bytes: &[u8]) -> u64 {
+    mix(1, times(bytes).bytes())
+}
+
+pub fn announces_cases(bytes: &[u8]) -> u64 {
+    let (version, rest) = match bytes.split_first() {
+        Some((version, rest)) => (*version, rest),
+        None => (0, bytes),
+    };
+    match announces(version, rest) {
+        Some(it) => mix(1, it.bytes()),
+        None => 0,
+    }
+}
+
 fn main() -> u8 {
     let bytes = [6, 13, 3, 1, 2, 0];
-    if lite_cases(&bytes) ^ ietf_cases(&bytes) == 0 { 1 } else { 0 }
+    let codecs = lite_cases(&bytes) ^ ietf_cases(&bytes) ^ announces_cases(&bytes);
+    let scripts = clock_cases(&bytes) ^ ledger_cases(&bytes) ^ paths_cases(&bytes) ^ times_cases(&bytes);
+    if codecs ^ scripts == 0 { 1 } else { 0 }
 }

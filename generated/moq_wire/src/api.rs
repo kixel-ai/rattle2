@@ -17,23 +17,83 @@ pub fn ietf(a0: u8, a1: u8, a2: &[u8]) -> Option<Decoded> {
     unsafe { { let it: T1_Option = mir::f1_ietf(a0, a1, T0_RefSlice { f1: a2.len(), f0: a2.as_ptr().cast_mut().cast() }); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(Decoded(core::cell::UnsafeCell::new(rt::field::<_, T2_Decoded>(&it, 1, rt::pick(4, 8))), core::marker::PhantomData)) } } }
 }
 
+/// `moq_wire::clock`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn clock(a0: &[u8]) -> Trace {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { Trace(core::cell::UnsafeCell::new(mir::f2_clock(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() })), core::marker::PhantomData) }
+}
+
+/// `moq_wire::ledger`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn ledger(a0: &[u8]) -> Trace {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { Trace(core::cell::UnsafeCell::new(mir::f3_ledger(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() })), core::marker::PhantomData) }
+}
+
+/// `moq_wire::paths`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn paths(a0: &[u8]) -> Trace {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { Trace(core::cell::UnsafeCell::new(mir::f4_paths(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() })), core::marker::PhantomData) }
+}
+
+/// `moq_wire::times`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn times(a0: &[u8]) -> Trace {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { Trace(core::cell::UnsafeCell::new(mir::f5_times(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() })), core::marker::PhantomData) }
+}
+
+/// `moq_wire::announces`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn announces(a0: u8, a1: &[u8]) -> Option<Trace> {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { { let it: T8_Option = mir::f6_announces(a0, T0_RefSlice { f1: a1.len(), f0: a1.as_ptr().cast_mut().cast() }); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(Trace(core::cell::UnsafeCell::new(rt::field::<_, T7_Trace>(&it, 1, 0)), core::marker::PhantomData)) } } }
+}
+
 /// `moq_wire::lite_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn lite_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f2_lite_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f7_lite_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `moq_wire::ietf_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn ietf_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f3_ietf_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+    unsafe { mir::f8_ietf_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}
+
+/// `moq_wire::clock_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn clock_cases(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f9_clock_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}
+
+/// `moq_wire::ledger_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn ledger_cases(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f10_ledger_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}
+
+/// `moq_wire::paths_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn paths_cases(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f11_paths_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}
+
+/// `moq_wire::times_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn times_cases(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f12_times_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
+}
+
+/// `moq_wire::announces_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn announces_cases(a0: &[u8]) -> u64 {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { mir::f13_announces_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 impl Decoded {
 /// `moq_wire::impl-Decoded::consumed`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn consumed(&self) -> usize {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { mir::f4_consumed(core::ptr::from_ref(self).cast_mut().cast::<u8>()) }
+    unsafe { mir::f14_consumed(core::ptr::from_ref(self).cast_mut().cast::<u8>()) }
 }
 }
 
@@ -41,7 +101,15 @@ impl Decoded {
 /// `moq_wire::impl-Decoded::written`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
 pub fn written(&self) -> Option<&[u8]> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T7_Option = mir::f5_written(core::ptr::from_ref(self).cast_mut().cast::<u8>()); match rt::Enum::variant_of(&it) { 0 => None, _ => Some({ let it = rt::field::<_, T0_RefSlice>(&it, 1, 0); core::slice::from_raw_parts(it.f0.cast::<u8>(), it.f1) }) } } }
+    unsafe { { let it: T9_Option = mir::f15_written(core::ptr::from_ref(self).cast_mut().cast::<u8>()); match rt::Enum::variant_of(&it) { 0 => None, _ => Some({ let it = rt::field::<_, T0_RefSlice>(&it, 1, 0); core::slice::from_raw_parts(it.f0.cast::<u8>(), it.f1) }) } } }
+}
+}
+
+impl Trace {
+/// `moq_wire::impl-Trace::bytes`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+pub fn bytes(&self) -> &[u8] {
+    // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
+    unsafe { { let it = mir::f16_bytes(core::ptr::from_ref(self).cast_mut().cast::<u8>()); core::slice::from_raw_parts(it.f0.cast::<u8>(), it.f1) } }
 }
 }
 
@@ -52,7 +120,7 @@ pub struct Decoded(core::cell::UnsafeCell<mir::T2_Decoded>, core::marker::Phanto
 impl Drop for Decoded {
     fn drop(&mut self) {
         // SAFETY: Rattle proved the MIR for each value of the type, and Rust drops one at most once.
-        unsafe { mir::f6_drop(self.0.get().cast()) }
+        unsafe { mir::f17_drop(self.0.get().cast()) }
     }
 }
 
@@ -61,3 +129,20 @@ unsafe impl Send for Decoded {}
 
 // SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
 unsafe impl Sync for Decoded {}
+
+/// `moq_wire::Trace`. Only translated code makes one, so it has the invariant that Rattle proved.
+#[repr(transparent)]
+pub struct Trace(core::cell::UnsafeCell<mir::T7_Trace>, core::marker::PhantomData<(*mut (),)>);
+
+impl Drop for Trace {
+    fn drop(&mut self) {
+        // SAFETY: Rattle proved the MIR for each value of the type, and Rust drops one at most once.
+        unsafe { mir::f18_drop(self.0.get().cast()) }
+    }
+}
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl Send for Trace {}
+
+// SAFETY: Rattle's compiler found this of the type's fields, or its proof of the type's own impl covers it.
+unsafe impl Sync for Trace {}

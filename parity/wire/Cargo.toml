@@ -7,13 +7,23 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
+[features]
+# moq-net's ledger, which `build.rs` copies, has parts behind it.
+default = ["async"]
+async = []
+
 [dependencies]
+kio = { git = "https://github.com/moq-dev/moq", rev = "34c9411dce8ed3830d034a0c8575f1771139c344" }
+kixel-net = { git = "https://github.com/moq-dev/moq", rev = "34c9411dce8ed3830d034a0c8575f1771139c344" }
 moq-net = { git = "https://github.com/moq-dev/moq", rev = "34c9411dce8ed3830d034a0c8575f1771139c344", features = [
   "_fuzz",
 ] }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+serde_json = "1"
+
+[build-dependencies]
 serde_json = "1"
 
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.

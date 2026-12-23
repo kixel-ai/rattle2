@@ -1,0 +1,130 @@
+//! What the scripts call, by names that the real crates have too in `parity/wire`.
+
+use std::cmp::Ordering;
+use std::time::Duration;
+
+use kio::clock::{Deadline, Deadlines};
+
+pub use kio::clock::{Instant, Wall};
+pub use kixel_net::path::Relative;
+pub use kixel_net::{Grant, Identity, NodeId, Path, Prefix, Prefixes, Rate};
+pub use moq_coding::ledger::{Keys, Ledger, grace};
+pub use moq_coding::{TimeOverflow, Timescale, Timestamp};
+
+pub fn instant(nanos: u64) -> Instant {
+    Instant::from_nanos(nanos)
+}
+
+pub fn nanos(at: Instant) -> u64 {
+    at.to_nanos()
+}
+
+pub fn wall(nanos: u64) -> Wall {
+    Wall::from_nanos(nanos)
+}
+
+pub fn unix_nanos(at: Wall) -> u64 {
+    at.to_nanos()
+}
+
+/// A queue with three deadlines.
+pub struct Timers {
+    queue: Deadlines,
+    first: Deadline,
+    second: Deadline,
+    third: Deadline,
+}
+
+impl Timers {
+    pub fn new(now: Instant) -> Timers {
+        Timers { queue: Deadlines::new(now), first: Deadline::new(), second: Deadline::new(), third: Deadline::new() }
+    }
+
+    pub fn now(&self) -> Instant {
+        self.queue.now()
+    }
+
+    /// Goes to a time that isn't before its own.
+    pub fn advance(&mut self, now: Instant) {
+        if self.queue.now() <= now {
+            self.queue.advance(now);
+        }
+    }
+
+    pub fn next(&self) -> Option<Instant> {
+        self.queue.next()
+    }
+
+    pub fn set(&mut self, index: u8, at: Option<Instant>) {
+        match index % 3 {
+            0 => self.first.set(&mut self.queue, at),
+            1 => self.second.set(&mut self.queue, at),
+            _ => self.third.set(&mut self.queue, at),
+        }
+    }
+
+    pub fn after(&mut self, index: u8, duration: Duration) {
+        let deadline = Deadline::after(&mut self.queue, duration);
+        let old = match index % 3 {
+            0 => std::mem::replace(&mut self.first, deadline),
+            1 => std::mem::replace(&mut self.second, deadline),
+            _ => std::mem::replace(&mut self.third, deadline),
+        };
+        old.disarm(&mut self.queue);
+    }
+
+    fn get(&self, index: u8) -> &Deadline {
+        match index % 3 {
+            0 => &self.first,
+            1 => &self.second,
+            _ => &self.third,
+        }
+    }
+
+    pub fn deadline(&self, index: u8) -> Option<Instant> {
+        self.get(index).deadline()
+    }
+
+    pub fn poll(&mut self, index: u8) -> bool {
+        self.get(index).poll(&self.queue)
+    }
+
+    pub fn finish(self) {
+        let Timers { mut queue, first, second, third } = self;
+        first.disarm(&mut queue);
+        second.disarm(&mut queue);
+        third.disarm(&mut queue);
+    }
+}
+
+pub fn texts(prefixes: &Prefixes) -> Vec<String> {
+    let mut texts = Vec::new();
+    for it in prefixes.as_slice() {
+        texts.push(String::from(it.as_str()));
+    }
+    texts
+}
+
+pub fn escaped(text: &str) -> String {
+    String::from(&*kixel_net::path::escape(text))
+}
+
+pub fn unescaped(text: &str) -> String {
+    String::from(&*kixel_net::path::unescape(text))
+}
+
+pub fn decoded(text: &str, minted: bool) -> Result<Identity, kixel_net::identity::InvalidIdentity> {
+    kixel_net::identity::wire::decoded(text, minted)
+}
+
+pub fn compare(left: Timestamp, right: Timestamp) -> Option<Ordering> {
+    left.compare(right)
+}
+
+pub fn duration_of(time: Timestamp) -> Result<Duration, TimeOverflow> {
+    time.to_duration()
+}
+
+pub fn of_duration(duration: Duration) -> Result<Timestamp, TimeOverflow> {
+    Timestamp::from_duration(duration)
+}

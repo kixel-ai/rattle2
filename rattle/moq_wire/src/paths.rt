@@ -1,0 +1,195 @@
+//! `kixel-net`'s paths, prefixes, grants and identities.
+
+use crate::api::{
+    Grant, Identity, NodeId, Path, Prefix, Prefixes, Relative, decoded, escaped, texts, unescaped,
+    unix_nanos, wall,
+};
+use crate::script::{Script, put, put_bool, put_option, put_text, shown};
+
+fn put_path(out: &mut Vec<u8>, path: Option<Path>) {
+    match path {
+        Some(path) => put_text(out, path.as_str()),
+        None => out.push(0),
+    }
+}
+
+fn put_prefixes(out: &mut Vec<u8>, prefixes: &Prefixes) {
+    put(out, prefixes.len() as u64);
+    put_bool(out, prefixes.is_empty());
+    for text in &texts(prefixes) {
+        put_text(out, text);
+    }
+}
+
+fn put_grant(out: &mut Vec<u8>, grant: &Grant) {
+    put_prefixes(out, &grant.publish);
+    put_prefixes(out, &grant.subscribe);
+    put_prefixes(out, &grant.dial);
+    put_prefixes(out, &grant.accept);
+    put_option(out, grant.expires.map(|it| unix_nanos(it)));
+}
+
+fn prefix(script: &mut Script<'_>, out: &mut Vec<u8>) -> Prefix {
+    let text = script.text();
+    match text.parse::<Prefix>() {
+        Ok(prefix) => prefix,
+        Err(error) => {
+            put_text(out, &shown(&error));
+            Prefix::all()
+        }
+    }
+}
+
+fn prefixes(script: &mut Script<'_>, out: &mut Vec<u8>) -> Prefixes {
+    let mut all = Prefixes::new();
+    for _ in 0..script.byte() % 5 {
+        let next = prefix(script, out);
+        put_bool(out, all.insert(next));
+    }
+    all
+}
+
+fn grant(script: &mut Script<'_>, out: &mut Vec<u8>) -> Grant {
+    let mut grant = match script.byte() % 4 {
+        0 => Grant::all(),
+        1 => Grant::moq(),
+        2 => Grant::tunnel(),
+        _ => Grant::default(),
+    };
+    grant.publish = prefixes(script, out);
+    grant.accept = prefixes(script, out);
+    if script.byte() % 2 == 0 {
+        grant.expires = Some(wall(script.number()));
+    }
+    grant
+}
+
+/// All that two paths give.
+fn pair(out: &mut Vec<u8>, left: &Path, right: &Path) {
+    put(out, left.len() as u64);
+    put_bool(out, left.is_empty());
+    put_bool(out, left.is_hidden());
+    put_bool(out, left.has_prefix(right));
+    put_bool(out, left == right);
+    put_bool(out, left < right);
+    for part in left.parts() {
+        put_text(out, part);
+        put_text(out, &unescaped(part));
+    }
+    put_path(out, left.strip_prefix(right));
+    match left.join(right) {
+        Ok(path) => put_text(out, path.as_str()),
+        Err(error) => put_text(out, &shown(&error)),
+    }
+    for index in 0..4 {
+        put_path(out, left.head(index));
+        put_path(out, left.skip(index));
+        match left.head_join(index, right) {
+            Some(Ok(path)) => put_text(out, path.as_str()),
+            Some(Err(error)) => put_text(out, &shown(&error)),
+            None => out.push(0),
+        }
+    }
+    match left.relative(right) {
+        Some(relative) => put_text(out, relative.as_str()),
+        None => out.push(0),
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut path = Path::empty();
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        match step % 8 {
+            0 | 1 => {
+                let text = script.text();
+                match Path::new(&text) {
+                    Ok(next) => {
+                        pair(&mut out, &path, &next);
+                        path = next;
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            2 => {
+                let text = script.text();
+                match Relative::new(&text) {
+                    Ok(relative) => {
+                        put(&mut out, relative.len() as u64);
+                        put_bool(&mut out, relative.is_empty());
+                        put_path(&mut out, path.try_resolve(&relative));
+                        match path.resolve(&relative) {
+                            Ok(path) => put_text(&mut out, path.as_str()),
+                            Err(error) => put_text(&mut out, &shown(&error)),
+                        }
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            3 => {
+                let one = prefix(&mut script, &mut out);
+                let text = script.text();
+                put_text(&mut out, one.as_str());
+                put_bool(&mut out, one.is_empty());
+                put_bool(&mut out, one.matches(&text));
+                put_bool(&mut out, one.overlaps(&text));
+                match one.rooted(&text) {
+                    Ok(it) => put_text(&mut out, it.as_str()),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                match one.rebase(&text) {
+                    Some(it) => put_text(&mut out, it.as_str()),
+                    None => out.push(0),
+                }
+            }
+            4 => {
+                let left = prefixes(&mut script, &mut out);
+                let right = prefixes(&mut script, &mut out);
+                let text = script.text();
+                put_prefixes(&mut out, &left);
+                put_bool(&mut out, left.matches(&text));
+                put_bool(&mut out, left.overlaps(&text));
+                put_bool(&mut out, left.covers(&right));
+                put_bool(&mut out, right.covers(&left));
+                put_prefixes(&mut out, &left.intersect(&right));
+                put_prefixes(&mut out, &left.rebase(&text));
+                match left.rooted(&text) {
+                    Ok(it) => put_prefixes(&mut out, &it),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+            }
+            5 => {
+                let left = grant(&mut script, &mut out);
+                let right = grant(&mut script, &mut out);
+                put_grant(&mut out, &left.intersect(&right));
+                let mut both = Vec::new();
+                both.push(left);
+                both.push(right);
+                put_grant(&mut out, &Grant::union(&both));
+            }
+            6 => {
+                let text = script.text();
+                let minted = step / 8 % 2 == 0;
+                match decoded(&text, minted) {
+                    Ok(identity) => put_identity(&mut out, &identity),
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                put_text(&mut out, &escaped(&text));
+            }
+            _ => match NodeId::new(script.number()) {
+                Some(node) => put(&mut out, node.get()),
+                None => out.push(0),
+            },
+        }
+    }
+    out
+}
+
+fn put_identity(out: &mut Vec<u8>, identity: &Identity) {
+    put_text(out, identity.as_str());
+    put_text(out, &shown(identity));
+    put_bool(out, identity.is_minted());
+}

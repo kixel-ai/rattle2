@@ -1,0 +1,143 @@
+//! moq-net's ledger of the groups that a subscriber accounted for.
+
+use std::time::Duration;
+
+use crate::api::{Instant, Keys, Ledger, grace, instant, nanos};
+use crate::script::{Script, put, put_bool, put_duration, put_option};
+
+fn keys(script: &mut Script<'_>, base: u64) -> Keys {
+    let start = key(script, base);
+    let end = match script.byte() % 8 {
+        0 => start,
+        1 => u64::MAX,
+        2 => start.saturating_sub(1),
+        more => start.saturating_add(more as u64 - 2),
+    };
+    Keys { start, end }
+}
+
+/// Near the others, so that runs touch.
+fn key(script: &mut Script<'_>, base: u64) -> u64 {
+    let byte = script.byte();
+    if byte == 255 {
+        u64::MAX
+    } else {
+        base.saturating_add((byte % 48) as u64)
+    }
+}
+
+fn put_keys(out: &mut Vec<u8>, it: Keys) {
+    put(out, it.start);
+    put(out, it.end);
+}
+
+/// Everything that it says.
+fn put_ledger(out: &mut Vec<u8>, ledger: &Ledger, seen: u64, asked: Keys) {
+    put(out, ledger.len() as u64);
+    put(out, ledger.revision());
+    put_duration(out, ledger.grace());
+    put_option(out, ledger.first());
+    put_option(out, ledger.lowest());
+    put_option(out, ledger.forgotten());
+    put_bool(out, ledger.is_proven());
+    put_bool(out, ledger.has_gaps());
+    put_bool(out, ledger.covers(asked));
+    put_option(out, ledger.run_end(asked.start));
+    put_option(out, ledger.next_run_start(asked.start));
+    put_option(out, ledger.end_below(asked.start));
+    put_option(
+        out,
+        ledger
+            .folds_at(asked.start, ledger.grace())
+            .map(|it| nanos(it)),
+    );
+    let mut from = asked.start;
+    for _ in 0..=ledger.len() {
+        let Some(found) = ledger.next_accounted(asked, from) else {
+            break;
+        };
+        out.push(1);
+        put_keys(out, found);
+        from = found.end;
+    }
+    let mut from = asked.start;
+    for _ in 0..=ledger.len() {
+        let Some(gap) = ledger.next_gap(asked, from) else {
+            break;
+        };
+        out.push(2);
+        put_keys(out, gap.keys);
+        put_option(out, gap.since.map(|it| nanos(it)));
+        from = gap.keys.end;
+    }
+    let mut revision = seen;
+    for _ in 0..ledger.len() {
+        let Some(change) = ledger.next_change(revision) else {
+            break;
+        };
+        out.push(3);
+        put(out, change.revision);
+        put_keys(out, change.keys);
+        revision = change.revision;
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut now: Instant = instant(script.number() % 1000);
+    let base = if script.byte() % 8 == 0 {
+        u64::MAX - 40
+    } else {
+        0
+    };
+    let mut ledger = if script.byte() % 3 == 0 {
+        Ledger::proven()
+    } else {
+        Ledger::new(Duration::from_nanos(script.byte() as u64))
+    };
+    let mut seen: u64 = 0;
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        now = now.saturating_add(Duration::from_nanos((step / 16) as u64 * 8));
+        let revision = ledger.revision();
+        match step % 16 {
+            0 | 1 | 2 | 3 => ledger.account(keys(&mut script, base), now),
+            4 => {
+                let groups = keys(&mut script, base);
+                ledger.account_under(groups, key(&mut script, base), now);
+            }
+            5 | 6 | 7 => ledger.arrive(key(&mut script, base), now),
+            8 | 9 => put_bool(&mut out, ledger.forget(key(&mut script, base), now)),
+            10 => ledger.demand(keys(&mut script, base), now),
+            11 => ledger.expire(now),
+            12 => match ledger.fold_oldest() {
+                Some(gap) => put_keys(&mut out, gap),
+                None => out.push(0),
+            },
+            13 => ledger.set_grace(grace(Duration::from_nanos(script.byte() as u64))),
+            14 => ledger.forget_below(key(&mut script, base)),
+            // Every other key, until it has to shed runs. Few scripts should do it, since it is slow.
+            _ => {
+                if script.byte() == 77 {
+                    for index in 0..4200 {
+                        let start = 100 + index * 2;
+                        ledger.account(
+                            Keys {
+                                start,
+                                end: start + 1,
+                            },
+                            now,
+                        );
+                    }
+                } else if script.byte() % 16 == 0 {
+                    ledger.prove();
+                }
+            }
+        }
+        let asked = keys(&mut script, base);
+        put_ledger(&mut out, &ledger, seen, asked);
+        seen = revision;
+    }
+    out
+}

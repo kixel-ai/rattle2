@@ -16,6 +16,9 @@ precondition|spike boundary|interpreter|debug|rt.rs|self.unchecked_sub(other)|ot
 field-offset|spike boundary|interpreter|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|SIGSEGV
 bounds|spike boundary|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
 leak|spike boundary|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
+wait-order|wait|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
+wait-precondition|wait|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
+wait-leak|wait|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 comb-float|comb|interpreter|debug|ops.rs|format!("{a} - {b}")|format!("{b} - {a}")|left == right
 comb-precondition|comb|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 comb-bounds|comb|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow

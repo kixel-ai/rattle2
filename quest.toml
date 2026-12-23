@@ -27,18 +27,20 @@ paths = [
   "python/**",
   "rattle/**",
   "stand-ins/**",
+  "wait/**",
 ]
 run = """
 rattle/sources.sh | diff rattle/spike/mir/sources.sha256 -
 rattle/sources.sh | diff rattle/boundary/mir/sources.sha256 -
 rattle/sources.sh | diff rattle/comb/mir/sources.sha256 -
 rattle/sources.sh | diff rattle/kongest/facade/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/wait/mir/sources.sha256 -
 cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p kongest
+cargo test --release -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest
 """
 
 # AddressSanitizer, also for leaks.
@@ -54,8 +56,9 @@ paths = [
   "rattle/kongest/facade/mir/**",
   "rattle/kongest/facade/src/cases.rt",
   "stand-ins/**",
+  "wait/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p kongest --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest --tests"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.
 [tests.wasm32]
@@ -70,6 +73,7 @@ paths = [
   "rattle/kongest/facade/mir/**",
   "rattle/kongest/facade/src/cases.rt",
   "stand-ins/**",
+  "wait/**",
 ]
 run = "mir2rs/tests/wasm32.sh"
 
@@ -86,6 +90,7 @@ paths = [
   "rattle/kongest/facade/mir/**",
   "rattle/kongest/facade/src/cases.rt",
   "stand-ins/**",
+  "wait/**",
 ]
 run = "mir2rs/tests/planted.sh"
 

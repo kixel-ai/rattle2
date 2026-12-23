@@ -1,5 +1,13 @@
 [workspace]
-members = ["generated/*", "migrate", "mir2rs", "parity", "python", "stand-ins"]
+members = [
+  "generated/*",
+  "migrate",
+  "mir2rs",
+  "parity",
+  "python",
+  "stand-ins",
+  "wait",
+]
 resolver = "3"
 
 [workspace.package]

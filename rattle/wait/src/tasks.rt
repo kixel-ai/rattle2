@@ -185,7 +185,54 @@ impl Board {
     }
 }
 
+impl Stage {
+    #[total]
+    fn word(self) -> u64 {
+        match self {
+            Stage::Idle => 0,
+            Stage::Queued => 1,
+            Stage::Running => 2,
+            Stage::Woken => 3,
+            Stage::Vacant => 4,
+            Stage::Retired => 5,
+        }
+    }
+}
+
 impl Tasks {
+    /// Another scheduler, whose tasks have the same ids and stages.
+    pub fn copy(&self) -> Tasks
+        ghost level: { specs.mutex.MaybeLevel }
+        ensures { result.board ≡ level }
+        total_if { specs.MayLock self.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let board = self.board.lock();
+        let copy = Board { slots: board.slots.clone(), ready: board.ready.clone(), free: board.free.clone() };
+        board.unlock();
+        Tasks { board: Mutex::with_level(copy) }
+    }
+
+    pub fn write(&self, words: &mut Vec<u64>)
+        total_if { specs.MayLock self.now.board this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let board = self.board.lock();
+        words.push(board.slots.len() as u64);
+        for slot in board.slots.iter() {
+            words.push(slot.id);
+            words.push(slot.stage.word());
+        }
+        words.push(board.ready.len() as u64);
+        for id in board.ready.iter() {
+            words.push(*id);
+        }
+        for id in board.free.iter() {
+            words.push(*id);
+        }
+        board.unlock();
+    }
+
     pub fn new() -> Tasks
         ghost level: { specs.mutex.MaybeLevel }
         ensures { result.board ≡ level }

@@ -654,8 +654,11 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 | No route that follows the rule meets a node twice or crosses more than 32, even if every node acts on old news, and no relay is twice on a claim's chain | **Proven** [of the rule](rattle/kixel_route/proofs/Rule.antt): `walk-has-no-loop`, `walk-is-short` and `adopted-has-no-loop` |
 | No link improves a route, and one that costs something makes it worse | **Proven** of the rule. It's what `kixel-net`'s Agda proof of convergence needs of it |
 | Relays settle on the same routes, whatever is late or lost | Proven in Agda by `kixel-net`, and **not here**. But [its rule is ours](#the-rule-of-the-agda-proof) |
-| `below`, `below_set` and `has_below` find what a scan of the whole map does | **Proven**. The other lookups by prefix are only **tested**, against `kixel-net`'s and some a scan ([quest](quest/m3/kixel-net-route.md)) |
-| The router and the node keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end, don't panic and keep no route through themselves that a neighbour sent ([quest](quest/m3/kixel-net-route.md)) |
+| Every lookup by prefix finds what a scan of the whole map does | **Proven**. `within_set`, `within_any`, `below_except` and `reshaped` go by a path's segments, which is [the same](rattle/kixel_net/specs/Lemmas/Paths.antt) for valid paths. That each `Path` is valid is **tested** |
+| The router's steps for a route are the rule: what it may use of a neighbour's, the least of those by its order, and what it offers on | **Proven** of [`usable`, `reselect` and `offer_for`](rattle/kixel_relay/src/routes.rt) |
+| No route that a router heard, uses or sent leads through itself or crosses more than 32 nodes | **Proven**, always: it's an invariant of [`Routes`](rattle/kixel_relay/src/table.rt), which owns them all. A route it sent ends with this node, which is on it nowhere else, unless as its own marked identity, where that route starts |
+| The router takes these steps whenever it should, its 15 or so indexes agree, and a neighbour is sent what `Routes` says it was | **Tested** |
+| The router's steps for a claim, and the node, keep to the rule | **Tested**. They call the proven steps, but their own proofs only say that they end and don't panic |
 | Restating claims stops because nothing is left, and not after its limit of turns | **Tested**: `Router::is_settled`. `kixel-net` has no limit |
 | All of it does the same as `kixel-net` and `moq-net` | **Tested** by `just route`: 500,000 random scripts for each of five parts. They reach 96% of the router's lines, 91% of the node's and 89% of the outbox's |
 
@@ -669,7 +672,7 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 | [`AgdaRoute.antt`](rattle/kixel_route/proofs/AgdaRoute.antt) and [`AgdaClaim.antt`](rattle/kixel_route/proofs/AgdaClaim.antt) are Agda's rule | **Tested**. [`agda.py`](rattle/agda.py) writes them from `Route.agda`, `Claim.agda` and `Increasing.agda`, and refuses what it doesn't know. What Agda's libraries and `Order.agda` define is [by hand](rattle/kixel_route/proofs/Agda.antt). The translation gives Agda's result in all 649 cases that tie the proof to `kixel-net`'s router |
 | Our rule for a route is that one: a node's own, each step, and the better of two | **Proven** for [every route that nodes can hold](rattle/kixel_route/proofs/BridgeRoute.antt), of any length and over any link |
 | Our rule for a claim is that one: given by its publisher or across a grant, taken over a route in a domain, and the better of two | **Proven** for [every claim within the limits below](rattle/kixel_route/proofs/BridgeClaim.antt) |
-| The code's steps are our rule | **Proven**, as above. That the router calls them as the rule says is **tested** |
+| The code's steps are our rule | **Proven**, as above. For a route, so are the router's own steps. That it takes them whenever it should is **tested** |
 
 The proofs that the rules are equal assume, and don't show of the router, that:
 
@@ -686,7 +689,7 @@ Agda has no unavailable claims, so nothing here speaks of those. Its down links 
 
 **The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
-**It sees mistakes.** `just route-bugs` plants 17 bugs. Rattle refuses 12, such as offering a route to a relay that is on it, or taking one that leads through this one. The other five, such as a router that never says which session closed, are proven all the same, and the recorded scripts find each. They miss three of the 12: a path at the longest length, a session closed at exactly its floor, which another map refuses too, and a count of what waits that overflows. A loop with no end isn't run.
+**It sees mistakes.** `just route-bugs` plants 32 bugs. Rattle refuses 27, such as offering a route to a relay that is on it, or taking one that leads through this one. The other five, such as a router that never says which session closed, are proven all the same, and the recorded scripts find each. They miss eight of the 27, such as a path at the longest length, moving to a route that is no better than the one in use, and offering a route back to the neighbour that it came from. Two more aren't run: a loop with no end, and one that only drops what a function asks of its caller.
 
 `kixel-net` has since added leaving a session for another, which this [doesn't have](quest/m5/kixel-relay-leave.md).
 

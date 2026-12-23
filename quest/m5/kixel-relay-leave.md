@@ -15,10 +15,6 @@ Update `rattle/kixel_relay` to match `moq`'s session-leave support (`moq` commit
 
 - https://github.com/kixel-ai/rattle2/issues/36
 
-## Related
-
-- [Prove the route layer's other prefix lookups, and each step of its router](/quest/m3/kixel-net-route.md)
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

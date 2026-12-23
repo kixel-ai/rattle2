@@ -6,6 +6,13 @@ CASES = {"mesh": 120, "hub": 40, "drain": 6}
 # crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal, or
 # the file whose proof of it fails), and whose recorded inputs show it, if any do.
 BUGS = {
+    "kixel_net": [
+        # Takes an escaped `/` for the end of a segment, so a path has more above it than it has.
+        ("path.rt", "            if byte == b'/' && !escaping {\n                heads", "            if byte == b'/' {\n                heads",
+         "path-impl-Path-heads", "proofs/Path.antt", "tree"),
+        # Skips the paths beside one too.
+        ("path.rt", "text.push('0');", "text.push('/');", "path-impl-Path-ceiling", "returns", "tree"),
+    ],
     "kixel_route": [
         # Offers a relay a route that it is on already: a loop.
         ("offer.rt", "if names(&self.path, to.relay) || (self.marked && upstream) {", "if self.marked && upstream {",
@@ -30,14 +37,52 @@ BUGS = {
         ("prefix.rt", "        found.push((path, value));\n    }\n    found\n}\n\n/// Whether `map`",
          "        if found.len() < 3 {\n            found.push((path, value));\n        }\n    }\n    found\n}\n\n/// Whether `map`",
          "prefix-below", "proofs/Prefix.antt", "tree"),
+        # Leaves out the path itself.
+        ("prefix.rt", "    if let Some(path) = set.get(prefix) {\n        found.push(path);\n    }\n", "",
+         "prefix-within_set", "proofs/Prefix.antt", "tree"),
+        # Finds a path that isn't one of them.
+        ("prefix.rt", "        if regions.contains(head) {", "        if !regions.contains(head) {",
+         "prefix-first_in", "proofs/Prefix.antt", "tree"),
+        # A path lies within what it isn't in.
+        ("prefix.rt", "    first_in(path, regions).is_some()", "    first_in(path, regions).is_none()",
+         "prefix-within_any", "proofs/Prefix.antt", "tree"),
+        # Skips the entry at a skip too.
+        ("prefix.rt", "&& head.len() < path.len() {", "&& head.len() <= path.len() {",
+         "prefix-skipped", "proofs/Prefix.antt", "tree"),
+        # Ends at the first path that it skips.
+        ("prefix.rt", "Some(skip) => entries = map.range((Bound::Included(&skip.ceiling()), Bound::Unbounded)),", "Some(_) => break,",
+         "prefix-below_except", "proofs/Prefix.antt", "tree"),
+        # Shows again what the other side of an edit shows too.
+        ("prefix.rt", "Some(head) => head == region.as_str(),", "Some(_) => false,",
+         "prefix-reshaped", "proofs/Prefix.antt", None),
+        # Takes a route longer than any may be.
+        ("offer.rt", "            && self.path.len() <= MAX_HOPS\n", "", "offer-impl-Offer-is_built", "returns", None),
     ],
     "kixel_relay": [
         # Takes a route that names this relay from a neighbour that is wrong or hostile.
-        ("routes.rt", "if !offer.is_built(self.me.relay, origin, sender) {", "if offer.path.is_empty() {",
+        ("routes.rt", "if !offer.is_built(self.me().relay, origin, sender) {", "if offer.path.is_empty() {",
          "routes-impl-Router-route", "hear-requires", "mesh"),
         # Looks forever for a route that never settles.
         ("claims.rt", "for _ in 0..turns {\n            if pending.is_empty() {", "while turns > 0 {\n            if pending.is_empty() {",
          "claims-impl-Router-restate", "loop-turns-smaller", None),
+        # Uses a route through a neighbour whose transport is stale as if it weren't.
+        ("routes.rt", "here.arrive(&peer.port, peer.demoted(), &heard.offer)", "here.arrive(&peer.port, peer.draining, &heard.offer)",
+         "routes-impl-Router-usable", "proofs/Steps.antt", "mesh"),
+        # Moves to another route that is no better than the one in use.
+        ("routes.rt", "let pick = least(usable, current);", "let pick = least(usable, None);",
+         "routes-impl-Router-reselect", "proofs/Steps.antt", None),
+        # Offers a route back over the session that it came on.
+        ("routes.rt", "        if best.via == peer {\n            return None;\n        }\n", "",
+         "routes-impl-Router-offer_for", "returns", None),
+        # Picks the worst route.
+        ("table.rt", "Some((_, best)) => key < *best,", "Some((_, best)) => key > *best,",
+         "table-least", "proofs/Steps.antt", "mesh"),
+        # Goes on using a route that no neighbour offers any more.
+        ("table.rt", "            None => {\n                self.best.remove(&origin);\n            }", "            None => {}",
+         "table-impl-Routes-select", "proofs/Table.antt", None),
+        # Keeps any route as sent, though it leads back through this node.
+        ("table.rt", "        requires { specs.If (specs.Sent self.old.me) offer }\n", "",
+         "table-impl-Routes-send", "proofs/Table.antt", None),
     ],
     "kixel_node": [
         # Counts how far a session is behind until the count overflows.

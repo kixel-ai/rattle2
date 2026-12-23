@@ -155,6 +155,11 @@ wire-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
 
+# Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
+size:
+    parity/wire/fetch.sh
+    quest gate parity/size/size.sh
+
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
 wire-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_wire

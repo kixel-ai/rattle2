@@ -5,6 +5,7 @@ pub mod crossing;
 mod lanes;
 mod numbers;
 pub mod owned;
+pub mod values;
 
 use std::num::MaybeNan;
 use std::sync::{Leveled, Mutex};
@@ -252,7 +253,7 @@ pub fn reverse_cases(bytes: &[u8]) -> u64 {
     copy.iter().fold(1, |hash: u64, it| hash.wrapping_mul(31).wrapping_add(*it as u64))
 }
 
-fn number(bytes: &[u8], start: usize) -> u64 {
+pub(crate) fn number(bytes: &[u8], start: usize) -> u64 {
     let mut number: u64 = 0;
     for it in bytes.iter().skip(start).take(8) {
         number = number.wrapping_mul(256) | *it as u64;
@@ -272,5 +273,6 @@ fn main() -> u8 {
     let tested = tested ^ owned::owned_cases(&bytes) ^ ticket as u64 ^ crossing::crossing_cases(&bytes);
     let small = matches!(crossing::small(7), crossing::Small::Other);
     let _loud = crossing::loud(&bytes);
+    let tested = tested ^ values::values_cases(&bytes);
     if sum ^ column as u64 ^ tested ^ small as u64 == 0 { 1 } else { 0 }
 }

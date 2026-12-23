@@ -1,0 +1,27 @@
+# Not a member of the root's workspace: only `just size` needs moq's repository, which `../wire/fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-size"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bytes = "1"
+kio = "0.7.3"
+kixel-net = { path = "../../.tmp/wire/moq/rs/kixel-net", features = ["_fuzz"] }
+moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
+moq_route = { path = "../../generated/moq_route" }
+moq_wire = { path = "../../generated/moq_wire" }
+upstream = { package = "rangemap", version = "1.10.0" }
+rattle-slab = { path = "../../slab" }
+rattle-wait = { path = "../../wait" }
+translated-rangemap = { package = "rangemap", path = "../../generated/rangemap" }
+
+# As a page or a worker ships it. `size.sh` picks the optimization level.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = true

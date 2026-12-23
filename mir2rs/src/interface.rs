@@ -60,10 +60,21 @@ pub struct Variant {
     pub ghosts: Vec<String>,
 }
 
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub name: String,
+    pub ty: String,
+    pub is_public: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Shape {
     /// `None` for a struct.
     pub variants: Option<Vec<Variant>>,
+    /// A struct's.
+    pub fields: Vec<Field>,
+    /// A struct's ghost fields, each of which is an invariant.
+    pub ghosts: Vec<String>,
     /// The crate says itself what the type's values are.
     pub has_owns: bool,
     pub lifetimes: Vec<String>,
@@ -215,10 +226,25 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
                 variant.ghosts.push(name.to_string());
             }
             ["owns"] => it.has_owns = true,
-            ["field", name, _, "public", "invariant"] => it.exposed.push(name.to_string()),
-            ["field", _, _, "public" | "private"]
-            | ["field", _, _, "private", "invariant"]
-            | ["ghost", _] => {}
+            ["field", name, ty, visibility @ ("public" | "private")]
+            | [
+                "field",
+                name,
+                ty,
+                visibility @ ("public" | "private"),
+                "invariant",
+            ] => {
+                let is_public = *visibility == "public";
+                if is_public && words.len() == 5 {
+                    it.exposed.push(name.to_string());
+                }
+                it.fields.push(Field {
+                    name: name.to_string(),
+                    ty: ty.to_string(),
+                    is_public,
+                });
+            }
+            ["ghost", name] => it.ghosts.push(name.to_string()),
             ["send"] => it.is_send = true,
             ["sync"] => it.is_sync = true,
             ["drop", path] => it.drop = Some(path.to_string()),

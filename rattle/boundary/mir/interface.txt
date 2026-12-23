@@ -376,6 +376,231 @@ public_fn boundary::owned::owned_cases {
     parameter "&[u8]"
     result "u64"
 }
+public_type boundary::values::Sample {
+    derive "Clone"
+    derive "Copy"
+    field "is_last" "bool" public
+    field "at" "u64" public
+    field "level" "i16" public
+    send
+    sync
+}
+public_fn "boundary::values::impl-Sample::new" {
+    on "Sample" "boundary::values::Sample"
+    parameter "u64"
+    parameter "i16"
+    result "Sample" "boundary::values::Sample"
+}
+public_fn "boundary::values::impl-Sample::moved" {
+    on "Sample" "boundary::values::Sample"
+    receiver "&self" "boundary::values::Sample"
+    parameter "u64"
+    result "Sample" "boundary::values::Sample"
+}
+public_fn "boundary::values::impl-Sample::raise" {
+    on "Sample" "boundary::values::Sample"
+    receiver "&mut self" "boundary::values::Sample"
+    parameter "i16"
+}
+public_type boundary::values::Scale {
+    derive "Clone"
+    derive "Copy"
+    field "0" "u8" public
+    field "1" "MaybeNan<f32>" public
+    field "2" "[u16; 3]" public
+    send
+    sync
+}
+public_fn boundary::values::scaled {
+    parameter "Scale" "boundary::values::Scale"
+    result "Scale" "boundary::values::Scale"
+}
+public_type boundary::values::Wide {
+    derive "Clone"
+    derive "Copy"
+    field "small" "u8" public
+    field "number" "u128" public
+    send
+    sync
+}
+public_fn "boundary::values::impl-Wide::grow" {
+    on "Wide" "boundary::values::Wide"
+    receiver "&mut self" "boundary::values::Wide"
+}
+public_fn "boundary::values::impl-Wide::low" {
+    on "Wide" "boundary::values::Wide"
+    receiver "&self" "boundary::values::Wide"
+    result "u64"
+}
+public_fn boundary::values::widest {
+    parameter "Vec<Wide>" "alloc::vec::Vec" "boundary::values::Wide"
+    result "Option<Wide>" "boundary::values::Wide"
+}
+public_type boundary::values::Kind {
+    derive "Drop"
+    enum
+    variant "Plain" unit
+    variant "Tagged" tuple
+    field "0" "String" private
+    variant "Levels" named
+    field "levels" "Vec<u32>" private
+    field "pair" "(u8, bool)" private
+    send
+    sync
+    drop "boundary::values::Kind::impl-Drop::drop"
+}
+public_type boundary::values::Message {
+    derive "Drop"
+    field "name" "String" public
+    field "key" "[u8; 4]" public
+    field "body" "Vec<u8>" public
+    field "samples" "Vec<Sample>" public
+    field "kind" "Kind" public
+    field "route" "Option<(u16, Column)>" public
+    send
+    sync
+    drop "boundary::values::Message::impl-Drop::drop"
+}
+public_fn "boundary::values::impl-Message::new" {
+    on "Message" "boundary::values::Message"
+    parameter "&str"
+    parameter "[u8; 4]"
+    result "Message" "boundary::values::Message"
+}
+public_fn "boundary::values::impl-Message::number" {
+    on "Message" "boundary::values::Message"
+    receiver "&self" "boundary::values::Message"
+    result "u64"
+}
+public_fn "boundary::values::impl-Message::push" {
+    on "Message" "boundary::values::Message"
+    receiver "&mut self" "boundary::values::Message"
+    parameter "u8"
+}
+public_fn "boundary::values::impl-Message::into_parts" {
+    on "Message" "boundary::values::Message"
+    receiver "self" "boundary::values::Message"
+    result "(String, Vec<u8>, Kind)" "std::string::String" "alloc::vec::Vec" "boundary::values::Kind"
+}
+public_fn boundary::values::samples_number {
+    parameter "&[Sample]" "boundary::values::Sample"
+    result "u64"
+}
+public_fn boundary::values::turn {
+    parameter "&mut Kind" "boundary::values::Kind"
+}
+public_fn boundary::values::last_mut {
+    parameter "&mut [Sample]" "boundary::values::Sample"
+    result "Option<&mut Sample>" "boundary::values::Sample"
+}
+public_fn boundary::values::add_sample {
+    parameter "&mut Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
+    parameter "Sample" "boundary::values::Sample"
+}
+public_fn boundary::values::repeat {
+    parameter "&mut String" "std::string::String"
+}
+public_fn boundary::values::words {
+    parameter "&str"
+    result "Vec<String>" "alloc::vec::Vec" "std::string::String"
+}
+public_fn boundary::values::sentence {
+    parameter "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    result "String" "std::string::String"
+}
+public_type boundary::values::Shelf {
+    derive "Drop"
+    field "journal" "Journal" public
+    field "column" "Column" public
+    send
+    sync
+    drop "boundary::values::Shelf::impl-Drop::drop"
+}
+public_fn "boundary::values::impl-Shelf::note" {
+    on "Shelf" "boundary::values::Shelf"
+    receiver "&mut self" "boundary::values::Shelf"
+    parameter "u8"
+    result "&mut Journal" "boundary::owned::Journal"
+}
+public_fn boundary::values::shelves {
+    parameter "&[u8]"
+    result "Vec<Shelf>" "alloc::vec::Vec" "boundary::values::Shelf"
+}
+public_fn boundary::values::last_shelf {
+    parameter "Vec<Shelf>" "alloc::vec::Vec" "boundary::values::Shelf"
+    result "Option<Shelf>" "boundary::values::Shelf"
+}
+public_type boundary::values::Noisy {
+    field "amount" "u64" public
+    send
+    sync
+    drop "boundary::values::impl-Drop-for-Noisy::drop"
+}
+public_impl boundary::values "Drop" for "Noisy"
+public_fn "boundary::values::impl-Noisy::new" {
+    on "Noisy" "boundary::values::Noisy"
+    parameter "u64"
+    result "Noisy" "boundary::values::Noisy"
+}
+public_fn "boundary::values::impl-Noisy::amount" {
+    on "Noisy" "boundary::values::Noisy"
+    receiver "&self" "boundary::values::Noisy"
+    result "u64"
+}
+public_type boundary::values::Code {
+    derive "Clone"
+    derive "Copy"
+    field "low" "u8" private invariant
+    field "high" "u8" private invariant
+    ghost "ordered"
+    send
+    sync
+}
+public_type boundary::values::NoCode {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Length" tuple
+    field "0" "usize" private
+    variant "Order" named
+    field "low" "u8" private
+    field "high" "u8" private
+    send
+    sync
+}
+public_fn "boundary::values::impl-Code::gap" {
+    on "Code" "boundary::values::Code"
+    receiver "&self" "boundary::values::Code"
+    result "u8"
+}
+public_impl boundary::values "TryFrom<[u8; 2]>" for "Code"
+public_impl boundary::values "TryFrom<&'a [u8]>" for "Code"
+public_impl boundary::values "From<Code>" for "(u8, u8)"
+public_fn boundary::values::chosen {
+    parameter "Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
+    parameter "&mut (dyn FnMut(Sample, (u8, [u8; 2])) -> Option<Sample> + Unconditional + Drop)" "boundary::values::Sample" "boundary::values::Sample"
+    result "Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
+}
+public_fn boundary::values::piped {
+    parameter "&[u8]"
+    parameter "&mut (dyn FnMut(Vec<u8>) -> Vec<u8> + Unconditional + Drop)" "alloc::vec::Vec" "alloc::vec::Vec"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn boundary::values::sent {
+    parameter "Message" "boundary::values::Message"
+    parameter "&(dyn Fn(Message, Column) -> Result<Message, String> + Unconditional + Drop)" "boundary::values::Message" "boundary::Column" "boundary::values::Message" "std::string::String"
+    result "Message" "boundary::values::Message"
+}
+public_fn boundary::values::coded {
+    parameter "&[u8]"
+    parameter "[u8; 4]"
+    parameter "usize"
+    result "(u32, Vec<u8>, Result<usize, usize>)" "alloc::vec::Vec"
+}
+public_fn boundary::values::values_cases {
+    parameter "&[u8]"
+    result "u64"
+}
 public_fn boundary::mask {
     parameter "Column" "boundary::Column"
     result "u8"
@@ -455,3 +680,4 @@ public_type boundary::Column {
 public_impl boundary "TryFrom < u32 >" for "Column"
 public_impl boundary "From < Column >" for "u32"
 crate clock
+crate codec

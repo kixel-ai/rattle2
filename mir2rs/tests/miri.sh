@@ -15,6 +15,7 @@ if [ $# = 0 ]; then
 	tests+=(an_invariant borrows_cross a_callback_keeps time_stops threads_share)
 	tests+=(owned_values borrows_of_owned a_shared_borrow markers_are)
 	tests+=(crossing_values a_vec_crosses either_side slices_of_a_type a_fieldless)
+	tests+=(values_cases values_agree a_borrowed_value a_callback_owns a_plain_struct an_error_can a_stand_in)
 	tests+=(comb_cases matches_kodecs_on_audio matches_kodecs_on_noise matches_kodecs_on_any_floats)
 	tests+=(kongest_cases)
 	tests+=(rangemap_cases before_mut_cases upstream_agrees)

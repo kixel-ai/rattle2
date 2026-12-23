@@ -194,7 +194,7 @@ fn export_all(
     );
     write("program.mir", mir);
     write("interface.txt", interface);
-    mir2rs::generate(&folder.path().join("mir2rs.toml"))
+    mir2rs::generate(&folder.path().join("mir2rs.toml"), mir2rs::Goal::Speed)
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";
@@ -273,7 +273,32 @@ fn types_that_safe_rust_cannot_give() {
     cannot_export(
         &takes("Vec<u64>"),
         &mir("u32"),
-        "the only `Vec` that crosses is `Vec<u8>`",
+        "its `Vec` isn't the library's",
+    );
+    cannot_export(
+        &takes("String"),
+        &mir("u32"),
+        "its `String` isn't the library's",
+    );
+    cannot_export(
+        &takes("&[u8; 4]"),
+        &mir("non_null"),
+        "a reference to an array should be to a slice",
+    );
+    cannot_export(
+        &takes("[u8; KEY]"),
+        &mir("u32"),
+        "the length `KEY` isn't written as a decimal number",
+    );
+    cannot_export(
+        &takes("(u8,)"),
+        &mir("u32"),
+        "it has parentheses, or a tuple of one",
+    );
+    cannot_export(
+        &takes("(u8, u8)"),
+        &mir("u32"),
+        "`(u8, u8)` in the source is u32 in its MIR",
     );
     cannot_export(
         &takes("Box<u8>"),
@@ -488,22 +513,314 @@ fn a_borrow_cannot_carry_a_callback_away() {
     let keeps = with("&mut (dyn FnMut(u8) + Unconditional)");
     cannot_export(&keeps, dynamic, "its result could keep the callback");
 
-    // What calls a closure is in the module `mir`, which has no name for these.
+    // MIR doesn't say where these lead.
     for callback in [
         "&mut (dyn FnMut(&T) + Unconditional)",
         "&mut (dyn FnMut(Option<&Self>) + Unconditional)",
         "&(dyn Fn() -> &T + Unconditional)",
-        "&mut (dyn FnMut(T) + Unconditional)",
-        "&mut (dyn FnMut(&[T]) + Unconditional)",
-        "&(dyn Fn() -> Result<u8, T> + Unconditional)",
-        "&mut (dyn FnMut(Vec<u8>) + Unconditional)",
+        "&mut (dyn FnMut(&mut Vec<u8>) + Unconditional)",
+        "&mut (dyn FnMut((u8, &mut String)) + Unconditional)",
     ] {
-        cannot_export(
-            &with(callback),
-            dynamic,
-            "no rule for a type of the crate or a `Vec` in a callback",
+        cannot_export(&with(callback), dynamic, "a `String` only by value");
+    }
+}
+
+#[test]
+fn callbacks_with_types_of_the_crate() {
+    let mir = "fn c::f(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:unit }
+        type core::object::MutDyn<t0> { variant(non_null, non_null) }
+        type c::T { variant(u32) }";
+    let with = |paths: &str, lines: &str| {
+        let ty = "&mut (dyn FnMut(T) + Unconditional)";
+        function(&format!("parameter \"{ty}\" {paths}"))
+            + &format!("public_type c::T {{\n{lines}\n}}\n")
+    };
+    let api = export(&with("\"c::T\"", "derive \"Copy\""), mir, "").expect("a plain callback");
+    assert!(
+        api.contains("a0: &mut dyn FnMut(T)") && api.contains("pub struct T("),
+        "{api}"
+    );
+    // Rust's closure could forget it.
+    let linear = "can't export the type T: it is linear";
+    cannot_export(&with("\"c::T\"", "send"), mir, linear);
+    let unnamed = "isn't the name of a public type";
+    cannot_export(&with("", "derive \"Copy\""), mir, unnamed);
+    let more = "doesn't name c::T";
+    cannot_export(&with("\"c::T\" \"c::T\"", "send"), mir, more);
+}
+
+/// Only a call in MIR shows what a callback takes, and none may be left to abort.
+#[test]
+fn callbacks_with_types_that_rust_cannot_have() {
+    let with = |ty: &str, path: &str, own: &str| {
+        let interface = function(&format!(
+            "parameter \"&mut (dyn FnMut({ty}) + Unconditional)\" \"{path}\""
+        )) + "public_type c::E {\nderive \"Copy\"\nsend\nsync\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
+        let mir = format!(
+            "fn c::f(_0: t5) -> unit {{ {BYTES} term t4 = unit term t5 = core::object::MutDyn<t4>
+                 term t6 = c::E term t7 = u128 term t8 = {own} term t9 = generated_1<t8>
+                 let _1: t8 let _2: t9 let _3: non_null let _4: non_null let _5: unit
+                 _2 = construct t9.0(_1) _3 = extract _0.0.0 _4 = extract _0.0.1
+                 _5 = call method table(_4).2.{FN_MUT}.0(_3, _2) return 0:unit }}
+             type core::object::MutDyn<t0> {{ variant(non_null, non_null) }} type c::E {{ variant() variant() }}
+             type generated_1<t0> {{ variant(t0) }} type core::slice::RefSlice<t0> {{ variant(non_null, usize) }} {VEC}"
+        );
+        export(&interface, &mir, "")
+    };
+    let api = with("E", "c::E", "c::E").expect("an enum by value");
+    assert!(api.contains("unsafe fn call0("), "{api}");
+    // This is another closure's.
+    let api = with("&[E]", "c::E", "core::slice::RefSlice<t0>").expect("nothing calls it");
+    assert!(!api.contains("unsafe fn call0("), "{api}");
+    for (ty, path, own, message) in [
+        (
+            "&[E]",
+            "c::E",
+            "core::slice::RefSlice<t6>",
+            "a callback's `&[E]`: a slice of `E` would need a copy",
+        ),
+        (
+            "Vec<u128>",
+            "alloc::vec::Vec",
+            "alloc::vec::Vec<t7, t1, t2>",
+            "a callback's `Vec<u128>`: no translation for a `Vec` of `u128`",
+        ),
+        (
+            "Vec<()>",
+            "alloc::vec::Vec",
+            "alloc::vec::Vec<t4, t1, t2>",
+            "a callback's `Vec<()>`: no translation for a `Vec` of `()`",
+        ),
+    ] {
+        let error = with(ty, path, own).expect_err(message);
+        assert!(error.contains(message), "{ty}: {error}");
+    }
+}
+
+/// `FnMut`, as MIR names it.
+const FN_MUT: &str = "#3021f60df3e50959";
+
+/// Rattle drops fields in the order of the source, and Rust in the order that it declares them.
+#[test]
+fn a_struct_drops_its_fields_in_order() {
+    let lines =
+        |b: &str| format!("{DERIVED}field \"a\" \"Cell\" public\nfield \"b\" \"{b}\" public");
+    let api = takes_struct("&T", &lines("u64"), "variant(t4, u64) order [1, 0]");
+    let api = api.expect("only one that has a destructor");
+    assert!(
+        api.contains("pub struct T {\n    pub b: u64,\n    pub a: Cell,\n}"),
+        "{api}"
+    );
+    let two = lines("[Cell; 4]");
+    let api = takes_struct("T", &two, "term t9 = [t4; 4] variant(t4, t9) order [1, 0]");
+    let api = api.expect("Rust lays it out itself");
+    assert!(
+        api.contains("pub struct T {\n    pub a: Cell,\n    pub b: [Cell; 4],\n}")
+            && !api.contains("repr(C)"),
+        "{api}"
+    );
+    let api = takes_struct("&T", &two, "term t9 = [t4; 4] variant(t4, t9)");
+    let api = api.expect("both have the same order");
+    assert!(api.contains("#[repr(C)]\npub struct T"), "{api}");
+}
+
+/// A type `c::T` with these lines and this MIR, which `c::f` takes by a `parameter` of this kind.
+fn takes_struct(ty: &str, lines: &str, variant: &str) -> Result<String, String> {
+    let (paths, parameter) = match ty {
+        "&mut Vec<T>" => ("\"alloc::vec::Vec\" \"c::T\"", "non_null"),
+        "&[T]" => ("\"c::T\"", "t5"),
+        "T" => ("\"c::T\"", "t4"),
+        _ => ("\"c::T\"", "non_null"),
+    };
+    let interface = function(&format!("parameter \"{ty}\" {paths}\nresult \"u32\""))
+        + &format!("public_type c::T {{\n{lines}\n}}\n")
+        + "public_type c::Cell {\nfield \"n\" \"u32\" private\ndrop \"c::drop\"\nsend\nsync\n}\n"
+        + "public_type c::Few {\nderive \"Copy\"\nenum\nvariant \"A\" tuple\nfield \"n\" \"u8\" private\nghost \"g\"\nsend\nsync\n}\n";
+    let mir = format!(
+        "fn c::f(_0: {parameter}) -> u32 {{ {BYTES} term t4 = c::T term t5 = core::slice::RefSlice<t4> return 0:u32 }}
+         fn c::drop(_0: non_null) -> unit {{ return 0:unit }}
+         type c::T {{ {BYTES} term t4 = c::Cell term t5 = c::Few term t6 = std::string::String
+             term t7 = alloc::vec::Vec<t6, t1, t2> term t8 = [t0; 4] {variant} }}
+         type c::Cell {{ variant(u32) }} type c::Few {{ variant(u8) }}
+         type std::string::String {{ {BYTES} variant(t3) }}
+         type core::slice::RefSlice<t0> {{ variant(non_null, usize) }} {VEC}"
+    );
+    export(&interface, &mir, "")
+}
+
+const DERIVED: &str = "drop \"c::T::impl-Drop::drop\"\nsend\nsync\n";
+
+#[test]
+fn structs_with_nothing_to_hide() {
+    let copy = "derive \"Copy\"\nsend\nsync\n";
+    let two = "field \"a\" \"u8\" public\nfield \"b\" \"u32\" public";
+    let ordered = "variant(u8, u32) order [1, 0]";
+    let api = takes_struct("&[T]", &format!("{copy}{two}"), ordered).expect("a plain struct");
+    for part in [
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n#[repr(C)]\n",
+        "pub struct T {\n    pub b: u32,\n    pub a: u8,\n}",
+        "offset_of!(T, a) == 4",
+    ] {
+        assert!(api.contains(part), "{part}: {api}");
+    }
+    // Fields that have numbers can't move, so Rust has no such slice.
+    let numbered = two.replace("\"a\"", "\"0\"").replace("\"b\"", "\"1\"");
+    let numbered = format!("{copy}{numbered}");
+    let api = takes_struct("&T", &numbered, ordered).expect("one for the call");
+    assert!(
+        api.contains("pub struct T(\n    pub u8,\n    pub u32,\n);"),
+        "{api}"
+    );
+    let error = takes_struct("&[T]", &numbered, ordered).expect_err("another layout");
+    assert!(
+        error.contains("a slice of `T` would need a copy"),
+        "{error}"
+    );
+
+    // Each of these stays opaque, and says why if someone may wonder.
+    for (lines, variant, message) in [
+        (
+            "field \"a\" \"u8\" public\nfield \"b\" \"u8\" private",
+            "variant(u8, u8)",
+            "proved.\n",
+        ),
+        (
+            "field \"a\" \"u8\" public\nghost \"even\"",
+            "variant(u8)",
+            "it has the invariant `even`",
+        ),
+        (
+            "field \"a\" \"u8\" public\nowns",
+            "variant(u8)",
+            "its own `Owns`",
+        ),
+        (
+            "field \"a\" \"*const u8\" public",
+            "variant(raw_pointer)",
+            "its field `a`: no safe Rust type",
+        ),
+        (
+            "field \"a\" \"&'static Cell\" public",
+            "variant(non_null)",
+            "in a struct",
+        ),
+        (
+            "field \"a\" \"Few\" public",
+            "variant(t5)",
+            "its field `a`: its variant `A` has the invariant `g`",
+        ),
+    ] {
+        let api = takes_struct("T", &format!("{copy}{lines}"), variant).expect(message);
+        assert!(
+            api.contains("pub struct T(mir::") && api.contains(message),
+            "{message}: {api}"
         );
     }
+    let unmarked = "derive \"Copy\"\nfield \"a\" \"u8\" public";
+    let api = takes_struct("T", unmarked, "variant(u8)").expect("an opaque struct");
+    assert!(api.contains("pub struct T(mir::") && api.contains("Rust would make it `Send`"));
+    let own = "field \"a\" \"u8\" public\ndrop \"c::drop\"";
+    let api = takes_struct("T", own, "variant(u8)").expect("an opaque struct");
+    assert!(
+        api.contains("pub struct T(core::cell::UnsafeCell<")
+            && api.contains("a destructor of its own")
+    );
+    let linear = takes_struct("T", "field \"a\" \"u8\" public", "variant(u8)");
+    assert!(linear.expect_err("no `Drop`").contains("it is linear"));
+    let error = takes_struct("T", &format!("{copy}{two}"), "variant(u8)");
+    assert!(
+        error
+            .expect("only one")
+            .contains("it has 1 fields in its MIR")
+    );
+}
+
+#[test]
+fn what_a_type_derives() {
+    let derives = |lines: &str, variant: &str, more: &str| {
+        let interface = function("parameter \"T\" \"c::T\"\nresult \"u32\"")
+            + &format!("public_type c::T {{\n{DERIVED}{lines}\n}}\n{more}");
+        let mir = format!(
+            "fn c::f(_0: t0) -> u32 {{ term t0 = c::T return 0:u32 }} type c::T {{ {variant} }}"
+        );
+        let api = export(&interface, &mir, "").expect(lines);
+        let start = api.find("#[derive(").map_or("", |it| &api[it + 9..]);
+        start.split(')').next().unwrap_or("").to_string()
+    };
+    let byte = "field \"a\" \"u8\" public";
+    let all = "Clone, Debug, PartialEq, Eq";
+    assert_eq!(derives(byte, "variant(u8)", ""), all);
+    let float = "field \"a\" \"f32\" public";
+    let no_eq = "Clone, Debug, PartialEq";
+    assert_eq!(derives(float, "variant(f32)", ""), no_eq);
+    // What the crate says itself may differ from what Rust would derive.
+    let own = |name: &str| format!("public_impl c \"{name}\" for \"T\"\n");
+    assert_eq!(
+        derives(byte, "variant(u8)", &own("PartialEq")),
+        "Clone, Debug"
+    );
+    assert_eq!(
+        derives(byte, "variant(u8)", &own("std::fmt::Debug")),
+        "Clone, PartialEq, Eq"
+    );
+    // As a macro writes it.
+    assert_eq!(
+        derives(byte, "variant(u8)", &own("PartialEq < T >")),
+        "Clone, Debug"
+    );
+    assert_eq!(
+        derives(byte, "variant(u8)", &own("Clone")),
+        "Debug, PartialEq, Eq"
+    );
+}
+
+#[test]
+fn references_to_structs_that_rust_lays_out_itself() {
+    let field =
+        |ty: &str| format!("{DERIVED}field \"a\" \"{ty}\" public\nfield \"b\" \"Vec<u8>\" public");
+    let api = takes_struct("&T", &field("String"), "variant(t6, t3)").expect("one for the call");
+    assert!(
+        api.contains("core::ptr::read(a0)") && !api.contains("core::ptr::write"),
+        "{api}"
+    );
+    let api = takes_struct("&mut T", &field("Cell"), "variant(t4, t3)").expect("one for the call");
+    assert!(api.contains("core::ptr::write(a0"), "{api}");
+    let refused = |ty: &str, lines: &str, variant: &str, message: &str| {
+        let error = takes_struct(ty, lines, variant).expect_err(message);
+        assert!(error.contains(message), "{error}");
+    };
+    // It might change through the `&`, in only one of the two.
+    refused(
+        "&T",
+        &field("Cell"),
+        "variant(t4, t3)",
+        "an opaque type that isn't `Copy`",
+    );
+    refused(
+        "&mut T",
+        &field("Vec<String>"),
+        "variant(t7, t3)",
+        "would convert every element",
+    );
+    refused(
+        "&T",
+        &field("Vec<String>"),
+        "variant(t7, t3)",
+        "would convert every element",
+    );
+    refused(
+        "&'a T",
+        &field("String"),
+        "variant(t6, t3)",
+        "could be kept after the call",
+    );
+    let strings = format!("{DERIVED}field \"a\" \"String\" public");
+    refused(
+        "&mut Vec<T>",
+        &strings,
+        "variant(t6)",
+        "would convert every element",
+    );
 }
 
 /// What Rattle's compiler found of types in `rattle/boundary`, so that each of these is refused for what it really is.
@@ -553,8 +870,9 @@ fn enums_that_rust_cannot_have() {
             + "public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" private\n}\n";
         let mir = format!(
             "fn c::f(_0: t0) -> u32 {{ term t0 = c::E return 0:u32 }}
-             type c::E {{ term t0 = u8 term t1 = c::T term t2 = core::slice::RefSlice<t0> {variants} }}
-             type c::T {{ variant(u32) }}
+             type c::E {{ term t0 = u8 term t1 = c::T term t2 = core::slice::RefSlice<t0> term t3 = [t0; 5]
+                 term t4 = c::Pair {variants} }}
+             type c::T {{ variant(u32) }} type c::Pair {{ variant(u8, u32) }}
              type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}
              type core::object::MutDyn<t0> {{ variant(non_null, non_null) }}"
         );
@@ -627,14 +945,12 @@ fn enums_that_rust_cannot_have() {
             "non_null",
             "a `&Vec<u8>` should be a `&[u8]`",
         ),
-        (
-            "Vec<u32>",
-            "u32",
-            "the only `Vec` that crosses is `Vec<u8>`",
-        ),
+        ("Vec<u32>", "u32", "`Vec<u32>` in the source is u32"),
         ("Box<T>", "non_null", "it has generic arguments"),
-        ("(u8, u8)", "u32", "it has a tuple"),
-        ("[u8; 4]", "u32", "no safe Rust type for `[u8; 4]`"),
+        ("(u8, u8)", "u32", "`(u8, u8)` in the source is u32"),
+        ("[u8; 4]", "u32", "`[u8; 4]` in the source is u32"),
+        ("[u8; 4]", "t3", "`[u8; 4]` in the source is [u8; 5]"),
+        ("(u8, u32)", "t4", "in the source is c::Pair"),
         ("Hidden", "t1", "`Hidden` in the source is c::T in its MIR"),
     ] {
         let error = with(&field(ty), &format!("variant({mir})")).expect_err(ty);
@@ -675,7 +991,7 @@ fn references_to_what_rust_lays_out_itself() {
     };
     let api = vec("&mut Vec<u8>", "\"T\" \"c::T\"", "t5").expect("nothing keeps it");
     assert!(api.contains("a0: &mut Vec<u8>"), "{api}");
-    let kept = "its result could keep a `Vec`";
+    let kept = "its result could keep a value that MIR only has for the call";
     // The source may leave out that `R` has a lifetime.
     for (ty, result, mir, message) in [
         ("&mut Vec<u8>", "\"R\" \"c::R\"", "t4", kept),
@@ -718,7 +1034,7 @@ fn references_to_what_rust_lays_out_itself() {
     let callback = function("parameter \"&mut (dyn FnMut(&mut Vec<u8>) + Unconditional)\"");
     let mir = "fn c::f(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:unit }
         type core::object::MutDyn<t0> { variant(non_null, non_null) }";
-    cannot_export(&callback, mir, "or a `Vec` in a callback");
+    cannot_export(&callback, mir, "a `String` only by value");
 
     // Another allocator could have made the block.
     let other = function("parameter \"Vec<u8>\" \"alloc::vec::Vec\"");
@@ -810,21 +1126,16 @@ fn references_to_what_rust_lays_out_itself() {
     };
     let (copy, owned) = ("derive \"Copy\"", "drop \"c::E::impl-Drop::drop\"");
     assert!(on_enum("&E", copy, "non_null").is_ok());
+    assert!(on_enum("&mut E", owned, "non_null").is_ok());
     for (ty, lines, mir, message) in [
         ("&'a E", copy, "non_null", "could be kept after the call"),
         (
-            "&mut E",
-            copy,
+            "&'a mut E",
+            owned,
             "non_null",
-            "has to lead to a `Copy` enum, be a `&`",
+            "could be kept after the call",
         ),
-        ("&E", owned, "non_null", "has to lead to a `Copy` enum"),
-        (
-            "&[E]",
-            copy,
-            "t1",
-            "a slice of the enum `E` would need a copy",
-        ),
+        ("&[E]", copy, "t1", "a slice of `E` would need a copy"),
     ] {
         let error = on_enum(ty, lines, mir).expect_err(ty);
         assert!(error.contains(message), "{ty}: {error}");
@@ -855,12 +1166,16 @@ fn slices_of_types_of_the_crate() {
         mir,
         "its invariant mentions its public field `n`",
     );
-    cannot_export(&takes, mir, "`T` in the source is c::T in its MIR");
+    cannot_export(
+        &takes,
+        mir,
+        "`&mut [T]` in the source is core::slice::MutSlice<c::T> in its MIR",
+    );
     let nested = function("parameter \"&[&[u8]]\"\nresult \"u32\"");
     cannot_export(
         &nested,
         mir,
-        "a slice's elements have to be numbers, `bool` or a `Copy` struct",
+        "a slice's elements have to be numbers, `bool`, arrays or a `Copy` struct",
     );
 }
 
@@ -874,14 +1189,90 @@ fn other_crates() {
     // One that was proven with it says so, and for which targets.
     assert!(export(&format!("{plain}crate d\n"), mir, "").is_ok());
 
-    let pointers =
-        "fn c::f(_0: u32) -> u32 { term t0 = u8 let _1: non_null _1 = call d::g(_0) return _0 }
-        fn d::g(_0: u32) -> non_null { let _1: non_null return _1 }";
-    let error = export(&plain, pointers, "[stand-ins]\nd = \"real::d\"").expect_err("a pointer");
+    // What `d::g` takes and gives, of the terms here.
+    let with = |parameter: &str, result: &str| {
+        let terms = format!(
+            "{BYTES} term t4 = core::slice::RefSlice<t0> term t5 = core::slice::MutSlice<t0> term t6 = u32
+             term t7 = core::slice::RefSlice<t6> term t8 = d::Error term t9 = core::result::Result<t6, t8>
+             term t10 = core::option::Option<t4> term t11 = core::result::Result<t6, t0> term t12 = c::T
+             term t13 = unit term t14 = alloc::vec::Vec<t13, t1, t2> term t15 = u128 term t16 = alloc::vec::Vec<t15, t1, t2>"
+        );
+        let mir = format!(
+            "fn c::f(_0: u32) -> u32 {{ {terms} let _1: {parameter} let _2: {result} _2 = call d::g(_1) return _0 }}
+             fn d::g(_0: {parameter}) -> {result} {{ {terms} let _1: {result} return _1 }}
+             type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}
+             type core::slice::MutSlice<t0> {{ variant(non_null, usize) }}
+             type core::option::Option<t0> {{ variant() variant(t0) }}
+             type core::result::Result<t0, t1> {{ variant(t0) variant(t1) }}
+             type d::Error {{ variant() variant(u8) }} type c::T {{ variant(u32) }} {VEC}"
+        );
+        let interface = format!("{plain}public_type c::T {{\nderive \"Copy\"\n}}\n");
+        export_all(&interface, &mir, "[stand-ins]\nd = \"real::d\"")
+    };
+    let files = with("t5", "t11").expect("a buffer and a status");
+    let (_, mir) = files
+        .iter()
+        .find(|(name, _)| *name == "mir.rs")
+        .expect("the translation");
     assert!(
-        error.contains("a stand-in takes and gives only numbers"),
-        "{error}"
+        mir.contains("::real::d::g({ let it = a0; core::slice::from_raw_parts_mut("),
+        "{mir}"
     );
+    // Rust would take a `Vec` of anything here, and count its room in other elements.
+    let files = with("u32", "t3").expect("a buffer");
+    let given = files
+        .iter()
+        .any(|(_, text)| text.contains("rt::vec_parts::<u8>(result)"));
+    assert!(given);
+    for (parameter, result, message) in [
+        (
+            "non_null",
+            "u32",
+            "can't take its parameter 0: no safe Rust type for non_null",
+        ),
+        ("raw_pointer", "u32", "no safe Rust type for raw_pointer"),
+        ("f32", "u32", "no safe Rust type for f32"),
+        (
+            "t7",
+            "u32",
+            "no safe Rust type for core::slice::RefSlice<u32>",
+        ),
+        (
+            "t10",
+            "u32",
+            "no safe Rust type for core::slice::RefSlice<u8>",
+        ),
+        ("t12", "u32", "no safe Rust type for c::T"),
+        (
+            "t14",
+            "u32",
+            "can't take its parameter 0: no translation for a `Vec` of `()`",
+        ),
+        (
+            "u32",
+            "t16",
+            "can't give its result: no translation for a `Vec` of `u128`",
+        ),
+        (
+            "u32",
+            "non_null",
+            "can't give its result: no safe Rust type for non_null",
+        ),
+        (
+            "t4",
+            "t4",
+            "can't give its result: nothing says how long its slice lives",
+        ),
+        (
+            "u32",
+            "t10",
+            "no safe Rust type for core::slice::RefSlice<u8>",
+        ),
+        ("u32", "t9", "no safe Rust type for d::Error"),
+    ] {
+        let error = with(parameter, result).expect_err(message);
+        assert!(error.contains(message), "{message}: {error}");
+    }
 }
 
 /// Rust aligns a `u128` to only 8 bytes there, and what Rattle proved loads it from 16.
@@ -926,4 +1317,21 @@ fn a_slice_of_u128_on_armv7() {
     assert_eq!(builds("u128", "wasm32-wasip1"), Ok(()));
     let error = builds("u128", arm).expect_err("it has another alignment");
     assert!(error.contains("another alignment"), "{error}");
+}
+
+/// Rust and Rattle count the room for these differently.
+#[test]
+fn elements_without_room() {
+    for (element, term) in [("()", "unit"), ("u128", "u128"), ("[u8; 0]", "[t9; 0]")] {
+        let interface = function(&format!("parameter \"Vec<{element}>\" \"alloc::vec::Vec\""));
+        let mir = format!(
+            "fn c::f(_0: t3) -> unit {{ {} return 0:unit }} {VEC}",
+            BYTES.replace("t0 = u8", &format!("t0 = {}", term.replace("t9", "u8")))
+        );
+        cannot_export(
+            &interface,
+            &mir,
+            "whose elements have no size or are of 128 bits",
+        );
+    }
 }

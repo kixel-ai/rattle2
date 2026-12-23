@@ -11,10 +11,6 @@ Measure the hand-written Rust vs `mir2rs` `wasm32-wasip1` size baseline across `
 - Measure instruction counts (`swole sim`) on `kongest`, `moq_wire`, and `comb` to ensure hot paths do not regress when generic code is shared.
 - Verify full parity against Rattle's interpreter across debug (`ub_checks`), release, ASan, Miri, `wasm32-wasip1`, `armv7`, and planted translator bugs.
 
-## Related
-
-- [Generate mir2rs Rust output at build time instead of committing mir.rs](/quest/m4/build-time-codegen.md)
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

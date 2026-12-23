@@ -17,7 +17,7 @@ pub(crate) fn linux() -> Conditions {
     Conditions {
         target: Target {
             on: set(&["unix"]),
-            off: set(&["windows", "miri", "debug_assertions"]),
+            off: set(&["windows", "miri", "debug_assertions", "test"]),
             values: values.into(),
         },
         features: [("small".to_owned(), true), ("big".to_owned(), false)].into(),
@@ -25,29 +25,28 @@ pub(crate) fn linux() -> Conditions {
 }
 
 #[test]
-fn a_condition_is_true_or_false_or_about_tests() {
-    let truth = |text| linux().truth(text).unwrap();
-    assert_eq!(truth("unix"), Truth::True);
-    assert_eq!(truth("not(unix)"), Truth::False);
-    assert_eq!(truth("target_os = \"linux\""), Truth::True);
-    assert_eq!(
-        truth("any(\n    windows, // no\n    target_family = \"wasm\",\n)"),
-        Truth::False
-    );
-    assert_eq!(truth("all(test, unix)"), Truth::Test);
-    assert_eq!(truth("all(test, windows)"), Truth::False);
-    assert_eq!(truth("any(test, not(unix))"), Truth::Test);
-    assert_eq!(truth("not(test)"), Truth::NotTest);
-    assert_eq!(truth("any(test, not(test))"), Truth::True);
-    assert_eq!(truth("feature = \"small\""), Truth::True);
-    assert_eq!(truth("feature = \"big\""), Truth::False);
-    assert_eq!(truth("all()"), Truth::True);
-    assert_eq!(truth("true"), Truth::True);
+fn a_condition_is_true_or_false() {
+    let holds = |text| linux().holds(text).unwrap();
+    assert!(holds("unix"));
+    assert!(!holds("not(unix)"));
+    assert!(holds("target_os = \"linux\""));
+    assert!(!holds(
+        "any(\n    windows, // no\n    target_family = \"wasm\",\n)"
+    ));
+    assert!(!holds("all(test, unix)"));
+    assert!(!holds("all(test, windows)"));
+    assert!(!holds("any(test, not(unix))"));
+    assert!(holds("not(test)"));
+    assert!(holds("any(test, not(test))"));
+    assert!(holds("feature = \"small\""));
+    assert!(!holds("feature = \"big\""));
+    assert!(holds("all()"));
+    assert!(holds("true"));
 }
 
 #[test]
 fn an_unknown_name_is_an_error() {
-    let error = |text| linux().truth(text).unwrap_err();
+    let error = |text| linux().holds(text).unwrap_err();
     assert_eq!(
         error("windoes"),
         "the target doesn't say whether `windoes` holds"
@@ -65,11 +64,4 @@ fn an_unknown_name_is_an_error() {
         error("unix windows"),
         "`windows` after the condition `unix windows`"
     );
-}
-
-#[test]
-fn two_conditions_hold_together() {
-    assert_eq!(Truth::Test.and(Truth::True), Truth::Test);
-    assert_eq!(Truth::Test.and(Truth::NotTest), Truth::False);
-    assert_eq!(Truth::True.and(Truth::True), Truth::True);
 }

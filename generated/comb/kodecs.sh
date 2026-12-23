@@ -31,8 +31,8 @@ cd "$copy"
 git checkout -q --force "$commit"
 opus=kodecs-opus/src/safe/celt/comb.rs
 cmp "$opus" "$ours/tests/kodecs/comb.rs"
-mkdir -p comb
-cp -r "$ours/src" comb/
+mkdir -p comb/src
+(cd "$root" && cargo run -q -p mir2rs -- "$ours/mir2rs.toml" "$copy/comb/src")
 cp "$ours/tests/kodecs/adapter.rs" "$opus"
 printf '[package]\nname = "comb"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n' >comb/Cargo.toml
 sed -i 's/^\[dependencies\]$/&\ncomb = { path = "..\/comb" }/' kodecs-opus/Cargo.toml

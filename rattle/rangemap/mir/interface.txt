@@ -271,6 +271,7 @@ public_fn "rangemap::runs::impl-Runs-V-2::insert" {
     clause "requires"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "rangemap::runs::impl-Runs-V-2::remove" {
     on "Runs<V>" "rangemap::runs::Runs"
@@ -279,6 +280,16 @@ public_fn "rangemap::runs::impl-Runs-V-2::remove" {
     parameter "u64"
     parameter "u64"
     clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "rangemap::runs::impl-Runs-V-3::pop_first" {
+    on "Runs<V>" "rangemap::runs::Runs"
+    generic "V"
+    receiver "&mut self" "rangemap::runs::Runs"
+    result "Option<(u64, (u64, V))>"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }

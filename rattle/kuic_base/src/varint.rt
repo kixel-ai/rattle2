@@ -1,0 +1,192 @@
+//! QUIC's variable-length integers.
+
+use crate::coding::{Codec, Reader, Result, UnexpectedEnd};
+use std::fmt;
+use std::marker::Model;
+
+/// An integer below 2^62.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct VarInt {
+    value: u64,
+    ghost fits: { value < 2 ^ 62 },
+}
+
+impl Model for VarInt {
+    ghost Value = { ℕ };
+    ghost VarInt = { λ value. value };
+}
+
+macro_rules! smaller {
+    ($($T:ident)*) => {$(
+        impl From<$T> for VarInt {
+            ghost from_gives = { λ value result. result ≡ value };
+
+            #[total]
+            fn from(x: $T) -> VarInt {
+                VarInt { value: x as u64 }
+            }
+        }
+    )*};
+}
+
+smaller! { u8 u16 u32 }
+
+impl From<VarInt> for u64 {
+    ghost from_gives = { λ value result. result ≡ value };
+
+    #[total]
+    fn from(x: VarInt) -> u64 {
+        x.value
+    }
+}
+
+macro_rules! larger {
+    ($($T:ident)*) => {$(
+        impl TryFrom<$T> for VarInt {
+            type Error = VarIntBoundsExceeded;
+
+            ghost try_from_gives = {
+                λ value result. result ≡ cond (ltb value (2 ^ 62)) (Ok value) (Err (record {}))
+            };
+
+            #[total]
+            fn try_from(x: $T) -> std::result::Result<VarInt, VarIntBoundsExceeded> {
+                if x < 1 << 62 { Ok(VarInt { value: x as u64 }) } else { Err(VarIntBoundsExceeded) }
+            }
+        }
+    )*};
+}
+
+larger! { u64 u128 }
+
+impl TryFrom<usize> for VarInt {
+    type Error = VarIntBoundsExceeded;
+
+    ghost try_from_gives = { λ value result. result ≡ cond (ltb value (2 ^ 62)) (Ok value) (Err (record {})) };
+
+    #[total]
+    fn try_from(x: usize) -> std::result::Result<VarInt, VarIntBoundsExceeded> {
+        VarInt::from_u64(x as u64)
+    }
+}
+
+impl Default for VarInt {
+    ghost is_default = { λ it. it ≡ 0 };
+
+    #[total]
+    fn default() -> VarInt {
+        VarInt { value: 0 }
+    }
+}
+
+impl fmt::Debug for VarInt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.value, f)
+    }
+}
+
+impl fmt::Display for VarInt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.value, f)
+    }
+}
+
+/// The value is 2^62 or more.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Drop)]
+pub struct VarIntBoundsExceeded;
+
+impl fmt::Display for VarIntBoundsExceeded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("value too large for varint encoding")
+    }
+}
+
+/// The first number that doesn't fit.
+const LIMIT: u64 = 1 << 62;
+
+impl VarInt {
+    /// The largest value.
+    pub const MAX: VarInt = VarInt { value: LIMIT - 1 };
+
+    /// The most bytes that one takes.
+    pub const MAX_SIZE: usize = 8;
+
+    #[total]
+    pub const fn from_u32(x: u32) -> VarInt
+        ensures { result ≡ x }
+    {
+        VarInt { value: x as u64 }
+    }
+
+    /// Fails at 2^62 and above.
+    #[total]
+    pub fn from_u64(x: u64) -> std::result::Result<VarInt, VarIntBoundsExceeded>
+        ensures { result ≡ cond (ltb x (2 ^ 62)) (Ok x) (Err (record {})) }
+    {
+        if x < LIMIT { Ok(VarInt { value: x }) } else { Err(VarIntBoundsExceeded) }
+    }
+
+    #[total]
+    pub const fn into_inner(self) -> u64
+        ensures { (result ≡ self) × result < 2 ^ 62 }
+    {
+        self.value
+    }
+
+    /// How many bytes it is written as.
+    #[total]
+    pub const fn size(self) -> usize
+        ensures { result ≡ length (specs.varint self) }
+    {
+        let x = self.value;
+        if x < 1 << 6 {
+            1
+        } else if x < 1 << 14 {
+            2
+        } else if x < 1 << 30 {
+            4
+        } else {
+            8
+        }
+    }
+}
+
+impl Codec for VarInt {
+    ghost wire = { specs.varint };
+    ghost Reads = { specs.ReadsVarint };
+
+    /// If the first byte asks for more than there are, it is still taken, as in `kuic`.
+    #[total]
+    fn decode(buf: &mut Reader<'_>) -> Result<VarInt> {
+        let [first] = buf.array::<1>()?;
+        let high = (first % 0x40) as u64;
+        let value = if first < 0x40 {
+            high
+        } else if first < 0x80 {
+            let [a] = buf.array::<1>()?;
+            high * 0x100 + a as u64
+        } else if first < 0xc0 {
+            let [a, b, c] = buf.array::<3>()?;
+            ((high * 0x100 + a as u64) * 0x100 + b as u64) * 0x100 + c as u64
+        } else {
+            let [a, b, c, d, e, f, g] = buf.array::<7>()?;
+            let upper = ((high * 0x100 + a as u64) * 0x100 + b as u64) * 0x100 + c as u64;
+            (((upper * 0x100 + d as u64) * 0x100 + e as u64) * 0x100 + f as u64) * 0x100 + g as u64
+        };
+        Ok(VarInt { value })
+    }
+
+    #[total]
+    fn encode(&self, out: &mut Vec<u8>) {
+        let x = self.value;
+        if x < 1 << 6 {
+            out.push(x as u8);
+        } else if x < 1 << 14 {
+            out.extend_from_copies(&(0x4000 + x as u16).to_be_bytes());
+        } else if x < 1 << 30 {
+            out.extend_from_copies(&(0x8000_0000 + x as u32).to_be_bytes());
+        } else {
+            out.extend_from_copies(&(0xc000_0000_0000_0000 + x).to_be_bytes());
+        }
+    }
+}

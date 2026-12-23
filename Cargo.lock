@@ -607,6 +607,7 @@ dependencies = [
  "moq_wire",
  "serde_json",
  "slab",
+ "swole",
 ]
 
 [[package]]

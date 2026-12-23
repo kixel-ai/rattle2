@@ -463,19 +463,19 @@ Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_O
 
 **It sees mistakes.** `just wire-bugs` plants 17 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other five, such as a wrong default or a credential in a log, are proven all the same, as no contract speaks of them. The recorded inputs find those five and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
 
-**It isn't faster.** By `just wire-sim`:
+**Some of it is faster, and some slower.** By `just wire-sim`:
 
 | Against moq's own | Instructions |
 |---|---|
-| Reading and writing five moq-lite messages | 6,634 to 6,843 (+3%) |
-| Three moq-transport messages | 6,672 to 7,078 (+6%) |
-| Scripts of paths and prefixes | -6% |
-| Live ranges | +0.5% |
-| The ledger | +18% |
-| Object properties | +25% |
-| Namespace requests | +48% |
+| Reading and writing five moq-lite messages | 6,634 to 6,510 (-2%) |
+| Three moq-transport messages | 6,672 to 6,790 (+2%) |
+| Scripts of paths and prefixes | -8% |
+| Live ranges | -17% |
+| The ledger | -7% |
+| Object properties | +30% |
+| Namespace requests | +45% |
 
-The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
+The `#[inline]` hints of Rattle's own library make the ledger and live ranges faster by 19% and 15%, and object properties slower by 5%. The port allocates each path, where moq keeps short ones inline, and has more small `Vec`s.
 
 A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState`, `PeerImplementation` and `route` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
 

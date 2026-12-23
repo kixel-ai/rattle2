@@ -183,3 +183,36 @@ fn hints_become_attributes() {
     let error = with("hint sometimes").expect_err("no such hint");
     assert!(error.contains("a hint has no rule"), "{error}");
 }
+
+/// Each `dyn`'s type has its own `_3`, and an `exit` goes past where they end.
+#[test]
+fn a_local_of_a_witness_ends_with_it() {
+    let mir = r#"
+        fn f(_0: u32) -> u32 {
+            term t0 = u32 term t1 = impl "A::I"
+            let _1: non_null let _2: u32
+            _1 = table_pointer t1
+            block { with_witness _1: A::T as t2 { let _3: u32 _3 = _0 _2 = _3 exit 0 } }
+            with_witness _1: A::T as t2 { let _3: u32 _2 = add.wrapping u32 _2, _3 }
+            return _2
+        }
+        impl "A::I" { trait A::T term t0 = u32 part t0 }"#;
+    assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(7));"#), "7\n");
+}
+
+/// Each of these holds the one before it twice, so the last has 2^40 of the first, and no bytes.
+#[test]
+fn a_type_that_others_share_is_looked_at_once() {
+    let mut mir = String::from(
+        "fn f(_0: usize) -> usize { term t0 = A::S40 term t1 = A::E<t0> let _1: t1 _1 = construct t1.0() return _0 }
+         type A::E<t0> { variant() variant(u64, t0) }
+         type A::S0 { variant() }",
+    );
+    for index in 1..=40 {
+        mir += &format!(
+            "type A::S{index} {{ term t0 = A::S{} variant(t0, t0) }}",
+            index - 1
+        );
+    }
+    mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+}

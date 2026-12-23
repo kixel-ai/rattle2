@@ -11,6 +11,8 @@ use std::fmt::Write;
 struct Scope {
     is_loop: bool,
     label: usize,
+    /// How many locals there are around it. A witness's own end inside, and the next witness's have the same numbers.
+    locals: usize,
     /// What has a value at every `exit` that leaves it.
     exits: Assigned,
 }
@@ -319,12 +321,15 @@ impl Body<'_, '_, '_> {
             Statement::Block(body) => self.scope(false, body)?,
             Statement::Loop(body) => self.scope(true, body)?,
             Statement::Exit(depth) => {
-                let assigned = self.assigned.take();
+                let mut assigned = self.assigned.take();
                 let scope = self.scopes.iter_mut().rev().nth(*depth);
                 let scope = scope.ok_or("an exit leaves the function")?;
                 let text = if scope.is_loop {
                     format!("continue 'l{};", scope.label)
                 } else {
+                    if let Some(assigned) = &mut assigned {
+                        assigned.retain(|&it| it < scope.locals);
+                    }
                     scope.exits = join(scope.exits.take(), assigned);
                     format!("break 'b{};", scope.label)
                 };
@@ -354,6 +359,7 @@ impl Body<'_, '_, '_> {
         self.scopes.push(Scope {
             is_loop,
             label,
+            locals: self.locals.len(),
             exits: None,
         });
         self.line(&if is_loop {

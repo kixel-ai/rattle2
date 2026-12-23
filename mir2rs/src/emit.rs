@@ -89,6 +89,8 @@ pub struct Emitter<'t, 'p> {
     functions: Names<Instance>,
     dispatches: Names<Dispatch>,
     named: Names<Id>,
+    /// What `has_pointer` found.
+    pointers: HashMap<Id, bool>,
     statics: Names<String>,
     thread_locals: Names<String>,
     queue: VecDeque<Item>,
@@ -129,6 +131,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             functions: Names(HashMap::new()),
             dispatches: Names(HashMap::new()),
             named: Names(HashMap::new()),
+            pointers: HashMap::new(),
             statics: Names(HashMap::new()),
             thread_locals: Names(HashMap::new()),
             queue: VecDeque::new(),
@@ -679,21 +682,28 @@ impl Emitter<'_, '_> {
 
     /// Whether any of the type's bytes are a pointer's.
     fn has_pointer(&mut self, id: Id) -> Result<bool> {
-        Ok(match self.types.get(id).clone() {
+        // Types that share a part could have it more often than we can count.
+        if let Some(&it) = self.pointers.get(&id) {
+            return Ok(it);
+        }
+        let found = match self.types.get(id).clone() {
             Type::RawPointer | Type::NonNull => true,
             Type::Array(inner, _) | Type::Simd(inner, _) | Type::MaybeUninit(inner) => {
                 self.has_pointer(inner)?
             }
             Type::Named(path, arguments) => {
+                let mut any = false;
                 for ty in self.types.variants(&path, &arguments)?.concat() {
                     if self.has_pointer(ty)? {
-                        return Ok(true);
+                        any = true;
                     }
                 }
-                false
+                any
             }
             _ => false,
-        })
+        };
+        self.pointers.insert(id, found);
+        Ok(found)
     }
 
     /// Whether Rust may align the type to less than Rattle does, as ARM's `u128` is.

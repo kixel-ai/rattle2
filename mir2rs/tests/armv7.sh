@@ -25,7 +25,7 @@ if output=$(cargo build -p spike --target "$target" 2>&1); then
 fi
 grep -F "Rattle proved \`spike\` only for x86_64-linux, which has 64 bits" <<<"$output"
 cargo test "${packages[@]}" --tests --target "$target" --no-run
-if ! command -v qemu-arm >/dev/null; then
+if [ "$(uname)" != Linux ]; then
 	echo "QEMU runs Linux programs only on Linux, so this only built the tests"
 	exit
 fi

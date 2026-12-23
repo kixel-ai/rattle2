@@ -1,0 +1,47 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.moq_coding.crate.given use
+    coding-version-impl-Versions-decode-given, coding-version-impl-Versions-encode-given,
+    path-decode_prefixes-given, path-encode_prefixes-given, path-wire_depth-given
+from Rattle.moq_coding.specs use AllFit, Every, Fits, Kept, Reading, counted, each, slashes, varint
+from native.List use length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub path-wire_depth {𝓁} : path-wire_depth-given {𝓁, _}
+path-wire_depth = record {
+  loop-byte = λ now. (now.depth + slashes now.byte-iterator ≡ 1 + slashes now.path.now)
+      × (now.depth + length now.byte-iterator ≤ 1 + length now.path.now);
+}
+
+abbrev pub path-decode_prefixes {𝓁} : path-decode_prefixes-given {𝓁, _}
+path-decode_prefixes = record {
+  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form) × (length now.r.old.buf.now ≤ length now.args.r.old.buf.now);
+}
+
+abbrev pub path-encode_prefixes {𝓁} : path-encode_prefixes-given {𝓁, _}
+path-encode_prefixes = record { loop-prefix = λ now. now.w.old.form ≡ now.args.w.old.form; }
+
+abbrev pub coding-version-impl-Versions-decode {𝓁} : coding-version-impl-Versions-decode-given {𝓁, _}
+coding-version-impl-Versions-decode = record {
+  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form)
+      × (length now.r.old.buf.now ≤ length now.args.r.old.buf.now)
+      × (now.for-counter ≤ now.for-end)
+      × ((all rest : List ℕ) → now.args.r.old.buf.now ≡ counted now.args.r.old.form all ++ rest
+         → Fits now.args.r.old.form (length all) → AllFit now.args.r.old.form all
+         → Reading (varint now.args.r.old.form) (Fits now.args.r.old.form) all rest
+             now.codes now.r.old.buf.now (now.for-end - now.for-counter));
+}
+
+abbrev pub coding-version-impl-Versions-encode {𝓁} : coding-version-impl-Versions-encode-given {𝓁, _}
+coding-version-impl-Versions-encode = record {
+  loop-code = λ now. (now.w.old.form ≡ now.args.w.old.form)
+      × (now.w.old.buf ++ each (varint now.args.w.old.form) now.code-iterator
+          ≡ now.args.w.old.buf ++ counted now.args.w.old.form now.args.self.now.codes)
+      × Fits now.args.w.old.form (length now.args.self.now.codes)
+      × (AllFit now.args.w.old.form now.code-iterator → AllFit now.args.w.old.form now.args.self.now.codes);
+}

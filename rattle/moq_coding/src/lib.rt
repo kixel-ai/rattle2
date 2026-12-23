@@ -1,8 +1,29 @@
-//! What moq-net's wire messages are made of: varints, the encoder and the decoder.
+//! What moq-net's wire messages are made of: varints, the encoder and the decoder, versions, error
+//! codes, times and paths.
 
 #![total]
 
 pub mod coding;
 mod error;
+pub mod ietf;
+pub mod ledger;
+pub mod lite;
+pub mod object;
+pub mod path;
+mod time;
+mod version;
 
 pub use error::{Error, Retry, SessionError, StreamError};
+pub use kixel_net::{Identity, NodeId, Path, Prefix, Prefixes};
+pub use time::{TimeOverflow, Timescale, Timestamp};
+pub use version::{UnknownVersion, Version, Versions};
+
+/// What a metadata copy can supply. A size-bearing reader cannot use a copy that carries only timestamps, even when both
+/// readers share a relay.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
+pub enum Format {
+    /// Each frame's timestamp and size.
+    Sizes,
+    /// Each frame's timestamp.
+    Times,
+}

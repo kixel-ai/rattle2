@@ -6,7 +6,7 @@
 use std::fmt;
 
 /// The number does not fit the target: a varint's form, or a narrower integer.
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Drop)]
 pub struct BoundsExceeded;
 
 impl fmt::Display for BoundsExceeded {
@@ -22,7 +22,7 @@ pub const MAX_QUIC: u64 = 0x3fff_ffff_ffff_ffff;
 pub const MAX_LEN: usize = 9;
 
 /// How a protocol version lays out a varint on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Form {
     /// QUIC's two-bit length tag, up to [`MAX_QUIC`].
     Quic,

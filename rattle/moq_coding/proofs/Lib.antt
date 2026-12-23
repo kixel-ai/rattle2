@@ -3,6 +3,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Decode
 pub mod Encode
+pub mod Lists
+pub mod Path
 pub mod Varint
 
 from Rattle.core.specs.Lemmas.Auto use auto

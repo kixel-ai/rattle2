@@ -1,0 +1,54 @@
+//! The version numbers in a SETUP, known or not.
+
+use super::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// A list of version numbers in preferred order.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Versions {
+    codes: Vec<u64>,
+}
+
+impl Versions {
+    /// These numbers, in this order.
+    pub fn new(codes: Vec<u64>) -> Versions
+        ensures { result.codes ≡ codes }
+    {
+        Versions { codes }
+    }
+
+    /// The numbers, in order.
+    pub fn codes(&self) -> &[u64]
+        ensures { result.now ≡ self.now.codes }
+    {
+        &self.codes
+    }
+
+    /// Reads how many there are, then each.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<Versions, DecodeError>
+        ensures kept { specs.Kept r }
+        ensures inverse {
+            (codes rest : List ℕ) → r.old.buf.now ≡ specs.counted r.old.form codes ++ rest
+            → specs.Fits r.old.form (length codes) → specs.AllFit r.old.form codes
+            → specs.Gives r result (record { codes = codes }) rest
+        }
+    {
+        let count = r.varint()?;
+        let mut codes = Vec::new();
+        for _ in 0..count {
+            codes.push(r.varint()?);
+        }
+        Ok(Versions { codes })
+    }
+
+    /// Writes how many there are, then each.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote { specs.Encoded w result (specs.counted w.old.form self.now.codes) }
+        ensures fits { result ≡ Ok tt → specs.Fits w.old.form (length self.now.codes) × specs.AllFit w.old.form self.now.codes }
+    {
+        w.varint(self.codes.len() as u64)?;
+        for &code in self.codes.iter() {
+            w.varint(code)?;
+        }
+        Ok(())
+    }
+}

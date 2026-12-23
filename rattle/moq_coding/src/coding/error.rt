@@ -5,7 +5,7 @@ use crate::SessionError;
 use std::fmt;
 
 /// A decode error.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Drop)]
 pub enum DecodeError {
     /// The buffer ran out mid-value. Retry once more bytes arrive.
     Short,
@@ -106,7 +106,7 @@ impl From<BoundsExceeded> for DecodeError {
 }
 
 /// An error that occurs during encoding.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Drop)]
 pub enum EncodeError {
     /// An integer was too large for the QUIC varint range.
     BoundsExceeded,

@@ -1,6 +1,10 @@
 -- The names that the crate's clauses use.
 
 pub mod Coding
+pub mod Lists
+pub mod Path
 pub mod Varint
 pub from Coding use *
 pub from Varint use *
+pub from Lists use *
+pub from Path use *

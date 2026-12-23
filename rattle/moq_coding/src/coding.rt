@@ -4,8 +4,10 @@ mod decode;
 mod encode;
 mod error;
 pub mod varint;
+mod version;
 
 pub use decode::Decoder;
 pub use encode::{Encoder, Prefix};
 pub use error::{DecodeError, EncodeError};
 pub use varint::{BoundsExceeded, Form};
+pub use version::Versions;

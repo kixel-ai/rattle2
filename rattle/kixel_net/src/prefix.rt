@@ -405,12 +405,16 @@ impl Prefixes {
     }
 
     /// The members, in canonical order.
-    pub fn iter(&self) -> std::slice::Iter<'_, Prefix> {
-        self.members.iter()
+    pub fn as_slice(&self) -> &[Prefix]
+        ensures { result.now ≡ self.now.members }
+    {
+        &self.members
     }
 
     /// The number of members.
-    pub fn len(&self) -> usize {
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.members }
+    {
         self.members.len()
     }
 

@@ -13,7 +13,7 @@ use std::fmt;
 /// [`to_code`](Self::to_code) and [`from_code`](Self::from_code). A code moq-lite does not
 /// assign, including those only moq-transport defines, is [`Unknown`](Self::Unknown) with
 /// its number. Codes 32 through 47 are reserved and have no assigned meaning.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Drop)]
 pub enum SessionError {
     /// Ending the session normally, with no error.
     Cancel,
@@ -134,7 +134,7 @@ impl SessionError {
 /// Conditions the shared codes don't cover are assigned in moq-lite's own 48-63 range and
 /// round-trip like any other registered code. 32 through 47 is reserved: nothing is sent
 /// there and a received one stays [`Unknown`](Self::Unknown).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Drop)]
 pub enum StreamError {
     /// The session ended, taking this stream with it.
     ///
@@ -332,7 +332,7 @@ impl StreamError {
 ///
 /// The two registries are the wire. Mapping a local condition onto a code is
 /// [`SessionError::from`] / [`StreamError::from`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Drop)]
 pub enum Error {
     /// The underlying QUIC/WebTransport connection failed; carries the backend's message.
     Transport(String),
@@ -568,7 +568,7 @@ impl Error {
 }
 
 /// What a caller does after a request fails, as [`Error::retry`] answers it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Retry {
     /// The source failed to deliver rather than judging the request, so asking it again may
     /// succeed: its connection dropped, its session ended, or it is going away.

@@ -428,7 +428,7 @@ impl Engine {
     }
 
     /// Evicts what nobody used for long, everywhere, and notes when what was used since the last sweep was. Without it, a
-    /// group that no write follows never goes. Call it twice in each [`Config::expiry`](crate::parts::Config).
+    /// group that no write follows never goes. Call it twice in each [`Config::expiry`](crate::config::Config).
     #[total]
     pub fn sweep(&mut self) {
         if self.config.expiry == u64::MAX {

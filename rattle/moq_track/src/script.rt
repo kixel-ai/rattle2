@@ -2,7 +2,7 @@
 //! time and capacity. The two have to use the same bytes for the same groups after each step.
 
 use crate::engine::Engine;
-use crate::parts::Config;
+use crate::config::Config;
 use crate::read::Step;
 use track_parts::ledger::{FLOATING, FREE, PINNED, PINS};
 use track_parts::table::Id;
@@ -57,6 +57,17 @@ pub fn cache_trace(bytes: &[u8]) -> Vec<u8> {
     trace(&mut engine, bytes, shape, &mut words);
     engine.close();
     words
+}
+
+/// The same as one number, for the tests.
+#[total]
+pub fn cache_cases(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    let words = cache_trace(bytes);
+    'words: for it in words.iter() {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
 }
 
 #[total]

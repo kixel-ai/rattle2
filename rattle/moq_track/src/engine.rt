@@ -1,6 +1,7 @@
 //! The engine's commands for a writer. Each leaves who to wake and what else to do in `woken` and `events`.
 
-use crate::parts::{Cached, Config, Owner, Pinned, Reader, Session, Track, turn};
+use crate::config::Config;
+use crate::parts::{Cached, Owner, Pinned, Reader, Session, Track, turn};
 use rangemap::set::RangeInclusiveSet;
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
@@ -743,9 +744,14 @@ impl Engine {
         }
     }
 
-    /// Ends everything: each reader that waits is woken, and nothing is billed. Gives the wakes that are left.
+    /// Ends every track, group and reader. Each task that waits comes out of `pop_woken`.
     #[total]
-    pub fn close(mut self) -> Vec<u64> {
+    pub fn end(&mut self)
+        ensures {
+            (self.new.groups.places ≡ []) × (self.new.tracks.places ≡ []) × (self.new.readers.places ≡ [])
+                × (self.new.spares ≡ [])
+        }
+    {
         'groups: while let Some(cached) = self.groups.pop() {
             self.end_group(cached);
         }
@@ -756,6 +762,12 @@ impl Engine {
             self.end_reader(reader);
         }
         'spares: while self.take_encoder() {}
+    }
+
+    /// Ends everything, and gives the wakes that are left.
+    #[total]
+    pub fn close(mut self) -> Vec<u64> {
+        self.end();
         let Engine {
             config: _,
             store: _,

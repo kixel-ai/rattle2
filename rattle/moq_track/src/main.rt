@@ -5,6 +5,8 @@
 #![never_panics]
 
 pub mod cases;
+pub mod config;
+pub mod edge;
 pub mod engine;
 mod parts;
 mod policy;
@@ -12,8 +14,11 @@ mod read;
 pub mod script;
 mod sessions;
 
-/// 0 if the cases find nothing wrong. In `bugs.py` it compares them with the interpreter's answers instead.
+pub use cases::engine_cases;
+pub use script::cache_cases;
+
+/// 0 if the cases find nothing wrong.
 fn main() -> u8 {
     let bytes = &[80, 72, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
-    if cases::engine_cases(bytes) == 0 { 1 } else { 0 }
+    if engine_cases(bytes) == 0 { 1 } else { 0 }
 }

@@ -3,12 +3,13 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_track.crate.given use
     cases-answer_all-given, cases-ends-given, cases-read_all-given, cases-read_one-given, cases-run-given,
-    engine-impl-Engine-close-given, engine-impl-Engine-let_go-given, engine-impl-Engine-write-given,
+    engine-impl-Engine-end-given, engine-impl-Engine-let_go-given, engine-impl-Engine-write-given,
     policy-impl-Engine-forget_dead-given, policy-impl-Engine-found-given, policy-impl-Engine-lose-given,
     policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
-    policy-impl-Engine-shrink-given, script-read-given, script-trace-given, sessions-impl-Engine-floor_moved-given,
-    sessions-impl-Engine-reclaim-given, sessions-impl-Engine-release_floor-given,
-    sessions-impl-Engine-release_floors-given, sessions-impl-Engine-shed_taken-given
+    policy-impl-Engine-shrink-given, script-cache_cases-given, script-read-given, script-trace-given,
+    sessions-impl-Engine-floor_moved-given, sessions-impl-Engine-reclaim-given,
+    sessions-impl-Engine-release_floor-given, sessions-impl-Engine-release_floors-given,
+    sessions-impl-Engine-shed_taken-given
 from RattleGenerated.Prelude use [], length, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub cases-answer_all {𝓁} : cases-answer_all-given {𝓁, _}
@@ -52,15 +53,15 @@ cases-run = record {
   spares-measure = λ now. length now.engine.spares;
 }
 
-abbrev pub engine-impl-Engine-close {𝓁} : engine-impl-Engine-close-given {𝓁, _}
-engine-impl-Engine-close = record {
+abbrev pub engine-impl-Engine-end {𝓁} : engine-impl-Engine-end-given {𝓁, _}
+engine-impl-Engine-end = record {
   groups = λ _. 0 ≤ 0;
   groups-measure = λ now. length now.self.groups.places;
-  tracks = λ now. now.self.groups.places ≡ [];
+  tracks = λ now. now.self.old.groups.places ≡ [];
   tracks-measure = λ now. length now.self.tracks.places;
-  readers = λ now. (now.self.groups.places ≡ []) × (now.self.tracks.places ≡ []);
+  readers = λ now. (now.self.old.groups.places ≡ []) × (now.self.old.tracks.places ≡ []);
   readers-measure = λ now. length now.self.readers.places;
-  spares = λ now. (now.self.groups.places ≡ []) × (now.self.tracks.places ≡ []) × (now.self.readers.places ≡ []);
+  spares = λ now. (now.self.old.groups.places ≡ []) × (now.self.old.tracks.places ≡ []) × (now.self.old.readers.places ≡ []);
   spares-measure = λ now. length now.self.spares;
 }
 
@@ -119,6 +120,11 @@ policy-impl-Engine-shrink = record {
   rounds = λ _. 0 ≤ 0;
   rounds-measure = λ now. now.rounds;
   tracks = λ _. 0 ≤ 0;
+}
+
+abbrev pub script-cache_cases {𝓁} : script-cache_cases-given {𝓁, _}
+script-cache_cases = record {
+  words = λ _. 0 ≤ 0;
 }
 
 abbrev pub script-read {𝓁} : script-read-given {𝓁, _}

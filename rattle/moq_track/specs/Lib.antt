@@ -1,3 +1,4 @@
+pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from RattleGenerated.Prelude use ◌≡◌
 from Rattle.moq_track.types use engine-Engine
 

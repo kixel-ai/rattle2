@@ -506,6 +506,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_track"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
@@ -560,6 +567,7 @@ dependencies = [
  "moq-net",
  "moq_model",
  "moq_route",
+ "moq_track",
  "moq_wire",
  "rand",
  "rand_pcg",

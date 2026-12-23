@@ -12,6 +12,7 @@ kixel-net = { path = "../../.tmp/wire/moq/rs/kixel-net", features = ["_fuzz"] }
 moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
 moq_model = { path = "../../generated/moq_model" }
 moq_route = { path = "../../generated/moq_route" }
+moq_track = { path = "../../generated/moq_track" }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
@@ -30,3 +31,13 @@ harness = false
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
+
+# moq-net bills its types by their size, and some are larger with debug assertions.
+[profile.cache]
+inherits = "fuzz"
+
+[profile.cache.package."*"]
+debug-assertions = false
+
+[profile.cache.package.moq_track]
+debug-assertions = true

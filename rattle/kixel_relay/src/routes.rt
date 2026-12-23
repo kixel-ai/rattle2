@@ -3,12 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kixel_net::Path;
-use kixel_route::offer::{floor_of, order, pairs};
-use kixel_route::{Best, Change, Error, Here, Hop, Key, Msg, NodeName, Offer, Order, Queued};
+use kixel_route::offer::{floor_of, pairs};
+use kixel_route::{Best, Change, Error, Here, Hop, Key, Msg, NodeName, Offer, Queued};
 
 use crate::index::{copied, file, join, of_node, unfile};
 use crate::peer::{Heard, Ways};
 use crate::router::Router;
+use crate::table::least;
 
 impl Router {
     pub(crate) fn route(&mut self, from: Key, origin: NodeName, offer: Option<Offer>) -> Result<(), Error> {
@@ -19,13 +20,13 @@ impl Router {
                     None => None,
                 };
                 let Some(sender) = sender else { return Err(Error::Role) };
-                if !offer.is_built(self.me.relay, origin, sender) {
+                if !offer.is_built(self.me().relay, origin, sender) {
                     return Err(Error::Malformed);
                 }
                 self.hear(origin, from, offer);
             }
             None => {
-                let is_heard = match self.heard.get(&origin) {
+                let is_heard = match self.routes.heard().get(&origin) {
                     Some(offers) => offers.contains_key(&from),
                     None => false,
                 };
@@ -47,7 +48,7 @@ impl Router {
         let Some(by) = self.rx_hops.get(&hop) else { return live };
         let Some(origins) = by.get(&from) else { return live };
         for origin in origins {
-            if let Some(offers) = self.heard.get(origin) {
+            if let Some(offers) = self.routes.heard().get(origin) {
                 if let Some(heard) = offers.get(&from) {
                     if !heard.ended {
                         live.push(heard);
@@ -92,37 +93,25 @@ impl Router {
         false
     }
 
-    /// File `offer` as what `from` says of `origin`, keeping its copy of the claims. No route is kept in any other way, so
-    /// none that this node keeps leads through it.
+    /// File `offer` as what `from` says of `origin`, keeping its copy of the claims.
     fn hear(&mut self, origin: NodeName, from: Key, offer: Offer)
-        requires { specs.crosses self.old.me.relay.id offer.path ≡ false }
+        requires { specs.Apart self.old.routes.me.relay.id offer }
     {
         let path = offer.path.clone();
-        let offers = self.heard.entry(origin).or_default();
-        let mut old: Option<(Offer, bool)> = None;
-        match offers.get_mut(&from) {
-            Some(heard) => {
-                let ended = heard.ended;
-                heard.ended = false;
-                old = Some((std::mem::replace(&mut heard.offer, offer), ended));
-            }
+        match self.routes.hear(origin, from, offer) {
+            Some((old, ended)) => self.untrack(origin, from, &old.path, !ended),
             None => {
-                offers.insert(from, Heard { offer, ended: false, floor: 0, items: BTreeMap::new() });
                 if let Some(peer) = self.peers.get_mut(&from) {
                     peer.offers.insert(origin);
                 }
             }
-        }
-        if let Some((old, ended)) = old {
-            self.untrack(origin, from, &old.path, !ended);
         }
         self.track(origin, from, &path);
     }
 
     /// `from` no longer offers `origin`: its copy of the claims goes with the route.
     pub(crate) fn unhear(&mut self, origin: NodeName, from: Key) {
-        let Some(offers) = self.heard.get_mut(&origin) else { return };
-        let Some(heard) = offers.remove(&from) else { return };
+        let Some(heard) = self.routes.unhear(origin, from) else { return };
         if let Some(peer) = self.peers.get_mut(&from) {
             peer.offers.remove(&origin);
         }
@@ -131,13 +120,7 @@ impl Router {
 
     /// The neighbour's word ends `from`'s route to `origin`.
     fn end_heard(&mut self, origin: NodeName, from: Key) {
-        let Some(offers) = self.heard.get_mut(&origin) else { return };
-        let Some(heard) = offers.get_mut(&from) else { return };
-        if heard.ended {
-            return;
-        }
-        heard.ended = true;
-        let path = heard.offer.path.clone();
+        let Some(path) = self.routes.end(origin, from) else { return };
         for hop in path {
             self.unlive(hop);
         }
@@ -147,11 +130,9 @@ impl Router {
     /// copy of its claims learned later may be older than the one this node passed on, so it travels only on a route that
     /// starts afresh.
     pub(crate) fn unheard(&mut self, origin: NodeName) {
-        match self.heard.get(&origin) {
-            Some(offers) if offers.is_empty() => {}
-            _ => return,
+        if !self.routes.forget(origin) {
+            return;
         }
-        self.heard.remove(&origin);
         if let Some(known) = self.known.remove(&origin) {
             for (broadcast, claim) in known.items {
                 self.unclaim(&broadcast, origin);
@@ -164,13 +145,9 @@ impl Router {
         self.marks.remove(&origin);
         let Some(peers) = self.sent_to.remove(&origin) else { return };
         for peer in peers {
-            let mut sent: Option<Offer> = None;
-            if let Some(state) = self.peers.get_mut(&peer) {
-                if let Some(offer) = state.sent.remove(&origin) {
-                    sent = offer;
-                }
+            if let Some(sent) = self.routes.send(peer, origin, None) {
+                self.unsend(peer, origin, sent);
             }
-            self.unsend(peer, origin, sent);
             self.out.push((peer, Queued::held(Msg::Route { origin, offer: None }, true)));
         }
     }
@@ -256,7 +233,7 @@ impl Router {
             }
         }
         // A path naming this relay is refused anyway, so its own sessions need no floor.
-        if hop.node.relay != self.me.relay {
+        if hop.node.relay != self.me().relay {
             let (pair, at) = floor_of(hop, far);
             let highest = self.closed.entry(pair).or_default();
             if at > *highest {
@@ -295,12 +272,7 @@ impl Router {
                     }
                 }
                 for origin in origins {
-                    let mut sent: Option<Offer> = None;
-                    if let Some(state) = self.peers.get_mut(&peer) {
-                        if let Some(offer) = state.sent.get_mut(&origin) {
-                            sent = offer.take();
-                        }
-                    }
+                    let sent = self.routes.cut(peer, origin);
                     self.unsend(peer, origin, sent);
                     // Owed its next offer, or its explicit end.
                     self.stale.insert(origin);
@@ -337,11 +309,18 @@ impl Router {
 
     /// Every route to `origin` a neighbour offers that this node may use, as it would hold it: priced and ranked over the
     /// link it came on.
-    pub fn usable(&self, origin: NodeName) -> Vec<Best> {
+    pub fn usable(&self, origin: NodeName) -> Vec<Best>
+        ensures {
+            result ≡
+                specs.usable (specs.knows self.now.draining self.now.dead self.now.closed) self.now.peers
+                    (specs.offers_of (specs.heard_of self.now.routes.heard origin))
+        }
+        ensures held { specs.Each (specs.Held self.now.routes.me.relay.id) result }
+    {
         let here = Here { closed: &self.closed, dead: &self.dead, draining: &self.draining };
         let mut usable = Vec::new();
-        let Some(offers) = self.heard.get(&origin) else { return usable };
-        for (via, heard) in offers {
+        let Some(offers) = self.routes.heard().get(&origin) else { return usable };
+        'offers: for (via, heard) in offers {
             if heard.ended {
                 continue;
             }
@@ -354,8 +333,15 @@ impl Router {
     }
 
     /// Pick the route to `origin`, and mark it stale for the neighbours if it changed.
-    pub(crate) fn reselect(&mut self, origin: NodeName) {
-        let was: Option<Best> = match self.best.get(&origin) {
+    pub(crate) fn reselect(&mut self, origin: NodeName)
+        ensures {
+            specs.best_of self.new.routes.best origin ≡
+                specs.least (specs.via_of (specs.best_of self.old.routes.best origin)) None
+                  (specs.usable (specs.knows self.old.draining self.old.dead self.old.closed) self.old.peers
+                    (specs.offers_of (specs.heard_of self.old.routes.heard origin)))
+        }
+    {
+        let was: Option<Best> = match self.routes.best().get(&origin) {
             Some(best) => Some(best.clone()),
             None => None,
         };
@@ -368,21 +354,7 @@ impl Router {
         for mine in usable.iter() {
             ways.routes.push((mine.via, mine.offer.rank(), mine.offer.marked));
         }
-        let mut pick: Option<(Best, Order)> = None;
-        for mine in usable {
-            let key = order(&mine, current);
-            let is_better = match &pick {
-                Some((_, best)) => key < *best,
-                None => true,
-            };
-            if is_better {
-                pick = Some((mine, key));
-            }
-        }
-        let pick: Option<Best> = match pick {
-            Some((best, _)) => Some(best),
-            None => None,
-        };
+        let pick = least(usable, current);
         if let Some(best) = &pick {
             ways.best = Some(best.via);
         }
@@ -398,22 +370,21 @@ impl Router {
             moved = was.offer.rank() != pick.offer.rank();
             remarked = was.offer.marked != pick.offer.marked;
         }
-        match pick {
+        match &pick {
             Some(best) => {
                 if best.offer.marked {
                     self.marks.insert(origin);
                 } else {
                     self.marks.remove(&origin);
                 }
-                self.best.insert(origin, best);
             }
             None => {
                 if !self.known.contains_key(&origin) {
                     self.marks.remove(&origin);
                 }
-                self.best.remove(&origin);
             }
         }
+        self.routes.select(origin, pick);
         // Whether its claims are reachable follows the route, and so does the rank of each that the rank reaches.
         let mut all_dirty = false;
         if flipped || remarked {
@@ -437,7 +408,9 @@ impl Router {
     /// Log `origin`'s route as changed once what its ways carry does. A route that is not the best still serves the
     /// origin's claims, so a change to any usable route counts, but one that leaves every way's next hop, rank, and mark
     /// alone, such as a new path at the same cost, changes nothing a reader follows.
-    fn relog(&mut self, origin: NodeName, ways: Ways) {
+    fn relog(&mut self, origin: NodeName, ways: Ways)
+        ensures { self.new.routes ≡ self.old.routes }
+    {
         let changed = if ways.routes.is_empty() {
             self.ways.remove(&origin).is_some()
         } else {
@@ -456,30 +429,39 @@ impl Router {
     }
 
     /// What `peer` should hear of `origin` now.
-    fn offer_for(&self, origin: NodeName, peer: Key) -> Option<Offer> {
+    fn offer_for(&self, origin: NodeName, peer: Key) -> Option<Offer>
+        ensures {
+            result ≡
+                specs.offer_for self.now.routes.me self.now.peers (specs.has (specs.node_cmp origin) self.now.revs)
+                    (specs.best_of self.now.routes.best origin) origin peer
+        }
+        ensures sent { specs.If (specs.Sent self.now.routes.me) result }
+    {
         let to = self.peers.get(&peer)?;
         let to_id = to.routing()?;
-        if self.is_self(origin) {
+        let offer = if self.is_self(origin) {
             // Nothing routes to an identity that announces nothing.
             if !self.revs.contains_key(&origin) {
                 return None;
             }
-            return Offer::own(self.me, origin, to.port.upstream);
-        }
-        let best = self.best.get(&origin)?;
-        // Never back over the session it came on.
-        if best.via == peer {
-            return None;
-        }
-        let via = self.peers.get(&best.via)?;
-        best.offer.onward(self.me, via.session, to_id, to.port.upstream)
+            Offer::own(self.me(), origin, to.port.upstream)?
+        } else {
+            let best = self.routes.best().get(&origin)?;
+            // Never back over the session it came on.
+            if best.via == peer {
+                return None;
+            }
+            let via = self.peers.get(&best.via)?;
+            best.offer.onward(self.me(), via.session, to_id, to.port.upstream)?
+        };
+        Some(to.offered(offer))
     }
 
     /// Tell every routing neighbour of each route that changed, and a neighbour that newly asked of every route.
     pub(crate) fn advertise(&mut self) {
         for peer in std::mem::take(&mut self.fresh) {
             let mut origins: BTreeSet<NodeName> = BTreeSet::new();
-            for origin in self.best.keys() {
+            for origin in self.routes.best().keys() {
                 origins.insert(*origin);
             }
             // The identities this node offers a route to: those it announced a claim under.
@@ -516,9 +498,8 @@ impl Router {
 
     pub(crate) fn advertise_to(&mut self, origin: NodeName, peer: Key) {
         let offer = self.offer_for(origin, peer);
-        let Some(state) = self.peers.get_mut(&peer) else { return };
         // Unchanged, unless a closed session ended what it was sent, which it is owed.
-        let fresh = match state.sent.get(&origin) {
+        let fresh = match self.routes.sent_of(peer, origin) {
             None => {
                 if offer.is_none() {
                     return;
@@ -535,11 +516,7 @@ impl Router {
                 false
             }
         };
-        let old = match &offer {
-            Some(offer) => state.sent.insert(origin, Some(offer.clone())),
-            None => state.sent.remove(&origin),
-        };
-        if let Some(old) = old {
+        if let Some(old) = self.routes.send(peer, origin, offer.clone()) {
             self.unsend(peer, origin, old);
         }
         match &offer {

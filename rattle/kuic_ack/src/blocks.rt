@@ -1,0 +1,115 @@
+//! The ranges of packets that an ACK is for.
+
+use kuic_base::array_range_set::ArrayRangeSet;
+use kuic_base::coding::{Reader, get_var, write_var};
+use kuic_fields::Error;
+
+/// Ranges of packets on the wire, the newest first.
+#[derive(Copy, Clone)]
+pub struct Blocks<'a> {
+    /// The newest packet.
+    largest: u64,
+    bytes: &'a [u8],
+    ghost walked: { (ranges : List (ℕ × ℕ)) × specs.Walks largest bytes.now ranges },
+}
+
+impl<'a> Blocks<'a> {
+    /// Reads the range that ends with the packet `largest`, and as many others as `more` says.
+    pub fn read(buf: &mut Reader<'a>, largest: u64, more: u64) -> Result<Blocks<'a>, Error>
+        ensures reads {
+            (blocks : _) → result ≡ Ok blocks
+            → (buf.old.rest.now ≡ blocks.bytes.now ++ buf.new.rest.now) × (blocks.largest ≡ largest)
+            × ((ranges : List (ℕ × ℕ)) × specs.Walks largest blocks.bytes.now ranges × length ranges ≡ more + 1)
+        }
+        ensures inverse {
+            (bytes rest : List ℕ) (ranges : List (ℕ × ℕ)) → specs.Walks largest bytes ranges → length ranges ≡ more + 1
+            → buf.old.rest.now ≡ bytes ++ rest
+            → (result ≡ Ok (record { largest = largest; bytes = record { now = bytes } })) × (buf.new.rest.now ≡ rest)
+        }
+    {
+        let start = buf.rest();
+        let mut rest = Reader::new(start);
+        let first = get_var(&mut rest)?;
+        let Some(mut smallest) = largest.checked_sub(first) else { return Err(Error::Malformed) };
+        let mut done = 0;
+        'blocks: while done < more {
+            let gap = get_var(&mut rest)?;
+            let Some(end) = smallest.checked_sub(gap + 2) else { return Err(Error::Malformed) };
+            let size = get_var(&mut rest)?;
+            let Some(start) = end.checked_sub(size) else { return Err(Error::Malformed) };
+            smallest = start;
+            done += 1;
+        }
+        let (bytes, after) = start.split_at(start.len() - rest.remaining());
+        *buf = Reader::new(after);
+        Ok(Blocks { largest, bytes })
+    }
+
+    /// The newest packet.
+    pub fn largest(&self) -> u64
+        ensures { result ≡ self.now.largest }
+    {
+        self.largest
+    }
+
+    /// Each range, the newest first.
+    pub fn iter(&self) -> AckIter<'a>
+        ensures { (result.largest ≡ self.now.largest) × (result.bytes ≡ self.now.bytes) }
+    {
+        AckIter { largest: self.largest, bytes: self.bytes }
+    }
+}
+
+/// The ranges of packets that an ACK is for, the newest first.
+#[derive(Copy, Clone)]
+pub struct AckIter<'a> {
+    largest: u64,
+    bytes: &'a [u8],
+    ghost walked: { (ranges : List (ℕ × ℕ)) × specs.Walks largest bytes.now ranges },
+}
+
+impl<'a> AckIter<'a> {
+    /// The first and the last packet of the next range.
+    pub fn next(&mut self) -> Option<(u64, u64)>
+        ensures {
+            (ranges : List (ℕ × ℕ)) → specs.Walks self.old.largest self.old.bytes.now ranges
+            → specs.Next ranges result (specs.Walks self.new.largest self.new.bytes.now)
+        }
+    {
+        if self.bytes.is_empty() {
+            return None;
+        }
+        let largest = self.largest;
+        let mut rest = Reader::new(self.bytes);
+        let Ok(size) = get_var(&mut rest) else { unreachable!() };
+        let start = largest - size;
+        if rest.remaining() > 0 {
+            let Ok(gap) = get_var(&mut rest) else { unreachable!() };
+            self.largest = start - gap - 2;
+        }
+        self.bytes = rest.rest();
+        Some((start, largest))
+    }
+}
+
+/// Writes the newest packet of a set, a delay, and the set's ranges.
+pub fn write(out: &mut Vec<u8>, delay: u64, ranges: &ArrayRangeSet)
+    requires some { ranges.now ≢ [] }
+    requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+    requires delay { delay < 2 ^ 62 }
+    ensures { out.new ≡ out.old ++ specs.fields delay (specs.newest_first ranges.now) }
+{
+    let count = ranges.len() as u64;
+    let mut rest = ranges.iter();
+    let Some(first) = rest.next_back() else { unreachable!() };
+    write_var(out, first.end - 1);
+    write_var(out, delay);
+    write_var(out, count - 1);
+    write_var(out, first.end - 1 - first.start);
+    let mut low = first.start;
+    'blocks: while let Some(range) = rest.next_back() {
+        write_var(out, low - range.end - 1);
+        write_var(out, range.end - 1 - range.start);
+        low = range.start;
+    }
+}

@@ -5,11 +5,11 @@ mod Bbr3 ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Numbers.Int use SomeIf
 from Rattle.kongest.crate.needs use
-    bbr3-impl-Bbr3-init_pacing_rate_from_rtt-invariant_of-self-goal, bbr3-impl-Bbr3-new-invariant_of-result-goal,
+    bbr3-impl-Bbr3-init_pacing_rate_from_rtt-new-pacing-requires-goal, bbr3-impl-Bbr3-new-new-requires-goal,
     bbr3-impl-Bbr3-new-not_nan_mul-pacing_rate-goal, bbr3-impl-Bbr3-probe_inflight-not_nan_mul-inflight-goal,
-    bbr3-impl-Bbr3-probe_inflight-send_quantum_at-quantum-requires-goal,
+    bbr3-impl-Bbr3-probe_inflight-quantum_at-requires-goal,
     bbr3-impl-Bbr3-raise_inflight_long_term_slope-nonzero_div-probe_up_acked_per_inc-goal,
-    bbr3-impl-Bbr3-set_pacing_rate_with_gain-invariant_of-self-goal,
+    bbr3-impl-Bbr3-set_pacing_rate_with_gain-new-pacing-requires-goal,
     bbr3-impl-Bbr3-set_pacing_rate_with_gain-not_nan_div-rate-goal,
     bbr3-impl-Bbr3-set_pacing_rate_with_gain-not_nan_mul-rate-2-goal
 from Rattle.kongest.crate.proofs.Bounds use
@@ -63,28 +63,20 @@ bbr3-impl-Bbr3-new-not_nan_mul-pacing_rate known =
     subst (λ (x : Float). IsNumber (mul binary64 gain.result x)) (sym known.nominal_bandwidth.is)
       (within_number 1 (pos 97) _ (nominal gain.result window.result gain.ensures.value window.ensures.value).0)
 
-pub bbr3-impl-Bbr3-new-invariant_of-result {𝓁} : bbr3-impl-Bbr3-new-invariant_of-result-goal {𝓁}
-bbr3-impl-Bbr3-new-invariant_of-result known =
+pub bbr3-impl-Bbr3-new-new-requires {𝓁} : bbr3-impl-Bbr3-new-new-requires-goal {𝓁}
+bbr3-impl-Bbr3-new-new-requires known =
     let gain = known.get in
     let window = known.to_f64 in
-    record {
-      smss_fits = grind;
-      rounds_shift = omega;
-      pacing_rate_bounded = subst (Upto (power 97)) (sym known.pacing_rate.is)
-          (subst (λ (x : Float). Upto (power 97) (mul binary64 gain.result x)) (sym known.nominal_bandwidth.is)
-            (nominal gain.result window.result gain.ensures.value window.ensures.value));
-    }
+    subst (Upto (power 97)) (sym known.pacing_rate.is)
+      (subst (λ (x : Float). Upto (power 97) (mul binary64 gain.result x)) (sym known.nominal_bandwidth.is)
+        (nominal gain.result window.result gain.ensures.value window.ensures.value))
 
-pub bbr3-impl-Bbr3-init_pacing_rate_from_rtt-invariant_of-self {𝓁} : bbr3-impl-Bbr3-init_pacing_rate_from_rtt-invariant_of-self-goal {𝓁}
-bbr3-impl-Bbr3-init_pacing_rate_from_rtt-invariant_of-self known =
-    let before = known.ranges.self-invariant in
+pub bbr3-impl-Bbr3-init_pacing_rate_from_rtt-new-pacing-requires {𝓁} : bbr3-impl-Bbr3-init_pacing_rate_from_rtt-new-pacing-requires-goal {𝓁}
+bbr3-impl-Bbr3-init_pacing_rate_from_rtt-new-pacing-requires known =
+    let gain = known.get-2 in
     let second = known.seconds in
-    record {
-      smss_fits = before.smss_fits;
-      rounds_shift = before.rounds_shift;
-      pacing_rate_bounded = initial known.get.result known.to_f64.result second.result known.get.ensures.value
-          known.to_f64.ensures.value second.ensures.value (second.ensures.above (grind (known.max-rtt.ensures.value, known.from_micros.ensures.value)));
-    }
+    initial gain.result known.to_f64.result second.result gain.ensures.value known.to_f64.ensures.value
+      second.ensures.value (second.ensures.above (grind (known.max-rtt.ensures.value, known.from_micros.ensures.value)))
 
 -- A shift by at most 30 leaves the one bit in the word.
 shifted : (k : ℕ) (it : Option ℕ) (result : ℕ)
@@ -141,16 +133,11 @@ bbr3-impl-Bbr3-set_pacing_rate_with_gain-not_nan_div-rate known =
       (rate_in known.get.result known.get-2.result known.get-3.result known.get.ensures.value
         known.get-2.ensures.value known.get-3.ensures.value).0
 
-pub bbr3-impl-Bbr3-set_pacing_rate_with_gain-invariant_of-self {𝓁} : bbr3-impl-Bbr3-set_pacing_rate_with_gain-invariant_of-self-goal {𝓁}
-bbr3-impl-Bbr3-set_pacing_rate_with_gain-invariant_of-self known =
-    let before = known.ranges-after-if-not-has_seen_rtt.self-invariant in
-    let rate : Upto (power 97) known.after-if-full_bw_reached.self-pacing_rate = elim known.after-if-full_bw_reached.branch [
-        | inl way ↦ subst (Upto (power 97)) (sym way.self-pacing_rate-is) (subst (Upto (power 97)) (sym known.rate.is)
-            (rate_in known.get.result known.get-2.result known.get-3.result known.get.ensures.value
-              known.get-2.ensures.value known.get-3.ensures.value))
-        | inr way ↦ subst (Upto (power 97)) (sym way.self-pacing_rate-is) before.pacing_rate_bounded
-      ] in
-    record { smss_fits = before.smss_fits; rounds_shift = before.rounds_shift; pacing_rate_bounded = rate }
+pub bbr3-impl-Bbr3-set_pacing_rate_with_gain-new-pacing-requires {𝓁} : bbr3-impl-Bbr3-set_pacing_rate_with_gain-new-pacing-requires-goal {𝓁}
+bbr3-impl-Bbr3-set_pacing_rate_with_gain-new-pacing-requires known =
+    subst (Upto (power 97)) (sym known.rate.is)
+      (rate_in known.get.result known.get-2.result known.get-3.result known.get.ensures.value
+        known.get-2.ensures.value known.get-3.ensures.value)
 
 pub bbr3-impl-Bbr3-probe_inflight-not_nan_mul-inflight {𝓁} : bbr3-impl-Bbr3-probe_inflight-not_nan_mul-inflight-goal {𝓁}
 bbr3-impl-Bbr3-probe_inflight-not_nan_mul-inflight known =
@@ -159,9 +146,10 @@ bbr3-impl-Bbr3-probe_inflight-not_nan_mul-inflight known =
     within_number 1 (pos 160) _
       (within-mul 1 (pos 2) 1 (pos 158) gain.result bdp.result gain.ensures.value.0 bdp.ensures.value.0)
 
-pub bbr3-impl-Bbr3-probe_inflight-send_quantum_at-quantum-requires {𝓁} : bbr3-impl-Bbr3-probe_inflight-send_quantum_at-quantum-requires-goal {𝓁}
-bbr3-impl-Bbr3-probe_inflight-send_quantum_at-quantum-requires known =
-    let rate = known.args.self.now.pacing_rate in
+pub bbr3-impl-Bbr3-probe_inflight-quantum_at-requires {𝓁} : bbr3-impl-Bbr3-probe_inflight-quantum_at-requires-goal {𝓁}
+bbr3-impl-Bbr3-probe_inflight-quantum_at-requires known =
+    let rate = known.get-2 in
     let share = known.share_under-scale in
-    let it = known.ranges.self-invariant.pacing_rate_bounded in
-    (within-mul 1 (pos 97) 1 (pos 0) rate share.result it.0 share.ensures.value.0, plus-mul rate share.result it.1 share.ensures.value.1)
+    let it = rate.ensures.value in
+    (within-mul 1 (pos 97) 1 (pos 0) rate.result share.result it.0 share.ensures.value.0,
+      plus-mul rate.result share.result it.1 share.ensures.value.1)

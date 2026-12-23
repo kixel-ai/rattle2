@@ -12,7 +12,7 @@ BUGS = {
         ("chain.rt", "set_prev(nodes, old.front, Some(node));", "set_prev(nodes, old.back, Some(node));",
          "chain-link_front", "proofs/Chains.antt", "hashed"),
         # Uses a node again that has an entry.
-        ("chain.rt", "self.free.push(node);", "self.free.push(0);", "chain-impl-Chain-take", "proofs/Chains.antt", "hashed"),
+        ("chain.rt", "self.free.push(node);", "self.free.push(0);", "chain-impl-Chain-T-take", "proofs/Chains.antt", "hashed"),
         # Gives every key the same node.
         ("ordered.rt", "self.index.insert(key, node);", "self.index.insert(key, 0);", "ordered-impl-Ordered-place", "proofs/Ordereds.antt", "hashed"),
         # Hands a key out twice.

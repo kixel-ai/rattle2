@@ -1,0 +1,87 @@
+-- Which frame bytes can say, from the type before them.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_frame.specs.Frames use
+    AckReads, ApplicationFits, CloseFits, CryptoFits, Reads, StreamReads, application, bit, close, crypto, stream_type
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.types use stream-StreamId as StreamId
+from Rattle.kuic_frame.types use
+    Application, Connection, ack-Ack as Ack, close-ApplicationClose as ApplicationClose,
+    close-ConnectionClose as ConnectionClose, data-Crypto as Crypto, data-Stream as Stream, frame-Frame as Frame
+from native.Bool use eqb
+from std.Bool use Bool, false, true
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+mod _ (ty : ℕ) (value : Frame) (body rest : List ℕ) where
+  abbrev pub IsAck : Type 0
+  IsAck = (it : Ack) × (value ≡ Frame.Ack it) × AckReads (eqb ty 3) false it body × (2 ≤ ty) × (ty ≤ 3)
+
+  abbrev pub IsCrypto : Type 0
+  IsCrypto = (it : Crypto) × (value ≡ Frame.Crypto it) × (ty ≡ 6) × CryptoFits it × (body ≡ crypto it)
+
+  abbrev pub IsStream : Type 0
+  IsStream = (it : Stream) × (value ≡ Frame.Stream it) × StreamReads ty it body rest × (8 ≤ ty) × (ty < 16)
+
+  abbrev pub IsMaxData : Type 0
+  IsMaxData = (max : ℕ) × (value ≡ Frame.MaxData max) × (ty ≡ 0x10) × (max < 2 ^ 62) × (body ≡ varint max)
+
+  abbrev pub IsMaxStreamData : Type 0
+  IsMaxStreamData = (id : StreamId) × (offset : ℕ) × (value ≡ Frame.MaxStreamData id offset)
+      × (ty ≡ 0x11) × (id.field-0 < 2 ^ 62) × (offset < 2 ^ 62) × (body ≡ varint id.field-0 ++ varint offset)
+
+  abbrev pub IsConnection : Type 0
+  IsConnection = (it : ConnectionClose) × (value ≡ Frame.Close (Connection it)) × (ty ≡ 0x1c) × CloseFits it × (body ≡ close it)
+
+  abbrev pub IsApplication : Type 0
+  IsApplication = (it : ApplicationClose) × (value ≡ Frame.Close (Application it))
+      × (ty ≡ 0x1d) × ApplicationFits it × (body ≡ application it)
+
+  abbrev pub Kinds : Type 0
+  Kinds = IsAck ⊎ (IsCrypto ⊎ (IsStream ⊎ (IsMaxData ⊎ (IsMaxStreamData ⊎ (IsConnection ⊎ IsApplication)))))
+
+stream_range : (offset sized fin : Bool) → (8 ≤ stream_type offset sized fin) × (stream_type offset sized fin < 16)
+stream_range false false false = (omega, omega)
+stream_range false false true = (omega, omega)
+stream_range false true false = (omega, omega)
+stream_range false true true = (omega, omega)
+stream_range true false false = (omega, omega)
+stream_range true false true = (omega, omega)
+stream_range true true false = (omega, omega)
+stream_range true true true = (omega, omega)
+
+pub kinds : (ty : ℕ) (value : Frame) (body rest : List ℕ) → Reads ty value body rest → Kinds ty value body rest
+kinds ty (Frame.Ack it) _ _ reads = inl (it, refl, reads.0, reads.1, reads.2)
+kinds ty (Frame.Crypto it) _ _ reads = inr (inl (it, refl, reads.0, reads.1, reads.2))
+kinds ty (Frame.Stream it) _ _ reads =
+    let is = reads.2 in
+    let range = stream_range reads.0 reads.1 it.fin in
+    inr (inr (inl (it, refl, reads, omega (is, range.0), omega (is, range.1))))
+kinds ty (Frame.MaxData max) _ _ reads = inr (inr (inr (inl (max, refl, reads.0, reads.1, reads.2))))
+kinds ty (Frame.MaxStreamData id offset) _ _ reads = inr (inr (inr (inr (inl (id, offset, refl, reads.0, reads.1, reads.2, reads.3)))))
+kinds ty (Frame.Close (Connection it)) _ _ reads = inr (inr (inr (inr (inr (inl (it, refl, reads.0, reads.1, reads.2))))))
+kinds ty (Frame.Close (Application it)) _ _ reads = inr (inr (inr (inr (inr (inr (it, refl, reads.0, reads.1, reads.2))))))
+kinds _ Frame.Padding _ _ reads = absurd reads
+kinds _ Frame.Ping _ _ reads = absurd reads
+kinds _ (Frame.ResetStream _) _ _ reads = absurd reads
+kinds _ (Frame.StopSending _) _ _ reads = absurd reads
+kinds _ (Frame.NewToken _) _ _ reads = absurd reads
+kinds _ (Frame.MaxStreams _ _) _ _ reads = absurd reads
+kinds _ (Frame.DataBlocked _) _ _ reads = absurd reads
+kinds _ (Frame.StreamDataBlocked _ _) _ _ reads = absurd reads
+kinds _ (Frame.StreamsBlocked _ _) _ _ reads = absurd reads
+kinds _ (Frame.NewConnectionId _) _ _ reads = absurd reads
+kinds _ (Frame.RetireConnectionId _) _ _ reads = absurd reads
+kinds _ (Frame.PathChallenge _) _ _ reads = absurd reads
+kinds _ (Frame.PathResponse _) _ _ reads = absurd reads
+kinds _ (Frame.Datagram _) _ _ reads = absurd reads
+kinds _ (Frame.AckFrequency _) _ _ reads = absurd reads
+kinds _ (Frame.ObservedAddress _) _ _ reads = absurd reads
+kinds _ Frame.ImmediateAck _ _ reads = absurd reads
+kinds _ Frame.HandshakeDone _ _ reads = absurd reads
+kinds _ (Frame.PathAck _) _ _ reads = absurd reads
+kinds _ (Frame.PathAbandon _) _ _ reads = absurd reads
+kinds _ (Frame.PathStatus _ _ _) _ _ reads = absurd reads
+kinds _ (Frame.MaxPathId _) _ _ reads = absurd reads
+kinds _ (Frame.PathsBlocked _) _ _ reads = absurd reads
+kinds _ (Frame.PathCidsBlocked _ _) _ _ reads = absurd reads

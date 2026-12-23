@@ -1,0 +1,111 @@
+-- The bytes of the frames that have a clause: those that carry data, move limits, acknowledge or end a connection.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_ack.specs.Blocks use Walks, blocks, newest, newest_first
+from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
+from Rattle.kuic_base.specs.Sets use Intervals
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Fields use prefixed
+from Rattle.kuic_frame.types use
+    Application, Connection, ack-Ack as Ack, close-ApplicationClose as ApplicationClose, close-Close as Close,
+    close-ConnectionClose as ConnectionClose, data-Crypto as Crypto, data-Stream as Stream, data-StreamMeta as StreamMeta,
+    frame-Frame as Frame, kind-FrameType as FrameType
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Streams
+
+abbrev pub bit : Bool → ℕ
+bit true = 1
+bit false = 0
+
+abbrev pub stream_type : (offset length_ fin : Bool) → ℕ
+stream_type offset length_ fin = 8 + cond offset 4 0 + cond length_ 2 0 + bit fin
+
+-- An offset of 0 may be there too, but bytes without a length have to be the last.
+abbrev pub StreamReads : (ty : ℕ) → Stream → (body rest : List ℕ) → Type 0
+StreamReads ty it body rest =
+    (offset sized : Bool)
+    × (ty ≡ stream_type offset sized it.fin)
+    × (body ≡ varint it.id.field-0 ++ (cond offset (varint it.offset) [] ++ cond sized (prefixed it.bytes.now) it.bytes.now))
+    × (it.id.field-0 < 2 ^ 62) × (it.offset < 2 ^ 62) × (length it.bytes.now < 2 ^ 62)
+    × (offset ≡ false → it.offset ≡ 0) × (sized ≡ false → rest ≡ [])
+
+abbrev pub stream_header : StreamMeta → (sized : Bool) → List ℕ
+stream_header it sized =
+    varint (cond (eqb it.offset 0) (stream_type false sized it.fin) (stream_type true sized it.fin))
+    ++ (varint it.id.field-0 ++ (cond (eqb it.offset 0) [] (varint it.offset) ++ cond sized (varint it.len) []))
+
+-- ---- The handshake
+
+abbrev pub crypto : Crypto → List ℕ
+crypto it = varint it.offset ++ prefixed it.bytes.now
+
+abbrev pub CryptoFits : Crypto → Type 0
+CryptoFits it = (it.offset < 2 ^ 62) × (length it.bytes.now < 2 ^ 62)
+
+-- ---- Ends
+
+abbrev pub named : ℕ → Option FrameType
+named ty = cond (eqb ty 0) none (some record { field-0 = ty })
+
+abbrev pub number : Option FrameType → ℕ
+number none = 0
+number (some ty) = ty.field-0
+
+abbrev pub close : ConnectionClose → List ℕ
+close it = varint it.code.number ++ (varint (number it.frame) ++ prefixed it.reason.now)
+
+abbrev pub CloseFits : ConnectionClose → Type 0
+CloseFits it =
+    (it.code.number < 2 ^ 62) × (number it.frame < 2 ^ 62) × (length it.reason.now < 2 ^ 62)
+    × (named (number it.frame) ≡ it.frame)
+
+abbrev pub application : ApplicationClose → List ℕ
+application it = varint it.code ++ prefixed it.reason.now
+
+abbrev pub ApplicationFits : ApplicationClose → Type 0
+ApplicationFits it = (it.code < 2 ^ 62) × (length it.reason.now < 2 ^ 62)
+
+abbrev pub reason : Close → List ℕ
+reason (Connection it) = it.reason.now
+reason (Application it) = it.reason.now
+
+-- ---- Acknowledgements
+
+abbrev pub counts : Option EcnCounts → List ℕ
+counts none = []
+counts (some it) = varint it.ect0 ++ (varint it.ect1 ++ varint it.ce)
+
+abbrev pub Counted : (ecn : Bool) → Option EcnCounts → Type 0
+Counted ecn none = ecn ≡ false
+Counted ecn (some it) = (ecn ≡ true) × (it.ect0 < 2 ^ 62) × (it.ect1 < 2 ^ 62) × (it.ce < 2 ^ 62)
+
+-- An ACK without times, whose ranges may be written in any of the ways that a reader takes.
+abbrev pub AckReads : (ecn timestamps : Bool) → Ack → (body : List ℕ) → Type 0
+AckReads ecn timestamps it body =
+    (ranges : List (ℕ × ℕ)) × (more : ℕ)
+    × Walks it.blocks.largest it.blocks.bytes.now ranges × (length ranges ≡ more + 1)
+    × (body ≡ varint it.blocks.largest ++ (varint it.delay ++ (varint more ++ (it.blocks.bytes.now ++ counts it.ecn))))
+    × (it.blocks.largest < 2 ^ 62) × (it.delay < 2 ^ 62) × (more < 2 ^ 62)
+    × Counted ecn it.ecn × (timestamps ≡ false) × (it.timestamps ≡ none)
+
+abbrev pub ack_fields : (delay : ℕ) → Intervals → Option EcnCounts → List ℕ
+ack_fields delay ranges ecn = Rattle.kuic_ack.specs.Blocks.fields delay (newest_first ranges) ++ counts ecn
+
+-- ---- Frames
+
+-- These bytes after the type `ty` say this frame, if `rest` is after them.
+abbrev pub Reads : (ty : ℕ) → Frame → (body rest : List ℕ) → Type 0
+Reads ty (Frame.Ack it) body _ = AckReads (eqb ty 3) false it body × (2 ≤ ty) × (ty ≤ 3)
+Reads ty (Frame.Crypto it) body _ = (ty ≡ 6) × CryptoFits it × (body ≡ crypto it)
+Reads ty (Frame.Stream it) body rest = StreamReads ty it body rest
+Reads ty (Frame.MaxData max) body _ = (ty ≡ 0x10) × (max < 2 ^ 62) × (body ≡ varint max)
+Reads ty (Frame.MaxStreamData id offset) body _ =
+    (ty ≡ 0x11) × (id.field-0 < 2 ^ 62) × (offset < 2 ^ 62) × (body ≡ varint id.field-0 ++ varint offset)
+Reads ty (Frame.Close (Connection it)) body _ = (ty ≡ 0x1c) × CloseFits it × (body ≡ close it)
+Reads ty (Frame.Close (Application it)) body _ = (ty ≡ 0x1d) × ApplicationFits it × (body ≡ application it)
+Reads _ _ _ _ = ⊥

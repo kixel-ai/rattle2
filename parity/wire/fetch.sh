@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=34c9411dce8ed3830d034a0c8575f1771139c344
+commit=e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5
 moq=.tmp/wire/moq
 if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
 	rm -rf "$moq"

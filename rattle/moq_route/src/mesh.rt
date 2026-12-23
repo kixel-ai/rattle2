@@ -248,9 +248,15 @@ impl Mesh {
         }
     }
 
-    /// What each reader sees.
+    /// What each reader sees, and how each relay ranks the routes to each.
     fn look(&mut self) {
         for router in self.nodes.iter() {
+            for origin in self.nodes.iter() {
+                for best in router.usable(origin.me()) {
+                    put(&mut self.out, best.via);
+                    put_offer(&mut self.out, &best.offer);
+                }
+            }
             for ((identity, path), shown) in router.shown() {
                 put_text(&mut self.out, identity.as_str());
                 put_path(&mut self.out, path);
@@ -323,9 +329,10 @@ impl Mesh {
                 let link = self.links.get(at)?;
                 let (key, one, other) = (link.key, link.one, link.other);
                 let to = if script.one_in(2) { one } else { other.unwrap_or(one) };
-                match script.below(3) {
+                match script.below(4) {
                     0 => self.router(to)?.goaway(key),
                     1 => self.router(to)?.stale(key, true),
+                    2 => self.router(to)?.leave(key),
                     _ => self.router(to)?.stale(key, false),
                 }
             }

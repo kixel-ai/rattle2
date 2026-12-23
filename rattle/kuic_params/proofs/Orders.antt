@@ -1,0 +1,27 @@
+-- An order that was checked has every slot once.
+from Prim.Native.Nat use ℕ
+from std.Bool use true
+from RattleGenerated.Prelude use ThisTarget
+mod Orders ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_params.crate.needs as needs
+from Rattle.kuic_params.specs.Lemmas.Params use found_at, last_split, mark, start_order
+from std.Path use ap, sym, ◌∙◌
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+
+pub order-impl-Order-new-slots-init {𝓁} : needs.order-impl-Order-new-slots-init-goal {𝓁}
+order-impl-Order-new-slots-init known =
+    ([], grind (known.index-left.ensures, append-nil), record {}, start_order)
+
+pub order-impl-Order-new-slots-preserved {𝓁} : needs.order-impl-Order-new-slots-preserved-goal {𝓁}
+order-impl-Order-new-slots-preserved known =
+    let (done, all, distinct, seen) = known.slots.invariant in
+    (known.slot.result ∷ done, all
+        ∙ ap (λ it. it ++ done) (last_split known.slots.left.now known.middle-rest.result.now known.slot.result
+          (grind only (known.if-len-ge1.is)) (grind_qf only (known.element-left.is, known.slot.is)) (grind_qf only (known.middle-rest.ensures)))
+        ∙ append_assoc known.middle-rest.result.now (known.slot.result ∷ []) done, (omega, sym (seen known.slot.result omega) ∙ found_at known.slots.seen known.slot.result known.element-seen.value true known.element-seen.is ∙ known.if-seen.is, distinct), mark known.slots.seen known.slot.result done grind omega seen)
+
+pub order-impl-Order-new-seen-preserved {𝓁} : needs.order-impl-Order-new-seen-preserved-goal {𝓁}
+order-impl-Order-new-seen-preserved known =
+    let (_, before) = known.seen.invariant in
+    ( omega, λ slot below. grind (found_at, before) )

@@ -1,0 +1,29 @@
+# Not a member of the root's workspace: only `just kuic-wire` needs moq's files, which `parity/kuic/fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-kuic-wire"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# What the files of kuic use, as it asks for them.
+bytes = "1"
+kuic_wire = { path = "../../generated/kuic_wire" }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
+thiserror = "2"
+tinyvec = { version = "1.1", features = ["alloc"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = [
+  "cfg(kani)",
+  "cfg(feature, values(\"_fuzz\"))",
+] }
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

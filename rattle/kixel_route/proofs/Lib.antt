@@ -10,6 +10,7 @@ pub mod BridgeClaim
 pub mod BridgeRoute
 pub mod Prefix
 pub mod Rule
+pub mod Scans
 pub mod Vectors
 
 from Rattle.core.specs.Lemmas.Auto use auto

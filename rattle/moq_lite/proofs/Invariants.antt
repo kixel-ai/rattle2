@@ -1,0 +1,79 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.moq_lite.crate.given use
+    announce-encode_claim-given,
+    announce-encode_offer-given,
+    announce-encode_request-given,
+    announce-impl-Message-a-for-AnnounceInit-encode_msg-given,
+    ietf-decode_list-given,
+    parameters-impl-Parameters-decode-given,
+    parameters-impl-Parameters-encode-given,
+    ranges-decode_range_list-given,
+    ranges-encode_range_list-given,
+    subscribe-decode_edit-given,
+    subscribe-encode_edit-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub announce-encode_offer {𝓁} : announce-encode_offer-given {𝓁, _}
+announce-encode_offer = record {
+  loop-hop = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub announce-encode_claim {𝓁} : announce-encode_claim-given {𝓁, _}
+announce-encode_claim = record {
+  loop-relay = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub announce-encode_request {𝓁} : announce-encode_request-given {𝓁, _}
+announce-encode_request = record {
+  loop-id = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+  loop-prefix = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub announce-impl-Message-a-for-AnnounceInit-encode_msg {𝓁} : announce-impl-Message-a-for-AnnounceInit-encode_msg-given {𝓁, _}
+announce-impl-Message-a-for-AnnounceInit-encode_msg = record {
+  loop-path = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub parameters-impl-Parameters-encode {𝓁} : parameters-impl-Parameters-encode-given {𝓁, _}
+parameters-impl-Parameters-encode = record {
+  loop-pair = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub parameters-impl-Parameters-decode {𝓁} : parameters-impl-Parameters-decode-given {𝓁, _}
+parameters-impl-Parameters-decode = record {
+  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form) × (length now.r.old.buf.now ≤ length now.args.r.old.buf.now);
+}
+
+abbrev pub ranges-encode_range_list {𝓁} : ranges-encode_range_list-given {𝓁, _}
+ranges-encode_range_list = record {
+  loop-range = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub ranges-decode_range_list {𝓁} : ranges-decode_range_list-given {𝓁, _}
+ranges-decode_range_list = record {
+  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form) × (length now.r.old.buf.now < length now.args.r.old.buf.now);
+}
+
+abbrev pub subscribe-encode_edit {𝓁} : subscribe-encode_edit-given {𝓁, _}
+subscribe-encode_edit = record {
+  loop-id = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+  loop-id-2 = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub subscribe-decode_edit {𝓁} : subscribe-decode_edit-given {𝓁, _}
+subscribe-decode_edit = record {
+  loop-r = λ now. (now.r.old.form ≡ now.args.r.old.form) × (length now.r.old.buf.now ≤ length now.args.r.old.buf.now);
+  loop-r-2 = λ now. (now.r.old.form ≡ now.args.r.old.form) × (length now.r.old.buf.now ≤ length now.args.r.old.buf.now);
+}
+
+abbrev pub ietf-decode_list {𝓁} : ietf-decode_list-given {𝓁, _}
+ietf-decode_list = record {
+  loop-r = λ _. 0 ≤ 0;
+  loop-r-measure = λ now. length now.r.buf.now;
+}

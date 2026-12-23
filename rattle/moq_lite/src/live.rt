@@ -1,0 +1,387 @@
+//! The live ranges of a subscription, which both of its ends keep.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use moq_coding::coding::{DecodeError, EncodeError};
+
+use crate::message::MAX_MESSAGE_SIZE;
+use crate::ranges::{Anchor, Policy, Range};
+use crate::subscribe::{RangeEdit, Retune};
+use crate::Version;
+
+/// A subscription's live ranges by Range ID, which both ends of a Subscribe Stream keep: the subscriber to write each update
+/// as an edit, the publisher to resolve one.
+///
+/// The SUBSCRIBE's ranges take Range IDs from 0 in order, and each range an update adds takes the next. Before lite-07 an
+/// update replaces the list, numbered afresh.
+#[derive(Clone, Drop)]
+pub struct LiveRanges {
+    version: Version,
+    next: u64,
+    live: BTreeMap<u64, Range>,
+    /// The live ranges counted by policy, highest first, so [`LiveRanges::top`] costs no walk.
+    policies: BTreeMap<(u8, bool), usize>,
+    /// The bytes the live ranges take on the wire, held to what one SUBSCRIBE carries.
+    size: usize,
+}
+
+/// A received update's ranges, resolved against the live ones by Range ID.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub enum Applied {
+    /// Lite-07: the Range IDs retired, then each range added with its Range ID, then each live join retuned as it now reads, so
+    /// applying it costs the ranges it names.
+    Edit { retired: Vec<u64>, added: Vec<(u64, Range)>, retuned: Vec<(u64, Range)> },
+    /// Before lite-07: every live range, numbered afresh.
+    Replace(Vec<(u64, Range)>),
+}
+
+/// The pairs whose id `gone` doesn't have.
+fn without(pairs: Vec<(u64, Range)>, gone: &BTreeSet<u64>) -> Vec<(u64, Range)> {
+    let mut kept = Vec::new();
+    for (id, range) in pairs {
+        if !gone.contains(&id) {
+            kept.push((id, range));
+        }
+    }
+    kept
+}
+
+impl Applied {
+    /// This followed by `later`, as one: a range `later` retires that this added never was. Holds no more than the ranges live
+    /// before this and after `later`.
+    pub fn then(self, later: Applied) -> Applied {
+        let (Applied::Edit { retired, added, retuned }, Applied::Edit { retired: gone, added: came, retuned: tuned }) =
+            (self, later.clone())
+        else {
+            return later;
+        };
+        let (mut retired, mut added, mut retuned) = (retired, added, retuned);
+        if !gone.is_empty() {
+            let mut lost = BTreeSet::new();
+            for id in gone.iter() {
+                lost.insert(*id);
+            }
+            let mut fresh = BTreeSet::new();
+            for (id, _) in added.iter() {
+                fresh.insert(*id);
+            }
+            // Each Range ID is added once, so one this added and `later` retired was never live.
+            for id in lost.iter() {
+                if !fresh.contains(id) {
+                    retired.push(*id);
+                }
+            }
+            added = without(added, &lost);
+            retuned = without(retuned, &lost);
+        }
+        // A later retune of a range this added is that range added as it now reads, and one of a range this retuned replaces
+        // that retune. Neither edit names a Range ID twice (`LiveRanges::apply` refuses it, and a fold keeps it so).
+        if !tuned.is_empty() {
+            let mut reads: BTreeMap<u64, Range> = BTreeMap::new();
+            let mut ids = BTreeSet::new();
+            for (id, range) in tuned.iter() {
+                reads.insert(*id, *range);
+                ids.insert(*id);
+            }
+            for (id, range) in added.iter_mut() {
+                if let Some(read) = reads.remove(id) {
+                    *range = read;
+                }
+            }
+            retuned = without(retuned, &ids);
+            for (id, range) in tuned {
+                if reads.contains_key(&id) {
+                    retuned.push((id, range));
+                }
+            }
+        }
+        for pair in came {
+            added.push(pair);
+        }
+        Applied::Edit { retired, added, retuned }
+    }
+}
+
+impl LiveRanges {
+    /// The ranges a SUBSCRIBE carried.
+    pub fn new(version: Version, ranges: &[Range]) -> LiveRanges {
+        let mut live = LiveRanges { version, next: 0, live: BTreeMap::new(), policies: BTreeMap::new(), size: 0 };
+        for range in ranges {
+            // A slice has fewer ranges than there are IDs.
+            let _ = live.add(*range);
+        }
+        live
+    }
+
+    /// The bytes `range` takes on the wire. One past the varint's reach can't come off the wire, and is refused once added.
+    fn size_of(&self, range: &Range) -> usize {
+        range.size(self.version.form()).unwrap_or(usize::MAX)
+    }
+
+    /// Makes `range` live under the next Range ID, or gives `None` once none is left.
+    fn add(&mut self, range: Range) -> Option<u64> {
+        let id = self.next;
+        self.next = id.checked_add(1)?;
+        self.insert(id, range);
+        Some(id)
+    }
+
+    /// Puts `range` live under the Range ID `id`.
+    fn insert(&mut self, id: u64, range: Range) {
+        self.size = self.size.saturating_add(self.size_of(&range));
+        let rank = range.policy().rank();
+        let count = self.policies.get(&rank).copied().unwrap_or(0);
+        self.policies.insert(rank, count.saturating_add(1));
+        self.live.insert(id, range);
+    }
+
+    fn remove(&mut self, id: u64) -> Option<Range> {
+        let range = self.live.remove(&id)?;
+        self.size = self.size.saturating_sub(self.size_of(&range));
+        let rank = range.policy().rank();
+        match self.policies.get(&rank).copied() {
+            Some(count) if count > 1 => {
+                self.policies.insert(rank, count - 1);
+            }
+            _ => {
+                self.policies.remove(&rank);
+            }
+        }
+        Some(range)
+    }
+
+    /// What the live ranges ask as a whole; see [`Policy::of`].
+    pub fn top(&self) -> Policy {
+        match self.policies.first_key_value() {
+            Some((rank, _)) => Policy::ranked(*rank),
+            None => Policy::default(),
+        }
+    }
+
+    /// The Range ID the next range added takes.
+    pub fn next(&self) -> u64 {
+        self.next
+    }
+
+    /// The bytes the live ranges take on the wire.
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// Every live range with its Range ID, in Range ID order.
+    pub fn numbered(&self) -> Vec<(u64, Range)> {
+        let mut numbered = Vec::new();
+        for (id, range) in self.live.iter() {
+            numbered.push((*id, *range));
+        }
+        numbered
+    }
+
+    /// Whether the publisher reports where each range starts, which lite-07 does by Range ID. Before it, a start describes the
+    /// SUBSCRIBE's one range alone.
+    pub fn reports_starts(&self) -> bool {
+        self.version.has_ranges()
+    }
+
+    /// The live range with Range ID `id`.
+    pub fn get(&self, id: u64) -> Option<&Range> {
+        self.live.get(&id)
+    }
+
+    /// Whether `id` was ever assigned.
+    pub fn assigned(&self, id: u64) -> bool {
+        id < self.next
+    }
+
+    /// Resolves a received edit by Range ID, costing the ranges it names.
+    ///
+    /// After an error the live ranges are only good for dropping, as is the stream that carried it.
+    pub fn apply(&mut self, edit: RangeEdit) -> Result<Applied, DecodeError> {
+        let applied = match edit {
+            RangeEdit::Replace(ranges) if !self.version.has_ranges() => {
+                *self = LiveRanges::new(self.version, &ranges);
+                Applied::Replace(self.numbered())
+            }
+            RangeEdit::Edit { remove, add, retune } if self.version.has_ranges() => self.edit(remove, add, retune)?,
+            _ => return Err(DecodeError::Version),
+        };
+        // Asking for nothing is refused like a SUBSCRIBE that does, and a set no SUBSCRIBE could carry like one too large to
+        // send.
+        if self.live.is_empty() {
+            return Err(DecodeError::InvalidSubscribeLocation);
+        }
+        if self.size > MAX_MESSAGE_SIZE {
+            return Err(DecodeError::TooMany);
+        }
+        Ok(applied)
+    }
+
+    fn edit(&mut self, remove: Vec<u64>, add: Vec<Range>, retune: Vec<(u64, Retune)>) -> Result<Applied, DecodeError> {
+        for id in remove.iter() {
+            // An id never assigned, or already retired (including earlier in this list).
+            if self.remove(*id).is_none() {
+                return Err(DecodeError::InvalidValue);
+            }
+        }
+        // Retuned before the adds, so a retune names a range live before this edit.
+        let mut retuned = Vec::new();
+        let mut seen = BTreeSet::new();
+        for (id, retune) in retune {
+            // Each range once: one retuned twice in an edit says nothing a single one doesn't.
+            if !seen.insert(id) {
+                return Err(DecodeError::InvalidValue);
+            }
+            let Some(range) = self.remove(id) else { return Err(DecodeError::InvalidValue) };
+            let start = match range.start {
+                Some(Anchor::Live { min, max: _ }) => Some(Anchor::Live { min, max: retune.max }),
+                Some(Anchor::Joined { at, max: _ }) => Some(Anchor::Joined { at, max: retune.max }),
+                // Only a live join has a max age to change.
+                _ if retune.max.is_some() => return Err(DecodeError::InvalidValue),
+                start => start,
+            };
+            let range = Range { start, ..range }.with_policy(retune.policy);
+            self.insert(id, range);
+            retuned.push((id, range));
+        }
+        let mut added = Vec::new();
+        for range in add {
+            let Some(id) = self.add(range) else { return Err(DecodeError::TooMany) };
+            added.push((id, range));
+        }
+        Ok(Applied::Edit { retired: remove, added, retuned })
+    }
+
+    /// The edit that keeps the live ranges as they are.
+    pub fn unchanged(&self) -> RangeEdit {
+        if self.version.has_ranges() {
+            return RangeEdit::Edit { remove: Vec::new(), add: Vec::new(), retune: Vec::new() };
+        }
+        let mut ranges = Vec::new();
+        for (_, range) in self.live.iter() {
+            ranges.push(*range);
+        }
+        RangeEdit::Replace(ranges)
+    }
+    /// The edit that turns the live ranges into `wanted`, each under the key of who asks for it, which become the live ones.
+    ///
+    /// A live range keeps its Range ID only for a wanted range of the same key, `keys` having each live one's, so an update
+    /// that changes one range sends only that one, and the publisher keeps where the rest resolved. A live join wanted under
+    /// another max age alone, with the same key, is retuned in place rather than placed afresh. Returns the edit and the Range
+    /// ID each range it adds takes, with that range's key.
+    pub fn edit_keyed(
+        &mut self,
+        wanted: &[(u64, Range)],
+        keys: &BTreeMap<u64, u64>,
+    ) -> Result<(RangeEdit, Vec<(u64, u64)>), EncodeError> {
+        if wanted.is_empty() {
+            return Err(EncodeError::InvalidState);
+        }
+        if !self.version.has_ranges() {
+            return Ok((RangeEdit::Replace(self.replace(wanted)), Vec::new()));
+        }
+        // Each live range keeps at most one wanted copy, so duplicates edit like any other.
+        let mut counts: HashMap<(u64, Range), usize> = HashMap::new();
+        for pair in wanted {
+            let count = counts.get(pair).copied().unwrap_or(0);
+            counts.insert(*pair, count.saturating_add(1));
+        }
+        let mut gone = Vec::new();
+        for (id, range) in self.live.iter() {
+            let key = keys.get(id).copied();
+            let kept = match key {
+                Some(key) => take(&mut counts, &(key, *range)),
+                None => false,
+            };
+            if !kept {
+                gone.push((*id, key, *range));
+            }
+        }
+        // In the order asked for, so the publisher numbers them the way this side does.
+        let mut added = Vec::new();
+        for pair in wanted {
+            if take(&mut counts, pair) {
+                added.push(*pair);
+            }
+        }
+        let mut remove = Vec::new();
+        let mut retuned = Vec::new();
+        let mut size = self.size;
+        for (id, key, range) in gone {
+            size = size.saturating_sub(self.size_of(&range));
+            match retuning(&added, key, &range) {
+                Some(index) if index < added.len() => retuned.push((id, added.remove(index).1)),
+                _ => remove.push(id),
+            }
+        }
+        for (_, range) in retuned.iter() {
+            size = size.saturating_add(self.size_of(range));
+        }
+        for (_, range) in added.iter() {
+            size = size.saturating_add(self.size_of(range));
+        }
+        if size > MAX_MESSAGE_SIZE {
+            return Err(EncodeError::TooLarge);
+        }
+        for id in remove.iter() {
+            self.remove(*id);
+        }
+        let mut retune = Vec::new();
+        for (id, range) in retuned {
+            self.remove(id);
+            self.insert(id, range);
+            retune.push((id, Retune { policy: range.policy(), max: range.max() }));
+        }
+        let mut ids = Vec::new();
+        let mut add = Vec::new();
+        for (key, range) in added {
+            let Some(id) = self.add(range) else { return Err(EncodeError::InvalidState) };
+            ids.push((id, key));
+            add.push(range);
+        }
+        Ok((RangeEdit::Edit { remove, add, retune }, ids))
+    }
+
+    /// Makes `wanted` the live ranges, under fresh Range IDs unless they already are, so nothing said of the old ones applies.
+    fn replace(&mut self, wanted: &[(u64, Range)]) -> Vec<Range> {
+        let mut ranges = Vec::new();
+        for (_, range) in wanted {
+            ranges.push(*range);
+        }
+        let mut live = Vec::new();
+        for (_, range) in self.live.iter() {
+            live.push(*range);
+        }
+        if live != ranges {
+            self.live.clear();
+            self.policies.clear();
+            self.size = 0;
+            for range in ranges.iter() {
+                // Before lite-07 no Range ID goes out.
+                let _ = self.add(*range);
+            }
+        }
+        ranges
+    }
+}
+
+/// Takes one of what `counts` has of `pair`.
+fn take(counts: &mut HashMap<(u64, Range), usize>, pair: &(u64, Range)) -> bool {
+    match counts.get(pair).copied() {
+        Some(count) if count > 0 => {
+            counts.insert(*pair, count - 1);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Which of `added` a live range can be retuned to.
+fn retuning(added: &[(u64, Range)], key: Option<u64>, live: &Range) -> Option<usize> {
+    for index in 0..added.len() {
+        let (wanted, range) = &added[index];
+        if key == Some(*wanted) && live.retunes(range) {
+            return Some(index);
+        }
+    }
+    None
+}

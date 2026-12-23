@@ -7,7 +7,7 @@ use crate::coding::{DecodeError, Decoder, EncodeError, Encoder};
 
 /// TEMPORARY MIGRATION, as in moq-net: the segments that the previous release counts, which splits at every `/`,
 /// escaped or not.
-fn wire_depth(path: &str) -> usize
+pub fn wire_depth(path: &str) -> usize
     ensures { result ≡ specs.wire_depth path.now }
 {
     if path.is_empty() {

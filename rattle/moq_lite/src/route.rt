@@ -1,0 +1,148 @@
+//! What announcements say of the way to a broadcast.
+//!
+//! These are plain copies of `kixel_net::route`'s and `moq_net::origin`'s types, which come with the port of routing.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::NodeId;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// The most that a route costs.
+pub const MAX_COST: u64 = 0x3fff_ffff_ffff_ffff;
+
+/// The most nodes on a path.
+pub const MAX_HOPS: usize = 32;
+
+/// How a forwarding node names itself on a path: its Relay ID, which names one run of a relay's process, so a restarted
+/// relay is a new node.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeName {
+    /// Unique non-zero relay identifier for this run.
+    pub relay: NodeId,
+    /// The node's marked identity, which it announces what crossed a marked link under: the same process, holding no
+    /// session of its own.
+    pub marked: bool,
+}
+
+impl NodeName {
+    /// Writes the relay and whether it is marked. No node names itself 0.
+    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures wrote {
+            coding.Encoded w result (coding.varint w.old.form self.relay.id ++ (coding.flag self.marked ∷ []))
+        }
+        ensures fits { result ≡ Ok tt → coding.Fits w.old.form self.relay.id }
+    {
+        w.varint(self.relay.get())?;
+        w.bool(self.marked);
+        Ok(())
+    }
+
+    /// Reads a node. A relay of 0 is refused.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<NodeName, DecodeError>
+        ensures took { coding.Took r result }
+    {
+        let Some(relay) = NodeId::new(r.varint()?) else { return Err(DecodeError::InvalidValue) };
+        Ok(NodeName { relay, marked: r.bool()? })
+    }
+
+    /// Reads a node that holds sessions, which is never a marked one.
+    pub fn decode_session(r: &mut Decoder<'_>) -> Result<NodeName, DecodeError>
+        ensures took { coding.Took r result }
+    {
+        let node = NodeName::decode(r)?;
+        if node.marked { Err(DecodeError::InvalidValue) } else { Ok(node) }
+    }
+}
+
+/// One node on a route's path, and the session it learned the route on. The forwarding node a route leads to names itself
+/// with session 0.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Hop {
+    /// Forwarding node at this hop.
+    pub node: NodeName,
+    /// Session number on which `node` learned the route (`0` at the origin).
+    pub session: u64,
+}
+
+impl Hop {
+    /// Writes the node, then the session.
+    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        self.node.encode(w)?;
+        w.varint(self.session)
+    }
+
+    /// Reads the node, then the session.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<Hop, DecodeError>
+        ensures took { coding.Took r result }
+    {
+        let node = NodeName::decode(r)?;
+        Ok(Hop { node, session: r.varint()? })
+    }
+}
+
+/// What a route says.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Offer {
+    /// Every node it crossed, the forwarding node it leads to first and the sender last.
+    pub path: Vec<Hop>,
+    /// A node on its path sent GOAWAY: it ranks below every route that avoids one.
+    pub draining: bool,
+    /// The lowest link priority on its path.
+    pub priority: i8,
+    /// The summed link costs, each at least 1.
+    pub cost: u64,
+    /// A marked link is on its path, so it is never sent over another.
+    pub marked: bool,
+}
+
+/// A claim as a forwarding node announces it.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct Claim {
+    /// The publisher's run; higher epochs supersede lower ones.
+    pub epoch: u64,
+    /// How many segments the claim's own prefix lacks of the path it is announced at: 0 for a claim exactly there.
+    pub above: u64,
+    /// From the announcing node to the publisher: 0 for its own endpoint.
+    pub cost: u64,
+    /// The lowest link priority between the two.
+    pub priority: i8,
+    /// The way to the publisher crosses a node that sent GOAWAY.
+    pub draining: bool,
+    /// No way to the publisher reaches it from the node that told it, which keeps it while the claim may return.
+    pub unavailable: bool,
+    /// Each relay it entered or left a routing domain by, the first first.
+    pub chain: Vec<NodeId>,
+    /// It crossed a marked link on its way to the node that told it, so it is never told over another.
+    pub marked: bool,
+}
+
+/// What a route costs, at most [`MAX_COST`].
+#[derive(Clone, Copy, Debug, Default, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Cost {
+    value: u64,
+}
+
+impl Cost {
+    /// The wire ceiling every price saturates at.
+    pub const MAX: Cost = Cost { value: MAX_COST };
+
+    /// A peer without a wire cost, so only the local link price counts.
+    pub const UNKNOWN: Cost = Cost { value: 0 };
+
+    /// Price a route, saturating at the wire ceiling.
+    pub const fn new(cost: u64) -> Cost {
+        Cost { value: if cost > MAX_COST { MAX_COST } else { cost } }
+    }
+
+    /// The accumulated route price.
+    pub const fn value(self) -> u64 {
+        self.value
+    }
+
+    /// Add a link's static price without overflowing the wire ceiling.
+    pub fn charged(self, link_cost: u64) -> Cost {
+        Cost::new(self.value.saturating_add(link_cost))
+    }
+}

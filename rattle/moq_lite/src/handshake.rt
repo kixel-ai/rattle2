@@ -1,0 +1,246 @@
+//! The SETUP that starts a session: moq-transport's, and the one that moq-lite 01 and 02 borrowed from its draft-14.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+
+use moq_coding::coding::{self, DecodeError, Decoder, EncodeError, Encoder, Prefix};
+use moq_coding::{Error, Version, Versions, lite};
+
+/// The most bytes in a SETUP, which only carries negotiation parameters. Bounded independently of control messages.
+pub const MAX_SETUP_SIZE: usize = 0xffff;
+
+const CLIENT_SETUP: u8 = 0x20;
+const SERVER_SETUP: u8 = 0x21;
+
+/// The moq-transport SETUP message type.
+pub const SETUP: u64 = 0x2F00;
+
+/// Reads a SETUP Implementation value, refusing one that is not UTF-8.
+pub fn decode_implementation(bytes: Option<&[u8]>) -> Result<Option<&str>, DecodeError> {
+    match bytes {
+        None => Ok(None),
+        Some(bytes) => match str::from_utf8(bytes) {
+            Ok(text) => Ok(Some(text)),
+            Err(_) => Err(DecodeError::InvalidValue),
+        },
+    }
+}
+
+/// The SETUP extensions this side offers. By default it only offers Solicit.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Extensions {
+    /// The MoQ Solicit extension: the peer answers our SUBSCRIBE_NAMESPACE rather than announcing unasked (moq-transport only).
+    pub solicit: bool,
+    /// The MoQ IETF extension: a moq-lite 07 hop between relays carries the moq-transport object state a relay preserves, such
+    /// as Object IDs and properties.
+    pub ietf: bool,
+}
+
+impl Default for Extensions {
+    fn default() -> Extensions {
+        Extensions { solicit: true, ietf: false }
+    }
+}
+
+/// moq-transport's SETUP, with the same encoding for both client and server.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Setup<'a> {
+    /// The parameters, unparsed.
+    pub parameters: &'a [u8],
+}
+
+impl fmt::Debug for Setup<'_> {
+    /// Opaque parameters can contain credentials, even before we recognize an option.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Setup").field("parameters_len", &self.parameters.len()).finish()
+    }
+}
+
+impl<'a> Setup<'a> {
+    /// Writes the message.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        let Version::Ietf(version) = version else { return Err(EncodeError::Version) };
+        w.varint(SETUP)?;
+        let prefix = w.prefix();
+        w.slice(self.parameters);
+        // Draft-23 (section 9) makes every Message Length a varint, SETUP's included.
+        if version.varint_length() { crate::message::fill(w, prefix, MAX_SETUP_SIZE) } else { fill(w, prefix) }
+    }
+
+    /// Reads the message.
+    pub fn decode(r: &mut Decoder<'a>, version: Version) -> Result<Setup<'a>, DecodeError>
+        ensures kept { coding.Kept r }
+    {
+        let Version::Ietf(version) = version else { return Err(DecodeError::Version) };
+        if r.varint()? != SETUP {
+            return Err(DecodeError::InvalidValue);
+        }
+        let size = if version.varint_length() {
+            // Until the peer's SETUP is read the limit is the default 65535 (draft-23 section 9.1.8), SETUP itself included.
+            crate::message::decode_size(r, MAX_SETUP_SIZE)?
+        } else {
+            r.u16()? as usize
+        };
+        Ok(Setup { parameters: r.slice(size)? })
+    }
+}
+
+/// Writes a body's size, refusing one our own receiver would refuse.
+fn fill(w: &mut Encoder, prefix: Prefix) -> Result<(), EncodeError>
+    requires { prefix.body ≤ length w.old.buf }
+    ensures form { w.new.form ≡ w.old.form }
+    ensures grew { prefix.body ≤ length w.new.buf }
+{
+    if w.since(&prefix) > MAX_SETUP_SIZE {
+        w.discard(prefix);
+        return Err(EncodeError::TooLarge);
+    }
+    w.fill_u16(prefix)
+}
+
+/// Whether `version` has the SETUP exchange on a bidirectional stream: moq-lite 01/02, whose draft-14 framing and QUIC varints
+/// it keeps whichever moq-lite version it negotiates.
+fn framed(version: Version) -> bool {
+    matches!(version, Version::Lite(lite::Version::Lite01 | lite::Version::Lite02))
+}
+
+/// The client half of moq-lite 01/02's SETUP exchange, offering moq-lite versions.
+///
+/// The framing is moq-transport draft-14's CLIENT_SETUP, which moq-lite borrowed: a u16 size, the offered versions, then
+/// parameters.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Client<'a> {
+    /// The versions that the client supports, the one it prefers first.
+    pub versions: coding::Versions,
+    /// Parameters, unparsed: moq-lite defines none here, so neither side reads them.
+    pub parameters: &'a [u8],
+}
+
+impl fmt::Debug for Client<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("versions", &self.versions)
+            .field("parameters_len", &self.parameters.len())
+            .finish()
+    }
+}
+
+impl<'a> Client<'a> {
+    /// The moq-lite version a server answers with: the first one offered that `supported` holds.
+    pub fn select(&self, supported: &Versions) -> Result<lite::Version, Error> {
+        for code in self.versions.codes() {
+            if let Some(version) = Version::from_code(*code) {
+                if supported.contains(version) {
+                    return match version {
+                        Version::Lite(version) => Ok(version),
+                        Version::Ietf(_) => Err(Error::Version),
+                    };
+                }
+            }
+        }
+        Err(Error::Version)
+    }
+
+    /// Writes the message.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        if !framed(version) {
+            return Err(EncodeError::Version);
+        }
+        w.u8(CLIENT_SETUP);
+        let prefix = w.prefix();
+        match self.versions.encode(w) {
+            Ok(()) => {
+                w.slice(self.parameters);
+                fill(w, prefix)
+            }
+            Err(err) => {
+                w.discard(prefix);
+                Err(err)
+            }
+        }
+    }
+
+    /// Reads the message.
+    pub fn decode(r: &mut Decoder<'a>, version: Version) -> Result<Client<'a>, DecodeError>
+        ensures kept { coding.Kept r }
+    {
+        let mut body = decode_framed(r, version, CLIENT_SETUP)?;
+        match coding::Versions::decode(&mut body) {
+            Ok(versions) => Ok(Client { versions, parameters: body.rest() }),
+            Err(err) => Err(err.complete()),
+        }
+    }
+}
+
+/// Reads the kind, then the body that its size says.
+fn decode_framed<'a>(r: &mut Decoder<'a>, version: Version, kind: u8) -> Result<Decoder<'a>, DecodeError>
+    ensures kept { coding.Kept r }
+{
+    if !framed(version) {
+        return Err(DecodeError::Version);
+    }
+    if r.u8()? != kind {
+        return Err(DecodeError::InvalidValue);
+    }
+    let size = r.u16()? as usize;
+    r.sub(size)
+}
+
+/// The server half of moq-lite 01/02's SETUP exchange, selecting a moq-lite version.
+///
+/// The framing is moq-transport draft-14's SERVER_SETUP: a u16 size, the selected version, then parameters.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Server<'a> {
+    /// The number of the version that the server selected.
+    pub version: u64,
+    /// Parameters, unparsed: moq-lite defines none here, so neither side reads them.
+    pub parameters: &'a [u8],
+}
+
+impl fmt::Debug for Server<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Server")
+            .field("version", &self.version)
+            .field("parameters_len", &self.parameters.len())
+            .finish()
+    }
+}
+
+impl<'a> Server<'a> {
+    /// Writes the message.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        if !framed(version) {
+            return Err(EncodeError::Version);
+        }
+        w.u8(SERVER_SETUP);
+        let prefix = w.prefix();
+        match w.varint(self.version) {
+            Ok(()) => {
+                w.slice(self.parameters);
+                fill(w, prefix)
+            }
+            Err(err) => {
+                w.discard(prefix);
+                Err(err)
+            }
+        }
+    }
+
+    /// Reads the message.
+    pub fn decode(r: &mut Decoder<'a>, version: Version) -> Result<Server<'a>, DecodeError>
+        ensures kept { coding.Kept r }
+    {
+        let mut body = decode_framed(r, version, SERVER_SETUP)?;
+        match body.varint() {
+            Ok(version) => Ok(Server { version, parameters: body.rest() }),
+            Err(err) => Err(err.complete()),
+        }
+    }
+}

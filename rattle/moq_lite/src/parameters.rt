@@ -1,0 +1,105 @@
+//! The parameters of SETUP.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::Version;
+
+/// Parameters by number, each only there if its sender has something to say. Encoded as how many, then the number, length and
+/// value of each; two with the same number are refused when decoding.
+///
+/// The encoding keeps the order the parameters were set or decoded in.
+#[derive(Clone, Default, Drop)]
+pub struct Parameters {
+    pairs: Vec<Pair>,
+}
+
+#[derive(Clone, Drop)]
+struct Pair {
+    id: u64,
+    value: Vec<u8>,
+}
+
+impl fmt::Debug for Parameters {
+    /// Values can carry credentials, so only their lengths.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut list = f.debug_list();
+        for pair in self.pairs.iter() {
+            list.entry(&(pair.id, pair.value.len()));
+        }
+        list.finish()
+    }
+}
+
+impl Parameters {
+    /// Sets a parameter to bytes, replacing any existing entry.
+    pub fn set_bytes(&mut self, id: u64, value: Vec<u8>) {
+        for pair in self.pairs.iter_mut() {
+            if pair.id == id {
+                pair.value = value;
+                return;
+            }
+        }
+        self.pairs.push(Pair { id, value });
+    }
+
+    /// The bytes of a parameter, if it is there.
+    pub fn get_bytes(&self, id: u64) -> Option<&[u8]> {
+        for pair in self.pairs.iter() {
+            if pair.id == id {
+                return Some(&pair.value);
+            }
+        }
+        None
+    }
+
+    /// Sets a parameter to a varint in `version`'s encoding, replacing any existing entry.
+    pub fn set_varint(&mut self, id: u64, value: u64, version: Version) -> Result<(), EncodeError> {
+        let mut w = Encoder::new(Vec::new(), version.form());
+        w.varint(value)?;
+        self.set_bytes(id, w.finish());
+        Ok(())
+    }
+
+    /// Reads a parameter as a single varint in `version`'s encoding, if it is there. Errors if trailing bytes remain.
+    pub fn get_varint(&self, id: u64, version: Version) -> Result<Option<u64>, DecodeError> {
+        let Some(bytes) = self.get_bytes(id) else { return Ok(None) };
+        let mut r = Decoder::new(bytes, version.form());
+        let value = r.varint()?;
+        if r.is_empty() { Ok(Some(value)) } else { Err(DecodeError::Long) }
+    }
+
+    /// Reads the parameters.
+    pub fn decode(r: &mut Decoder<'_>) -> Result<Parameters, DecodeError>
+        ensures kept { coding.Kept r }
+    {
+        let count = r.varint()?;
+        // Grow only as entries arrive; the enclosing message bounds the bag.
+        let mut pairs = Vec::new();
+        let mut seen = BTreeSet::new();
+        for _ in 0..count {
+            let id = r.varint()?;
+            if !seen.insert(id) {
+                return Err(DecodeError::Duplicate);
+            }
+            pairs.push(Pair { id, value: r.bytes()?.to_vec() });
+        }
+        Ok(Parameters { pairs })
+    }
+
+    /// Writes the parameters.
+    pub fn encode(&self, w: &mut Encoder) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        w.varint(self.pairs.len() as u64)?;
+        for pair in self.pairs.iter() {
+            w.varint(pair.id)?;
+            w.bytes(&pair.value)?;
+        }
+        Ok(())
+    }
+}

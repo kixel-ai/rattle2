@@ -1,0 +1,256 @@
+//! The messages of the Track Stream.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::time::Duration;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::path::{decode_path, encode_path};
+use moq_coding::{Identity, Path, Timescale};
+
+use crate::identity::{decode_node, decode_pin, encode_node, encode_pin};
+use crate::ranges::live_millis;
+use crate::route::NodeName;
+use crate::subscribe::{pad_group_order, skip_group_order};
+use crate::{Message, Version, priority};
+
+/// What lite-05/06 send for a track that never expires, which their bare milliseconds can't otherwise say.
+const LEGACY_UNLIMITED: u64 = 0x1f_ffff_ffff_ffff;
+
+/// When a reader asks for a new group of a track whose publisher makes one on request. The default asks for nothing.
+#[derive(Clone, Copy, Debug, Default, Drop, PartialEq, Eq)]
+pub struct Refresh {
+    /// The ratio of a group's bytes after its first frame to the first frame past which a live join asks for a new group.
+    /// `Some(0)` asks on any join once a delta follows the first frame.
+    pub ratio: Option<u32>,
+    /// How long after the newest group arrived a request may ask for another. Encoded as milliseconds, rounded up.
+    pub interval: Option<Duration>,
+}
+
+/// How a track's frames are compressed, with the values TRACK_INFO's `Compression` field carries.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Compression {
+    /// Frames travel as written.
+    None,
+    /// Each group is one DEFLATE stream (draft-lcurley-moq-flate).
+    Deflate,
+}
+
+/// Sent by the subscriber on a Track Stream (0x6) to request a track's immutable publisher properties, without
+/// subscribing or fetching.
+///
+/// Lite05+ only.
+#[derive(Clone, Debug, Drop)]
+pub struct Track<'a> {
+    pub broadcast: Path,
+    /// The identity the subscriber expects. Lite07+ only.
+    pub identity: Option<Identity>,
+    /// The forwarding node whose claim the request follows, or `None` for whichever the publisher selects. Lite07+ only.
+    pub node: Option<NodeName>,
+    pub track: &'a str,
+}
+
+impl<'a> Message<'a> for Track<'a> {
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.track };
+    ghost Keeps = { specs.KeepsTrack };
+    ghost Carries = { specs.IsTrack };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_track_stream() {
+            return Err(EncodeError::Version);
+        }
+        encode_path(w, &self.broadcast)?;
+        encode_pin(w, version, &self.identity)?;
+        encode_node(w, version, self.node)?;
+        w.string(self.track)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Track<'a>, DecodeError> {
+        if !version.has_track_stream() {
+            return Err(DecodeError::Version);
+        }
+        let broadcast = decode_path(r)?;
+        let identity = decode_pin(r, version)?;
+        let node = decode_node(r, version)?;
+        Ok(Track { broadcast, identity, node, track: r.str()? })
+    }
+}
+
+/// The publisher's sole reply on a Track Stream, carrying the track's immutable properties. Every field is fixed for the
+/// lifetime of the track, so a subscriber fetches this once and reuses it across every SUBSCRIBE and FETCH.
+///
+/// Lite05+ only.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct TrackInfo {
+    /// When a reader asks for a new group, advertised on lite-07 only.
+    pub refresh: Refresh,
+    /// The publisher's tie-break priority for this track.
+    pub priority: i8,
+    /// Publisher Max Age: an upper bound on how long the publisher caches a non-latest group past the arrival of a newer
+    /// one. Encoded as milliseconds.
+    pub max_age: Option<Duration>,
+    /// Per-frame timestamp scale (units per second), or `None` for an untimed track. Lite07 encodes `None` as zero;
+    /// Lite05/06 have no untimed encoding, so `None` goes out as milliseconds (see [`Version::wire_timescale`]), and a
+    /// received one always decodes as `None`: their frame timestamps are not trusted media time.
+    pub timescale: Option<Timescale>,
+    /// How FRAME payloads and datagrams are compressed per group. Lite07+ only: an earlier peer is served the frames
+    /// inflated, so it is always [`Compression::None`] there.
+    pub compression: Compression,
+}
+
+/// Milliseconds plus one, where the wire's 0 says no limit.
+fn encode_limit(w: &mut Encoder, limit: Option<Duration>) -> Result<(), EncodeError>
+    ensures grew { coding.Grew w }
+{
+    match limit {
+        None => w.varint(0),
+        Some(limit) => match live_millis(limit).checked_add(1) {
+            Some(encoded) => w.varint(encoded),
+            None => Err(EncodeError::BoundsExceeded),
+        },
+    }
+}
+
+/// Reads what [`encode_limit`] writes.
+fn decode_limit(r: &mut Decoder<'_>) -> Result<Option<Duration>, DecodeError> {
+    match r.varint()?.checked_sub(1) {
+        Some(millis) => Ok(Some(Duration::from_millis(millis))),
+        None => Ok(None),
+    }
+}
+
+/// Reads a timescale, where 0 says that there is none.
+pub fn decode_timescale(r: &mut Decoder<'_>) -> Result<Option<Timescale>, DecodeError>
+    ensures inverse {
+        (it : _) → r.old.buf.now ≡ coding.varint r.old.form (specs.scale it) → coding.Gives r result it []
+    }
+{
+    let units = r.varint()?;
+    if units == 0 {
+        return Ok(None);
+    }
+    let Ok(scale) = Timescale::new(units) else { return Err(DecodeError::InvalidValue) };
+    Ok(Some(scale))
+}
+
+/// Writes a timescale, or 0 for none.
+pub fn encode_timescale(w: &mut Encoder, timescale: Option<Timescale>) -> Result<(), EncodeError>
+    ensures wrote { coding.Encoded w result (coding.varint w.old.form (specs.scale timescale)) }
+{
+    w.varint(match timescale {
+        None => 0,
+        Some(scale) => scale.as_u64(),
+    })
+}
+
+impl<'a> Message<'a> for TrackInfo {
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_track_stream() {
+            return Err(EncodeError::Version);
+        }
+        w.u8(priority::to_wire(self.priority));
+        pad_group_order(w, version);
+        if matches!(version, Version::Lite05 | Version::Lite06) {
+            w.varint(match self.max_age {
+                None => LEGACY_UNLIMITED,
+                Some(age) => live_millis(age).min(LEGACY_UNLIMITED),
+            })?;
+        } else {
+            encode_limit(w, self.max_age)?;
+        }
+        encode_timescale(w, version.wire_timescale(self.timescale))?;
+        if version.has_refresh() {
+            w.varint(match self.refresh.ratio {
+                None => 0,
+                Some(ratio) => ratio as u64 + 1,
+            })?;
+            encode_limit(w, self.refresh.interval)?;
+        }
+        match self.compression {
+            Compression::None if version.has_compression() => w.varint(0),
+            Compression::Deflate if version.has_compression() => w.varint(1),
+            Compression::None => Ok(()),
+            Compression::Deflate => Err(EncodeError::Version),
+        }
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<TrackInfo, DecodeError> {
+        if !version.has_track_stream() {
+            return Err(DecodeError::Version);
+        }
+        let legacy = matches!(version, Version::Lite05 | Version::Lite06);
+        let priority = priority::from_wire(r.u8()?);
+        skip_group_order(r, version)?;
+        let max_age = if legacy {
+            let millis = r.varint()?;
+            if millis < LEGACY_UNLIMITED { Some(Duration::from_millis(millis)) } else { None }
+        } else {
+            decode_limit(r)?
+        };
+        let declared = decode_timescale(r)?;
+        // These drafts have no untimed encoding, and their timestamps are not trusted media time.
+        if legacy && declared.is_none() {
+            return Err(DecodeError::InvalidValue);
+        }
+        let timescale = if legacy { None } else { declared };
+        let refresh = if version.has_refresh() {
+            let ratio = match r.varint()?.checked_sub(1) {
+                None => None,
+                Some(ratio) => match u32::try_from(ratio) {
+                    Ok(ratio) => Some(ratio),
+                    Err(_) => return Err(DecodeError::InvalidValue),
+                },
+            };
+            Refresh { ratio, interval: decode_limit(r)? }
+        } else {
+            Refresh::default()
+        };
+        let compression = if version.has_compression() {
+            match r.varint()? {
+                0 => Compression::None,
+                1 => Compression::Deflate,
+                _ => return Err(DecodeError::InvalidValue),
+            }
+        } else {
+            Compression::None
+        };
+        Ok(TrackInfo { refresh, priority, max_age, timescale, compression })
+    }
+}
+
+/// What reading a track's groups and datagrams needs from its TRACK_INFO and, with the `ietf` extension,
+/// TRACK_PROPERTIES.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Framing {
+    /// The units of every frame Timestamp on the wire, or `None` when frames carry none: before lite-05, and on a
+    /// scale-less lite-07 track.
+    pub timescale: Option<Timescale>,
+    /// The draft the track's moq-transport publisher spoke, which serialized its objects' properties, or `None` for a
+    /// moq-lite one, which carries no moq-transport state.
+    pub ietf: Option<moq_coding::ietf::Version>,
+    /// The track is compressed, so a datagram's payload follows its inflated size.
+    pub compressed: bool,
+    /// FRAME leads with its `Payload Length`, the payload size plus one (lite-07), rather than ending its header with the
+    /// size.
+    pub length_first: bool,
+}
+
+impl Framing {
+    /// How `version` frames a track accepted as `info`. Lite05/06 stamp every frame, an untimed track's with 0 as
+    /// milliseconds.
+    pub fn new(info: &TrackInfo, ietf: Option<moq_coding::ietf::Version>, version: Version) -> Framing {
+        Framing {
+            timescale: version.wire_timescale(info.timescale),
+            ietf,
+            compressed: info.compression == Compression::Deflate,
+            length_first: version.has_length_first(),
+        }
+    }
+
+    /// Whether every FRAME carries a timestamp: lite-05/06 always declare a timescale, and a scale-less lite-07 track's
+    /// frames carry none, since each one's time is its group's start.
+    pub fn stamped(&self) -> bool {
+        self.timescale.is_some()
+    }
+}

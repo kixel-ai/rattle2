@@ -1,0 +1,18 @@
+//! Priority conversion between the moq-lite wire and the MoQ model.
+//!
+//! The wire carries `priority + 128`: one-to-one and order preserving, so a byte means what it always meant and the unset
+//! priority 0 is byte 128.
+
+/// The model's priority of a byte on the wire.
+pub const fn from_wire(priority: u8) -> i8
+    ensures inverse { (it : ℤ) → specs.IsPriority it → priority ≡ specs.priority_byte it → result ≡ it }
+{
+    (priority as i16 - 128) as i8
+}
+
+/// The byte on the wire of the model's priority.
+pub const fn to_wire(priority: i8) -> u8
+    ensures { (result ≡ specs.priority_byte priority) × specs.IsPriority priority }
+{
+    (priority as i16 + 128) as u8
+}

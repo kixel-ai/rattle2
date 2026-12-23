@@ -1,0 +1,51 @@
+//! The moq-lite GOAWAY message.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::{Message, Version};
+
+/// The most bytes in [`Goaway::uri`].
+const MAX_URI: usize = 8192;
+
+/// GOAWAY: the sender shuts the session down, and may send the peer elsewhere.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Goaway<'a> {
+    /// Where to connect instead, or empty for the same place.
+    pub uri: &'a str,
+}
+
+impl fmt::Debug for Goaway<'_> {
+    /// The URI carries whatever credentials the peer needs to dial it, so only its length.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Goaway").field("uri_len", &self.uri.len()).finish()
+    }
+}
+
+impl<'a> Message<'a> for Goaway<'a> {
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.goaway };
+    ghost Keeps = { specs.KeepsGoaway };
+    ghost Carries = { specs.IsGoaway };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_goaway() {
+            return Err(EncodeError::Version);
+        }
+        w.string(self.uri)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Goaway<'a>, DecodeError> {
+        if !version.has_goaway() {
+            return Err(DecodeError::Version);
+        }
+        // Checked before the text, so an oversized URI is refused by its size however little of it arrived.
+        if r.clone().varint()? > MAX_URI as u64 {
+            return Err(DecodeError::InvalidValue);
+        }
+        Ok(Goaway { uri: r.str()? })
+    }
+}

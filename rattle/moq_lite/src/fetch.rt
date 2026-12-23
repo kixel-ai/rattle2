@@ -1,0 +1,90 @@
+//! The moq-lite-05 and 06 FETCH message.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::Path;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::path::{decode_path, encode_path};
+
+use crate::{Message, Version, priority};
+
+/// Sent by a lite-05/06 subscriber on a FETCH stream (0x3) to read one group of a track.
+///
+/// The publisher answers with the group's frames and a bare FIN. Lite-07 drops FETCH for bounded SUBSCRIBE ranges, and
+/// this side never sends one: it only serves released lite-05/06 subscribers.
+#[derive(Clone, Debug, Drop)]
+pub struct Fetch<'a> {
+    pub broadcast: Path,
+    pub track: &'a str,
+    pub priority: i8,
+    pub group: u64,
+    /// Index of the first frame to return; 0 is the start of the group. Lite06+ only.
+    pub start_frame: u64,
+    /// Index of the last frame to return (inclusive), or `None` for through the end of the group. Lite06+ only.
+    pub end_frame: Option<u64>,
+}
+
+/// Which frames of a group to return.
+#[derive(Drop)]
+struct Frames {
+    start: u64,
+    end: Option<u64>,
+}
+
+/// Reads which frames to return, on a version that can say so.
+fn decode_frames(r: &mut Decoder<'_>, version: Version) -> Result<Frames, DecodeError>
+    ensures inverse {
+        (start : ℕ) (end : Option ℕ) → r.old.buf.now ≡ specs.frames version r.old.form start end
+        → specs.FramesFit version r.old.form start end
+        → coding.Gives r result (record { start = start; end = end }) []
+    }
+{
+    if !version.has_frame_bounds() {
+        return Ok(Frames { start: 0, end: None });
+    }
+    let start = r.varint()?;
+    Ok(Frames { start, end: r.varint_opt()? })
+}
+
+impl<'a> Message<'a> for Fetch<'a> {
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.fetch };
+    ghost Keeps = { specs.KeepsFetch };
+    ghost Carries = { specs.IsFetch };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_fetch() {
+            return Err(EncodeError::Version);
+        }
+        encode_path(w, &self.broadcast)?;
+        w.string(self.track)?;
+        w.u8(priority::to_wire(self.priority));
+        w.varint(self.group)?;
+        if version.has_frame_bounds() {
+            w.varint(self.start_frame)?;
+            w.varint_opt(self.end_frame)
+        } else if self.start_frame != 0 || self.end_frame.is_some() {
+            Err(EncodeError::Version)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Fetch<'a>, DecodeError> {
+        if !version.has_fetch() {
+            return Err(DecodeError::Version);
+        }
+        let broadcast = decode_path(r)?;
+        let track = r.str()?;
+        let priority = priority::from_wire(r.u8()?);
+        let group = r.varint()?;
+        let Frames { start, end } = decode_frames(r, version)?;
+        // A range that ends before it starts can never be served.
+        if let Some(end) = end {
+            if end < start {
+                return Err(DecodeError::InvalidSubscribeLocation);
+            }
+        }
+        Ok(Fetch { broadcast, track, priority, group, start_frame: start, end_frame: end })
+    }
+}

@@ -1,0 +1,174 @@
+//! The messages of the Auth Stream.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+use std::time::Duration;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::path::{decode_prefixes, encode_prefixes};
+use moq_coding::{Prefixes, SessionError};
+
+use crate::message::{decode, encode_typed};
+use crate::{Message, Version};
+
+/// The first message on an Auth Stream: the token the opener presents. Lite07+.
+///
+/// An empty token means the credential the connection already presented (the URL, a client certificate), or nothing.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Auth<'a> {
+    pub token: &'a [u8],
+}
+
+impl fmt::Debug for Auth<'_> {
+    /// The credential shows only its length.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Auth").field("token_len", &self.token.len()).finish()
+    }
+}
+
+impl<'a> Message<'a> for Auth<'a> {
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.auth };
+    ghost Carries = { specs.IsAuth };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_auth() {
+            return Err(EncodeError::Version);
+        }
+        w.bytes(self.token)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Auth<'a>, DecodeError> {
+        if !version.has_auth() {
+            return Err(DecodeError::Version);
+        }
+        Ok(Auth { token: r.bytes()? })
+    }
+}
+
+/// The grant a token earns, as the acceptor writes it on the Auth Stream.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct AuthOk {
+    /// What the opener may publish to the acceptor.
+    pub publish: Prefixes,
+    /// What the opener may subscribe to from the acceptor.
+    pub subscribe: Prefixes,
+    /// How long until the grant lapses, or `None` for never.
+    pub expires: Option<Duration>,
+}
+
+/// Largest millisecond count every implementation carries losslessly.
+const MAX_EXPIRES_MS: u64 = 0x1f_ffff_ffff_ffff;
+
+impl<'a> Message<'a> for AuthOk {
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_auth() {
+            return Err(EncodeError::Version);
+        }
+        encode_prefixes(w, &self.publish)?;
+        encode_prefixes(w, &self.subscribe)?;
+        w.varint(match self.expires {
+            None => 0,
+            // Rounded up, and never 0, which would be no limit.
+            Some(expires) => crate::ranges::live_millis(expires).min(MAX_EXPIRES_MS).max(1),
+        })
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<AuthOk, DecodeError> {
+        if !version.has_auth() {
+            return Err(DecodeError::Version);
+        }
+        let publish = decode_prefixes(r)?;
+        let subscribe = decode_prefixes(r)?;
+        let expires = match r.varint()? {
+            0 => None,
+            millis if millis <= MAX_EXPIRES_MS => Some(Duration::from_millis(millis)),
+            _ => return Err(DecodeError::InvalidValue),
+        };
+        Ok(AuthOk { publish, subscribe, expires })
+    }
+}
+
+/// The acceptor refusing a token (as its first reply) or revoking it (after an AUTH_OK). The acceptor closes the stream
+/// afterward.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct AuthError<'a> {
+    /// A code from the session error registry.
+    pub code: u64,
+    pub reason: &'a str,
+}
+
+impl AuthError<'_> {
+    /// Whether the code says the acceptor failed to decide (INTERNAL_ERROR, TOO_MANY_REQUESTS, or
+    /// CONTROL_MESSAGE_TIMEOUT), so the presenter presents the token again after a backoff. Any other code is the
+    /// acceptor's verdict.
+    pub fn undecided(&self) -> bool {
+        self.code == SessionError::Internal.to_code() as u64
+            || self.code == SessionError::TooManyRequests.to_code() as u64
+            || self.code == SessionError::Timeout.to_code() as u64
+    }
+}
+
+/// Longest AUTH_ERROR reason, in bytes. Matches the GOAWAY URI cap: generous for a human-readable reason, and rejected
+/// from the length prefix alone.
+const MAX_REASON: usize = 8192;
+
+impl<'a> Message<'a> for AuthError<'a> {
+    ghost Proven = { Unit {0} };
+    ghost wire = { specs.auth_error };
+    ghost Carries = { specs.IsAuthError };
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_auth() {
+            return Err(EncodeError::Version);
+        }
+        if self.reason.len() > MAX_REASON {
+            return Err(EncodeError::TooLarge);
+        }
+        w.varint(self.code)?;
+        w.string(self.reason)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<AuthError<'a>, DecodeError> {
+        if !version.has_auth() {
+            return Err(DecodeError::Version);
+        }
+        let code = r.varint()?;
+        if r.clone().varint()? > MAX_REASON as u64 {
+            return Err(DecodeError::InvalidValue);
+        }
+        Ok(AuthError { code, reason: r.str()? })
+    }
+}
+
+/// A message the acceptor writes on the Auth Stream, prefixed with its type.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub enum AuthReply<'a> {
+    Ok(AuthOk),
+    Error(AuthError<'a>),
+}
+
+const AUTH_OK: u64 = 0;
+const AUTH_ERROR: u64 = 1;
+
+impl<'a> AuthReply<'a> {
+    /// Writes the type, then the message.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        match self {
+            AuthReply::Ok(ok) => encode_typed(w, AUTH_OK, ok, version),
+            AuthReply::Error(err) => encode_typed(w, AUTH_ERROR, err, version),
+        }
+    }
+
+    /// Reads the type, then the message.
+    pub fn decode(r: &mut Decoder<'a>, version: Version) -> Result<AuthReply<'a>, DecodeError> {
+        match r.varint()? {
+            AUTH_OK => Ok(AuthReply::Ok(decode(r, version)?)),
+            AUTH_ERROR => Ok(AuthReply::Error(decode(r, version)?)),
+            kind => Err(DecodeError::InvalidMessage(kind)),
+        }
+    }
+}

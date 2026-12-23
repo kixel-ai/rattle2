@@ -1,0 +1,451 @@
+//! The lite-05+ SETUP message: each endpoint advertises its capabilities once, as the sole message on a unidirectional Setup
+//! Stream, then closes it.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use std::fmt;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::{Hop, NodeId};
+use moq_ietf::Token;
+
+use crate::handshake::{MAX_SETUP_SIZE, decode_implementation};
+use crate::route::NodeName;
+use crate::{Message, Parameters, Version};
+
+/// Setup Parameter id for the Probe capability level.
+const PARAM_PROBE: u64 = 0x1;
+/// Setup Parameter id for the request Path (client-only, URI-less transports).
+const PARAM_PATH: u64 = 0x2;
+/// Setup Parameter id for the client's intended [`Role`] (client-only).
+const PARAM_ROLE: u64 = 0x3;
+/// Setup Parameter id for the link cost the sender assigns to this connection.
+const PARAM_COST: u64 = 0x4;
+/// Setup Parameter id for the endpoint's Hop ID before lite-07, and its Node ID from lite-07.
+const PARAM_HOP: u64 = 0x5;
+/// Setup Parameter id for the sender's implementation, as `name/version` product tokens.
+const PARAM_IMPLEMENTATION: u64 = 0x6;
+/// Setup Parameter id for the client's connection credential (client-only, lite-07+).
+const PARAM_TOKEN: u64 = 0x7;
+/// An empty offer to report loss and recovery of a Tracks Stream's sync.
+const PARAM_TRACK_RESYNC: u64 = 0x8;
+/// Setup Parameter id offering the `ietf` extension (draft-lcurley-moq-ietf): "IETF" in ASCII.
+const PARAM_IETF: u64 = 0x4945_5446;
+
+/// The cost of crossing a link that neither end priced.
+///
+/// One, so a mesh that configures no costs accumulates a route cost equal to the hop count and ranks routes exactly as
+/// pre-lite-06 shortest-path routing did. Before lite-07, pricing a link at 0 makes it free (a sibling in the same datacenter);
+/// pricing it higher makes it a last resort (a metered backbone).
+pub const DEFAULT_COST: u64 = 1;
+
+/// The probe capability an endpoint advertises in SETUP.
+///
+/// Monotonic: a higher level implies every lower one. An unknown (future) value decodes as the highest level we understand, so
+/// a peer that gains a new level is treated as at least [`Increase`](ProbeLevel::Increase).
+#[derive(Debug, Clone, Copy, Default, Drop, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ProbeLevel {
+    /// No probing. Equivalent to omitting the parameter.
+    #[default]
+    None,
+    /// The publisher can measure and periodically report at least one of the PROBE metrics: its estimated bitrate, its
+    /// round-trip time, or both. Either may be unknown in any given report, since the two are independent on the wire.
+    Report,
+    /// The publisher can additionally pad the connection (or send redundant data).
+    Increase,
+}
+
+impl ProbeLevel {
+    /// The level of a wire value, where an unknown one is [`Increase`](ProbeLevel::Increase).
+    fn from_code(code: u64) -> ProbeLevel {
+        match code {
+            0 => ProbeLevel::None,
+            1 => ProbeLevel::Report,
+            _ => ProbeLevel::Increase,
+        }
+    }
+
+    /// The wire value for this level.
+    fn to_code(self) -> u64 {
+        match self {
+            ProbeLevel::None => 0,
+            ProbeLevel::Report => 1,
+            ProbeLevel::Increase => 2,
+        }
+    }
+}
+
+/// The single direction a client intends to use the session for.
+///
+/// A client advertises this in its SETUP so the server can reject a token that lacks the matching scope during the handshake,
+/// instead of accepting a connection that then silently carries no media (a subscribe-only token used to publish, or vice
+/// versa). It only ever narrows what the server grants, so it is not a security boundary: the server still enforces the token's
+/// scope regardless.
+///
+/// A session is bidirectional by default, which the wire says by omitting the parameter. `Option<Role>` mirrors that: `None` is
+/// the default, and it's also what a client that predates the parameter decodes to.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Role {
+    /// The client will publish tracks (ingest); the server must consume.
+    Publisher,
+    /// The client will subscribe to tracks (egress); the server must publish.
+    Subscriber,
+}
+
+impl Role {
+    /// The role of a wire value. `0` and any unrecognized future value are `None` (bidirectional): the draft requires a
+    /// receiver that does not recognize the value to treat it as both directions, so a newer client can't break an older server
+    /// (it just loses the early reject and defers fully to the token's scope).
+    fn from_code(code: u64) -> Option<Role> {
+        match code {
+            1 => Some(Role::Publisher),
+            2 => Some(Role::Subscriber),
+            _ => None,
+        }
+    }
+
+    /// The wire value for this role.
+    fn to_code(self) -> u64 {
+        match self {
+            Role::Publisher => 1,
+            Role::Subscriber => 2,
+        }
+    }
+
+    /// Derives the advertised role from which origins a client wired up: publish-only is a [`Publisher`](Role::Publisher),
+    /// consume-only a [`Subscriber`](Role::Subscriber), and both (or neither) advertises nothing. This keeps the advertised role
+    /// from drifting away from what the session actually does.
+    pub fn from_origins(publishes: bool, consumes: bool) -> Option<Role> {
+        match (publishes, consumes) {
+            (true, false) => Some(Role::Publisher),
+            (false, true) => Some(Role::Subscriber),
+            _ => None,
+        }
+    }
+
+    /// Lowercase label for this role (`"publisher"` / `"subscriber"`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Publisher => "publisher",
+            Role::Subscriber => "subscriber",
+        }
+    }
+}
+
+impl fmt::Display for Role {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The SETUP message, sent once per endpoint on the unidirectional Setup Stream.
+///
+/// lite-05+ only. The two endpoints' SETUP messages are independent: neither side blocks on the peer's before opening other
+/// streams, but a stream whose encoding depends on a negotiated capability (e.g. PROBE) must wait for it.
+#[derive(Clone, Default, Drop, PartialEq, Eq)]
+pub struct Setup {
+    /// The probe capability this endpoint supports. [`ProbeLevel::None`] when absent.
+    pub probe: ProbeLevel,
+    /// The request path, for transports that carry no request URI (native QUIC, qmux over TCP/TLS, unix sockets), with `?` and
+    /// the URI query appended when there is one. Sent only by the client; a server never sends one and a relay never forwards
+    /// it. `None` when the transport URI carries the target, where it would be a protocol violation, even empty. Otherwise an
+    /// empty path selects the root, like `None`.
+    pub path: Option<String>,
+    /// The single direction the client intends to use, or `None` for a bidirectional session. `None` is sent as the absence of
+    /// the parameter, which is also how a client that predates the parameter decodes.
+    pub role: Option<Role>,
+    /// What subscribing from this endpoint costs (lite-06+), added by the peer to the route cost of every announcement we
+    /// forward it.
+    ///
+    /// Directional: it prices the sender's own egress, so both ends declare their own and the two need not match. `None` means
+    /// the default cost of 1. Lite-07 refuses 0 both ways: a free link would leave a route as close as the one it came from.
+    pub cost: Option<u64>,
+    /// This endpoint's Hop ID, the identity forwarded announcements name it by. The peer uses it to serve this endpoint's
+    /// subscriptions from a route that does not flow through it (the same split horizon the announce filter applies). `None`
+    /// when the endpoint has no meaningful identity (a leaf that never forwards); a wire value of 0 decodes as `None`. Lite-07
+    /// declares [`node`](Setup::node) instead, so it never sends one.
+    pub hop: Option<Hop>,
+    /// This endpoint's Node ID (lite-07+): it forwards, and trusts the peer with the whole tree. Two endpoints that both
+    /// declare one exchange routes; any other pair exchanges claims alone.
+    pub node: Option<NodeName>,
+    /// The connection credential (lite-07+), which the empty-token Auth Stream names. Sent only by the client. The parameter
+    /// carries no Token Type, so it is always [`Token::OUT_OF_BAND`].
+    pub token: Option<Token>,
+    /// Whether this endpoint offers the `ietf` extension (lite-07+). Negotiated only when both endpoints offer it.
+    pub ietf: bool,
+    /// Whether this endpoint offers track resync (lite-07+).
+    pub track_resync: bool,
+    /// The sender's implementation, as space-separated `name/version` product tokens (`moq-net-rs/0.3.10`). Opaque; `None`
+    /// omits the parameter.
+    pub implementation: Option<String>,
+}
+
+/// A request target up to its query.
+fn without_query(target: &str) -> &str {
+    let bytes = target.as_bytes();
+    for at in 0..bytes.len() {
+        if bytes[at] == b'?' {
+            return target.get(..at).unwrap_or("");
+        }
+    }
+    target
+}
+
+impl fmt::Debug for Setup {
+    /// Native transports carry the credential in the path's query, so it isn't shown.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Setup")
+            .field("probe", &self.probe)
+            .field("path", &self.path.as_deref().map(without_query))
+            .field("role", &self.role)
+            .field("cost", &self.cost)
+            .field("hop", &self.hop)
+            .field("node", &self.node)
+            .field("token", &self.token)
+            .field("ietf", &self.ietf)
+            .field("track_resync", &self.track_resync)
+            .field("implementation", &self.implementation)
+            .finish()
+    }
+}
+
+impl Setup {
+    /// The parameters that say this.
+    fn parameters(&self, version: Version) -> Result<Parameters, EncodeError> {
+        let mut params = Parameters::default();
+        // None is the wire default, so omit it to keep the message empty when nothing is set.
+        if self.probe != ProbeLevel::None {
+            params.set_varint(PARAM_PROBE, self.probe.to_code(), version)?;
+        }
+        if let Some(path) = &self.path {
+            params.set_bytes(PARAM_PATH, path.as_bytes().to_vec());
+        }
+        // Bidirectional is the wire default (absence of the parameter), so only a directional role is encoded.
+        if let Some(role) = self.role {
+            params.set_varint(PARAM_ROLE, role.to_code(), version)?;
+        }
+        if let Some(cost) = self.cost {
+            if cost == 0 && version.has_routes() {
+                return Err(EncodeError::InvalidState);
+            }
+            params.set_varint(PARAM_COST, cost, version)?;
+        }
+        if let Some(hop) = self.hop {
+            if !version.has_routes() {
+                params.set_varint(PARAM_HOP, hop.wire_id(version.form()), version)?;
+            }
+        }
+        if let Some(node) = self.node {
+            if !version.has_routes() {
+                return Err(EncodeError::Version);
+            }
+            if node.marked {
+                return Err(EncodeError::InvalidState);
+            }
+            let mut w = Encoder::new(Vec::new(), version.form());
+            node.encode(&mut w)?;
+            params.set_bytes(PARAM_HOP, w.finish());
+        }
+        if let Some(implementation) = &self.implementation {
+            params.set_bytes(PARAM_IMPLEMENTATION, implementation.as_bytes().to_vec());
+        }
+        if let Some(token) = &self.token {
+            if !version.has_auth() {
+                return Err(EncodeError::Version);
+            }
+            // An empty value is no credential, and the untyped parameter cannot carry another type.
+            if token.kind != Token::OUT_OF_BAND || token.value.is_empty() {
+                return Err(EncodeError::Unsupported);
+            }
+            params.set_bytes(PARAM_TOKEN, token.value.clone());
+        }
+        if self.track_resync {
+            if !version.has_tracks() {
+                return Err(EncodeError::Version);
+            }
+            params.set_bytes(PARAM_TRACK_RESYNC, Vec::new());
+        }
+        if self.ietf {
+            // The framing it changes is unpublished, so a published version cannot offer it.
+            if !version.has_ietf() {
+                return Err(EncodeError::Version);
+            }
+            params.set_bytes(PARAM_IETF, Vec::new());
+        }
+        Ok(params)
+    }
+}
+
+impl<'a> Message<'a> for Setup {
+    const MAX_SIZE: usize = MAX_SETUP_SIZE;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.has_setup_stream() {
+            return Err(EncodeError::Version);
+        }
+        self.parameters(version)?.encode(w)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<Setup, DecodeError> {
+        let ReceivedSetup { setup, role_present: _ } = ReceivedSetup::decode_msg(r, version)?;
+        Ok(setup)
+    }
+}
+
+/// RFC 3986 pchar, '/', and '?' (the first '?' begins the query, which permits more).
+fn target_byte(bytes: &[u8], at: usize) -> bool {
+    match bytes.get(at) {
+        None => false,
+        Some(b'%') => is_hex(bytes, at.saturating_add(1)) && is_hex(bytes, at.saturating_add(2)),
+        Some(byte) => {
+            byte.is_ascii_alphanumeric()
+                || matches!(
+                    byte,
+                    b'-' | b'.' | b'_' | b'~' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'='
+                        | b':' | b'@' | b'/' | b'?'
+                )
+        }
+    }
+}
+
+fn is_hex(bytes: &[u8], at: usize) -> bool {
+    match bytes.get(at) {
+        Some(byte) => byte.is_ascii_hexdigit(),
+        None => false,
+    }
+}
+
+/// An upper-case hexadecimal digit.
+fn hex(digit: u8) -> char {
+    match char::from_digit(digit as u32, 16) {
+        Some(digit) => digit.to_ascii_uppercase(),
+        None => '0',
+    }
+}
+
+/// URL parsing leaves some delimiters raw, and a Unix target is form-decoded. Preserve existing percent escapes while quoting
+/// bytes outside the request-target grammar.
+pub fn encode_target(target: &str) -> String {
+    let bytes = target.as_bytes();
+    let mut out = String::new();
+    for at in 0..bytes.len() {
+        let byte = bytes[at];
+        if target_byte(bytes, at) {
+            out.push(char::from(byte));
+        } else {
+            out.push('%');
+            out.push(hex(byte / 16));
+            out.push(hex(byte % 16));
+        }
+    }
+    out
+}
+
+/// RFC 3986 path-abempty [ "?" query ].
+fn request_target(bytes: &[u8]) -> Result<String, DecodeError> {
+    let Ok(target) = str::from_utf8(bytes) else { return Err(DecodeError::InvalidValue) };
+    // TEMPORARY MIGRATION: until the next relay bump, accept released Unix clients' relative ?path=room targets (path-noscheme
+    // excludes ':' in the first segment).
+    let mut first = true;
+    for at in 0..bytes.len() {
+        let byte = bytes[at];
+        first = first && byte != b'/' && byte != b'?';
+        if (first && byte == b':') || !target_byte(bytes, at) {
+            return Err(DecodeError::InvalidValue);
+        }
+    }
+    Ok(String::from(target))
+}
+
+/// What a peer sent: raw presence is needed even when an unknown Role decodes as bidirectional.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct ReceivedSetup {
+    pub setup: Setup,
+    /// Whether it had a role, known or not.
+    pub role_present: bool,
+}
+
+/// The node of a lite-07 SETUP.
+fn decode_setup_node(value: &[u8], version: Version) -> Result<NodeName, DecodeError> {
+    let mut body = Decoder::new(value, version.form());
+    let node = NodeName::decode_session(&mut body)?;
+    if body.is_empty() { Ok(node) } else { Err(DecodeError::InvalidValue) }
+}
+
+/// Whether an extension without a value is offered.
+fn is_offered(params: &Parameters, id: u64) -> Result<bool, DecodeError> {
+    match params.get_bytes(id) {
+        None => Ok(false),
+        Some(value) => if value.is_empty() { Ok(true) } else { Err(DecodeError::InvalidValue) },
+    }
+}
+
+impl<'a> Message<'a> for ReceivedSetup {
+    const MAX_SIZE: usize = MAX_SETUP_SIZE;
+
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        self.setup.encode_msg(w, version)
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<ReceivedSetup, DecodeError> {
+        if !version.has_setup_stream() {
+            return Err(DecodeError::Version);
+        }
+        let params = Parameters::decode(r)?;
+        let probe = match params.get_varint(PARAM_PROBE, version)? {
+            Some(code) => ProbeLevel::from_code(code),
+            None => ProbeLevel::None,
+        };
+        let path = match params.get_bytes(PARAM_PATH) {
+            Some(target) => Some(request_target(target)?),
+            None => None,
+        };
+        let role = params.get_varint(PARAM_ROLE, version)?;
+        let cost = params.get_varint(PARAM_COST, version)?;
+        if cost == Some(0) && version.has_routes() {
+            return Err(DecodeError::InvalidValue);
+        }
+        let mut hop = None;
+        let mut node = None;
+        if version.has_routes() {
+            if let Some(value) = params.get_bytes(PARAM_HOP) {
+                node = Some(decode_setup_node(value, version)?);
+            }
+        } else if let Some(id) = params.get_varint(PARAM_HOP, version)? {
+            // Before lite-07, 0 is legal on the wire but carries no identity (it can't be excluded), so it decodes as "not
+            // declared" rather than an error. A lite-07 Node ID is never 0.
+            hop = NodeId::new(id).map(Hop::from);
+        }
+        let implementation = if version.has_implementation() {
+            decode_implementation(params.get_bytes(PARAM_IMPLEMENTATION))?.map(String::from)
+        } else {
+            None
+        };
+        // An older version does not know these parameters, so it ignores them like any other.
+        let token = match params.get_bytes(PARAM_TOKEN) {
+            Some(value) if version.has_auth() => {
+                if value.is_empty() {
+                    return Err(DecodeError::InvalidValue);
+                }
+                Some(Token { kind: Token::OUT_OF_BAND, value: value.to_vec() })
+            }
+            _ => None,
+        };
+        let track_resync = version.has_tracks() && is_offered(&params, PARAM_TRACK_RESYNC)?;
+        let ietf = version.has_ietf() && is_offered(&params, PARAM_IETF)?;
+        let role_present = role.is_some();
+        let setup = Setup {
+            probe,
+            path,
+            role: role.and_then(Role::from_code),
+            cost,
+            hop,
+            node,
+            token,
+            ietf,
+            track_resync,
+            implementation,
+        };
+        Ok(ReceivedSetup { setup, role_present })
+    }
+}

@@ -140,6 +140,7 @@ impl Encoder {
     pub fn fill(&mut self, prefix: Prefix) -> Result<(), EncodeError>
         requires { prefix.body ≤ length self.old.buf }
         ensures form { self.new.form ≡ self.old.form }
+        ensures kept { prefix.body ≤ length self.new.buf }
         ensures wrote {
             (front body : List ℕ) → self.old.buf ≡ front ++ body → length front ≡ prefix.body → result ≡ Ok tt
             → (self.new.buf ≡ front ++ specs.prefixed self.old.form body) × specs.Fits self.old.form (length body)
@@ -157,6 +158,7 @@ impl Encoder {
     pub fn fill_u16(&mut self, prefix: Prefix) -> Result<(), EncodeError>
         requires { prefix.body ≤ length self.old.buf }
         ensures form { self.new.form ≡ self.old.form }
+        ensures kept { prefix.body ≤ length self.new.buf }
         ensures wrote {
             (front body : List ℕ) → self.old.buf ≡ front ++ body → length front ≡ prefix.body → result ≡ Ok tt
             → (self.new.buf ≡ front ++ (specs.two_bytes (length body) ++ body)) × (length body < 0x10000)

@@ -178,7 +178,7 @@ fn matches(cache: &Cache, group: &Written) -> Option<bool> {
 /// Does what the bytes say to a cache of 8 slabs of 64 bytes, and 3 tracks. A track that is closed is followed by another.
 #[total]
 pub fn cache_cases(bytes: &[u8]) -> u64 {
-    let mut cache = Cache::new(64, 8, 600);
+    let mut cache = Cache::new(64, 4, 600);
     let mut groups: Vec<Written> = Vec::new();
     let mut hash: u64 = 0xcbf29ce484222325;
     let mut tick: u64 = 0;

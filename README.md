@@ -411,7 +411,7 @@ By `just wait-bench sim`, `engine` runs 11% more instructions than `kio` to wake
 
 ## Slabs
 
-[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a fixed number of slabs, so a write that finds none evicts for one, also below the capacity. `trim` and `resize` give the memory of unread slabs back.
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
 
 ```rust
 let mut store = StreamSlab::new(64 * 1024, 16);
@@ -435,24 +435,30 @@ assert_eq!(store.get(&reader), Some(&b"hello"[..]));
 
 Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reason: emptying a slab that has readers, a reader that nobody counts, writing over the last published byte, writing one byte too many, lending more than a piece has, losing pieces, and evicting a group with a pin. Without proofs, each gives other answers than the interpreter.
 
-**What isn't ported.** moq's cache also has budgets for each session, floors and holds of its readers, encoders, wakers, and dropping the front of a group that still grows. Those work on the state of tracks and groups, which is [a later stage](rattle/PORTING.md#5-recommended-bottom-up-port-order). A pin here also outlasts expiry, unlike in moq, since the kernel may still send from the group. And moq has no slabs to run out of, so evicting for one is ours, and only [tested](slab/tests/cache.rs).
+**What isn't ported.** moq's cache also has budgets for each session, floors and holds of its readers, encoders, wakers, and dropping the front of a group that still grows. Those work on the state of tracks and groups, which is [a later stage](rattle/PORTING.md#5-recommended-bottom-up-port-order). A pin here also outlasts expiry, unlike in moq, since the kernel may still send from the group. And moq has no slabs to run out of, so which groups go for one is our choice, and only [tested](slab/tests/cache.rs).
 
 `just slab-bench` compares the store with moq's two ways to share a growing frame: [`segment.rs`](slab/benches/moq/segment.rs), which has `unsafe`, and [`safe.rs`](slab/benches/moq/safe.rs), which copies for each reader. Both are moq's code, only formatted. moq also takes a lock around each call, which isn't counted. On a shared Xeon 6973P-C, in 64 KiB slabs, the median of three runs, without LTO:
 
 | 50 chunks of 1,200 bytes | moq, `unsafe` | moq, safe | `StreamSlab` |
 |---|---|---|---|
-| 1 reader | 5.2 µs, 26k instructions | 3.5 µs, 41k | **2.1 µs**, 16k |
-| 8 readers | 14 µs, 66k | 18 µs, 246k | **3.8 µs**, 48k |
-| 64 readers | 82 µs, 391k | 196 µs, 1,908k | **20 µs**, 306k |
+| 1 reader | 4.4 µs, 26k instructions | 2.6 µs, 41k | **1.8 µs**, 16k |
+| 8 readers | 12 µs, 66k | 13 µs, 246k | **3.1 µs**, 49k |
+| 64 readers | 69 µs, 391k | 173 µs, 1,908k | **15 µs**, 315k |
 
 | 32 whole frames | moq, a copy each | `StreamSlab` |
 |---|---|---|
-| of 160 bytes | 0.97 µs, 12.5k instructions | **0.49 µs**, 5.3k |
-| of 1,200 bytes | 2.1 µs, 18.8k instructions | **1.5 µs**, 9.1k |
+| of 160 bytes | 0.73 µs, 12.5k instructions | **0.40 µs**, 5.5k |
+| of 1,200 bytes | 1.7 µs, 18.8k instructions | **1.3 µs**, 9.3k |
+
+| Writing 64 KB to a full cache of 16 MiB | with room in its slabs | with too few slabs |
+|---|---|---|
+| in frames of 160 bytes | 13 µs | 35 µs |
+| in frames of 1,200 bytes | 6.4 µs | 11 µs |
 
 - **Memory.** Each writes the 60 KB of a frame once. `safe.rs` writes them again for each reader, 3.9 MB for 64. `segment.rs` allocates 53 times for a frame, and moq's small frames once each. The slabs never do once they are warm. For 64 readers they also do 0.7 times as many loads as `segment.rs`, and 0.3 times as many stores.
-- **Instructions.** What runs for each reader is `slice`, `get` and `release`. They are `#[inline]`, which took a fifth to two fifths off, so thin LTO saves only a sixth more at 64 readers.
+- **Instructions.** What runs for each reader is `slice`, `get` and `release`. They are `#[inline]`, which took two fifths off at 64 readers.
 - **Time.** At 64 readers the slabs run 0.8 times as many instructions as `segment.rs` in a quarter of the time. We think that is the locked add with which a `Bytes` counts its readers, where a `SliceRef` has a plain one, but this machine has no performance counters to show it.
+- **A full cache.** When its slabs run out it looks at all groups, and then frees a sixteenth of the slabs at once, so that few writes have to. Give it more slabs than `capacity` needs, and it never does.
 
 ## kongest
 

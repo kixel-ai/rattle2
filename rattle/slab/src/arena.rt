@@ -132,6 +132,13 @@ impl Arena {
         if group.live { Some(group.meta) } else { None }
     }
 
+    /// The frames of whichever group is in the slot.
+    #[total]
+    pub fn frames_at(&self, slot: u32) -> Option<&Frames> {
+        let group = self.groups.get(slot as usize)?;
+        if group.live { Some(&group.frames) } else { None }
+    }
+
     #[total]
     pub fn slots(&self) -> u32
         ensures { result ≤ length self.now.groups }

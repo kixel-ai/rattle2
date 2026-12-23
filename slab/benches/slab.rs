@@ -7,7 +7,7 @@
 mod moq;
 
 use bytes::Bytes;
-use rattle_slab::{SliceRef, StreamSlab};
+use rattle_slab::{Cache, SliceRef, StreamSlab, TrackId};
 use std::hint::black_box;
 use swole::bench;
 
@@ -167,4 +167,67 @@ fn stream_slab(it: &mut Slabs) -> usize {
 
 fn main() {
     swole::main();
+}
+
+// ---- A cache that is full, so each write has to evict
+
+/// Of each frame in a cache of 16 MiB, in groups of 50.
+const CACHED: [usize; 2] = [160, 1200];
+const CACHE: u32 = 16 << 20;
+
+struct Full {
+    cache: Cache,
+    track: TrackId,
+    frame: Vec<u8>,
+}
+
+impl Full {
+    fn new(size: usize, slabs: u32, capacity: u32) -> Full {
+        let mut cache = Cache::new(SLAB, slabs, u64::from(capacity));
+        let track = cache.open().expect("a track");
+        let mut full = Full {
+            cache,
+            track,
+            frame: vec![7; size],
+        };
+        for _ in 0..2 * CACHE as usize / (50 * size) {
+            full.group();
+        }
+        full
+    }
+
+    fn group(&mut self) {
+        let group = self.cache.begin(self.track).expect("a group");
+        for _ in 0..50 {
+            assert!(self.cache.push(group, &self.frame));
+        }
+    }
+}
+
+fn much_room(size: usize) -> Full {
+    Full::new(size, 2 * CACHE / SLAB, CACHE)
+}
+
+fn few_slabs(size: usize) -> Full {
+    Full::new(size, CACHE / SLAB, 4 * CACHE)
+}
+
+/// As many bytes as one slab has.
+fn fill(it: &mut Full) -> u64 {
+    for _ in 0..SLAB as usize / (50 * it.frame.len()) + 1 {
+        it.group();
+    }
+    it.cache.used()
+}
+
+/// The capacity is what binds, as it should be.
+#[bench(args = CACHED, setup = much_room)]
+fn full_of_bytes(it: &mut Full) -> u64 {
+    fill(it)
+}
+
+/// The slabs run out first, so for each one the cache looks at all groups.
+#[bench(args = CACHED, setup = few_slabs)]
+fn full_of_slabs(it: &mut Full) -> u64 {
+    fill(it)
 }

@@ -41,6 +41,7 @@ public_fn "slab::cache::impl-Frame::is_finished" {
 public_type slab::cache::Cache {
     derive "Drop"
     field "store" "StreamSlab" private
+    field "slabs" "u32" private
     field "arena" "Arena" private
     field "tracks" "Vec<Track>" private
     field "closed" "Vec<u32>" private
@@ -191,8 +192,10 @@ public_type slab::store::StreamSlab {
     field "free" "Vec<u32>" private
     field "stream" "Option<u32>" private
     field "small" "Option<u32>" private
+    field "tail" "Option<Tail>" private
     field "size" "u32" private
     field "limit" "u32" private
+    field "in_use" "u32" private
     send
     sync
     drop "slab::store::StreamSlab::impl-Drop::drop"

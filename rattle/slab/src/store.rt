@@ -17,6 +17,11 @@ impl SliceRef {
     {
         self.len
     }
+
+    #[total]
+    pub(crate) fn slab(&self) -> u32 {
+        self.slab
+    }
 }
 
 /// All of the bytes are there from the start, as zeros, so a reader or a socket can get the rest as a plain slice.
@@ -72,6 +77,13 @@ enum Lane {
     Small,
 }
 
+/// What `tail` lent: from where on, and in which slab.
+#[derive(Clone, Copy)]
+struct Tail {
+    slab: u32,
+    offset: usize,
+}
+
 /// The slabs. What is only for speed, such as `free`, is a guess: `writable` looks at the slab itself before it uses it.
 #[derive(Drop)]
 pub struct StreamSlab {
@@ -79,17 +91,21 @@ pub struct StreamSlab {
     free: Vec<u32>,
     stream: Option<u32>,
     small: Option<u32>,
+    /// `None` too once its slab was emptied, for then the offset says nothing.
+    tail: Option<Tail>,
     size: u32,
     limit: u32,
+    /// How many slabs have readers.
+    in_use: u32,
 }
 
 impl StreamSlab {
-    /// Slabs of `size` bytes, at most `limit` of them. It allocates none until it is written to.
+    /// Slabs of `size` bytes, of which at most `limit` have readers. It allocates none until it is written to.
     #[total]
     pub fn new(size: u32, limit: u32) -> StreamSlab
         ensures { result.slabs ≡ [] }
     {
-        StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, size, limit }
+        StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, tail: None, size, limit, in_use: 0 }
     }
 
     /// Bytes on the heap for payload: exactly the slabs.
@@ -106,6 +122,23 @@ impl StreamSlab {
     #[total]
     pub(crate) fn fits(&self, len: usize) -> bool {
         len <= self.size as usize
+    }
+
+    #[total]
+    pub(crate) fn in_use(&self) -> u32 {
+        self.in_use
+    }
+
+    #[total]
+    pub(crate) fn slabs(&self) -> usize {
+        self.slabs.len()
+    }
+
+    #[total]
+    pub(crate) fn set_limit(&mut self, limit: u32)
+        ensures { self.new.slabs ≡ self.old.slabs }
+    {
+        self.limit = limit;
     }
 
     /// Publishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.
@@ -199,6 +232,10 @@ impl StreamSlab {
             return None;
         }
         let slab = self.slabs.get_mut(piece.slab as usize)?;
+        if slab.readers == 0 {
+            // It is of another store, or it would count.
+            return None;
+        }
         let offset = piece.offset.checked_add(start)?;
         slab.readers = slab.readers.checked_add(1)?;
         Some(SliceRef { slab: piece.slab, offset, len })
@@ -221,13 +258,28 @@ impl StreamSlab {
         }
         slab.readers = 0;
         slab.published = 0;
+        self.in_use = self.in_use.saturating_sub(1);
+        self.forget_tail(index);
         if self.stream != Some(index) && self.small != Some(index) {
             self.free.push(index);
         }
     }
 
+    #[total]
+    fn forget_tail(&mut self, index: u32)
+        ensures slabs { self.new.slabs ≡ self.old.slabs }
+        ensures size { self.new.size ≡ self.old.size }
+        ensures free { self.new.free ≡ self.old.free }
+    {
+        if let Some(tail) = self.tail {
+            if tail.slab == index {
+                self.tail = None;
+            }
+        }
+    }
+
     /// The writable rest of a slab, of at least `least` bytes, to receive into with no copy. `publish` then makes its
-    /// front readable, if nothing else was written in between.
+    /// front readable, if nothing else was written there and the slab wasn't emptied in between.
     #[total]
     pub fn tail(&mut self, least: u32) -> Option<&mut [u8]>
         ensures { specs.Follows self.old.slabs [] self.new.slabs }
@@ -235,10 +287,11 @@ impl StreamSlab {
         let index = self.writable(Lane::Stream, least as usize)?;
         let slab = &mut self.slabs[index as usize];
         let published = slab.published;
+        self.tail = Some(Tail { slab: index, offset: published });
         Some(slab.bytes.as_mut_slice().split_at_mut(published).1)
     }
 
-    /// Publishes the first `count` bytes of what `tail` lent.
+    /// Publishes the first `count` bytes of what `tail` lent, once.
     #[total]
     pub fn publish(&mut self, count: u32) -> Option<SliceRef>
         ensures {
@@ -248,14 +301,19 @@ impl StreamSlab {
             ]
         }
     {
-        let index = self.stream?;
+        let Tail { slab: index, offset: start } = self.tail?;
         let slab = self.slabs.get_mut(index as usize)?;
-        if slab.room() < count as usize {
+        if slab.published != start || slab.room() < count as usize {
             return None;
         }
+        let is_first = slab.readers == 0;
         slab.readers = slab.readers.checked_add(1)?;
         let offset = slab.published as u32;
         slab.published += count as usize;
+        if is_first {
+            self.in_use = self.in_use.saturating_add(1);
+        }
+        self.tail = None;
         Some(SliceRef { slab: index, offset, len: count })
     }
 
@@ -264,18 +322,33 @@ impl StreamSlab {
     pub fn trim(&mut self)
         ensures { specs.Follows self.old.slabs [] self.new.slabs }
     {
-        self.stream = None;
-        self.small = None;
         self.free = Vec::new();
         'slabs: for index in 0..u32::try_from(self.slabs.len()).unwrap_or(u32::MAX) {
             if let Some(slab) = self.slabs.get_mut(index as usize) {
                 if slab.readers == 0 {
                     slab.bytes = Vec::new();
                     slab.published = 0;
+                    self.leave(index);
                     self.free.push(index);
                 }
             }
         }
+    }
+
+    /// No lane or tail has this slab from now on.
+    #[total]
+    fn leave(&mut self, index: u32)
+        ensures slabs { self.new.slabs ≡ self.old.slabs }
+        ensures size { self.new.size ≡ self.old.size }
+        ensures free { self.new.free ≡ self.old.free }
+    {
+        if self.stream == Some(index) {
+            self.stream = None;
+        }
+        if self.small == Some(index) {
+            self.small = None;
+        }
+        self.forget_tail(index);
     }
 
     #[total]
@@ -289,6 +362,9 @@ impl StreamSlab {
     {
         let slab = &mut self.slabs[index as usize];
         let offset = slab.published as u32;
+        if slab.readers == 0 {
+            self.in_use = self.in_use.saturating_add(1);
+        }
         slab.readers += 1;
         let len = slab.write(bytes);
         SliceRef { slab: index, offset, len }
@@ -306,7 +382,8 @@ impl StreamSlab {
         };
         if let Some(index) = current {
             if let Some(slab) = self.slabs.get(index as usize) {
-                if slab.room() >= need && slab.readers < u32::MAX {
+                let may_use = slab.readers > 0 || self.in_use < self.limit;
+                if may_use && slab.room() >= need && slab.readers < u32::MAX {
                     return Some(index);
                 }
             }
@@ -333,29 +410,69 @@ impl StreamSlab {
         Some(index)
     }
 
-    /// An empty slab: one that was used, or a new one.
+    /// An empty slab: one that was used, or a new one. `None` if as many as may be have readers.
     #[total]
     fn vacant(&mut self) -> Option<u32>
         ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
         ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index self.old.size }
         ensures size { self.new.size ≡ self.old.size }
     {
-        'reuse: while let Some(index) = self.free.pop() {
-            if let Some(slab) = self.slabs.get_mut(index as usize) {
-                if slab.readers == 0 {
-                    if slab.bytes.len() < self.size as usize {
-                        slab.bytes = Vec::zeroed(self.size as usize);
-                    }
-                    slab.published = 0;
-                    return Some(index);
-                }
-            }
+        if self.in_use >= self.limit {
+            return None;
+        }
+        if let Some(index) = self.reuse() {
+            return Some(index);
+        }
+        // A lane may have one that nobody reads.
+        if let Some(index) = self.stream {
+            self.free.push(index);
+        }
+        if let Some(index) = self.small {
+            self.free.push(index);
+        }
+        if let Some(index) = self.reuse() {
+            return Some(index);
         }
         let index = self.slabs.len();
-        if index >= self.limit as usize {
+        if index >= u32::MAX as usize {
             return None;
         }
         self.slabs.push(Slab::new(self.size));
         Some(index as u32)
+    }
+
+    #[total]
+    fn reuse(&mut self) -> Option<u32>
+        ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
+        ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index self.old.size }
+        ensures size { self.new.size ≡ self.old.size }
+    {
+        'reuse: while let Some(index) = self.free.pop() {
+            if self.empty(index) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    /// Makes all of a slab writable, for whoever takes it next. False if it has readers.
+    #[total]
+    fn empty(&mut self, index: u32) -> bool
+        ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
+        ensures ready { result ≡ true → specs.Ready self.new.slabs index self.old.size }
+        ensures size { self.new.size ≡ self.old.size }
+        ensures free { self.new.free ≡ self.old.free }
+    {
+        let size = self.size as usize;
+        let Some(slab) = self.slabs.get_mut(index as usize) else { return false };
+        if slab.readers != 0 {
+            return false;
+        }
+        if slab.bytes.len() < size {
+            slab.bytes = Vec::zeroed(size);
+        }
+        slab.published = 0;
+        self.leave(index);
+        true
     }
 }

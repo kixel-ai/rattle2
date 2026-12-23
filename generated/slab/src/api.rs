@@ -118,7 +118,7 @@ impl Cache {
 #[inline]
 pub fn open(&mut self) -> Option<TrackId> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T21_Option = mir::f12_open(core::ptr::from_mut(self).cast::<u8>()); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(TrackId(rt::field::<_, T2_TrackId>(&it, 1, 8), core::marker::PhantomData)) } } }
+    unsafe { { let it: T23_Option = mir::f12_open(core::ptr::from_mut(self).cast::<u8>()); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(TrackId(rt::field::<_, T2_TrackId>(&it, 1, 8), core::marker::PhantomData)) } } }
 }
 }
 
@@ -235,7 +235,7 @@ impl StreamSlab {
 #[inline]
 pub fn append(&mut self, a0: &[u8]) -> Option<SliceRef> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T22_Option = mir::f25_append(core::ptr::from_mut(self).cast::<u8>(), T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T23_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
+    unsafe { { let it: T24_Option = mir::f25_append(core::ptr::from_mut(self).cast::<u8>(), T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T25_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
 }
 }
 
@@ -244,7 +244,7 @@ impl StreamSlab {
 #[inline]
 pub fn append_whole(&mut self, a0: &[u8]) -> Option<SliceRef> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T22_Option = mir::f26_append_whole(core::ptr::from_mut(self).cast::<u8>(), T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T23_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
+    unsafe { { let it: T24_Option = mir::f26_append_whole(core::ptr::from_mut(self).cast::<u8>(), T1_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T25_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
 }
 }
 
@@ -280,7 +280,7 @@ impl StreamSlab {
 #[inline]
 pub fn publish(&mut self, a0: u32) -> Option<SliceRef> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T22_Option = mir::f30_publish(core::ptr::from_mut(self).cast::<u8>(), a0); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T23_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
+    unsafe { { let it: T24_Option = mir::f30_publish(core::ptr::from_mut(self).cast::<u8>(), a0); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T25_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
 }
 }
 
@@ -298,7 +298,7 @@ impl StreamSlab {
 #[inline]
 pub fn slice(&mut self, a0: &SliceRef, a1: u32, a2: u32) -> Option<SliceRef> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T22_Option = mir::f32_slice(core::ptr::from_mut(self).cast::<u8>(), core::ptr::from_ref(a0).cast_mut().cast::<u8>(), a1, a2); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T23_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
+    unsafe { { let it: T24_Option = mir::f32_slice(core::ptr::from_mut(self).cast::<u8>(), core::ptr::from_ref(a0).cast_mut().cast::<u8>(), a1, a2); match rt::Enum::variant_of(&it) { 0 => None, _ => Some(SliceRef(core::cell::UnsafeCell::new(rt::field::<_, T25_SliceRef>(&it, 1, 4)), core::marker::PhantomData)) } } }
 }
 }
 
@@ -307,7 +307,7 @@ impl StreamSlab {
 #[inline]
 pub fn tail(&mut self, a0: u32) -> Option<&mut [u8]> {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
-    unsafe { { let it: T24_Option = mir::f33_tail(core::ptr::from_mut(self).cast::<u8>(), a0); match rt::Enum::variant_of(&it) { 0 => None, _ => Some({ let it = rt::field::<_, T25_MutSlice>(&it, 1, 0); core::slice::from_raw_parts_mut(it.f0.cast::<u8>(), it.f1) }) } } }
+    unsafe { { let it: T26_Option = mir::f33_tail(core::ptr::from_mut(self).cast::<u8>(), a0); match rt::Enum::variant_of(&it) { 0 => None, _ => Some({ let it = rt::field::<_, T27_MutSlice>(&it, 1, 0); core::slice::from_raw_parts_mut(it.f0.cast::<u8>(), it.f1) }) } } }
 }
 }
 
@@ -387,7 +387,7 @@ unsafe impl Sync for Frame {}
 
 /// `slab::store::SliceRef`. Only translated code makes one, so it has the invariant that Rattle proved.
 #[repr(transparent)]
-pub struct SliceRef(core::cell::UnsafeCell<mir::T23_SliceRef>, core::marker::PhantomData<(*mut (),)>);
+pub struct SliceRef(core::cell::UnsafeCell<mir::T25_SliceRef>, core::marker::PhantomData<(*mut (),)>);
 
 impl Drop for SliceRef {
     #[inline]

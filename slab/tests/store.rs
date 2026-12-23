@@ -54,6 +54,70 @@ fn a_socket_fills_the_tail() {
     assert!(store.publish(4).is_none());
 }
 
+/// `publish` takes only what the last `tail` lent, and only if those bytes are still there.
+#[test]
+fn a_stale_tail_is_not_published() {
+    let mut store = StreamSlab::new(16, 4);
+    let old = store.append(b"old").expect("room");
+    store.tail(1).expect("room")[..3].copy_from_slice(b"new");
+    store.release(old);
+    assert!(store.publish(3).is_none(), "the slab was emptied");
+    let over = store.append(b"overwritten").expect("room");
+    store.release(over);
+    let same = store.append(b"old").expect("room");
+    assert!(
+        store.publish(3).is_none(),
+        "it is as full as before, but the bytes are gone"
+    );
+    store.release(same);
+
+    let mut frame = store.append(b"a").expect("room");
+    store.tail(1).expect("room");
+    assert_eq!(store.extend(&mut frame, b"b"), 1);
+    assert!(store.publish(1).is_none(), "`b` is there");
+
+    store.tail(1).expect("room")[0] = b'c';
+    let other = store.append_whole(b"other").expect("another slab");
+    store.release(other);
+    let piece = store.publish(1).expect("nothing happened to this slab");
+    assert_eq!(store.get(&piece), Some(&b"c"[..]));
+    assert!(store.publish(1).is_none(), "it was published before");
+
+    store.release(frame);
+    store.release(piece);
+    store.tail(1).expect("room");
+    store.trim();
+    assert!(store.publish(1).is_none(), "the slab was freed");
+}
+
+/// Whole frames and streams have slabs of their own, but not when there is no other.
+#[test]
+fn lanes_share_an_empty_slab() {
+    let mut store = StreamSlab::new(8, 1);
+    for _ in 0..3 {
+        let piece = store.append(b"stream").expect("the slab");
+        assert!(store.append_whole(b"whole").is_none(), "it has a reader");
+        store.release(piece);
+        let piece = store.append_whole(b"whole").expect("the same slab");
+        assert!(store.append(b"stream").is_none(), "it has a reader");
+        store.release(piece);
+        store.tail(1).expect("the same slab");
+    }
+    assert_eq!(store.allocated(), 8);
+}
+
+#[test]
+fn trim_leaves_room_in_use() {
+    let mut store = StreamSlab::new(64, 100);
+    let mut pieces = Vec::new();
+    for _ in 0..16 {
+        pieces.push(store.append(b"abcd").expect("room"));
+        pieces.push(store.append_whole(b"efgh").expect("room"));
+        store.trim();
+    }
+    assert_eq!(store.allocated(), 128);
+}
+
 /// A piece of another store is refused or answers with that store's bytes, but never reads out of bounds.
 #[test]
 fn a_foreign_piece_stays_in_bounds() {

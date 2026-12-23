@@ -18,6 +18,9 @@ const ORDER_SLACK: usize = 16;
 /// Bookkeeping of a frame's end.
 const FRAME_COST: u64 = std::mem::size_of::<u32>() as u64;
 
+/// When slabs run out, one in so many comes free at once.
+const SPARE_SLABS: u32 = 16;
+
 /// After how many bytes a track pays even if it starts no group.
 const SETTLE_BYTES: u64 = 256 * 1024;
 
@@ -81,9 +84,23 @@ struct Payment {
     paid: u64,
 }
 
+/// The groups that a slab has pieces of.
+#[derive(Clone, Copy)]
+struct Tenants {
+    /// When any of them was used last.
+    stamp: u64,
+    is_any: bool,
+    /// Eviction spares one, so the slab stays.
+    is_kept: bool,
+    /// All of them are to go.
+    is_marked: bool,
+}
+
 #[derive(Drop)]
 pub struct Cache {
     store: StreamSlab,
+    /// How many slabs may have readers, unless eviction spares more.
+    slabs: u32,
     arena: Arena,
     tracks: Vec<Track>,
     closed: Vec<u32>,
@@ -94,11 +111,14 @@ pub struct Cache {
 }
 
 impl Cache {
-    /// At most `slabs` slabs of `slab_size` bytes. Groups are evicted to keep what they cost near `capacity`.
+    /// Groups are evicted to keep what they cost near `capacity`, and their bytes in at most `slabs` slabs of `slab_size`.
+    /// What eviction spares may take more of both. The slabs should have room for more than `capacity`: when they run
+    /// out, a write looks at all groups, though not each does.
     #[total]
     pub fn new(slab_size: u32, slabs: u32, capacity: u64) -> Cache {
         Cache {
             store: StreamSlab::new(slab_size, slabs),
+            slabs,
             arena: Arena::new(capacity),
             tracks: Vec::new(),
             closed: Vec::new(),
@@ -203,40 +223,39 @@ impl Cache {
     }
 
     /// Adds to the frame at a group's end, and returns how many of the bytes it took. It is less than all of them at the
-    /// end of a slab. If all slabs have readers, it evicts for one, so it is 0 only if the group is gone, or if eviction
-    /// spares all that is left.
+    /// end of a slab, and 0 only if the group is gone. If as many slabs as may be have readers, it evicts for one.
     #[total]
     pub fn append(&mut self, id: GroupId, bytes: &[u8]) -> u32 {
-        if bytes.is_empty() {
+        if bytes.is_empty() || !self.store.fits(1) {
             return 0;
         }
-        'room: for _ in 0..=self.arena.slots() {
-            let count = self.try_append(id, bytes);
-            if count > 0 {
-                return count;
-            }
-            if !self.contains(id) || !self.reclaim() {
-                break;
-            }
+        let count = self.try_append(id, bytes);
+        if count > 0 || !self.contains(id) {
+            return count;
         }
-        0
+        self.make_room(id);
+        let count = self.try_append(id, bytes);
+        self.store.set_limit(self.slabs);
+        count
     }
 
-    /// Adds a whole frame, in one piece, and evicts as `append` does. False also if it is larger than a slab.
+    /// Adds a whole frame, in one piece, and evicts as `append` does. False if the group is gone, or if the frame is
+    /// larger than a slab.
     #[total]
     pub fn push(&mut self, id: GroupId, bytes: &[u8]) -> bool {
         if !self.store.fits(bytes.len()) {
             return false;
         }
-        'room: for _ in 0..=self.arena.slots() {
-            if self.try_push(id, bytes) {
-                return true;
-            }
-            if !self.contains(id) || !self.reclaim() {
-                break;
-            }
+        if self.try_push(id, bytes) {
+            return true;
         }
-        false
+        if !self.contains(id) {
+            return false;
+        }
+        self.make_room(id);
+        let is_pushed = self.try_push(id, bytes);
+        self.store.set_limit(self.slabs);
+        is_pushed
     }
 
     #[total]
@@ -377,17 +396,62 @@ impl Cache {
         meta.stamp < limit && self.evict(slot) > 0
     }
 
-    /// Evicts one more group for its slabs, though the bytes are within the capacity. It is one that wasn't used since
-    /// the average, and there is one unless eviction spares all.
+    /// Evicts groups until fewer than `slabs` slabs have readers, or until none can come free. Then a write to this group
+    /// may take one more all the same.
     #[total]
-    fn reclaim(&mut self) -> bool {
-        let Some(average) = self.arena.pool().average() else { return false };
-        'round: for _ in 0..self.arena.slots() {
-            if self.step(average.saturating_add(1)) {
-                return true;
+    fn make_room(&mut self, id: GroupId) {
+        if self.store.in_use() >= self.slabs {
+            let mut all = self.tenants(id.slot());
+            // A few more than it has to, for it looked at all groups.
+            let want = self.store.in_use().saturating_sub(self.slabs).saturating_add(self.slabs / SPARE_SLABS).saturating_add(1);
+            'mark: for _ in 0..want {
+                if !mark_oldest(&mut all) {
+                    break;
+                }
+            }
+            'slots: for slot in 0..self.arena.slots() {
+                if self.is_marked(slot, &all) {
+                    self.evict(slot);
+                }
+            }
+        }
+        self.store.set_limit(self.slabs.max(self.store.in_use().saturating_add(1)));
+    }
+
+    /// Whether the group has a piece in a slab that is to come free.
+    #[total]
+    fn is_marked(&self, slot: u32, all: &Vec<Tenants>) -> bool {
+        let Some(frames) = self.arena.frames_at(slot) else { return false };
+        'pieces: for piece in frames.pieces.iter() {
+            if let Some(it) = all.get(piece.slab() as usize) {
+                if it.is_marked {
+                    return true;
+                }
             }
         }
         false
+    }
+
+    /// Of each slab. The group in `spared` stays too.
+    #[total]
+    fn tenants(&self, spared: u32) -> Vec<Tenants> {
+        let mut all = Vec::new();
+        'slabs: for _ in 0..self.store.slabs() {
+            all.push(Tenants { stamp: 0, is_any: false, is_kept: false, is_marked: false });
+        }
+        'slots: for slot in 0..self.arena.slots() {
+            let Some(meta) = self.arena.at(slot) else { continue };
+            let Some(frames) = self.arena.frames_at(slot) else { continue };
+            let is_kept = slot == spared || meta.is_kept();
+            'pieces: for piece in frames.pieces.iter() {
+                if let Some(it) = all.get_mut(piece.slab() as usize) {
+                    it.stamp = it.stamp.max(meta.stamp);
+                    it.is_any = true;
+                    it.is_kept = it.is_kept || is_kept;
+                }
+            }
+        }
+        all
     }
 
     /// Drops the entries of evicted groups once the order is twice as long as it was without them.
@@ -518,6 +582,25 @@ impl Cache {
         }
         Payment { debt: left, paid }
     }
+}
+
+/// Marks the slab whose groups weren't used for the longest. False if there is none that can come free.
+#[total]
+fn mark_oldest(all: &mut Vec<Tenants>) -> bool {
+    let mut oldest = u64::MAX;
+    let mut found = None;
+    'all: for slab in 0..all.len() {
+        if let Some(it) = all.get(slab) {
+            if it.is_any && !it.is_kept && !it.is_marked && it.stamp <= oldest {
+                oldest = it.stamp;
+                found = Some(slab);
+            }
+        }
+    }
+    let Some(slab) = found else { return false };
+    let Some(it) = all.get_mut(slab) else { return false };
+    it.is_marked = true;
+    true
 }
 
 /// Adds to the last frame, right behind its last piece if there is room.

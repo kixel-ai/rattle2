@@ -438,7 +438,7 @@ fn evicts_for_a_slab() {
     assert_eq!(cache.used(), used);
 }
 
-/// A full cache refuses a write only if all is kept, and then nothing is lost.
+/// What eviction spares may take more slabs than there should be, and they go once it no longer does.
 #[test]
 fn a_pin_keeps_its_slab() {
     let mut cache = Cache::new(8, 2, 1 << 20);
@@ -448,19 +448,70 @@ fn a_pin_keeps_its_slab() {
     assert!(cache.pin(first));
     let second = cache.begin(track).expect("a group");
     assert!(cache.push(second, b"secondly"));
-    assert!(!cache.push(second, b"!"));
-    assert_eq!(cache.append(second, b"!"), 0);
+    assert!(cache.push(second, b"thirdly"));
+    assert_eq!(cache.allocated(), 3 * 8);
     assert_eq!(
         frame_bytes(&cache, first, 0).as_deref(),
         Some(&b"firstone"[..])
     );
     cache.unpin(first);
-    assert!(cache.push(second, b"!"));
+    assert!(cache.push(second, b"fourthly"));
     assert!(!cache.contains(first));
-    assert_eq!(
-        frame_bytes(&cache, second, 0).as_deref(),
-        Some(&b"secondly"[..])
+    assert_eq!(cache.allocated(), 3 * 8);
+    for (index, frame) in [&b"secondly"[..], b"thirdly", b"fourthly"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            frame_bytes(&cache, second, index as u32).as_deref(),
+            Some(*frame)
+        );
+    }
+}
+
+/// Each slab has the newest group of a quiet track, which eviction spares. So none can come free, and evicting the
+/// others would only lose them.
+#[test]
+fn quiet_tracks_block_no_writes() {
+    let mut cache = Cache::new(1024, 4, 1 << 20);
+    let media = cache.open().expect("a track");
+    let mut groups = Vec::new();
+    for _ in 0..8 {
+        let track = cache.open().expect("a track");
+        let quiet = cache.begin(track).expect("a group");
+        assert!(cache.push(quiet, &[1; 100]));
+        let group = cache.begin(media).expect("a group");
+        assert!(cache.push(group, &[2; 900]));
+        groups.push((quiet, group));
+    }
+    for (quiet, group) in &groups {
+        assert!(cache.contains(*quiet));
+        assert!(cache.contains(*group), "it was evicted for nothing");
+    }
+    // Slabs with media alone still come free, down to the limit.
+    for _ in 0..20 {
+        let group = cache.begin(media).expect("a group");
+        assert!(cache.push(group, &[3; 1000]));
+    }
+    assert!(
+        groups.iter().all(|(quiet, _)| cache.contains(*quiet)),
+        "eviction spares them"
     );
+    assert!(cache.allocated() <= 11 * 1024, "{}", cache.allocated());
+}
+
+/// The slab that comes free may be the other lane's.
+#[test]
+fn evicts_across_lanes() {
+    let mut cache = Cache::new(64, 2, 1 << 20);
+    let track = cache.open().expect("a track");
+    let first = cache.begin(track).expect("a group");
+    assert_eq!(cache.append(first, &[1; 64]), 64);
+    let second = cache.begin(track).expect("a group");
+    assert!(cache.push(second, &[2; 64]));
+    assert!(cache.push(second, &[3; 64]));
+    assert!(!cache.contains(first));
+    assert_eq!(cache.allocated(), 2 * 64);
 }
 
 /// What was evicted goes back to the heap, and can be allocated again.

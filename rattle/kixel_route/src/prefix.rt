@@ -1,4 +1,7 @@
 //! Lookups by prefix in the route layer's maps, which paths key.
+//!
+//! Some contracts ask that a set's paths are whole (`AreWhole`): that none ends in a `\` that escapes. Each [`Path`] is,
+//! by its own invariant, but Rattle gives no invariant of a collection's keys, so the contracts say it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
@@ -97,7 +100,7 @@ fn first_in<'a>(path: &'a Path, regions: &BTreeSet<Path>) -> Option<&'a str>
 
 /// Whether `path` lies within any of `regions`: one lookup per segment.
 pub fn within_any(path: &Path, regions: &BTreeSet<Path>) -> bool
-    ensures { result ≡ specs.any_leads regions.now path.now.text }
+    ensures { specs.AreWhole regions.now → result ≡ specs.any_within regions.now path.now.text }
 {
     first_in(path, regions).is_some()
 }
@@ -109,8 +112,8 @@ fn skipped<'a>(path: &Path, prefix: &Path, skips: &'a BTreeSet<Path>) -> Option<
         elim result [
             Some skip ↦
                 (specs.is_in skip.now.text skips.now ≡ true) × (specs.under prefix.now.text skip.now.text ≡ true)
-                × (specs.leads_under skip.now.text path.now.text ≡ true)
-            | None ↦ specs.is_skipped prefix.now.text skips.now path.now.text ≡ false
+                × (specs.under skip.now.text path.now.text ≡ true)
+            | None ↦ specs.AreWhole skips.now → specs.is_skipped prefix.now.text skips.now path.now.text ≡ false
         ]
     }
 {
@@ -130,7 +133,7 @@ fn skipped<'a>(path: &Path, prefix: &Path, skips: &'a BTreeSet<Path>) -> Option<
 /// The entries of `map` strictly below `prefix`, without what lies strictly below one of `skips`, whose own entry
 /// stays. One lookup passes each of those, however much it holds. Skips at or above `prefix` skip nothing.
 pub fn below_except<'a, V>(map: &'a BTreeMap<Path, V>, prefix: &Path, skips: &BTreeSet<Path>) -> Vec<(&'a Path, &'a V)>
-    ensures { specs.nows result ≡ specs.scan_except prefix.now.text skips.now map.now }
+    ensures { specs.AreWhole skips.now → specs.nows result ≡ specs.scan_except prefix.now.text skips.now map.now }
 {
     let floor = prefix.floor();
     let mut found = Vec::new();
@@ -151,7 +154,7 @@ pub fn below_except<'a, V>(map: &'a BTreeMap<Path, V>, prefix: &Path, skips: &BT
 /// it asks for `other` on the other side of that change: past each subtree strictly below one of `other`, which both
 /// sides read alike. One of `other` above `region` leaves only `region` itself, and `region` itself leaves nothing.
 pub fn reshaped<'a, V>(map: &'a BTreeMap<Path, V>, region: &Path, other: &BTreeSet<Path>) -> Vec<(&'a Path, &'a V)>
-    ensures { specs.nows result ≡ specs.scan_reshaped region.now.text other.now map.now }
+    ensures { specs.AreWhole other.now → specs.nows result ≡ specs.scan_reshaped region.now.text other.now map.now }
 {
     let mut found = Vec::new();
     if map.is_empty() {

@@ -12,7 +12,7 @@ from Rattle.kixel_route.crate.given use
 from Rattle.kixel_net.specs.Lemmas.Paths use Has
 from Rattle.kixel_net.specs.Path use heads, texts
 from Rattle.kixel_route.specs.Prefix use
-    Beyond, Climbs, Ends, any_between, bare, first_in, names, nows, scan_below, scan_except
+    AreWhole, Beyond, Climbs, Ends, any_between, bare, first_in, names, nows, scan_below, scan_except
 from Rattle.kixel_route.specs.Rule use crosses, drained, drains_on, fresh, on_chain, shut_after, visits
 from Rattle.std.contracts use
     collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
@@ -107,7 +107,7 @@ abbrev pub prefix-below_except {𝓁} : ⦃a : collections-btree_map-BTreeMap-re
     → (generics : _) → prefix-below_except-given {𝓁, _} generics
 prefix-below_except generics = record {
   entries = λ now.
-      (nows now.found ++ scan_except now.prefix.now.text now.skips.now now.entries
+      (AreWhole now.skips.now → nows now.found ++ scan_except now.prefix.now.text now.skips.now now.entries
         ≡ scan_except now.prefix.now.text now.skips.now now.map.now)
       × Climbs now.entries × Beyond now.prefix.now.text now.entries × Ends now.map.now now.entries;
   entries-measure = λ now. length now.entries;
@@ -119,7 +119,7 @@ abbrev pub prefix-reshaped {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-H
     → ⦃d : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → ⦃e : shared-ArcStr-read-Hidden {𝓁}⦄
     → (generics : _) → prefix-reshaped-given {𝓁, _} generics
 prefix-reshaped generics = record {
-  below = λ now.
+  below = λ now. AreWhole now.other.now →
       nows now.found ++ nows now.below-iterator
       ≡ nows now.found-initial ++ scan_except now.region.now.text now.other.now now.map.now;
 }

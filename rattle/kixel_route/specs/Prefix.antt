@@ -3,8 +3,9 @@
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Sequences.Slice.Bound use Bound, Excluded, Included
 from Rattle.core.specs.Traits.Cmp use Greater, Less, Ordering, list_eq
-from Rattle.kixel_net.specs.Path use floor, leads, leads_under, text_cmp, under, within
+from Rattle.kixel_net.specs.Path use floor, text_cmp, under, within
 from Rattle.kixel_net.types use path-Path as Path
+from Rattle.paths.specs use ends
 from Rattle.std.specs.Collections.BTree use Each, has
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
@@ -41,20 +42,20 @@ abbrev pub is_in : (text : List ℕ) → List (Path × Unit {0}) → Bool
 is_in _ [] = false
 is_in text (first ∷ rest) = is_text text first.0.text || is_in text rest
 
--- Whether one of the set leads to this text, and whether one that isn't the text does.
-abbrev pub any_leads : (set : List (Path × Unit {0})) (text : List ℕ) → Bool
-any_leads [] _ = false
-any_leads (first ∷ rest) text = leads first.0.text text || any_leads rest text
+-- Whether this text is within one of the set, and whether it lies strictly below one.
+abbrev pub any_within : (set : List (Path × Unit {0})) (text : List ℕ) → Bool
+any_within [] _ = false
+any_within (first ∷ rest) text = within first.0.text text || any_within rest text
 
 abbrev pub any_covers : (set : List (Path × Unit {0})) (text : List ℕ) → Bool
 any_covers [] _ = false
-any_covers (first ∷ rest) text = leads_under first.0.text text || any_covers rest text
+any_covers (first ∷ rest) text = under first.0.text text || any_covers rest text
 
 -- Whether this text lies strictly below one of `skips` that lies strictly below `above`.
 abbrev pub is_skipped : (above : List ℕ) (skips : List (Path × Unit {0})) (text : List ℕ) → Bool
 is_skipped _ [] _ = false
 is_skipped above (first ∷ rest) text =
-    (under above first.0.text && leads_under first.0.text text) || is_skipped above rest text
+    (under above first.0.text && under first.0.text text) || is_skipped above rest text
 
 -- Below one of `other`, all but `region` itself reads alike on both sides. At one, all does.
 abbrev pub is_reshaped : (region : List ℕ) (other : List (Path × Unit {0})) (text : List ℕ) → Bool
@@ -77,6 +78,10 @@ any_between _ _ _ [] = false
 any_between above text set (head ∷ rest) =
     ((ltb (length above) (length head) && ltb (length head) (length text)) && has (looks_up head) set)
       || any_between above text set rest
+
+-- None of the set ends in a `\` that escapes.
+abbrev pub AreWhole : List (Path × Unit {0}) → Type 0
+AreWhole set = Each (λ (it : Path × Unit {0}). ends false it.0.text ≡ false) set
 
 mod _ {V : Type 0} where
   -- What a list of borrowed entries reads.

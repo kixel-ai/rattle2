@@ -10,6 +10,9 @@ BUGS = {
         # Takes an escaped `/` for the end of a segment, so a path has more above it than it has.
         ("path.rt", "            if byte == b'/' && !escaping {\n                heads", "            if byte == b'/' {\n                heads",
          "path-impl-Path-heads", "proofs/Path.antt", "tree"),
+        # Cuts a path at an escaped `/`, which leaves a `\` at the end that escapes nothing.
+        ("path.rt", "            if byte == b'/' && !escaping {\n                left", "            if byte == b'/' {\n                left",
+         "path-impl-Path-cut", "proofs/Path.antt", None),
         # Skips the paths beside one too.
         ("path.rt", "text.push('0');", "text.push('/');", "path-impl-Path-ceiling", "returns", "tree"),
     ],

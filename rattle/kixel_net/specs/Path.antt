@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, list_cmp, list_eq, nat_cmp
 from Rattle.kixel_net.types use path-Scan as Scan
-from Rattle.paths.specs use bare, ends, escapes
+from Rattle.paths.specs use bare, escapes
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use length
@@ -63,14 +63,6 @@ under (x ∷ rest) text = starts (floor (x ∷ rest)) text
 -- It is that path, or lies below it.
 abbrev pub within : (above text : List ℕ) → Bool
 within above text = list_eq eqb above text || under above text
-
--- The same, matching whole segments: a text that ends in a `\` that escapes leads nowhere. No valid path does, so of
--- those it says what `under` and `within` do (`leads_is_within`).
-abbrev pub leads_under : (above text : List ℕ) → Bool
-leads_under above text = under above text && not (ends false above)
-
-abbrev pub leads : (above text : List ℕ) → Bool
-leads above text = list_eq eqb above text || leads_under above text
 
 -- What is above each `/` that no `\` escapes, and then the whole text. `front` is what came before.
 abbrev pub ended : List ℕ → List (List ℕ)

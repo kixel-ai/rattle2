@@ -1,7 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Agda
+pub mod AgdaClaim
+pub mod AgdaRoute
 pub mod Algebra
+pub mod Bridge
+pub mod BridgeClaim
+pub mod BridgeRoute
 pub mod Prefix
 pub mod Rule
 pub mod Vectors

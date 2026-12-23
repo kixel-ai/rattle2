@@ -1,0 +1,216 @@
+//! Runs all of moq-auth's decisions on a text, and tells what they gave as another.
+//!
+//! `parity/auth` compiles this file as Rust, with the real crate behind `api`. So the two run the same steps, and their
+//! answers have to be the same bytes. A text has a field on each line. A list's items each end with a `,`.
+
+use std::time::Duration;
+
+use crate::api::{
+    Claims, Grant, Prefix, Prefixes, Scope, access, bps, cadence, claims_seconds, decoded, detail, link, metadata, parse,
+    patterns, publish, read, reason, rooted, set, shown, signable, texts, tier, token_id, valid_root, validated, wall,
+};
+
+/// A text of parts, such as lines.
+#[derive(Clone, Copy)]
+pub struct Parts<'a> {
+    text: &'a str,
+    separator: char,
+}
+
+impl<'a> Parts<'a> {
+    pub fn new(text: &'a str, separator: char) -> Parts<'a> {
+        Parts { text, separator }
+    }
+
+    pub fn lines(bytes: &'a [u8]) -> Parts<'a> {
+        Parts::new(std::str::from_utf8(bytes).unwrap_or(""), '\n')
+    }
+
+    /// Empty if there is no such part.
+    pub fn at(&self, index: usize) -> &'a str {
+        self.text.split(self.separator).nth(index).unwrap_or("")
+    }
+
+    pub fn number(&self, index: usize) -> Option<u64> {
+        self.at(index).parse::<u64>().ok()
+    }
+}
+
+fn items(list: &str) -> Vec<&str> {
+    let mut items = Vec::new();
+    for item in list.split(',') {
+        items.push(item);
+    }
+    // What is after the last `,`.
+    let _ = items.pop();
+    items
+}
+
+pub fn put(out: &mut String, name: &str, value: &str) {
+    out.push_str(name);
+    out.push(' ');
+    out.push_str(value);
+    out.push('\n');
+}
+
+pub fn put_number(out: &mut String, name: &str, value: Option<u64>) {
+    match value {
+        Some(value) => put(out, name, &shown(&value)),
+        None => put(out, name, "none"),
+    }
+}
+
+fn put_bool(out: &mut String, name: &str, value: bool) {
+    put(out, name, if value { "yes" } else { "no" });
+}
+
+fn put_result(out: &mut String, name: &str, value: Result<String, String>) {
+    match value {
+        Ok(value) => {
+            out.push('=');
+            put(out, name, &value);
+        }
+        Err(error) => put(out, name, &error),
+    }
+}
+
+fn put_set(out: &mut String, name: &str, set: &Prefixes) {
+    out.push_str(name);
+    for text in &texts(set) {
+        out.push(' ');
+        out.push('[');
+        out.push_str(text);
+        out.push(']');
+    }
+    out.push('\n');
+}
+
+/// The set of a list's prefixes, and what is wrong with the others.
+fn prefixes(out: &mut String, list: &str) -> Prefixes {
+    let mut all: Vec<Prefix> = Vec::new();
+    for item in &items(list) {
+        match parse(item) {
+            Ok(prefix) => all.push(prefix),
+            Err(error) => put(out, "prefix", &shown(&error)),
+        }
+    }
+    set(all)
+}
+
+/// A key's scope and a token's claims, each a root, what may be published and what may be subscribed to, and a path.
+pub fn claims(bytes: &[u8]) -> String {
+    let lines = Parts::lines(bytes);
+    let mut out = String::new();
+    let scope = Scope {
+        root: lines.at(0).to_string(),
+        publish: prefixes(&mut out, lines.at(1)),
+        subscribe: prefixes(&mut out, lines.at(2)),
+    };
+    let mut claims = Claims::default();
+    claims.root = lines.at(3).to_string();
+    claims.publish = access(prefixes(&mut out, lines.at(4)));
+    claims.subscribe = access(prefixes(&mut out, lines.at(5)));
+    if let Err(error) = scope.validate() {
+        put(&mut out, "scope", &shown(&error));
+    }
+    if let Err(error) = claims.validate() {
+        put(&mut out, "claims", &shown(&error));
+    }
+    put_bool(&mut out, "allows", scope.allows(&claims));
+    match claims.authorize(lines.at(6)) {
+        Ok(it) => {
+            put_set(&mut out, "publish", &it.publish);
+            put_set(&mut out, "subscribe", &it.subscribe);
+        }
+        Err(error) => put(&mut out, "authorize", &shown(&error)),
+    }
+    out
+}
+
+/// One text, as each of the things that a text can be.
+pub fn text(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    let Ok(text) = std::str::from_utf8(bytes) else { return out };
+    put_result(&mut out, "root", valid_root(text));
+    put_result(&mut out, "signable", signable(text));
+    put_result(&mut out, "tier", tier(text));
+    put_result(&mut out, "token", token_id(text));
+    put_result(&mut out, "detail", detail(text));
+    put_result(&mut out, "link", link(text));
+    put(&mut out, "reason", &reason(text));
+    put_result(&mut out, "pattern", patterns(text));
+    match rooted(text) {
+        Some(root) => put(&mut out, "refused", &root),
+        None => put(&mut out, "refuses", ""),
+    }
+    out
+}
+
+/// The parts of a grant, and when it is judged.
+pub fn grant(bytes: &[u8]) -> String {
+    let lines = Parts::lines(bytes);
+    let mut out = String::new();
+    let mut grant = Grant::default();
+    grant.publish = publish(prefixes(&mut out, lines.at(0)));
+    grant.subscribe = access(prefixes(&mut out, lines.at(1)));
+    grant.dial = prefixes(&mut out, lines.at(2));
+    grant.accept = prefixes(&mut out, lines.at(3));
+    // A line that starts with `=` is there.
+    grant.root = lines.at(4).strip_prefix('=').map(|it| it.to_string());
+    for item in &items(lines.at(5)) {
+        if let Some((at, target)) = item.split_once('=') {
+            let _ = grant.mounts.insert(at.to_string(), target.to_string());
+        }
+    }
+    grant.expires = lines.number(6).map(|it| wall(it));
+    grant.revalidate = lines.number(7).map(|it| Duration::from_nanos(it));
+    grant.tier = lines.at(8).strip_prefix('=').map(|it| it.to_string());
+    grant.label = lines.at(9).strip_prefix('=').map(|it| it.to_string());
+    grant.metadata = metadata(&items(lines.at(10)));
+    let now = lines.number(11).unwrap_or(0);
+    put_result(&mut out, "valid", validated(&grant, now));
+    out
+}
+
+/// The fields of a token and of a grant as serde reads them.
+pub fn wire(bytes: &[u8]) -> String {
+    let lines = Parts::lines(bytes);
+    let mut out = String::new();
+    let mut lists = Vec::new();
+    for index in 0..4 {
+        // A line that starts with `=` is there.
+        lists.push(lines.at(index).strip_prefix('=').map(|it| items(it)));
+    }
+    let subscribe = lists.pop().unwrap_or(None);
+    let publish = lists.pop().unwrap_or(None);
+    let get = lists.pop().unwrap_or(None);
+    let put_field = lists.pop().unwrap_or(None);
+    match decoded(put_field, get, publish, subscribe) {
+        Ok((publish, subscribe)) => {
+            put_set(&mut out, "publish", &publish);
+            put_set(&mut out, "subscribe", &subscribe);
+        }
+        Err(error) => put(&mut out, "grants", &error),
+    }
+    let peer = match lines.at(5) {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    };
+    put_result(&mut out, "link", read(lines.at(4), peer));
+    if let Some(seconds) = lines.number(6) {
+        put_number(&mut out, "wall", claims_seconds(seconds));
+    }
+    if let Some(nanos) = lines.number(7) {
+        let (before, after) = crate::api::written_seconds(nanos);
+        put_number(&mut out, "exp", Some(before));
+        put_number(&mut out, "nbf", Some(after));
+    }
+    if let Some(nanos) = lines.number(8) {
+        put_number(&mut out, "revalidate", Some(cadence(Duration::from_nanos(nanos))));
+    }
+    if let Some(rate) = lines.number(9) {
+        put_result(&mut out, "rate", bps(rate));
+    }
+    out
+}

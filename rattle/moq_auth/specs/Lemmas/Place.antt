@@ -1,0 +1,36 @@
+-- What a role grants as seen from a path, for each way that the path lies to the root.
+
+from Rattle.kixel_net.specs use Segments, beneath, grants, reaches
+from Rattle.kixel_net.specs.Lemmas.Prefix use same_itself
+from Rattle.kixel_net.types use prefix-Prefix as Prefix
+from std.Bool use false
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- What is under a root by this much is that much under it.
+beneath_own : (root more : Segments) → beneath (root ++ more) root ≡ some more
+unfolding beneath
+beneath_own [] _ = refl
+beneath_own (part ∷ root) more = grind only (same_itself part, beneath_own root more)
+
+-- What two paths share at the front doesn't matter.
+beneath_shared : (front path root : Segments) → beneath (front ++ path) (front ++ root) ≡ beneath path root
+unfolding beneath
+beneath_shared [] _ _ = refl
+beneath_shared (part ∷ front) path root = grind only (same_itself part, beneath_shared front path root)
+
+pub seen_within : (members : List Prefix) (path root more rest : Segments) → path ≡ root ++ more
+    → grants members (more ++ rest) ≡ reaches root members (path ++ rest)
+unfolding reaches
+seen_within members path root more rest is =
+    let whole : path ++ rest ≡ root ++ (more ++ rest) = ap (λ it. it ++ rest) is ∙ append_assoc root more rest in
+    let there = ap (λ it. beneath it root) whole ∙ beneath_own root (more ++ rest) in
+    sym (ap (λ it. elim it [ none ↦ false | some left ↦ grants members left ]) there)
+
+pub seen_above : (members : List Prefix) (path root more rest : Segments) → root ≡ path ++ more
+    → reaches more members rest ≡ reaches root members (path ++ rest)
+unfolding reaches
+seen_above members path root more rest is =
+    let there = ap (λ it. beneath (path ++ rest) it) is ∙ beneath_shared path rest more in
+    sym (ap (λ it. elim it [ none ↦ false | some left ↦ grants members left ]) there)

@@ -239,10 +239,6 @@ impl Repo {
     pub fn log(&self, step: &str) -> PathBuf {
         self.state().join("log").join(format!("{step}.txt"))
     }
-
-    pub fn proofs(&self) -> PathBuf {
-        self.root.join(".tmp/proofs")
-    }
 }
 
 /// Writes a file whole or not at all. A link in its place, which a sandbox may have left there, isn't followed.

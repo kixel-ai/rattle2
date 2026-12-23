@@ -5,13 +5,15 @@ else.
 The bugs of a crate are each in a function of its own, so one proof shows all of them: a caller only sees contracts."""
 
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from shutil import copytree
 
 RATTLE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RATTLE))
+
+from mutants import check_all, prove  # noqa: E402
+
 CRATES = ["rangemap", "kuic_base", "kuic_fields", "kuic_ack", "kuic_frame", "kuic_packet", "kuic_params"]
 
 # By crate: a file, what to replace, by what, and how the goals start that Rattle can't prove then.
@@ -112,50 +114,48 @@ def declaration(folder, path, line):
     return f"{path}:{line}"
 
 
-def refused(crate, bugs):
+def refused(root, crate, bugs):
     """Which goals Rattle can't prove of a crate with these bugs, and what it prints."""
-    with tempfile.TemporaryDirectory() as root:
-        # The folder gives the crate its name.
-        copy = Path(root) / crate
-        for part in ["src", "specs", "lemmas", "proofs"]:
-            if (RATTLE / crate / part).exists():
-                copytree(RATTLE / crate / part, copy / part)
-        for file, old, new, _ in bugs:
-            source = copy / "src" / file
-            text = source.read_text()
-            if text.count(old) != 1:
-                sys.exit(f"{file} of {crate} doesn't have this exactly once, so update bugs.py:\n{old}")
-            source.write_text(text.replace(old, new))
-        below = [RATTLE / it for it in CRATES[: CRATES.index(crate)]]
-        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", *below, copy], capture_output=True, text=True)
-    printed = proved.stdout + proved.stderr
+    # The folder gives the crate its name.
+    copy = root / crate
+    for part in ["src", "specs", "lemmas", "proofs"]:
+        if (RATTLE / crate / part).exists():
+            copytree(RATTLE / crate / part, copy / part)
+    for file, old, new, _ in bugs:
+        source = copy / "src" / file
+        text = source.read_text()
+        if text.count(old) != 1:
+            sys.exit(f"{file} of {crate} doesn't have this exactly once, so update bugs.py:\n{old}")
+        source.write_text(text.replace(old, new))
+    below = [RATTLE / it for it in CRATES[: CRATES.index(crate)]]
+    is_proved, printed = prove(root, *below, copy)
     goals = []
     for part in re.split(r"^error: ", printed, flags=re.M)[1:]:
         if name := re.match(r"`(\S+)` has goals", part):
             goals += [f"{name[1]}-{goal}" for goal in re.findall(r"^ +goal (\S+?),", part, re.M)]
         elif place := re.search(rf"--> /crates/{crate}/(proofs/\w+\.antt):(\d+)", part):
             goals.append(declaration(RATTLE / crate, place[1], int(place[2])))
-    if (proved.returncode != 0) != bool(goals):
+    if is_proved == bool(goals):
         sys.exit(f"Rattle stopped for another reason:\n{printed}")
     return goals, printed
 
 
-def main():
+def check(folder, say, crate, bugs):
+    """What is wrong with the bugs of a crate, if anything."""
     failures = []
-    for crate, bugs in BUGS.items():
-        goals, printed = refused(crate, bugs)
-        for file, old, new, expected in bugs:
-            found = [goal for goal in goals if goal.startswith(expected)]
-            if found:
-                what = new.strip().partition("\n")[0] or f"nothing for {old.strip()!r}"
-                print(f"{crate}/{file}: {what}\n    refused, for {', '.join(found)}")
-            else:
-                failures.append(f"{file} of {crate} was proved with {new}\n{printed}")
-            goals = [goal for goal in goals if goal not in found]
-        if goals:
-            failures.append(f"these of {crate} have no bug, but were refused: {goals}\n{printed}")
-    if failures:
-        sys.exit("\n".join(failures))
+    goals, printed = refused(folder, crate, bugs)
+    for file, old, new, expected in bugs:
+        found = [goal for goal in goals if goal.startswith(expected)]
+        if found:
+            what = new.strip().partition("\n")[0] or f"nothing for {old.strip()!r}"
+            say(f"{crate}/{file}: {what}\n    refused, for {', '.join(found)}")
+        else:
+            failures.append(f"{file} of {crate} was proved with {new}\n{printed}")
+        goals = [goal for goal in goals if goal not in found]
+    if goals:
+        failures.append(f"these of {crate} have no bug, but were refused: {goals}\n{printed}")
+    return failures
 
 
-main()
+# The last crate is below none of the others.
+check_all(check, list(BUGS.items()), [RATTLE / it for it in CRATES[:-1]])

@@ -13,12 +13,15 @@ import re
 import runpy
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shutil import copytree
 
 RATTLE = Path(__file__).resolve().parent
+sys.path.insert(0, str(RATTLE))
+
+import mutants  # noqa: E402
+
 PROGRAM = sys.argv[1]
 CRATES = subprocess.run([RATTLE / "crates.sh", PROGRAM], capture_output=True, text=True, check=True).stdout.split()
 LISTED = runpy.run_path(str(RATTLE / PROGRAM / "bugs.py"))
@@ -42,11 +45,11 @@ def plant(crate, bugs, root):
 
 def prove(crate, bugs):
     """What Rattle prints of a crate with these bugs, or none if it proves it."""
-    with tempfile.TemporaryDirectory() as root:
+    with mutants.scratch() as root:
         copy = plant(crate, bugs, root)
         below = [RATTLE / it for it in CRATES[: CRATES.index(crate)]]
-        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", *below, copy], capture_output=True, text=True)
-        return None if proved.returncode == 0 else proved.stdout + proved.stderr
+        is_proved, printed = mutants.prove(root, *below, copy)
+        return None if is_proved else printed
 
 
 def refusals(crate):
@@ -93,7 +96,7 @@ def interpret(crate, bugs, target):
     cases = [f"(&[{", ".join(map(str, bytes.fromhex(hex)))}], {answer})" for name, hex, answer in recorded(target) if name == target]
     cases = cases[: LISTED.get("CASES", {}).get(target)]
     assert cases
-    with tempfile.TemporaryDirectory() as root:
+    with mutants.scratch() as root:
         copies = {it: plant(it, bugs if it == crate else [], root) for it in CRATES}
         main = copies[PROGRAM] / "src/main.rt"
         text = main.read_text()
@@ -117,23 +120,23 @@ fn main() -> u8 {{
         return ran.stdout.strip() or ran.stderr
 
 
-def proofs():
-    """What is wrong with what Rattle proves, which it does one at a time."""
-    failures = [it for crate in BUGS for it in refusals(crate)]
-    for crate, file, old, new, _ in UNSEEN:
-        if printed := prove(crate, [(file, old, new)]):
-            failures.append(f"{file} of {crate} was refused, so it belongs in BUGS:\n{printed}")
-        else:
-            print(f"{crate}: {file} is proved with a bug that its contracts say nothing about")
-    for crate, file, old, new, expected, _ in ALONE:
-        printed = prove(crate, [(file, old, new)])
-        if printed is None:
-            failures.append(f"{file} of {crate} was proved with {new or 'without ' + old}")
-        elif expected not in printed:
-            failures.append(f"{file} of {crate} was refused, but not for {expected}:\n{printed}")
-        else:
-            print(f"{crate}: {file} is refused, for {expected}")
-    return failures
+def unseen(crate, file, old, new, _):
+    """Checks that Rattle proves a crate with a bug of which no contract speaks."""
+    if printed := prove(crate, [(file, old, new)]):
+        return [f"{file} of {crate} was refused, so it belongs in BUGS:\n{printed}"]
+    print(f"{crate}: {file} is proved with a bug that its contracts say nothing about")
+    return []
+
+
+def alone(crate, file, old, new, expected, _):
+    """Checks what Rattle refuses of a crate with one bug."""
+    printed = prove(crate, [(file, old, new)])
+    if printed is None:
+        return [f"{file} of {crate} was proved with {new or 'without ' + old}"]
+    if expected not in printed:
+        return [f"{file} of {crate} was refused, but not for {expected}:\n{printed}"]
+    print(f"{crate}: {file} is refused, for {expected}")
+    return []
 
 
 def answers(crate, bugs, target):
@@ -151,8 +154,12 @@ def main():
     seen += [(crate, [tuple(bug)], target) for crate, *bug, target in UNSEEN]
     seen += [(crate, [tuple(bug)], target) for crate, *bug, _, target in ALONE if target]
     runs = [(None, [], target) for target in sorted({it[2] for it in seen})] + seen
-    with ThreadPoolExecutor(8) as pool:
-        jobs = [pool.submit(proofs), *(pool.submit(answers, *it) for it in runs)]
+    changed = [*BUGS, *(it[0] for it in UNSEEN + ALONE)]
+    mutants.prove_below([RATTLE / it for it in CRATES[: max(map(CRATES.index, changed))]])
+    with ThreadPoolExecutor(mutants.JOBS) as prover, ThreadPoolExecutor(8) as pool:
+        jobs = [prover.submit(refusals, crate) for crate in BUGS]
+        jobs += [prover.submit(unseen, *it) for it in UNSEEN] + [prover.submit(alone, *it) for it in ALONE]
+        jobs += [pool.submit(answers, *it) for it in runs]
     if failures := [failure for it in jobs for failure in it.result()]:
         sys.exit("\n".join(failures))
 

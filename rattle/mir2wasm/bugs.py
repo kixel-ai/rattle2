@@ -7,18 +7,17 @@
   Rattle's interpreter sees them, or the encoder below, which takes no instruction that isn't valid."""
 
 import re
-import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shutil import copytree
 
 OURS = Path(__file__).resolve().parent
 RATTLE = OURS.parent
-sys.path.insert(0, str(OURS / "tests"))
+sys.path[:0] = [str(OURS / "tests"), str(RATTLE)]
 sys.dont_write_bytecode = True
 
+import mutants  # noqa: E402
 from compiler import compile_all  # noqa: E402
 from engines import ENGINES  # noqa: E402
 from programs import PROGRAMS  # noqa: E402
@@ -92,11 +91,10 @@ def copies(bugs, root):
     return [Path(root) / crate for crate in ("wasm", "mir2wasm")]
 
 
-def prove(bugs, *options, crates=2):
-    with tempfile.TemporaryDirectory() as root:
-        command = [RATTLE / "snek.sh", "prove", "--raw", *options, *copies(bugs, root)[:crates]]
-        done = subprocess.run(command, capture_output=True, text=True)
-        return done.returncode == 0, done.stdout + done.stderr
+def prove(bugs, crates=2):
+    """Whether Rattle proves the crates with these bugs, and what it prints."""
+    with mutants.scratch() as root:
+        return mutants.prove(root, *copies(bugs, root)[:crates])
 
 
 def refusals(crate):
@@ -123,10 +121,10 @@ def refusals(crate):
 
 def compiled(bug):
     """What a compiler with this bug makes of our programs."""
-    is_built, printed = prove([bug], "--unproved")
-    if not is_built:
-        sys.exit(f"it doesn't compile:\n{printed}")
-    return compile_all([(it.exports, it.mir()) for it in PROGRAMS], "mir2wasm-unproved")
+    with mutants.scratch() as root:
+        mutants.build(root, *copies([bug], root))
+        programs = [(it.exports, it.mir()) for it in PROGRAMS]
+        return compile_all(programs, "mir2wasm-unproved", proofs=("--proofs-in", Path(root) / "proofs"))
 
 
 def proofs():
@@ -141,7 +139,7 @@ def proofs():
 
 def main():
     failures = []
-    # The builds and proofs take turns, since they share a folder. The engines run beside them.
+    # The proofs and the engines run beside the builds.
     with ThreadPoolExecutor(1) as prover, ThreadPoolExecutor(6) as pool:
         proving = prover.submit(proofs)
         runs = []

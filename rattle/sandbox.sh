@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sandbox.sh [--offline] [--build CHECKOUT] [--proofs | --read-proofs] [--bind | --ro-bind FROM TO]... COMMAND...
+# sandbox.sh [--offline] [--build CHECKOUT] [--proofs | --read-proofs | --proofs-in FOLDER] [--bind | --ro-bind FROM TO]... COMMAND...
 # sandbox.sh --sealed ROOT [--ro-bind FROM TO]... COMMAND...
 # sandbox.sh --root
 #
@@ -9,7 +9,7 @@
 # With --build it gets that checkout instead, and can write to it. With --proofs it also gets the proven standard library
 # at /stdlib, and .tmp/proofs at /proofs, which only one such command uses at a time. --read-proofs is the same for code
 # that mustn't write proofs, or files that later commands see: its /proofs is read-only, and its home directory is empty.
-# The last two add a folder of ours.
+# With --proofs-in it gets that folder at /proofs instead. The last two add a folder of ours.
 #
 # With --sealed, which is for the steps of `snek`, it has no network, no checkout, nothing of this folder and an empty home:
 # only what follows, and an empty /proofs. Its output has to leave through a pipe. ROOT is what --root prints, which takes
@@ -27,6 +27,14 @@ home=(--bind "$RATTLE_CACHE/home" /home/build)
 ours=(--ro-bind "$repo/rattle" /ours)
 folder=/rattle/rattle
 root=
+# use (--bind | --ro-bind) FOLDER: gives the command this folder at /proofs, after any other that uses it, and the standard
+# library.
+use() {
+	mkdir -p "$2"
+	folders+=(--ro-bind "$STDLIB" /stdlib "$1" "$2" /proofs)
+	exec 7>"$2.lock"
+	flock 7
+}
 while :; do
 	case ${1:-} in
 	--root)
@@ -40,18 +48,9 @@ while :; do
 		;;
 	--offline) network=(--unshare-net) && shift ;;
 	--build) checkout=(--bind "$2" /rattle) && shift 2 ;;
-	--proofs | --read-proofs)
-		proofs=$repo/.tmp/proofs
-		mkdir -p "$proofs"
-		if [ "$1" = --proofs ]; then
-			folders+=(--ro-bind "$STDLIB" /stdlib --bind "$proofs" /proofs)
-		else
-			folders+=(--ro-bind "$STDLIB" /stdlib --ro-bind "$proofs" /proofs --tmpfs /home/build)
-		fi
-		exec 7>"$proofs.lock"
-		flock 7
-		shift
-		;;
+	--proofs) use --bind "$repo/.tmp/proofs" && shift ;;
+	--read-proofs) use --ro-bind "$repo/.tmp/proofs" && folders+=(--tmpfs /home/build) && shift ;;
+	--proofs-in) use --bind "$(realpath -m "$2")" && shift 2 ;;
 	--bind | --ro-bind) folders+=("$1" "$2" "$3") && shift 3 ;;
 	*) break ;;
 	esac

@@ -86,6 +86,9 @@ enum Task {
         /// Only compile the last crate, a program, to .tmp/proofs/NAME-unproved. This proves nothing
         #[arg(long, group = "mode")]
         unproved: bool,
+        /// Put programs and MIR into this folder instead of .tmp/proofs, such as for a run beside others
+        #[arg(long, value_name = "FOLDER")]
+        out: Option<PathBuf>,
         /// Print just what Rattle prints
         #[arg(long, conflicts_with = "json")]
         raw: bool,
@@ -127,6 +130,8 @@ struct Chain {
 /// All that a command needs of this checkout and host.
 struct Host {
     repo: Repo,
+    /// Where programs and MIR go.
+    out: PathBuf,
     manifest: Manifest,
     store: Store,
     sandbox: Sandbox,
@@ -165,6 +170,7 @@ impl Host {
             manifest: repo.manifest()?,
             logic: repo::logic(&pins)?,
             tools: repo::tools(&repo, &pins, &store)?,
+            out: repo.root.join(".tmp/proofs"),
             repo,
             store,
             sandbox,
@@ -345,7 +351,7 @@ impl Host {
         for export in plan.exports() {
             let program = export.name.trim_end_matches(".mir");
             for name in [program, &format!("{program}.mir")] {
-                match fs::remove_file(self.repo.proofs().join(name)) {
+                match fs::remove_file(self.out.join(name)) {
                     Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                         return Err(error)
                             .with_context(|| format!("can't delete the older {name}"));
@@ -434,7 +440,7 @@ impl Host {
                     let best = recorded
                         .entry((aim.folder.as_str(), target))
                         .or_insert((rank, aim, was));
-                    if rank > best.0 {
+                    if rank && !best.0 {
                         *best = (rank, aim, was);
                     }
                 }
@@ -454,7 +460,7 @@ impl Host {
                 .outputs(export.step)
                 .and_then(|it| it.get(&export.path))
             {
-                let to = self.repo.proofs().join(&export.name);
+                let to = self.out.join(&export.name);
                 self.copy_out(*digest, &to, !export.name.ends_with(".mir"))?;
             }
         }
@@ -653,9 +659,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             executable,
             tests,
             unproved,
+            out,
             raw,
         } => {
-            let host = Host::open()?;
+            let mut host = Host::open()?;
+            if let Some(out) = out {
+                host.out = out;
+            }
             let mode = match (tests, unproved) {
                 (true, _) => Mode::Tests,
                 (_, true) => Mode::Unproved,

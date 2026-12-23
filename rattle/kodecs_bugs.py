@@ -8,10 +8,12 @@ interpreter's, and each bug has to change one or stop the program, unless it is 
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent
+sys.path.insert(0, str(RATTLE))
+
+from mutants import build, check_all, prove, sandbox  # noqa: E402
 
 # crate: name: file, what to replace, by what, and what Rattle has to say when it refuses it.
 BUGS = {
@@ -84,39 +86,28 @@ def plant(crate, folder, bug):
         source.write_text(text.replace(old, new))
 
 
-def check(crate, name, bug, folder):
+def check(folder, say, crate, name, bug):
     """What is wrong with this bug, if anything."""
-    plant(crate, folder, bug)
+    # The folder gives the crate its name.
+    copy = folder / crate
+    plant(crate, copy, bug)
     if bug:
-        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", folder], capture_output=True, text=True)
-        printed = proved.stdout + proved.stderr
-        if proved.returncode == 0:
+        is_proved, printed = prove(folder, copy)
+        if is_proved:
             yield f"{name} was proved"
         elif not bug[3] or not all(it in printed for it in bug[3]):
             yield f"{name} was refused for another reason:\n{printed}"
         else:
-            print(f"{name}: refused, with", *bug[3], sep="\n    ")
-    program = folder / "src" / "main.rt"
+            say(f"{name}: refused, with", *bug[3], sep="\n    ")
+    program = copy / "src" / "main.rt"
     text = program.read_text()
     program.write_text(text[: text.index("/// 0 if the cases")] + comparison(crate))
     # Without proofs, so that it can run.
-    subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--unproved", folder], check=True, capture_output=True)
-    command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "timeout", "20", f"/proofs/{crate}-unproved"]
-    status = subprocess.run(command, capture_output=True).returncode
-    print(f"{name}: the comparison exits with {status}", flush=True)
+    build(folder, copy)
+    status = subprocess.run(sandbox(folder, "timeout", "20", f"/proofs/{crate}-unproved"), capture_output=True).returncode
+    say(f"{name}: the comparison exits with {status}")
     if (status == 0) != (name == "none" or name in UNSEEN):
         yield f"the comparison shouldn't exit with {status} for {name}"
 
 
-def main():
-    failures = []
-    with tempfile.TemporaryDirectory() as root:
-        for crate in sys.argv[1:] or BUGS:
-            for name, bug in {"none": None, **BUGS[crate]}.items():
-                # The folder gives the crate its name.
-                failures += check(crate, name, bug, Path(root) / crate / name / crate)
-    if failures:
-        sys.exit("\n".join(failures))
-
-
-main()
+check_all(check, [(crate, *bug) for crate in sys.argv[1:] or BUGS for bug in [("none", None), *BUGS[crate].items()]])

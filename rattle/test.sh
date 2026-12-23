@@ -168,6 +168,38 @@ if tests; then fail "a failing test passed"; fi
 says '0 passed, 1 failed'
 silent "can't read"
 
+sed -i '/#\[test\]/,$d' "$double"
+
+# A test sees a body below that no contract speaks of.
+mkdir -p rattle/test_above/{src,proofs}
+cp rattle/test_double/proofs/Lib.antt rattle/test_above/proofs
+printf 'pub fn number() -> u8 {\n    1\n}\n' >>"$double"
+printf '#[test]\nfn is_one() {\n    assert!(test_double::number() == 1);\n}\n' >rattle/test_above/src/lib.rt
+above() { "$snek" prove --tests rattle/test_double rattle/test_above >"$work/log" 2>&1; }
+above || fail "a passing test of a crate below"
+sed -i 's/^    1$/    2/' "$double"
+if above; then fail "a test ran with an old body of a crate below"; fi
+says '0 passed, 1 failed'
+
+# A crate that is a program and also a library of another one has one record, of the program.
+printf 'fn main() -> u8 {\n    0\n}\n' >rattle/test_double/src/main.rt
+cat >rattle/crates.sh <<'EOF'
+#!/usr/bin/env bash
+case ${1:-} in
+'') printf '%s\n' test_double test_program ;;
+test_double) echo test_double ;;
+*) printf '%s\n' test_double test_program ;;
+esac
+EOF
+"$snek" prove >"$work/log" 2>&1 || fail "two programs, one of which uses the other as a library"
+echo '// Another comment.' >>"$double"
+"$snek" prove --out "$work/out" >"$work/log" 2>&1 || fail "the same with a comment"
+[ -s "$work/out/test_double.mir" ] || fail "--out has no MIR"
+"$snek" explain test_double >"$work/log"
+says 'ran test_double.theorem: changed: rattle/test_double/src/lib.rt'
+silent 'the command'
+if "$snek" prove --write rattle/test_program >"$work/log" 2>&1; then fail "--write took a folder"; fi
+
 for words in 'prove no_such' 'prove test_program ./rattle' 'status --target wasm32' 'prove --unproven test_program' 'prove --tests rattle/test_program/..'; do
 	# shellcheck disable=SC2086 # They are words.
 	if "$snek" $words >"$work/log" 2>&1; then fail "snek $words passed"; fi

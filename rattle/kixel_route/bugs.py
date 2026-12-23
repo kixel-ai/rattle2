@@ -11,12 +11,15 @@ Plants each of these in a copy of `kixel_route`, writes what `just route-algebra
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from shutil import copytree, ignore_patterns
 
 CRATE = Path(__file__).resolve().parent
 RATTLE = CRATE.parent
+sys.path.insert(0, str(RATTLE))
+
+from mutants import check_all, prove  # noqa: E402
+
 RULE = "specs/Rule.antt"
 ROUTE, CLAIM = {"proofs/BridgeRoute.antt"}, {"proofs/BridgeClaim.antt"}
 CASES = re.compile(r"^\d+ \| +case-\d+ = refl", re.M)
@@ -64,55 +67,49 @@ BUGS = [
 ]  # fmt: skip
 
 
-def check(edits, algebra):
+BELOW = [RATTLE / it for it in ("kio", "paths", "kixel_net")]
+
+
+def refused(root, edits, algebra):
     """What refuses a copy with these edits: the files of the crate where Rattle does, or what `agda.py` prints."""
-    with tempfile.TemporaryDirectory() as root:
-        root = Path(root)
-        copytree(CRATE, root / "kixel_route", ignore=ignore_patterns("bugs.py"))
-        copytree(algebra, root / "agda")
-        for script in ["agda.py", "algebra.py"]:
-            (root / script).write_text((RATTLE / script).read_text())
-        for file, old, new in edits:
-            source = root / file.removeprefix("script/")
-            if not source.exists():
-                source = root / "kixel_route" / file
-            text = source.read_text()
-            if text.count(old) != 1:
-                sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
-            source.write_text(text.replace(old, new))
-        written = subprocess.run(["python3", "-I", root / "algebra.py", root / "agda"], capture_output=True, text=True)
-        if written.returncode:
-            return written.stderr, None
-        below = [RATTLE / it for it in ("kio", "paths", "kixel_net")]
-        proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", *below, root / "kixel_route"], capture_output=True, text=True)
-        printed = proved.stdout + proved.stderr
-        if proved.returncode == 0:
-            return printed, set()
-        return printed, set(re.findall(r"^ +--> /crates/kixel_route/(\S+?\.\w+):", printed, re.M)) or {"nothing named"}
+    copytree(CRATE, root / "kixel_route", ignore=ignore_patterns("bugs.py"))
+    copytree(algebra, root / "agda")
+    for script in ["agda.py", "algebra.py"]:
+        (root / script).write_text((RATTLE / script).read_text())
+    for file, old, new in edits:
+        source = root / file.removeprefix("script/")
+        if not source.exists():
+            source = root / "kixel_route" / file
+        text = source.read_text()
+        if text.count(old) != 1:
+            sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
+        source.write_text(text.replace(old, new))
+    written = subprocess.run(["python3", "-I", root / "algebra.py", root / "agda"], capture_output=True, text=True)
+    if written.returncode:
+        return written.stderr, None
+    is_proved, printed = prove(root, *BELOW, root / "kixel_route")
+    if is_proved:
+        return printed, set()
+    return printed, set(re.findall(r"^ +--> /crates/kixel_route/(\S+?\.\w+):", printed, re.M)) or {"nothing named"}
 
 
-def main():
-    algebra = Path(sys.argv[1])
-    if len(sys.argv) > 2:
-        BUGS[:] = [bug for bug in BUGS if sys.argv[2] in bug[0]]
-    printed, files = check([], algebra)
-    if files != set():
-        sys.exit(f"without a bug it isn't proved:\n{printed}")
-    failures = []
-    for what, where, edits in BUGS:
-        printed, files = check(edits, algebra)
-        if where is CASES:
-            seen = files and where.search(printed) and "a case"
-        elif isinstance(where, set):
-            seen = files == where and " and ".join(sorted(where))
-        else:
-            seen = files is None and where in printed and f"agda.py, which says {where}"
-        if seen:
-            print(f"{what}: refused by {seen}", flush=True)
-        else:
-            failures.append(f"{what}: refused in {files}, not as it should be:\n{printed}")
-    if failures:
-        sys.exit("\n".join(failures))
+def check(folder, say, algebra, what, where, edits):
+    """What is wrong with this bug, or with none, if anything."""
+    printed, files = refused(folder, edits, algebra)
+    if not edits:
+        return [] if files == set() else [f"without a bug it isn't proved:\n{printed}"]
+    if where is CASES:
+        seen = files and where.search(printed) and "a case"
+    elif isinstance(where, set):
+        seen = files == where and " and ".join(sorted(where))
+    else:
+        seen = files is None and where in printed and f"agda.py, which says {where}"
+    if not seen:
+        return [f"{what}: refused in {files}, not as it should be:\n{printed}"]
+    say(f"{what}: refused by {seen}")
+    return []
 
 
-main()
+algebra, *part = sys.argv[1:]
+bugs = [bug for bug in BUGS if not part or part[0] in bug[0]]
+check_all(check, [(Path(algebra), *bug) for bug in [("none", None, []), *bugs]], BELOW)

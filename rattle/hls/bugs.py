@@ -5,11 +5,13 @@ without a bug, and has to hang with moq-hls's own one."""
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
 OURS = RATTLE / "hls"
+sys.path.insert(0, str(RATTLE))
+
+from mutants import build, check_all, prove, sandbox  # noqa: E402
 
 # In moq-hls, a rendition has a `kio::Producer<Feed>`. Dropping one locks the feed.
 RELOCK = [
@@ -135,32 +137,28 @@ def plant(folder, edits):
         source.write_text(text.replace(old, new))
 
 
-def main():
+def check(folder, say, name, edits, reasons, hangs):
+    """What is wrong with this bug, if anything."""
     failures = []
-    with tempfile.TemporaryDirectory() as root:
-        for name, (edits, reasons, hangs) in {"none": ([], [], False), **BUGS}.items():
-            # The folder gives the crate its name.
-            crate = Path(root) / name / "hls"
-            plant(crate, edits)
-            if edits:
-                proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", crate], capture_output=True, text=True)
-                printed = proved.stdout + proved.stderr
-                if proved.returncode == 0:
-                    failures.append(f"{name} was proved")
-                elif not all(it in printed for it in reasons):
-                    failures.append(f"{name} was refused for another reason:\n{printed}")
-                else:
-                    print(f"{name}: refused, with", *reasons, sep="\n    ")
-            if hangs or not edits:
-                # Without proofs, so that it can run. It takes a fraction of a second if it doesn't hang.
-                subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--unproved", crate, OURS / "players"], check=True)
-                run = ["timeout", "4", "/proofs/players-unproved"]
-                status = subprocess.run([RATTLE / "sandbox.sh", "--offline", "--proofs", *run]).returncode
-                print(f"{name}: players", {0: "ends", 124: "hangs"}.get(status, f"exits with {status}"))
-                if status != (124 if hangs else 0):
-                    failures.append(f"players should have {'hung' if hangs else 'ended'} with {name}")
-    if failures:
-        sys.exit("\n".join(failures))
+    # The folder gives the crate its name.
+    crate = folder / "hls"
+    plant(crate, edits)
+    if edits:
+        is_proved, printed = prove(folder, crate)
+        if is_proved:
+            failures.append(f"{name} was proved")
+        elif not all(it in printed for it in reasons):
+            failures.append(f"{name} was refused for another reason:\n{printed}")
+        else:
+            say(f"{name}: refused, with", *reasons, sep="\n    ")
+    if hangs or not edits:
+        # Without proofs, so that it can run. It takes a fraction of a second if it doesn't hang.
+        build(folder, crate, OURS / "players")
+        status = subprocess.run(sandbox(folder, "timeout", "4", "/proofs/players-unproved"), capture_output=True).returncode
+        say(f"{name}: players", {0: "ends", 124: "hangs"}.get(status, f"exits with {status}"))
+        if status != (124 if hangs else 0):
+            failures.append(f"players should have {'hung' if hangs else 'ended'} with {name}")
+    return failures
 
 
-main()
+check_all(check, [("none", [], [], False), *((name, *bug) for name, bug in BUGS.items())])

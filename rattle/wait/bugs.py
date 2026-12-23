@@ -5,11 +5,14 @@ run can show also have to break `race`, which passes without one."""
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
 OURS = RATTLE / "wait"
+sys.path.insert(0, str(RATTLE))
+
+from mutants import build, check_all, prove, sandbox  # noqa: E402
+
 NOT_DROPPED = ["a value that can't be dropped is lost here"]
 
 # name: file, what to replace, by what, what Rattle has to say when it refuses it, and whether `race` has to notice.
@@ -83,32 +86,28 @@ def plant(folder, bug):
         source.write_text(text.replace(old, new))
 
 
-def main():
+def check(folder, say, name, bug):
+    """What is wrong with this bug, if anything."""
     failures = []
-    with tempfile.TemporaryDirectory() as root:
-        for name, bug in {"none": None, **BUGS}.items():
-            # The folder gives the crate its name.
-            crate = Path(root) / name / "wait"
-            plant(crate, bug)
-            if bug:
-                proved = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", crate], capture_output=True, text=True)
-                printed = proved.stdout + proved.stderr
-                if proved.returncode == 0:
-                    failures.append(f"{name} was proved")
-                elif not all(it in printed for it in bug[3]):
-                    failures.append(f"{name} was refused for another reason:\n{printed}")
-                else:
-                    print(f"{name}: refused, with", *bug[3], sep="\n    ")
-            if name in RUNS:
-                # Without proofs, so that it can run.
-                subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--unproved", crate, OURS / "race"], check=True)
-                command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "/proofs/race-unproved"]
-                status = subprocess.run(command).returncode
-                print(f"{name}: race exits with {status}")
-                if (status == 0) != (name == "none"):
-                    failures.append(f"race should have {'passed' if name == 'none' else 'failed'} with {name}")
-    if failures:
-        sys.exit("\n".join(failures))
+    # The folder gives the crate its name.
+    crate = folder / "wait"
+    plant(crate, bug)
+    if bug:
+        is_proved, printed = prove(folder, crate)
+        if is_proved:
+            failures.append(f"{name} was proved")
+        elif not all(it in printed for it in bug[3]):
+            failures.append(f"{name} was refused for another reason:\n{printed}")
+        else:
+            say(f"{name}: refused, with", *bug[3], sep="\n    ")
+    if name in RUNS:
+        # Without proofs, so that it can run.
+        build(folder, crate, OURS / "race")
+        status = subprocess.run(sandbox(folder, "/proofs/race-unproved"), capture_output=True).returncode
+        say(f"{name}: race exits with {status}")
+        if (status == 0) != (name == "none"):
+            failures.append(f"race should have {'passed' if name == 'none' else 'failed'} with {name}")
+    return failures
 
 
-main()
+check_all(check, [("none", None), *BUGS.items()])

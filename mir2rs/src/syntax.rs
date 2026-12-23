@@ -305,8 +305,22 @@ pub enum Vector {
     ToArray(Operand),
     /// A bit for each lane, from its top bit or its `bool`.
     ToBitmask(Operand),
-    /// Each lane of the second where the first one's top bit is set, or its `bool`, and of the third elsewhere.
-    Select(Operand, Operand, Operand),
+    /// Each lane of the first vector where the mask has it, and of the second elsewhere.
+    Select(Mask, Operand, Operand, Operand),
+    /// Combines a scalar with the first lane, that with the second, and so on.
+    Fold(Binary, Operand, Operand),
+    /// The lanes with these numbers, which go on from the first vector to the second.
+    Shuffle(Operand, Operand, Vec<usize>),
+    /// The lane of the first vector at each index in the second, or 0 past its end.
+    Swizzle(Operand, Operand),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mask {
+    /// The top bit of each lane.
+    TopBits,
+    /// The bits of an integer, with the first lane's lowest.
+    SetBits,
 }
 
 #[derive(Debug)]

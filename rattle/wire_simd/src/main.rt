@@ -1,0 +1,67 @@
+//! Two loops over the bytes of a wire, with `Simd`: reading a run of QUIC's varints, and the XOR with a repeating key that
+//! masks the packet number of a QUIC packet and the payload of a WebSocket frame. `scalar.rt` has each one element at a
+//! time, and the contracts leave no room for the two to differ.
+
+#![never_panics]
+#![total]
+
+mod cases;
+mod scalar;
+mod vectors;
+
+/// How far `read_varints` came.
+#[derive(Clone, Copy)]
+pub struct Read {
+    count: usize,
+    used: usize,
+}
+
+impl Read {
+    /// How many values it wrote.
+    pub fn count(&self) -> usize
+        ensures { result ≡ self.now.count }
+    {
+        self.count
+    }
+
+    /// How many bytes those took.
+    pub fn used(&self) -> usize
+        ensures { result ≡ self.now.used }
+    {
+        self.used
+    }
+}
+
+/// Reads varints from the front of the bytes, until the values are full or the bytes don't have another whole one. The
+/// values after those can be anything.
+pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
+    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+{
+    vectors::read_varints(bytes, values)
+}
+
+/// XORs each byte with one of the key's four, in turn. The first is the key's highest.
+pub fn mask(bytes: &mut [u8], key: u32)
+    ensures { bytes.new ≡ specs.masked (specs.big_endian 4 key) 0 bytes.old }
+{
+    vectors::mask(bytes, key)
+}
+
+/// `read_varints`, one at a time.
+pub fn scalar_read_varints(bytes: &[u8], values: &mut [u64]) -> Read
+    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+{
+    scalar::read_varints(bytes, values)
+}
+
+/// `mask`, one byte at a time.
+pub fn scalar_mask(bytes: &mut [u8], key: u32)
+    ensures { bytes.new ≡ specs.masked (specs.big_endian 4 key) 0 bytes.old }
+{
+    scalar::mask(bytes, key.to_be_bytes(), 0)
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if cases::varints_cases(&[1, 2, 3, 4]) == cases::mask_cases(&[1, 2, 3, 4, 5, 6]) { 1 } else { 0 }
+}

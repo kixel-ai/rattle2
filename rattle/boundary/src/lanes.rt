@@ -1,0 +1,239 @@
+//! Only tests the translator: it has each operation on vectors, on each type of lane, and in vectors that fill a
+//! register, take several, or take a part of one.
+
+#![dialect(Rust)]
+
+use crate::numbers::Hash;
+use std::simd::{Select, cmp::*, num::*, prelude::*};
+
+/// Lanes made of an input. Half of them are near an end of a type's range, or a small number.
+struct Source {
+    state: u64,
+    words: u64,
+}
+
+impl Source {
+    fn next(&mut self) -> u64 {
+        self.words = self.words.rotate_left(29) ^ self.state;
+        self.state = self.state.wrapping_mul(0x5851f42d4c957f2d).wrapping_add(self.words | 1);
+        let bits = self.state >> 7;
+        match self.state >> 61 {
+            0 => bits % 3,
+            1 => (bits % 3).wrapping_sub(1),
+            2 => 0x8080808080808080u64.wrapping_sub(bits % 2),
+            3 => 0x8000800080008000u64.wrapping_sub(bits % 2),
+            _ => bits.wrapping_mul(0x9e3779b97f4a7c15),
+        }
+    }
+}
+
+macro_rules! integers {
+    ($($name:ident $T:ident $N:literal $Mask:ident)*) => {$(
+        #[inline(never)]
+        fn $name(hash: &mut Hash, source: &mut Source) {
+            let (mut a, mut b, mut c) = ([0 as $T; $N], [0 as $T; $N], [0 as $T; $N]);
+            for lanes in [&mut a, &mut b, &mut c] {
+                for it in lanes.iter_mut() {
+                    *it = source.next() as $T;
+                }
+            }
+            let scalar = c[0];
+            let a = Simd::<$T, $N>::from_array(a);
+            let b = Simd::<$T, $N>::from_array(b);
+            let c = Simd::<$T, $N>::from_array(c);
+            for it in [
+                a + b,
+                a - b,
+                a * b,
+                a & b,
+                a | b,
+                a ^ b,
+                !a,
+                a.simd_min(b),
+                a.simd_max(b),
+                a.saturating_add(b),
+                a.saturating_sub(b),
+                // By another amount in each lane, and by one in all.
+                a << b,
+                a >> b,
+                a << Simd::splat(scalar),
+                a >> Simd::splat(scalar),
+                a >> Simd::splat(3),
+                a + Simd::splat(scalar),
+                // One needs what another made.
+                (a - b).simd_max(b - a) + (a ^ c),
+                a.simd_lt(b).select(a, c),
+                a.simd_eq(b).select(b, c),
+                Mask::<$Mask, $N>::from_bitmask(source.next()).select(a, b),
+                a.reverse(),
+                a.rotate_elements_left::<1>(),
+                a.interleave(b).0,
+                a.interleave(b).1,
+                a.deinterleave(b).0,
+                a.deinterleave(b).1,
+            ] {
+                for lane in it.to_array() {
+                    hash.add(lane as u64);
+                }
+            }
+            for it in [
+                a.reduce_sum(),
+                a.reduce_product(),
+                a.reduce_min(),
+                a.reduce_max(),
+                a.reduce_and(),
+                a.reduce_or(),
+                a.reduce_xor(),
+            ] {
+                hash.add(it as u64);
+            }
+            for it in [a.simd_eq(b), a.simd_ne(b), a.simd_lt(b), a.simd_le(b), a.simd_gt(b), a.simd_ge(b)] {
+                hash.add(it.to_bitmask());
+                hash.add(it.any() as u64);
+                hash.add(it.all() as u64);
+            }
+            // Each width of cast, with a sign and without.
+            integers!(cast hash a $N: u8 i8 u16 i16 u32 i32 u64 i64);
+        }
+    )*};
+    (cast $hash:ident $a:ident $N:literal: $($To:ident)*) => {$(
+        for lane in $a.cast::<$To>().to_array() {
+            $hash.add(lane as u64);
+        }
+    )*};
+}
+integers! {
+    u8x8s u8 8 i8  u8x16s u8 16 i8  u8x32s u8 32 i8  i8x16s i8 16 i8  i8x32s i8 32 i8
+    u16x4s u16 4 i16  u16x8s u16 8 i16  u16x16s u16 16 i16  i16x8s i16 8 i16  i16x16s i16 16 i16
+    u32x2s u32 2 i32  u32x4s u32 4 i32  u32x8s u32 8 i32  i32x4s i32 4 i32  i32x8s i32 8 i32
+    u64x2s u64 2 i64  u64x4s u64 4 i64  i64x2s i64 2 i64  i64x4s i64 4 i64
+}
+
+macro_rules! signed {
+    ($hash:ident $source:ident: $($T:ident $N:literal)*) => {$({
+        let mut a = [0 as $T; $N];
+        for it in a.iter_mut() {
+            *it = $source.next() as $T;
+        }
+        let a = Simd::<$T, $N>::from_array(a);
+        for it in [a.abs(), -a, a.saturating_neg()] {
+            for lane in it.to_array() {
+                $hash.add(lane as u64);
+            }
+        }
+        $hash.add(a.is_negative().to_bitmask());
+    })*};
+}
+
+/// Whichever NaN it is.
+macro_rules! floats {
+    ($($name:ident $T:ident $N:literal $Mask:ident)*) => {$(
+        #[inline(never)]
+        fn $name(hash: &mut Hash, source: &mut Source) {
+            let (mut a, mut b) = ([0 as $T; $N], [0 as $T; $N]);
+            for lanes in [&mut a, &mut b] {
+                for it in lanes.iter_mut() {
+                    *it = source.next() as i32 as $T;
+                }
+            }
+            let a = Simd::<$T, $N>::from_array(a);
+            let b = Simd::<$T, $N>::from_array(b);
+            for it in [a + b, a - b, a * b, a / b, a.simd_min(b), a.simd_max(b), a.abs(), a.simd_lt(b).select(a, b)] {
+                for lane in it.to_array() {
+                    hash.add(if lane.is_nan() { 1 } else { lane.to_bits() as u64 });
+                }
+                // The order of the lanes matters to how these round.
+                for it in [it.reduce_sum(), it.reduce_product()] {
+                    hash.add(if it.is_nan() { 1 } else { it.to_bits() as u64 });
+                }
+            }
+            for it in [a.simd_eq(b), a.simd_ne(b), (a / b).simd_lt(b), a.simd_ge(b)] {
+                hash.add(it.to_bitmask());
+            }
+        }
+    )*};
+}
+floats! { f32x4s f32 4 i32  f32x8s f32 8 i32  f64x2s f64 2 i64  f64x4s f64 4 i64 }
+
+/// Moves of lanes that no method makes, whose indices a program writes down.
+fn moves(hash: &mut Hash, source: &mut Source) {
+    let (mut a, mut b) = ([0i16; 8], [0i16; 8]);
+    for lanes in [&mut a, &mut b] {
+        for it in lanes.iter_mut() {
+            *it = source.next() as i16;
+        }
+    }
+    let a = i16x8::from_array(a);
+    let b = i16x8::from_array(b);
+    for it in [
+        a.shuffle(b, [0, 1, 2, 3, 8, 9, 10, 11]),
+        a.shuffle(b, [2, 3, 6, 7, 10, 11, 14, 15]),
+        a.shuffle(b, [15, 0, 14, 1, 8, 7, 3, 3]),
+        a.swizzle([7, 7, 0, 1, 5, 4, 3, 6]),
+    ] {
+        for lane in it.to_array() {
+            hash.add(lane as u64);
+        }
+    }
+    // To fewer lanes, and to more.
+    for lane in a.shuffle(b, [9, 2, 0, 13]).to_array() {
+        hash.add(lane as u64);
+    }
+    for lane in a.shuffle(b, [0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15]).to_array() {
+        hash.add(lane as u64);
+    }
+}
+
+macro_rules! look_ups {
+    ($hash:ident $source:ident: $($N:literal)*) => {$({
+        let (mut table, mut indices) = ([0u8; $N], [0u8; $N]);
+        for it in table.iter_mut() {
+            *it = $source.next() as u8;
+        }
+        // Most of them are in the table.
+        for it in indices.iter_mut() {
+            let bits = $source.next();
+            *it = if bits % 5 == 0 { (bits >> 8) as u8 } else { (bits >> 8) as u8 % $N };
+        }
+        let (table, indices) = (Simd::<u8, $N>::from_array(table), Simd::<u8, $N>::from_array(indices));
+        for lane in table.swizzle_dyn(indices).to_array() {
+            $hash.add(lane as u64);
+        }
+    })*};
+}
+
+pub fn lanes(bytes: &[u8]) -> u64 {
+    let mut hash = Hash::new(bytes.len() as u64);
+    let mut state: u64 = 0xcbf29ce484222325;
+    for it in bytes.iter() {
+        state = (state ^ *it as u64).wrapping_mul(0x100000001b3).rotate_left(9);
+    }
+    let mut source = Source { state, words: bytes.len() as u64 };
+    u8x8s(&mut hash, &mut source);
+    u8x16s(&mut hash, &mut source);
+    u8x32s(&mut hash, &mut source);
+    i8x16s(&mut hash, &mut source);
+    i8x32s(&mut hash, &mut source);
+    u16x4s(&mut hash, &mut source);
+    u16x8s(&mut hash, &mut source);
+    u16x16s(&mut hash, &mut source);
+    i16x8s(&mut hash, &mut source);
+    i16x16s(&mut hash, &mut source);
+    u32x2s(&mut hash, &mut source);
+    u32x4s(&mut hash, &mut source);
+    u32x8s(&mut hash, &mut source);
+    i32x4s(&mut hash, &mut source);
+    i32x8s(&mut hash, &mut source);
+    u64x2s(&mut hash, &mut source);
+    u64x4s(&mut hash, &mut source);
+    i64x2s(&mut hash, &mut source);
+    i64x4s(&mut hash, &mut source);
+    signed!(hash source: i8 8  i8 16  i8 32  i16 4  i16 8  i16 16  i32 2  i32 4  i32 8  i64 2  i64 4);
+    f32x4s(&mut hash, &mut source);
+    f32x8s(&mut hash, &mut source);
+    f64x2s(&mut hash, &mut source);
+    f64x4s(&mut hash, &mut source);
+    moves(&mut hash, &mut source);
+    look_ups!(hash source: 8 16 32);
+    hash.finish()
+}

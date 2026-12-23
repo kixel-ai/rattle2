@@ -1,0 +1,151 @@
+//! The kernels on eight lanes at a time. A vector holds two rows.
+
+use crate::blocks::Rows;
+use crate::{Coefficients, Levels, Qp};
+use std::simd::{Select, cmp::*, num::*, prelude::*};
+
+/// Two rows, and the two after them.
+type Pair = (i16x8, i16x8);
+
+#[inline(always)]
+fn widened(first: [u8; 4], second: [u8; 4]) -> i16x8
+    ensures { result ≡ specs.widened (first ++ second) }
+{
+    let (first, second) = (u8x4::from_array(first).cast::<i16>(), u8x4::from_array(second).cast::<i16>());
+    first.shuffle(second, [0, 1, 2, 3, 4, 5, 6, 7])
+}
+
+#[inline(always)]
+fn differences(rows: Rows) -> Pair
+    ensures counts { (length result.0 ≡ 8) × (length result.1 ≡ 8) }
+    ensures is { result.0 ++ result.1 ≡ specs.differences (specs.joined rows.src) (specs.joined rows.pred) }
+    ensures bounds { specs.Within 255 (result.0 ++ result.1) }
+{
+    let Rows { src, pred } = rows;
+    (
+        widened(src[0], src[1]) - widened(pred[0], pred[1]),
+        widened(src[2], src[3]) - widened(pred[2], pred[3]),
+    )
+}
+
+/// The Hadamard transform of each column, with its last two rows swapped.
+#[inline(always)]
+fn hadamard(rows: Pair) -> Pair
+    requires { (length rows.0 ≡ 8) × (length rows.1 ≡ 8) × specs.Within 255 (rows.0 ++ rows.1) }
+    ensures counts { (length result.0 ≡ 8) × (length result.1 ≡ 8) }
+    ensures is { result.0 ++ result.1 ≡ specs.product specs.hadamard_by_halves (rows.0 ++ rows.1) }
+    ensures bounds { specs.Within 1020 (result.0 ++ result.1) }
+{
+    let sums = rows.0 + rows.1;
+    let differences = rows.0 - rows.1;
+    let even = sums.shuffle(differences, [0, 1, 2, 3, 8, 9, 10, 11]);
+    let odd = sums.shuffle(differences, [4, 5, 6, 7, 12, 13, 14, 15]);
+    (even + odd, even - odd)
+}
+
+#[inline(always)]
+pub fn satd(rows: Rows) -> u32
+    ensures { result ≡ specs.satd (specs.joined rows.src) (specs.joined rows.pred) }
+{
+    let columns = hadamard(differences(rows));
+    // Then half of the transform of each row.
+    let left = columns.0.shuffle(columns.1, [0, 1, 4, 5, 8, 9, 12, 13]);
+    let right = columns.0.shuffle(columns.1, [2, 3, 6, 7, 10, 11, 14, 15]);
+    let sums = left + right;
+    let differences = left - right;
+    let even = sums.shuffle(differences, [0, 2, 4, 6, 8, 10, 12, 14]);
+    let odd = sums.shuffle(differences, [1, 3, 5, 7, 9, 11, 13, 15]);
+    // The other half would add and subtract these, and |a + b| + |a - b| is twice the larger of |a| and |b|.
+    even.abs().simd_max(odd.abs()).reduce_sum() as u32
+}
+
+/// The core transform of each column.
+#[inline(always)]
+fn core_transform(rows: Pair) -> Pair
+    requires { (length rows.0 ≡ 8) × (length rows.1 ≡ 8) }
+    ensures counts { (length result.0 ≡ 8) × (length result.1 ≡ 8) }
+    ensures is {
+        (limit : ℕ) → limit ≤ 5461 → specs.Within limit (rows.0 ++ rows.1)
+        → (result.0 ++ result.1 ≡ specs.product specs.core (rows.0 ++ rows.1))
+          × specs.Within (6 * limit) (result.0 ++ result.1)
+    }
+{
+    let turned = rows.1.swizzle([4, 5, 6, 7, 0, 1, 2, 3]);
+    let sums = rows.0 + turned;
+    let differences = rows.0 - turned;
+    let outer = sums.shuffle(differences, [0, 1, 2, 3, 8, 9, 10, 11]);
+    let inner = sums.shuffle(differences, [4, 5, 6, 7, 12, 13, 14, 15]);
+    let twice = i16x8::from_array([1, 1, 1, 1, 2, 2, 2, 2]);
+    (outer * twice + inner, outer - inner * twice)
+}
+
+#[inline(always)]
+fn transposed(rows: Pair) -> Pair
+    requires { (length rows.0 ≡ 8) × (length rows.1 ≡ 8) }
+    ensures counts { (length result.0 ≡ 8) × (length result.1 ≡ 8) }
+    ensures is { result.0 ++ result.1 ≡ specs.transposed (rows.0 ++ rows.1) }
+{
+    (
+        rows.0.shuffle(rows.1, [0, 4, 8, 12, 1, 5, 9, 13]),
+        rows.0.shuffle(rows.1, [2, 6, 10, 14, 3, 7, 11, 15]),
+    )
+}
+
+#[inline(always)]
+pub fn forward(rows: Rows) -> Coefficients
+    ensures { result.raster ≡ specs.forward (specs.joined rows.src) (specs.joined rows.pred) }
+{
+    let columns = core_transform(differences(rows));
+    let (a, b) = transposed(core_transform(transposed(columns)));
+    let (a, b) = (a.to_array(), b.to_array());
+    Coefficients { raster: [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]] }
+}
+
+/// What to multiply each coefficient of two rows by, for each remainder of a QP by 6.
+const WEIGHTS: [[u32; 8]; 6] = [
+    [13107, 8066, 13107, 8066, 8066, 5243, 8066, 5243],
+    [11916, 7490, 11916, 7490, 7490, 4660, 7490, 4660],
+    [10082, 6554, 10082, 6554, 6554, 4194, 6554, 4194],
+    [9362, 5825, 9362, 5825, 5825, 3647, 5825, 3647],
+    [8192, 5243, 8192, 5243, 5243, 3355, 5243, 3355],
+    [7282, 4559, 7282, 4559, 4559, 2893, 4559, 2893],
+];
+
+#[inline(always)]
+fn quantized(coefficients: i16x8, weights: u32x8, third: u32, shift: u32) -> i16x8
+    requires counts { (length coefficients ≡ 8) × (length weights ≡ 8) }
+    requires small { specs.Within 9180 coefficients × specs.AtMost 13107 weights }
+    requires rounds { (15 ≤ shift) × (shift < 24) × (third ≡ 2 ^ shift / 3) }
+    ensures { result ≡ specs.quantized shift coefficients weights }
+{
+    let magnitudes = coefficients.abs().cast::<u32>();
+    let levels = ((magnitudes * weights + u32x8::splat(third)) >> u32x8::splat(shift)).cast::<i16>();
+    coefficients.simd_lt(i16x8::splat(0)).select(-levels, levels)
+}
+
+#[inline(always)]
+pub fn quant(coefficients: &Coefficients, qp: Qp, skip_dc: bool) -> Levels
+    ensures scan { result.scan ≡ specs.scan coefficients.now.raster qp.value skip_dc }
+    ensures nonzero { result.nonzero ≡ specs.nonzero result.scan }
+{
+    let w = coefficients.raster;
+    let weights = u32x8::from_array(WEIGHTS[(qp.value % 6) as usize]);
+    let shift = 15 + (qp.value / 6) as u32;
+    let third = (1u32 << shift) / 3;
+    let a = quantized(i16x8::from_array([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]), weights, third, shift);
+    let b = quantized(i16x8::from_array([w[8], w[9], w[10], w[11], w[12], w[13], w[14], w[15]]), weights, third, shift);
+    let zero = i16x8::splat(0);
+    let (first, second) = if skip_dc {
+        let last = b.shuffle(zero, [4, 5, 2, 7, 3, 6, 7, 8]);
+        (a.shuffle(b, [1, 4, 8, 5, 2, 3, 6, 9]), last.shuffle(a, [0, 1, 2, 15, 4, 5, 6, 7]))
+    } else {
+        (a.shuffle(b, [0, 1, 4, 8, 5, 2, 3, 6]), a.shuffle(b, [9, 12, 13, 10, 7, 11, 14, 15]))
+    };
+    // Each that isn't 0 counts as -1.
+    let ones = i16x8::splat(-1);
+    let nonzero = first.simd_ne(zero).select(ones, zero) + second.simd_ne(zero).select(ones, zero);
+    let count = (-nonzero.reduce_sum()) as u8;
+    let (a, b) = (first.to_array(), second.to_array());
+    let scan = [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
+    Levels { scan, nonzero: count }
+}

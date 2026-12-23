@@ -13,10 +13,14 @@ fn run(mir: &str, entries: &[&str], main: &str) -> String {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
     write("mir.rs", &translated);
-    write("rt.rs", mir2rs::RUNTIME);
+    for (name, text) in mir2rs::RUNTIME {
+        write(name, text);
+    }
     write(
         "main.rs",
-        &format!("mod mir;\n#[allow(warnings)]\nmod rt;\nfn main() {{ unsafe {{ {main} }} }}\n"),
+        &format!(
+            "mod mir;\n#[allow(warnings)]\nmod rt;\n#[allow(warnings)]\nmod simd;\nfn main() {{ unsafe {{ {main} }} }}\n"
+        ),
     );
     let program = folder.path().join("main");
     succeeds(
@@ -228,4 +232,81 @@ fn a_type_that_others_share_is_looked_at_once() {
         );
     }
     mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+}
+
+const RESULT: &str = "term t0 = raw_pointer term t1 = A::Error term t2 = A::Result<t0, t1>";
+const RESULTS: &str =
+    "type A::Error { variant() } type A::Result<t0, t1> { variant(t0) variant(t1) }";
+
+/// The program's own `#[global_allocator]` runs, and Rust's allocator only takes the place of the heap below it.
+#[test]
+fn a_program_can_have_its_own_allocator() {
+    let mir = format!(
+        r#"
+        fn f(_0: usize) -> t2 {{ {RESULT} let _1: t2 _1 = call "global::extern-allocate"(_0, 8:usize) return _1 }}
+        fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {{
+            {RESULT} let _2: t2 let _3: bool let _4: t1 let _5: non_null
+            _3 = lt usize 100:usize, _0
+            cond _3 {{ _4 = construct t1.0() _2 = construct t2.1(_4) return _2 }}
+            _5 = static_pointer A::HEAP
+            _2 = call "heap::alloc::impl-Allocator-for-Heap::allocate"(_5, _0, _1)
+            return _2
+        }}
+        fn "heap::alloc::impl-Allocator-for-Heap::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {{ {RESULT} unreachable }}
+        static A::HEAP: unit {{ initial 0:unit }}
+        {RESULTS}"#
+    );
+    let main = r#"
+        use rt::Enum;
+        println!("{} {}", mir::f(100).variant_of(), mir::f(101).variant_of());"#;
+    assert_eq!(run(&mir, &["f"], main), "0 1\n");
+}
+
+/// Both tables are of the trait `D`, but only `A::Two` has a part of the trait that the body calls.
+#[test]
+fn an_arm_for_a_part_of_another_trait_is_left_out() {
+    // The part's method, here and in a function that takes the part, and its constant.
+    for body in [
+        "_2 = call method t4.A::Named.0()",
+        "_2 = call helper<t4>()",
+        "_2 = read_constant t4.A::Named.0",
+    ] {
+        let mir = format!(
+            r#"
+        fn f(_0: bool) -> u32 {{
+            term t0 = u32 term t1 = impl "A::One" term t2 = impl "A::Two" let _1: non_null let _2: u32
+            _1 = table_pointer t1
+            cond _0 {{ _1 = table_pointer t2 }}
+            cond _0 {{ with_witness _1: D as t3 {{ term t4 = part t3.1 {body} }} }}
+            return _2
+        }}
+        fn helper<t0>() -> u32 {{ let _0: u32 _0 = call method t0.A::Named.0() return _0 }}
+        fn seven() -> u32 {{ return 7:u32 }}
+        static "S": u32 {{ initial 7:u32 }}
+        impl "A::One" {{ trait D term t0 = u32 term t1 = impl "A::other" part t0 part t1 }}
+        impl "A::Two" {{ trait D term t0 = u32 term t1 = impl "A::named" part t0 part t1 }}
+        impl "A::other" {{ trait A::Other term t0 = u32 part t0 }}
+        impl "A::named" {{ trait A::Named term t0 = u32 part t0 constant static "S" method seven }}"#
+        );
+        let main = r#"println!("{} {}", mir::f(true), mir::f(false));"#;
+        assert_eq!(run(&mir, &["f"], main), "7 0\n", "{body}");
+    }
+}
+
+/// Each of these names the one before it twice, so the last one's name has 2^20 of the first's.
+#[test]
+fn a_long_name_ends_early() {
+    let mut mir = String::from("fn f(_0: usize) -> usize { term t0 = u8 ");
+    for index in 1..=20 {
+        let before = index - 1;
+        mir += &format!("term t{index} = A::Pair<t{before}, t{before}> ");
+    }
+    mir += "let _1: t21 _1 = construct t21.0() return _0 } type A::Pair<t0, t1> { variant() }";
+    let mir = mir.replace("let _1", "term t21 = A::Pair<t20, t20> let _1");
+    let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+    assert!(
+        text.len() < 100_000,
+        "the names are too long: {}",
+        text.len()
+    );
 }

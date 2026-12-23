@@ -13,7 +13,7 @@ Empirically test whether sharding single-owner Rattle engines one-per-worker thr
 ## Related
 
 - [Spike and prove single-owner MoQ Track Engine with linear Owed tokens](/quest/m5/track-engine.md)
-- [Spike a proven lock-free fanout ring in Rattle with eviction, max-age, and route switches](/quest/m5/proven-fanout-ring-spike.md)
+- [The proven lock-free fanout ring](/README.md#fanout), and `just fanout-bench`, whose workload this can share
 
 ## Hosts
 

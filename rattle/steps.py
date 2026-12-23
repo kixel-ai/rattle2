@@ -48,6 +48,8 @@ STEPS = 5
 CALL_TABLE = Path("/tmp/call-table")
 # What the interface and contracts steps write that a crate above reads, as strace shows, in its steps up to its typing.
 SHARED = ["rti", "rtc", "contracts", "contracts.below", "contracts.layouts"]
+# What a crate's own steps write, which is no verdict.
+OWN = [*SHARED, "contracts.records", "rtb", "rtg", "expansion", "theorem", "typing"]
 
 
 @dataclass(eq=False)
@@ -321,9 +323,9 @@ def copy_seed(name, key):
         before = record.stat()
         if record.read_text() != key:
             return False
-        for file in SEED.glob(f"{name}.*"):
-            if file != record and file.is_file():
-                shutil.copyfile(file, PROOFS / file.name)
+        for file in [f"{name}.{end}" for end in OWN]:
+            if (SEED / file).exists():
+                shutil.copyfile(SEED / file, PROOFS / file)
         after = record.stat()
     except FileNotFoundError:
         return False

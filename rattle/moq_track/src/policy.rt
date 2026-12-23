@@ -424,14 +424,15 @@ impl Engine {
         let used = self.ledger.used();
         self.config.capacity = used.saturating_sub(self.reclaimable() / 8).saturating_sub(self.config.entry).min(capacity);
         self.shrink();
-        self.shed_records();
+        self.shed_rest();
         self.config.capacity = capacity;
         self.store.trim();
     }
 
-    /// If no group can pay for a write, what the tracks remember of others does. Else that could take all the room for good.
+    /// If no whole group can pay for a write, what the tracks remember of others does, and then the front of live edges that
+    /// grow. Else those could take all the room for good.
     #[total]
-    fn shed_records(&mut self) {
+    fn shed_rest(&mut self) {
         'tracks: for slot in 0..self.tracks.slots() {
             let debt = self.excess();
             if debt == 0 {
@@ -441,6 +442,13 @@ impl Engine {
             let mut now = Payment { debt, paid: 0, swept: true, blocked: false };
             self.shed_gaps(track, &mut now, u64::MAX);
             self.shed_lost(track, &mut now, u64::MAX);
+            let cap = self.excess();
+            let Some(latest) = self.paid_edge(track) else { continue };
+            let Some(cached) = self.groups.get(latest) else { continue };
+            if cap > 0 && cached.group.is_open() && cached.pins == 0 && cached.holders == 0 {
+                // However large the frames are, since the write can't wait.
+                self.shed(latest, Shed { end: cached.group.spare(), debt: u64::MAX, cap });
+            }
         }
     }
 

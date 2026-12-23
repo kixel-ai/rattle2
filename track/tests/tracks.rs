@@ -477,3 +477,52 @@ fn what_is_remembered_makes_room() {
         tracks.commands().resize(1 << 20);
     }
 }
+
+/// Groups that grow can fill the maximum with no whole group to evict, and lose their front then.
+#[test]
+fn a_long_group_never_stops() {
+    let config = Config::new(1 << 20).with_max(1 << 16);
+    let (mut tracks, track) = open(config);
+    let group = tracks.commands().begin(track, 0).expect("room");
+    for _ in 0..1000 {
+        let took = tracks.commands().write(group, &[7; 1000], true);
+        assert!(matches!(took, Some(Taken::All)));
+    }
+}
+
+/// A slab has the small groups of many tracks, and not one each among the large frames that come between.
+#[test]
+fn small_groups_share_a_slab() {
+    let config = Config::new(1 << 16).with_slabs(1 << 16, 8);
+    let (mut tracks, large) = open(config);
+    for key in 0..100 {
+        let small = tracks.commands().open_track(None, 0, false).expect("room");
+        publish(&mut tracks, small, 0, b"catalog");
+        publish(&mut tracks, large, key, &[7; 60_000]);
+    }
+}
+
+#[test]
+fn a_session_sheds_only_what_it_pays_for() {
+    let mut tracks = Tracks::new(Config::new(1 << 20));
+    let mut commands = tracks.commands();
+    let session = commands.open_session(Some(4000), false).expect("room");
+    let first = commands.open_track(None, 0, false).expect("room");
+    let [second, third] = [0, 1].map(|rank| {
+        commands
+            .open_track(Some(session), rank, false)
+            .expect("room")
+    });
+    let group = commands.begin(first, 0).expect("room");
+    assert!(commands.share(second, 0, group));
+    commands.write(group, &[7; 1000], true);
+    // Half a frame, which can only go with the whole group.
+    commands.write(group, &[7; 1000], false);
+    let size = commands.group_size(first, 0);
+    let other = commands.begin(third, 0).expect("room");
+    for _ in 0..10 {
+        commands.write(other, &[7; 1000], true);
+    }
+    assert_eq!(commands.group_size(first, 0), size);
+    assert!(commands.tab(session) <= 4000);
+}

@@ -7,6 +7,9 @@ use crate::tail::cancel;
 use slab::store::{SliceRef, StreamSlab};
 use std::collections::VecDeque;
 
+/// How many small frames a slab has room for at least, so that at most the room of one is left over.
+const SMALL: usize = 16;
+
 /// Some bytes of a frame. It is linear, so its slab gets the bytes back.
 pub struct Chunk {
     piece: SliceRef,
@@ -48,6 +51,19 @@ pub struct Shed {
     pub debt: u64,
     /// None once so many bytes went.
     pub cap: u64,
+}
+
+/// Writes some of a frame to a slab. A small one that comes whole shares its slab with others, so that a quiet group doesn't
+/// keep a slab of large frames.
+#[inline]
+#[total]
+fn place(store: &mut StreamSlab, bytes: &[u8], last: bool, is_partial: bool) -> Option<SliceRef> {
+    if last && !is_partial && store.fits(bytes.len().saturating_mul(SMALL)) {
+        if let Some(piece) = store.append_whole(bytes) {
+            return Some(piece);
+        }
+    }
+    store.append(bytes)
 }
 
 /// Chunks by position, and who waits for the next.
@@ -180,7 +196,7 @@ impl Group {
             return None;
         }
         let before = self.cost();
-        let piece = store.append(bytes)?;
+        let piece = place(store, bytes, last, self.is_partial())?;
         let count = piece.len();
         let last = last && count as usize == bytes.len();
         self.wake(woken);

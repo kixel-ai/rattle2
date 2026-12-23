@@ -813,7 +813,7 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 
 What differs from `moq-net`:
 
-- It has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. A track forgets its oldest gaps and evicted groups if there is no room to remember them.
+- It has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
 - A reader of a group that two tracks show leaves it once its own track lets go of it, though the other one still has it.
 - A frame has no timestamp, so a reader gives up on a late group by the time that passed since, and not by how far the media is ahead. There are no subscriptions that change, no datagrams, no limit on the pace, and no fetches that move to another route.
 - `moq-net` reads frames in batches, and counts them as read before it gives them. The scripts read whole groups, where both count the same.

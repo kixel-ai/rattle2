@@ -103,7 +103,9 @@ def check(folder, say, name, bug):
     if name in RUNS:
         # Without proofs, so that it can run.
         build(folder, crate, OURS / "race")
-        status = subprocess.run(sandbox(folder, "/proofs/race-unproved"), capture_output=True).returncode
+        # One run can miss a wake that is lost only sometimes.
+        runs = sandbox(folder, "bash", "-euc", "for _ in {1..20}; do /proofs/race-unproved; done")
+        status = subprocess.run(runs, capture_output=True).returncode
         say(f"{name}: race exits with {status}")
         if (status == 0) != (name == "none"):
             failures.append(f"race should have {'passed' if name == 'none' else 'failed'} with {name}")

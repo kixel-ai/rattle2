@@ -60,6 +60,8 @@ WITH_RATTLE = [
     ("main.rs", "            outcome.ok &= standing.is_good();\n", ""),
     ("store.rs", "        for digest in entry.outputs.values() {\n            self.check(*digest)?;\n        }\n", ""),
     ("step.sh", '"$@" 3>&- </dev/null || status=$?', '"$@" 3>&- </dev/null || status=0'),
+    ("main.rs", "if !(is_program && aim.claim == Claim::Proven { mir: None })", "if !is_program || aim.claim == (Claim::Proven { mir: None })"),
+    ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", ""),
     ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {'),
 ]
 

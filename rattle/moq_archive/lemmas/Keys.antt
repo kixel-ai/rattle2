@@ -1,0 +1,273 @@
+-- Different meanings have different keys.
+from Prim.Native.Nat use suc, zero
+from Rattle.moq_archive.specs.Keys use
+    AllBytes, IsKey, IsName, IsStart, IsTrack, OfBytes, digits, encoded, has_slash, hex, id_max, key, lower, name, one, plain, read, start_name, unhex
+from Rattle.moq_archive.types use key-Key, key-Name, key-Start
+from Rattle.moq_archive.types.key-Key use BroadcastEnd, Skip, Track
+from Rattle.moq_archive.types.key-Name use End, Info, Object
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl, take, true, ℕ, ⊤, ◌%◌,
+    ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop_left, length-append, length-take_of_le, take-append-drop, take_left
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Segments
+
+unhex_hex : (d : ℕ) → d < 16 → unhex (hex d) ≡ d
+unhex_hex d small = grind
+
+read_past : (b : ℕ) (rest : List ℕ) → b ≢ 37 → read (b ∷ rest) ≡ b ∷ read rest
+read_past b [] _ = refl
+read_past b (_ ∷ []) _ = refl
+read_past b (h ∷ (l ∷ rest)) not = grind_qf
+
+read_one : (folded : Bool) (b : ℕ) (rest : List ℕ) → b < 256 → read (one folded b ++ rest) ≡ b ∷ read rest
+read_one folded b rest small = go (plain folded b) refl
+  where
+    go : (is : Bool) → plain folded b ≡ is → read (one folded b ++ rest) ≡ b ∷ read rest
+    go true is =
+        let other : b ≢ 37 = λ same. grind_qf (same, is) in
+        ap (λ c. read (cond c [ b ] [ 37, hex (b / 16), hex (b % 16) ] ++ rest)) is ∙ read_past b rest other
+    go false is =
+        let whole : unhex (hex (b / 16)) * 16 + unhex (hex (b % 16)) ≡ b =
+          omega (unhex_hex (b / 16) omega, unhex_hex (b % 16) omega) in
+        ap (λ c. read (cond c [ b ] [ 37, hex (b / 16), hex (b % 16) ] ++ rest)) is ∙ ap (λ x. x ∷ read rest) whole
+
+pub read_encoded : (folded : Bool) (name : List ℕ) → AllBytes name → read (encoded folded name) ≡ name
+read_encoded _ [] _ = refl
+read_encoded folded (b ∷ rest) (small, all) =
+    read_one folded b (encoded folded rest) small ∙ ap (λ r. b ∷ r) (read_encoded folded rest all)
+
+-- No two names are one segment.
+pub encoded_apart : (folded : Bool) (a b : List ℕ) → AllBytes a → AllBytes b → encoded folded a ≡ encoded folded b → a ≡ b
+encoded_apart folded a b all_a all_b same = sym (read_encoded folded a all_a) ∙ ap read same ∙ read_encoded folded b all_b
+
+lower-append : (a b : List ℕ) → lower (a ++ b) ≡ lower a ++ lower b
+lower-append [] _ = refl
+lower-append (x ∷ a) b = ap (λ r. cond (leb 65 x && leb x 90) (x + 32) x ∷ r) (lower-append a b)
+
+small_hex : ℕ → ℕ
+small_hex d = cond (leb 65 (hex d) && leb (hex d) 90) (hex d + 32) (hex d)
+
+unhex_small : (d : ℕ) → d < 16 → unhex (small_hex d) ≡ d
+unfolding small_hex
+unhex_small d small = grind
+
+read_lower : (b : ℕ) (rest : List ℕ) → b < 256 → read (lower (one true b) ++ rest) ≡ b ∷ read rest
+unfolding small_hex
+read_lower b rest small = go (plain true b) refl
+  where
+    go : (is : Bool) → plain true b ≡ is → read (lower (one true b) ++ rest) ≡ b ∷ read rest
+    go true is =
+        let other : b ≢ 37 = λ same. grind_qf (same, is) in
+        let stays : cond (leb 65 b && leb b 90) (b + 32) b ≡ b = grind_qf is in
+        ap (λ c. read (lower (cond c [ b ] [ 37, hex (b / 16), hex (b % 16) ]) ++ rest)) is
+          ∙ ap (λ x. read (x ∷ rest)) stays ∙ read_past b rest other
+    go false is =
+        let whole : unhex (small_hex (b / 16)) * 16 + unhex (small_hex (b % 16)) ≡ b =
+          omega (unhex_small (b / 16) omega, unhex_small (b % 16) omega) in
+        ap (λ c. read (lower (cond c [ b ] [ 37, hex (b / 16), hex (b % 16) ]) ++ rest)) is ∙ ap (λ x. x ∷ read rest) whole
+
+read_folded : (name : List ℕ) → AllBytes name → read (lower (encoded true name)) ≡ name
+read_folded [] _ = refl
+read_folded (b ∷ rest) (small, all) =
+    ap read (lower-append (one true b) (encoded true rest)) ∙ read_lower b (lower (encoded true rest)) small
+      ∙ ap (λ r. b ∷ r) (read_folded rest all)
+
+-- Nor on a store that takes capitals for small letters, if the segments are folded.
+pub folded_apart : (a b : List ℕ) → AllBytes a → AllBytes b → lower (encoded true a) ≡ lower (encoded true b) → a ≡ b
+folded_apart a b all_a all_b same = sym (read_folded a all_a) ∙ ap read same ∙ read_folded b all_b
+
+slash-append : (a b : List ℕ) → has_slash (a ++ b) ≡ (has_slash a || has_slash b)
+slash-append [] _ = refl
+slash-append (x ∷ a) b = grind_qf (slash-append a b)
+
+one_clean : (b : ℕ) → has_slash (one false b) ≡ false
+one_clean b = grind
+
+pub encoded_clean : (name : List ℕ) → has_slash (encoded false name) ≡ false
+encoded_clean [] = refl
+encoded_clean (b ∷ rest) = grind_qf only (slash-append (one false b) (encoded false rest), one_clean b, encoded_clean rest)
+
+-- No track is `.skips`, nor anything else that starts with a dot.
+pub no_dot : (name rest : List ℕ) → encoded false name ≢ 46 ∷ rest
+no_dot [] rest is = grind_qf only is
+no_dot (b ∷ name) rest is = go (plain false b) refl
+  where
+    go : (c : Bool) → plain false b ≡ c → ⊥
+    go true c = grind_qf (is, c)
+    go false c = grind_qf (is, c)
+
+-- The first slash is in one place.
+pub same_split : (a b c d : List ℕ) → has_slash a ≡ false → has_slash c ≡ false → a ++ 47 ∷ b ≡ c ++ 47 ∷ d → (a ≡ c) × (b ≡ d)
+same_split [] b [] d _ _ is = grind_qf only is
+same_split [] b (x ∷ c) d _ clean is = grind_qf only (is, clean)
+same_split (x ∷ a) b [] d clean _ is = grind_qf only (is, clean)
+same_split (x ∷ a) b (y ∷ c) d one two is =
+    let rest = same_split a b c d (grind_qf only one) (grind_qf only two) (grind_qf only is) in
+    (grind_qf only (is, rest.0), rest.1)
+
+pub slash_there : (a b : List ℕ) → has_slash (a ++ 47 ∷ b) ≡ true
+slash_there [] _ = refl
+slash_there (x ∷ a) b = grind_qf (slash_there a b)
+
+-- ---- Numbers
+
+pub length_digits : (width n : ℕ) → length (digits width n) ≡ width
+length_digits zero _ = refl
+length_digits (suc width) n = length-append (digits width (n / 10)) [ 48 + n % 10 ] ∙ grind (length_digits width (n / 10))
+
+same_last : (a b : List ℕ) (x y : ℕ) → a ++ [ x ] ≡ b ++ [ y ] → (a ≡ b) × (x ≡ y)
+same_last [] [] _ _ is = grind_qf only is
+same_last [] (_ ∷ []) _ _ is = grind_qf only is
+same_last [] (_ ∷ (_ ∷ _)) _ _ is = grind_qf only is
+same_last (_ ∷ []) [] _ _ is = grind_qf only is
+same_last (_ ∷ (_ ∷ _)) [] _ _ is = grind_qf only is
+same_last (p ∷ a) (q ∷ b) x y is =
+    let rest = same_last a b x y (grind_qf only is) in
+    (grind_qf only (is, rest.0), rest.1)
+
+pub digits_apart : (width a b : ℕ) → a < 10 ^ width → b < 10 ^ width → digits width a ≡ digits width b → a ≡ b
+digits_apart zero a b small_a small_b _ = grind
+digits_apart (suc width) a b small_a small_b is =
+    let last = same_last (digits width (a / 10)) (digits width (b / 10)) (48 + a % 10) (48 + b % 10) is in
+    let power : 10 ^ suc width ≡ 10 * 10 ^ width = grind in
+    let front = digits_apart width (a / 10) (b / 10) (omega (small_a, power)) (omega (small_b, power)) last.0 in
+    omega (front, last.1)
+
+-- ---- Whole keys
+
+-- What the parts of a key are, from the first slash in it.
+abbrev pub Shape : key-Key → (folder rest : List ℕ) → Type 0
+Shape BroadcastEnd _ _ = ⊥
+Shape (Track track of) folder rest = (encoded false track ≡ folder) × (name of ≡ rest)
+Shape (Skip track sequence) folder rest =
+    (folder ≡ [ 46, 115, 107, 105, 112, 115 ]) × (encoded false track ++ 47 ∷ digits 19 sequence ≡ rest)
+
+pub shape : (it : key-Key) (folder rest : List ℕ) → has_slash folder ≡ false → key it ≡ folder ++ 47 ∷ rest → Shape it folder rest
+shape BroadcastEnd folder rest _ is = absurd (grind_qf only (ap has_slash is, slash_there folder rest))
+shape (Track track of) folder rest clean is =
+    same_split (encoded false track) (name of) folder rest (encoded_clean track) clean is
+shape (Skip track sequence) folder rest clean is =
+    let both = same_split [ 46, 115, 107, 105, 112, 115 ] (encoded false track ++ 47 ∷ digits 19 sequence) folder rest refl clean is in
+    (sym both.0, both.1)
+
+pub unsplit : (it : key-Key) (text : List ℕ) → key it ≡ text → has_slash text ≡ false → it ≡ BroadcastEnd
+unsplit BroadcastEnd _ _ _ = refl
+unsplit (Track track of) text is none = absurd (grind_qf only (ap has_slash is, none, slash_there (encoded false track) (name of)))
+unsplit (Skip track sequence) text is none =
+    absurd (grind_qf only (ap has_slash is, none, slash_there (encoded false track) (digits 19 sequence)))
+
+-- No two keys are the same bytes.
+pub starts_apart : (a b : key-Start) → IsStart a → IsStart b → start_name a ≡ start_name b → (a.group ≡ b.group) × (a.frame ≡ b.frame)
+starts_apart a b small_a small_b is =
+    let one = ap (take 19) is in
+    let two = ap (drop 19) is in
+    let cut : (n : ℕ) (rest : List ℕ) → take 19 (digits 19 n ++ rest) ≡ digits 19 n =
+      λ n rest. ap (λ k. take k (digits 19 n ++ rest)) (sym (length_digits 19 n)) ∙ take_left (digits 19 n) rest in
+    let left : (n : ℕ) (rest : List ℕ) → drop 19 (digits 19 n ++ rest) ≡ rest =
+      λ n rest. ap (λ k. drop k (digits 19 n ++ rest)) (sym (length_digits 19 n)) ∙ drop_left (digits 19 n) rest in
+    let groups = sym (cut a.group (45 ∷ digits 19 a.frame)) ∙ one ∙ cut b.group (45 ∷ digits 19 b.frame) in
+    let frames = sym (left a.group (45 ∷ digits 19 a.frame)) ∙ two ∙ left b.group (45 ∷ digits 19 b.frame) in
+    (digits_apart 19 a.group b.group (omega small_a.0) (omega small_b.0) groups,
+      digits_apart 19 a.frame b.frame (omega small_a.1) (omega small_b.1) (ap (drop 1) frames))
+
+-- What `parse` finds of the only key that these bytes can be.
+pub track_found : (it : key-Key) (text folder rest : List ℕ) → OfBytes it → IsKey it → key it ≡ text
+    → text ≡ folder ++ 47 ∷ rest → has_slash folder ≡ false → folder ≢ [ 46, 115, 107, 105, 112, 115 ]
+    → (track : List ℕ) × (of : key-Name) × (it ≡ Track track of) × AllBytes track × IsTrack track × IsName of
+      × (encoded false track ≡ folder) × (name of ≡ rest)
+track_found BroadcastEnd text folder rest _ _ is cut clean _ = absurd (shape BroadcastEnd folder rest clean (is ∙ cut))
+track_found (Track track of) text folder rest bytes (named, small) is cut clean _ =
+    let parts = shape (Track track of) folder rest clean (is ∙ cut) in
+    (track, of, refl, bytes, named, small, parts.0, parts.1)
+track_found (Skip track sequence) text folder rest _ _ is cut clean other =
+    absurd (other (shape (Skip track sequence) folder rest clean (is ∙ cut)).0)
+
+pub skip_found : (it : key-Key) (text folder rest : List ℕ) → OfBytes it → IsKey it → key it ≡ text
+    → text ≡ folder ++ 47 ∷ rest → has_slash folder ≡ false → folder ≡ [ 46, 115, 107, 105, 112, 115 ]
+    → (track : List ℕ) × (sequence : ℕ) × (it ≡ Skip track sequence) × AllBytes track × IsTrack track
+      × (sequence ≤ id_max) × (encoded false track ++ 47 ∷ digits 19 sequence ≡ rest)
+skip_found BroadcastEnd text folder rest _ _ is cut clean _ = absurd (shape BroadcastEnd folder rest clean (is ∙ cut))
+skip_found (Track track of) text folder rest _ _ is cut clean skips =
+    absurd (no_dot track [ 115, 107, 105, 112, 115 ] ((shape (Track track of) folder rest clean (is ∙ cut)).0 ∙ skips))
+skip_found (Skip track sequence) text folder rest bytes (named, small) is cut clean _ =
+    (track, sequence, refl, bytes, named, small, (shape (Skip track sequence) folder rest clean (is ∙ cut)).1)
+
+-- And its parts, when it is split again.
+pub skip_split : (track : List ℕ) (sequence : ℕ) (rest folder last : List ℕ)
+    → encoded false track ++ 47 ∷ digits 19 sequence ≡ rest → rest ≡ folder ++ 47 ∷ last → has_slash folder ≡ false
+    → (encoded false track ≡ folder) × (digits 19 sequence ≡ last)
+skip_split track sequence rest folder last is cut clean =
+    same_split (encoded false track) (digits 19 sequence) folder last (encoded_clean track) clean (is ∙ cut)
+
+pub skip_unsplit : (track : List ℕ) (sequence : ℕ) (rest : List ℕ)
+    → encoded false track ++ 47 ∷ digits 19 sequence ≡ rest → has_slash rest ≡ false → ⊥
+skip_unsplit track sequence rest is none =
+    grind_qf only (ap has_slash is, none, slash_there (encoded false track) (digits 19 sequence))
+
+same_length : (a b c d : List ℕ) → length a ≡ length c → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
+same_length a b c d long is =
+    let front = sym (take_left a b) ∙ ap (take (length a)) is ∙ ap (λ n. take n (c ++ d)) long ∙ take_left c d in
+    let back = sym (drop_left a b) ∙ ap (drop (length a)) is ∙ ap (λ n. drop n (c ++ d)) long ∙ drop_left c d in
+    (front, back)
+
+pub name_found : (it : key-Name) (text group frame : List ℕ) (dash : ℕ) → IsName it → name it ≡ text
+    → text ≢ name Info → text ≢ name End → length group ≡ 19 → text ≡ group ++ dash ∷ frame
+    → (start : key-Start) × (it ≡ Object start) × IsStart start × (dash ≡ 45) × (digits 19 start.group ≡ group)
+      × (digits 19 start.frame ≡ frame)
+name_found Info text _ _ _ _ is other _ _ _ = absurd (other (sym is))
+name_found End text _ _ _ _ is _ other _ _ = absurd (other (sym is))
+name_found (Object start) text group frame dash small is _ _ long cut =
+    let parts = same_length (digits 19 start.group) (45 ∷ digits 19 start.frame) group (dash ∷ frame)
+      (length_digits 19 start.group ∙ sym long) (is ∙ cut) in
+    (start, refl, small, grind_qf only parts.1, parts.0, grind_qf only parts.1)
+
+-- The same, of what `parse_name` has split.
+pub object_found : (it : key-Name) (text group rest frame : List ℕ) (dash : ℕ) → IsName it → name it ≡ text
+    → text ≢ name Info → text ≢ name End → 19 ≤ length text → group ≡ take 19 text → rest ≡ drop 19 text → rest ≡ dash ∷ frame
+    → (start : key-Start) × (it ≡ Object start) × IsStart start × (dash ≡ 45) × (digits 19 start.group ≡ group)
+      × (digits 19 start.frame ≡ frame)
+object_found it text group rest frame dash small is info end long front back first =
+    let whole : take 19 text ++ drop 19 text ≡ text = take-append-drop 19 text in
+    name_found it text group frame dash small is info end (ap length front ∙ length-take_of_le 19 text long)
+      (grind_qf only (whole, front, back, first))
+
+pub object_written : (start : key-Start) (text frame : List ℕ) → digits 19 start.group ≡ take 19 text → digits 19 start.frame ≡ frame
+    → drop 19 text ≡ 45 ∷ frame → start_name start ≡ text
+object_written start text frame group last rest = grind_qf only (take-append-drop 19 text, group, last, rest)
+
+pub same_start : (a b : key-Start) → a.group ≡ b.group → a.frame ≡ b.frame → a ≡ b
+same_start a b group frame = grind_qf only (group, frame)
+
+pub slash-snoc : (front : List ℕ) (b : ℕ) → has_slash front ≡ false → b ≢ 47 → has_slash (front ++ [ b ]) ≡ false
+slash-snoc front b clean other = grind_qf only (slash-append front [ b ], clean, other)
+
+-- One more digit of a number that has few enough.
+pub ten : (at value digit : ℕ) → at < 19 → value < 10 ^ at → digit < 10 → value * 10 + digit < 10 ^ 19
+ten at value digit inside small last =
+    let power : (n k : ℕ) → 10 ^ n ≤ 10 ^ (n + k) = powers in
+    let full : at + (18 - at) ≡ 18 = omega inside in
+    let whole : 10 ^ (at + (18 - at)) ≡ 10 ^ 18 = ap (λ n. 10 ^ n) full in
+    let most : 10 ^ at ≤ 10 ^ 18 = omega (power at (18 - at), whole) in
+    omega (most, small, last)
+  where
+    powers : (n k : ℕ) → 10 ^ n ≤ 10 ^ (n + k)
+    powers n zero = grind
+    powers n (suc k) =
+        let next : n + suc k ≡ suc (n + k) = omega in
+        let up : 10 ^ (n + suc k) ≡ 10 * 10 ^ (n + k) = ap (λ m. 10 ^ m) next ∙ grind in
+        omega (powers n k, up)
+
+pub more_digits : (at value digit : ℕ) → digit < 10 → value < 10 ^ at
+    → (value * 10 + digit < 10 ^ (at + 1)) × (digits (at + 1) (value * 10 + digit) ≡ digits at value ++ [ 48 + digit ])
+more_digits at value digit small below =
+    let up : 10 ^ (at + 1) ≡ 10 * 10 ^ at = grind in
+    let one : at + 1 ≡ suc at = omega in
+    let tens : (value * 10 + digit) / 10 ≡ value = omega small in
+    let ones : (value * 10 + digit) % 10 ≡ digit = omega small in
+    ( omega (up, below, small),
+      ap (λ n. digits n (value * 10 + digit)) one
+        ∙ ap (λ n. digits at n ++ [ 48 + (value * 10 + digit) % 10 ]) tens
+        ∙ ap (λ n. digits at value ++ [ 48 + n ]) ones )

@@ -1,0 +1,895 @@
+public_fn kodecs_h265::cases::stream {
+    parameter "&[u8]"
+    result "Trace" "kodecs_h265::trace::Trace"
+}
+public_fn kodecs_h265::cases::stream_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type kodecs_h265::error::ParseError {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Eof" unit
+    variant "Golomb" unit
+    variant "Range" tuple
+    field "0" "i64" private
+    field "1" "i64" private
+    field "2" "i64" private
+    variant "Fit" tuple
+    field "0" "i64" private
+    variant "Invalid" tuple
+    field "0" "&'static str" private
+    variant "Unsupported" tuple
+    field "0" "&'static str" private
+    variant "NalType" tuple
+    field "0" "u8" private
+    variant "MissingSps" tuple
+    field "0" "u8" private
+    variant "MissingPps" tuple
+    field "0" "u8" private
+    variant "Budget" unit
+    variant "Level" unit
+    send
+    sync
+    drop "kodecs_h265::error::ParseError::impl-Drop::drop"
+}
+public_fn kodecs_h265::error::ensure {
+    parameter "bool"
+    parameter "&'static str"
+    result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
+    clause "ensures"
+}
+public_type kodecs_h265::nal::Nalu {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "kind" "u8" private
+    field "layer" "u8" private
+    field "temporal_id" "u8" private
+    field "data" "&'a [u8]" private
+    ghost "header"
+    send
+    sync
+    drop "kodecs_h265::nal::Nalu::impl-Drop::drop"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::new" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    parameter "&'a [u8]"
+    parameter "usize"
+    result "Result<Nalu<'a>, ParseError>" "kodecs_h265::nal::Nalu" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::kind" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "u8"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::layer" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "u8"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::temporal_id" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "u8"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::data" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "&'a [u8]"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::payload" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "&'a [u8]"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::is_irap" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "bool"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::is_idr" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "bool"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::is_slice" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    result "bool"
+}
+public_fn "kodecs_h265::nal::impl-Nalu-a::expect" {
+    on "Nalu<'a>" "kodecs_h265::nal::Nalu"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Nalu"
+    parameter "u8"
+    result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
+}
+public_type kodecs_h265::nal::Units {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "rest" "&'a [u8]" private
+    send
+    sync
+    drop "kodecs_h265::nal::Units::impl-Drop::drop"
+}
+public_fn "kodecs_h265::nal::impl-Units-a::new" {
+    on "Units<'a>" "kodecs_h265::nal::Units"
+    on_lifetime "'a"
+    parameter "&'a [u8]"
+    result "Units<'a>" "kodecs_h265::nal::Units"
+}
+public_fn "kodecs_h265::nal::impl-Units-a::left" {
+    on "Units<'a>" "kodecs_h265::nal::Units"
+    on_lifetime "'a"
+    receiver "&self" "kodecs_h265::nal::Units"
+    result "usize"
+    clause "ensures"
+}
+public_fn "kodecs_h265::nal::impl-Units-a::next" {
+    on "Units<'a>" "kodecs_h265::nal::Units"
+    on_lifetime "'a"
+    receiver "&mut self" "kodecs_h265::nal::Units"
+    parameter "usize"
+    result "Result<Option<Nalu<'a>>, ParseError>" "kodecs_h265::nal::Nalu" "kodecs_h265::error::ParseError"
+    clause "ensures"
+}
+public_fn kodecs_h265::nal::unescape {
+    parameter "&[u8]"
+    result "(Vec<u8>, bool)" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn kodecs_h265::nal::unescape_all {
+    parameter "&[u8]"
+    result "Result<Vec<u8>, ParseError>" "alloc::vec::Vec" "kodecs_h265::error::ParseError"
+}
+public_fn kodecs_h265::nal::escapes_before {
+    parameter "&[u8]"
+    parameter "u32"
+    result "u32"
+}
+public_type kodecs_h265::parser::Parser {
+    derive "Drop"
+    field "max_bytes" "usize" private
+    field "vps" "BTreeMap<u8, Vps>" private
+    field "sps" "BTreeMap<u8, Sps>" private
+    field "pps" "BTreeMap<u8, Stored>" private
+    send
+    sync
+    drop "kodecs_h265::parser::Parser::impl-Drop::drop"
+}
+public_fn "kodecs_h265::parser::impl-Parser::new" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    parameter "usize"
+    result "Parser" "kodecs_h265::parser::Parser"
+}
+public_fn "kodecs_h265::parser::impl-Parser::vps" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    receiver "&self" "kodecs_h265::parser::Parser"
+    parameter "u8"
+    result "Option<&Vps>" "kodecs_h265::vps::Vps"
+}
+public_fn "kodecs_h265::parser::impl-Parser::sps" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    receiver "&self" "kodecs_h265::parser::Parser"
+    parameter "u8"
+    result "Option<&Sps>" "kodecs_h265::sps::Sps"
+}
+public_fn "kodecs_h265::parser::impl-Parser::pps" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    receiver "&self" "kodecs_h265::parser::Parser"
+    parameter "u8"
+    result "Option<&Pps>" "kodecs_h265::pps::Pps"
+}
+public_fn "kodecs_h265::parser::impl-Parser::parse_vps" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    receiver "&mut self" "kodecs_h265::parser::Parser"
+    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::parser::impl-Parser::parse_sps" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    receiver "&mut self" "kodecs_h265::parser::Parser"
+    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::parser::impl-Parser::parse_pps" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    receiver "&mut self" "kodecs_h265::parser::Parser"
+    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::parser::impl-Parser::parse_slice" {
+    on "Parser" "kodecs_h265::parser::Parser"
+    receiver "&mut self" "kodecs_h265::parser::Parser"
+    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    result "Result<SliceHeader, ParseError>" "kodecs_h265::slice::SliceHeader" "kodecs_h265::error::ParseError"
+}
+public_type kodecs_h265::pps::Deblocking {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "disabled" "bool" public
+    field "beta_offset_div2" "i8" public
+    field "tc_offset_div2" "i8" public
+    send
+    sync
+    drop "kodecs_h265::pps::Deblocking::impl-Drop::drop"
+}
+public_fn "kodecs_h265::pps::impl-Deblocking::read" {
+    on "Deblocking" "kodecs_h265::pps::Deblocking"
+    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    result "Result<Deblocking, ParseError>" "kodecs_h265::pps::Deblocking" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::pps::impl-Deblocking::put" {
+    on "Deblocking" "kodecs_h265::pps::Deblocking"
+    receiver "&self" "kodecs_h265::pps::Deblocking"
+    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+}
+public_type kodecs_h265::pps::Pps {
+    derive "Drop"
+    field "id" "u8" private invariant
+    field "sps" "u8" private invariant
+    field "dependent_slices" "bool" private
+    field "output_flag" "bool" private
+    field "extra_slice_bits" "u8" private
+    field "sign_data_hiding" "bool" private
+    field "cabac_init" "bool" private
+    field "inter" "Inter" private
+    field "qp" "Qp" private
+    field "slice_chroma_qp_offsets" "bool" private
+    field "weighted_pred" "bool" private
+    field "weighted_bipred" "bool" private
+    field "transquant_bypass" "bool" private
+    field "entropy_sync" "bool" private
+    field "tiles" "Tiles" private
+    field "loop_filter_across_slices" "bool" private
+    field "deblocking_control" "bool" private
+    field "deblocking_override" "bool" private
+    field "deblocking" "Deblocking" private
+    field "scaling_present" "bool" private
+    field "scaling" "ScalingLists" private
+    field "lists_modification" "bool" private
+    field "log2_parallel_merge_minus2" "u8" private
+    field "slice_header_extension" "bool" private
+    field "extensions" "Extensions" private
+    ghost "name"
+    ghost "of"
+    send
+    sync
+    drop "kodecs_h265::pps::Pps::impl-Drop::drop"
+}
+public_fn "kodecs_h265::pps::impl-Pps::id" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::sps" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::dependent_slices" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::output_flag" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::extra_slice_bits" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "u8"
+}
+public_fn "kodecs_h265::pps::impl-Pps::cabac_init" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::l0_active_minus1" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::l1_active_minus1" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::depth_qp_offset" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "i32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::init_qp" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "i32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::cb_qp_offset" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "i32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::cr_qp_offset" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "i32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::slice_chroma_qp_offsets" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::weighted_pred" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::weighted_bipred" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::entropy_sync" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::tiles" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::tile_columns" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "u32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::tile_rows" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "u32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::pps::impl-Pps::loop_filter_across_slices" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::deblocking_override" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::deblocking" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "Deblocking" "kodecs_h265::pps::Deblocking"
+}
+public_fn "kodecs_h265::pps::impl-Pps::lists_modification" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::slice_header_extension" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::chroma_qp_offsets" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::slice_act_qp_offsets" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::curr_pic_ref" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    result "bool"
+}
+public_fn "kodecs_h265::pps::impl-Pps::peek_id" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    parameter "&[u8]"
+    result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::pps::impl-Pps::read" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter "u8"
+    parameter "&Sps" "kodecs_h265::sps::Sps"
+    result "Result<Pps, ParseError>" "kodecs_h265::pps::Pps" "kodecs_h265::error::ParseError"
+    clause "requires"
+}
+public_fn "kodecs_h265::pps::impl-Pps::finish" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    parameter "BitReader<'_>" "kodecs_h265::bits::BitReader"
+    result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::pps::impl-Pps::put" {
+    on "Pps" "kodecs_h265::pps::Pps"
+    receiver "&self" "kodecs_h265::pps::Pps"
+    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+}
+public_type kodecs_h265::slice::SliceHeader {
+    derive "Clone"
+    derive "Drop"
+    field "first_in_pic" "bool" private
+    field "no_output_of_prior_pics" "bool" private
+    field "pps" "u8" private
+    field "dependent" "bool" private
+    field "address" "u32" private
+    field "independent" "Independent" private
+    field "offset_len_minus1" "u8" private
+    field "entry_points" "Vec<u32>" private
+    field "bits" "u32" private
+    field "escapes" "u32" private
+    send
+    sync
+    drop "kodecs_h265::slice::SliceHeader::impl-Drop::drop"
+}
+public_fn "kodecs_h265::slice::impl-SliceHeader::is_dependent" {
+    on "SliceHeader" "kodecs_h265::slice::SliceHeader"
+    receiver "&self" "kodecs_h265::slice::SliceHeader"
+    result "bool"
+}
+public_fn "kodecs_h265::slice::impl-SliceHeader::inherit" {
+    on "SliceHeader" "kodecs_h265::slice::SliceHeader"
+    receiver "&mut self" "kodecs_h265::slice::SliceHeader"
+    parameter "&SliceHeader" "kodecs_h265::slice::SliceHeader"
+}
+public_fn "kodecs_h265::slice::impl-SliceHeader::read" {
+    on "SliceHeader" "kodecs_h265::slice::SliceHeader"
+    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter "&Sps" "kodecs_h265::sps::Sps"
+    parameter "&Pps" "kodecs_h265::pps::Pps"
+    result "Result<SliceHeader, ParseError>" "kodecs_h265::slice::SliceHeader" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::slice::impl-SliceHeader::put" {
+    on "SliceHeader" "kodecs_h265::slice::SliceHeader"
+    receiver "&self" "kodecs_h265::slice::SliceHeader"
+    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+}
+public_type kodecs_h265::sps::Format {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "chroma_format_idc" "u8" private
+    field "separate_colour_planes" "bool" private
+    field "width" "u16" private invariant
+    field "height" "u16" private invariant
+    field "has_window" "bool" private
+    field "window" "[u32; 4]" private
+    field "depth_luma_minus8" "u8" private invariant
+    field "depth_chroma_minus8" "u8" private invariant
+    ghost "wide"
+    ghost "high"
+    ghost "deep"
+    send
+    sync
+    drop "kodecs_h265::sps::Format::impl-Drop::drop"
+}
+public_fn "kodecs_h265::sps::impl-Format::separate_colour_planes" {
+    on "Format" "kodecs_h265::sps::Format"
+    receiver "&self" "kodecs_h265::sps::Format"
+    result "bool"
+}
+public_fn "kodecs_h265::sps::impl-Format::chroma" {
+    on "Format" "kodecs_h265::sps::Format"
+    receiver "&self" "kodecs_h265::sps::Format"
+    result "u8"
+}
+public_fn "kodecs_h265::sps::impl-Format::depth_luma_minus8" {
+    on "Format" "kodecs_h265::sps::Format"
+    receiver "&self" "kodecs_h265::sps::Format"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Format::depth_chroma_minus8" {
+    on "Format" "kodecs_h265::sps::Format"
+    receiver "&self" "kodecs_h265::sps::Format"
+    result "u8"
+    clause "ensures"
+}
+public_type kodecs_h265::sps::Blocks {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "min_coding_minus3" "u8" private invariant
+    field "coding_range" "u8" private invariant
+    field "min_transform_minus2" "u8" private invariant
+    field "transform_range" "u8" private invariant
+    field "max_depth_inter" "u8" private
+    field "max_depth_intra" "u8" private
+    field "columns" "u32" private invariant
+    field "rows" "u32" private invariant
+    ghost "coding"
+    ghost "transform"
+    ghost "wide"
+    ghost "high"
+    send
+    sync
+    drop "kodecs_h265::sps::Blocks::impl-Drop::drop"
+}
+public_fn "kodecs_h265::sps::impl-Blocks::coding_range" {
+    on "Blocks" "kodecs_h265::sps::Blocks"
+    receiver "&self" "kodecs_h265::sps::Blocks"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Blocks::tree" {
+    on "Blocks" "kodecs_h265::sps::Blocks"
+    receiver "&self" "kodecs_h265::sps::Blocks"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Blocks::max_transform" {
+    on "Blocks" "kodecs_h265::sps::Blocks"
+    receiver "&self" "kodecs_h265::sps::Blocks"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Blocks::columns" {
+    on "Blocks" "kodecs_h265::sps::Blocks"
+    receiver "&self" "kodecs_h265::sps::Blocks"
+    result "u32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Blocks::rows" {
+    on "Blocks" "kodecs_h265::sps::Blocks"
+    receiver "&self" "kodecs_h265::sps::Blocks"
+    result "u32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Blocks::count" {
+    on "Blocks" "kodecs_h265::sps::Blocks"
+    receiver "&self" "kodecs_h265::sps::Blocks"
+    result "u32"
+    clause "ensures"
+}
+public_type kodecs_h265::sps::LongTerm {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "present" "bool" private
+    field "count" "u8" private invariant
+    field "lsbs" "[u32; 32]" private
+    field "used" "[bool; 32]" private
+    ghost "few"
+    send
+    sync
+    drop "kodecs_h265::sps::LongTerm::impl-Drop::drop"
+}
+public_fn "kodecs_h265::sps::impl-LongTerm::present" {
+    on "LongTerm" "kodecs_h265::sps::LongTerm"
+    receiver "&self" "kodecs_h265::sps::LongTerm"
+    result "bool"
+}
+public_fn "kodecs_h265::sps::impl-LongTerm::count" {
+    on "LongTerm" "kodecs_h265::sps::LongTerm"
+    receiver "&self" "kodecs_h265::sps::LongTerm"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-LongTerm::picture" {
+    on "LongTerm" "kodecs_h265::sps::LongTerm"
+    receiver "&self" "kodecs_h265::sps::LongTerm"
+    parameter "u8"
+    result "(u32, bool)"
+    clause "requires"
+}
+public_type kodecs_h265::sps::Palette {
+    derive "Drop"
+    field "luma" "Vec<u16>" private
+    field "cb" "Vec<u16>" private
+    field "cr" "Vec<u16>" private
+    send
+    sync
+    drop "kodecs_h265::sps::Palette::impl-Drop::drop"
+}
+public_fn "kodecs_h265::sps::impl-Palette::empty" {
+    on "Palette" "kodecs_h265::sps::Palette"
+    result "Palette" "kodecs_h265::sps::Palette"
+}
+public_fn "kodecs_h265::sps::impl-Palette::read" {
+    on "Palette" "kodecs_h265::sps::Palette"
+    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter "u8"
+    parameter "bool"
+    parameter "u8"
+    parameter "u8"
+    result "Result<Palette, ParseError>" "kodecs_h265::sps::Palette" "kodecs_h265::error::ParseError"
+    clause "requires"
+}
+public_fn "kodecs_h265::sps::impl-Palette::put" {
+    on "Palette" "kodecs_h265::sps::Palette"
+    receiver "&self" "kodecs_h265::sps::Palette"
+    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+}
+public_type kodecs_h265::sps::Sps {
+    derive "Drop"
+    field "vps" "u8" private
+    field "max_sub_layers_minus1" "u8" private
+    field "temporal_id_nesting" "bool" private
+    field "ptl" "ProfileTierLevel" private
+    field "id" "u8" private invariant
+    field "format" "Format" private
+    field "poc_bits_minus4" "u8" private invariant
+    field "ordering_present" "bool" private
+    field "ordering" "Ordering" private
+    field "blocks" "Blocks" private
+    field "scaling_enabled" "bool" private
+    field "scaling_present" "bool" private
+    field "scaling" "ScalingLists" private
+    field "asymmetric_motion_partitions" "bool" private
+    field "sample_adaptive_offset" "bool" private
+    field "pcm" "Pcm" private
+    field "sets" "Vec<RefPicSet>" private invariant
+    field "long_term" "LongTerm" private
+    field "temporal_mvp" "bool" private
+    field "strong_intra_smoothing" "bool" private
+    field "vui" "Option<Vui>" private
+    field "extensions" "Extensions" private
+    ghost "name"
+    ghost "poc"
+    ghost "few_sets"
+    send
+    sync
+    drop "kodecs_h265::sps::Sps::impl-Drop::drop"
+}
+public_fn "kodecs_h265::sps::impl-Sps::id" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Sps::format" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "&Format" "kodecs_h265::sps::Format"
+}
+public_fn "kodecs_h265::sps::impl-Sps::blocks" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "&Blocks" "kodecs_h265::sps::Blocks"
+}
+public_fn "kodecs_h265::sps::impl-Sps::poc_bits" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "u32"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Sps::max_pics" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Sps::scaling_enabled" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "bool"
+}
+public_fn "kodecs_h265::sps::impl-Sps::scaling" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "ScalingLists" "kodecs_h265::scaling::ScalingLists"
+}
+public_fn "kodecs_h265::sps::impl-Sps::sample_adaptive_offset" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "bool"
+}
+public_fn "kodecs_h265::sps::impl-Sps::sets" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "&[RefPicSet]" "kodecs_h265::rps::RefPicSet"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Sps::long_term" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "&LongTerm" "kodecs_h265::sps::LongTerm"
+}
+public_fn "kodecs_h265::sps::impl-Sps::temporal_mvp" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "bool"
+}
+public_fn "kodecs_h265::sps::impl-Sps::motion_vector_resolution_control_idc" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "u8"
+}
+public_fn "kodecs_h265::sps::impl-Sps::max_palette_predictor" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Sps::weight_offsets" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    parameter "u8"
+    result "i32"
+    clause "requires"
+    clause "ensures"
+}
+public_fn "kodecs_h265::sps::impl-Sps::parse" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter "bool"
+    result "Result<Sps, ParseError>" "kodecs_h265::sps::Sps" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::sps::impl-Sps::peek_id" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    parameter "&[u8]"
+    result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::sps::impl-Sps::put" {
+    on "Sps" "kodecs_h265::sps::Sps"
+    receiver "&self" "kodecs_h265::sps::Sps"
+    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+}
+public_type kodecs_h265::trace::Trace {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    send
+    sync
+    drop "kodecs_h265::trace::Trace::impl-Drop::drop"
+}
+public_fn "kodecs_h265::trace::impl-Trace::new" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    result "Trace" "kodecs_h265::trace::Trace"
+}
+public_fn "kodecs_h265::trace::impl-Trace::bytes" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&self" "kodecs_h265::trace::Trace"
+    result "&[u8]"
+}
+public_fn "kodecs_h265::trace::impl-Trace::flag" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "bool"
+}
+public_fn "kodecs_h265::trace::impl-Trace::byte" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "u8"
+}
+public_fn "kodecs_h265::trace::impl-Trace::number" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "u32"
+}
+public_fn "kodecs_h265::trace::impl-Trace::signed" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "i64"
+}
+public_fn "kodecs_h265::trace::impl-Trace::slice" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "&[u8]"
+}
+public_fn "kodecs_h265::trace::impl-Trace::flags" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "&[bool]"
+}
+public_fn "kodecs_h265::trace::impl-Trace::numbers" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "&[u32]"
+}
+public_fn "kodecs_h265::trace::impl-Trace::words" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "&[u16]"
+}
+public_fn "kodecs_h265::trace::impl-Trace::error" {
+    on "Trace" "kodecs_h265::trace::Trace"
+    receiver "&mut self" "kodecs_h265::trace::Trace"
+    parameter "ParseError" "kodecs_h265::error::ParseError"
+}
+public_type kodecs_h265::vps::Ordering {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "max_dec_pic_buffering_minus1" "[u8; 7]" private
+    field "max_num_reorder" "[u8; 7]" private
+    field "max_latency_increase_plus1" "[u32; 7]" private
+    field "max_pics" "u8" private invariant
+    ghost "few"
+    send
+    sync
+    drop "kodecs_h265::vps::Ordering::impl-Drop::drop"
+}
+public_fn "kodecs_h265::vps::impl-Ordering::max_pics" {
+    on "Ordering" "kodecs_h265::vps::Ordering"
+    receiver "&self" "kodecs_h265::vps::Ordering"
+    result "u8"
+    clause "ensures"
+}
+public_fn "kodecs_h265::vps::impl-Ordering::read" {
+    on "Ordering" "kodecs_h265::vps::Ordering"
+    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter "usize"
+    parameter "bool"
+    parameter "&'static str"
+    parameter "&'static str"
+    result "Result<Ordering, ParseError>" "kodecs_h265::vps::Ordering" "kodecs_h265::error::ParseError"
+    clause "requires"
+}
+public_fn "kodecs_h265::vps::impl-Ordering::put" {
+    on "Ordering" "kodecs_h265::vps::Ordering"
+    receiver "&self" "kodecs_h265::vps::Ordering"
+    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+}
+public_type kodecs_h265::vps::Vps {
+    derive "Drop"
+    field "id" "u8" private
+    field "base_layer_internal" "bool" private
+    field "base_layer_available" "bool" private
+    field "max_layers_minus1" "u8" private
+    field "max_sub_layers_minus1" "u8" private
+    field "temporal_id_nesting" "bool" private
+    field "ptl" "ProfileTierLevel" private
+    field "ordering_present" "bool" private
+    field "ordering" "Ordering" private
+    field "max_layer_id" "u8" private
+    field "num_layer_sets_minus1" "u16" private
+    field "timing" "Option<Timing>" private
+    field "hrds" "Vec<LayerSetHrd>" private
+    field "extension" "bool" private
+    send
+    sync
+    drop "kodecs_h265::vps::Vps::impl-Drop::drop"
+}
+public_fn "kodecs_h265::vps::impl-Vps::id" {
+    on "Vps" "kodecs_h265::vps::Vps"
+    receiver "&self" "kodecs_h265::vps::Vps"
+    result "u8"
+}
+public_fn "kodecs_h265::vps::impl-Vps::parse" {
+    on "Vps" "kodecs_h265::vps::Vps"
+    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    result "Result<Vps, ParseError>" "kodecs_h265::vps::Vps" "kodecs_h265::error::ParseError"
+}
+public_fn "kodecs_h265::vps::impl-Vps::put" {
+    on "Vps" "kodecs_h265::vps::Vps"
+    receiver "&self" "kodecs_h265::vps::Vps"
+    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+}

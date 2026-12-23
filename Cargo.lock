@@ -266,6 +266,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs_h265"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "kodecs_rtmp_wire"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kongest"
 version = "0.0.0"
 dependencies = [
@@ -352,6 +366,13 @@ dependencies = [
  "serde",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "moq_archive"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

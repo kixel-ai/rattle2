@@ -112,19 +112,23 @@ comb mode:
 moq patch what:
     quest gate generated/kongest/moq.sh {{ patch }} {{ what }}
 
-# Compare the ported sources with one snapshot of moq main (commit, blob ID, path).
+# Compare the ported sources with one snapshot each of moq's and kodecs' main (commit, blob ID, path).
 drift:
     #!/usr/bin/env bash
     set -euo pipefail
-    head=$(gh api repos/moq-dev/moq/commits/main --jq .sha)
     changed=0
-    while read -r base blob path; do
-        current=$(gh api "repos/moq-dev/moq/contents/$path?ref=$head" --jq .sha)
-        if [[ "$current" != "$blob" ]]; then
-            echo "$path changed between $base and $head" >&2
-            changed=1
-        fi
-    done <rattle/moq.tsv
+    for repo in moq kodecs; do
+        head=$(gh api "repos/moq-dev/$repo/commits/main" --jq .sha)
+        while read -r base blob path; do
+            if ! current=$(gh api "repos/moq-dev/$repo/contents/$path?ref=$head" --jq .sha); then
+                echo "$repo's $path is gone in $head, or GitHub didn't answer" >&2
+                changed=1
+            elif [[ "$current" != "$blob" ]]; then
+                echo "$repo's $path changed between $base and $head" >&2
+                changed=1
+            fi
+        done <"rattle/$repo.tsv"
+    done
     exit "$changed"
 
 # Check the native path contracts and theorems with the pinned Rattle.
@@ -150,6 +154,23 @@ wire-record:
 wire-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
+
+# Compare rattle/moq_archive with moq's own archive, on this many random inputs of each kind. It gets moq from GitHub.
+archive count="500000":
+    parity/archive/fetch.sh
+    ARCHIVE_COUNT={{ count }} quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity -- --nocapture
+
+# Record what moq's own archive answers, which `just ci` compares with rattle/moq_archive. Then run `just mir moq_archive`.
+archive-record:
+    parity/archive/fetch.sh
+    rm -rf .tmp/archive/answers
+    mkdir -p .tmp/archive/answers
+    ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
+    cat .tmp/archive/answers/* >rattle/moq_archive/moq.txt
+
+# Check that Rattle refuses planted bugs in rattle/moq_archive. `just mir moq_archive` proves it.
+archive-bugs: toolchain
+    quest gate python3 -I rattle/moq_archive/bugs.py
 
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
@@ -250,6 +271,25 @@ kuic-base-bugs: toolchain
 # Check that Rattle refuses planted bugs in rattle/kuic_buffer. `just mir kuic_buffer` proves it.
 kuic-buffer-bugs: toolchain
     quest gate python3 -I rattle/rounds.py kuic_buffer
+
+# Compare rattle/kodecs_h265 and rattle/kodecs_rtmp_wire with kodecs' own crates, on random inputs for this many seconds. It gets kodecs from GitHub.
+kodecs seconds="20":
+    parity/kodecs/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs/Cargo.toml -- {{ seconds }}
+
+# Record what kodecs' own crates answer, which `just ci` compares with ours. Then run `just mir kodecs_h265 kodecs_rtmp_wire`.
+kodecs-record:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    parity/kodecs/fetch.sh
+    for crate in kodecs_h265 kodecs_rtmp_wire; do
+        quest gate cargo run --profile fuzz --manifest-path parity/kodecs/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
+        mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
+    done
+
+# Check that Rattle refuses planted bugs in rattle/kodecs_h265 and rattle/kodecs_rtmp_wire. `just mir` proves them.
+kodecs-bugs *crates: toolchain
+    quest gate python3 -I rattle/kodecs_bugs.py {{ crates }}
 
 # Compare rattle/kuic_wire with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-wire count="2000000":

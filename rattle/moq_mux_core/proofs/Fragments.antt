@@ -1,0 +1,107 @@
+-- A fragment's samples have their bytes in the `mdat`, and no two share one.
+from RattleGenerated.Prelude use ThisTarget
+mod Fragments ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], false, inl, inr, length, refl, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.moq_mux_core.crate.needs use
+    fmp4-impl-Fragment-sample-returns-then-index-len-goal, fmp4-place-samples-preserved-goal, fmp4-stamp-samples-preserved-goal
+from Rattle.moq_mux_core.specs use AllApart, Apart, Found, Inside, SamePayloads
+from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample
+from Rattle.rangemap.specs use Runs, covers
+from native.List use get_elem?, get_elem?-eq-none
+from std.Path use subst, sym, ◌∙◌
+
+-- ---- A list with one more
+
+pushed : {A : Type 0} (list : List A) (x : A) (i : ℕ) {it : A} → get_elem? (list ++ [ x ]) i ≡ Some it
+    → (get_elem? list i ≡ Some it) ⊎ ((i ≡ length list) × (x ≡ it))
+pushed [] x zero found = inr (refl, grind only found)
+pushed [] x (suc i) found = absurd (grind only found)
+pushed (_ ∷ _) x zero found = inl found
+pushed (_ ∷ rest) x (suc i) found =
+    elim (pushed rest x i found) [ inl it ↦ inl it | inr it ↦ inr (omega it.0, it.1) ]
+
+-- ---- The bytes that are taken
+
+found_push : (mdat : Span) (old new : Runs (Unit {0})) (all : List Placed) (x : Placed)
+    → ((key : ℕ) → covers old key ≡ true → covers new key ≡ true)
+    → Inside mdat x.payload
+    → ((key : ℕ) → x.payload.start ≤ key → key < x.payload.end → covers new key ≡ true)
+    → Found mdat old all → Found mdat new (all ++ [ x ])
+found_push mdat old new all x keeps inside taken found i it at =
+    elim (pushed all x i at) [
+      inl was ↦ let had = found i it was in (had.0, λ key from to. keeps key (had.1 key from to))
+      | inr is ↦ subst (λ (p : Placed). Inside mdat p.payload
+          × ((key : ℕ) → p.payload.start ≤ key → key < p.payload.end → covers new key ≡ true)) is.1 (inside, taken)
+    ]
+
+-- If they shared a byte, it would be the first one of either.
+free_is_apart : (runs : Runs (Unit {0})) (one two : Span) → one.start < one.end → two.start < two.end
+    → ((key : ℕ) → one.start ≤ key → key < one.end → covers runs key ≡ true)
+    → ((key : ℕ) → two.start ≤ key → key < two.end → covers runs key ≡ false)
+    → Apart one two
+free_is_apart runs one two some_one some_two taken free =
+    let cases : ((one.end ≤ two.start) ⊎ (two.end ≤ one.start))
+        ⊎ (((one.start ≤ two.start) × (two.start < one.end)) ⊎ ((two.start ≤ one.start) × (one.start < two.end))) = omega in
+    elim cases [
+      inl apart ↦ apart
+      | inr (inl it) ↦ absurd (grind only (taken two.start it.0 it.1, free two.start omega some_two))
+      | inr (inr it) ↦ absurd (grind only (taken one.start omega some_one, free one.start it.0 it.1))
+    ]
+
+apart_push : (mdat : Span) (old : Runs (Unit {0})) (all : List Placed) (x : Placed)
+    → Inside mdat x.payload
+    → ((key : ℕ) → x.payload.start ≤ key → key < x.payload.end → covers old key ≡ false)
+    → Found mdat old all → AllApart all → AllApart (all ++ [ x ])
+apart_push mdat old all x inside free found apart i j one two at_i at_j before =
+    elim (pushed all x j at_j) [
+      inl was_j ↦ elim (pushed all x i at_i) [
+        inl was_i ↦ apart i j one two was_i was_j before
+        | inr is_i ↦ absurd (omega (is_i.0, at_bound all j was_j, before))
+      ]
+      | inr is_j ↦ elim (pushed all x i at_i) [
+        inl was_i ↦
+          let had = found i one was_i in
+          subst (λ (p : Placed). Apart one.payload p.payload) is_j.1
+            (free_is_apart old one.payload x.payload had.0.1 inside.1 had.1 free)
+        | inr is_i ↦ absurd (omega (is_i.0, is_j.0, before))
+      ]
+    ]
+
+pub fmp4-place-samples-preserved {𝓁} : fmp4-place-samples-preserved-goal {𝓁}
+fmp4-place-samples-preserved known =
+    let was = known.samples.invariant in
+    let x : Placed = record {
+      payload = known.new.result;
+      at = known.in_ok-ok_or.field-0;
+      duration = known.if-duration-eq0-2.value;
+      flags = known.unwrap_or-flags.result;
+    } in
+    let inside : Inside known.args.mdat x.payload = grind in
+    let taken : (key : ℕ) → x.payload.start ≤ key → key < x.payload.end → covers known.borrow-insert.new key ≡ true =
+      λ key from to. grind (known.insert.ensures.value key) in
+    let free : (key : ℕ) → x.payload.start ≤ key → key < x.payload.end → covers known.samples.taken key ≡ false =
+      λ key from to. grind in
+    let keeps : (key : ℕ) → covers known.samples.taken key ≡ true → covers known.borrow-insert.new key ≡ true =
+      λ key had. grind (known.insert.ensures.value key) in
+    let more = sym known.push.ensures.value in
+    (grind,
+     subst (Found known.args.mdat known.borrow-insert.new) more
+       (found_push known.args.mdat _ _ known.samples.placed x keeps inside taken was.1),
+     subst AllApart more (apart_push known.args.mdat _ known.samples.placed x inside free was.1 was.2))
+
+-- ---- The times
+
+pub fmp4-stamp-samples-preserved {𝓁} : fmp4-stamp-samples-preserved-goal {𝓁}
+fmp4-stamp-samples-preserved known i it at =
+    let at' = subst (λ l. get_elem? l i ≡ Some it) known.push.ensures.value at in
+    elim (pushed known.samples.samples _ i at') [
+      inl was ↦ known.samples.invariant i it was
+      | inr is ↦ grind
+    ]
+
+pub fmp4-impl-Fragment-sample-returns-then-index-len {𝓁} : fmp4-impl-Fragment-sample-returns-then-index-len-goal {𝓁}
+fmp4-impl-Fragment-sample-returns-then-index-len known = sym (get_elem?-eq-none known.args.self.now.samples omega)

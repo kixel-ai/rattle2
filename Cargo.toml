@@ -4,6 +4,7 @@ members = [
   "migrate",
   "mir2rs",
   "model",
+  "mux",
   "parity",
   "python",
   "slab",

@@ -383,6 +383,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_mux_core"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_route"
 version = "0.0.0"
 dependencies = [
@@ -594,6 +601,13 @@ dependencies = [
  "flate2",
  "getrandom",
  "moq_model",
+]
+
+[[package]]
+name = "rattle-mux"
+version = "0.0.0"
+dependencies = [
+ "moq_mux_core",
 ]
 
 [[package]]

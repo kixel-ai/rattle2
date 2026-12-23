@@ -11,10 +11,13 @@ Prove the single-source MoQ pipeline end-to-end by exporting a real proven Rattl
 - Measure and report: raw and gzipped `.wasm` size, boundary crossings per message/frame, bytes copied at the JS↔WASM and Python↔C boundaries, and any remaining `mir2rs` ↔ `rust2-ffi` friction points.
 - Clearly distinguish what is proven (Rattle MIR only) from what is tested (`mir2rs`, `rust2-ffi`, `wasm32`/Python runtime).
 
+## Required
+
+- [Export plain value structs, slice stand-ins, and richer boundary types in mir2rs](/quest/m4/mir2rs-rust2-boundary.md)
+
 ## Related
 
 - [Deduplicate generic MIR functions in mir2rs to shrink WASM bundles](/quest/m4/mir2rs-generic-dedup.md)
-- [Export plain value structs, slice stand-ins, and richer boundary types in mir2rs](/quest/m4/mir2rs-rust2-boundary.md)
 
 ## Hosts
 

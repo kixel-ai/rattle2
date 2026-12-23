@@ -2,13 +2,15 @@
 
 ## Goal
 
-Eliminate manual translation drift between `rattle/kixel_relay`'s Rattle routing rule and `moq`'s Agda `route-algebra` convergence proof by building a mechanical cross-check (and shared canonical rule/vector check) that fails whenever Rattle's route transition diverges from Agda's specification.
+Eliminate manual translation drift between `rattle/kixel_relay`'s Rattle routing rule and `moq`'s Agda `route-algebra` convergence proof by translating the Agda rule itself and proving the port's rule equal to it on every input, beyond the 649 recorded cases that `kixel-net-route` already checks.
 
 ## Plan
 
-- Inspect `moq`'s Agda `route-algebra` specification alongside `rattle/kixel_relay`'s Rattle transition functions and document every correspondence and assumption explicitly (separating what AnTT proves about Rattle MIR, what Agda proves about the abstract algebra, and what is mechanically checked across the gap).
-- Add a deterministic executable bridge (generating or extracting canonical transition vectors / checking the extracted Agda rule against Rattle's interpreter and `mir2rs` output on exhaustive small topologies and randomized route-change sequences) wired into a reproducible check script.
-- Plant a subtle route-preference/loop-handling discrepancy between the Rattle rule and the Agda spec and confirm the bridge catches it immediately.
+- Start from what `kixel-net-route` lands: `just route-algebra` writes the cases of `Vectors.agda` and `ClaimVectors.agda` as proofs that `just prove` checks, but our rule was still copied by hand. Don't build a second vector generator.
+- Document every remaining correspondence and assumption explicitly (separating what AnTT proves about Rattle MIR, what Agda proves about the abstract algebra, and what is mechanically checked across the gap).
+- Write AnTT definitions from `Route.agda` and `Claim.agda` by script, refusing any syntax it doesn't know, and prove that `rattle/kixel_route`'s rule equals them. If a definition can't be translated or the equality proven, compare the two exhaustively on small topologies instead, and say which part is only tested.
+- Decided 2026-12-22 (afk, /quest-afk): narrowed to this, since `kixel-net-route` came to include the vector check that this quest planned.
+- Plant a subtle route-preference/loop-handling discrepancy between the Rattle rule and the Agda spec outside the 649 cases, and confirm the bridge catches it.
 
 ## Required
 

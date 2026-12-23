@@ -10,6 +10,7 @@ Build and prove a minimal `MIR -> WebAssembly` compiler written in native Rattle
 - Prove `#![never_panics]`, `#[total]` compilation termination, valid LEB128/section-length framing invariants, and (as a stretch goal) semantic preservation for straight-line arithmetic/control-flow ops inside Rattle/AnTT.
 - Execute the emitted `.wasm` modules in `wasmtime` / Node V8 and compare every output bit-for-bit against Rattle's own interpreter across `spike`, `comb`, and a varint slice, plus confirm planted encoder/codegen bugs fail both Rattle proofs and differential execution.
 - Benchmark compile speed, `.wasm` byte size, and runtime speed against `mir2rs -> rustc -> wasm32-wasip1`, and write a clear findings report on whether expanding `mir2wasm` to full MoQ crates is viable.
+- Decided 2026-12-22 (afk, /quest-afk): this spike ships nothing. `mir2rs` stays the one backend, as the [port rules](/quest/README.md) say, and adopting `mir2wasm` would be a maintainer decision that changes them.
 
 ## Hosts
 

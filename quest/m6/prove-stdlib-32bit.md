@@ -7,8 +7,8 @@ Empirically test proving Rattle's own `core` and `alloc` standard libraries for 
 ## Plan
 
 - Inspect how Rattle's pinned stdlib (`core` and `alloc`) currently assumes 64-bit `pointer_size` (e.g. `#![targets]`, `usize` lemmas, `alloc` layout bounds) inside `rattle/sandbox.sh --offline`.
-- Attempt a 32-bit (`wasm32` / 32-bit `usize`) stdlib proof run, fixing or cataloging every failing lemma/assumption in `core` and `alloc` without altering Anthropic's trusted AnTT kernel.
-- If a 32-bit bundle proves cleanly, measure proof time, wire a gated `32-bit-proved` mode in `mir2rs` (comparing `swole sim` / QEMU instruction counts and `.wasm` size with unchecked vs checked 32-bit ops on `comb`, `rangemap`, `moq_wire`, and `slab`), and verify planted 32-bit overflow bugs are refused by Rattle!
+- Attempt a 32-bit (`wasm32` / 32-bit `usize`) stdlib proof run, cataloging every failing lemma/assumption in `core` and `alloc`. Patch a throwaway copy only to see what fails behind a blocker, and say in the catalog what the patch was.
+- Decided 2026-12-22 (afk, /quest-afk): only the unpatched, pinned `core` and `alloc` may justify unchecked 32-bit arithmetic, as the [port rules](/quest/README.md) say. If they prove cleanly, measure proof time, wire a gated `32-bit-proved` mode in `mir2rs` (comparing `swole sim` / QEMU instruction counts and `.wasm` size with unchecked vs checked 32-bit ops on `comb`, `rangemap`, `moq_wire`, and `slab`), and verify planted 32-bit overflow bugs are refused by Rattle. Otherwise `mir2rs` keeps its 32-bit checks.
 - Document exact proven vs tested boundaries and proof times in a report under `rattle/`.
 
 ## Hosts

@@ -11,6 +11,10 @@ Port and prove `kuic`'s peer-controlled out-of-order stream reassembly buffer an
 - Prove `send_buffer`'s acknowledged-range trimming, retransmission range tracking, and offset monotonicity without arithmetic overflow or out-of-bounds slices.
 - Plant overlap, off-by-one cursor, and byte-accounting bugs to confirm Rattle refuses them; translate via `mir2rs` (64-bit, `wasm32`, `armv7`), verify interpreter + ASan/Miri (zero leaks) + differential parity against `moq`'s `rs/kuic`, and track upstream files in `rattle/moq.tsv`.
 
+## Required
+
+- [Port and prove kuic varint and range_set in native Rattle](/quest/m5/kuic-wire-base.md)
+
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

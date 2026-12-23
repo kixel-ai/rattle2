@@ -1,0 +1,67 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wasm.crate.given use
+    leb-write_little_endian-given, leb-write_signed-given, leb-write_unsigned-given, module-impl-Module-export-given,
+    module-impl-Module-finish-given, section-write_locals-given, section-write_vals-given
+from Rattle.wasm.specs.Leb use digits, little_endian, opposite, same, signed_digits, unsigned
+from RattleGenerated.Prelude use Some, cond, length, ⊤, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
+from native.List use get_elem?
+
+-- What is below this takes as many more bytes at most, if one byte holds what is below `last`.
+abbrev pub limit : (last more : ℕ) → ℕ
+limit last zero = last
+limit last (suc more) = 128 * limit last more
+
+abbrev pub leb-write_unsigned {𝓁} : leb-write_unsigned-given {𝓁, _}
+leb-write_unsigned = record {
+  bytes = λ now.
+      (more : ℕ) × (now.value < limit 128 more)
+      × (now.out.old ++ digits more now.value ≡ now.args.out.old ++ unsigned now.args.value);
+  bytes-measure = λ now. now.value;
+}
+
+abbrev pub leb-write_signed {𝓁} : leb-write_signed-given {𝓁, _}
+leb-write_signed = record {
+  bytes = λ now.
+      let flip = cond now.is_negative opposite same in
+      (more : ℕ) × (now.rest < limit 64 more)
+      × (now.out.old ++ signed_digits flip more now.rest
+          ≡ now.args.out.old ++ signed_digits flip 9 now.rest-initial);
+  bytes-measure = λ now. now.rest;
+}
+
+abbrev pub leb-write_little_endian {𝓁} : leb-write_little_endian-given {𝓁, _}
+leb-write_little_endian = record {
+  bytes = λ now.
+      now.out.old ++ little_endian now.left now.value
+        ≡ now.args.out.old ++ little_endian now.args.bytes now.args.value;
+  bytes-measure = λ now. now.left;
+}
+
+abbrev pub section-write_vals {𝓁} : section-write_vals-given {𝓁, _}
+section-write_vals = record { loop-val = λ _. ⊤ }
+
+-- The entries before `at` are written.
+abbrev pub section-write_locals {𝓁} : section-write_locals-given {𝓁, _}
+section-write_locals = record {
+  entries = λ now. (now.at ≤ length now.locals.now) × (now.count ≤ now.at);
+  entries-measure = λ now. length now.locals - now.at;
+  neighbors = λ now. (now.start ≤ now.at) × (now.at ≤ length now.locals.now)
+      × (now.at ≡ now.start → get_elem? now.locals.now now.at ≡ Some now.val);
+  neighbors-measure = λ now. length now.locals - now.at;
+}
+
+abbrev pub module-impl-Module-export {𝓁} : module-impl-Module-export-given {𝓁, _}
+module-impl-Module-export = record {
+  loop-byte = λ _. ⊤;
+  loop-it = λ _. ⊤;
+}
+
+abbrev pub module-impl-Module-finish {𝓁} : module-impl-Module-finish-given {𝓁, _}
+module-impl-Module-finish = record {
+  signatures = λ now. now.index ≤ length now.signatures;
+  signatures-measure = λ now. length now.signatures - now.index;
+  loop-it = λ _. ⊤;
+}

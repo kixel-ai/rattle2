@@ -818,6 +818,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
+name = "varint"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "wait"
 version = "0.0.0"
 dependencies = [

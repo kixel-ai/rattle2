@@ -4,6 +4,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 use Rattle.varint.crate.needs as needs
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.moq_coding.specs.Varint use Fits, varint
+from RattleGenerated.Prelude use inl, inr
+from std.Path use sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
 
@@ -21,4 +23,8 @@ write_leading_ones-returns known = grind_qf
 
 -- Its two callees say this, each for its form.
 pub write-returns-clause-fits {𝓁} : needs.write-returns-clause-fits-goal {𝓁}
-write-returns-clause-fits known count is = grind
+unfolding Fits
+write-returns-clause-fits known count is = elim known.match-form.branch [
+  | inl way ↦ rw way.in-Quic.is (way.write_quic.ensures.fits count (sym way.value-is ∙ is))
+  | inr way ↦ rw way.in-LeadingOnes.is known.ranges.value
+]

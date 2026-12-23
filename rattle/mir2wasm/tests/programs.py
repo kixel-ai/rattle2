@@ -112,4 +112,9 @@ PROGRAMS = [
         ["comb::filter", "comb::fade", "comb::comb", "comb::filter_in_place", "comb::filter_into"],
         {"comb_cases": comb_cases},
     ),
+    Program(
+        "varint",
+        ["varint::value", "varint::rest", "varint::size", "varint::written"],
+        {it: on_slice(f"varint::{it}") for it in ("value", "rest", "size", "written")},
+    ),
 ]

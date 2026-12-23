@@ -72,7 +72,7 @@ impl<'a> Reader<'a> {
     }
 
     pub fn left(&self) -> usize {
-        self.text.len() - self.at
+        self.text.len().saturating_sub(self.at)
     }
 
     fn byte(&self, at: usize) -> u8 {
@@ -200,20 +200,46 @@ impl<'a> Reader<'a> {
         self.index_of(next, prefix).ok_or(next.refuse("the MIR needs a numbered name in place of "))
     }
 
+    /// Whether a list has another item. If not, this reads its end. A loop over one takes at most as many turns as there are
+    /// bytes left, so that it ends for certain.
+    pub fn has_item(&mut self, end: &[u8], is_first: bool) -> Result<bool, Refusal> {
+        if self.left() == 0 {
+            return Err(Refusal::new("the MIR ends early"));
+        }
+        if self.takes(end) {
+            return Ok(false);
+        }
+        if !is_first {
+            self.expect(b",")?;
+        }
+        Ok(true)
+    }
+
+    /// Goes past the next `{`.
+    pub fn skip_header(&mut self) -> Result<(), Refusal> {
+        'words: for _ in 0..self.left() {
+            let next = self.next();
+            if self.is(next, b"{") {
+                return Ok(());
+            }
+        }
+        Err(Refusal::new("the MIR ends early"))
+    }
+
     /// Goes past the `}` that closes what it is in.
     pub fn skip_body(&mut self) -> Result<(), Refusal> {
-        let mut depth: usize = 1;
-        'words: while depth > 0 {
+        let mut depth: u64 = 1;
+        'words: for _ in 0..self.left() {
             let next = self.next();
-            if next.start >= next.end {
-                return Err(next.refuse("the MIR ends early"));
-            }
             if self.is(next, b"{") {
                 depth = depth.saturating_add(1);
             } else if self.is(next, b"}") {
-                depth -= 1;
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Ok(());
+                }
             }
         }
-        Ok(())
+        Err(Refusal::new("the MIR ends early"))
     }
 }

@@ -51,26 +51,19 @@ impl<'a> Compiler<'a> {
         let mut reader = found.rest;
         let mut generics: usize = 0;
         if reader.takes(b"<") {
-            'generics: while !reader.takes(b">") {
-                let word = reader.next();
-                if word.start >= word.end {
-                    return Err(word.refuse("the MIR ends early"));
+            'generics: for _ in 0..=reader.left() {
+                if !reader.has_item(b">", generics == 0)? {
+                    break;
                 }
-                if reader.index_of(word, b't') == Some(generics) {
-                    generics = generics.saturating_add(1);
-                }
+                let _ = reader.next();
+                generics = generics.saturating_add(1);
             }
         }
         if generics != arguments.len() {
             return Err(found.name.refuse("the MIR has too few or too many arguments for "));
         }
         let mut signature = reader;
-        'signature: while !reader.takes(b"{") {
-            let word = reader.next();
-            if word.start >= word.end {
-                return Err(word.refuse("the MIR ends early"));
-            }
-        }
+        reader.skip_header()?;
         let mut is_inline = false;
         if reader.takes(b"hint") {
             is_inline = reader.takes(b"inline") || reader.takes(b"inline_always");
@@ -82,16 +75,19 @@ impl<'a> Compiler<'a> {
 
         let mut locals = Vec::new();
         signature.expect(b"(")?;
-        'params: while !signature.takes(b")") {
-            if !locals.is_empty() {
-                signature.expect(b",")?;
+        'params: for _ in 0..=signature.left() {
+            if !signature.has_item(b")", locals.is_empty())? {
+                break;
             }
             self.read_local(&mut signature, &env, &mut locals)?;
         }
         let params = locals.len();
         signature.expect(b"->")?;
         let result = self.types.read_type(&mut signature, &env).ty()?;
-        'locals: while reader.takes(b"let") {
+        'locals: for _ in 0..reader.left() {
+            if !reader.takes(b"let") {
+                break;
+            }
             self.read_local(&mut reader, &env, &mut locals)?;
         }
         Ok(Header { env, locals, params, result, is_inline, body: reader })
@@ -109,24 +105,26 @@ impl<'a> Compiler<'a> {
     /// The index of a function in the module, which gets it if it doesn't have it yet.
     pub fn instance(&mut self, item: usize, arguments: Vec<Term>, header: &Header<'_>) -> Result<u32, Refusal> {
         let mut index: usize = 0;
-        'instances: while index < self.instances.len() {
-            let it = &self.instances[index];
+        'instances: for it in &self.instances {
             if it.item == item && it.arguments.as_slice() == arguments.as_slice() {
                 return u32::try_from(index).map_err(|_| Refusal::new("the MIR has too many functions"));
             }
-            index += 1;
+            index = index.saturating_add(1);
         }
         if index >= MOST_FUNCTIONS {
             return Err(Refusal::new("the MIR has too many functions"));
         }
         let mut params = Vec::new();
         let mut at: usize = 0;
-        'params: while at < header.params && at < header.locals.len() {
-            let ty = self.types.get(header.locals[at].ty()?)?;
-            for leaf in &ty.leaves {
+        'params: for local in &header.locals {
+            if at >= header.params {
+                break;
+            }
+            let ty = self.types.get(local.ty()?)?;
+            'leaves: for leaf in &ty.leaves {
                 params.push(leaf.val());
             }
-            at += 1;
+            at = at.saturating_add(1);
         }
         let leaves = &self.types.get(header.result)?.leaves;
         let mut result = None;
@@ -152,7 +150,7 @@ impl<'a> Compiler<'a> {
     }
 }
 
-/// The module with these functions, whose names have a line each, or why there is none.
+/// The module with these functions, each of whose names ends its line, or why there is none.
 pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     let program = match Program::read(mir) {
         Ok(program) => program,
@@ -160,32 +158,30 @@ pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     };
     let mut compiler =
         Compiler { program, types: Types::new(), module: Module::new(), instances: Vec::new(), at: 0 };
-    let mut start: usize = 0;
-    'exports: while start < exports.len() {
-        let mut end = start;
-        'line: while end < exports.len() && exports[end] != b'\n' {
-            end += 1;
+    let mut name = Vec::new();
+    'exports: for &byte in exports {
+        if byte != b'\n' {
+            name.push(byte);
+            continue;
         }
-        let name = &exports[start..end];
-        if !name.is_empty() {
-            if let Err(it) = compiler.export(name) {
-                let mut text = message(mir, it, compiler.at);
-                text.extend_from_copies(b", for the export `");
-                text.extend_from_copies(name);
-                text.extend_from_copies(b"`");
-                return Err(text);
-            }
+        if let Err(it) = compiler.export(&name) {
+            let mut text = message(mir, it, compiler.at);
+            text.extend_from_copies(b", for the export `");
+            text.extend_from_copies(&name);
+            text.extend_from_copies(b"`");
+            return Err(text);
         }
-        start = if end < exports.len() { end + 1 } else { end };
+        name = Vec::new();
     }
 
     // Each function can add others that it calls.
-    let mut index: usize = 0;
-    'functions: while index < compiler.instances.len() && index < MOST_FUNCTIONS {
+    'functions: for index in 0..MOST_FUNCTIONS {
+        if index >= compiler.instances.len() {
+            break;
+        }
         if let Err(it) = Body::compile(&mut compiler, index) {
             return Err(message(mir, it, compiler.at));
         }
-        index += 1;
     }
     let Compiler { module, .. } = compiler;
     module.finish(PAGES, STACK).map_err(|_| {
@@ -200,12 +196,10 @@ fn message(mir: &[u8], refusal: Refusal, at: usize) -> Vec<u8> {
     let Refusal { reason, start, end } = refusal;
     let place = if start < end { start } else { at };
     let mut line: u64 = 1;
-    let mut index: usize = 0;
-    'lines: while index < mir.len() && index < place {
-        if mir[index] == b'\n' {
+    'lines: for index in 0..mir.len() {
+        if index < place && mir[index] == b'\n' {
             line = line.saturating_add(1);
         }
-        index += 1;
     }
     let mut text = Vec::new();
     text.extend_from_copies(b"line ");

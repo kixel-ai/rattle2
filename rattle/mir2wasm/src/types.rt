@@ -245,12 +245,9 @@ impl Types {
     pub fn read_arguments(&self, reader: &mut Reader<'_>, env: &[Term]) -> Result<Vec<Term>, Refusal> {
         let mut arguments = Vec::new();
         if reader.takes(b"<") {
-            'arguments: while !reader.takes(b">") {
-                if !arguments.is_empty() {
-                    reader.expect(b",")?;
-                }
-                if reader.left() == 0 {
-                    return Err(Refusal::new("the MIR ends early"));
+            'arguments: for _ in 0..=reader.left() {
+                if !reader.has_item(b">", arguments.is_empty())? {
+                    break;
                 }
                 arguments.push(self.read_type(reader, env));
             }
@@ -266,7 +263,10 @@ impl Types {
         env: &mut Vec<Term>,
         depth: u32,
     ) -> Result<(), Refusal> {
-        'terms: while reader.takes(b"term") {
+        'terms: for _ in 0..reader.left() {
+            if !reader.takes(b"term") {
+                break;
+            }
             let index = reader.index(b't')?;
             if index != env.len() {
                 return Err(Refusal::new("the MIR has terms out of order"));
@@ -318,7 +318,7 @@ impl Types {
         }
         let name = reader.name();
         let arguments = self.read_arguments(reader, env)?;
-        for it in &arguments {
+        'arguments: for it in &arguments {
             if let Term::Refused(..) = it {
                 return Ok(*it);
             }
@@ -338,22 +338,22 @@ impl Types {
 
     fn known(&self, item: usize, arguments: &[Term]) -> Option<usize> {
         let mut id = 0;
-        'types: while id < self.types.len() {
-            if let Key::Named(other, terms) = &self.types[id].key && *other == item && terms.as_slice() == arguments {
+        'types: for it in &self.types {
+            if let Key::Named(other, terms) = &it.key && *other == item && terms.as_slice() == arguments {
                 return Some(id);
             }
-            id += 1;
+            id = id.saturating_add(1);
         }
         None
     }
 
     fn array(&mut self, element: usize, count: u64, word: Span) -> Term {
-        let mut id = 0;
-        'types: while id < self.types.len() {
-            if let Key::Array(other, others) = &self.types[id].key && *other == element && *others == count {
+        let mut id: usize = 0;
+        'types: for it in &self.types {
+            if let Key::Array(other, others) = &it.key && *other == element && *others == count {
                 return Term::Type(id);
             }
-            id += 1;
+            id = id.saturating_add(1);
         }
         match self.array_of(element, count) {
             Ok(it) => {
@@ -372,18 +372,16 @@ impl Types {
         let mut leaves = Vec::new();
         let mut accesses = Vec::new();
         if !it.leaves.is_empty() {
-            let mut index: u64 = 0;
-            'elements: while index < count {
+            'elements: for index in 0..count {
                 let start = multiply(index, it.layout.size)?;
                 let first = leaves.len();
                 if first >= MOST_LEAVES {
                     return Err(TooLarge);
                 }
-                for access in &it.accesses {
+                'accesses: for access in &it.accesses {
                     accesses.push(access.within(first, start)?);
                 }
                 leaves.extend_from_copies(&it.leaves);
-                index += 1;
             }
         }
         let key = Key::Array(element, count);
@@ -404,9 +402,9 @@ impl Types {
         };
         let mut reader = found.rest;
         if reader.takes(b"<") {
-            'parameters: while !reader.takes(b">") {
-                if reader.left() == 0 {
-                    return Err(Refusal::new("the MIR ends early"));
+            'parameters: for index in 0..=reader.left() {
+                if !reader.has_item(b">", index == 0)? {
+                    break;
                 }
                 let _ = reader.next();
             }
@@ -417,15 +415,15 @@ impl Types {
         self.read_terms(program, &mut reader, &mut env, depth)?;
 
         let mut variants: Vec<Vec<usize>> = Vec::new();
-        'variants: while reader.takes(b"variant") {
+        'variants: for _ in 0..reader.left() {
+            if !reader.takes(b"variant") {
+                break;
+            }
             reader.expect(b"(")?;
             let mut fields = Vec::new();
-            'fields: while !reader.takes(b")") {
-                if !fields.is_empty() {
-                    reader.expect(b",")?;
-                }
-                if reader.left() == 0 {
-                    return Err(Refusal::new("the MIR ends early"));
+            'fields: for _ in 0..=reader.left() {
+                if !reader.has_item(b")", fields.is_empty())? {
+                    break;
                 }
                 match self.read_type(&mut reader, &env) {
                     Term::Type(id) => fields.push(id),
@@ -436,7 +434,10 @@ impl Types {
             variants.push(fields);
         }
         let mut orders: Vec<Vec<usize>> = Vec::new();
-        'orders: while reader.takes(b"order") {
+        'orders: for _ in 0..reader.left() {
+            if !reader.takes(b"order") {
+                break;
+            }
             let Some(fields) = variants.get(orders.len()) else {
                 return Ok(refused(name, "too many orders of fields in "));
             };
@@ -466,11 +467,10 @@ impl Types {
     fn place(&self, fields: &[usize], order: Option<&Vec<usize>>, start: u64) -> Result<(Run, Vec<u64>), TooLarge> {
         let mut run = Run::new(start);
         let mut offsets = Vec::new();
-        'zeros: while offsets.len() < fields.len() {
+        'zeros: for _ in fields {
             offsets.push(0);
         }
-        let mut at = 0;
-        'fields: while at < fields.len() {
+        'fields: for at in 0..fields.len() {
             let index = match order {
                 Some(order) if !order.is_empty() => *order.get(at).ok_or(TooLarge)?,
                 _ => at,
@@ -478,7 +478,6 @@ impl Types {
             let field = self.types.get(*fields.get(index).ok_or(TooLarge)?).ok_or(TooLarge)?;
             let offset = run.place(field.layout)?;
             *offsets.get_mut(index).ok_or(TooLarge)? = offset;
-            at += 1;
         }
         Ok((run, offsets))
     }
@@ -493,13 +492,11 @@ impl Types {
         let mut runs = Vec::new();
         let mut layouts = Vec::new();
         let mut offsets = Vec::new();
-        let mut index = 0;
-        'variants: while index < variants.len() {
+        'variants: for index in 0..variants.len() {
             let (run, places) = self.place(&variants[index], orders.get(index), 0)?;
             layouts.push(run.layout()?);
             runs.push(run);
             offsets.push(places);
-            index += 1;
         }
         let mut leaves = Vec::new();
         let mut accesses = Vec::new();
@@ -510,14 +507,12 @@ impl Types {
             let start = front.tag.size;
             let mut end = start;
             let mut in_front = Vec::new();
-            let mut index = 0;
-            'behind: while index < variants.len() {
+            'behind: for index in 0..variants.len() {
                 let (run, places) = self.place(&variants[index], orders.get(index), start)?;
                 if run.end > end {
                     end = run.end;
                 }
                 in_front.push(places);
-                index += 1;
             }
             front.layout.size = crate::layout::align_up(end, front.layout.align)?;
 
@@ -529,17 +524,7 @@ impl Types {
                 {
                     plan = niche;
                     is_in_niche = true;
-                    let mut index = 0;
-                    'shift: while index < offsets.len() {
-                        let start = *starts.get(index).ok_or(TooLarge)?;
-                        let places = &mut offsets[index];
-                        let mut at = 0;
-                        'places: while at < places.len() {
-                            places[at] = add(places[at], start)?;
-                            at += 1;
-                        }
-                        index += 1;
-                    }
+                    offsets = shifted(&offsets, &starts)?;
                 }
             }
             if !is_in_niche {
@@ -551,8 +536,7 @@ impl Types {
         }
 
         let mut fields_of = Vec::new();
-        let mut index = 0;
-        'fields: while index < variants.len() {
+        'fields: for index in 0..variants.len() {
             let tys = &variants[index];
             let places = offsets.get(index).ok_or(TooLarge)?;
             let mut fields = Vec::new();
@@ -560,8 +544,7 @@ impl Types {
             if is_enum {
                 accesses.push(Access::Variant { leaf: 0, index: index as u64 });
             }
-            let mut at = 0;
-            'one: while at < tys.len() {
+            'one: for at in 0..tys.len() {
                 let id = tys[at];
                 let field = self.types.get(id).ok_or(TooLarge)?;
                 let offset = *places.get(at).ok_or(TooLarge)?;
@@ -569,12 +552,11 @@ impl Types {
                 if leaf > MOST_LEAVES {
                     return Err(TooLarge);
                 }
-                for access in &field.accesses {
+                'accesses: for access in &field.accesses {
                     accesses.push(access.within(leaf, offset)?);
                 }
                 leaves.extend_from_copies(&field.leaves);
                 fields.push(Field { ty: id, leaf, offset });
-                at += 1;
             }
             if is_enum {
                 if accesses.len() == steps + 1 {
@@ -584,26 +566,39 @@ impl Types {
                 }
             }
             fields_of.push(fields);
-            index += 1;
         }
         Ok(Type { key: Key::Named(item, arguments), leaves, variants: fields_of, element: None, layout, accesses })
     }
+}
+
+/// The offsets of each variant's fields, from where the variant starts.
+fn shifted(offsets: &[Vec<u64>], starts: &[u64]) -> Result<Vec<Vec<u64>>, TooLarge> {
+    let mut all = Vec::new();
+    'variants: for index in 0..offsets.len() {
+        let start = *starts.get(index).ok_or(TooLarge)?;
+        let mut places = Vec::new();
+        'places: for &offset in &offsets[index] {
+            places.push(add(offset, start)?);
+        }
+        all.push(places);
+    }
+    Ok(all)
 }
 
 /// Reads `[1, 2, 0]`, which has each field once, or nothing if the fields are in order.
 fn read_order(reader: &mut Reader<'_>, count: usize) -> Result<Option<Vec<usize>>, Refusal> {
     reader.expect(b"[")?;
     let mut order: Vec<usize> = Vec::new();
-    'order: while !reader.takes(b"]") {
-        if !order.is_empty() {
-            reader.expect(b",")?;
+    'order: for _ in 0..=reader.left() {
+        if !reader.has_item(b"]", order.is_empty())? {
+            break;
         }
         let index = reader.number()?;
         if index >= count as u64 || order.len() >= count {
             return Ok(None);
         }
         let index = index as usize;
-        for &it in &order {
+        'known: for &it in &order {
             if it == index {
                 return Ok(None);
             }

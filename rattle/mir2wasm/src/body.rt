@@ -164,16 +164,14 @@ impl<'a, 'b> Body<'a, 'b> {
         let Header { env, locals: types, params, result, is_inline: _, body: reader } = header;
         compiler.module.begin()?;
         let mut locals = Vec::new();
-        for &ty in &types {
-            locals.push(Local { ty, first: None });
-        }
         let mut next: u32 = 0;
-        let mut index: usize = 0;
-        'params: while index < params && index < locals.len() {
-            let ty = locals[index].ty.ty()?;
-            locals[index].first = Some(next);
-            next = sum(next, compiler.types.get(ty)?.leaves.len())?;
-            index += 1;
+        'locals: for &ty in &types {
+            let mut first = None;
+            if locals.len() < params {
+                first = Some(next);
+                next = sum(next, compiler.types.get(ty.ty()?)?.leaves.len())?;
+            }
+            locals.push(Local { ty, first });
         }
         let returns = match compiler.types.get(result)?.leaves.len() {
             0 => Return::Nothing,
@@ -246,9 +244,7 @@ impl<'a, 'b> Body<'a, 'b> {
     // ---- Statements
 
     fn statements(&mut self) -> Result<(), Refusal> {
-        let mut steps: u32 = 10_000_000;
-        'statements: while steps > 0 {
-            steps -= 1;
+        'statements: for _ in 0..10_000_000u32 {
             self.compiler.at = self.reader.position();
             if self.reader.takes(b"}") {
                 if self.close()? {
@@ -340,10 +336,8 @@ impl<'a, 'b> Body<'a, 'b> {
                 self.arm(operand, scope.labels)?;
             }
             Ends::Otherwise => {
-                let mut left = scope.labels;
-                'arms: while left > 0 {
+                'arms: for _ in 0..scope.labels {
                     self.compiler.module.end()?;
-                    left -= 1;
                 }
                 self.reader.expect(b"}")?;
             }
@@ -376,16 +370,15 @@ impl<'a, 'b> Body<'a, 'b> {
     fn exit_depth(&mut self) -> Result<u32, Refusal> {
         let mut left = self.reader.number()?;
         let mut depth: u32 = 0;
-        let mut index = self.scopes.len();
-        'scopes: while index > 0 {
-            index -= 1;
-            let Scope { ends, labels } = self.scopes[index];
+        let count = self.scopes.len();
+        'scopes: for index in 0..count {
+            let Scope { ends, labels } = self.scopes[count - 1 - index];
             match ends {
                 Ends::Block | Ends::Loop => {
                     if left == 0 {
                         return Ok(depth);
                     }
-                    left -= 1;
+                    left = left.saturating_sub(1);
                 }
                 Ends::Inlined | Ends::Function => break,
                 _ => {}
@@ -455,7 +448,7 @@ impl<'a, 'b> Body<'a, 'b> {
         }
         let scalar = self.compiler.types.as_scalar(operand.ty)?;
         let mut is_first = true;
-        'keys: while self.reader.left() > 0 {
+        'keys: for _ in 0..self.reader.left() {
             let key = Operand { ty: operand.ty, source: Source::Bits(self.reader.number()?) };
             self.push(operand)?;
             self.push(key)?;
@@ -489,10 +482,9 @@ impl<'a, 'b> Body<'a, 'b> {
                 return Ok(());
             }
             let mut depth: u32 = 0;
-            let mut index = self.scopes.len();
-            'scopes: while index > 0 {
-                index -= 1;
-                let Scope { ends, labels } = self.scopes[index];
+            let count = self.scopes.len();
+            'scopes: for index in 0..count {
+                let Scope { ends, labels } = self.scopes[count - 1 - index];
                 if let Ends::Inlined = ends {
                     if labels == 0 {
                         break;
@@ -523,13 +515,12 @@ impl<'a, 'b> Body<'a, 'b> {
     /// Whether nothing is left of the function that is inlined.
     fn ends_inlined(&self) -> bool {
         let mut ahead = self.reader;
-        let mut index = self.scopes.len();
-        'scopes: while index > 0 {
-            index -= 1;
+        let count = self.scopes.len();
+        'scopes: for index in 0..count {
             if !ahead.takes(b"}") {
                 return false;
             }
-            match self.scopes[index].ends {
+            match self.scopes[count - 1 - index].ends {
                 Ends::Inlined => return true,
                 Ends::Storage(_) | Ends::Rest => {}
                 _ => return false,
@@ -616,15 +607,13 @@ impl<'a, 'b> Body<'a, 'b> {
     /// Gives a new variable of this type.
     fn allocate(&mut self, ty: usize) -> Result<u32, Refusal> {
         let mut first: Option<u32> = None;
-        let mut leaf: usize = 0;
         let count = self.compiler.types.get(ty)?.leaves.len();
-        'leaves: while leaf < count {
+        'leaves: for leaf in 0..count {
             let val = self.leaf(ty, leaf)?.val();
             let local = self.compiler.module.local(val)?;
             if first.is_none() {
                 first = Some(local);
             }
-            leaf += 1;
         }
         // A type with no leaves never uses it.
         Ok(first.unwrap_or(0))
@@ -651,12 +640,9 @@ impl<'a, 'b> Body<'a, 'b> {
     fn operands(&mut self) -> Result<Vec<Operand>, Refusal> {
         let mut operands = Vec::new();
         self.reader.expect(b"(")?;
-        'operands: while !self.reader.takes(b")") {
-            if !operands.is_empty() {
-                self.reader.expect(b",")?;
-            }
-            if self.reader.left() == 0 {
-                return Err(Refusal::new("the MIR ends early"));
+        'operands: for _ in 0..=self.reader.left() {
+            if !self.reader.has_item(b")", operands.is_empty())? {
+                break;
             }
             operands.push(self.operand()?);
         }
@@ -669,10 +655,8 @@ impl<'a, 'b> Body<'a, 'b> {
     }
 
     fn push_leaves(&mut self, operand: Operand, from: usize, count: usize) -> Result<(), Refusal> {
-        let mut index: usize = 0;
-        'leaves: while index < count {
+        'leaves: for index in 0..count {
             self.push_leaf(operand, from.saturating_add(index))?;
-            index += 1;
         }
         Ok(())
     }
@@ -702,10 +686,8 @@ impl<'a, 'b> Body<'a, 'b> {
     }
 
     fn set_leaves(&mut self, target: Target, from: usize, count: usize) -> Result<(), Refusal> {
-        let mut left = count;
-        'leaves: while left > 0 {
-            left -= 1;
-            self.compiler.module.set(sum(target.first, from.saturating_add(left))?)?;
+        'leaves: for index in 0..count {
+            self.compiler.module.set(sum(target.first, from.saturating_add(count - 1 - index))?)?;
         }
         Ok(())
     }
@@ -853,12 +835,22 @@ impl<'a, 'b> Body<'a, 'b> {
         self.reader.expect(b".")?;
         let variant = self.reader.number()?;
         let operands = self.operands()?;
+        if let Some((element, count)) = self.compiler.types.get(ty)?.element {
+            if count != operands.len() as u64 {
+                return Err(Refusal::new("the MIR has too few or too many elements"));
+            }
+            'elements: for &operand in &operands {
+                self.check(operand.ty, element)?;
+                self.push(operand)?;
+            }
+            return self.set_as(ty, index);
+        }
         let target = self.target(index)?;
         self.check(ty, target.ty)?;
         let mut leaves: usize = 0;
         let mut from: usize = 0;
         let mut at: u64 = 0;
-        for &operand in &operands {
+        'fields: for &operand in &operands {
             let field = self.compiler.types.field(ty, variant, at)?;
             self.check(operand.ty, field.ty)?;
             self.push(operand)?;
@@ -898,10 +890,8 @@ impl<'a, 'b> Body<'a, 'b> {
                 };
                 self.check(operand.ty, element)?;
                 if !self.compiler.types.get(element)?.leaves.is_empty() {
-                    let mut at: u64 = 0;
-                    'elements: while at < count {
+                    'elements: for _ in 0..count {
                         self.push(operand)?;
-                        at += 1;
                     }
                 }
                 self.set_as(ty, index)
@@ -945,7 +935,7 @@ impl<'a, 'b> Body<'a, 'b> {
         let ty = self.read_type()?;
         self.reader.expect(b")")?;
         let mut place = Place { ty, pointer: Some(first), offset: 0 };
-        'projections: while self.reader.left() > 0 {
+        'projections: for _ in 0..self.reader.left() {
             if self.reader.takes(b"[") {
                 let index = self.operand()?;
                 self.reader.expect(b"]")?;
@@ -1051,8 +1041,7 @@ impl<'a, 'b> Body<'a, 'b> {
             return Ok(());
         }
         let base = self.base(place, count)?;
-        let mut index: usize = 0;
-        'accesses: while index < count {
+        'accesses: for index in 0..count {
             match self.access(place.ty, index)? {
                 Access::Scalar { leaf, scalar, offset } => {
                     self.push_base(base)?;
@@ -1077,7 +1066,6 @@ impl<'a, 'b> Body<'a, 'b> {
                 // The other variants' locals get what is there, and nothing uses it.
                 Access::Variant { .. } | Access::End => {}
             }
-            index += 1;
         }
         Ok(())
     }
@@ -1140,8 +1128,7 @@ impl<'a, 'b> Body<'a, 'b> {
 
     fn write(&mut self, operand: Operand, base: Base, start: u64) -> Result<(), Refusal> {
         let count = self.compiler.types.get(operand.ty)?.accesses.len();
-        let mut index: usize = 0;
-        'accesses: while index < count {
+        'accesses: for index in 0..count {
             match self.access(operand.ty, index)? {
                 Access::Scalar { leaf, scalar, offset } => {
                     self.push_base(base)?;
@@ -1165,7 +1152,6 @@ impl<'a, 'b> Body<'a, 'b> {
                 }
                 Access::End => self.compiler.module.end()?,
             }
-            index += 1;
         }
         Ok(())
     }
@@ -1217,7 +1203,7 @@ impl<'a, 'b> Body<'a, 'b> {
         }
         let name = self.reader.name();
         let arguments = self.compiler.types.read_arguments(&mut self.reader, &self.env)?;
-        for it in &arguments {
+        'arguments: for it in &arguments {
             if let Term::Refused(..) = it {
                 let _ = it.ty()?;
             }
@@ -1232,16 +1218,15 @@ impl<'a, 'b> Body<'a, 'b> {
         if operands.len() != header.params {
             return Err(name.refuse("the MIR has too few or too many arguments for "));
         }
-        let mut at: usize = 0;
-        'types: while at < operands.len() && at < header.locals.len() {
-            self.check(operands[at].ty, header.locals[at].ty()?)?;
-            at += 1;
+        'types: for at in 0..operands.len() {
+            let ty = *header.locals.get(at).ok_or(Refusal::new("the MIR has too many operands"))?;
+            self.check(operands[at].ty, ty.ty()?)?;
         }
         if header.is_inline && !self.is_open(item) && self.callers.len() < MOST_CALLERS {
             return self.inline(item, header, &operands, target);
         }
         let function = self.compiler.instance(item, arguments, &header)?;
-        for &operand in &operands {
+        'operands: for &operand in &operands {
             self.push(operand)?;
         }
         if self.compiler.types.get(header.result)?.leaves.len() < 2 {
@@ -1261,7 +1246,7 @@ impl<'a, 'b> Body<'a, 'b> {
         if self.item == item {
             return true;
         }
-        for it in &self.callers {
+        'callers: for it in &self.callers {
             if it.item == item {
                 return true;
             }
@@ -1272,19 +1257,16 @@ impl<'a, 'b> Body<'a, 'b> {
     fn inline(&mut self, item: usize, header: Header<'a>, operands: &[Operand], target: Target) -> Result<(), Refusal> {
         let Header { env, locals: types, params: _, result: _, is_inline: _, body } = header;
         let mut locals = Vec::new();
-        let mut index: usize = 0;
-        'locals: while index < types.len() {
-            let ty = types[index];
+        'locals: for &ty in &types {
             let mut first = None;
-            if index < operands.len() {
+            if let Some(&operand) = operands.get(locals.len()) {
                 let ty = ty.ty()?;
                 let param = self.allocate(ty)?;
-                self.push(operands[index])?;
+                self.push(operand)?;
                 self.set(Target { ty, first: param })?;
                 first = Some(param);
             }
             locals.push(Local { ty, first });
-            index += 1;
         }
         let labels: u32 = if is_straight(body) { 0 } else { 1 };
         if labels > 0 {
@@ -1308,7 +1290,7 @@ impl<'a, 'b> Body<'a, 'b> {
 fn is_straight(body: Reader<'_>) -> bool {
     let mut reader = body;
     let mut depth: u32 = 1;
-    'words: while reader.left() > 0 {
+    'words: for _ in 0..reader.left() {
         let word = reader.next();
         match reader.bytes(word) {
             b"block" | b"loop" | b"cond" | b"switch" => return false,

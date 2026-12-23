@@ -1,0 +1,62 @@
+-- LEB128: https://webassembly.github.io/spec/core/binary/values.html#integers
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, map, none, some
+
+-- Seven bits a byte, from the lowest, with 128 more in all but the last. There is one more byte than the first argument at
+-- most.
+abbrev pub digits : ℕ → ℕ → List ℕ
+digits zero n = [ n ]
+digits (suc more) n = cond (ltb n 128) [ n ] ((n % 128 + 128) ∷ digits more (n / 128))
+
+-- The bytes of a `u32` or a `u64`.
+abbrev pub unsigned : ℕ → List ℕ
+unsigned n = digits 9 n
+
+-- What the standard reads from the front of some bytes, and the bytes behind it.
+abbrev pub read_unsigned : List ℕ → Option (ℕ × List ℕ)
+read_unsigned [] = none
+read_unsigned (byte ∷ rest) =
+    cond (ltb byte 128)
+      (some (byte , rest))
+      (map (λ later. (byte - 128 + 128 * later.0 , later.1)) (read_unsigned rest))
+
+-- A number that isn't negative ends once the next bit is 0, and one that is ends once the next is 1. Each byte of the latter
+-- has the opposite bits of how far the number is below -1.
+abbrev pub signed_digits : (flip : ℕ → ℕ) → ℕ → ℕ → List ℕ
+signed_digits flip zero n = [ flip n ]
+signed_digits flip (suc more) n =
+    cond (ltb n 64) [ flip n ] ((flip (n % 128) + 128) ∷ signed_digits flip more (n / 128))
+
+abbrev pub same : ℕ → ℕ
+same bits = bits
+
+abbrev pub opposite : ℕ → ℕ
+opposite bits = 127 - bits
+
+-- The bytes of an `i32` or an `i64`.
+abbrev pub signed : ℤ → List ℕ
+signed (pos n) = signed_digits same 9 n
+signed (negsuc n) = signed_digits opposite 9 n
+
+abbrev pub shift_in : ℕ → ℤ → ℤ
+shift_in low (pos high) = pos (low + 128 * high)
+shift_in low (negsuc high) = negsuc (127 - low + 128 * high)
+
+abbrev pub read_signed : List ℕ → Option (ℤ × List ℕ)
+read_signed [] = none
+read_signed (byte ∷ rest) =
+    cond (ltb byte 64)
+      (some (pos byte , rest))
+      (cond (ltb byte 128)
+        (some (negsuc (127 - byte) , rest))
+        (map (λ later. (shift_in (byte - 128) later.0 , later.1)) (read_signed rest)))
+
+-- This many bytes, the lowest first.
+abbrev pub little_endian : (count n : ℕ) → List ℕ
+little_endian zero _ = []
+little_endian (suc more) n = (n % 256) ∷ little_endian more (n / 256)

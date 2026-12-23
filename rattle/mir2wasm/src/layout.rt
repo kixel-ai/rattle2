@@ -8,7 +8,9 @@ pub struct TooLarge;
 /// No type has more bytes than this.
 const MOST_BYTES: u64 = 0x4000_0000;
 
-pub fn add(a: u64, b: u64) -> Result<u64, TooLarge> {
+pub fn add(a: u64, b: u64) -> Result<u64, TooLarge>
+    ensures { (sum : ℕ) → result ≡ Ok sum → sum ≤ 1073741824 }
+{
     let sum = a.checked_add(b).ok_or(TooLarge)?;
     if sum <= MOST_BYTES { Ok(sum) } else { Err(TooLarge) }
 }
@@ -48,7 +50,9 @@ pub struct Layout {
 }
 
 /// How many numbers fit.
-fn numbers(size: u64) -> u128 {
+fn numbers(size: u64) -> u128
+    ensures { 0 < result }
+{
     match size {
         1 => 0x100,
         2 => 0x1_0000,
@@ -142,7 +146,7 @@ pub fn with_tag_in_front(variants: u64, runs: &[Run]) -> Result<Plan, TooLarge> 
     };
     let mut align: u64 = 1;
     let mut room: u64 = 32;
-    for it in runs {
+    'runs: for it in runs {
         if it.align > align {
             align = it.align;
         }
@@ -208,8 +212,7 @@ pub fn with_tag_in_niche(layouts: &[Layout]) -> Result<Option<(Plan, Vec<u64>)>,
     let mut align: u64 = 1;
     let mut host: usize = 0;
     let mut largest = Layout { size: 0, align: 1, niche: NO_NICHE };
-    let mut index: usize = 0;
-    'largest: while index < layouts.len() {
+    'largest: for index in 0..layouts.len() {
         let it = layouts[index];
         if it.align > align {
             align = it.align;
@@ -218,7 +221,6 @@ pub fn with_tag_in_niche(layouts: &[Layout]) -> Result<Option<(Plan, Vec<u64>)>,
             largest = it;
             host = index;
         }
-        index += 1;
     }
     let gap = largest.niche;
     // All others, and any between them, even the host.
@@ -240,8 +242,7 @@ pub fn with_tag_in_niche(layouts: &[Layout]) -> Result<Option<(Plan, Vec<u64>)>,
     let first = gap.first.checked_add(if at_end { left } else { 0 }).ok_or(TooLarge)? % numbers(gap.size);
     let size = align_up(largest.size, align)?;
     let mut starts = Vec::new();
-    let mut index: usize = 0;
-    'starts: while index < count {
+    'starts: for index in 0..layouts.len() {
         let it = layouts[index];
         let start = if index == host || it.size <= gap.start {
             0
@@ -252,7 +253,6 @@ pub fn with_tag_in_niche(layouts: &[Layout]) -> Result<Option<(Plan, Vec<u64>)>,
             return Ok(None);
         }
         starts.push(start);
-        index += 1;
     }
     let free = gap.first.checked_add(if at_end { 0 } else { wanted as u128 }).ok_or(TooLarge)?;
     let niche = Niche { first: free, count: left, ..gap };

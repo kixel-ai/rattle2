@@ -35,7 +35,7 @@ fn main() -> ExitCode {
         exports.push(b'\n');
     }
     if exports.is_empty() {
-        return if compile(EXAMPLE, b"double").is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        return if compile(EXAMPLE, b"double\n").is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
     let mut mir = Vec::new();
     if io::stdin().read_to_end(&mut mir).is_err() {

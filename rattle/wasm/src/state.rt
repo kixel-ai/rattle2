@@ -1,0 +1,89 @@
+//! What the validation of a function knows between two instructions.
+
+use crate::types::{Construct, Invalid, Val};
+
+#[derive(Drop)]
+pub struct State {
+    /// The types of what is on the stack, with the top last. It is empty wherever a construct begins or ends.
+    pub stack: Vec<Val>,
+    /// The constructs that are open, with the innermost last.
+    pub nesting: Vec<Construct>,
+    /// After a jump, until the construct ends.
+    pub is_dead: bool,
+}
+
+impl State {
+    pub fn new() -> State {
+        State { stack: Vec::new(), nesting: Vec::new(), is_dead: false }
+    }
+
+    /// Takes the operands off the stack, if they are on top of it, and puts the result there.
+    pub fn apply(&mut self, params: &[Val], result: Option<Val>) -> Result<(), Invalid> {
+        if self.is_dead || self.stack.len() < params.len() {
+            return Err(Invalid);
+        }
+        let base = self.stack.len() - params.len();
+        if &self.stack[base..] != params {
+            return Err(Invalid);
+        }
+        self.stack.truncate(base);
+        if let Some(val) = result {
+            self.stack.push(val);
+        }
+        Ok(())
+    }
+
+    /// Opens a construct. An `If` takes its condition.
+    pub fn enter(&mut self, construct: Construct) -> Result<(), Invalid> {
+        let left = if let Construct::If = construct { 1 } else { 0 };
+        if self.is_dead || self.stack.len() != left {
+            return Err(Invalid);
+        }
+        if left == 1 {
+            self.apply(&[Val::I32], None)?;
+        }
+        self.nesting.push(construct);
+        Ok(())
+    }
+
+    /// From an `If` to its `Else`.
+    pub fn otherwise(&mut self) -> Result<(), Invalid> {
+        let Some(Construct::If) = self.nesting.last() else {
+            return Err(Invalid);
+        };
+        if !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        let _ = self.nesting.pop();
+        self.nesting.push(Construct::Else);
+        self.is_dead = false;
+        Ok(())
+    }
+
+    pub fn end(&mut self) -> Result<(), Invalid> {
+        if self.nesting.is_empty() || !self.stack.is_empty() {
+            return Err(Invalid);
+        }
+        let _ = self.nesting.pop();
+        self.is_dead = false;
+        Ok(())
+    }
+
+    /// Takes these operands, and nothing may be left. What follows doesn't run until the construct ends.
+    pub fn jump(&mut self, params: &[Val]) -> Result<(), Invalid> {
+        if self.stack.len() != params.len() {
+            return Err(Invalid);
+        }
+        self.apply(params, None)?;
+        self.is_dead = true;
+        Ok(())
+    }
+
+    /// Takes a condition, and nothing may be left.
+    pub fn jump_if(&mut self) -> Result<(), Invalid> {
+        if self.stack.len() != 1 {
+            return Err(Invalid);
+        }
+        self.apply(&[Val::I32], None)
+    }
+}

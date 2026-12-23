@@ -1,0 +1,59 @@
+-- What the loops of `leb.rt` write.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Leb ⦃this_target : ThisTarget⦄ where
+
+use Rattle.wasm.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.wasm.crate.invariants use limit
+from Rattle.wasm.specs.Leb use digits, little_endian, opposite, read_unsigned, same, signed_digits, unsigned
+from RattleGenerated.Prelude use cond, false, inl, inr, ltb, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- One more byte, and what is left for those behind it.
+pub digits_next : (more n : ℕ) → 128 ≤ n → n < limit 128 more
+    → (fewer : ℕ) × (n / 128 < limit 128 fewer) × (digits more n ≡ (n % 128 + 128) ∷ digits fewer (n / 128))
+digits_next zero n large small = absurd omega
+digits_next (suc more) n large small = (more, omega, grind_qf)
+
+pub digits_last : (more n : ℕ) → n < 128 → digits more n ≡ [ n ]
+digits_last zero n small = refl
+digits_last (suc more) n small = grind_qf
+
+pub signed_next : (flip : ℕ → ℕ) (more n : ℕ) → 64 ≤ n → n < limit 64 more
+    → (fewer : ℕ) × (n / 128 < limit 64 fewer)
+      × (signed_digits flip more n ≡ (flip (n % 128) + 128) ∷ signed_digits flip fewer (n / 128))
+signed_next flip zero n large small = absurd omega
+signed_next flip (suc more) n large small = (more, omega, grind_qf)
+
+pub signed_last : (flip : ℕ → ℕ) (more n : ℕ) → n < 64 → signed_digits flip more n ≡ [ flip n ]
+signed_last flip zero n small = refl
+signed_last flip (suc more) n small = grind_qf
+
+pub leb-write_unsigned-bytes-init {𝓁} : needs.leb-write_unsigned-bytes-init-goal {𝓁}
+leb-write_unsigned-bytes-init it = (9, omega it.ranges.value, refl)
+
+pub leb-write_unsigned-bytes-preserved {𝓁} : needs.leb-write_unsigned-bytes-preserved-goal {𝓁}
+leb-write_unsigned-bytes-preserved it =
+    let (more, small, same) = it.bytes.invariant in
+    let (fewer, smaller, next) = digits_next more it.bytes.value it.bytes-test.is small in
+    (fewer, rw it.value.is smaller,
+      rw (it.push.ensures.value, it.value.is, append_assoc) (ap (it.bytes.out ++◌) (sym next) ∙ same))
+
+pub leb-write_signed-bytes-init {𝓁} : needs.leb-write_signed-bytes-init-goal {𝓁}
+leb-write_signed-bytes-init it = (9, omega it.ranges, refl)
+
+pub leb-write_signed-bytes-preserved {𝓁} : needs.leb-write_signed-bytes-preserved-goal {𝓁}
+leb-write_signed-bytes-preserved it =
+    let (more, small, kept) = it.bytes.invariant in
+    let flip = cond it.is_negative.result opposite same in
+    let (fewer, smaller, next) = signed_next flip more it.bytes.rest it.bytes-test.is small in
+    let byte : it.if-is_negative-2.value ≡ flip (it.bytes.rest % 128) + 128 =
+      elim it.if-is_negative-2.branch [
+        | inl way ↦ rw way.if-is_negative-2.is (grind_qf (way.value-is, it.low.is))
+        | inr way ↦ rw way.if-is_negative-2.is (grind_qf (way.value-is, it.low.is))
+      ] in
+    (fewer, rw it.rest.is smaller,
+      rw (it.push.ensures.value, it.rest.is, append_assoc, byte) (ap (it.bytes.out ++◌) (sym next) ∙ kept))

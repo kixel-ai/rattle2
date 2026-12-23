@@ -2,6 +2,7 @@
 //! compute, and `specs/` what the instructions do.
 
 use crate::types::Scalar;
+use wasm::Val;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -107,64 +108,66 @@ impl Binary {
 
     /// The instruction for two operands of this type, if there is a translation.
     pub fn lower(self, scalar: Scalar) -> Option<Lowered> {
-        match scalar {
-            Scalar::F32 => self.lower_float(0x5b, 0x92),
-            Scalar::F64 => self.lower_float(0x61, 0xa0),
-            Scalar::U64 | Scalar::I64 => self.lower_integer(scalar, 0x51, 0x7c),
-            Scalar::Address => if self.is_comparison() { self.lower_integer(scalar, 0x51, 0x7c) } else { None },
+        let has_rule = match scalar {
             Scalar::Bool => match self {
-                Binary::BitAnd | Binary::BitOr | Binary::BitXor | Binary::Eq | Binary::Ne => {
-                    self.lower_integer(scalar, 0x46, 0x6a)
-                }
-                _ => None,
+                Binary::BitAnd | Binary::BitOr | Binary::BitXor | Binary::Eq | Binary::Ne => true,
+                _ => false,
             },
-            _ => self.lower_integer(scalar, 0x46, 0x6a),
-        }
-    }
-
-    /// The instructions for 32 and 64 bits have the same order, from `eq` and from `add` on.
-    fn lower_integer(self, scalar: Scalar, eq: u8, add: u8) -> Option<Lowered> {
-        let is_signed = scalar.is_signed();
-        let by_sign = |signed: u8| plain(if is_signed { signed } else { signed + 1 });
-        let wrapped = |opcode: u8, mode: Mode| match mode {
-            Mode::Strict => plain(opcode),
-            Mode::Wrapping => Some(Lowered { opcode, fix: fix(scalar) }),
-            Mode::AnyNan => None,
+            Scalar::Address => self.is_comparison(),
+            _ => true,
         };
-        match self {
-            Binary::Eq => plain(eq),
-            Binary::Ne => plain(eq + 1),
-            Binary::Lt => by_sign(eq + 2),
-            Binary::Gt => by_sign(eq + 4),
-            Binary::Le => by_sign(eq + 6),
-            Binary::Ge => by_sign(eq + 8),
-            Binary::Add(mode) => wrapped(add, mode),
-            Binary::Sub(mode) => wrapped(add + 1, mode),
-            Binary::Mul(mode) => wrapped(add + 2, mode),
-            Binary::Div(Mode::Strict) => by_sign(add + 3),
-            Binary::Rem(Mode::Strict) => by_sign(add + 5),
-            Binary::BitAnd => plain(add + 7),
-            Binary::BitOr => plain(add + 8),
-            Binary::BitXor => plain(add + 9),
-            _ => None,
+        if !has_rule {
+            return None;
         }
+        let (narrow, wide) = if scalar.val() == Val::F32 || scalar.val() == Val::F64 {
+            self.float()?
+        } else {
+            self.integer(scalar.is_signed())?
+        };
+        let opcode = if scalar.val() == Val::I64 || scalar.val() == Val::F64 { wide } else { narrow };
+        let fix = match self {
+            Binary::Add(Mode::Wrapping) | Binary::Sub(Mode::Wrapping) | Binary::Mul(Mode::Wrapping) => fix(scalar),
+            _ => Fix::Nothing,
+        };
+        Some(Lowered { opcode, fix })
     }
 
-    fn lower_float(self, eq: u8, add: u8) -> Option<Lowered> {
-        let has_rule = |mode: Mode| mode != Mode::Wrapping;
-        match self {
-            Binary::Eq => plain(eq),
-            Binary::Ne => plain(eq + 1),
-            Binary::Lt => plain(eq + 2),
-            Binary::Gt => plain(eq + 3),
-            Binary::Le => plain(eq + 4),
-            Binary::Ge => plain(eq + 5),
-            Binary::Add(mode) if has_rule(mode) => plain(add),
-            Binary::Sub(mode) if has_rule(mode) => plain(add + 1),
-            Binary::Mul(mode) if has_rule(mode) => plain(add + 2),
-            Binary::Div(mode) if has_rule(mode) => plain(add + 3),
-            _ => None,
-        }
+    /// For 32 bits and for 64.
+    fn integer(self, is_signed: bool) -> Option<(u8, u8)> {
+        Some(match self {
+            Binary::Eq => (0x46, 0x51),
+            Binary::Ne => (0x47, 0x52),
+            Binary::Lt => if is_signed { (0x48, 0x53) } else { (0x49, 0x54) },
+            Binary::Gt => if is_signed { (0x4a, 0x55) } else { (0x4b, 0x56) },
+            Binary::Le => if is_signed { (0x4c, 0x57) } else { (0x4d, 0x58) },
+            Binary::Ge => if is_signed { (0x4e, 0x59) } else { (0x4f, 0x5a) },
+            Binary::Add(Mode::Strict | Mode::Wrapping) => (0x6a, 0x7c),
+            Binary::Sub(Mode::Strict | Mode::Wrapping) => (0x6b, 0x7d),
+            Binary::Mul(Mode::Strict | Mode::Wrapping) => (0x6c, 0x7e),
+            Binary::Div(Mode::Strict) => if is_signed { (0x6d, 0x7f) } else { (0x6e, 0x80) },
+            Binary::Rem(Mode::Strict) => if is_signed { (0x6f, 0x81) } else { (0x70, 0x82) },
+            Binary::BitAnd => (0x71, 0x83),
+            Binary::BitOr => (0x72, 0x84),
+            Binary::BitXor => (0x73, 0x85),
+            _ => return None,
+        })
+    }
+
+    /// For 32 bits and for 64.
+    fn float(self) -> Option<(u8, u8)> {
+        Some(match self {
+            Binary::Eq => (0x5b, 0x61),
+            Binary::Ne => (0x5c, 0x62),
+            Binary::Lt => (0x5d, 0x63),
+            Binary::Gt => (0x5e, 0x64),
+            Binary::Le => (0x5f, 0x65),
+            Binary::Ge => (0x60, 0x66),
+            Binary::Add(Mode::Strict | Mode::AnyNan) => (0x92, 0xa0),
+            Binary::Sub(Mode::Strict | Mode::AnyNan) => (0x93, 0xa1),
+            Binary::Mul(Mode::Strict | Mode::AnyNan) => (0x94, 0xa2),
+            Binary::Div(Mode::Strict | Mode::AnyNan) => (0x95, 0xa3),
+            _ => return None,
+        })
     }
 }
 

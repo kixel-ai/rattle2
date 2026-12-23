@@ -29,7 +29,7 @@ impl<'a> Program<'a> {
         let text = Reader::new(mir);
         let mut reader = text;
         let mut items = Vec::new();
-        'items: while reader.left() > 0 {
+        'items: for _ in 0..reader.left() {
             let word = reader.next();
             if word.start >= word.end {
                 break;
@@ -49,12 +49,7 @@ impl<'a> Program<'a> {
             };
             let name = reader.name();
             items.push(Item { kind, name, rest: reader });
-            'header: while !reader.takes(b"{") {
-                let next = reader.next();
-                if next.start >= next.end {
-                    return Err(next.refuse("the MIR ends early"));
-                }
-            }
+            reader.skip_header()?;
             reader.skip_body()?;
         }
         Ok(Program { text, items })
@@ -62,12 +57,11 @@ impl<'a> Program<'a> {
 
     pub fn find(&self, kind: Kind, name: &[u8]) -> Option<usize> {
         let mut index = 0;
-        'items: while index < self.items.len() {
-            let item = self.items[index];
+        'items: for item in &self.items {
             if item.kind == kind && self.text.is(item.name, name) {
                 return Some(index);
             }
-            index += 1;
+            index = index.saturating_add(1);
         }
         None
     }

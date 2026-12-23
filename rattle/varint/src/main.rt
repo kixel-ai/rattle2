@@ -36,37 +36,45 @@ pub fn rest(bytes: &[u8]) -> u64 {
     }
 }
 
-/// How many bytes a number takes, or 0 if the form doesn't have it.
-pub fn size(bytes: &[u8]) -> u64 {
+/// The number of 64 bits that a case has, the lowest byte first.
+fn number(bytes: &[u8]) -> Option<(Form, u64)> {
     match bytes {
         &[first, a, b, c, d, e, f, g, h, ..] => {
-            match varint::size(u64::from_le_bytes([a, b, c, d, e, f, g, h]), form(first)) {
-                Ok(count) => count as u64,
-                Err(_) => 0,
-            }
+            let low = a as u64 + b as u64 * 0x100 + c as u64 * 0x1_0000 + d as u64 * 0x100_0000;
+            let high = e as u64 + f as u64 * 0x100 + g as u64 * 0x1_0000 + h as u64 * 0x100_0000;
+            Some((form(first), low + high * 0x1_0000_0000))
         }
-        _ => 0,
+        _ => None,
+    }
+}
+
+/// How many bytes a number takes, or 0 if the form doesn't have it.
+pub fn size(bytes: &[u8]) -> u64 {
+    match number(bytes) {
+        Some((form, value)) => match varint::size(value, form) {
+            Ok(count) => count as u64,
+            Err(_) => 0,
+        },
+        None => 0,
     }
 }
 
 /// A hash of the bytes that a number is written as, and of zeros after those, or 0.
 pub fn written(bytes: &[u8]) -> u64 {
-    match bytes {
-        &[first, a, b, c, d, e, f, g, h, ..] => {
-            let mut out = [0; 9];
-            match write(u64::from_le_bytes([a, b, c, d, e, f, g, h]), form(first), &mut out) {
-                Some(count) => {
-                    let mut hash = count as u64;
-                    for byte in out {
-                        hash = hash.wrapping_mul(0x100000001b3) ^ byte as u64;
-                    }
-                    hash
-                }
-                None => 0,
-            }
-        }
-        _ => 0,
+    let Some((form, value)) = number(bytes) else {
+        return 0;
+    };
+    let mut out = [0; 9];
+    let Some(count) = write(value, form, &mut out) else {
+        return 0;
+    };
+    let mut hash = count as u64;
+    let mut at = 0;
+    'bytes: while at < 9 {
+        hash = hash.wrapping_mul(0x100000001b3) ^ out[at] as u64;
+        at += 1;
     }
+    hash
 }
 
 macro_rules! byte {

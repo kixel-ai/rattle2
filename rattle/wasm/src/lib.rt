@@ -9,6 +9,7 @@
 mod leb;
 mod module;
 mod section;
+mod state;
 mod types;
 
 pub use module::Module;

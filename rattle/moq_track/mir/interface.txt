@@ -568,6 +568,65 @@ public_fn "moq_track::engine::impl-Engine::close" {
     receiver "self" "moq_track::engine::Engine"
     result "Vec<u64>" "alloc::vec::Vec"
 }
+public_type moq_track::read::Step {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" tuple
+    field "0" "Ticket" private
+    variant "Chunk" named
+    field "len" "u32" private
+    field "last" "bool" private
+    variant "Group" tuple
+    field "0" "u64" private
+    variant "Finished" tuple
+    field "0" "u64" private
+    variant "Shed" tuple
+    field "0" "u64" private
+    variant "Dropped" tuple
+    field "0" "u64" private
+    variant "Skipped" tuple
+    field "0" "u64" private
+    variant "End" unit
+    send
+    sync
+}
+public_fn "moq_track::read::impl-Engine::open_reader" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "Option<u64>"
+    parameter "u64"
+    parameter "u64"
+    result "Option<Id>"
+}
+public_fn "moq_track::read::impl-Engine::close_reader" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+}
+public_fn "moq_track::read::impl-Engine::poll" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+    result "Step" "moq_track::read::Step"
+}
+public_fn "moq_track::read::impl-Engine::bytes" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    parameter "Id"
+    result "Option<&[u8]>"
+}
+public_fn "moq_track::read::impl-Engine::record" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+    result "bool"
+}
 public_fn moq_track::script::cache_trace {
     parameter "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"

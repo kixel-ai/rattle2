@@ -12,7 +12,9 @@ impl<'a> Drop for Script<'a> {
 }
 
 impl<'a> Script<'a> {
-    fn byte(&mut self) -> usize {
+    fn byte(&mut self) -> usize
+        ensures { result < 256 }
+    {
         match self.rest.split_first() {
             Some((first, rest)) => {
                 self.rest = rest;
@@ -285,9 +287,9 @@ fn read(end: &mut Endpoint, reader: Reader, state: &mut (u64, u64), hash: u64) -
             Step::Lost => hash = fold(hash, 2),
             Step::Group(key) => {
                 *state = (key, 0);
-                hash = fold(hash, 3 + key);
+                hash = fold(hash, key.saturating_add(3));
             }
-            Step::Finished(key) => hash = fold(hash, 4 + key),
+            Step::Finished(key) => hash = fold(hash, key.saturating_add(4)),
             Step::Chunk { len: _, last } => {
                 let (key, at) = *state;
                 let mut at = at;
@@ -298,7 +300,7 @@ fn read(end: &mut Endpoint, reader: Reader, state: &mut (u64, u64), hash: u64) -
                     }
                     at = at.saturating_add(1);
                 }
-                hash = fold(hash, at.saturating_mul(2) + last as u64);
+                hash = fold(fold(hash, at), last as u64);
                 *state = (key, at);
             }
         }
@@ -330,7 +332,7 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
             write(publisher, it, key, 0, 20, true);
             publisher.finish(it);
         }
-        key += 1;
+        key = key.saturating_add(1);
     }
     let Some(subscriber) = pair.end(1) else { return 0 };
     let Some(sink) = subscriber.open_track() else { return 0 };
@@ -485,7 +487,9 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
                 }
             }
             1 | 2 | 3 | 4 | 5 => {
-                let count = (op % 8 * 6).min(script.rest.len());
+                // The last says itself how many come.
+                let count = if op % 8 == 5 { script.byte() } else { op % 8 };
+                let count = count.min(script.rest.len());
                 let (now, rest) = script.rest.split_at(count);
                 script.rest = rest;
                 if let Some(it) = stream {

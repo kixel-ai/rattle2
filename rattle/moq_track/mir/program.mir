@@ -12002,27 +12002,16 @@ fn "track_parts::ledger::impl-Ledger::new"(_0: u64) -> t0 {
 
 fn "track_parts::table::impl-Table-T::new"<t0>() -> t1 {
     term t1 = track_parts::table::Table<t0>
-    term t2 = track_parts::table::Place<t0>
-    term t3 = core::option::Option<t2>
-    term t4 = alloc::alloc::Global
-    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t6 = alloc::vec::Vec<t3, t4, t5>
-    term t7 = u32
-    term t8 = alloc::vec::Vec<t7, t4, t5>
     let _0: t1
-    let _1: t6
-    let _2: t8
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _1 = call "alloc::vec::impl-Vec-T::new"<t3>()
-    _2 = call "alloc::vec::impl-Vec-T::new"<t7>()
-    _0 = construct t1.0(_1, _2, 0:u64)
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _0 = call "track_parts::table::impl-Table-T::bounded"<t0>(4294967295:u32)
     return _0
 }
 
@@ -12390,6 +12379,8 @@ fn "track_parts::table::impl-Table-T::insert"<t0>(_0: non_null, _1: t0) -> t2 {
     term t21 = usize
     term t22 = impl "core::slice::index::impl-SliceIndex-a-mut-T-for-usize"<t14>
     term t23 = impl "core::convert::fallible::impl-TryFrom-usize-for-u32"
+    term t24 = impl "core::ops::impl-Drop-for-T"<t6>
+    term t25 = impl "core::ops::impl-Drop-for-T"<t18>
     let _2: t2
     let _3: u64
     let _4: u64
@@ -12418,27 +12409,29 @@ fn "track_parts::table::impl-Table-T::insert"<t0>(_0: non_null, _1: t0) -> t2 {
     let _27: t19
     let _28: usize
     let _29: non_null
-    let _30: t2
-    let _31: non_null
-    let _32: non_null
-    let _33: t14
-    let _34: t13
-    let _35: unit
-    let _36: t1
-    let _37: non_null
-    let _38: non_null
-    let _39: usize
-    let _40: u32
-    let _41: unit
-    let _42: raw_pointer
-    let _43: non_null
-    let _44: non_null
+    let _30: bool
+    let _31: u32
+    let _32: t2
+    let _33: non_null
+    let _34: non_null
+    let _35: t14
+    let _36: t13
+    let _37: unit
+    let _38: t1
+    let _39: non_null
+    let _40: non_null
+    let _41: usize
+    let _42: u32
+    let _43: unit
+    let _44: raw_pointer
+    let _45: non_null
+    let _46: non_null
     _3 = load *(_0: t3).0.2
     block {
         block {
             _6 = call "core::num::unsigned::arithmetic::impl-u64::checked_add"(_3, 1:u64)
-            _40 = variant_of _6
-            switch _40 {
+            _42 = variant_of _6
+            switch _42 {
                 1 => {
                 }
                 otherwise => {
@@ -12456,8 +12449,8 @@ fn "track_parts::table::impl-Table-T::insert"<t0>(_0: non_null, _1: t0) -> t2 {
         block {
             _9 = address_of *(_0: t3).0.1
             _8 = call "alloc::vec::editing::impl-Vec-T-A::pop"<t6, t8, t9>(_9)
-            _40 = variant_of _8
-            switch _40 {
+            _42 = variant_of _8
+            switch _42 {
                 1 => {
                 }
                 otherwise => {
@@ -12471,8 +12464,8 @@ fn "track_parts::table::impl-Table-T::insert"<t0>(_0: non_null, _1: t0) -> t2 {
                     _12 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t14, t8, t9>(_13)
                     _14 = cast u32 -> usize _10
                     _11 = call "core::slice::impl-MutSlice-a-T::get_mut"<t14, t21, t22>(_12, _14)
-                    _40 = variant_of _11
-                    switch _40 {
+                    _42 = variant_of _11
+                    switch _42 {
                         1 => {
                         }
                         otherwise => {
@@ -12487,8 +12480,8 @@ fn "track_parts::table::impl-Table-T::insert"<t0>(_0: non_null, _1: t0) -> t2 {
                         _22 = construct t14.1(_23)
                         _21 = address_of *(_15: t14)
                         _19 = call core::mem::replace<t14>(_21, _22)
-                        _40 = variant_of _19
-                        switch _40 {
+                        _42 = variant_of _19
+                        switch _42 {
                             0 => {
                                 _24 = construct t1.0(_10, _3)
                                 _18 = construct t2.0(_24)
@@ -12510,31 +12503,22 @@ fn "track_parts::table::impl-Table-T::insert"<t0>(_0: non_null, _1: t0) -> t2 {
             exit 1
         }
     }
-    block {
-        block {
-            _29 = address_of *(_0: t3).0.0
-            _28 = call "alloc::vec::impl-Vec-T-A-2::len"<t14, t8, t9>(_29)
-            _27 = call "core::convert::fallible::impl-TryFrom-usize-for-u32::try_from"(_28)
-            _40 = variant_of _27
-            switch _40 {
-                0 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _5 = extract _27.0.0
-            exit 1
-        }
-        _30 = construct t2.1(_1)
-        return _30
+    _29 = address_of *(_0: t3).0.0
+    _28 = call "alloc::vec::impl-Vec-T-A-2::len"<t14, t8, t9>(_29)
+    _27 = call "core::convert::fallible::impl-TryFrom-usize-for-u32::try_from"(_28)
+    _5 = call "core::result::impl-Result-T-E::unwrap_or"<t6, t18, t24, t25>(_27, 4294967295:u32)
+    _31 = load *(_0: t3).0.3
+    _30 = ge u32 _5, _31
+    cond _30 {
+        _32 = construct t2.1(_1)
+        return _32
     }
-    _34 = construct t13.0(_3, _1)
-    _33 = construct t14.1(_34)
-    _32 = address_of *(_0: t3).0.0
-    _35 = call "alloc::vec::impl-Vec-T-A::push"<t14, t8, t9>(_32, _33)
-    _36 = construct t1.0(_5, _3)
-    _2 = construct t2.0(_36)
+    _36 = construct t13.0(_3, _1)
+    _35 = construct t14.1(_36)
+    _34 = address_of *(_0: t3).0.0
+    _37 = call "alloc::vec::impl-Vec-T-A::push"<t14, t8, t9>(_34, _35)
+    _38 = construct t1.0(_5, _3)
+    _2 = construct t2.0(_38)
     return _2
 }
 
@@ -21033,6 +21017,32 @@ fn "alloc::vec::zeroed::impl-Vec-T::zeroed"<t0, t1>(_0: usize) -> t4 {
     let _8: non_null
     let _9: non_null
     _1 = call method t1.#1477fef1447c50ef.1(_0)
+    return _1
+}
+
+fn "track_parts::table::impl-Table-T::bounded"<t0>(_0: u32) -> t1 {
+    term t1 = track_parts::table::Table<t0>
+    term t2 = track_parts::table::Place<t0>
+    term t3 = core::option::Option<t2>
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t3, t4, t5>
+    term t7 = u32
+    term t8 = alloc::vec::Vec<t7, t4, t5>
+    let _1: t1
+    let _2: t6
+    let _3: t8
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = call "alloc::vec::impl-Vec-T::new"<t3>()
+    _3 = call "alloc::vec::impl-Vec-T::new"<t7>()
+    _1 = construct t1.0(_2, _3, 0:u64, _0)
     return _1
 }
 
@@ -61585,7 +61595,7 @@ type track_parts::table::Table<t0> {
     term t5 = alloc::vec::Vec<t2, t3, t4>
     term t6 = u32
     term t7 = alloc::vec::Vec<t6, t3, t4>
-    variant(t5, t7, u64)
+    variant(t5, t7, u64, u32)
 }
 
 type moq_track::parts::Track {

@@ -26,6 +26,7 @@ pub struct Pipe {
     ends: bool,
     ghost bounded: { length out ≤ types.pipe-OUT_MAX },
     ghost within: { sent ≤ length out },
+    ghost cut: { (ending : types.half-Ending) → life ≡ types.Over ending → ending.how ≡ types.Finish → ⊥ },
 }
 
 impl Pipe {

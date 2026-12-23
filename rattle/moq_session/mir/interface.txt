@@ -1,0 +1,526 @@
+public_impl moq_session::cases "Drop" for "Script<'a>"
+public_fn moq_session::cases::pair_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_session::cases::peer_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type moq_session::edge::Stream {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_session::edge::Track {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_session::edge::Group {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_session::edge::Reader {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+}
+public_type moq_session::edge::Event {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Open" named
+    field "stream" "Stream" private
+    field "is_bidi" "bool" private
+    field "priority" "i8" private
+    variant "Write" tuple
+    field "0" "Stream" private
+    variant "Finish" tuple
+    field "0" "Stream" private
+    variant "Reset" tuple
+    field "0" "Stream" private
+    field "1" "u32" private
+    variant "Stop" tuple
+    field "0" "Stream" private
+    field "1" "u32" private
+    variant "Read" tuple
+    field "0" "Stream" private
+    variant "Complete" tuple
+    field "0" "Stream" private
+    variant "Unsubscribed" tuple
+    field "0" "Stream" private
+    variant "Refused" tuple
+    field "0" "Stream" private
+    field "1" "u32" private
+    variant "Close" tuple
+    field "0" "u32" private
+    variant "Busy" unit
+    variant "Idle" unit
+    send
+    sync
+}
+public_type moq_session::edge::Start {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Oldest" unit
+    variant "Newest" tuple
+    field "0" "Option<u64>" private
+    variant "At" tuple
+    field "0" "u64" private
+    send
+    sync
+}
+public_type moq_session::edge::Step {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    variant "Chunk" named
+    field "len" "u32" private
+    field "last" "bool" private
+    variant "Group" tuple
+    field "0" "u64" private
+    variant "Finished" tuple
+    field "0" "u64" private
+    variant "Lost" unit
+    variant "End" unit
+    send
+    sync
+}
+public_type moq_session::edge::Endpoint {
+    field "slot" "Slot<Both>" private invariant
+    field "is_open" "bool" private invariant
+    field "woken" "Vec<u64>" private
+    ghost "full"
+    send
+    sync
+    drop "moq_session::edge::impl-Drop-for-Endpoint::drop"
+}
+public_impl moq_session::edge "Drop" for "Endpoint"
+public_fn "moq_session::edge::impl-Endpoint::new" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    parameter "u64"
+    parameter "u32"
+    parameter "u32"
+    result "Endpoint" "moq_session::edge::Endpoint"
+}
+public_fn "moq_session::edge::impl-Endpoint::accept" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "bool"
+    result "Option<Stream>" "moq_session::edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::recv" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+    parameter "&[u8]"
+    result "usize"
+}
+public_fn "moq_session::edge::impl-Endpoint::fin" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::reset" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+    parameter "u32"
+}
+public_fn "moq_session::edge::impl-Endpoint::stopped" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+    parameter "u32"
+}
+public_fn "moq_session::edge::impl-Endpoint::bytes" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+    result "&[u8]"
+}
+public_fn "moq_session::edge::impl-Endpoint::wrote" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+    parameter "usize"
+}
+public_fn "moq_session::edge::impl-Endpoint::advance" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "u64"
+}
+public_fn "moq_session::edge::impl-Endpoint::due" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "u64"
+}
+public_fn "moq_session::edge::impl-Endpoint::next" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    result "Event" "moq_session::edge::Event"
+}
+public_fn "moq_session::edge::impl-Endpoint::held" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "usize"
+}
+public_fn "moq_session::edge::impl-Endpoint::is_quiet" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::publish" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "&str"
+    parameter "&str"
+    parameter "Track" "moq_session::edge::Track"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::unpublish" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Track" "moq_session::edge::Track"
+}
+public_fn "moq_session::edge::impl-Endpoint::subscribe" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "&str"
+    parameter "&str"
+    parameter "Start" "moq_session::edge::Start"
+    parameter "Option<u64>"
+    parameter "i8"
+    parameter "Track" "moq_session::edge::Track"
+    result "Option<Stream>" "moq_session::edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::update" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+    parameter "i8"
+    parameter "Option<u64>"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::unsubscribe" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Stream" "moq_session::edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::open_track" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    result "Option<Track>" "moq_session::edge::Track"
+}
+public_fn "moq_session::edge::impl-Endpoint::begin" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Track" "moq_session::edge::Track"
+    parameter "u64"
+    result "Option<Group>" "moq_session::edge::Group"
+}
+public_fn "moq_session::edge::impl-Endpoint::write" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Group" "moq_session::edge::Group"
+    parameter "&[u8]"
+    parameter "bool"
+    result "Option<usize>"
+}
+public_fn "moq_session::edge::impl-Endpoint::finish" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Group" "moq_session::edge::Group"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::abort" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Group" "moq_session::edge::Group"
+}
+public_fn "moq_session::edge::impl-Endpoint::finish_track" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Track" "moq_session::edge::Track"
+}
+public_fn "moq_session::edge::impl-Endpoint::close_track" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Track" "moq_session::edge::Track"
+}
+public_fn "moq_session::edge::impl-Endpoint::open_reader" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Track" "moq_session::edge::Track"
+    parameter "Option<u64>"
+    result "Option<Reader>" "moq_session::edge::Reader"
+}
+public_fn "moq_session::edge::impl-Endpoint::close_reader" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Reader" "moq_session::edge::Reader"
+}
+public_fn "moq_session::edge::impl-Endpoint::poll" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter "Reader" "moq_session::edge::Reader"
+    parameter "u32"
+    result "Step" "moq_session::edge::Step"
+}
+public_fn "moq_session::edge::impl-Endpoint::chunk" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter "Reader" "moq_session::edge::Reader"
+    result "Option<&[u8]>"
+}
+public_fn "moq_session::edge::impl-Endpoint::pop_woken" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    result "Option<u32>"
+}
+public_type moq_session::session::Action {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Open" named
+    field "stream" "Id" private
+    field "is_bidi" "bool" private
+    field "priority" "i8" private
+    variant "Write" tuple
+    field "0" "Id" private
+    variant "Finish" tuple
+    field "0" "Id" private
+    variant "Reset" tuple
+    field "0" "Id" private
+    field "1" "u32" private
+    variant "Stop" tuple
+    field "0" "Id" private
+    field "1" "u32" private
+    variant "Read" tuple
+    field "0" "Id" private
+    variant "Done" tuple
+    field "0" "Id" private
+    field "1" "Outcome" private
+    variant "Close" tuple
+    field "0" "u32" private
+    send
+    sync
+}
+public_type moq_session::session::Next {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Do" tuple
+    field "0" "Action" private
+    variant "Busy" unit
+    variant "Idle" unit
+    send
+    sync
+}
+public_type moq_session::session::Session {
+    field "tag" "u32" private
+    field "streams" "Table<Stream>" private
+    field "accepted" "u32" private
+    field "first" "Option<Id>" private
+    field "last" "Option<Id>" private
+    field "offers" "Vec<Offer>" private invariant
+    field "subscriptions" "BTreeMap<u64, Id>" private
+    field "subscribe" "u64" private
+    field "heard_setup" "bool" private
+    field "closing" "Option<SessionError>" private
+    field "is_closed" "bool" private
+    ghost "bounded"
+    ghost "few"
+    send
+    sync
+}
+public_fn "moq_session::session::impl-Session::new" {
+    on "Session" "moq_session::session::Session"
+    parameter "&mut Engine"
+    parameter "u32"
+    result "Session" "moq_session::session::Session"
+}
+public_fn "moq_session::session::impl-Session::held" {
+    on "Session" "moq_session::session::Session"
+    receiver "&self" "moq_session::session::Session"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_session::session::impl-Session::is_quiet" {
+    on "Session" "moq_session::session::Session"
+    receiver "&self" "moq_session::session::Session"
+    result "bool"
+}
+public_fn "moq_session::session::impl-Session::publish" {
+    on "Session" "moq_session::session::Session"
+    receiver "&mut self" "moq_session::session::Session"
+    parameter "&str"
+    parameter "&str"
+    parameter "Id"
+    result "bool"
+}
+public_fn "moq_session::session::impl-Session::unpublish" {
+    on "Session" "moq_session::session::Session"
+    receiver "&mut self" "moq_session::session::Session"
+    parameter "Id"
+}
+public_fn "moq_session::session::impl-Session::open" {
+    on "Session" "moq_session::session::Session"
+    receiver "&mut self" "moq_session::session::Session"
+    parameter "&mut Engine"
+    parameter "&str"
+    parameter "&str"
+    parameter "Range"
+    parameter "Id"
+    result "Option<Id>"
+}
+public_fn "moq_session::session::impl-Session::update" {
+    on "Session" "moq_session::session::Session"
+    receiver "&mut self" "moq_session::session::Session"
+    parameter "Id"
+    parameter "i8"
+    parameter "Option<u64>"
+    result "bool"
+}
+public_fn "moq_session::session::impl-Session::unsubscribe" {
+    on "Session" "moq_session::session::Session"
+    receiver "&mut self" "moq_session::session::Session"
+    parameter "&mut Engine"
+    parameter "Id"
+}
+public_fn "moq_session::session::impl-Session::next" {
+    on "Session" "moq_session::session::Session"
+    receiver "&mut self" "moq_session::session::Session"
+    parameter "&mut Engine"
+    result "Next" "moq_session::session::Next"
+}
+public_fn "moq_session::session::impl-Session::bytes" {
+    on "Session" "moq_session::session::Session"
+    lifetime "'a"
+    receiver "&'a self" "moq_session::session::Session"
+    parameter "&'a Engine"
+    parameter "Id"
+    result "&'a [u8]"
+}
+public_fn "moq_session::session::impl-Session::close" {
+    on "Session" "moq_session::session::Session"
+    receiver "self" "moq_session::session::Session"
+    parameter "&mut Engine"
+}
+public_type moq_session::subscribe::Outcome {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Complete" unit
+    variant "Unsubscribed" unit
+    variant "Refused" tuple
+    field "0" "u32" private
+    send
+    sync
+}
+public_type moq_session::subscribe::Subscription {
+    field "asks" "Asks" public
+    field "id" "u64" public
+    field "track" "Id" public
+    field "info" "Option<Id>" public
+    field "has_info" "bool" public
+    field "ranges" "LiveRanges" private
+    field "range" "u64" private
+    field "asked" "Option<u64>" private
+    field "is_resolved" "bool" private
+    field "is_started" "bool" private
+    field "from" "Option<u64>" private
+    field "until" "u64" private
+    field "end" "Option<u64>" private
+    field "cover" "Cover" private
+    field "outcome" "Option<Outcome>" public
+    send
+    sync
+}
+public_fn "moq_session::subscribe::impl-Subscription::new" {
+    on "Subscription" "moq_session::subscribe::Subscription"
+    parameter "Asks"
+    parameter "u64"
+    parameter "Id"
+    parameter "Range"
+    result "Subscription" "moq_session::subscribe::Subscription"
+}
+public_fn "moq_session::subscribe::impl-Subscription::update" {
+    on "Subscription" "moq_session::subscribe::Subscription"
+    receiver "&mut self" "moq_session::subscribe::Subscription"
+    parameter "i8"
+    parameter "Option<u64>"
+    result "bool"
+}
+public_fn "moq_session::subscribe::impl-Subscription::account" {
+    on "Subscription" "moq_session::subscribe::Subscription"
+    receiver "&mut self" "moq_session::subscribe::Subscription"
+    parameter "u64"
+    parameter "u64"
+}
+public_fn "moq_session::subscribe::impl-Subscription::has" {
+    on "Subscription" "moq_session::subscribe::Subscription"
+    receiver "&self" "moq_session::subscribe::Subscription"
+    parameter "u64"
+    result "bool"
+}
+public_fn "moq_session::subscribe::impl-Subscription::hear" {
+    on "Subscription" "moq_session::subscribe::Subscription"
+    receiver "&mut self" "moq_session::subscribe::Subscription"
+    parameter "SubscribeResponse"
+    result "Result<(), DecodeError>"
+}
+public_fn "moq_session::subscribe::impl-Subscription::close" {
+    on "Subscription" "moq_session::subscribe::Subscription"
+    receiver "self" "moq_session::subscribe::Subscription"
+    parameter "&mut Engine"
+    result "Pipe"
+}
+public_fn "moq_session::subscribe::impl-Subscription::is_settled" {
+    on "Subscription" "moq_session::subscribe::Subscription"
+    receiver "&self" "moq_session::subscribe::Subscription"
+    result "bool"
+}
+crate kio
+crate paths
+crate kixel_net
+crate moq_coding
+crate moq_ietf
+crate moq_lite
+crate slab
+crate rangemap
+crate track_parts
+crate moq_track
+crate session_parts

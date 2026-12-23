@@ -208,6 +208,16 @@ impl Path {
         Path::copy(&text)
     }
 
+    /// What sorts right after every path below this one, which isn't the root: `a0` for `a`, since `0` follows `/`.
+    ///
+    /// It is a key to seek and not a path below this one.
+    pub fn ceiling(&self) -> Path {
+        let mut text = String::with_capacity(self.len().saturating_add(1));
+        text.push_str(self.as_str());
+        text.push('0');
+        Path::copy(&text)
+    }
+
     /// The text after `prefix` and its delimiter, if it is a whole-segment prefix.
     fn strip(&self, prefix: &Path) -> Option<&str>
         ensures {
@@ -277,8 +287,39 @@ impl Path {
         parts(self.as_str())
     }
 
+    /// This path and every prefix above it as text, the root first. A map keyed by paths is looked up by each.
+    pub fn heads(&self) -> Vec<&str> {
+        let text = self.as_str();
+        let bytes = text.as_bytes();
+        let mut heads = Vec::new();
+        heads.push("");
+        let mut escaping = false;
+        let mut at = 0;
+        'bytes: while at < bytes.len() {
+            let byte = bytes[at];
+            if byte == b'/' && !escaping {
+                heads.push(&text[..at]);
+            }
+            escaping = byte == b'\\' && !escaping;
+            at += 1;
+        }
+        if !text.is_empty() {
+            heads.push(text);
+        }
+        heads
+    }
+
+    /// This path and every prefix above it, the root first.
+    pub fn ancestors(&self) -> Vec<Path> {
+        let mut ancestors = Vec::new();
+        for head in self.heads() {
+            ancestors.push(Path::copy(head));
+        }
+        ancestors
+    }
+
     /// How many segments the path has.
-    fn depth(&self) -> usize {
+    pub fn depth(&self) -> usize {
         let mut depth: usize = 0;
         for _ in self.parts() {
             depth = depth.saturating_add(1);

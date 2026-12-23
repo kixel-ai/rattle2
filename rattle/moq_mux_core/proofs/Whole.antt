@@ -1,0 +1,77 @@
+-- What a parser finds in a whole buffer is inside it, and in order.
+from RattleGenerated.Prelude use ThisTarget
+mod Whole ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, Some, [], inl, inr, length, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.moq_mux_core.crate.needs use
+    whole-annexb_units-units-preserved-goal, whole-fragment_frames-samples-preserved-goal,
+    whole-fragment_frames-samples-smaller-goal, whole-prefixed_units-units-preserved-goal,
+    whole-sei_messages-messages-preserved-goal
+from Rattle.moq_mux_core.crate.proofs.Fragments use pushed
+from Rattle.moq_mux_core.specs use Row
+from Rattle.moq_mux_core.types use whole-Range as Range, whole-Sei as Sei
+from native.List use get_elem?, length-append, length-drop
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A range that starts where the others end or behind.
+row_push : (old new : ℕ) (all : List Range) (x : Range)
+    → old ≤ x.start → x.start ≤ x.end → x.end ≤ new → Row old all → Row new (all ++ [ x ])
+row_push old new all x behind ordered ends row =
+    ((λ i it at. elim (pushed all x i at) [
+        inl was ↦ let had = row.0 i it was in (had.0, omega (had.1, behind, ordered, ends))
+        | inr is ↦ subst (λ (r : Range). (r.start ≤ r.end) × (r.end ≤ new)) is.1 (ordered, ends)
+      ]),
+     (λ i j one two at_i at_j before. elim (pushed all x j at_j) [
+        inl was_j ↦ elim (pushed all x i at_i) [
+          inl was_i ↦ row.1 i j one two was_i was_j before
+          | inr is_i ↦ absurd (omega (is_i.0, at_bound all j was_j, before))
+        ]
+        | inr is_j ↦ elim (pushed all x i at_i) [
+          inl was_i ↦ subst (λ (r : Range). one.end ≤ r.start) is_j.1 (omega ((row.0 i one was_i).1, behind))
+          | inr is_i ↦ absurd (omega (is_i.0, is_j.0, before))
+        ]
+      ]))
+
+pub whole-annexb_units-units-preserved {𝓁} : whole-annexb_units-units-preserved-goal {𝓁}
+whole-annexb_units-units-preserved known =
+    let left = length-drop known.units.at known.args.data.now in
+    (grind,
+     subst (Row known.at.result) (sym known.push.ensures.value)
+       (row_push known.units.at _ known.units.all _ omega grind grind known.units.invariant.1))
+
+pub whole-prefixed_units-units-preserved {𝓁} : whole-prefixed_units-units-preserved-goal {𝓁}
+whole-prefixed_units-units-preserved known =
+    let left = length-drop known.units.at known.args.data.now in
+    (grind,
+     subst (Row known.at.result) (sym known.push.ensures.value)
+       (row_push known.units.at _ known.units.all _ omega grind grind known.units.invariant.1))
+
+pub whole-sei_messages-messages-preserved {𝓁} : whole-sei_messages-messages-preserved-goal {𝓁}
+whole-sei_messages-messages-preserved known =
+    let left = length-drop known.messages.at known.args.rbsp.now in
+    (grind,
+     λ i it at.
+       let at' = subst (λ l. get_elem? l i ≡ Some it) known.push.ensures.value at in
+       elim (pushed known.messages.all _ i at') [
+         inl was ↦ known.messages.invariant.1 i it was
+         | inr is ↦ subst (λ (m : Sei). (m.payload.start ≤ m.payload.end) × (m.payload.end ≤ length known.args.rbsp.now)) is.1 (grind, grind)
+       ])
+
+pub whole-fragment_frames-samples-preserved {𝓁} : whole-fragment_frames-samples-preserved-goal {𝓁}
+whole-fragment_frames-samples-preserved known =
+    let there = at_bound known.in_ok-fragment.field-0.samples known.len.result {x = known.in-Some.field-0} grind in
+    let more = ap length known.push.ensures.value ∙ length-append known.samples.all _ in
+    (grind,
+     λ i it at.
+       let at' = subst (λ l. get_elem? l i ≡ Some it) known.push.ensures.value at in
+       elim (pushed known.samples.all _ i at') [
+         inl was ↦ known.samples.invariant.1 i it was
+         | inr is ↦ (known.in-Some.field-0, grind, grind, grind)
+       ])
+
+pub whole-fragment_frames-samples-smaller {𝓁} : whole-fragment_frames-samples-smaller-goal {𝓁}
+whole-fragment_frames-samples-smaller known =
+    let there = at_bound known.in_ok-fragment.field-0.samples known.len.result {x = known.in-Some.field-0} grind in
+    let more = ap length known.push.ensures.value ∙ length-append known.samples.all _ in
+    grind

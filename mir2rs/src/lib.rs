@@ -48,6 +48,9 @@ const LINTS: &str = "\
 #![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
 ";
 
+/// Rattle's docs link to what isn't here.
+const DOC_LINTS: &str = "#![allow(rustdoc::all)]\n";
+
 fn module(items: &str) -> String {
     format!(
         "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\n\nuse crate::{{rt, simd}};\n\n\

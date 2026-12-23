@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// A type as the source writes it, and the paths of the crate's own types and of `Vec` in it, in the same order.
+/// A type as the source writes it, and the paths of the crates' types and of `Vec` in it, in the same order.
 #[derive(Debug)]
 pub struct Written {
     pub text: String,
@@ -27,8 +27,17 @@ pub struct Owner {
     pub lifetimes: Vec<String>,
 }
 
+/// A function's parameter that isn't its receiver.
+#[derive(Debug)]
+pub struct Parameter {
+    /// `_` if the source gives it none.
+    pub name: String,
+    pub ty: Written,
+}
+
 #[derive(Debug, Default)]
 pub struct Signature {
+    pub docs: Vec<String>,
     pub is_unsafe: bool,
     pub owner: Option<Owner>,
     /// Such as `&mut self`.
@@ -36,7 +45,7 @@ pub struct Signature {
     pub lifetimes: Vec<String>,
     /// Parameters for types, numbers and levels.
     pub generics: Vec<String>,
-    pub parameters: Vec<Written>,
+    pub parameters: Vec<Parameter>,
     pub result: Option<Written>,
     /// The keywords of its contract, and `where`.
     pub clauses: Vec<String>,
@@ -53,9 +62,9 @@ pub enum Form {
 #[derive(Clone, Debug)]
 pub struct Variant {
     pub name: String,
+    pub docs: Vec<String>,
     pub form: Form,
-    /// The name and the type of each.
-    pub fields: Vec<(String, String)>,
+    pub fields: Vec<Field>,
     /// Its ghost fields, each of which is an invariant.
     pub ghosts: Vec<String>,
 }
@@ -63,12 +72,15 @@ pub struct Variant {
 #[derive(Clone, Debug)]
 pub struct Field {
     pub name: String,
+    pub docs: Vec<String>,
     pub ty: String,
+    /// An enum's fields are as public as it is, whatever this says.
     pub is_public: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct Shape {
+    pub docs: Vec<String>,
     /// `None` for a struct.
     pub variants: Option<Vec<Variant>>,
     /// A struct's.
@@ -80,6 +92,8 @@ pub struct Shape {
     pub lifetimes: Vec<String>,
     pub generics: Vec<String>,
     pub derives: Vec<String>,
+    /// Of `Clone`, `Debug`, `PartialEq` and `Eq`, those that it has, derived or not.
+    pub implements: Vec<String>,
     /// The public fields that its invariant mentions.
     pub exposed: Vec<String>,
     /// Rattle's compiler found that it is `Send` and `Sync`, whatever its lifetimes.
@@ -131,7 +145,37 @@ pub fn parse(name: &str, text: &str) -> Result<Interface> {
     }
 }
 
+impl Shape {
+    /// The docs of what was read last: a field, a variant or the type.
+    fn last_docs(&mut self) -> &mut Vec<String> {
+        let fields = match &mut self.variants {
+            None => &mut self.fields,
+            Some(variants) => match variants.last_mut() {
+                None => return &mut self.docs,
+                Some(it) if it.fields.is_empty() => return &mut it.docs,
+                Some(it) => &mut it.fields,
+            },
+        };
+        match fields.last_mut() {
+            Some(it) => &mut it.docs,
+            None => &mut self.docs,
+        }
+    }
+}
+
 fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
+    // Its text may have quotes.
+    if let Some(text) = line.trim_start().strip_prefix("doc")
+        && (text.is_empty() || text.starts_with(' '))
+    {
+        let docs = match open {
+            Open::Nothing => return Err("this doc is in no item".into()),
+            Open::Function(_, it) => &mut it.docs,
+            Open::Type(_, it) => it.last_docs(),
+        };
+        docs.push(text.strip_prefix(' ').unwrap_or(text).to_string());
+        return Ok(());
+    }
     let words = split(line)?;
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let mut is_new = true;
@@ -190,7 +234,10 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             ["receiver", ty, paths @ ..] if it.owner.is_some() && it.receiver.is_none() => {
                 it.receiver = Some(Written::new(ty, paths));
             }
-            ["parameter", ty, paths @ ..] => it.parameters.push(Written::new(ty, paths)),
+            ["parameter", name, ty, paths @ ..] => it.parameters.push(Parameter {
+                name: name.to_string(),
+                ty: Written::new(ty, paths),
+            }),
             ["result", ty, paths @ ..] => it.result = Some(Written::new(ty, paths)),
             ["clause", keyword] => it.clauses.push(keyword.to_string()),
             _ => return Err(format!("no rule for `{line}` in a function")),
@@ -199,10 +246,12 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             ["lifetime", name] => it.lifetimes.push(name.to_string()),
             ["generic", name] => it.generics.push(name.to_string()),
             ["derive", name] => it.derives.push(name.to_string()),
+            ["implements", name] => it.implements.push(name.to_string()),
             ["enum"] if it.variants.is_none() => it.variants = Some(Vec::new()),
             ["variant", name, form] if let Some(variants) = &mut it.variants => {
                 variants.push(Variant {
                     name: name.to_string(),
+                    docs: Vec::new(),
                     form: match *form {
                         "unit" => Form::Unit,
                         "tuple" => Form::Tuple,
@@ -212,14 +261,6 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
                     fields: Vec::new(),
                     ghosts: Vec::new(),
                 });
-            }
-            // An enum's fields are as public as it is.
-            ["field", name, ty, "public" | "private"]
-            | ["field", name, ty, "public" | "private", "invariant"]
-                if let Some(variants) = &mut it.variants =>
-            {
-                let variant = variants.last_mut().ok_or("a field is in no variant")?;
-                variant.fields.push((name.to_string(), ty.to_string()));
             }
             ["ghost", name] if let Some(variants) = &mut it.variants => {
                 let variant = variants.last_mut().ok_or("a ghost is in no variant")?;
@@ -234,15 +275,21 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
                 visibility @ ("public" | "private"),
                 "invariant",
             ] => {
-                let is_public = *visibility == "public";
-                if is_public && words.len() == 5 {
+                let field = Field {
+                    name: name.to_string(),
+                    docs: Vec::new(),
+                    ty: ty.to_string(),
+                    is_public: *visibility == "public",
+                };
+                if let Some(variants) = &mut it.variants {
+                    let variant = variants.last_mut().ok_or("a field is in no variant")?;
+                    variant.fields.push(field);
+                    return Ok(());
+                }
+                if field.is_public && words.len() == 5 {
                     it.exposed.push(name.to_string());
                 }
-                it.fields.push(Field {
-                    name: name.to_string(),
-                    ty: ty.to_string(),
-                    is_public,
-                });
+                it.fields.push(field);
             }
             ["ghost", name] => it.ghosts.push(name.to_string()),
             ["send"] => it.is_send = true,

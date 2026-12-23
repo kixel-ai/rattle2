@@ -3,7 +3,9 @@
 pub mod Lemmas
 pub mod Lease
 pub mod Place
+pub mod Texts
 unfoldable pub from Lease use *
 unfoldable pub from Place use *
+unfoldable pub from Texts use *
 
 pub from Rattle.core.specs.Numbers.Int.Duration use nanos

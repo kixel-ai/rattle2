@@ -1,0 +1,103 @@
+//! Types of another crate, which safe Rust makes, reads and drops as it does this one's.
+
+use crate::owned::hash;
+use parcel::{Bag, Fault, Slip, Weight};
+
+/// What a parcel of so many grams weighs, if it isn't too heavy.
+pub fn weighed(grams: u16) -> Result<Weight, parcel::Fault> {
+    Weight::try_from(grams)
+}
+
+/// The cents to send something. It needs the weight's invariant.
+pub fn price(weight: Weight) -> u16 {
+    (30000 - weight.grams()) / 100
+}
+
+/// Pays for it, and says for which day.
+///
+/// ```
+/// let stamp = Stamp { is_paid: false, day: 3 };
+/// assert_eq!(paid(stamp, 4), Stamp { is_paid: true, day: 7 });
+/// ```
+pub fn paid(stamp: parcel::Stamp, days: u32) -> parcel::Stamp {
+    parcel::Stamp { is_paid: true, day: stamp.day.wrapping_add(days) }
+}
+
+/// The latest day of the paid ones.
+pub fn latest(stamps: &[parcel::Stamp]) -> Result<u32, Fault> {
+    let mut found: Option<u32> = None;
+    for it in stamps.iter() {
+        if it.is_paid && found.is_none_or(|day| day < it.day) {
+            found = Some(it.day);
+        }
+    }
+    found.ok_or(Fault::Unpaid)
+}
+
+pub fn bag() -> Bag {
+    Bag::new()
+}
+
+/// Puts a copy into the bag, and gives how many things that has.
+pub fn put(bag: &mut Bag, thing: &[u8]) -> usize {
+    bag.put(thing);
+    bag.len()
+}
+
+/// What was put into the bag last.
+pub fn last(bag: &Bag) -> Option<&[u8]> {
+    bag.last()
+}
+
+/// The first byte is the day, and the others are where it goes. Without those it is blank.
+pub fn slip<'a>(bytes: &'a [u8]) -> Slip<'a> {
+    match bytes.split_first() {
+        Some((day, to)) if !to.is_empty() => Slip::Written { to, stamp: parcel::Stamp { is_paid: *day % 2 == 0, day: *day as u32 } },
+        _ => Slip::Blank,
+    }
+}
+
+/// Reads what `slip` gives.
+pub fn slip_number(slip: Slip<'_>) -> u64 {
+    match slip {
+        Slip::Blank => 1,
+        Slip::Written { to, stamp } => hash(to).wrapping_mul(31).wrapping_add(stamp.day as u64).wrapping_add(stamp.is_paid as u64),
+    }
+}
+
+/// Does what the bytes say. `tests/parcels.rs` does the same from safe Rust, and has to get the same.
+pub fn parcels_cases(bytes: &[u8]) -> u64 {
+    let mut stamps: Vec<parcel::Stamp> = Vec::new();
+    let mut all = bag();
+    let mut result: u64 = parcel::unseen(7).number as u64;
+    let mut rest = bytes;
+    while let Some((first, more)) = rest.split_first() {
+        let byte = *first;
+        let found = match byte % 5 {
+            0 => match weighed((byte as u16).wrapping_mul(150)) {
+                Ok(it) => price(it) as u64,
+                Err(Fault::Unpaid) => 2,
+                Err(Fault::Heavy) => 5,
+            },
+            1 => {
+                let stamp = parcel::Stamp { is_paid: byte % 2 == 0, day: byte as u32 };
+                stamps.push(if byte < 128 { stamp } else { paid(stamp, 4294967200) });
+                stamps.len() as u64
+            }
+            2 => match latest(&stamps) {
+                Ok(day) => day as u64,
+                Err(fault) => {
+                    if fault == Fault::Unpaid { 2 } else { 5 }
+                }
+            },
+            3 => {
+                let count = put(&mut all, more);
+                last(&all).map_or(0, |it| hash(it)).wrapping_add(count as u64)
+            }
+            _ => slip_number(slip(more)),
+        };
+        result = result.wrapping_mul(31).wrapping_add(found);
+        rest = more;
+    }
+    result
+}

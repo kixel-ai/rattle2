@@ -1,19 +1,24 @@
 public_type worker::engine::Reader {
+    doc A reader, until it is closed. No later one has the same.
     derive "Clone"
     derive "Copy"
     field "slot" "u32" private
     field "serial" "u64" private
     send
     sync
+    implements "Clone"
 }
 public_type worker::engine::Message {
+    doc What one worker tells another. Every worker gives a track the same number.
     derive "Clone"
     derive "Copy"
     enum
     variant "Publish" named
+    doc A group, whose bytes come beside it.
     field "track" "u32" private
     field "sequence" "u64" private
     variant "Subscribe" named
+    doc Send me what comes from `next` on, or if that is 0, from the newest group on.
     field "track" "u32" private
     field "epoch" "u32" private
     field "next" "u64" private
@@ -21,15 +26,18 @@ public_type worker::engine::Message {
     field "track" "u32" private
     field "epoch" "u32" private
     variant "Switch" named
+    doc Another worker publishes the track now, from `next` on.
     field "track" "u32" private
     field "source" "u32" private
     field "epoch" "u32" private
     field "next" "u64" private
     variant "Evict" named
+    doc The groups before `floor` are gone.
     field "track" "u32" private
     field "floor" "u64" private
     send
     sync
+    implements "Clone"
 }
 public_type worker::engine::Engine {
     derive "Drop"
@@ -43,116 +51,138 @@ public_type worker::engine::Engine {
     field "serial" "u64" private
     field "ready" "Vec<u32>" private
     field "later" "Vec<u32>" private
+    doc Those to look at after `ready`.
     field "links" "Vec<VecDeque<u32>>" private
+    doc For each worker, the tracks that it has to hear of, each once.
     send
     sync
     drop "worker::engine::Engine::impl-Drop::drop"
 }
 public_fn "worker::engine::impl-Engine::new" {
+    doc Worker number `worker` of `workers`. A track keeps its `depth` newest groups, all in at most `slabs` slabs of
+    doc `slab` bytes.
     on "Engine" "worker::engine::Engine"
-    parameter "u32"
-    parameter "u32"
-    parameter "u32"
-    parameter "u32"
-    parameter "u32"
+    parameter worker "u32"
+    parameter workers "u32"
+    parameter depth "u32"
+    parameter slab "u32"
+    parameter slabs "u32"
     result "Engine" "worker::engine::Engine"
 }
 public_fn "worker::engine::impl-Engine::allocated" {
+    doc Bytes on the heap for payload.
     on "Engine" "worker::engine::Engine"
     receiver "&self" "worker::engine::Engine"
     result "u64"
 }
 public_fn "worker::engine::impl-Engine::track" {
+    doc The next track, which `source` publishes.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "u32"
+    parameter source "u32"
     result "Option<u32>"
 }
 public_fn "worker::engine::impl-Engine::publish" {
+    doc Publishes a track's next group, and returns its number. `None` if another worker publishes the track.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "u32"
-    parameter "&[u8]"
+    parameter track "u32"
+    parameter bytes "&[u8]"
     result "Option<u64>"
 }
 public_fn "worker::engine::impl-Engine::send" {
+    doc The next message to another worker, whose bytes, if it has any, replace those in `out`. Call it only with room in
+    doc the queue there, for the message is gone from here.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "u32"
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter peer "u32"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "Option<Message>" "worker::engine::Message"
 }
 public_fn "worker::engine::impl-Engine::receive" {
+    doc Does what another worker says. False if that is out of date.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "u32"
-    parameter "Message" "worker::engine::Message"
-    parameter "&[u8]"
+    parameter from "u32"
+    parameter message "Message" "worker::engine::Message"
+    parameter bytes "&[u8]"
     result "bool"
 }
 public_fn "worker::engine::impl-Engine::switch" {
+    doc Hands a track over to another worker, which goes on from the next group. False if this one doesn't publish it.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "u32"
-    parameter "u32"
+    parameter track "u32"
+    parameter source "u32"
     result "bool"
 }
 public_fn "worker::engine::impl-Engine::evict" {
+    doc Drops a track's groups before `floor`, here and then at all workers that subscribed. Readers count them as lost.
+    doc False if another worker publishes the track.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "u32"
-    parameter "u64"
+    parameter track "u32"
+    parameter floor "u64"
     result "bool"
 }
 public_fn "worker::engine::impl-Engine::open" {
+    doc A new reader of a track, which starts from its newest group. If nobody else here reads it, its source hears that.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "u32"
+    parameter track "u32"
     result "Option<Reader>" "worker::engine::Reader"
 }
 public_fn "worker::engine::impl-Engine::close" {
+    doc Ends a reader, and gives back what it was sending.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "Reader" "worker::engine::Reader"
+    parameter reader "Reader" "worker::engine::Reader"
     result "bool"
 }
 public_fn "worker::engine::impl-Engine::poll" {
+    doc The next reader that has a group to send. `bytes` lends it, until `done`.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
     result "Option<Reader>" "worker::engine::Reader"
 }
 public_fn "worker::engine::impl-Engine::bytes" {
+    doc The bytes of the group that a reader sends. They stay the same until `done`, whatever happens to the track.
     on "Engine" "worker::engine::Engine"
     receiver "&self" "worker::engine::Engine"
-    parameter "Reader" "worker::engine::Reader"
+    parameter reader "Reader" "worker::engine::Reader"
     result "Option<&[u8]>"
 }
 public_fn "worker::engine::impl-Engine::sequence" {
+    doc The number of the group that a reader sends.
     on "Engine" "worker::engine::Engine"
     receiver "&self" "worker::engine::Engine"
-    parameter "Reader" "worker::engine::Reader"
+    parameter reader "Reader" "worker::engine::Reader"
     result "Option<u64>"
 }
 public_fn "worker::engine::impl-Engine::taken" {
+    doc How many groups a reader took so far.
     on "Engine" "worker::engine::Engine"
     receiver "&self" "worker::engine::Engine"
-    parameter "Reader" "worker::engine::Reader"
+    parameter reader "Reader" "worker::engine::Reader"
     result "Option<u64>"
 }
 public_fn "worker::engine::impl-Engine::lost" {
+    doc How many groups were gone before a reader got to them.
     on "Engine" "worker::engine::Engine"
     receiver "&self" "worker::engine::Engine"
-    parameter "Reader" "worker::engine::Reader"
+    parameter reader "Reader" "worker::engine::Reader"
     result "Option<u64>"
 }
 public_fn "worker::engine::impl-Engine::done" {
+    doc The reader has sent its group, and is ready for the next. False if it had none.
     on "Engine" "worker::engine::Engine"
     receiver "&mut self" "worker::engine::Engine"
-    parameter "Reader" "worker::engine::Reader"
+    parameter reader "Reader" "worker::engine::Reader"
     result "bool"
 }
 public_fn worker::cases::worker_cases {
-    parameter "&[u8]"
+    doc Does what the bytes say, each in two halves: what, and for whom.
+    parameter bytes "&[u8]"
     result "u64"
 }
 crate slab

@@ -45,7 +45,7 @@ pub enum Surface {
     Tuple(Vec<Surface>),
     Option(Box<Surface>),
     Result(Box<Surface>, Box<Surface>),
-    /// A public type of the crate.
+    /// A public type of the crate, or of a Rattle crate that it uses.
     Named {
         name: String,
         lifetimes: Vec<String>,
@@ -285,7 +285,7 @@ fn lex(text: &str) -> Result<Vec<String>> {
             1 + rest[1..].find(|it| !is_word(it)).unwrap_or(rest.len() - 1)
         } else if is_word(first) {
             rest.find(|it| !is_word(it)).unwrap_or(rest.len())
-        } else if rest.starts_with("->") {
+        } else if rest.starts_with("->") || rest.starts_with("::") {
             2
         } else if "&<>()[],;+".contains(first) {
             1
@@ -411,6 +411,11 @@ impl Parser<'_> {
                 _ => return Err("there is no type for its `Self`".into()),
             },
             _ if word.starts_with(|it: char| it.is_ascii_alphabetic()) => {
+                // The compiler found where the whole path leads, so its last name is enough.
+                let mut word = word;
+                while self.take("::") {
+                    word = self.next()?;
+                }
                 let mut lifetimes = Vec::new();
                 if self.take("<") {
                     loop {
@@ -572,6 +577,7 @@ pub struct Value {
 
 pub struct Part {
     pub name: String,
+    pub docs: Vec<String>,
     pub surface: Surface,
     pub id: Id,
 }

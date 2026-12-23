@@ -76,6 +76,13 @@ impl Emitter<'_, '_> {
         while let Some(wrapped) = self.wrapped.get(done) {
             done += 1;
             let (name, id) = (wrapped.name.clone(), wrapped.id);
+            let others = self.wrapped[..done - 1].iter();
+            if let Some(other) = others.filter(|it| it.name == name).map(|it| it.id).next() {
+                let [one, two] = [self.path_of(other)?, self.path_of(id)?];
+                return Err(format!(
+                    "can't export {one} and {two}, which have one name in Rust"
+                ));
+            }
             if TAKEN.contains(&name.as_str()) || !names.insert(name.clone()) {
                 return Err(format!("can't export a type that is called {name}"));
             }
@@ -129,7 +136,9 @@ impl Emitter<'_, '_> {
         }
 
         let mut parameters = Vec::new();
-        let mut lines = String::new();
+        // The body has names of its own, so that none of the source's can hide what it uses.
+        let (mut places, mut names) = (Vec::new(), Vec::new());
+        let mut has_callback = false;
         let mut values = Vec::new();
         // What MIR only has for the call, and what Rust gets back after it.
         let (mut before, mut after) = (String::new(), String::new());
@@ -141,18 +150,20 @@ impl Emitter<'_, '_> {
                 None => self.incoming(&surface, own[0], "self")?,
             });
         }
-        for (index, (written, &id)) in signature
+        for (index, (parameter, &id)) in signature
             .parameters
             .iter()
             .zip(&own[receiver_count..])
             .enumerate()
         {
-            let surface = Surface::read(written, owner.as_ref())?;
+            check_name(index, &parameter.name)?;
+            let surface = Surface::read(&parameter.ty, owner.as_ref())?;
             let name = format!("a{index}");
-            if let Surface::Callback(_) = surface {
-                let _ = writeln!(lines, "    let mut {name} = {name};");
-            }
-            parameters.push(format!("{name}: {}", surface.rust()));
+            let is_callback = matches!(surface, Surface::Callback(_));
+            has_callback |= is_callback;
+            places.push(format!("{}{name}", if is_callback { "mut " } else { "" }));
+            names.push(parameter.name.clone());
+            parameters.push(format!("{}: {}", parameter.name, surface.rust()));
             values.push(match self.lent(&surface, id, &name)? {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, id, &name)?,
@@ -164,7 +175,7 @@ impl Emitter<'_, '_> {
         };
         // The callback is only there until the function returns.
         if self.may_borrow(&result) {
-            if !lines.is_empty() {
+            if has_callback {
                 return Err("its result could keep the callback".into());
             }
             if !before.is_empty() {
@@ -180,6 +191,15 @@ impl Emitter<'_, '_> {
                 self.outgoing(&result, own_result, "result")?
             ),
         };
+        let binding = match names.is_empty() {
+            true => String::new(),
+            false => format!(
+                "    let ({},) = ({},);\n",
+                places.join(", "),
+                names.join(", ")
+            ),
+        };
+        let docs = docs(&signature.docs, "");
         let generics = lifetimes(&signature.lifetimes);
         let (start, end) = match (&signature.owner, &owner) {
             (Some(it), Some(surface)) => (
@@ -189,7 +209,7 @@ impl Emitter<'_, '_> {
             _ => (String::new(), ""),
         };
         Ok(format!(
-            "{start}/// `{path}`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{lines}    \
+            "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
@@ -274,8 +294,9 @@ impl Emitter<'_, '_> {
             Some(_) => ("", format!("core::cell::UnsafeCell<mir::{ty}>")),
         };
         // The marker takes `Send` and `Sync` away, and keeps a longer lifetime from becoming shorter.
+        let docs = docs(&shape.docs, "");
         let mut text = format!(
-            "/// `{path}`. Only translated code makes one, so it has the invariant that Rattle proved.{reason}\n{derive}#[repr(transparent)]\n\
+            "{docs}/// `{path}`. Only translated code makes one, so it has the invariant that Rattle proved.{reason}\n{derive}#[repr(transparent)]\n\
              pub struct {name}{generics}({field}, core::marker::PhantomData<({marker},)>);\n\n"
         );
         if let Some(function) = destructor {
@@ -332,6 +353,12 @@ impl Emitter<'_, '_> {
     fn find_kind(&mut self, id: Id) -> Result<Kind> {
         let path = self.path_of(id)?;
         let interface: &Interface = self.interface;
+        let name = path.split("::").next().unwrap_or_default();
+        if self.stand_ins.contains_key(name) {
+            return Err(format!(
+                "{path} is of a crate that a Rust module stands in for"
+            ));
+        }
         let shape = interface
             .types
             .get(&path)
@@ -351,11 +378,11 @@ impl Emitter<'_, '_> {
             return Ok(Kind::Opaque(None));
         }
         let is_tuple = shape.fields[0].name == "0";
-        let fields = shape.fields.iter();
         let only = Variant {
             name: String::new(),
+            docs: Vec::new(),
             form: if is_tuple { Form::Tuple } else { Form::Named },
-            fields: fields.map(|it| (it.name.clone(), it.ty.clone())).collect(),
+            fields: shape.fields.clone(),
             ghosts: shape.ghosts.clone(),
         };
         Ok(match self.value(id, &path, shape, &[only]) {
@@ -413,7 +440,9 @@ impl Emitter<'_, '_> {
                 ));
             }
             let mut parts = Vec::new();
-            for ((field, ty), &own) in variant.fields.iter().zip(own) {
+            for (field, &own) in variant.fields.iter().zip(own) {
+                let (ty, docs) = (&field.ty, field.docs.clone());
+                let field = &field.name;
                 let refused = |error: String| format!("{}: {error}", part(&variant.name, field));
                 let surface = Surface::parse(ty).map_err(refused)?;
                 if surface.has_reference() || matches!(surface, Surface::Callback(_)) {
@@ -433,6 +462,7 @@ impl Emitter<'_, '_> {
                 owners += usize::from(self.has_drop(&surface, own)?);
                 parts.push(Part {
                     name: field.clone(),
+                    docs,
                     surface,
                     id: own,
                 });
@@ -449,25 +479,16 @@ impl Emitter<'_, '_> {
         }
 
         // The crate's own comparison may be another one than Rust would derive.
-        let name = short(path);
-        // The source may have spaces around these, and what a macro writes does.
-        let last = |text: &str| {
-            let path = text.split('<').next().unwrap_or_default();
-            path.rsplit("::")
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_string()
-        };
-        for it in &self.interface.impls {
-            if last(&it.type_text) != name {
+        for name in &shape.implements {
+            if shape.derives.contains(name) {
                 continue;
             }
-            match last(&it.trait_text).as_str() {
-                "PartialEq" | "Eq" => (traits.partial_eq, traits.eq) = (false, false),
+            match name.as_str() {
+                "PartialEq" => (traits.partial_eq, traits.eq) = (false, false),
+                "Eq" => traits.eq = false,
                 "Clone" => traits.clone = false,
                 "Debug" => traits.debug = false,
-                _ => {}
+                _ => return Err(format!("no rule for its `{name}`")),
             }
         }
 
@@ -534,12 +555,30 @@ impl Emitter<'_, '_> {
             let value_of_mir = self.construct(id, index, &incoming)?;
             let _ = writeln!(into, "        {} => {value_of_mir},", whole(&rust, names));
             let _ = writeln!(from, "        {index} => {},", whole(&rust, outgoing));
-            if is_enum {
+            if let Some(variants) = &shape.variants {
                 let number = match has_numbers {
                     true => format!(" = {}", numbers[index]),
                     false => String::new(),
                 };
-                let _ = writeln!(declared, "    {}{number},", whole(variant, types));
+                declared += &docs(&variants[index].docs, "    ");
+                if parts.iter().all(|it| it.docs.is_empty()) {
+                    let _ = writeln!(declared, "    {}{number},", whole(variant, types));
+                    continue;
+                }
+                let (start, end) = match form {
+                    Form::Named => (" {", "}"),
+                    _ => ("(", ")"),
+                };
+                let _ = writeln!(declared, "    {variant}{start}");
+                for (part, ty) in parts.iter().zip(&types) {
+                    let name = match form {
+                        Form::Named => format!("{}: ", part.name),
+                        _ => String::new(),
+                    };
+                    let docs = docs(&part.docs, "        ");
+                    let _ = writeln!(declared, "{docs}        {name}{ty},");
+                }
+                let _ = writeln!(declared, "    {end},");
                 continue;
             }
             let order = match &value.order {
@@ -551,7 +590,8 @@ impl Emitter<'_, '_> {
                     Form::Tuple => String::new(),
                     _ => format!("{}: ", parts[at].name),
                 };
-                let _ = writeln!(declared, "    pub {name}{},", types[at]);
+                let docs = docs(&parts[at].docs, "    ");
+                let _ = writeln!(declared, "{docs}    pub {name}{},", types[at]);
             }
         }
 
@@ -607,8 +647,9 @@ impl Emitter<'_, '_> {
             true => "0",
             false => "rt::Enum::variant_of(&it)",
         };
+        let docs = docs(&shape.docs, "");
         Ok(format!(
-            "/// `{path}`. It has no invariant, so any value will do.\n{attributes}{declaration}\n\n{check}\
+            "{docs}/// `{path}`. It has no invariant, so any value will do.\n{attributes}{declaration}\n\n{check}\
              /// # Safety\n/// Only MIR may have the result, which owns what this did.\n#[inline]\n\
              unsafe fn {name}__into_mir{generics}(it: {name}{generics}) -> mir::{ty} {{\n    match it {{\n{into}    }}\n}}\n\n\
              /// # Safety\n/// The value has to be MIR's, which may not use it again.\n#[inline]\n\
@@ -968,6 +1009,56 @@ fn check_contract(signature: &Signature) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Rattle reserves each word that Rust does, so any plain name will do.
+fn check_name(index: usize, name: &str) -> Result<()> {
+    let is_plain = name.starts_with(|it: char| it.is_ascii_alphabetic() || it == '_')
+        && name
+            .chars()
+            .all(|it| it.is_ascii_alphanumeric() || it == '_')
+        && name.contains(|it| it != '_');
+    if is_plain {
+        return Ok(());
+    }
+    let number = index + 1;
+    Err(match name {
+        "_" => format!("its parameter {number} has no name, which a caller would need"),
+        _ => format!("its parameter {number} is called `{name}`, which isn't a plain name"),
+    })
+}
+
+/// The source's docs, before what mir2rs says itself. Code in them is Rattle's, and Rust would run it as a test.
+fn docs(lines: &[String], indent: &str) -> String {
+    let mut text = String::new();
+    // What ends the code that a line is in.
+    let mut end = None;
+    for line in lines {
+        let rest = line.trim_start();
+        let spaces = &line[..line.len() - rest.len()];
+        let fence = ["```", "~~~"].into_iter().find(|it| rest.starts_with(it));
+        let line = match (fence, end) {
+            (Some(it), None) => {
+                end = fence;
+                format!("{spaces}{it}text")
+            }
+            (Some(it), Some(other)) if it == other => {
+                end = None;
+                format!("{spaces}{it}")
+            }
+            (_, Some(_)) => line.clone(),
+            // With four spaces it would be code too.
+            (None, None) => format!("{}{rest}", &spaces[..spaces.len().min(3)]),
+        };
+        let _ = writeln!(text, "{}", format!("{indent}/// {line}").trim_end());
+    }
+    if let Some(it) = end {
+        let _ = writeln!(text, "{indent}/// {it}");
+    }
+    if !text.is_empty() && indent.is_empty() {
+        text += "///\n";
+    }
+    text
 }
 
 fn lifetimes(names: &[String]) -> String {

@@ -1,9 +1,11 @@
 public_type wait::history::Appends {
+    doc Lists of which one owner has the whole, and any number of others a prefix.
     send
     sync
 }
 public_impl wait::history "Algebra" for "Appends"
 public_type wait::history::Ledger {
+    doc The whole list, which a source keeps under its lock.
     derive "Drop"
     field "whole" "Element<Appends>" private
     ghost "owns"
@@ -12,6 +14,7 @@ public_type wait::history::Ledger {
     drop "wait::history::Ledger::impl-Drop::drop"
 }
 public_type wait::history::Seen {
+    doc The list as it was at some time.
     derive "Drop"
     field "prefix" "Element<Appends>" private
     ghost "keeps"
@@ -41,23 +44,31 @@ public_fn "wait::history::impl-Ledger::witness" {
     clause "ensures"
 }
 public_fn "wait::history::impl-Ledger::compare" {
+    doc What was seen of this ledger is still where it was. It says nothing of another ledger's.
     on "Ledger" "wait::history::Ledger"
     receiver "&mut self" "wait::history::Ledger"
-    parameter "&mut Seen" "wait::history::Seen"
+    parameter seen "&mut Seen" "wait::history::Seen"
     clause "ensures"
     clause "ensures"
 }
 public_type wait::state::State {
+    doc What a source tells its waiters. These alone decide whether a key is met.
     derive "Clone"
     derive "Copy"
     field "version" "u64" public
+    doc How often a value was published.
     field "items" "u64" public
+    doc How many items there are to take.
     field "room" "u64" public
+    doc How many more items fit.
     field "closed" "bool" public
+    doc Nothing changes once a source is closed, so that meets every key.
     send
     sync
+    implements "Clone"
 }
 public_type wait::state::WaitKey {
+    doc What a waiter waits for.
     derive "Clone"
     derive "Copy"
     enum
@@ -70,6 +81,7 @@ public_type wait::state::WaitKey {
     field "0" "u64" private
     send
     sync
+    implements "Clone"
 }
 public_fn "wait::state::impl-State::version" {
     on "State" "wait::state::State"
@@ -90,30 +102,31 @@ public_fn "wait::state::impl-WaitKey::closed" {
 }
 public_fn "wait::state::impl-WaitKey::version_gt" {
     on "WaitKey" "wait::state::WaitKey"
-    parameter "u64"
+    parameter version "u64"
     result "WaitKey" "wait::state::WaitKey"
     clause "ensures"
 }
 public_fn "wait::state::impl-WaitKey::at_least" {
     on "WaitKey" "wait::state::WaitKey"
-    parameter "u64"
+    parameter items "u64"
     result "WaitKey" "wait::state::WaitKey"
     clause "ensures"
 }
 public_fn "wait::state::impl-WaitKey::room_for" {
     on "WaitKey" "wait::state::WaitKey"
-    parameter "u64"
+    parameter room "u64"
     result "WaitKey" "wait::state::WaitKey"
     clause "ensures"
 }
 public_fn "wait::state::impl-WaitKey::eval" {
     on "WaitKey" "wait::state::WaitKey"
     receiver "self" "wait::state::WaitKey"
-    parameter "&State" "wait::state::State"
+    parameter state "&State" "wait::state::State"
     result "bool"
     clause "ensures"
 }
 public_type wait::ticket::WokenTicket {
+    doc Whoever has one has to wake its waiter: a ticket is linear, so losing one doesn't compile.
     field "waker" "u64" private
     send
     sync
@@ -123,15 +136,16 @@ public_fn "wait::ticket::impl-WokenTicket::deliver" {
     on "WokenTicket" "wait::ticket::WokenTicket"
     generic "D"
     receiver "self" "wait::ticket::WokenTicket"
-    parameter "&mut D"
+    parameter dispatch "&mut D"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn wait::ticket::deliver_all {
+    doc Wakes every ticket's waiter, in order. A vector of tickets is linear too, so this is the only way to be rid of one.
     generic "D"
-    parameter "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
-    parameter "&mut D"
+    parameter tickets "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
+    parameter dispatch "&mut D"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
@@ -147,8 +161,10 @@ public_type wait::table::Poll {
     field "0" "W" private
 }
 public_type wait::table::Wait {
+    doc Why a poll was pending: `key` wasn't met at `seen_gen`. Register it to be woken once it is.
     derive "Drop"
     field "seen_gen" "u64" private invariant
+    doc Only proofs use this. `register` looks the key up again instead.
     field "key" "WaitKey" private invariant
     field "seen" "Seen" private
     ghost "counts"
@@ -158,13 +174,17 @@ public_type wait::table::Wait {
     drop "wait::table::Wait::impl-Drop::drop"
 }
 public_type wait::table::Registered {
+    doc Whether a poll has to be repeated.
     derive "Clone"
     derive "Copy"
     enum
     variant "AlreadyMet" unit
+    doc The key was met since the poll, so poll again. Nobody will wake this waiter.
     variant "Waiting" unit
+    doc Exactly one ticket will name this waiter, once the key is met.
     send
     sync
+    implements "Clone"
 }
 public_type wait::table::Waiter {
     derive "Clone"
@@ -173,10 +193,13 @@ public_type wait::table::Waiter {
     field "key" "WaitKey" private
     send
     sync
+    implements "Clone"
 }
 public_type wait::table::WaitTable {
+    doc A source's state and its waiters.
     derive "Drop"
     field "generation" "u64" private invariant
+    doc Goes up with each change of `state`, and stops at the largest number.
     field "state" "State" private invariant
     field "waiters" "Vec<Waiter>" private invariant
     field "ledger" "Ledger" private
@@ -189,7 +212,7 @@ public_type wait::table::WaitTable {
 }
 public_fn "wait::table::impl-WaitTable::new" {
     on "WaitTable" "wait::table::WaitTable"
-    parameter "State" "wait::state::State"
+    parameter state "State" "wait::state::State"
     result "WaitTable" "wait::table::WaitTable"
     clause "ensures"
 }
@@ -200,17 +223,19 @@ public_fn "wait::table::impl-WaitTable::state" {
     clause "ensures"
 }
 public_fn "wait::table::impl-WaitTable::poll" {
+    doc Whether the key is met. If it isn't, the `Wait` says so of this generation.
     on "WaitTable" "wait::table::WaitTable"
     receiver "&mut self" "wait::table::WaitTable"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "Poll<(), Wait>" "wait::table::Poll" "wait::table::Wait"
     clause "ensures"
     clause "ensures"
 }
 public_fn "wait::table::impl-WaitTable::change" {
+    doc Moves to the next state, and hands over a ticket for each waiter whose key that meets. The rest go on waiting.
     on "WaitTable" "wait::table::WaitTable"
     receiver "&mut self" "wait::table::WaitTable"
-    parameter "State" "wait::state::State"
+    parameter next "State" "wait::state::State"
     result "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
     clause "ensures"
     clause "ensures"
@@ -220,10 +245,12 @@ public_fn "wait::table::impl-WaitTable::change" {
     clause "ensures"
 }
 public_fn "wait::table::impl-WaitTable::register" {
+    doc Waits for the wait's key, unless it is met by now. That is looked up again, so a wait from another source or an
+    doc old one is no harm. One from this source is only turned away if the state has changed since its poll.
     on "WaitTable" "wait::table::WaitTable"
     receiver "&mut self" "wait::table::WaitTable"
-    parameter "u64"
-    parameter "Wait" "wait::table::Wait"
+    parameter waker "u64"
+    parameter wait "Wait" "wait::table::Wait"
     result "Registered" "wait::table::Registered"
     clause "ensures"
     clause "ensures"
@@ -231,34 +258,39 @@ public_fn "wait::table::impl-WaitTable::register" {
     clause "ensures"
 }
 public_fn "wait::table::impl-WaitTable::wait_for" {
+    doc Polls and registers under one lock, for a caller who kept only the key of a wait.
     on "WaitTable" "wait::table::WaitTable"
     receiver "&mut self" "wait::table::WaitTable"
-    parameter "u64"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter waker "u64"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "Registered" "wait::table::Registered"
     clause "ensures"
     clause "ensures"
     clause "ensures"
 }
 public_fn "wait::table::impl-WaitTable::copy" {
+    doc Another source in the same state with the same waiters, and a history of its own.
     on "WaitTable" "wait::table::WaitTable"
     receiver "&self" "wait::table::WaitTable"
     result "WaitTable" "wait::table::WaitTable"
     clause "ensures"
 }
 public_fn "wait::table::impl-WaitTable::write" {
+    doc Writes the state and the waiters in order. No later behavior depends on anything else.
     on "WaitTable" "wait::table::WaitTable"
     receiver "&self" "wait::table::WaitTable"
-    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    parameter words "&mut Vec<u64>" "alloc::vec::Vec"
 }
 public_fn "wait::table::impl-WaitTable::cancel" {
+    doc Forgets a waiter, as when something else woke its task.
     on "WaitTable" "wait::table::WaitTable"
     receiver "&mut self" "wait::table::WaitTable"
-    parameter "u64"
+    parameter waker "u64"
     clause "ensures"
     clause "ensures"
 }
 public_type wait::signal::Signal {
+    doc Something that threads wait for. No caller's code runs under its lock.
     derive "Drop"
     field "table" "Mutex<WaitTable, Leveled>" private
     send
@@ -266,13 +298,16 @@ public_type wait::signal::Signal {
     drop "wait::signal::Signal::impl-Drop::drop"
 }
 public_type wait::signal::Refused {
+    doc Why nothing was published.
     derive "Clone"
     derive "Copy"
     enum
     variant "Closed" unit
     variant "Exhausted" unit
+    doc All 2^64 versions are used.
     send
     sync
+    implements "Clone"
 }
 public_fn "wait::signal::impl-Signal::new" {
     on "Signal" "wait::signal::Signal"
@@ -283,24 +318,27 @@ public_fn "wait::signal::impl-Signal::new" {
     clause "panics_only_if"
 }
 public_fn "wait::signal::impl-Signal::poll" {
+    doc Whether the key is met. If it isn't, register the `Wait` to be woken once it is.
     on "Signal" "wait::signal::Signal"
     receiver "&self" "wait::signal::Signal"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "Poll<State, Wait>" "wait::table::Poll" "wait::state::State" "wait::table::Wait"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::signal::impl-Signal::wait_for" {
+    doc Waits for the key, unless it is met.
     on "Signal" "wait::signal::Signal"
     receiver "&self" "wait::signal::Signal"
-    parameter "u64"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter waker "u64"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "Registered" "wait::table::Registered"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::signal::impl-Signal::copy" {
+    doc Another one in the same state, with the same waiters.
     on "Signal" "wait::signal::Signal"
     receiver "&self" "wait::signal::Signal"
     result "Signal" "wait::signal::Signal"
@@ -312,25 +350,27 @@ public_fn "wait::signal::impl-Signal::copy" {
 public_fn "wait::signal::impl-Signal::write" {
     on "Signal" "wait::signal::Signal"
     receiver "&self" "wait::signal::Signal"
-    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    parameter words "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::signal::impl-Signal::publish" {
+    doc Moves on to the next version, and wakes whoever waited for it before it returns.
     on "Signal" "wait::signal::Signal"
     generic "D"
     receiver "&self" "wait::signal::Signal"
-    parameter "&mut D"
+    parameter dispatch "&mut D"
     result "Result<u64, Refused>" "wait::signal::Refused"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::signal::impl-Signal::close" {
+    doc Meets every key for good, and wakes everyone.
     on "Signal" "wait::signal::Signal"
     generic "D"
     receiver "&self" "wait::signal::Signal"
-    parameter "&mut D"
+    parameter dispatch "&mut D"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
@@ -344,7 +384,7 @@ public_type wait::queue::Queue {
 public_fn "wait::queue::impl-Queue-T::new" {
     on "Queue<T>" "wait::queue::Queue"
     generic "T"
-    parameter "NonZero<usize>"
+    parameter capacity "NonZero<usize>"
     result "Self" "wait::queue::Queue"
     clause "ghost"
     clause "ensures"
@@ -352,12 +392,13 @@ public_fn "wait::queue::impl-Queue-T::new" {
     clause "panics_only_if"
 }
 public_fn "wait::queue::impl-Queue-T::poll_push" {
+    doc Takes the item out of `item` once there is room, and wakes whoever waited for one.
     on "Queue<T>" "wait::queue::Queue"
     generic "T"
     generic "D"
     receiver "&self" "wait::queue::Queue"
-    parameter "&mut Option<T>"
-    parameter "&mut D"
+    parameter item "&mut Option<T>"
+    parameter dispatch "&mut D"
     result "Poll<Result<(), Closed>, Wait>" "wait::table::Poll" "wait::queue::Closed" "wait::table::Wait"
     clause "ensures"
     clause "ensures"
@@ -365,27 +406,30 @@ public_fn "wait::queue::impl-Queue-T::poll_push" {
     clause "panics_only_if"
 }
 public_fn "wait::queue::impl-Queue-T::poll_pop" {
+    doc Takes the oldest item, and wakes whoever waited for room. It is `None` once the queue is closed and empty.
     on "Queue<T>" "wait::queue::Queue"
     generic "T"
     generic "D"
     receiver "&self" "wait::queue::Queue"
-    parameter "&mut D"
+    parameter dispatch "&mut D"
     result "Poll<Option<T>, Wait>" "wait::table::Poll" "wait::table::Wait"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::queue::impl-Queue-T::close" {
+    doc Refuses further pushes, and wakes everyone. What is queued can still be popped.
     on "Queue<T>" "wait::queue::Queue"
     generic "T"
     generic "D"
     receiver "&self" "wait::queue::Queue"
-    parameter "&mut D"
+    parameter dispatch "&mut D"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::queue::impl-Queue-u64::copy" {
+    doc Another one with the same items and waiters.
     on "Queue<u64>" "wait::queue::Queue"
     receiver "&self" "wait::queue::Queue"
     result "Self" "wait::queue::Queue"
@@ -397,26 +441,29 @@ public_fn "wait::queue::impl-Queue-u64::copy" {
 public_fn "wait::queue::impl-Queue-u64::write" {
     on "Queue<u64>" "wait::queue::Queue"
     receiver "&self" "wait::queue::Queue"
-    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    parameter words "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::queue::impl-Queue-T-2::wait_for" {
+    doc Waits for the key, unless it is met.
     on "Queue<T>" "wait::queue::Queue"
     generic "T"
     receiver "&self" "wait::queue::Queue"
-    parameter "u64"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter waker "u64"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "Registered" "wait::table::Registered"
     clause "total_if"
     clause "panics_only_if"
 }
 public_impl wait::queue "Source" for "Queue<T>" where
 public_type wait::queue::Closed {
+    doc A push to a closed queue. The item stays with the caller.
     derive "Clone"
     derive "Copy"
     send
     sync
+    implements "Clone"
 }
 public_type wait::channel::Channel {
     generic "T"
@@ -424,15 +471,17 @@ public_type wait::channel::Channel {
     field "inner" "Mutex<Latest<T>, Leveled>" private
 }
 public_type wait::channel::Versioned {
+    doc A value and the version that it came with.
     generic "T"
     derive "Drop"
     field "version" "u64" public
     field "value" "Arc<T>" public
 }
 public_fn "wait::channel::impl-Channel-T::new" {
+    doc The first value has version 0.
     on "Channel<T>" "wait::channel::Channel"
     generic "T"
-    parameter "T"
+    parameter value "T"
     result "Self" "wait::channel::Channel"
     clause "ghost"
     clause "ensures"
@@ -448,22 +497,25 @@ public_fn "wait::channel::impl-Channel-T::latest" {
     clause "panics_only_if"
 }
 public_fn "wait::channel::impl-Channel-T::poll_after" {
+    doc The latest value, once it is newer than version `seen`. It is `None` if none can follow, since the channel is
+    doc closed.
     on "Channel<T>" "wait::channel::Channel"
     generic "T"
     receiver "&self" "wait::channel::Channel"
-    parameter "u64"
+    parameter seen "u64"
     result "Poll<Option<Versioned<T>>, Wait>" "wait::table::Poll" "wait::channel::Versioned" "wait::table::Wait"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::channel::impl-Channel-T::send" {
+    doc Replaces the value, and wakes whoever waited for a newer one. Says which version it is.
     on "Channel<T>" "wait::channel::Channel"
     generic "T"
     generic "D"
     receiver "&self" "wait::channel::Channel"
-    parameter "T"
-    parameter "&mut D"
+    parameter value "T"
+    parameter dispatch "&mut D"
     result "Result<u64, Refused>" "wait::signal::Refused"
     clause "ensures"
     clause "total_if"
@@ -474,13 +526,14 @@ public_fn "wait::channel::impl-Channel-T::close" {
     generic "T"
     generic "D"
     receiver "&self" "wait::channel::Channel"
-    parameter "&mut D"
+    parameter dispatch "&mut D"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_impl wait::channel "Source" for "Channel<T>" where
 public_type wait::set::WaitSet {
+    doc Why two polls were both pending. Either may be a set too, so it has any number of waits.
     generic "A"
     generic "B"
     derive "Drop"
@@ -490,6 +543,7 @@ public_type wait::set::WaitSet {
 public_impl wait::set "Source" for "(A, B)" where
 public_impl wait::set "Source" for "&S" where
 public_type wait::tasks::Tasks {
+    doc A scheduler that threads share. A task that is woken while it runs is run again, so no wake is lost.
     derive "Drop"
     field "board" "Mutex<Board, Leveled>" private
     send
@@ -501,23 +555,33 @@ public_type wait::tasks::Stage {
     derive "Copy"
     enum
     variant "Idle" unit
+    doc Waits for a wake.
     variant "Queued" unit
+    doc Is among the ready ones, once.
     variant "Running" unit
     variant "Woken" unit
+    doc Runs, and was woken since it began to.
     variant "Vacant" unit
+    doc Is done, and its slot can be used again.
     variant "Retired" unit
+    doc Is done, and its slot has no ids left.
     send
     sync
+    implements "Clone"
 }
 public_type wait::tasks::Slot {
+    doc What a task's id says is its slot's index, modulo 2^32, and how often the slot was used before. So a late wake
+    doc can't reach another task.
     derive "Clone"
     derive "Copy"
     field "id" "u64" private
     field "stage" "Stage" private
     send
     sync
+    implements "Clone"
 }
 public_fn "wait::tasks::impl-Tasks::copy" {
+    doc Another scheduler, whose tasks have the same ids and stages.
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
     result "Tasks" "wait::tasks::Tasks"
@@ -529,7 +593,7 @@ public_fn "wait::tasks::impl-Tasks::copy" {
 public_fn "wait::tasks::impl-Tasks::write" {
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
-    parameter "&mut Vec<u64>" "alloc::vec::Vec"
+    parameter words "&mut Vec<u64>" "alloc::vec::Vec"
     clause "total_if"
     clause "panics_only_if"
 }
@@ -542,6 +606,7 @@ public_fn "wait::tasks::impl-Tasks::new" {
     clause "panics_only_if"
 }
 public_fn "wait::tasks::impl-Tasks::spawn" {
+    doc The id of a new task, which is ready. It is `None` if there are 2^32 tasks.
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
     result "Option<u64>"
@@ -549,14 +614,17 @@ public_fn "wait::tasks::impl-Tasks::spawn" {
     clause "panics_only_if"
 }
 public_fn "wait::tasks::impl-Tasks::wake" {
+    doc Makes the task run, or run again if it is running. Says if there is one more for `next`, so that a thread that
+    doc sleeps can be told.
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
-    parameter "u64"
+    parameter id "u64"
     result "bool"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::tasks::impl-Tasks::next" {
+    doc The task that has been ready for longest. Poll it, then call `park` or `finish`.
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
     result "Option<u64>"
@@ -564,23 +632,26 @@ public_fn "wait::tasks::impl-Tasks::next" {
     clause "panics_only_if"
 }
 public_fn "wait::tasks::impl-Tasks::park" {
+    doc The task's poll was pending. If it was woken in the meantime it is ready again, and this says so.
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
-    parameter "u64"
+    parameter id "u64"
     result "bool"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::tasks::impl-Tasks::finish" {
+    doc The running task is done. Its id never names another task.
     on "Tasks" "wait::tasks::Tasks"
     receiver "&self" "wait::tasks::Tasks"
-    parameter "u64"
+    parameter id "u64"
     clause "total_if"
     clause "panics_only_if"
 }
 public_impl wait::tasks "Dispatch" for "&Tasks"
 public_impl wait::export "Dispatch" for "Waking<'_>"
 public_type wait::export::Snapshot {
+    doc All that a source's or a scheduler's later behavior depends on, as numbers. Two that differ have different ones.
     derive "Drop"
     field "words" "Vec<u64>" private
     send
@@ -593,6 +664,7 @@ public_fn "wait::export::impl-Snapshot::words" {
     result "&[u64]"
 }
 public_type wait::export::Notifier {
+    doc A `Signal`, for any number of threads.
     derive "Drop"
     field "signal" "Signal" private
     send
@@ -607,42 +679,49 @@ public_fn "wait::export::impl-Notifier::new" {
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Notifier::poll" {
+    doc The state if it meets the key. If it is `None`, `register` the key to be woken once one does. A notifier has no
+    doc items and no room, so only closing it meets `at_least` or `room_for` of 1 or more.
     on "Notifier" "wait::export::Notifier"
     receiver "&self" "wait::export::Notifier"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "Option<State>" "wait::state::State"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Notifier::register" {
+    doc Whether the waiter waits now, and is woken once. If not, the key is met by now, so poll again.
     on "Notifier" "wait::export::Notifier"
     receiver "&self" "wait::export::Notifier"
-    parameter "u64"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter waker "u64"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "bool"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Notifier::cancel" {
+    doc Forgets the waiter, if it is there.
     on "Notifier" "wait::export::Notifier"
     receiver "&self" "wait::export::Notifier"
-    parameter "u64"
+    parameter waker "u64"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Notifier::publish" {
+    doc Moves on to the next version, which it returns. It is `None` once closed, or once all 2^64 versions are used.
     on "Notifier" "wait::export::Notifier"
     receiver "&self" "wait::export::Notifier"
-    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    parameter wake "&mut (dyn FnMut(u64) + Unconditional + Drop)"
     result "Option<u64>"
 }
 public_fn "wait::export::impl-Notifier::close" {
+    doc Meets every key for good, and wakes everyone.
     on "Notifier" "wait::export::Notifier"
     receiver "&self" "wait::export::Notifier"
-    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    parameter wake "&mut (dyn FnMut(u64) + Unconditional + Drop)"
 }
 public_fn "wait::export::impl-Notifier::copy" {
+    doc Another one in the same state with the same waiters, for a model checker to branch from.
     on "Notifier" "wait::export::Notifier"
     receiver "&self" "wait::export::Notifier"
     result "Notifier" "wait::export::Notifier"
@@ -658,6 +737,7 @@ public_fn "wait::export::impl-Notifier::snapshot" {
     clause "panics_only_if"
 }
 public_type wait::export::Numbers {
+    doc A `Queue` of numbers. A number may stand for an item that is kept elsewhere.
     derive "Drop"
     field "queue" "Queue<u64>" private
     send
@@ -665,48 +745,57 @@ public_type wait::export::Numbers {
     drop "wait::export::Numbers::impl-Drop::drop"
 }
 public_fn "wait::export::impl-Numbers::new" {
+    doc It is `None` for a capacity of 0.
     on "Numbers" "wait::export::Numbers"
-    parameter "usize"
+    parameter capacity "usize"
     result "Option<Numbers>" "wait::export::Numbers"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Numbers::poll_push" {
+    doc `Some(Err(()))` once closed. `None` while there is no room, and then the caller still has the number: `register`
+    doc `room_for(1)`.
     on "Numbers" "wait::export::Numbers"
     receiver "&self" "wait::export::Numbers"
-    parameter "u64"
-    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    parameter number "u64"
+    parameter wake "&mut (dyn FnMut(u64) + Unconditional + Drop)"
     result "Option<Result<(), ()>>"
 }
 public_fn "wait::export::impl-Numbers::poll_pop" {
+    doc The oldest number, or `Some(None)` once the queue is closed and empty. `None` while it is only empty: `register`
+    doc `at_least(1)`.
     on "Numbers" "wait::export::Numbers"
     receiver "&self" "wait::export::Numbers"
-    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    parameter wake "&mut (dyn FnMut(u64) + Unconditional + Drop)"
     result "Option<Option<u64>>"
 }
 public_fn "wait::export::impl-Numbers::register" {
+    doc Whether the waiter waits now, and is woken once. If not, the key is met by now, so poll again.
     on "Numbers" "wait::export::Numbers"
     receiver "&self" "wait::export::Numbers"
-    parameter "u64"
-    parameter "WaitKey" "wait::state::WaitKey"
+    parameter waker "u64"
+    parameter key "WaitKey" "wait::state::WaitKey"
     result "bool"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Numbers::cancel" {
+    doc Forgets the waiter, if it is there.
     on "Numbers" "wait::export::Numbers"
     receiver "&self" "wait::export::Numbers"
-    parameter "u64"
+    parameter waker "u64"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Numbers::close" {
+    doc Refuses further pushes, and wakes everyone. What is queued can still be popped.
     on "Numbers" "wait::export::Numbers"
     receiver "&self" "wait::export::Numbers"
-    parameter "&mut (dyn FnMut(u64) + Unconditional + Drop)"
+    parameter wake "&mut (dyn FnMut(u64) + Unconditional + Drop)"
 }
 public_fn "wait::export::impl-Numbers::copy" {
+    doc Another one with the same numbers and waiters, for a model checker to branch from.
     on "Numbers" "wait::export::Numbers"
     receiver "&self" "wait::export::Numbers"
     result "Numbers" "wait::export::Numbers"
@@ -722,6 +811,7 @@ public_fn "wait::export::impl-Numbers::snapshot" {
     clause "panics_only_if"
 }
 public_type wait::export::Scheduler {
+    doc `Tasks`, whose own functions have a lock level that Rust can't name.
     derive "Drop"
     field "tasks" "Tasks" private
     send
@@ -736,6 +826,7 @@ public_fn "wait::export::impl-Scheduler::new" {
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Scheduler::spawn" {
+    doc The id of a new task, which is ready. It is `None` if there are 2^32 tasks.
     on "Scheduler" "wait::export::Scheduler"
     receiver "&self" "wait::export::Scheduler"
     result "Option<u64>"
@@ -743,14 +834,17 @@ public_fn "wait::export::impl-Scheduler::spawn" {
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Scheduler::wake" {
+    doc Makes the task run, or run again if it is running. Says if there is one more for `next`, so that a thread that
+    doc sleeps can be told.
     on "Scheduler" "wait::export::Scheduler"
     receiver "&self" "wait::export::Scheduler"
-    parameter "u64"
+    parameter id "u64"
     result "bool"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Scheduler::next" {
+    doc The task that has been ready for longest. Poll it, then call `park` or `finish`.
     on "Scheduler" "wait::export::Scheduler"
     receiver "&self" "wait::export::Scheduler"
     result "Option<u64>"
@@ -758,21 +852,24 @@ public_fn "wait::export::impl-Scheduler::next" {
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Scheduler::park" {
+    doc The task's poll was pending. If it was woken in the meantime it is ready again, and this says so.
     on "Scheduler" "wait::export::Scheduler"
     receiver "&self" "wait::export::Scheduler"
-    parameter "u64"
+    parameter id "u64"
     result "bool"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Scheduler::finish" {
+    doc The running task is done. Its id never names another task.
     on "Scheduler" "wait::export::Scheduler"
     receiver "&self" "wait::export::Scheduler"
-    parameter "u64"
+    parameter id "u64"
     clause "total_if"
     clause "panics_only_if"
 }
 public_fn "wait::export::impl-Scheduler::copy" {
+    doc Another scheduler with the same tasks, for a model checker to branch from.
     on "Scheduler" "wait::export::Scheduler"
     receiver "&self" "wait::export::Scheduler"
     result "Scheduler" "wait::export::Scheduler"
@@ -788,6 +885,8 @@ public_fn "wait::export::impl-Scheduler::snapshot" {
     clause "panics_only_if"
 }
 public_fn wait::cases::wait_cases {
-    parameter "&[u8]"
+    doc Does what the bytes say to one of each. Each wake calls back in. `generated/wait/tests/safe.rs` does the same from
+    doc safe Rust, and has to get the same.
+    parameter bytes "&[u8]"
     result "u64"
 }

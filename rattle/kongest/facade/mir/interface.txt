@@ -1,31 +1,36 @@
 public_type facade::Time {
+    doc A `Duration`.
     derive "Clone"
     derive "Copy"
     field "inner" "Duration" private
     send
     sync
+    implements "Clone"
 }
 public_fn "facade::impl-Time::new" {
+    doc A second has `10^9` nanoseconds, so more of them count as one less.
     on "Time" "facade::Time"
-    parameter "u64"
-    parameter "u32"
+    parameter seconds "u64"
+    parameter nanos "u32"
     result "Time" "facade::Time"
 }
 public_type facade::Packet {
+    doc The delivery counters stamped on one sent packet.
     derive "Clone"
     derive "Copy"
     field "inner" "kongest::Packet" private
     send
     sync
+    implements "Clone"
 }
 public_fn "facade::impl-Packet::new" {
     on "Packet" "facade::Packet"
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
-    parameter "u32"
-    parameter "bool"
+    parameter delivered "u64"
+    parameter delivered_time "u64"
+    parameter first_send_time "u64"
+    parameter lost "u64"
+    parameter tx_in_flight "u32"
+    parameter is_app_limited "bool"
     result "Packet" "facade::Packet"
 }
 public_fn "facade::impl-Packet::delivered" {
@@ -59,6 +64,7 @@ public_fn "facade::impl-Packet::is_app_limited" {
     result "bool"
 }
 public_type facade::Delivery {
+    doc One path's delivery counters.
     derive "Drop"
     field "inner" "kongest::Delivery" private
     send
@@ -77,27 +83,29 @@ public_fn "facade::impl-Delivery::duplicate" {
 public_fn "facade::impl-Delivery::on_sent" {
     on "Delivery" "facade::Delivery"
     receiver "&mut self" "facade::Delivery"
-    parameter "u64"
-    parameter "u16"
-    parameter "u64"
+    parameter now "u64"
+    parameter bytes "u16"
+    parameter in_flight "u64"
     result "Packet" "facade::Packet"
 }
 public_fn "facade::impl-Delivery::on_acked" {
+    doc One packet that the ACK at `now` newly acknowledged, in the order they were sent.
     on "Delivery" "facade::Delivery"
     receiver "&mut self" "facade::Delivery"
-    parameter "u64"
-    parameter "u64"
-    parameter "u16"
+    parameter now "u64"
+    parameter sent "u64"
+    parameter bytes "u16"
 }
 public_fn "facade::impl-Delivery::on_lost" {
+    doc One packet that was declared lost.
     on "Delivery" "facade::Delivery"
     receiver "&mut self" "facade::Delivery"
-    parameter "u16"
+    parameter bytes "u16"
 }
 public_fn "facade::impl-Delivery::mark_app_limited" {
     on "Delivery" "facade::Delivery"
     receiver "&mut self" "facade::Delivery"
-    parameter "u64"
+    parameter in_flight "u64"
 }
 public_fn "facade::impl-Delivery::delivered" {
     on "Delivery" "facade::Delivery"
@@ -125,6 +133,7 @@ public_fn "facade::impl-Delivery::is_app_limited" {
     result "bool"
 }
 public_type facade::Losses {
+    doc Packets that were declared lost together, in the order they were sent.
     derive "Drop"
     field "packets" "Vec<kongest::Lost>" private
     send
@@ -138,11 +147,12 @@ public_fn "facade::impl-Losses::new" {
 public_fn "facade::impl-Losses::push" {
     on "Losses" "facade::Losses"
     receiver "&mut self" "facade::Losses"
-    parameter "u64"
-    parameter "u16"
-    parameter "Packet" "facade::Packet"
+    parameter sent "u64"
+    parameter bytes "u16"
+    parameter packet "Packet" "facade::Packet"
 }
 public_type facade::Metrics {
+    doc What a controller reports for statistics.
     derive "Clone"
     derive "Copy"
     field "ssthresh" "Option<u64>" private
@@ -151,6 +161,7 @@ public_type facade::Metrics {
     field "probe_inflight" "Option<u64>" private
     send
     sync
+    implements "Clone"
 }
 public_fn "facade::impl-Metrics::ssthresh" {
     on "Metrics" "facade::Metrics"
@@ -173,21 +184,24 @@ public_fn "facade::impl-Metrics::probe_inflight" {
     result "Option<u64>"
 }
 public_type facade::Path {
+    doc Which BBR3 to build, and on which path.
     derive "Clone"
     derive "Copy"
     field "inner" "Init" private
     send
     sync
+    implements "Clone"
 }
 public_fn "facade::impl-Path::new" {
     on "Path" "facade::Path"
-    parameter "u64"
-    parameter "u16"
-    parameter "Time" "facade::Time"
-    parameter "u64"
+    parameter now "u64"
+    parameter mtu "u16"
+    parameter rtt "Time" "facade::Time"
+    parameter seed "u64"
     result "Path" "facade::Path"
 }
 public_type facade::Bbr3 {
+    doc BBR3, or KBR.
     derive "Drop"
     field "inner" "kongest::bbr3::Bbr3" private
     send
@@ -195,11 +209,12 @@ public_type facade::Bbr3 {
     drop "facade::Bbr3::impl-Drop::drop"
 }
 public_fn "facade::impl-Bbr3::new" {
+    doc `is_kbr` adds the RTT-based step-down, and `delay_bound` the brake on receive timestamps.
     on "Bbr3" "facade::Bbr3"
-    parameter "u64"
-    parameter "bool"
-    parameter "bool"
-    parameter "Path" "facade::Path"
+    parameter initial_window "u64"
+    parameter is_kbr "bool"
+    parameter delay_bound "bool"
+    parameter path "Path" "facade::Path"
     result "Bbr3" "facade::Bbr3"
 }
 public_fn "facade::impl-Bbr3::duplicate" {
@@ -208,43 +223,45 @@ public_fn "facade::impl-Bbr3::duplicate" {
     result "Bbr3" "facade::Bbr3"
 }
 public_fn "facade::impl-Bbr3::on_sent" {
+    doc Of the packet's stamp, BBR3 reads only `is_app_limited`.
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "u16"
-    parameter "u64"
-    parameter "bool"
+    parameter now "u64"
+    parameter bytes "u16"
+    parameter in_flight "u64"
+    parameter is_app_limited "bool"
 }
 public_fn "facade::impl-Bbr3::on_acked" {
+    doc One packet that an ACK newly acknowledged, in the order they were sent. [`Bbr3::on_ack`] ends the ACK.
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "u16"
-    parameter "Packet" "facade::Packet"
-    parameter "Option<Time>" "facade::Time"
+    parameter sent "u64"
+    parameter bytes "u16"
+    parameter packet "Packet" "facade::Packet"
+    parameter received "Option<Time>" "facade::Time"
 }
 public_fn "facade::impl-Bbr3::on_ack" {
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "u64"
-    parameter "bool"
-    parameter "&mut Delivery" "facade::Delivery"
+    parameter now "u64"
+    parameter in_flight "u64"
+    parameter app_limited "bool"
+    parameter delivery "&mut Delivery" "facade::Delivery"
 }
 public_fn "facade::impl-Bbr3::on_loss" {
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "&Losses" "facade::Losses"
-    parameter "u64"
-    parameter "bool"
-    parameter "&Delivery" "facade::Delivery"
+    parameter now "u64"
+    parameter losses "&Losses" "facade::Losses"
+    parameter in_flight "u64"
+    parameter persistent "bool"
+    parameter delivery "&Delivery" "facade::Delivery"
 }
 public_fn "facade::impl-Bbr3::on_ce" {
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "u64"
+    parameter now "u64"
+    parameter sent "u64"
 }
 public_fn "facade::impl-Bbr3::on_spurious_loss" {
     on "Bbr3" "facade::Bbr3"
@@ -257,25 +274,25 @@ public_fn "facade::impl-Bbr3::on_cwnd_limited" {
 public_fn "facade::impl-Bbr3::on_app_limited" {
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "&mut Delivery" "facade::Delivery"
+    parameter in_flight "u64"
+    parameter delivery "&mut Delivery" "facade::Delivery"
 }
 public_fn "facade::impl-Bbr3::on_probe_filled" {
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "&mut Delivery" "facade::Delivery"
+    parameter in_flight "u64"
+    parameter delivery "&mut Delivery" "facade::Delivery"
 }
 public_fn "facade::impl-Bbr3::on_mtu_update" {
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u16"
+    parameter mtu "u16"
 }
 public_fn "facade::impl-Bbr3::on_ack_frequency_update" {
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "Time" "facade::Time"
+    parameter ack_eliciting_threshold "u64"
+    parameter requested_max_ack_delay "Time" "facade::Time"
 }
 public_fn "facade::impl-Bbr3::needs_dense_acks" {
     on "Bbr3" "facade::Bbr3"
@@ -288,10 +305,11 @@ public_fn "facade::impl-Bbr3::window" {
     result "u64"
 }
 public_fn "facade::impl-Bbr3::pace" {
+    doc When a packet of `bytes` may leave: `None` for now, or the instant to ask again.
     on "Bbr3" "facade::Bbr3"
     receiver "&mut self" "facade::Bbr3"
-    parameter "u64"
-    parameter "u64"
+    parameter now "u64"
+    parameter bytes "u64"
     result "Option<u64>"
 }
 public_fn "facade::impl-Bbr3::burst" {
@@ -305,6 +323,7 @@ public_fn "facade::impl-Bbr3::metrics" {
     result "Metrics" "facade::Metrics"
 }
 public_type facade::Cubic {
+    doc CUBIC.
     derive "Drop"
     field "inner" "kongest::cubic::Cubic" private
     send
@@ -313,8 +332,8 @@ public_type facade::Cubic {
 }
 public_fn "facade::impl-Cubic::new" {
     on "Cubic" "facade::Cubic"
-    parameter "u64"
-    parameter "Path" "facade::Path"
+    parameter initial_window "u64"
+    parameter path "Path" "facade::Path"
     result "Cubic" "facade::Cubic"
 }
 public_fn "facade::impl-Cubic::duplicate" {
@@ -325,35 +344,38 @@ public_fn "facade::impl-Cubic::duplicate" {
 public_fn "facade::impl-Cubic::on_sent" {
     on "Cubic" "facade::Cubic"
     receiver "&mut self" "facade::Cubic"
-    parameter "u64"
-    parameter "u16"
-    parameter "u64"
+    parameter now "u64"
+    parameter bytes "u16"
+    parameter in_flight "u64"
 }
 public_fn "facade::impl-Cubic::on_ack" {
+    doc An ACK, whose smoothed RTT is `rtt`. Its packets come next, by [`Cubic::on_acked`].
     on "Cubic" "facade::Cubic"
     receiver "&mut self" "facade::Cubic"
-    parameter "Time" "facade::Time"
+    parameter rtt "Time" "facade::Time"
 }
 public_fn "facade::impl-Cubic::on_acked" {
+    doc One packet that the ACK at `now` newly acknowledged, in the order they were sent.
     on "Cubic" "facade::Cubic"
     receiver "&mut self" "facade::Cubic"
-    parameter "u64"
-    parameter "u64"
-    parameter "u16"
-    parameter "bool"
+    parameter now "u64"
+    parameter sent "u64"
+    parameter bytes "u16"
+    parameter app_limited "bool"
 }
 public_fn "facade::impl-Cubic::on_loss" {
+    doc Of the packets that were declared lost, CUBIC reads only when the newest was sent.
     on "Cubic" "facade::Cubic"
     receiver "&mut self" "facade::Cubic"
-    parameter "u64"
-    parameter "&Losses" "facade::Losses"
-    parameter "bool"
+    parameter now "u64"
+    parameter losses "&Losses" "facade::Losses"
+    parameter persistent "bool"
 }
 public_fn "facade::impl-Cubic::on_ce" {
     on "Cubic" "facade::Cubic"
     receiver "&mut self" "facade::Cubic"
-    parameter "u64"
-    parameter "u64"
+    parameter now "u64"
+    parameter sent "u64"
 }
 public_fn "facade::impl-Cubic::on_spurious_loss" {
     on "Cubic" "facade::Cubic"
@@ -362,7 +384,7 @@ public_fn "facade::impl-Cubic::on_spurious_loss" {
 public_fn "facade::impl-Cubic::on_mtu_update" {
     on "Cubic" "facade::Cubic"
     receiver "&mut self" "facade::Cubic"
-    parameter "u16"
+    parameter mtu "u16"
 }
 public_fn "facade::impl-Cubic::needs_dense_acks" {
     on "Cubic" "facade::Cubic"
@@ -375,10 +397,11 @@ public_fn "facade::impl-Cubic::window" {
     result "u64"
 }
 public_fn "facade::impl-Cubic::pace" {
+    doc When a packet of `bytes` may leave: `None` for now, or the instant to ask again.
     on "Cubic" "facade::Cubic"
     receiver "&mut self" "facade::Cubic"
-    parameter "u64"
-    parameter "u64"
+    parameter now "u64"
+    parameter bytes "u64"
     result "Option<u64>"
 }
 public_fn "facade::impl-Cubic::metrics" {
@@ -387,6 +410,7 @@ public_fn "facade::impl-Cubic::metrics" {
     result "Metrics" "facade::Metrics"
 }
 public_type facade::Pacer {
+    doc A token bucket for packet payloads.
     derive "Drop"
     field "inner" "kongest::Pacer" private
     send
@@ -395,9 +419,9 @@ public_type facade::Pacer {
 }
 public_fn "facade::impl-Pacer::new" {
     on "Pacer" "facade::Pacer"
-    parameter "u64"
-    parameter "Time" "facade::Time"
-    parameter "u64"
+    parameter bits_per_second "u64"
+    parameter burst "Time" "facade::Time"
+    parameter now "u64"
     result "Pacer" "facade::Pacer"
 }
 public_fn "facade::impl-Pacer::duplicate" {
@@ -408,14 +432,14 @@ public_fn "facade::impl-Pacer::duplicate" {
 public_fn "facade::impl-Pacer::set" {
     on "Pacer" "facade::Pacer"
     receiver "&mut self" "facade::Pacer"
-    parameter "u64"
-    parameter "Time" "facade::Time"
-    parameter "u64"
+    parameter bits_per_second "u64"
+    parameter burst "Time" "facade::Time"
+    parameter now "u64"
 }
 public_fn "facade::impl-Pacer::available" {
     on "Pacer" "facade::Pacer"
     receiver "&mut self" "facade::Pacer"
-    parameter "u64"
+    parameter now "u64"
     result "u64"
 }
 public_fn "facade::impl-Pacer::capacity" {
@@ -426,7 +450,7 @@ public_fn "facade::impl-Pacer::capacity" {
 public_fn "facade::impl-Pacer::preempt" {
     on "Pacer" "facade::Pacer"
     receiver "&mut self" "facade::Pacer"
-    parameter "u64"
+    parameter now "u64"
 }
 public_fn "facade::impl-Pacer::cancel_wait" {
     on "Pacer" "facade::Pacer"
@@ -435,15 +459,15 @@ public_fn "facade::impl-Pacer::cancel_wait" {
 public_fn "facade::impl-Pacer::take" {
     on "Pacer" "facade::Pacer"
     receiver "&mut self" "facade::Pacer"
-    parameter "u64"
-    parameter "u64"
+    parameter bytes "u64"
+    parameter now "u64"
     result "bool"
 }
 public_fn "facade::impl-Pacer::ready_at" {
     on "Pacer" "facade::Pacer"
     receiver "&mut self" "facade::Pacer"
-    parameter "u64"
-    parameter "u64"
+    parameter bytes "u64"
+    parameter now "u64"
     result "Option<u64>"
 }
 crate kio

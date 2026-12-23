@@ -387,6 +387,7 @@ pub struct Defaults {
 }
 
 impl Defaults {
+    /// The size, duration and flags of a sample that a `trex` box has.
     pub fn new(size: u32, duration: u32, flags: u32) -> Defaults {
         Defaults { size, duration, flags }
     }
@@ -402,6 +403,7 @@ pub struct Track {
 }
 
 impl Track {
+    /// A track with this scale, of video or else of audio.
     pub fn new(timescale: Timescale, is_video: bool, defaults: Defaults) -> Track {
         Track { timescale, is_video, defaults }
     }

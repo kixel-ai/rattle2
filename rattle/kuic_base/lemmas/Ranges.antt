@@ -1,5 +1,6 @@
 -- How a set of ranges changes when one is put in or cut out.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.kuic_base.specs.Sets use
     All, Apart, Inserts, Intervals, Removes, covers, end_of, passes, some_range, start_of, within
 from native.Bool use leb, ltb
@@ -9,7 +10,7 @@ from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Lists
 
@@ -527,3 +528,30 @@ top (x ∷ (y ∷ list)) (suc at) range apart has size =
     let near = more.2 y.0 (grind_qf only mine) in
     (more.0, let there = more.1 in grind_qf only there,
       λ key there. let later = more.2 key in grind_qf only (there, later, near, gap))
+
+-- ---- The ranges of a set are the only ones that it could have
+
+outside : (range : ℕ × ℕ) (rest : Intervals) (key : ℕ) → Apart (range ∷ rest) → key ≤ range.1 → covers rest key ≡ false
+outside range rest key apart below = none_below rest key (all_weaken rest (λ later gap. grind_qf only (gap, below)) apart.1)
+
+-- So the array and the tree of the same numbers have the same ranges.
+pub same : (a b : Intervals) → Apart a → Apart b → ((key : ℕ) → covers a key ≡ covers b key) → a ≡ b
+same [] [] _ _ _ = refl
+same [] (y ∷ b) _ apart is = absurd (grind_qf only (is y.0, apart.0))
+same (x ∷ a) [] apart _ is = absurd (grind_qf only (is x.0, apart.0))
+same (x ∷ a) (y ∷ b) first second is =
+    let starts : x.0 ≡ y.0 = by_bool (ltb x.0 y.0)
+      (λ less. absurd (grind_qf only (less, is x.0, first.0, second.0, outside y b x.0 second (grind_qf only (less, second.0)))))
+      (λ else. by_bool (ltb y.0 x.0)
+        (λ more. absurd (grind_qf only (more, is y.0, first.0, second.0, outside x a y.0 first (grind_qf only (more, first.0)))))
+        (λ also. grind_qf only (else, also))) in
+    let ends : x.1 ≡ y.1 = by_bool (ltb x.1 y.1)
+      (λ less. absurd (grind_qf only (less, is x.1, starts, first.0, second.0, outside x a x.1 first (grind_qf))))
+      (λ else. by_bool (ltb y.1 x.1)
+        (λ more. absurd (grind_qf only (more, is y.1, starts, first.0, second.0, outside y b y.1 second (grind_qf))))
+        (λ also. grind_qf only (else, also))) in
+    let head : x ≡ y = grind_qf only (starts, ends) in
+    let rest : (key : ℕ) → covers a key ≡ covers b key = λ key. by_bool (ltb key x.1)
+      (λ less. outside x a key first (grind_qf only less) ∙ sym (outside y b key second (grind_qf only (less, ends))))
+      (λ else. grind_qf only (is key, else, starts, ends)) in
+    ap₂ (λ (it : ℕ × ℕ) (more : Intervals). it ∷ more) head (same a b first.2 second.2 rest)

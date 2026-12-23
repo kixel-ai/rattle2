@@ -4,6 +4,7 @@
 //! binary searches, and moves the others once.
 
 use crate::store::Store;
+use std::iter::FusedIterator;
 use std::marker::Model;
 use std::ops::Range;
 
@@ -154,6 +155,22 @@ impl ArrayRangeSet {
         Some(start..end)
     }
 
+    /// Every range, in order.
+    #[total]
+    pub fn iter(&self) -> Ranges<'_>
+        ensures { result ≡ self.now }
+    {
+        Ranges { ranges: self.ranges.as_slice() }
+    }
+
+    /// The smallest number.
+    #[total]
+    pub fn min(&self) -> Option<u64>
+        ensures { result ≡ specs.first_start self.now }
+    {
+        Some(self.ranges.as_slice().first()?.0)
+    }
+
     /// The largest number.
     #[total]
     pub fn max(&self) -> Option<u64>
@@ -168,6 +185,45 @@ impl ArrayRangeSet {
         Some(end - 1)
     }
 }
+
+/// Ranges, in order.
+#[derive(Copy, Clone)]
+pub struct Ranges<'a> {
+    ranges: &'a [(u64, u64)],
+}
+
+impl<'a> Model for Ranges<'a> {
+    ghost Value = { specs.Intervals };
+    ghost Ranges = { λ ranges. ranges.now };
+}
+
+impl<'a> Iterator for Ranges<'a> {
+    type Item = Range<u64>;
+
+    ghost next_gives = { specs.Lifted (specs.YieldsFirstBy λ it. (it.start, it.end)) };
+    ghost remaining = { specs.from_first λ it. (it.start, it.end) };
+
+    #[total]
+    fn next(&mut self) -> Option<Range<u64>> {
+        let ((start, end), rest) = self.ranges.split_first()?;
+        self.ranges = rest;
+        Some(*start..*end)
+    }
+}
+
+impl<'a> DoubleEndedIterator for Ranges<'a> {
+    ghost next_back_gives = { specs.Lifted (specs.YieldsLastBy λ it. (it.start, it.end)) };
+    ghost remaining_back = { specs.from_last λ it. (it.start, it.end) };
+
+    #[total]
+    fn next_back(&mut self) -> Option<Range<u64>> {
+        let ((start, end), rest) = self.ranges.split_last()?;
+        self.ranges = rest;
+        Some(*start..*end)
+    }
+}
+
+impl<'a> FusedIterator for Ranges<'a> {}
 
 #[total]
 fn insert(ranges: &mut Store, start: u64, end: u64) -> bool
@@ -245,5 +301,14 @@ impl Clone for ArrayRangeSet {
     #[total]
     fn clone(&self) -> ArrayRangeSet {
         ArrayRangeSet { ranges: self.ranges.clone() }
+    }
+}
+
+impl Default for ArrayRangeSet {
+    ghost is_default = { λ it. it ≡ [] };
+
+    #[total]
+    fn default() -> ArrayRangeSet {
+        ArrayRangeSet::new()
     }
 }

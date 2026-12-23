@@ -1,0 +1,39 @@
+//! LEB128, which is how a module has its numbers: seven bits a byte, from the lowest, with the top bit set on all but the
+//! last.
+
+pub fn write_unsigned(out: &mut Vec<u8>, mut value: u64)
+    ensures { out.new ≡ out.old ++ specs.unsigned value }
+{
+    'bytes: while value >= 128 {
+        out.push((value % 128) as u8 + 128);
+        value /= 128;
+    }
+    out.push(value as u8);
+}
+
+/// The last byte's second bit from the top is the sign.
+pub fn write_signed(out: &mut Vec<u8>, value: i64)
+    ensures { out.new ≡ out.old ++ specs.signed value }
+{
+    let is_negative = value < 0;
+    // How far it is from 0 or from -1, which has the same bits as a negative number, but for each being the other.
+    let mut rest = (if is_negative { !value } else { value }).cast_unsigned();
+    'bytes: while rest >= 64 {
+        let low = (rest % 128) as u8;
+        out.push(if is_negative { 255 - low } else { 128 + low });
+        rest /= 128;
+    }
+    let low = rest as u8;
+    out.push(if is_negative { 127 - low } else { low });
+}
+
+pub fn write_little_endian(out: &mut Vec<u8>, mut value: u64, bytes: u8)
+    ensures { out.new ≡ out.old ++ specs.little_endian bytes value }
+{
+    let mut left = bytes;
+    'bytes: while left > 0 {
+        out.push((value % 256) as u8);
+        value /= 256;
+        left -= 1;
+    }
+}

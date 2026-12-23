@@ -1,0 +1,29 @@
+# Not a member of the root's workspace, so that `run.py` times a build of only this and what it needs.
+[workspace]
+
+[package]
+name = "bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+comb = ["dep:comb"]
+varint = ["dep:varint"]
+
+[dependencies]
+comb = { path = "../../../generated/comb", optional = true }
+varint = { path = "../../../generated/varint", optional = true }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = true
+
+[profile.small]
+inherits = "release"
+opt-level = "z"

@@ -1,0 +1,81 @@
+-- The standard reads each number that `leb.rt` writes as it was.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Reads ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.wasm.crate.invariants use limit
+from Rattle.wasm.crate.proofs.Leb use digits_last, signed_last
+from Rattle.wasm.specs.Leb use
+    digits, opposite, read_signed, read_unsigned, same, signed, signed_digits, unsigned
+from RattleGenerated.Prelude use false, inl, inr, ltb, true
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.List use List, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+-- ---- What the standard reads from the front of these bytes is the number, and what is behind it is left.
+
+split : (last n : ℕ) → (n < last) ⊎ (last ≤ n)
+split _ _ = omega
+
+read_digits : (more n : ℕ) (rest : List ℕ) → n < limit 128 more → read_unsigned (digits more n ++ rest) ≡ some (n , rest)
+read_digits zero n rest small = grind
+read_digits (suc more) n rest small = elim (split 128 n) [
+  | inl last ↦ rw (digits_last (suc more) n last) grind
+  | inr further ↦
+      let read = read_digits more (n / 128) rest omega in
+      let is_first : ltb n 128 ≡ false = grind in
+      let is_more : ltb (n % 128 + 128) 128 ≡ false = grind in
+      let whole : n % 128 + 128 - 128 + 128 * (n / 128) ≡ n = omega in
+      rw (is_first, is_more, read, whole) refl
+]
+
+pub unsigned_is_read : (n : ℕ) (rest : List ℕ) → n < 2 ^ 64 → read_unsigned (unsigned n ++ rest) ≡ some (n , rest)
+unsigned_is_read n rest small = read_digits 9 n rest omega
+
+read_same : (more n : ℕ) (rest : List ℕ)
+    → n < limit 64 more → read_signed (signed_digits same more n ++ rest) ≡ some (pos n , rest)
+read_same zero n rest small = grind
+read_same (suc more) n rest small = elim (split 64 n) [
+  | inl last ↦ rw (signed_last same (suc more) n last) grind
+  | inr further ↦
+      let read = read_same more (n / 128) rest omega in
+      let is_first : ltb n 64 ≡ false = grind in
+      let is_more : ltb (n % 128 + 128) 64 ≡ false = grind in
+      let is_later : ltb (n % 128 + 128) 128 ≡ false = grind in
+      let whole : n % 128 + 128 - 128 + 128 * (n / 128) ≡ n = omega in
+      rw (is_first, is_more, is_later, read, whole) refl
+]
+
+read_last : (n : ℕ) (rest : List ℕ) → n < 64 → read_signed ((127 - n) ∷ rest) ≡ some (negsuc n , rest)
+read_last n rest small =
+    let is_first : ltb (127 - n) 64 ≡ false = grind in
+    let is_last : ltb (127 - n) 128 ≡ true = grind in
+    let whole : 127 - (127 - n) ≡ n = omega in
+    rw (is_first, is_last, whole) refl
+
+read_opposite : (more n : ℕ) (rest : List ℕ)
+    → n < limit 64 more → read_signed (signed_digits opposite more n ++ rest) ≡ some (negsuc n , rest)
+read_opposite zero n rest small = read_last n rest small
+read_opposite (suc more) n rest small = elim (split 64 n) [
+  | inl last ↦ rw (signed_last opposite (suc more) n last) (read_last n rest last)
+  | inr further ↦
+      let read = read_opposite more (n / 128) rest omega in
+      let is_first : ltb n 64 ≡ false = grind in
+      let is_more : ltb (127 - n % 128 + 128) 64 ≡ false = grind in
+      let is_later : ltb (127 - n % 128 + 128) 128 ≡ false = grind in
+      let whole : 127 - (127 - n % 128 + 128 - 128) + 128 * (n / 128) ≡ n = omega in
+      rw (is_first, is_more, is_later, read, whole) refl
+]
+
+-- What an `i64` holds.
+abbrev pub IsI64 : ℤ → Type 0
+IsI64 (pos n) = n < 2 ^ 63
+IsI64 (negsuc n) = n < 2 ^ 63
+
+pub signed_is_read : (value : ℤ) (rest : List ℕ)
+    → IsI64 value → read_signed (signed value ++ rest) ≡ some (value , rest)
+signed_is_read (pos n) rest small = read_same 9 n rest omega
+signed_is_read (negsuc n) rest small = read_opposite 9 n rest omega

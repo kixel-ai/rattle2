@@ -1,0 +1,45 @@
+-- Facts about the end of a list.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from native.List use drop, get_elem?, length, take, take-append-drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  last_of : (first : A) (rest : List A) (x : A)
+      → get_elem? (first ∷ rest) (length rest) ≡ some x
+      → first ∷ rest ≡ take (length rest) (first ∷ rest) ++ [ x ]
+  last_of _ [] _ is = cc
+  last_of first (next ∷ rest) x is = ap (first ∷◌) (last_of next rest x is)
+
+  -- What a `pop` leaves, and what it gives.
+  pub popped : (list : List A) (x : A)
+      → get_elem? list (length list - 1) ≡ some x → list ≡ take (length list - 1) list ++ [ x ]
+  popped [] _ is = absurd cc
+  popped (first ∷ rest) x is =
+      let same : suc (length rest) - 1 ≡ length rest = omega in
+      rw same (last_of first rest x (rw same at is))
+
+  -- All but the last of a list that isn't empty.
+  pub without_last : (list : List A) → (length list ≡ 0 → ⊥) → (x : A) × (list ≡ take (length list - 1) list ++ [ x ])
+  without_last [] is_some = absurd (is_some refl)
+  without_last (x ∷ rest) _ =
+      let (last, is) = last_exists x rest in
+      let same : suc (length rest) - 1 ≡ length rest = omega in
+      (last, rw same (last_of x rest last is))
+    where
+      last_exists : (first : A) (rest : List A) → (x : A) × (get_elem? (first ∷ rest) (length rest) ≡ some x)
+      last_exists first [] = (first, refl)
+      last_exists _ (next ∷ rest) = last_exists next rest
+
+  pub same_last : (xs ys : List A) (x y : A) → xs ++ [ x ] ≡ ys ++ [ y ] → x ≡ y
+  same_last [] [] _ _ is = grind only is
+  same_last [] (_ ∷ []) _ _ is = absurd (grind only is)
+  same_last [] (_ ∷ _ ∷ _) _ _ is = absurd (grind only is)
+  same_last (_ ∷ []) [] _ _ is = absurd (grind only is)
+  same_last (_ ∷ _ ∷ _) [] _ _ is = absurd (grind only is)
+  same_last (_ ∷ xs) (_ ∷ ys) x y is = same_last xs ys x y (grind only is)

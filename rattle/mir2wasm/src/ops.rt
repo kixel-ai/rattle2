@@ -1,0 +1,214 @@
+//! Which instruction each operator is. `logic/semantics/language/src/Operators.antt` in Rattle says what the operators
+//! compute, and `specs/` what the instructions do.
+
+use crate::types::Scalar;
+use wasm::Val;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// A result that doesn't fit is a bug, which Rattle proved isn't there.
+    Strict,
+    Wrapping,
+    /// The result may be a NaN.
+    AnyNan,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Binary {
+    Add(Mode),
+    Sub(Mode),
+    Mul(Mode),
+    Div(Mode),
+    Rem(Mode),
+    BitAnd,
+    BitOr,
+    BitXor,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+}
+
+/// What makes a result one that a variable may hold.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Fix {
+    Nothing,
+    /// Clears the bits that aren't in this.
+    Mask(u32),
+    /// Shifts by this to the left, and then back with copies of the sign.
+    Extend(u32),
+}
+
+#[derive(Clone, Copy)]
+pub struct Lowered {
+    pub opcode: u8,
+    pub fix: Fix,
+}
+
+fn mode(word: &[u8]) -> Option<Mode> {
+    match word {
+        b"strict" => Some(Mode::Strict),
+        b"wrapping" => Some(Mode::Wrapping),
+        b"any_nan" => Some(Mode::AnyNan),
+        _ => None,
+    }
+}
+
+/// An operator by its name and what follows its `.`, which may be empty.
+pub fn binary(name: &[u8], how: &[u8]) -> Option<Binary> {
+    if how.is_empty() {
+        return match name {
+            b"bit_and" => Some(Binary::BitAnd),
+            b"bit_or" => Some(Binary::BitOr),
+            b"bit_xor" => Some(Binary::BitXor),
+            b"eq" => Some(Binary::Eq),
+            b"ne" => Some(Binary::Ne),
+            b"lt" => Some(Binary::Lt),
+            b"gt" => Some(Binary::Gt),
+            b"le" => Some(Binary::Le),
+            b"ge" => Some(Binary::Ge),
+            _ => None,
+        };
+    }
+    let mode = mode(how)?;
+    match name {
+        b"add" => Some(Binary::Add(mode)),
+        b"sub" => Some(Binary::Sub(mode)),
+        b"mul" => Some(Binary::Mul(mode)),
+        b"div" => Some(Binary::Div(mode)),
+        b"rem" => Some(Binary::Rem(mode)),
+        _ => None,
+    }
+}
+
+/// What brings a wrapped result back into a type of fewer than 32 bits.
+pub fn fix(scalar: Scalar) -> Fix {
+    match scalar {
+        Scalar::U8 => Fix::Mask(0xff),
+        Scalar::U16 => Fix::Mask(0xffff),
+        Scalar::I8 => Fix::Extend(24),
+        Scalar::I16 => Fix::Extend(16),
+        _ => Fix::Nothing,
+    }
+}
+
+fn plain(opcode: u8) -> Option<Lowered> {
+    Some(Lowered { opcode, fix: Fix::Nothing })
+}
+
+impl Binary {
+    pub fn is_comparison(self) -> bool {
+        match self {
+            Binary::Eq | Binary::Ne | Binary::Lt | Binary::Gt | Binary::Le | Binary::Ge => true,
+            _ => false,
+        }
+    }
+
+    /// The instruction for two operands of this type, if there is a translation.
+    pub fn lower(self, scalar: Scalar) -> Option<Lowered> {
+        let has_rule = match scalar {
+            Scalar::Bool => match self {
+                Binary::BitAnd | Binary::BitOr | Binary::BitXor | Binary::Eq | Binary::Ne => true,
+                _ => false,
+            },
+            Scalar::Address => self.is_comparison(),
+            _ => true,
+        };
+        if !has_rule {
+            return None;
+        }
+        let (narrow, wide) = if scalar.val() == Val::F32 || scalar.val() == Val::F64 {
+            self.float()?
+        } else {
+            self.integer(scalar.is_signed())?
+        };
+        let opcode = if scalar.val() == Val::I64 || scalar.val() == Val::F64 { wide } else { narrow };
+        let fix = match self {
+            Binary::Add(Mode::Wrapping) | Binary::Sub(Mode::Wrapping) | Binary::Mul(Mode::Wrapping) => fix(scalar),
+            _ => Fix::Nothing,
+        };
+        Some(Lowered { opcode, fix })
+    }
+
+    /// For 32 bits and for 64.
+    fn integer(self, is_signed: bool) -> Option<(u8, u8)> {
+        Some(match self {
+            Binary::Eq => (0x46, 0x51),
+            Binary::Ne => (0x47, 0x52),
+            Binary::Lt => if is_signed { (0x48, 0x53) } else { (0x49, 0x54) },
+            Binary::Gt => if is_signed { (0x4a, 0x55) } else { (0x4b, 0x56) },
+            Binary::Le => if is_signed { (0x4c, 0x57) } else { (0x4d, 0x58) },
+            Binary::Ge => if is_signed { (0x4e, 0x59) } else { (0x4f, 0x5a) },
+            Binary::Add(Mode::Strict | Mode::Wrapping) => (0x6a, 0x7c),
+            Binary::Sub(Mode::Strict | Mode::Wrapping) => (0x6b, 0x7d),
+            Binary::Mul(Mode::Strict | Mode::Wrapping) => (0x6c, 0x7e),
+            Binary::Div(Mode::Strict) => if is_signed { (0x6d, 0x7f) } else { (0x6e, 0x80) },
+            Binary::Rem(Mode::Strict) => if is_signed { (0x6f, 0x81) } else { (0x70, 0x82) },
+            Binary::BitAnd => (0x71, 0x83),
+            Binary::BitOr => (0x72, 0x84),
+            Binary::BitXor => (0x73, 0x85),
+            _ => return None,
+        })
+    }
+
+    /// For 32 bits and for 64.
+    fn float(self) -> Option<(u8, u8)> {
+        Some(match self {
+            Binary::Eq => (0x5b, 0x61),
+            Binary::Ne => (0x5c, 0x62),
+            Binary::Lt => (0x5d, 0x63),
+            Binary::Gt => (0x5e, 0x64),
+            Binary::Le => (0x5f, 0x65),
+            Binary::Ge => (0x60, 0x66),
+            Binary::Add(Mode::Strict | Mode::AnyNan) => (0x92, 0xa0),
+            Binary::Sub(Mode::Strict | Mode::AnyNan) => (0x93, 0xa1),
+            Binary::Mul(Mode::Strict | Mode::AnyNan) => (0x94, 0xa2),
+            Binary::Div(Mode::Strict | Mode::AnyNan) => (0x95, 0xa3),
+            _ => return None,
+        })
+    }
+}
+
+/// The instruction that keeps a number the same in another type, which has to hold it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Cast {
+    Same,
+    Opcode(u8),
+}
+
+pub fn cast(from: Scalar, to: Scalar) -> Option<Cast> {
+    let is_wide = |it: Scalar| it == Scalar::U64 || it == Scalar::I64;
+    let is_number = |it: Scalar| match it {
+        Scalar::F32 | Scalar::F64 | Scalar::Address => false,
+        _ => true,
+    };
+    if !is_number(from) || !is_number(to) || to == Scalar::Bool {
+        return None;
+    }
+    Some(match (is_wide(from), is_wide(to)) {
+        // Of a number that fits, the low half says it all.
+        (true, false) => Cast::Opcode(0xa7),
+        (false, true) => Cast::Opcode(if from.is_signed() { 0xac } else { 0xad }),
+        _ => Cast::Same,
+    })
+}
+
+/// The bits of a constant as what an `i32` variable holds, if they are of its type.
+pub fn narrow(scalar: Scalar, bits: u64) -> Option<i32> {
+    let limit: u64 = match scalar {
+        Scalar::Bool => 2,
+        Scalar::U8 | Scalar::I8 => 0x100,
+        Scalar::U16 | Scalar::I16 => 0x1_0000,
+        Scalar::U32 | Scalar::I32 => 0x1_0000_0000,
+        _ => return None,
+    };
+    if bits >= limit {
+        return None;
+    }
+    // The upper half stands for the numbers below zero.
+    let is_negative = bits >= 0x8000_0000 || scalar.is_signed() && bits >= limit / 2;
+    let value = bits as i64 - if !is_negative { 0 } else if limit < 0x1_0000_0000 { limit as i64 } else { 0x1_0000_0000 };
+    Some(value as i32)
+}

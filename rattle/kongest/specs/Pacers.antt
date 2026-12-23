@@ -1,0 +1,14 @@
+-- What the pacers keep true of their credit.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kongest.types use pacer-payload-Reservation
+from std.Option use Option, none, some
+
+-- 256 datagrams of the largest size that a `u16` holds.
+abbrev pub LARGEST_BURST : ℕ
+LARGEST_BURST = 256 * 65535
+
+-- A reserved packet is larger than the burst, and saves no more bit-nanoseconds than the burst can't hold.
+abbrev pub IsBeyond : ℕ → Option pacer-payload-Reservation → Type 0
+IsBeyond _ none = Unit
+IsBeyond burst (some wait) = (burst < wait.bytes) × (wait.extra ≤ (wait.bytes - burst) * 8000000000)

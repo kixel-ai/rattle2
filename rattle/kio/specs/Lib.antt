@@ -1,0 +1,1 @@
+pub from Rattle.core.specs.Numbers.Int.Duration use nanos

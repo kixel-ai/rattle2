@@ -23,6 +23,7 @@ paths = [
   "generated/**",
   "migrate/**",
   "mir2rs/**",
+  "parity/**",
   "python/**",
   "rattle/**",
   "stand-ins/**",
@@ -32,6 +33,7 @@ rattle/sources.sh | diff rattle/spike/mir/sources.sha256 -
 rattle/sources.sh | diff rattle/boundary/mir/sources.sha256 -
 cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
+cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --release -p spike -p boundary

@@ -1,0 +1,257 @@
+-- Why CUBIC's curve and window keep to their bounds.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Cubic ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.Elementary use Nearest64, cbrt
+from Rattle.kongest.crate.needs use
+    cubic-impl-Cubic-on_acked-not_nan_mul-cubic_inc-goal, cubic-impl-Cubic-on_congestion-invariant_of-state-2-goal,
+    cubic-impl-Cubic-on_congestion-invariant_of-state-3-goal, cubic-impl-Cubic-on_congestion-invariant_of-state-goal,
+    cubic-impl-State-cubic_k-returns-goal, cubic-impl-State-w_cubic-not_nan_add-result-goal,
+    cubic-impl-State-w_cubic-not_nan_mul-result-2-goal, cubic-impl-State-w_cubic-not_nan_mul-result-3-goal,
+    cubic-impl-State-w_cubic-not_nan_mul-result-4-goal, cubic-impl-State-w_cubic-returns-goal,
+    cubic-impl-State-w_est-not_nan_add-result-2-goal, cubic-impl-State-w_est-not_nan_mul-result-4-goal
+from Rattle.kongest.crate.proofs.Bounds use
+    either, is_finite-of_within, not_zero-of_above, number-add, number-cube, number-mul, number-mul_left, number-sub_left,
+    plus-div, plus-mul, quotient, relax, within-div, within-mul, within_number
+from Rattle.kongest.specs.Floats use AtLeast, IsNumber, Upto, Within, fraction, power
+from RattleFloats.Rounds use Rounds, round_rat
+from RattleIeee.Arithmetic use add, div, mul, sub
+from RattleIeee.Float use Float, binary64, fin, inf, is_nan, nan
+from RattleIntegers.Integer use negsuc, pos
+from RattleSep.Proofs.Ieee.Class use IsFinite
+from RattleSep.Proofs.Ieee.Nan use div_finite_nonzero, is_nan-round, sub_finite
+from RattleIeee.Round use round
+from Prim.Native.Nat use suc, zero, ◌-◌
+from native.Bool use ltb
+from reals.Rational.Rat use ℚ
+from reals.Rational.RatLaws use ind₁
+from std.Bool use Bool-set, false, true, true≢false
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A cube root is no NaN, as each rounding gives a number.
+rounding : (q : ℚ) → is_nan (round_rat binary64 q) ≡ false
+unfolding round_rat
+rounding =
+    ind₁ (λ q. Bool-set (is_nan (round_rat binary64 q)) false) λ a.
+      either (λ x. is_nan x ≡ false) (ltb a.plus a.minus) (round binary64 true (a.minus - a.plus) a.den)
+        (round binary64 false (a.plus - a.minus) a.den) (is_nan-round binary64 true (a.minus - a.plus) a.den)
+        (is_nan-round binary64 false (a.plus - a.minus) a.den)
+
+number-root : (x y : Float) → IsNumber x → Nearest64 (cbrt x) y → IsNumber y
+unfolding Rounds
+number-root _ (fin _ _ _) _ _ = tt
+number-root _ (inf _) _ _ = tt
+number-root (nan _ _ _) _ never _ = absurd never
+number-root (inf _) (nan _ _ _) _ is = absurd (true≢false (ap is_nan is))
+number-root (fin _ zero _) (nan _ _ _) _ is = absurd (true≢false (ap is_nan is))
+number-root (fin _ (suc _) _) (nan _ _ _) _ near =
+    absurd (near λ (lo, _, _, _, is, _). true≢false (sym (ap is_nan is) ∙ rounding lo))
+
+-- The window over the size of a datagram, which holds a byte or more.
+mod _ (w mtu : Float) (w_in : Within (power 64) w) (mtu_in : Within (power 64) mtu) (above : AtLeast (power 0) mtu) where
+  mtu_finite : IsFinite mtu
+  mtu_finite = is_finite-of_within 1 (pos 64) mtu mtu_in
+
+  datagrams : Within (power 64) (div binary64 w mtu)
+  datagrams = within-div 1 (pos 64) 1 (pos 0) w mtu omega w_in above mtu_finite
+
+  -- Times a number that may be infinite.
+  scaled : (x : Float) → IsNumber x → IsNumber (mul binary64 x mtu)
+  scaled x number = number-mul x mtu number mtu_finite (not_zero-of_above 1 (pos 0) mtu omega above)
+
+pub cubic-impl-State-cubic_k-returns {𝓁} : cubic-impl-State-cubic_k-returns-goal {𝓁}
+cubic-impl-State-cubic_k-returns known =
+    let w = known.w_max.result in
+    let mtu = known.to_f64 in
+    let share = sub binary64 (fin false 1 (pos 0)) (fin false 3152519739159347 (negsuc 51)) in
+    let c = fin false 3602879701896397 (negsuc 52) in
+    let w_in = subst (Within (power 64)) (sym known.w_max.is)
+        (datagrams known.args.self.now.w_max mtu.result known.ranges.self-invariant.w_max_bounded.0 mtu.ensures.value.0
+          (mtu.ensures.above known.requires)) in
+    number-root (div binary64 (mul binary64 w share) c) known.cbrt_nearest.result
+      (within_number 1 (pos 66) (div binary64 (mul binary64 w share) c)
+        (within-div 1 (pos 64) 1 (negsuc 1) (mul binary64 w share) c omega
+          (within-mul 1 (pos 64) 1 (pos 0) w share w_in refl) refl (is_finite-of_within 1 (pos 0) c refl)))
+      known.cbrt_nearest.ensures.value
+
+-- C * (t - K) ^ 3 + W_max, which a long enough time makes infinite.
+mod _ (since w mtu : Float) (since_number : IsNumber since) (w_in : Within (power 64) w)
+  (mtu_in : Within (power 64) mtu) (above : AtLeast (power 0) mtu) where
+
+  abbrev c : Float
+  c = fin false 3602879701896397 (negsuc 52)
+
+  abbrev cube : Float
+  cube = mul binary64 (mul binary64 since since) since
+
+  curve : IsNumber (mul binary64 c cube)
+  curve =
+      number-mul_left c cube (is_finite-of_within 1 (pos 0) c refl) (not_zero-of_above 1 (negsuc 1) c omega refl)
+        (number-cube since since_number)
+
+  raised : IsNumber (add binary64 (mul binary64 c cube) w)
+  raised = number-add (mul binary64 c cube) w curve (is_finite-of_within 1 (pos 64) w w_in)
+
+  window : IsNumber (mul binary64 (add binary64 (mul binary64 c cube) w) mtu)
+  window = scaled w mtu w_in mtu_in above (add binary64 (mul binary64 c cube) w) raised
+
+pub cubic-impl-State-w_cubic-not_nan_mul-result-2 {𝓁} : cubic-impl-State-w_cubic-not_nan_mul-result-2-goal {𝓁}
+cubic-impl-State-w_cubic-not_nan_mul-result-2 known =
+    let mtu = known.to_f64 in
+    let since = subst IsNumber (sym known.since.is)
+        (number-sub_left known.seconds.result known.args.self.now.k
+          (is_finite-of_within 1 (pos 64) known.seconds.result known.seconds.ensures.value.0)
+          known.ranges.self-invariant.k_number) in
+    number-cube known.since.result since
+
+pub cubic-impl-State-w_cubic-not_nan_mul-result-3 {𝓁} : cubic-impl-State-w_cubic-not_nan_mul-result-3-goal {𝓁}
+cubic-impl-State-w_cubic-not_nan_mul-result-3 known =
+    let mtu = known.to_f64 in
+    let since = subst IsNumber (sym known.since.is)
+        (number-sub_left known.seconds.result known.args.self.now.k
+          (is_finite-of_within 1 (pos 64) known.seconds.result known.seconds.ensures.value.0)
+          known.ranges.self-invariant.k_number) in
+    let w_in = subst (Within (power 64)) (sym known.w_max.is)
+        (datagrams known.args.self.now.w_max mtu.result known.ranges.self-invariant.w_max_bounded.0 mtu.ensures.value.0
+          (mtu.ensures.above known.requires)) in
+    curve known.since.result known.w_max.result mtu.result since w_in mtu.ensures.value.0 (mtu.ensures.above known.requires)
+
+pub cubic-impl-State-w_cubic-not_nan_add-result {𝓁} : cubic-impl-State-w_cubic-not_nan_add-result-goal {𝓁}
+cubic-impl-State-w_cubic-not_nan_add-result known =
+    let mtu = known.to_f64 in
+    let since = subst IsNumber (sym known.since.is)
+        (number-sub_left known.seconds.result known.args.self.now.k
+          (is_finite-of_within 1 (pos 64) known.seconds.result known.seconds.ensures.value.0)
+          known.ranges.self-invariant.k_number) in
+    let w_in = subst (Within (power 64)) (sym known.w_max.is)
+        (datagrams known.args.self.now.w_max mtu.result known.ranges.self-invariant.w_max_bounded.0 mtu.ensures.value.0
+          (mtu.ensures.above known.requires)) in
+    raised known.since.result known.w_max.result mtu.result since w_in mtu.ensures.value.0 (mtu.ensures.above known.requires)
+
+pub cubic-impl-State-w_cubic-not_nan_mul-result-4 {𝓁} : cubic-impl-State-w_cubic-not_nan_mul-result-4-goal {𝓁}
+cubic-impl-State-w_cubic-not_nan_mul-result-4 known =
+    let mtu = known.to_f64 in
+    let since = subst IsNumber (sym known.since.is)
+        (number-sub_left known.seconds.result known.args.self.now.k
+          (is_finite-of_within 1 (pos 64) known.seconds.result known.seconds.ensures.value.0)
+          known.ranges.self-invariant.k_number) in
+    let w_in = subst (Within (power 64)) (sym known.w_max.is)
+        (datagrams known.args.self.now.w_max mtu.result known.ranges.self-invariant.w_max_bounded.0 mtu.ensures.value.0
+          (mtu.ensures.above known.requires)) in
+    let by = known.to_f64-2 in
+    window known.since.result known.w_max.result by.result since w_in by.ensures.value.0 (by.ensures.above known.requires)
+
+pub cubic-impl-State-w_cubic-returns {𝓁} : cubic-impl-State-w_cubic-returns-goal {𝓁}
+cubic-impl-State-w_cubic-returns known =
+    let mtu = known.to_f64 in
+    let since = subst IsNumber (sym known.since.is)
+        (number-sub_left known.seconds.result known.args.self.now.k
+          (is_finite-of_within 1 (pos 64) known.seconds.result known.seconds.ensures.value.0)
+          known.ranges.self-invariant.k_number) in
+    let w_in = subst (Within (power 64)) (sym known.w_max.is)
+        (datagrams known.args.self.now.w_max mtu.result known.ranges.self-invariant.w_max_bounded.0 mtu.ensures.value.0
+          (mtu.ensures.above known.requires)) in
+    let by = known.to_f64-2 in
+    window known.since.result known.w_max.result by.result since w_in by.ensures.value.0 (by.ensures.above known.requires)
+
+-- W_max * beta, and what Reno would have added since.
+mod _ (w t rtt : Float) (w_in : Within (power 64) w) (t_in : Within (power 64) t) (rtt_in : Within (power 64) rtt)
+  (above : AtLeast (fraction 29) rtt) where
+
+  abbrev beta : Float
+  beta = fin false 3152519739159347 (negsuc 51)
+
+  abbrev gain : Float
+  gain = fin false 2384258626254969 (negsuc 51)
+
+  friendly : IsNumber (add binary64 (mul binary64 w beta) (div binary64 (mul binary64 gain t) rtt))
+  friendly =
+      number-add (mul binary64 w beta) (div binary64 (mul binary64 gain t) rtt)
+        (within_number 1 (pos 64) (mul binary64 w beta) (within-mul 1 (pos 64) 1 (pos 0) w beta w_in refl))
+        (is_finite-of_within 1 (pos 94) (div binary64 (mul binary64 gain t) rtt)
+          (within-div 1 (pos 64) 1 (negsuc 29) (mul binary64 gain t) rtt omega
+            (within-mul 1 (pos 0) 1 (pos 64) gain t refl t_in) above (is_finite-of_within 1 (pos 64) rtt rtt_in)))
+
+pub cubic-impl-State-w_est-not_nan_add-result-2 {𝓁} : cubic-impl-State-w_est-not_nan_add-result-2-goal {𝓁}
+cubic-impl-State-w_est-not_nan_add-result-2 known =
+    let mtu = known.to_f64 in
+    let rtt = known.seconds-2 in
+    let w_in = subst (Within (power 64)) (sym known.w_max.is)
+        (datagrams known.args.self.now.w_max mtu.result known.ranges.self-invariant.w_max_bounded.0 mtu.ensures.value.0
+          (mtu.ensures.above known.requires.unnamed-1)) in
+    let sum = friendly known.w_max.result known.seconds.result rtt.result w_in known.seconds.ensures.value.0
+        rtt.ensures.value.0 (rtt.ensures.above known.requires.unnamed-2) in
+    sum
+
+pub cubic-impl-State-w_est-not_nan_mul-result-4 {𝓁} : cubic-impl-State-w_est-not_nan_mul-result-4-goal {𝓁}
+cubic-impl-State-w_est-not_nan_mul-result-4 known =
+    let mtu = known.to_f64 in
+    let rtt = known.seconds-2 in
+    let w_in = subst (Within (power 64)) (sym known.w_max.is)
+        (datagrams known.args.self.now.w_max mtu.result known.ranges.self-invariant.w_max_bounded.0 mtu.ensures.value.0
+          (mtu.ensures.above known.requires.unnamed-1)) in
+    let sum = friendly known.w_max.result known.seconds.result rtt.result w_in known.seconds.ensures.value.0
+        rtt.ensures.value.0 (rtt.ensures.above known.requires.unnamed-2) in
+    let by = known.to_f64-2 in
+    scaled known.w_max.result by.result w_in by.ensures.value.0 (by.ensures.above known.requires.unnamed-1) _ sum
+
+pub cubic-impl-Cubic-on_acked-not_nan_mul-cubic_inc {𝓁} : cubic-impl-Cubic-on_acked-not_nan_mul-cubic_inc-goal {𝓁}
+cubic-impl-Cubic-on_acked-not_nan_mul-cubic_inc known =
+    let target = known.w_cubic-w_cubic in
+    let from = known.to_f64 in
+    let window = known.to_f64-then-cubic_cwnd-to_u64 in
+    let mtu = known.to_f64-then-cubic_cwnd-to_u64-2 in
+    let before = known.ranges.self-invariant in
+    let gap = sub_finite binary64 target.result from.result target.ensures.value
+        (is_finite-of_within 1 (pos 64) from.result from.ensures.value.0) in
+    let grown = div_finite_nonzero binary64 (sub binary64 target.result from.result) window.result gap
+        (is_finite-of_within 1 (pos 64) window.result window.ensures.value.0)
+        (not_zero-of_above 1 (pos 0) window.result omega (window.ensures.above known.ranges.self-state-invariant.open)) in
+    scaled from.result mtu.result from.ensures.value.0 mtu.ensures.value.0 (mtu.ensures.above before.mtu_fits.0)
+      (div binary64 (sub binary64 target.result from.result) window.result) grown
+
+-- Fast convergence keeps W_max under the window, so under the bound.
+converged : (x : Float) → Upto (power 64) x
+    → Upto (power 64) (div binary64 (mul binary64 x (add binary64 (fin false 1 (pos 0)) (fin false 3152519739159347 (negsuc 51)))) (power 1))
+converged x it =
+    let up = add binary64 (fin false 1 (pos 0)) (fin false 3152519739159347 (negsuc 51)) in
+    (
+      within-div 1 (pos 65) 1 (pos 1) (mul binary64 x up) (power 1) omega
+        (within-mul 1 (pos 64) 1 (pos 1) x up it.0 refl) refl (is_finite-of_within 1 (pos 1) (power 1) refl),
+      plus-div (mul binary64 x up) (power 1) (plus-mul x up it.1 refl) refl)
+
+pub cubic-impl-Cubic-on_congestion-invariant_of-state {𝓁} : cubic-impl-Cubic-on_congestion-invariant_of-state-goal {𝓁}
+cubic-impl-Cubic-on_congestion-invariant_of-state known =
+    let before = known.ranges.self-state-invariant in
+    let window = known.to_f64-window in
+    let w_max : Upto (power 64) known.if-window-w_max.self-state-w_max = elim known.if-window-w_max.branch [
+        | inl way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) (converged window.result window.ensures.value)
+        | inr way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) window.ensures.value
+      ] in
+    record { k_number = before.k_number; w_max_bounded = w_max; «open» = before.open }
+
+pub cubic-impl-Cubic-on_congestion-invariant_of-state-2 {𝓁} : cubic-impl-Cubic-on_congestion-invariant_of-state-2-goal {𝓁}
+cubic-impl-Cubic-on_congestion-invariant_of-state-2 known =
+    let before = known.ranges.self-state-invariant in
+    let window = known.to_f64-window in
+    let w_max : Upto (power 64) known.if-window-w_max.self-state-w_max = elim known.if-window-w_max.branch [
+        | inl way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) (converged window.result window.ensures.value)
+        | inr way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) window.ensures.value
+      ] in
+    record { k_number = before.k_number; w_max_bounded = w_max; «open» = grind }
+
+pub cubic-impl-Cubic-on_congestion-invariant_of-state-3 {𝓁} : cubic-impl-Cubic-on_congestion-invariant_of-state-3-goal {𝓁}
+cubic-impl-Cubic-on_congestion-invariant_of-state-3 known =
+    let before = known.ranges.self-state-invariant in
+    let window = known.to_f64-window in
+    let w_max : Upto (power 64) known.if-window-w_max.self-state-w_max = elim known.if-window-w_max.branch [
+        | inl way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) (converged window.result window.ensures.value)
+        | inr way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) window.ensures.value
+      ] in
+    let next : Upto (power 64) known.if-is_persistent_congestion.self-state-w_max = elim known.if-is_persistent_congestion.branch [
+        | inl way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) way.to_f64-w_max.ensures.value
+        | inr way ↦ subst (Upto (power 64)) (sym way.self-state-w_max-is) w_max
+      ] in
+    record { k_number = known.cubic_k-k.ensures.value; w_max_bounded = next; «open» = grind }

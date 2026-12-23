@@ -1,0 +1,85 @@
+//! A stand-in for `rand_pcg`'s `Pcg32` and the part of `rand` that `kongest` samples it with.
+
+#![total]
+
+const MULTIPLIER: u64 = 6364136223846793005;
+
+/// The PCG XSH RR 64/32 generator.
+#[derive(Clone, Copy)]
+pub struct Pcg32 {
+    state: u64,
+    increment: u64,
+}
+
+/// `rand_core`'s own generator for `seed_from_u64`: the next state, and the word it gives.
+fn seed_word(state: u64) -> (u64, u32) {
+    let state = state.wrapping_mul(MULTIPLIER).wrapping_add(11634580027462260723);
+    (state, permuted(state))
+}
+
+/// PCG's output function: an xorshift, and then a rotation by the top bits.
+fn permuted(state: u64) -> u32 {
+    let rotation = (state >> 59) as u32;
+    let shifted = ((((state >> 18) ^ state) >> 27) % (1 << 32)) as u32;
+    shifted.rotate_right(rotation)
+}
+
+impl Pcg32 {
+    /// The generator that `rand`'s `SeedableRng::seed_from_u64` gives.
+    pub fn seed_from_u64(seed: u64) -> Pcg32 {
+        let (seed, a) = seed_word(seed);
+        let (seed, b) = seed_word(seed);
+        let (seed, c) = seed_word(seed);
+        let (_, d) = seed_word(seed);
+        let increment = joined(c, d) | 1;
+        let mut pcg = Pcg32 { state: joined(a, b).wrapping_add(increment), increment };
+        pcg.step();
+        pcg
+    }
+
+    fn step(&mut self) {
+        self.state = self.state.wrapping_mul(MULTIPLIER).wrapping_add(self.increment);
+    }
+
+    /// The next word.
+    pub fn next_u32(&mut self) -> u32 {
+        let state = self.state;
+        self.step();
+        permuted(state)
+    }
+
+    /// The next two words, the low one first.
+    pub fn next_u64(&mut self) -> u64 {
+        let low = self.next_u32();
+        let high = self.next_u32();
+        joined(low, high)
+    }
+
+    /// `rand`'s `random_bool(0.5)`.
+    pub fn random_half(&mut self) -> bool {
+        self.next_u64() < 1 << 63
+    }
+
+    /// `rand`'s `random_range(0..=high)`, by Canon's method.
+    pub fn random_to(&mut self, high: u64) -> u64
+        ensures { result ≤ high }
+    {
+        if high == u64::MAX {
+            return self.next_u64();
+        }
+        let range = high + 1;
+        let product = self.next_u64() as u128 * range as u128;
+        let (result, low) = ((product >> 64) as u64, (product % (1 << 64)) as u64);
+        if low > range.wrapping_neg() {
+            let more = self.next_u64() as u128 * range as u128 >> 64;
+            if low as u128 + more > u64::MAX as u128 {
+                return result + 1;
+            }
+        }
+        result
+    }
+}
+
+fn joined(low: u32, high: u32) -> u64 {
+    low as u64 | (high as u64) << 32
+}

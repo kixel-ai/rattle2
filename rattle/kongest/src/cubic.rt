@@ -95,7 +95,7 @@ impl State {
 
 /// The RFC8312 congestion controller, as widely used for TCP
 #[derive(Clone, Drop)]
-pub(crate) struct Cubic {
+pub struct Cubic {
     current_mtu: u64,
     state: State,
     /// Copy of the controller state to restore when a spurious congestion event is detected.
@@ -108,7 +108,7 @@ pub(crate) struct Cubic {
 }
 
 impl Cubic {
-    fn new(config: Arc<Config>, init: Init) -> Self {
+    pub fn new(config: Arc<Config>, init: Init) -> Self {
         // A path that carries nothing would divide by zero.
         let current_mtu = Ord::max(init.mtu as u64, 1);
         // The 1200-based default may not hold one datagram of a larger MTU, which would block
@@ -136,8 +136,13 @@ impl Cubic {
         2 * self.current_mtu
     }
 
+    /// The transport's smoothed RTT, including the sample of the ACK in progress, whose packets come next.
+    pub fn on_rtt(&mut self, rtt: Duration) {
+        self.rtt = rtt;
+    }
+
     /// Grows the window for one acknowledged packet.
-    fn on_acked(&mut self, now: Instant, sent: Instant, bytes: u64, app_limited: bool) {
+    pub fn on_acked(&mut self, now: Instant, sent: Instant, bytes: u64, app_limited: bool) {
         let rtt = self.rtt;
         if app_limited
             || self.state.in_recovery(sent)
@@ -268,7 +273,7 @@ impl Controller for Cubic {
     }
 
     fn on_ack(&mut self, ack: Ack<'_>, _delivery: &mut Delivery) {
-        self.rtt = ack.rtt;
+        self.on_rtt(ack.rtt);
         for acked in ack.packets {
             self.on_acked(ack.now, acked.sent, acked.bytes.into(), ack.app_limited);
         }

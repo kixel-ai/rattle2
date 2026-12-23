@@ -130,8 +130,8 @@ public_fn moq_wire::announces_cases {
     result "u64"
 }
 crate kio
+crate paths
 crate kixel_net
 crate moq_coding
 crate moq_ietf
 crate moq_lite
-crate paths

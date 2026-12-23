@@ -23,9 +23,8 @@ pub fn print(name: &str, root: &str, expansion: &str, checked: &str) -> Result<S
     Ok(printer.text)
 }
 
-/// The targets that Rattle proved another crate of the program for, from the source of its root: none are named if it is
-/// proved for all.
-pub fn targets(name: &str, root: &str) -> Result<String, String> {
+/// The targets that a library names, whose items the crate uses. `mir2rs` refuses to translate a crate without this line.
+pub fn library(name: &str, root: &str) -> Result<String, String> {
     let text = fs::read_to_string(root).map_err(|error| format!("can't read {root}: {error}"))?;
     let file: File<'_> = syntax::parse_file(&text);
     if !file.errors().is_empty() {
@@ -38,23 +37,15 @@ pub fn targets(name: &str, root: &str) -> Result<String, String> {
         if let ItemKind::InnerAttribute(it) = item.kind()
             && it.name().as_str() == "targets"
         {
-            line.push_str(&names(it.arguments())?);
+            let mut index = 0;
+            while let Some(target) = it.arguments().get(index) {
+                line.push_str(&format!(" {}", expression(target)?));
+                index += 1;
+            }
         }
     }
     line.push('\n');
     Ok(line)
-}
-
-/// Each after a space.
-fn names(targets: List<'_, Expr<'_>>) -> Result<String, String> {
-    let mut text = String::new();
-    let mut index = 0;
-    while let Some(target) = targets.get(index) {
-        text.push(' ');
-        text.push_str(&expression(target)?);
-        index += 1;
-    }
-    Ok(text)
 }
 
 struct Printer {
@@ -91,7 +82,13 @@ impl Printer {
             let is_public = is_public && is_pub(item);
             match item.kind() {
                 ItemKind::InnerAttribute(it) if it.name().as_str() == "targets" => {
-                    self.line(&format!("crate {module}{}", names(it.arguments())?));
+                    let mut targets = Vec::new();
+                    let mut index = 0;
+                    while let Some(target) = it.arguments().get(index) {
+                        targets.push(expression(target)?);
+                        index += 1;
+                    }
+                    self.line(&format!("crate {module} {}", targets.join(" ")));
                 }
                 ItemKind::Function(it) if is_public => self.function(module, item, it)?,
                 ItemKind::Struct(it) if is_public => {

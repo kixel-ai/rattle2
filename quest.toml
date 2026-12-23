@@ -27,16 +27,17 @@ paths = [
   "python/**",
   "rattle/**",
   "stand-ins/**",
+  "wait/**",
 ]
 run = """
-rattle/crates.sh | while read -r crate; do rattle/sources.sh "$crate" | diff "rattle/$crate/mir/sources.sha256" -; done
+rattle/crates.sh | while read -r it; do rattle/sources.sh "$it" | diff "rattle/$(rattle/crates.sh "$it" | tail -n 1)/mir/sources.sha256" -; done
 cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 rustfmt --check parity/wire/src/main.rs parity/wire/moq-net/*.rs
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p moq_wire
+cargo test --release -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest -p moq_wire
 """
 
 # AddressSanitizer, also for leaks.
@@ -49,9 +50,12 @@ paths = [
   "mir2rs/tests/asan.sh",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
+  "rattle/kongest/facade/mir/**",
+  "rattle/kongest/facade/src/cases.rt",
   "stand-ins/**",
+  "wait/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p moq_wire --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p wait -p rattle-wait -p kongest -p moq_wire --tests"
 
 # The interpreter's answers have to hold for pointers of 32 bits too.
 [tests.wasm32]
@@ -63,7 +67,10 @@ paths = [
   "mir2rs/tests/wasm32.sh",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
+  "rattle/kongest/facade/mir/**",
+  "rattle/kongest/facade/src/cases.rt",
   "stand-ins/**",
+  "wait/**",
 ]
 run = "mir2rs/tests/wasm32.sh"
 
@@ -77,7 +84,10 @@ paths = [
   "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
+  "rattle/kongest/facade/mir/**",
+  "rattle/kongest/facade/src/cases.rt",
   "stand-ins/**",
+  "wait/**",
 ]
 run = "mir2rs/tests/planted.sh"
 

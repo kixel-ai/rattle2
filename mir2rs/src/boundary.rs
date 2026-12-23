@@ -467,9 +467,9 @@ impl Emitter<'_, '_> {
                 continue;
             }
             let targets = self.interface.targets.get(name);
-            if targets.is_none() && *name != self.interface.name {
+            if *name != self.interface.name && targets.is_none() {
                 return Err(format!(
-                    "no translation for the crate {name}, since the interface doesn't say for which targets it was proved"
+                    "no translation for the crate {name}, which has no interface here"
                 ));
             }
             if let Some(targets) = targets.filter(|it| !it.is_empty()) {

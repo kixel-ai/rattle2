@@ -62,6 +62,10 @@ on host +recipe:
 wait: toolchain
     quest gate rattle/wait.sh
 
+# Compare the translated wait core with kio (sim, bench or counts), or its lock with a weaker one (order).
+wait-bench mode *args:
+    nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
 comb-bugs: toolchain
     quest gate python3 -I rattle/comb/bugs.py
@@ -69,6 +73,10 @@ comb-bugs: toolchain
 # Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Run moq's own tests on the translated kongest (replace or lockstep; debug, release, asan, sims or cc-sim), or compare its instructions (count; controllers, kuic or kuic-kbr).
+moq patch what:
+    quest gate generated/kongest/moq.sh {{ patch }} {{ what }}
 
 # Compare the ported sources with one snapshot of moq main (commit, blob ID, path).
 drift:
@@ -92,3 +100,18 @@ paths: toolchain
 # Prove rattle/kongest and its stand-ins with the pinned Rattle, and compare them with moq's kongest and the real crates.
 kongest: toolchain
     quest gate rattle/kongest.sh
+
+# Compare rattle/moq_wire with moq's own crates, on this many random inputs of each kind. It gets moq from GitHub.
+wire count="4000000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- {{ count }}
+
+# Record what moq's own crates answer, which `just ci` compares with rattle/moq_wire. Then run `just mir moq_wire`.
+wire-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record >.tmp/wire/moq.txt
+    mv .tmp/wire/moq.txt rattle/moq_wire/moq.txt
+
+# Check that Rattle refuses planted bugs in the crates below rattle/moq_wire. `just mir moq_wire` proves them.
+wire-bugs: toolchain
+    quest gate python3 -I rattle/moq_wire/bugs.py

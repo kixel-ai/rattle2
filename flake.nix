@@ -96,6 +96,14 @@
             ]
             ++ lib.optionals isLinux [ pkgs.perf ];
           };
+          # What the third-party programs' own tests need: `just third-party-tests` uses this shell.
+          devShells.third-party = pkgs.mkShell {
+            packages = [
+              pkgs.openssl_3_5
+              (pkgs.python3.withPackages (it: [ it.cryptography ]))
+            ];
+            OPENSSL_LIB = "${lib.getLib pkgs.openssl_3_5}/lib";
+          };
           shell.packages =
             lib.optionals isLinux [
               pkgs.bubblewrap

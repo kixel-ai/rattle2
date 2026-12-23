@@ -29,6 +29,7 @@ THIRD_PARTY = Path("/third_party")
 SEEDS = [0, 1, 2]
 # The most of a run that is worth waiting for. A step takes about 100 ns.
 SECONDS = 240
+STEPS = 2_000_000_000
 # How often a random program may lose the lines that Rattle refuses.
 ROUNDS = 100
 TOPICS = ["captures", "comparisons", "constants", "files", "foreign", "futures", "inference", "library", "lifetimes", "macros", "named",
@@ -210,7 +211,7 @@ def coded(data):
 
 def interpret(crate, files, mir, seed):
     ended = mir.with_name(f"{mir.name}.{seed}.ended")
-    command = [RATTLE, "interpret", "--crate-name", crate, "--output", ended, "--seed", seed, *files]
+    command = [RATTLE, "interpret", "--crate-name", crate, "--output", ended, "--seed", seed, "--max-interpreted-steps", STEPS, *files]
     try:
         done = subprocess.run([str(it) for it in command], capture_output=True, timeout=SECONDS, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
@@ -260,7 +261,8 @@ def sources(it):
 
 
 def corpus(it, seeds):
-    record = {"name": it.label, "kind": it.package.split("/")[0][1:] or it.package.split("/")[3], "crate": it.crate}
+    kind = it.package.split("/")[3] if it.package.startswith("//") else "patched" if it.package.endswith("_patched") else "untouched"
+    record = {"name": it.label, "kind": kind, "crate": it.crate}
     above = [it, *(target(label) for label in below(it))]
     record["sources"] = sorted({name for one in above for name in sources(one) if name.startswith(("tests/", f"{THIRD_PARTY}/"))} | {str(it.root)})
     if any(key in one.given for one in above for key in ("cc_deps", "rust_deps")):
@@ -366,4 +368,5 @@ def main():
             print(json.dumps(it.result()), flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

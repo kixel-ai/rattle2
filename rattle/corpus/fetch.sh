@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fetches the repositories that third_party.tsv pins into .tmp/third-party/src: a name in labels, a repository, a commit
-# and the module's folder in it. They are code we don't trust, so nothing of them runs here.
+# and the module's folder in it. They are code we don't trust, so nothing of them runs here. patch.py then copies the programs
+# that read stdin, with input of ours.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -17,3 +18,4 @@ while IFS=$'\t' read -r name repository commit _; do
 	mv -T "$work/new" "$folder"
 	echo "$commit" >"$work/$name.commit"
 done <rattle/corpus/third_party.tsv
+python3 -I rattle/corpus/patch.py

@@ -53,16 +53,16 @@ fn latency(rate: u64, seconds: u64, readers: usize) {
                     message[..8].copy_from_slice(&(due(group).as_nanos() as u64).to_le_bytes());
                     Ok(())
                 },
-                || Vec::<u32>::with_capacity(readers / workers * groups as usize),
+                || Vec::<u64>::with_capacity(readers / workers * groups as usize),
                 |ages, bytes| {
                     let due = u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes"));
-                    ages.push((base.elapsed().as_nanos() as u64 - due) as u32);
+                    ages.push(base.elapsed().as_nanos() as u64 - due);
                 },
                 |ages| ages,
             );
             let mut all = all.concat();
             all.sort_unstable();
-            let at = |part: f64| f64::from(all[((all.len() - 1) as f64 * part) as usize]) / 1000.0;
+            let at = |part: f64| all[((all.len() - 1) as f64 * part) as usize] as f64 / 1000.0;
             let (p50, p99, p999, max) = (at(0.5), at(0.99), at(0.999), at(1.0));
             println!(
                 "{design},{workers},{p50:.0},{p99:.0},{p999:.0},{max:.0},{}",

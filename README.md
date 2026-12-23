@@ -582,11 +582,11 @@ Rattle refuses [five planted bugs](rattle/worker/bugs.py), each for its own reas
 
 | Instructions for each message and reader | 1 worker | 4 | 16 |
 |---|---|---|---|
-| engines, 512 readers in all | 347 | 355 | 422 |
+| engines, 512 readers in all | 348 | 356 | 417 |
 | moq | 15,698 | 15,698 | 15,699 |
 | ring | 82 | 83 | 84 |
 | lent | 44 | 44 | 45 |
-| engines, 64 readers in all | 352 | 417 | 953 |
+| engines, 64 readers in all | 353 | 415 | 911 |
 | moq | 16,041 | 16,043 | 16,052 |
 | ring | 91 | 93 | 102 |
 | lent | 50 | 52 | 61 |
@@ -595,21 +595,21 @@ Rattle refuses [five planted bugs](rattle/worker/bugs.py), each for its own reas
 
 | Time for a message to 2,048 readers | 1 worker | 4 | 16, on 8 cores |
 |---|---|---|---|
-| engines | 31.0 µs (30.9 to 31.1) | 8.5 µs (8.4 to 8.5) | 13.8 µs (13.8 to 16.6) |
-| moq | 4.1 ms (4.1 to 4.3) | 6.4 ms (6.2 to 6.6) | 7.1 ms (7.0 to 7.4) |
-| ring | 20.6 µs (20.3 to 20.7) | 34.5 µs (34.1 to 34.8) | 28.7 µs (28.6 to 32.7) |
-| lent | 2.7 µs (2.7 to 2.7) | 1.1 µs (1.1 to 1.1) | 8.6 µs (8.5 to 8.7) |
+| engines | 31 µs (31 to 31) | 8.6 µs (8.4 to 58) | 17 µs (16 to 63) |
+| moq | 5.5 ms (4.3 to 7.3) | 7.1 ms (6.5 to 9.6) | 7.5 ms (7.3 to 7.7) |
+| ring | 20 µs (20 to 21) | 36 µs (29 to 36) | 36 µs (32 to 41) |
+| lent | 2.7 µs (2.7 to 2.8) | 1.1 µs (1.0 to 1.1) | 13 µs (8.9 to 66) |
 
-This is throughput, with up to 16 messages on their way. It is the median and range of five runs of `swole bench`, which used the 8 fast cores of a shared Core Ultra 7 270K Plus.
+This is throughput, with up to 16 messages on their way. It is the median and range of five runs of `swole bench`, which used the 8 fast cores of a Core Ultra 7 270K Plus. Others used the machine too, with a load of 7 to 27, which is where the slowest runs come from.
 
 | Wait of a reader at 50 messages a second, 2,048 readers | 1 worker | 4 | 16 |
 |---|---|---|---|
-| engines, median / 99% / worst | 0.21 / 0.50 / 0.56 ms | 0.20 / 0.35 / 0.38 ms | 0.22 / 0.34 / 0.41 ms |
-| moq | 1.7 / 6.8 / 10 ms | 2.7 / 14 / 19 ms | 2.9 / 25 / 43 ms |
-| ring | 0.12 / 0.33 / 0.37 ms | 0.17 / 0.48 / 0.53 ms | 0.26 / 0.63 / 0.76 ms |
-| lent | 0.09 / 0.23 / 0.26 ms | 0.16 / 0.31 / 0.36 ms | 0.19 / 0.33 / 0.38 ms |
+| engines, median / 99% / worst | 0.05 / 0.25 / 0.38 ms | 0.03 / 0.25 / 0.29 ms | 0.04 / 0.30 / 0.42 ms |
+| moq | 2.7 / 5.4 / 9.4 ms | 2.6 / 5.6 / 10 ms | 3.0 / 6.5 / 12 ms |
+| ring | 0.03 / 0.24 / 0.31 ms | 0.09 / 0.41 / 0.48 ms | 0.10 / 0.40 / 0.44 ms |
+| lent | 0.02 / 0.04 / 0.05 ms | 0.07 / 0.21 / 0.25 ms | 0.10 / 0.23 / 0.26 ms |
 
-Each is the median of five runs of 50 messages, on all 24 cores. They vary: the worst message took 1.9 ms in one run of 16 engines, and 59 ms in one of moq. Most of what the engines and rings take is waking a thread.
+Each is the median of five runs of 50 messages, on all 24 cores. They vary with what else the machine does: in an earlier five runs the medians of the engines were 0.2 ms, and the worst of moq 59 ms. The engines and rings differ by less than that.
 
 | Heap with 2,048 readers | 1 worker | 4 | 16 |
 |---|---|---|---|
@@ -620,13 +620,13 @@ Each is the median of five runs of 50 messages, on all 24 cores. They vary: the 
 
 | Bytes in a message | 64 | 300 | 1,200 | 16,000 |
 |---|---|---|---|---|
-| Instructions, where a byte copied counts as one | 1,238 | 1,344 | 1,519 | 33,336 |
+| Instructions, where a byte copied counts as one | 1,221 | 1,327 | 1,502 | 33,319 |
 
 So 300 bytes cost about 1,000 instructions for each worker, and each of its readers 350. Memory grows with the workers too: each keeps its own copy of a track's newest groups, and 16 workers have 240 queues.
 
 **Is a shared ring needed?** Not for this workload.
 
-- **The engines beat moq's model at every count of workers,** by 17 to 45 times in instructions and more in time. **Most of that isn't the sharding.** One worker shares nothing, and the gap is there already: moq's readers have ranges, expiry, statistics and groups that still grow, and an engine has none of these. Sharding costs instructions, 2% to 22% at 512 readers. What it gives is that time falls with more workers, by 3.7 times on 4, where moq's rises.
+- **The engines beat moq's model at every count of workers,** by 18 to 45 times in instructions and more in time. **Most of that isn't the sharding.** One worker shares nothing, and the gap is there already: moq's readers have ranges, expiry, statistics and groups that still grow, and an engine has none of these. Sharding costs instructions, 2% to 20% at 512 readers. What it gives is that time falls with more workers, by 3.6 times on 4, where moq's rises.
 - **A ring could be faster still,** but only if readers borrow from it. If each takes a `Bytes`, all threads write to the same count, and 4 workers are slower than one. A ring that lends has to know when the last reader is done, which `lent` leaves out, and which is the hard part to prove.
 - **It has little left to win.** Taking a whole relay, moq's [ring spike](https://github.com/moq-dev/moq/pull/13201) counts 110,000 to 125,000 instructions for each frame, on Arm. An engine's 350 are 0.3% of that.
 - **A ring would pay** for groups of many kilobytes on many workers, which it doesn't copy, or for tracks with only a few readers on each worker, as with 64 readers on 16.

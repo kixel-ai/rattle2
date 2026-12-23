@@ -22,6 +22,7 @@ if [ $# = 0 ]; then
 	tests+=(slab_cases slab_cache_cases evicts_what evicts_for a_pin_keeps a_pin_ends a_shrink_frees quiet_tracks evicts_across a_stale_tail lanes_share trim_leaves writes_keep)
 	tests+=(a_piece_is bytes_outlive a_reader_keeps a_socket_fills a_foreign_piece a_frame_is)
 	tests+=(worker_cases queue_is_bounded queue_keeps_order queue_between_threads)
+	tests+=(a_late_reader a_full_queue a_reader_counts a_reader_starts a_reader_that a_switch_loses an_eviction a_closed_reader)
 	tests+=(wait_cases a_write_wakes a_panic_in a_waker_may a_slot_is values_are_compared no_reader_on tasks_on_threads)
 	tests+=(hls_cases hls_threads)
 	tests+=(both_periods a_window_needs a_short_slice only_three_tapsets)

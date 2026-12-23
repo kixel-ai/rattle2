@@ -90,6 +90,8 @@ struct Track {
     since: u64,
     /// The epoch in which this worker last subscribed.
     asked: Option<u32>,
+    /// Whether the log ends before this worker's readers came, who start with what the source sends next.
+    is_stale: bool,
     readers: u32,
     parked: Vec<u32>,
     peers: Vec<Peer>,
@@ -117,7 +119,7 @@ struct Seat {
     cell: usize,
     at: At,
     is_open: bool,
-    /// `None` if it came before the track's first group.
+    /// `None` if it came before the first group that it can have.
     cursor: Option<Cursor>,
 }
 
@@ -185,7 +187,7 @@ impl Engine {
             peers.push(Peer { cursor: None, floor: 0, has_moved: false, is_due: false });
         }
         let log = Log { base, depth, first: 0, next: 0, floor: 0 };
-        self.tracks.push(Track { log, source, epoch: 0, since: 0, asked: None, readers: 0, parked: Vec::new(), peers });
+        self.tracks.push(Track { log, source, epoch: 0, since: 0, asked: None, is_stale: false, readers: 0, parked: Vec::new(), peers });
         Some(track)
     }
 
@@ -205,13 +207,15 @@ impl Engine {
     fn accept(&mut self, track: u32, sequence: u64, bytes: &[u8]) -> bool {
         let Some(state) = self.tracks.get_mut(track as usize) else { return false };
         let Some(next) = sequence.checked_add(1) else { return false };
-        if sequence < state.log.next {
+        // The newest group may be the one that a stale log has too.
+        if sequence < state.log.next && !(state.is_stale && next == state.log.next) {
             return false;
         }
         // If there is no room, the group is lost, and each reader counts it.
         self.shelf.put(state.log.cell(sequence), sequence, bytes);
-        if state.log.next == 0 {
+        if state.log.next == 0 || state.is_stale {
             state.log.first = sequence;
+            state.is_stale = false;
         }
         state.log.next = next;
         if self.ready.is_empty() {
@@ -336,12 +340,10 @@ impl Engine {
         let epoch = state.epoch;
         if state.asks()? {
             state.asked = Some(epoch);
-            return Some(Message::Subscribe { track, epoch, next: state.log.next });
+            let next = if state.is_stale { 0 } else { state.log.next };
+            return Some(Message::Subscribe { track, epoch, next });
         }
         state.asked = None;
-        // Whoever reads next starts from what the source has by then.
-        state.log.next = 0;
-        state.log.floor = 0;
         Some(Message::Unsubscribe { track, epoch })
     }
 
@@ -370,8 +372,9 @@ impl Engine {
                 state.since = next;
                 if source == self.worker {
                     state.asked = None;
-                    if state.log.next == 0 {
+                    if state.log.next == 0 || state.is_stale {
                         state.log.first = next;
+                        state.is_stale = false;
                     }
                     state.log.next = state.log.next.max(next);
                     self.tell_all(track);
@@ -461,7 +464,11 @@ impl Engine {
         let state = self.tracks.get_mut(track as usize)?;
         let readers = state.readers.checked_add(1)?;
         let is_open = true;
-        let cursor = if state.log.next == 0 { None } else { Some(Cursor::new(state.log.start(&self.shelf, 0))) };
+        // Nobody kept the log up to date.
+        if state.readers == 0 && state.source != self.worker && state.asked != Some(state.epoch) {
+            state.is_stale = true;
+        }
+        let cursor = if state.log.next == 0 || state.is_stale { None } else { Some(Cursor::new(state.log.start(&self.shelf, 0))) };
         let slot = match self.free.pop() {
             Some(slot) => {
                 let seat = self.seats.get_mut(slot as usize)?;
@@ -568,7 +575,7 @@ impl Engine {
         let mut cursor = match seat.cursor {
             Some(cursor) => cursor,
             None => {
-                if log.next == 0 {
+                if log.next == 0 || state.is_stale {
                     wake.park(&mut seat.at, &mut state.parked);
                     return None;
                 }

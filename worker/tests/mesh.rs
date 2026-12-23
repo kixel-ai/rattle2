@@ -160,3 +160,40 @@ fn a_closed_reader_is_gone() {
     }
     assert!(all[1].engine.allocated() <= 3 * 256);
 }
+
+#[test]
+fn a_reader_that_comes_back_starts_at_the_newest() {
+    let mut all = workers(2, 8, 8);
+    let first = open(&mut all[1]);
+    settle(&mut all);
+    publish(&mut all[0], 1);
+    settle(&mut all);
+    assert_eq!(sequences(drain(&mut all[1])), [0]);
+    assert!(all[1].engine.close(first));
+    // The source publishes more before it hears that nobody reads here, and more after that.
+    publish(&mut all[0], 1);
+    let mut bytes = Vec::new();
+    let late = all[0].engine.send(1, &mut bytes).expect("a group");
+    settle(&mut all);
+    all[1].engine.receive(0, late, &bytes);
+    publish(&mut all[0], 20);
+    settle(&mut all);
+    let second = open(&mut all[1]);
+    settle(&mut all);
+    assert_eq!(sequences(drain(&mut all[1])), [21]);
+    assert_eq!(all[1].engine.lost(second), Some(0));
+}
+
+#[test]
+fn a_reader_starts_at_the_newest_where_a_track_was() {
+    let mut all = workers(2, 8, 8);
+    publish(&mut all[0], 3);
+    assert!(all[0].engine.switch(0, 1));
+    settle(&mut all);
+    publish(&mut all[1], 20);
+    settle(&mut all);
+    let reader = open(&mut all[0]);
+    settle(&mut all);
+    assert_eq!(sequences(drain(&mut all[0])), [22]);
+    assert_eq!(all[0].engine.lost(reader), Some(0));
+}

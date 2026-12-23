@@ -42,7 +42,7 @@ struct Peer {
     to: Sender<Parcel>,
     from: Receiver<Parcel>,
     bell: Arc<Bell>,
-    /// Whether `to` was full when the engine may have had more.
+    /// Whether `to` was full before the engine had sent all.
     is_blocked: bool,
 }
 
@@ -116,14 +116,16 @@ impl Worker {
             }
         }
         for peer in &mut self.peers {
-            let mut is_sent = false;
+            let (mut is_sent, mut is_all) = (false, false);
             while peer.to.push_with(|it| {
                 it.message = self.engine.send(peer.number, &mut it.bytes);
-                it.message.is_some()
+                is_all = it.message.is_none();
+                !is_all
             }) {
                 is_sent = true;
             }
-            peer.is_blocked = !peer.to.has_room();
+            // Not whether it is full by now, or room made since then would go unnoticed.
+            peer.is_blocked = !is_all;
             if is_sent {
                 peer.bell.ring();
                 is_any = true;

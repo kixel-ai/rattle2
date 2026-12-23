@@ -103,7 +103,10 @@
               pkgs.zstd
             ]
             ++ [
+              # Runs and checks the TypeScript that rust2 writes.
+              pkgs.nodejs_24
               pkgs.python3
+              pkgs.typescript
               pkgs.wasmtime
               rust2.packages.${system}.ffi
             ];

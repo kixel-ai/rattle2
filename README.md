@@ -20,10 +20,11 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [121 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [122 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
-| rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
+| rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
+| [TypeScript, Python and C](#other-languages) get the same from the codecs and the frame cache as Rust does | **Tested**, [as below](#other-languages) |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
 | [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
@@ -300,6 +301,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
 | `Box`, `Duration` and others of the library | Refused |
+| A type of another Rattle crate, even a public one | Refused. Give the crate one of its own, as [`messages.rt`](rattle/moq_wire/src/messages.rt) does |
 | A generic function or a trait whose laws a proof uses | Refused |
 
 ```rust
@@ -332,7 +334,7 @@ message.push(7);           // which proven code grows
 assert_eq!(message.body, [5, 6, 7]);
 ```
 
-- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that, and the crate has no such impl of its own.
+- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that, and the crate has no such impl of its own. A `derive(Debug)` in Rattle counts as one, so leave it out.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
@@ -976,6 +978,61 @@ The `#[inline]` hints of Rattle's own library make the ledger and live ranges fa
 
 A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState` and `PeerImplementation` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
 
+## Other languages
+
+[`rattle2-moq`](ffi/src/lib.rs) only re-exports [four of the messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values, and the frame [cache](#slabs) of `slab`. [rust2](https://github.com/kixel-ai/rust2) writes the rest, and refuses nothing in it:
+
+```ts
+const answer = read("Lite07", "Datagram", bytes); // rattle2-moq in a browser or Node, over a .wasm
+if (answer.ok && answer.value.message.tag === "Datagram") {
+	const { subscribe, timestamp, payload } = answer.value.message._0;
+}
+```
+
+```python
+rattle2_moq.write(Version.LITE07, Message.Group(Group(subscribe=3, key=70_000, frame_start=0)))
+```
+
+| Claim | How we know |
+|---|---|
+| Reading and writing never panics, overflows or reads out of bounds, and always ends | **Proven** by Rattle, about the MIR of `moq_wire` and `slab` alone. On wasm32, [that isn't a whole proof](#what-is-proven-and-what-is-only-tested) |
+| These messages are those that `moq_lite` reads and writes | **Tested**, against [Rattle's interpreter](generated/moq_wire/tests/interpreter.rs) and [moq's own answers](generated/moq_wire/tests/moq.rs). No contract says so |
+| TypeScript in Node and Python give what Rust does | **Tested** by [`ffi/test.sh`](ffi/test.sh), on the same 40,796 reads, 560 writes and 4,000 calls to a cache that is mostly full |
+| C does | **Tested** on one message of each kind and one frame |
+| Browsers do as Node does | Not tested |
+
+That test found a difference that no test of Rust alone had: a declared length above 2^32 is cut off where a pointer has 32 bits, so TypeScript reported another one than Python. `ReadError` no longer has it.
+
+**What it costs.** `just ffi-measure` counts all of this, with fat LTO:
+
+| Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
+|---|---|---|---|---|
+| Both | 142,240 | 51,740 | 126,111 | 49,288 |
+| Messages alone | 98,695 | 36,555 | 91,960 | 35,858 |
+| Cache alone | 100,192 | 37,323 | 90,378 | 35,919 |
+| Neither: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
+
+| With a payload of 1,200 bytes | Calls into the .wasm | Bytes in | Bytes out | Copies of the payload by Rust | Rust | Node | Python |
+|---|---|---|---|---|---|---|---|
+| Read a `GROUP` | 1 | 18 | 32 | | 20 ns | 0.2 µs | 0.6 µs |
+| Write one | 2 | 28 | 18 | | 69 ns | 0.5 µs | 0.5 µs |
+| Read a datagram | 2 | 1,217 | 1,233 | 1 | 50 ns | 1.3 µs | 0.9 µs |
+| Write one | 2 | 1,245 | 12 | 2 | 131 ns | 0.6 µs | 0.8 µs |
+| Put a frame in the cache | 1 | 1,216 | 4 | 1 | 69 ns | 0.3 µs | 0.4 µs |
+| Get one | 2 | 16 | 20 | 1 | 5 ns | 0.7 µs | 0.4 µs |
+
+- **The second call frees** the buffer that Rust returned.
+- **Python copies no payload itself**: Rust reads its `bytes` in place, and it gets a `memoryview` of Rust's buffer. `bytes(view)` is one more copy. JavaScript always copies in, and out only for a record or a `slice()`.
+- **Rust's copies** were counted in Python's library, and the .wasm has the same Rust. To write a datagram takes two, as rust2 first makes a `Message` that Rust owns. To get a frame takes one that Rust alone doesn't need, as rust2 returns no borrow.
+- **The times are rough**, from a shared host, where they varied by up to three times.
+
+**What still stands in the way:**
+
+- `mir2rs` refuses types of another Rattle crate, so `messages.rt` repeats `Group`, `Version` and the errors of `moq_lite`.
+- Bindings have no names of parameters (`a0`, `a1`) and none of our doc comments, since neither is in what `mirtext` prints.
+- A `GroupId`, a `TrackId` and a `Frame` have padding, so rust2 makes each a handle on the heap and not a value.
+- The rust2 that we pin returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. Newer ones lend it, but only to read. That's why `StreamSlab` isn't exported.
+
 ## Routes
 
 The route layer of `kixel-net` at the same commit: how relays tell each other which broadcasts they reach. [`kixel_route`](rattle/kixel_route) is the rule for one route or claim, [`kixel_relay`](rattle/kixel_relay) the router that keeps them, [`kixel_node`](rattle/kixel_node) the node that sessions share, with its outbox and GOAWAY, and [`moq_net`](rattle/moq_net) what `moq-net` adds. [`moq_route`](rattle/moq_route) is what Rust can call, which so far is only scripts for tests. All of it has one owner and no I/O, where `kixel-net` has a lock and wakers.
@@ -1322,6 +1379,8 @@ nix develop --command just ci   # every check, without Rattle
 just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
 just wait                       # prove rattle/wait, run it, and check that planted bugs are refused
 just hls                        # prove rattle/hls, run it, and check that planted bugs are refused
+just ffi-measure                # measure what TypeScript and Python cost: the .wasm's size, calls, copies and times
+just ffi-bench                  # time the same calls from Rust
 just fanout                     # prove rattle/fanout, run it, and check that planted bugs are refused
 just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab

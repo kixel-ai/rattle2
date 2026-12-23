@@ -57,6 +57,16 @@ mir2wasm: toolchain
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
+# Compile generated/varint to WebAssembly, and check a Lean proof about those bytes. Only azure-x64 may run Lean.
+wasm2lean:
+    wasm2lean/toolchain.sh
+    quest gate wasm2lean/varint.sh
+
+# Check that this proof fails when `mir2rs` writes `<=` for `<`, and that the claim is then proven wrong.
+wasm2lean-bugs:
+    wasm2lean/toolchain.sh
+    quest gate wasm2lean/varint.sh --planted
+
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 mir2wasm-bench: toolchain
     quest gate rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
@@ -65,6 +75,11 @@ mir2wasm-bench: toolchain
 # Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
 mir2rs-corpus *names: toolchain
     quest gate rattle/corpus.py {{ names }}
+
+# Do the same with programs that others wrote, which rattle/corpus/third_party.tsv pins. It gets them from GitHub.
+mir2rs-third-party *names: toolchain
+    rattle/corpus/fetch.sh
+    quest gate rattle/corpus.py --third-party {{ names }}
 
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
 miri *args:

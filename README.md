@@ -63,6 +63,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
+| The [compiled bytes](#a-proof-of-compiled-bytes) of one varint reader, from `mir2rs`, `rustc` and LLVM for wasm32, return the right number and the right count of bytes left, and never trap | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
@@ -409,6 +410,21 @@ It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.
 - **Wrong answers**: a program's own `#[global_allocator]` was ignored, and Rust's used instead.
 - **Endless work**: a type's name could double with each level, and a function could need a copy for each of endlessly many types. The first now has a bound, and the second is refused.
 - **Refused for nothing**: a `dyn` whose code is written for each table that could be behind it, also calls what only some of them have. The others are now left out.
+
+### Programs that others wrote
+
+`just mir2rs-third-party` does the same with Rattle programs that neither we nor Anthropic wrote: [`rattle-http1`](https://github.com/mikekelly/rattle-http1), [`rattle-cat`](https://github.com/mikekelly/rattle-cat) and the ten repositories that it uses, each at [a pinned commit](rattle/corpus/third_party.tsv). They are MIT, and none of their code is here.
+
+| | Programs | The same | Refused by name | Skipped | Wrong |
+|---|---|---|---|---|---|
+| `rattle-http1` | 1 | 0 | 1 | 0 | 0 |
+| `rattle-cat` | 6 | 0 | 6 | 0 | 0 |
+| The ten others | 10 | 0 | 10 | 0 | 0 |
+| All | 17 | 0 | 17 | 0 | 0 |
+
+**`mir2rs` can't run any of them yet, because of how they read their input.** That is the first run, and it found no bug to fix. `mir2rs` translates only one system call, `write`. It stops at the first thing that it can't translate: 13 times at `read`, twice at the program's arguments, and once each at `close` and `getrandom`. So this says nothing of whether it would get their HTTP, TLS or cryptography right, and what their authors proved doesn't carry over to it.
+
+We don't trust these programs, or their `BUILD.bazel` files, which run as Python. So they are compiled, translated and run only in [the sandbox](rattle/sandbox.sh), with no network, home directory or credentials, and can't write to our proofs. Only `git` runs outside it, to fetch them.
 
 ## The comb filter
 
@@ -1247,6 +1263,45 @@ These three recipes need Node on the `PATH`, which the dev shell doesn't have. `
 
 So we'd go on only for a small core where the trust in LLVM matters more than speed, and with that theorem first, for straight-line arithmetic.
 
+## A proof of compiled bytes
+
+[`wasm2lean/varint`](wasm2lean/varint) is a spike: a proof in Lean 4 about the `.wasm` that `mir2rs`, `rustc` and LLVM made of [the varint reader](rattle/varint) of `moq_coding`. **Nothing ships it.** Rattle's proof ends at its MIR, and this one starts at the bytes. They share no step, so neither makes the other stronger.
+
+`just wasm2lean` compiles the module, whose hash is [pinned](wasm2lean/varint.sh), has [`wasm2lean`](https://github.com/ANRGUSC/wasm2lean) lift it to equations that Lean's kernel checks against the bytes, and checks [the proof](wasm2lean/varint/Proof.lean). `just ci` does none of that.
+
+**What is proven**, for every input, also an empty one and one that ends early:
+
+- `value` returns the number, or 0 if there is none. `rest` returns how many bytes are left and one more, or 0 if there is no number. [The definition](wasm2lean/varint/Spec.lean) of both forms, [RFC 9000's](https://www.rfc-editor.org/rfc/rfc9000#section-16) and [moq-transport's](https://www.ietf.org/archive/id/draft-ietf-moq-transport-19.html#section-1.4.1), comes from their texts and knows nothing of the code.
+- Neither traps, and both end. They are all the functions that the module exports.
+- They call nothing outside, put the stack pointer back, and change only the 16 bytes below it.
+
+**What a caller promises**, as [`Allowed`](wasm2lean/varint/Statement.lean) says:
+
+- The input is in memory, and ends before address 2^32. Code compiled for a slice that ends exactly there would trap, but Rust has no such slice.
+- 16 bytes are left on the stack, in memory, and the input isn't in them. A new instance has that room, for any input above its stack.
+
+**What it trusts**: Lean's kernel, `wasm2lean`'s decoder and semantics of WebAssembly, and that our definition says what the standards do. The axioms are Lean's own `propext`, `Classical.choice` and `Quot.sound`, with no proof by evaluation. For this function it no longer matters whether `mirtext`, `mir2rs`, `rustc` and LLVM are right. An engine still has to run the bytes as WebAssembly says.
+
+**What is only tested**: the definition gives Rattle's answers on all 531 cases, and the examples of both standards.
+
+**It sees what Rattle can't.** `just wasm2lean-bugs` makes `mir2rs` write `<=` for `<`. Rattle proves the same MIR as before, but this proof fails, and Lean accepts [a proof that the claim is wrong](wasm2lean/varint/Planted.lean): of `00 40`, half of a QUIC varint, `value` returns 64.
+
+| | |
+|---|---|
+| The module, and the three functions that the proof is about | 16,281 bytes, and 1,574 |
+| Our Lean: definition, statement, proof | 59, 44 and 266 lines |
+| Our Lean that [another kernel](wasm2lean/varint/Leaf.lean) could use too | 167 lines |
+| Lean that `wasm2lean` wrote | 318 KB |
+| Checking the equations, and our proof, on a busy `azure-x64` | 14 s, and 39 s |
+| All of `just wasm2lean`, after a setup of 41 s | 67 s |
+
+What another kernel could use is the statement's shape, bytes in memory as a list, comparisons as facts about numbers, and shifted bytes as sums. What it couldn't is the rest: the proof names the parts that `wasm2lean` made of this module, so a new `rustc` changes the hash and may need the proof changed.
+
+**Is it worth doing for more?** Yes for small leaf functions without loops that read a peer's bytes, such as other headers of fixed shapes, where a wrong compiler would matter. The bytes there have a definition that a standard gives, and Lean follows each path by itself. Not for the codecs or anything that allocates or loops: each loop needs an invariant again, which Rattle already has at the MIR, and each new compiler may break the proof. There, tests of the translation stay the better deal.
+
+- The reader takes a varint of 7 bytes, whose first byte is `fc` or `fd`. moq-transport has that form since draft 18, and draft 17 doesn't.
+- Lean's kernel may never return from a step that is true by definition, if it is about a variable of 32 bits. So the proof has `simp` write out each step, with `-implicitDefEqProofs`.
+
 ## Archive core
 
 [`moq_archive`](rattle/moq_archive) is what [`moq-archive`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/moq-archive) decides without touching a store. Each part has one owner, and nothing in it reads, writes or waits, so a caller in Rust does that.
@@ -1462,6 +1517,7 @@ just mir2wasm-bugs              # check that Rattle or the engines see planted b
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
+just mir2rs-third-party         # do the same with programs that others wrote, from GitHub
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts
 just stdlib                     # prove the standard library from source instead, which takes minutes

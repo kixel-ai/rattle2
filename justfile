@@ -84,6 +84,15 @@ slab-bugs: toolchain
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
 
+# Check that Rattle, or for what it can't prove the cases, notices planted bugs in rattle/worker. `just mir worker` proves it.
+worker-bugs: toolchain
+    quest gate python3 -I rattle/worker/bugs.py
+
+# Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
+worker-bench mode *args:
+    parity/wire/fetch.sh
+    nix develop .#bench --command quest gate parity/worker/bench.sh {{ mode }} {{ args }}
+
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain
     quest gate python3 -I rattle/rangemap/bugs.py

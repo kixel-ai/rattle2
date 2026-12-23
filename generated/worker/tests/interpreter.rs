@@ -4,8 +4,8 @@
 fn worker_cases() {
     let cases = include_str!("../../../rattle/worker/mir/cases.txt");
     let answers = include_str!("../../../rattle/worker/mir/worker_cases.txt");
-    assert_eq!(cases.lines().count(), 203);
-    assert_eq!(answers.lines().count(), 203);
+    assert_eq!(cases.lines().count(), 206);
+    assert_eq!(answers.lines().count(), 206);
     for (case, answer) in cases.lines().zip(answers.lines()) {
         // Miri would take hours for the long ones.
         if cfg!(miri) && case.len() > 2 * 24 {

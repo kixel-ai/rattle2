@@ -1236,26 +1236,28 @@ fn "worker::engine::impl-Engine::receive"(_0: non_null, _1: u32, _2: t0, _3: t2)
     let _48: u64
     let _49: non_null
     let _50: unit
-    let _51: u32
-    let _52: u64
-    let _53: non_null
-    let _54: unit
+    let _51: non_null
+    let _52: unit
+    let _53: u32
+    let _54: u64
     let _55: non_null
-    let _56: non_null
-    let _57: usize
-    let _58: u32
-    let _59: unit
-    let _60: raw_pointer
-    let _61: non_null
-    let _62: non_null
-    _58 = variant_of _2
-    switch _58 {
+    let _56: unit
+    let _57: non_null
+    let _58: non_null
+    let _59: usize
+    let _60: u32
+    let _61: unit
+    let _62: raw_pointer
+    let _63: non_null
+    let _64: non_null
+    _60 = variant_of _2
+    switch _60 {
         0 => {
             _5 = extract _2.0.0
             _6 = extract _2.0.1
-            _57 = extract _3.0.1
-            _55 = extract _3.0.0
-            _9 = construct t2.0(_55, _57)
+            _59 = extract _3.0.1
+            _57 = extract _3.0.0
+            _9 = construct t2.0(_57, _59)
             _8 = address_of *(_0: t3)
             _4 = call "worker::engine::impl-Engine::accept"(_8, _5, _6, _9)
         }
@@ -1275,8 +1277,8 @@ fn "worker::engine::impl-Engine::receive"(_0: non_null, _1: u32, _2: t0, _3: t2)
                     _19 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t6, t8, t9>(_20)
                     _21 = cast u32 -> usize _14
                     _18 = call "core::slice::impl-MutSlice-a-T::get_mut"<t6, t20, t21>(_19, _21)
-                    _58 = variant_of _18
-                    switch _58 {
+                    _60 = variant_of _18
+                    switch _60 {
                         1 => {
                         }
                         otherwise => {
@@ -1294,8 +1296,8 @@ fn "worker::engine::impl-Engine::receive"(_0: non_null, _1: u32, _2: t0, _3: t2)
                     _23 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t11, t8, t9>(_24)
                     _25 = cast u32 -> usize _1
                     _22 = call "core::slice::impl-MutSlice-a-T::get_mut"<t11, t20, t23>(_23, _25)
-                    _58 = variant_of _22
-                    switch _58 {
+                    _60 = variant_of _22
+                    switch _60 {
                         1 => {
                         }
                         otherwise => {
@@ -1327,8 +1329,8 @@ fn "worker::engine::impl-Engine::receive"(_0: non_null, _1: u32, _2: t0, _3: t2)
                     _35 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t6, t8, t9>(_36)
                     _37 = cast u32 -> usize _29
                     _34 = call "core::slice::impl-MutSlice-a-T::get_mut"<t6, t20, t21>(_35, _37)
-                    _58 = variant_of _34
-                    switch _58 {
+                    _60 = variant_of _34
+                    switch _60 {
                         1 => {
                         }
                         otherwise => {
@@ -1378,16 +1380,19 @@ fn "worker::engine::impl-Engine::receive"(_0: non_null, _1: u32, _2: t0, _3: t2)
                 _48 = load *(_33: t6).0.0.0.3
                 _47 = call "core::cmp::impl-u64::max"(_48, _32)
                 store *(_33: t6).0.0.0.3 = _47
+                _49 = address_of *(_0: t3)
+                _50 = call "worker::engine::impl-Engine::tell_all"(_49, _29)
+            } else {
+                _51 = address_of *(_0: t3)
+                _52 = call "worker::engine::impl-Engine::tell"(_51, _29, _30)
             }
-            _49 = address_of *(_0: t3)
-            _50 = call "worker::engine::impl-Engine::tell"(_49, _29, _30)
             _4 = 1:bool
         }
         4 => {
-            _51 = extract _2.4.0
-            _52 = extract _2.4.1
-            _53 = address_of *(_0: t3)
-            _54 = call "worker::engine::impl-Engine::drop_before"(_53, _51, _52)
+            _53 = extract _2.4.0
+            _54 = extract _2.4.1
+            _55 = address_of *(_0: t3)
+            _56 = call "worker::engine::impl-Engine::drop_before"(_55, _53, _54)
             _4 = 1:bool
         }
         otherwise => {
@@ -4688,24 +4693,27 @@ fn "worker::engine::impl-Engine::accept"(_0: non_null, _1: u32, _2: u64, _3: t1)
     let _28: non_null
     let _29: non_null
     let _30: unit
-    let _31: non_null
-    let _32: unit
-    let _33: non_null
+    let _31: bool
+    let _32: u32
+    let _33: u32
     let _34: non_null
-    let _35: usize
-    let _36: u32
-    let _37: unit
-    let _38: raw_pointer
-    let _39: non_null
-    let _40: non_null
+    let _35: unit
+    let _36: non_null
+    let _37: non_null
+    let _38: usize
+    let _39: u32
+    let _40: unit
+    let _41: raw_pointer
+    let _42: non_null
+    let _43: non_null
     block {
         block {
             _9 = address_of *(_0: t6).0.4
             _8 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t4, t7, t8>(_9)
             _10 = cast u32 -> usize _1
             _7 = call "core::slice::impl-MutSlice-a-T::get_mut"<t4, t17, t18>(_8, _10)
-            _36 = variant_of _7
-            switch _36 {
+            _39 = variant_of _7
+            switch _39 {
                 1 => {
                 }
                 otherwise => {
@@ -4720,8 +4728,8 @@ fn "worker::engine::impl-Engine::accept"(_0: non_null, _1: u32, _2: u64, _3: t1)
     block {
         block {
             _11 = call "core::num::unsigned::arithmetic::impl-u64::checked_add"(_2, 1:u64)
-            _36 = variant_of _11
-            switch _36 {
+            _39 = variant_of _11
+            switch _39 {
                 1 => {
                 }
                 otherwise => {
@@ -4740,9 +4748,9 @@ fn "worker::engine::impl-Engine::accept"(_0: non_null, _1: u32, _2: u64, _3: t1)
     }
     _18 = address_of *(_5: t4).0.0
     _17 = call "worker::engine::impl-Log::cell"(_18, _2)
-    _35 = extract _3.0.1
-    _33 = extract _3.0.0
-    _19 = construct t1.0(_33, _35)
+    _38 = extract _3.0.1
+    _36 = extract _3.0.0
+    _19 = construct t1.0(_36, _38)
     _16 = address_of *(_0: t6).0.3
     _14 = call "worker::shelf::impl-Shelf::put"(_16, _17, _2, _19)
     _21 = load *(_5: t4).0.0.0.3
@@ -4762,8 +4770,13 @@ fn "worker::engine::impl-Engine::accept"(_0: non_null, _1: u32, _2: u64, _3: t1)
         _28 = address_of *(_0: t6).0.9
         _30 = call "alloc::vec::editing::impl-Vec-T-A::append"<t14, t7, t8>(_28, _29)
     }
-    _31 = address_of *(_0: t6)
-    _32 = call "worker::engine::impl-Engine::tell_all"(_31, _1)
+    _32 = load *(_5: t4).0.1
+    _33 = load *(_0: t6).0.0
+    _31 = eq u32 _32, _33
+    cond _31 {
+        _34 = address_of *(_0: t6)
+        _35 = call "worker::engine::impl-Engine::tell_all"(_34, _1)
+    }
     _4 = 1:bool
     return _4
 }
@@ -4890,6 +4903,55 @@ fn "core::cmp::impl-u64::max"(_0: u64, _1: u64) -> u64 {
     let _10: non_null
     _2 = max.strict u64 _0, _1
     return _2
+}
+
+fn "worker::engine::impl-Engine::tell_all"(_0: non_null, _1: u32) -> unit {
+    term t0 = worker::engine::Engine
+    term t1 = u32
+    let _2: u32
+    let _3: u32
+    let _4: u32
+    let _5: bool
+    let _6: u32
+    let _7: u32
+    let _8: non_null
+    let _9: unit
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    _2 = 0:u32
+    block {
+        block {
+            _3 = _2
+            block {
+                block {
+                    _4 = load *(_0: t0).0.1
+                    block {
+                        loop {
+                            _5 = lt u32 _3, _4
+                            cond _5 {
+                                _6 = _3
+                                _7 = add.wrapping u32 _3, 1:u32
+                                _3 = _7
+                                _8 = address_of *(_0: t0)
+                                _9 = call "worker::engine::impl-Engine::tell"(_8, _1, _6)
+                            } else {
+                                exit 1
+                            }
+                        }
+                    }
+                    exit 1
+                }
+            }
+            exit 1
+        }
+    }
+    return 0:unit
 }
 
 fn "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_0: non_null) -> t1 {
@@ -5634,55 +5696,6 @@ fn "core::slice::iter::impl-Drop-for-IterMut-a-T::drop"<t0>(_0: non_null) -> uni
     let _6: raw_pointer
     let _7: non_null
     let _8: non_null
-    return 0:unit
-}
-
-fn "worker::engine::impl-Engine::tell_all"(_0: non_null, _1: u32) -> unit {
-    term t0 = worker::engine::Engine
-    term t1 = u32
-    let _2: u32
-    let _3: u32
-    let _4: u32
-    let _5: bool
-    let _6: u32
-    let _7: u32
-    let _8: non_null
-    let _9: unit
-    let _10: non_null
-    let _11: non_null
-    let _12: usize
-    let _13: u32
-    let _14: unit
-    let _15: raw_pointer
-    let _16: non_null
-    let _17: non_null
-    _2 = 0:u32
-    block {
-        block {
-            _3 = _2
-            block {
-                block {
-                    _4 = load *(_0: t0).0.1
-                    block {
-                        loop {
-                            _5 = lt u32 _3, _4
-                            cond _5 {
-                                _6 = _3
-                                _7 = add.wrapping u32 _3, 1:u32
-                                _3 = _7
-                                _8 = address_of *(_0: t0)
-                                _9 = call "worker::engine::impl-Engine::tell"(_8, _1, _6)
-                            } else {
-                                exit 1
-                            }
-                        }
-                    }
-                    exit 1
-                }
-            }
-            exit 1
-        }
-    }
     return 0:unit
 }
 

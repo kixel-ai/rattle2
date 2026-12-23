@@ -22,6 +22,10 @@ swole = "=0.2.0"
 name = "fanout"
 harness = false
 
+[[bench]]
+name = "threads"
+harness = false
+
 # As moq's own `bench/fanout` builds it.
 [profile.release]
 codegen-units = 1

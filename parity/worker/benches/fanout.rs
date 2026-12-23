@@ -1,12 +1,9 @@
-//! What a chat message costs for each reader, for `just worker-bench`. `sim` counts the instructions of all workers in turn
-//! on one thread, so without contention, and `bench` times them on threads of their own.
+//! What a chat message costs for each reader, for `just worker-bench sim`: the instructions of all workers in turn on one
+//! thread, so without contention. `threads.rs` has that.
 
-use parity_worker::{DESIGNS, Design, MESSAGE, Side, config, run, sides};
+use parity_worker::{DESIGNS, MESSAGE, Shape, Side, config, read, sides};
 use rattle_worker::{Worker, mesh};
-use std::fmt;
-use std::hint::black_box;
-use std::time::Duration;
-use swole::{Iterations, bench};
+use swole::bench;
 
 const WORKERS: [usize; 3] = [1, 4, 16];
 /// In all, and not for each worker.
@@ -14,35 +11,20 @@ const READERS: [usize; 2] = [64, 512];
 /// For one count.
 const GROUPS: usize = 16;
 
-#[derive(Clone, Copy)]
-struct Shape {
-    design: Design,
-    workers: usize,
-    readers: usize,
-}
-
-impl fmt::Display for Shape {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}/{}w/{}r", self.design, self.workers, self.readers)
-    }
-}
-
 fn shapes() -> Vec<Shape> {
     let mut all = Vec::new();
     for readers in READERS {
         for design in DESIGNS {
             for workers in WORKERS {
-                all.push(Shape { design, workers, readers });
+                all.push(Shape {
+                    design,
+                    workers,
+                    readers,
+                });
             }
         }
     }
     all
-}
-
-/// What a sender does with the bytes: it hands them on, and here only looks at both ends.
-fn read(bytes: &[u8]) {
-    let bytes = black_box(bytes);
-    black_box(bytes[0] ^ bytes[bytes.len() - 1]);
 }
 
 /// Warm, so that what a first group allocates is there.
@@ -82,7 +64,13 @@ fn pair(size: usize, remote: usize) -> Pair {
         it.engine.track(0).expect("a track");
         it.engine.open(0).expect("a reader");
     }
-    while workers.iter_mut().map(Worker::pump).filter(|it| *it).count() > 0 {}
+    while workers
+        .iter_mut()
+        .map(Worker::pump)
+        .filter(|it| *it)
+        .count()
+        > 0
+    {}
     let mut it = Pair {
         workers,
         message: vec![7; size],
@@ -124,20 +112,6 @@ fn stay(it: &mut Pair) {
 #[bench(args = SIZES, setup = beside)]
 fn cross(it: &mut Pair) {
     hops(it);
-}
-
-/// Time for a message, which up to 16 may overlap in, to 2048 readers on threads.
-#[bench(args = threads())]
-fn threaded(shape: Shape, iterations: Iterations) -> Duration {
-    let groups = iterations.get();
-    let all = sides(shape.design, shape.workers, shape.readers, groups as usize);
-    run(all, shape.readers, groups, |_, _| true, || (), |(), bytes| read(bytes), |()| ()).0
-}
-
-fn threads() -> Vec<Shape> {
-    let readers = 2048;
-    let shape = |design| WORKERS.map(|workers| Shape { design, workers, readers });
-    DESIGNS.into_iter().flat_map(shape).collect()
 }
 
 fn main() {

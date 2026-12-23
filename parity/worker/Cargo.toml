@@ -1,0 +1,36 @@
+# Not a member of the root's workspace: only `just worker-bench` needs moq's repository, which `parity/wire/fetch.sh`
+# downloads.
+[workspace]
+
+[package]
+name = "parity-worker"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bytes = "1"
+kio = { path = "../../.tmp/wire/moq/rs/kio" }
+# `_fuzz` only because `fetch.sh` adds modules that need it.
+moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
+rattle-worker = { path = "../../worker" }
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "fanout"
+harness = false
+
+[[bench]]
+name = "threads"
+harness = false
+
+# As moq's own `bench/fanout` builds it.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+
+[profile.bench]
+codegen-units = 1
+lto = "fat"

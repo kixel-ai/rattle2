@@ -1,0 +1,190 @@
+//! What the engine keeps for each group, track, reader and session.
+
+use rangemap::set::RangeInclusiveSet;
+use std::collections::{BTreeMap, VecDeque};
+use track_parts::group::Group;
+use track_parts::ledger::{Bill, Entry, FLOATING, FREE, HELD, PINNED, PINS};
+use track_parts::owed::Ticket;
+use track_parts::table::Id;
+use track_parts::timeline::Timeline;
+
+ghost { from Rattle.track_parts.specs use cost_of };
+
+/// One group, with what decides when it goes.
+pub(crate) struct Cached {
+    pub group: Group,
+    /// What it costs beside its content, and its content.
+    pub fixed: Bill,
+    pub content: Bill,
+    pub track: Id,
+    pub key: u64,
+    /// When a later group landed, or `u64::MAX`.
+    pub passed: u64,
+    /// Whether it is its track's newest.
+    pub is_edge: bool,
+    pub pins: u32,
+    pub floor: bool,
+    /// It was asked for, and so many readers are here for the answer.
+    pub asked: bool,
+    pub holders: u32,
+    /// The account of the track's session, and whether that has a budget.
+    pub tab: u32,
+    pub bounded: bool,
+    pub stamp: u64,
+    /// When it was used last, once somebody looked. `u64::MAX` until then.
+    pub dated: u64,
+    pub arrived: u64,
+    /// How far its fastest reader is.
+    pub taken: u64,
+}
+
+impl Cached {
+    #[inline]
+    #[total]
+    fn is_pinned(&self) -> bool {
+        self.pins > 0 || (self.floor && self.bounded)
+    }
+
+    #[total]
+    fn class(&self, edge: bool) -> u32 {
+        if edge || self.is_pinned() {
+            PINNED
+        } else if self.floor {
+            FLOATING
+        } else if self.holders > 0 {
+            HELD
+        } else {
+            FREE
+        }
+    }
+
+    #[total]
+    fn pin(&self) -> u32 {
+        if self.pins > 0 { PINS } else { FREE }
+    }
+
+    /// What its bookkeeping counts for. A session pays for that only in a floor.
+    #[total]
+    pub fn fixed_entry(&self, bytes: u64) -> Entry {
+        let tab = if self.floor { self.tab } else { FREE };
+        Entry { bytes, class: self.class(self.is_edge), tab, pin: self.pin(), stamp: 0, sampled: false }
+    }
+
+    /// What its content counts for. A live edge that still grows can lose its front, so only a finished one is spared.
+    #[total]
+    pub fn content_entry(&self) -> Entry
+        ensures { result.bytes ≡ cost_of self.now.group }
+    {
+        let tab = if self.floor || self.is_edge { self.tab } else { FREE };
+        Entry {
+            bytes: self.group.cost(),
+            class: self.class(self.is_edge && !self.group.is_open()),
+            tab,
+            pin: self.pin(),
+            stamp: self.stamp,
+            sampled: !self.is_edge && !self.is_pinned(),
+        }
+    }
+}
+
+/// An evicted group that a reader can ask for again.
+#[derive(Clone, Copy)]
+pub(crate) struct Lost {
+    pub key: u64,
+    pub at: u64,
+}
+
+pub(crate) struct Track {
+    pub session: Option<Id>,
+    /// The session's account, and how much it may hold.
+    pub tab: u32,
+    pub limit: u64,
+    /// Tracks of a lower rank lose their live edges first.
+    pub rank: u64,
+    /// When its live edge moved last, among all of the session's.
+    pub seq: u64,
+    /// Whether the session's `order` and `listed` have it.
+    pub queued: bool,
+    pub listed: bool,
+    /// Whether evicted groups can be asked for again.
+    pub fills: bool,
+    pub line: Timeline,
+    pub latest: Option<Id>,
+    pub gaps_bill: Bill,
+    pub lost: RangeInclusiveSet,
+    pub losses: VecDeque<Lost>,
+    pub lost_bill: Bill,
+    /// What to evict, in this order. Each entry is only a hint, and may be of a group that is gone.
+    pub order: VecDeque<Id>,
+    pub longest: usize,
+    /// The groups behind the live edge that the floor keeps, the oldest first.
+    pub floor: VecDeque<Id>,
+    pub debt: u64,
+    pub written: u64,
+    pub next_expiry: u64,
+    pub cursor: usize,
+    /// When some waiter's time is up, or earlier.
+    pub due: u64,
+    /// What its readers have on record, and how much of that they were asked to fold.
+    pub recorded: u64,
+    pub folding: u64,
+}
+
+/// Where a reader waits.
+#[derive(Clone, Copy)]
+pub(crate) enum Place {
+    Tail,
+    Gap(u64),
+    Group(Id),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Parked {
+    pub place: Place,
+    pub ticket: Ticket,
+    pub waker: u64,
+}
+
+/// A reader of a track's groups from `next` to before `end`, in order.
+pub(crate) struct Reader {
+    pub track: Id,
+    pub next: u64,
+    pub end: u64,
+    /// How long it stays with a group once there is a later one.
+    pub budget: u64,
+    pub group: Option<Id>,
+    pub position: u64,
+    pub parked: Option<Parked>,
+    /// What it has on record elsewhere.
+    pub record: Bill,
+}
+
+/// What the tracks of one connection share: a budget for their live edges.
+#[derive(Drop)]
+pub(crate) struct Session {
+    pub tab: u32,
+    pub limit: u64,
+    pub bounded: bool,
+    /// Whether its tracks keep a floor: only what this process publishes does.
+    pub floors: bool,
+    pub seq: u64,
+    /// The live edges in the order in which they are shed: by rank, then by when they moved last.
+    pub order: BTreeMap<u128, Id>,
+    /// Those of them of which a reader took something.
+    pub listed: BTreeMap<u128, Id>,
+    /// The tracks with a floor, by when they were opened.
+    pub floored: BTreeMap<u64, Id>,
+}
+
+/// Groups that a consumer keeps.
+#[derive(Drop)]
+pub(crate) struct Pinned {
+    /// The track whose end ends the pin.
+    pub track: Id,
+    pub groups: Vec<Id>,
+}
+
+#[total]
+pub(crate) fn turn(rank: u64, seq: u64) -> u128 {
+    (rank as u128) << 64 | seq as u128
+}

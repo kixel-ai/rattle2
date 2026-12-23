@@ -1,0 +1,83 @@
+-- What the parts of a module are written as.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Section ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+use Rattle.wasm.crate.needs as needs
+from Rattle.wasm.crate.proofs.Growing use take_next
+from Rattle.wasm.crate.proofs.State use same_val
+from Rattle.wasm.specs.Instr use val_code
+from Rattle.wasm.specs.Leb use unsigned
+from Rattle.wasm.specs.Module use each, group_bytes, indices, ungroup, vector
+from Rattle.wasm.types use types-Val as Val
+from native.List use length, length-append, replicate, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+length-indices : (first count : ℕ) → length (indices first count) ≡ count
+length-indices _ zero = refl
+length-indices first (suc count) = ap suc (length-indices (suc first) count)
+
+pub section-write_functions-functions-init {𝓁} : needs.section-write_functions-functions-init-goal {𝓁}
+section-write_functions-functions-init it =
+    let all : it.args.count - 0 ≡ it.args.count = omega in
+    (omega,
+      rw (it.write_unsigned.ensures.value, length-indices 0 it.args.count, all)
+        (append_assoc it.args.out.old (unsigned it.args.count) (each unsigned (indices 0 it.args.count))))
+
+-- ---- Locals
+
+each_then : {A : Type 0} (bytes : A → List ℕ) (list : List A) (x : A) → each bytes (list ++ [ x ]) ≡ each bytes list ++ bytes x
+each_then bytes [] x = append-nil (bytes x)
+each_then bytes (first ∷ rest) x =
+    ap (bytes first ++◌) (each_then bytes rest x) ∙ sym (append_assoc (bytes first) (each bytes rest) (bytes x))
+
+ungroup_then : (groups : List (ℕ × Val)) (count : ℕ) (val : Val)
+    → ungroup (groups ++ [ (count , val) ]) ≡ ungroup groups ++ replicate count val
+ungroup_then [] count val = append-nil (replicate count val)
+ungroup_then ((n , v) ∷ rest) count val =
+    ap (replicate n v ++◌) (ungroup_then rest count val)
+      ∙ sym (append_assoc (replicate n v) (ungroup rest) (replicate count val))
+
+replicate_then : (count : ℕ) (val : Val) → replicate (suc count) val ≡ replicate count val ++ [ val ]
+unfolding replicate
+replicate_then zero _ = refl
+replicate_then (suc count) val = ap (val ∷◌) (replicate_then count val)
+
+pub section-write_locals-neighbors-preserved {𝓁} : needs.section-write_locals-neighbors-preserved-goal {𝓁}
+section-write_locals-neighbors-preserved it =
+    let (after, inside, _, kept) = it.neighbors.invariant in
+    let val = it.element-locals.value in
+    let at = it.neighbors.at in
+    let start = it.entries.at in
+    let locals = it.args.locals.now in
+    let same = same_val {𝓁} _ _ (sym it.eq.ensures.value ∙ it.if-eq.is) in
+    let next : at + 1 ≡ suc at = omega in
+    let more : suc at - start ≡ suc (at - start) = omega after in
+    rw (it.at.is, next)
+      (omega after, omega (it.if-at-len.is, it.len-2.ensures.value), (λ no. absurd (omega (no, after))),
+        take_next locals at it.element-locals-2.value it.element-locals-2.is
+          ∙ rw (kept, same, more, replicate_then (at - start) val)
+              (append_assoc (take start locals) (replicate (at - start) val) [ val ]))
+
+pub section-write_locals-entries-preserved {𝓁} : needs.section-write_locals-entries-preserved-goal {𝓁}
+section-write_locals-entries-preserved it =
+    let (after, inside, _, kept) = it.neighbors.invariant in
+    let (_, few, groups, are, count, bytes) = it.entries.invariant in
+    let val = it.element-locals.value in
+    let n = it.neighbors.at - it.entries.at in
+    let further : it.entries.at < it.neighbors.at = grind in
+    (inside, omega (it.count.is, few, further), groups ++ [ (n , val) ], ungroup_then groups n val ∙ rw are (sym kept),
+      rw (it.count.is, ← count) (length-append groups [ (n , val) ]),
+      rw (it.push.ensures.value, it.write_unsigned.ensures.value, it.code.ensures.value, bytes)
+        (append_assoc (each group_bytes groups) (unsigned n) [ val_code val ] ∙ sym (each_then group_bytes groups (n , val))))
+
+pub section-write_locals-returns {𝓁} : needs.section-write_locals-returns-goal {𝓁}
+section-write_locals-returns it =
+    let (inside, _, groups, are, count, bytes) = it.entries.invariant in
+    let locals = it.args.locals.now in
+    let done : length locals ≤ it.entries.at = omega (it.entries-test.is, it.len.ensures.value) in
+    (vector group_bytes groups, (groups, are ∙ take_of_length-le locals done, refl),
+      rw (it.extend_from_copies.ensures.value, it.write_unsigned-2.ensures.value, it.deref.ensures.value, bytes, count)
+        (append_assoc it.args.out.old (unsigned it.entries.count) (each group_bytes groups)))

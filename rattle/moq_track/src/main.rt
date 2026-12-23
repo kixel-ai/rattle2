@@ -1,0 +1,24 @@
+//! moq-net's tracks, groups, readers and cache for one owner: commands in, effects out, and no lock.
+//!
+//! It is a program because Rattle gives only a program a verdict, and only a verdict has the MIR that `mir2rs` translates
+//! to `generated/moq_track`.
+#![never_panics]
+
+pub mod cases;
+pub mod config;
+pub mod edge;
+pub mod engine;
+mod parts;
+mod policy;
+mod read;
+pub mod script;
+mod sessions;
+
+pub use cases::engine_cases;
+pub use script::cache_cases;
+
+/// 0 if the cases find nothing wrong.
+fn main() -> u8 {
+    let bytes = &[80, 72, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
+    if engine_cases(bytes) == 0 { 1 } else { 0 }
+}

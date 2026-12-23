@@ -50,6 +50,21 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 	RUST
 	# How much it has, which only its own tests ask.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(impl\b)/$1/' "$net"/model/{expiry,weak_cache}.rs
+	# A clock that a script moves, and what the cache has counted.
+	perl -0pi -e 's/#\[cfg\(test\)\]\n(#\[derive\(Clone, Copy\)\]\npub\(super\) struct RawCounters)/$1/; s/#\[cfg\(test\)\]\n(\tpub\(super\) fn (?:raw_counters|step)\b)/$1/g; s/#\[cfg\(test\)\]\n(\tfn date\b)/$1/' "$net/model/cache.rs"
+	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub\(in super::super\) fn date_cache_accesses\b)/$1/' "$net/model/track/state.rs"
+	cat >>"$net/model/track.rs" <<-'RUST'
+
+		#[path = "../../../../../../../parity/wire/moq-net/cached.rs"]
+		pub mod cached;
+	RUST
+	cat >>"$net/model/group.rs" <<-'RUST'
+
+		/// What the log of a group's frames costs for each slot, and for each segment of them.
+		pub(super) fn slot_costs() -> [u64; 2] {
+			[size_of::<Option<Entry>>() as u64, 2 * size_of::<Vec<Option<Entry>>>() as u64]
+		}
+	RUST
 	cat >>"$net/model/mod.rs" <<-'RUST'
 
 		#[path = "../../../../../../../parity/wire/moq-net/facade.rs"]

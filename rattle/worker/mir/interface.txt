@@ -1,0 +1,158 @@
+public_type worker::engine::Reader {
+    derive "Clone"
+    derive "Copy"
+    field "slot" "u32" private
+    field "serial" "u64" private
+    send
+    sync
+}
+public_type worker::engine::Message {
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Publish" named
+    field "track" "u32" private
+    field "sequence" "u64" private
+    variant "Subscribe" named
+    field "track" "u32" private
+    field "epoch" "u32" private
+    field "next" "u64" private
+    variant "Unsubscribe" named
+    field "track" "u32" private
+    field "epoch" "u32" private
+    variant "Switch" named
+    field "track" "u32" private
+    field "source" "u32" private
+    field "epoch" "u32" private
+    field "next" "u64" private
+    variant "Evict" named
+    field "track" "u32" private
+    field "floor" "u64" private
+    send
+    sync
+}
+public_type worker::engine::Engine {
+    derive "Drop"
+    field "worker" "u32" private
+    field "workers" "u32" private
+    field "depth" "u32" private
+    field "shelf" "Shelf" private
+    field "tracks" "Vec<Track>" private
+    field "seats" "Vec<Seat>" private
+    field "free" "Vec<u32>" private
+    field "serial" "u64" private
+    field "ready" "Vec<u32>" private
+    field "later" "Vec<u32>" private
+    field "links" "Vec<VecDeque<u32>>" private
+    send
+    sync
+    drop "worker::engine::Engine::impl-Drop::drop"
+}
+public_fn "worker::engine::impl-Engine::new" {
+    on "Engine" "worker::engine::Engine"
+    parameter "u32"
+    parameter "u32"
+    parameter "u32"
+    parameter "u32"
+    parameter "u32"
+    result "Engine" "worker::engine::Engine"
+}
+public_fn "worker::engine::impl-Engine::allocated" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&self" "worker::engine::Engine"
+    result "u64"
+}
+public_fn "worker::engine::impl-Engine::track" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+    result "Option<u32>"
+}
+public_fn "worker::engine::impl-Engine::publish" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+    parameter "&[u8]"
+    result "Option<u64>"
+}
+public_fn "worker::engine::impl-Engine::send" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Option<Message>" "worker::engine::Message"
+}
+public_fn "worker::engine::impl-Engine::receive" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+    parameter "Message" "worker::engine::Message"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn "worker::engine::impl-Engine::switch" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+    parameter "u32"
+    result "bool"
+}
+public_fn "worker::engine::impl-Engine::evict" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+    parameter "u64"
+    result "bool"
+}
+public_fn "worker::engine::impl-Engine::open" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "u32"
+    result "Option<Reader>" "worker::engine::Reader"
+}
+public_fn "worker::engine::impl-Engine::close" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "bool"
+}
+public_fn "worker::engine::impl-Engine::poll" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    result "Option<Reader>" "worker::engine::Reader"
+}
+public_fn "worker::engine::impl-Engine::bytes" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "Option<&[u8]>"
+}
+public_fn "worker::engine::impl-Engine::sequence" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "Option<u64>"
+}
+public_fn "worker::engine::impl-Engine::taken" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "Option<u64>"
+}
+public_fn "worker::engine::impl-Engine::lost" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "Option<u64>"
+}
+public_fn "worker::engine::impl-Engine::done" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "bool"
+}
+public_fn worker::cases::worker_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+crate slab

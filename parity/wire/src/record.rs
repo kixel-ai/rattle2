@@ -8,7 +8,7 @@ use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 use crate::codec::{Pool, hex, mutate_message, real, subscribe};
-use crate::scripts::{MODEL, ROUTES, Run, SCRIPTS, announce_stream, announces};
+use crate::scripts::{MODEL, ROUTES, Run, SCRIPTS, TRACK, announce_stream, announces};
 
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(hash, |hash, &it| {
@@ -166,6 +166,11 @@ pub fn print_model() {
     script[..6].copy_from_slice(&[1, 1, 11, 0, 77, 0]);
     let (name, run, _) = MODEL[3];
     println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
+}
+
+/// The same for moq-net's cache.
+pub fn print_track() {
+    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &TRACK, 240, 90);
 }
 
 fn print_scripts(

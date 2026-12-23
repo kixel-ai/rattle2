@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.worker.crate.given use
+    engine-impl-Engine-poll-given, engine-impl-Engine-send-given, engine-impl-Engine-serve-given, engine-impl-Engine-track-given,
+    engine-impl-Engine-next_message-given, engine-impl-Engine-drop_before-given
+from Rattle.worker.specs use AllOut
+from RattleGenerated.Prelude use ◌-◌, ◌≤◌, ◌≡◌
+
+abbrev pub engine-impl-Engine-serve {𝓁} : engine-impl-Engine-serve-given {𝓁, _}
+engine-impl-Engine-serve = record {
+  scan = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells;
+  scan-measure = λ now. now.log.next - now.cursor.next;
+}
+
+abbrev pub engine-impl-Engine-next_message {𝓁} : engine-impl-Engine-next_message-given {𝓁, _}
+engine-impl-Engine-next_message = record {
+  scan = λ _. 0 ≤ 0;
+  scan-measure = λ now. now.log.next - now.cursor.next;
+}
+
+abbrev pub engine-impl-Engine-drop_before {𝓁} : engine-impl-Engine-drop_before-given {𝓁, _}
+engine-impl-Engine-drop_before = record {
+  groups = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells;
+  groups-measure = λ now. now.floor - now.sequence;
+}
+
+abbrev pub engine-impl-Engine-poll {𝓁} : engine-impl-Engine-poll-given {𝓁, _}
+engine-impl-Engine-poll = record { ready = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells; }
+
+abbrev pub engine-impl-Engine-send {𝓁} : engine-impl-Engine-send-given {𝓁, _}
+engine-impl-Engine-send = record { due = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells; }
+
+abbrev pub engine-impl-Engine-track {𝓁} : engine-impl-Engine-track-given {𝓁, _}
+engine-impl-Engine-track = record {
+  cells = λ now. AllOut now.self.old.shelf.store.slabs now.self.old.shelf.cells;
+  cells-measure = λ now. now.cells-end - now.cells-counter;
+  peers = λ _. 0 ≤ 0;
+  peers-measure = λ now. now.peers-end - now.peers-counter;
+}

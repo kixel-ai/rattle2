@@ -1,0 +1,13 @@
+# Rattle's MIR, which `build.rs` has `mir2rs` translate. `just mir` proves the crate and runs it.
+mir = "../../rattle/varint/mir"
+
+# What safe Rust can call.
+exports = ["varint::value", "varint::rest", "varint::size", "varint::written"]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "varint::value",
+  "varint::rest",
+  "varint::size",
+  "varint::written",
+]

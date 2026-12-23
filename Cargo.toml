@@ -5,11 +5,14 @@ members = [
   "migrate",
   "mir2rs",
   "model",
+  "mux",
   "parity",
   "python",
   "slab",
   "stand-ins",
+  "track",
   "wait",
+  "worker",
 ]
 resolver = "3"
 

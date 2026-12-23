@@ -49,6 +49,19 @@ mir2rs program:
 first-programs *names: toolchain
     quest gate rattle/first_programs.sh {{ names }}
 
+# Prove rattle/mir2wasm with the pinned Rattle, and rewrite and test the modules that it makes of Rattle's MIR.
+mir2wasm: toolchain
+    quest gate rattle/mir2wasm.sh
+
+# Check that Rattle or the engines see planted bugs in rattle/mir2wasm and the encoder below it.
+mir2wasm-bugs: toolchain
+    quest gate python3 rattle/mir2wasm/bugs.py
+
+# Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
+mir2wasm-bench: toolchain
+    quest gate rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
+    quest gate python3 rattle/mir2wasm/bench/run.py
+
 # Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
 mir2rs-corpus *names: toolchain
     quest gate rattle/corpus.py {{ names }}
@@ -91,6 +104,15 @@ slab-bugs: toolchain
 # Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
+
+# Check that Rattle, or for what it can't prove the cases, notices planted bugs in rattle/worker. `just mir worker` proves it.
+worker-bugs: toolchain
+    quest gate python3 -I rattle/worker/bugs.py
+
+# Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
+worker-bench mode *args:
+    parity/wire/fetch.sh
+    nix develop .#bench --command quest gate parity/worker/bench.sh {{ mode }} {{ args }}
 
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain
@@ -221,6 +243,26 @@ model-record:
 model-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_model
 
+# Compare the cache of rattle/moq_track with moq-net's own, on an eighth of this many random scripts.
+track count="4000000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- {{ count }} track
+
+# Record what moq-net's own cache answers, which `just ci` compares with rattle/moq_track. Then run `just mir moq_track`.
+track-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- record track >.tmp/wire/track.txt
+    mv .tmp/wire/track.txt rattle/moq_track/moq.txt
+
+# Compare how many instructions a group takes in rattle/moq_track and in moq-net, for 1, 64 and 512 readers, with swole.
+track-sim:
+    parity/wire/fetch.sh
+    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench track
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_track and rattle/track_parts. `just mir moq_track` proves them.
+track-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_track
+
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":
     parity/auth/fetch.sh
@@ -235,6 +277,21 @@ auth-record:
 # Check that Rattle and its interpreter see planted bugs in rattle/moq_auth and the crates below it. `just mir moq_auth` proves them.
 auth-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_auth
+
+# Compare rattle/moq_mux_core with moq-mux, on this many random inputs of each kind. It gets moq from GitHub.
+mux count="4000000":
+    parity/mux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }}
+
+# Record what moq-mux answers, which `just ci` compares with rattle/moq_mux_core. Then run `just mir moq_mux_core`.
+mux-record:
+    parity/mux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record >.tmp/mux/moq.txt
+    mv .tmp/mux/moq.txt rattle/moq_mux_core/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_mux_core. `just mir moq_mux_core` proves it.
+mux-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_mux_core
 
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000": (kuic "base" count)

@@ -1,0 +1,317 @@
+//! What Rattle's interpreter and the translation both run, to compare them: three workers with short queues between them,
+//! two tracks, and readers that come, go, stall and lag. It answers 0 as soon as a reader gets a wrong byte or a group out
+//! of order, and at the end if one is left without the newest group.
+
+use crate::engine::{Engine, Message, Reader};
+
+const WORKERS: u32 = 3;
+const TRACKS: u32 = 2;
+/// How many messages fit between two workers.
+const ROOM: usize = 3;
+
+#[total]
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+/// The bytes of each group follow from its number.
+#[total]
+fn payload(track: u32, sequence: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut state = sequence.wrapping_mul(31).wrapping_add(track as u64);
+    'bytes: for _ in 0..(state % 23) {
+        state = state.wrapping_mul(0x5851f42d4c957f2d).wrapping_add(1);
+        bytes.push((state >> 56) as u8);
+    }
+    bytes
+}
+
+#[derive(Drop)]
+struct Parcel {
+    from: u32,
+    to: u32,
+    message: Message,
+    bytes: Vec<u8>,
+}
+
+/// A reader, and what it should see next.
+#[derive(Drop)]
+struct Viewer {
+    worker: u32,
+    track: u32,
+    reader: Reader,
+    is_sending: bool,
+    /// After the last group that it got.
+    next: u64,
+}
+
+#[derive(Drop)]
+struct Room {
+    engines: Vec<Engine>,
+    /// Those between any two workers, in order.
+    parcels: Vec<Parcel>,
+    viewers: Vec<Viewer>,
+    /// How many groups each track has had.
+    counts: Vec<u64>,
+    hash: u64,
+    is_wrong: bool,
+}
+
+impl Room {
+    #[total]
+    fn new() -> Room {
+        let mut engines = Vec::new();
+        for worker in 0..WORKERS {
+            let mut engine = Engine::new(worker, WORKERS, 4, 64, 40);
+            for track in 0..TRACKS {
+                engine.track(track);
+            }
+            engines.push(engine);
+        }
+        let mut counts = Vec::new();
+        for _ in 0..TRACKS {
+            counts.push(0);
+        }
+        Room { engines, parcels: Vec::new(), viewers: Vec::new(), counts, hash: 0xcbf29ce484222325, is_wrong: false }
+    }
+
+    #[total]
+    fn note(&mut self, word: u64) {
+        self.hash = fold(self.hash, word);
+    }
+
+    /// Only one worker may publish a track, and each group has the next number.
+    #[total]
+    fn publish(&mut self, track: u32) -> bool {
+        let Some(count) = self.counts.get_mut(track as usize) else { return false };
+        let bytes = payload(track, *count);
+        let mut publishers: u32 = 0;
+        for engine in self.engines.iter_mut() {
+            if let Some(sequence) = engine.publish(track, &bytes) {
+                if sequence != *count {
+                    self.is_wrong = true;
+                }
+                *count = count.saturating_add(1);
+                publishers = publishers.saturating_add(1);
+            }
+        }
+        if publishers > 1 {
+            self.is_wrong = true;
+        }
+        publishers == 1
+    }
+
+    #[total]
+    fn room(&self, from: u32, to: u32) -> bool {
+        let mut waiting: usize = 0;
+        for parcel in self.parcels.iter() {
+            if parcel.from == from && parcel.to == to {
+                waiting = waiting.saturating_add(1);
+            }
+        }
+        waiting < ROOM
+    }
+
+    /// One worker says what it can to another.
+    #[total]
+    fn send(&mut self, from: u32, to: u32) -> bool {
+        if !self.room(from, to) {
+            return false;
+        }
+        let Some(engine) = self.engines.get_mut(from as usize) else { return false };
+        let mut bytes = Vec::new();
+        let Some(message) = engine.send(to, &mut bytes) else { return false };
+        self.parcels.push(Parcel { from, to, message, bytes });
+        true
+    }
+
+    /// The first message to a worker from another arrives.
+    #[total]
+    fn deliver(&mut self, from: u32, to: u32) -> bool {
+        for index in 0..self.parcels.len() {
+            let Some(parcel) = self.parcels.get(index) else { return false };
+            if parcel.from == from && parcel.to == to {
+                let parcel = self.parcels.remove(index);
+                if let Some(engine) = self.engines.get_mut(to as usize) {
+                    let is_new = engine.receive(from, parcel.message, &parcel.bytes);
+                    self.note(is_new as u64);
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Everyone on a worker that can take a group takes it.
+    #[total]
+    fn poll(&mut self, worker: u32, most: u32) -> bool {
+        let mut any = false;
+        for _ in 0..most {
+            let Some(engine) = self.engines.get_mut(worker as usize) else { return any };
+            let Some(reader) = engine.poll() else { return any };
+            any = true;
+            let Some(sequence) = engine.sequence(reader) else {
+                self.is_wrong = true;
+                return any;
+            };
+            let mut is_known = false;
+            for viewer in self.viewers.iter_mut() {
+                if viewer.worker == worker && engine.sequence(viewer.reader) == Some(sequence) && !viewer.is_sending {
+                    viewer.is_sending = true;
+                    is_known = true;
+                    if sequence < viewer.next {
+                        self.is_wrong = true;
+                    }
+                    viewer.next = sequence.saturating_add(1);
+                }
+            }
+            if !is_known {
+                self.is_wrong = true;
+            }
+            self.note(sequence);
+        }
+        any
+    }
+
+    /// What each viewer holds has to be what was published, however much happened since.
+    #[total]
+    fn check(&mut self) {
+        for viewer in self.viewers.iter() {
+            let Some(engine) = self.engines.get(viewer.worker as usize) else { return };
+            match engine.bytes(viewer.reader) {
+                Some(bytes) => {
+                    let wanted = payload(viewer.track, viewer.next.saturating_sub(1));
+                    if !viewer.is_sending || bytes != wanted.as_slice() {
+                        self.is_wrong = true;
+                    }
+                }
+                None => {
+                    if viewer.is_sending {
+                        self.is_wrong = true;
+                    }
+                }
+            }
+        }
+    }
+
+    #[total]
+    fn done(&mut self, index: usize) -> bool {
+        let Some(viewer) = self.viewers.get_mut(index) else { return false };
+        let Some(engine) = self.engines.get_mut(viewer.worker as usize) else { return false };
+        viewer.is_sending = false;
+        engine.done(viewer.reader)
+    }
+
+    /// Everyone sends and takes all that there is.
+    #[total]
+    fn settle(&mut self) {
+        for _ in 0..200 {
+            let mut any = false;
+            for from in 0..WORKERS {
+                for to in 0..WORKERS {
+                    any = self.send(from, to) || any;
+                    any = self.deliver(from, to) || any;
+                }
+                any = self.poll(from, 100) || any;
+            }
+            self.check();
+            for index in 0..self.viewers.len() {
+                self.done(index);
+            }
+            if !any {
+                return;
+            }
+        }
+        self.is_wrong = true;
+    }
+}
+
+/// Does what the bytes say, each in two halves: what, and for whom.
+#[total]
+pub fn worker_cases(bytes: &[u8]) -> u64 {
+    let mut room = Room::new();
+    for it in bytes.iter() {
+        let number = (*it / 16) as u32;
+        let track = number % TRACKS;
+        let from = number % WORKERS;
+        let to = (number / WORKERS) % WORKERS;
+        let answer = match *it % 16 {
+            0 | 1 | 2 | 3 => room.publish(track) as u64,
+            4 | 5 => match room.engines.get_mut(from as usize) {
+                Some(engine) => match engine.open(track) {
+                    Some(reader) => {
+                        room.viewers.push(Viewer { worker: from, track, reader, is_sending: false, next: 0 });
+                        1
+                    }
+                    None => 0,
+                },
+                None => 0,
+            },
+            6 | 7 => room.send(from, to) as u64,
+            8 | 9 => room.deliver(from, to) as u64,
+            10 | 11 => room.poll(from, number / 4) as u64,
+            12 | 13 => room.done(number as usize) as u64,
+            14 if number < 6 => match room.engines.get_mut(from as usize) {
+                Some(engine) => engine.switch(track, (from + 1) % WORKERS) as u64,
+                None => 0,
+            },
+            14 if number < 10 => match room.counts.get(track as usize) {
+                Some(count) => {
+                    let floor = count.saturating_sub(1);
+                    let mut evicted: u64 = 0;
+                    for engine in room.engines.iter_mut() {
+                        evicted = evicted.saturating_add(engine.evict(track, floor) as u64);
+                    }
+                    evicted
+                }
+                None => 0,
+            },
+            14 => {
+                for from in 0..WORKERS {
+                    for to in 0..WORKERS {
+                        room.send(from, to);
+                        room.deliver(from, to);
+                    }
+                }
+                1
+            }
+            _ => {
+                if (number as usize) < room.viewers.len() {
+                    let viewer = room.viewers.swap_remove(number as usize);
+                    if let Some(engine) = room.engines.get_mut(viewer.worker as usize) {
+                        engine.close(viewer.reader);
+                    }
+                    1
+                } else {
+                    0
+                }
+            }
+        };
+        room.note(answer);
+        room.check();
+        if room.is_wrong {
+            return 0;
+        }
+    }
+    // Once all is quiet, each track has one publisher, whose next group reaches everyone.
+    room.settle();
+    for track in 0..TRACKS {
+        if !room.publish(track) {
+            return 0;
+        }
+    }
+    room.settle();
+    for viewer in room.viewers.iter() {
+        if room.counts.get(viewer.track as usize).copied() != Some(viewer.next) {
+            return 0;
+        }
+        if let Some(engine) = room.engines.get(viewer.worker as usize) {
+            let (Some(taken), Some(lost)) = (engine.taken(viewer.reader), engine.lost(viewer.reader)) else { return 0 };
+            room.hash = fold(fold(room.hash, taken), lost);
+        }
+    }
+    if room.is_wrong {
+        return 0;
+    }
+    room.hash | 1
+}

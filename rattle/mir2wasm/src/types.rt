@@ -1,0 +1,609 @@
+//! Types, each with the variables that hold a value of it and where memory has them.
+
+use crate::layout::{Layout, NO_NICHE, Niche, Run, Tag, TooLarge, add, multiply, with_tag_in_front, with_tag_in_niche};
+use crate::program::{Kind, Program};
+use crate::text::{Reader, Refusal, Span};
+use wasm::Val;
+
+/// The most variables that one value may take. A larger one stays in memory.
+const MOST_LEAVES: usize = 256;
+
+/// How deep the types of fields may nest.
+const MOST_DEPTH: u32 = 32;
+
+/// What one variable holds. A narrow integer is extended to 32 bits by its sign, and a `bool` is 0 or 1. A `usize` and an
+/// address have 64 bits, as in the program that Rattle proved.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scalar {
+    Bool,
+    U8,
+    U16,
+    U32,
+    U64,
+    I8,
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Address,
+}
+
+impl Scalar {
+    pub fn val(self) -> Val {
+        match self {
+            Scalar::Bool | Scalar::U8 | Scalar::U16 | Scalar::U32 | Scalar::I8 | Scalar::I16 | Scalar::I32 => Val::I32,
+            Scalar::U64 | Scalar::I64 | Scalar::Address => Val::I64,
+            Scalar::F32 => Val::F32,
+            Scalar::F64 => Val::F64,
+        }
+    }
+
+    pub fn bytes(self) -> u64 {
+        match self {
+            Scalar::Bool | Scalar::U8 | Scalar::I8 => 1,
+            Scalar::U16 | Scalar::I16 => 2,
+            Scalar::U32 | Scalar::I32 | Scalar::F32 => 4,
+            Scalar::U64 | Scalar::I64 | Scalar::F64 | Scalar::Address => 8,
+        }
+    }
+
+    pub fn is_signed(self) -> bool {
+        match self {
+            Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64 => true,
+            _ => false,
+        }
+    }
+}
+
+/// What a type's parameter stands for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Term {
+    /// By its index in [`Types`].
+    Type(usize),
+    Number(u64),
+    /// What has no translation, by the reason and where it is.
+    Refused(&'static str, usize, usize),
+}
+
+fn refused(word: Span, reason: &'static str) -> Term {
+    Term::Refused(reason, word.start, word.end)
+}
+
+impl Term {
+    pub fn ty(self) -> Result<usize, Refusal> {
+        match self {
+            Term::Type(id) => Ok(id),
+            Term::Number(_) => Err(Refusal::new("the MIR has a number for a type")),
+            Term::Refused(reason, start, end) => Err(Refusal { reason, start, end }),
+        }
+    }
+}
+
+/// A step of moving a value between its variables and memory.
+#[derive(Clone, Copy)]
+pub enum Access {
+    Scalar { leaf: usize, scalar: Scalar, offset: u64 },
+    /// The variable is the variant's index.
+    Tag { leaf: usize, tag: Tag },
+    /// The steps until `End` are only for this variant.
+    Variant { leaf: usize, index: u64 },
+    End,
+}
+
+impl Access {
+    /// The same for a value that is part of another.
+    fn within(self, first_leaf: usize, start: u64) -> Result<Access, TooLarge> {
+        Ok(match self {
+            Access::Scalar { leaf, scalar, offset } => {
+                Access::Scalar { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, scalar, offset: add(offset, start)? }
+            }
+            Access::Tag { leaf, tag } => {
+                let tag = Tag { offset: add(tag.offset, start)?, ..tag };
+                Access::Tag { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, tag }
+            }
+            Access::Variant { leaf, index } => {
+                Access::Variant { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, index }
+            }
+            Access::End => Access::End,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Field {
+    pub ty: usize,
+    /// Its first variable of the whole value's.
+    pub leaf: usize,
+    pub offset: u64,
+}
+
+#[derive(Drop)]
+enum Key {
+    Scalar,
+    Named(usize, Vec<Term>),
+    Array(usize, u64),
+}
+
+#[derive(Drop)]
+pub struct Type {
+    key: Key,
+    /// What it holds. The first of an enum with more than one variant is the variant's index, a `u32`.
+    pub leaves: Vec<Scalar>,
+    /// Of a struct or an enum.
+    pub variants: Vec<Vec<Field>>,
+    /// Of an array.
+    pub element: Option<(usize, u64)>,
+    pub layout: Layout,
+    pub accesses: Vec<Access>,
+}
+
+#[derive(Drop)]
+pub struct Types {
+    types: Vec<Type>,
+    /// How many more definitions it may read.
+    budget: u32,
+}
+
+pub const UNIT: usize = 0;
+pub const BOOL: usize = 1;
+pub const U32: usize = 4;
+pub const USIZE: usize = 5;
+pub const ADDRESS: usize = 6;
+
+/// The index of a type that is one word.
+fn primitive(word: &[u8]) -> Option<usize> {
+    match word {
+        b"unit" => Some(UNIT),
+        b"bool" => Some(BOOL),
+        b"u8" => Some(2),
+        b"u16" => Some(3),
+        b"u32" => Some(U32),
+        b"u64" | b"usize" => Some(USIZE),
+        b"raw_pointer" => Some(ADDRESS),
+        b"non_null" => Some(7),
+        b"i8" => Some(8),
+        b"i16" => Some(9),
+        b"i32" => Some(10),
+        b"i64" | b"isize" => Some(11),
+        // Whether it may be a NaN changes nothing here.
+        b"f32" | b"maybe_nan_f32" => Some(12),
+        b"f64" | b"maybe_nan_f64" => Some(13),
+        _ => None,
+    }
+}
+
+impl Types {
+    pub fn new() -> Types {
+        let mut types = Types { types: Vec::new(), budget: 100_000 };
+        types.scalar(None, NO_NICHE);
+        types.scalar(Some(Scalar::Bool), Niche { start: 0, size: 1, first: 2, count: 254 });
+        types.scalar(Some(Scalar::U8), NO_NICHE);
+        types.scalar(Some(Scalar::U16), NO_NICHE);
+        types.scalar(Some(Scalar::U32), NO_NICHE);
+        types.scalar(Some(Scalar::U64), NO_NICHE);
+        types.scalar(Some(Scalar::Address), NO_NICHE);
+        // It is never null.
+        types.scalar(Some(Scalar::Address), Niche { start: 0, size: 8, first: 0, count: 1 });
+        types.scalar(Some(Scalar::I8), NO_NICHE);
+        types.scalar(Some(Scalar::I16), NO_NICHE);
+        types.scalar(Some(Scalar::I32), NO_NICHE);
+        types.scalar(Some(Scalar::I64), NO_NICHE);
+        types.scalar(Some(Scalar::F32), NO_NICHE);
+        types.scalar(Some(Scalar::F64), NO_NICHE);
+        types
+    }
+
+    fn scalar(&mut self, scalar: Option<Scalar>, niche: Niche) {
+        let mut leaves = Vec::new();
+        let mut accesses = Vec::new();
+        let mut size: u64 = 0;
+        if let Some(scalar) = scalar {
+            leaves.push(scalar);
+            accesses.push(Access::Scalar { leaf: 0, scalar, offset: 0 });
+            size = scalar.bytes();
+        }
+        let layout = Layout { size, align: if size == 0 { 1 } else { size }, niche };
+        self.types.push(Type { key: Key::Scalar, leaves, variants: Vec::new(), element: None, layout, accesses });
+    }
+
+    pub fn get(&self, id: usize) -> Result<&Type, Refusal> {
+        self.types.get(id).ok_or(Refusal::new("the MIR has a type that isn't defined"))
+    }
+
+    /// The scalar that a type is.
+    pub fn as_scalar(&self, id: usize) -> Result<Scalar, Refusal> {
+        let it = self.get(id)?;
+        match &it.key {
+            Key::Scalar => it.leaves.first().copied().ok_or(Refusal::new("the MIR has a unit for a number")),
+            _ => Err(Refusal::new("the MIR has a struct for a number")),
+        }
+    }
+
+    pub fn field(&self, id: usize, variant: u64, index: u64) -> Result<Field, Refusal> {
+        let none = Refusal::new("the MIR has a field that isn't defined");
+        let it = self.get(id)?;
+        let fields = it.variants.get(usize::try_from(variant).map_err(|_| none)?).ok_or(none)?;
+        fields.get(usize::try_from(index).map_err(|_| none)?).copied().ok_or(none)
+    }
+
+    /// A type's name in an item, whose terms are in `env`.
+    pub fn read_type(&self, reader: &mut Reader<'_>, env: &[Term]) -> Term {
+        let word = reader.next();
+        if let Some(id) = primitive(reader.bytes(word)) {
+            return Term::Type(id);
+        }
+        match reader.index_of(word, b't') {
+            Some(index) => match env.get(index) {
+                Some(&term) => term,
+                None => refused(word, "the MIR has a term that isn't defined, "),
+            },
+            None => refused(word, "no translation for the type "),
+        }
+    }
+
+    pub fn read_arguments(&self, reader: &mut Reader<'_>, env: &[Term]) -> Result<Vec<Term>, Refusal> {
+        let mut arguments = Vec::new();
+        if reader.takes(b"<") {
+            'arguments: for _ in 0..=reader.left() {
+                if !reader.has_item(b">", arguments.is_empty())? {
+                    break;
+                }
+                arguments.push(self.read_type(reader, env));
+            }
+        }
+        Ok(arguments)
+    }
+
+    /// Reads the terms that an item begins with, after its parameters.
+    pub fn read_terms(
+        &mut self,
+        program: &Program<'_>,
+        reader: &mut Reader<'_>,
+        env: &mut Vec<Term>,
+        depth: u32,
+    ) -> Result<(), Refusal> {
+        'terms: for _ in 0..reader.left() {
+            if !reader.takes(b"term") {
+                break;
+            }
+            let index = reader.index(b't')?;
+            if index != env.len() {
+                return Err(Refusal::new("the MIR has terms out of order"));
+            }
+            reader.expect(b"=")?;
+            let term = self.read_term(program, reader, env, depth)?;
+            env.push(term);
+            // What there is no translation for ends with its line.
+            reader.skip_line();
+        }
+        Ok(())
+    }
+
+    fn read_term(
+        &mut self,
+        program: &Program<'_>,
+        reader: &mut Reader<'_>,
+        env: &[Term],
+        depth: u32,
+    ) -> Result<Term, Refusal> {
+        if reader.takes(b"const") {
+            return Ok(Term::Number(reader.number()?));
+        }
+        if reader.takes(b"[") {
+            let element = self.read_type(reader, env);
+            reader.expect(b";")?;
+            let word = reader.peek();
+            let count = match reader.index_of(word, b't') {
+                Some(_) => self.read_type(reader, env),
+                None => Term::Number(reader.number()?),
+            };
+            return Ok(match (element, count) {
+                (Term::Type(element), Term::Number(count)) => self.array(element, count, word),
+                (Term::Type(_), _) => count,
+                _ => element,
+            });
+        }
+        let word = reader.peek();
+        if primitive(reader.bytes(word)).is_some() {
+            return Ok(self.read_type(reader, env));
+        }
+        if reader.is(word, b"maybe_uninit")
+            || reader.is(word, b"simd")
+            || reader.is(word, b"impl")
+            || reader.is(word, b"part")
+            || reader.is(word, b"apply")
+        {
+            return Ok(refused(word, "no translation for the term "));
+        }
+        let name = reader.name();
+        let arguments = self.read_arguments(reader, env)?;
+        'arguments: for it in &arguments {
+            if let Term::Refused(..) = it {
+                return Ok(*it);
+            }
+        }
+        let Some(item) = program.find(Kind::Type, reader.bytes(name)) else {
+            return Ok(refused(name, "no translation for the type "));
+        };
+        if let Some(id) = self.known(item, &arguments) {
+            return Ok(Term::Type(id));
+        }
+        if depth == 0 || self.budget == 0 {
+            return Ok(refused(name, "too many types nest in "));
+        }
+        self.budget -= 1;
+        self.define(program, item, arguments, name, depth - 1)
+    }
+
+    fn known(&self, item: usize, arguments: &[Term]) -> Option<usize> {
+        let mut id = 0;
+        'types: for it in &self.types {
+            if let Key::Named(other, terms) = &it.key && *other == item && terms.as_slice() == arguments {
+                return Some(id);
+            }
+            id = id.saturating_add(1);
+        }
+        None
+    }
+
+    fn array(&mut self, element: usize, count: u64, word: Span) -> Term {
+        let mut id: usize = 0;
+        'types: for it in &self.types {
+            if let Key::Array(other, others) = &it.key && *other == element && *others == count {
+                return Term::Type(id);
+            }
+            id = id.saturating_add(1);
+        }
+        match self.array_of(element, count) {
+            Ok(it) => {
+                self.types.push(it);
+                Term::Type(id)
+            }
+            Err(TooLarge) => refused(word, "no translation for an array as large as "),
+        }
+    }
+
+    fn array_of(&self, element: usize, count: u64) -> Result<Type, TooLarge> {
+        let it = self.types.get(element).ok_or(TooLarge)?;
+        let size = multiply(it.layout.size, count)?;
+        let niche = if count == 0 { NO_NICHE } else { it.layout.niche };
+        let layout = Layout { size, align: it.layout.align, niche };
+        let mut leaves = Vec::new();
+        let mut accesses = Vec::new();
+        if !it.leaves.is_empty() {
+            'elements: for index in 0..count {
+                let start = multiply(index, it.layout.size)?;
+                let first = leaves.len();
+                if first >= MOST_LEAVES {
+                    return Err(TooLarge);
+                }
+                'accesses: for access in &it.accesses {
+                    accesses.push(access.within(first, start)?);
+                }
+                leaves.extend_from_copies(&it.leaves);
+            }
+        }
+        let key = Key::Array(element, count);
+        Ok(Type { key, leaves, variants: Vec::new(), element: Some((element, count)), layout, accesses })
+    }
+
+    /// Reads a struct or an enum.
+    fn define(
+        &mut self,
+        program: &Program<'_>,
+        item: usize,
+        arguments: Vec<Term>,
+        name: Span,
+        depth: u32,
+    ) -> Result<Term, Refusal> {
+        let Some(found) = program.item(item) else {
+            return Ok(refused(name, "no translation for the type "));
+        };
+        let mut reader = found.rest;
+        if reader.takes(b"<") {
+            'parameters: for index in 0..=reader.left() {
+                if !reader.has_item(b">", index == 0)? {
+                    break;
+                }
+                let _ = reader.next();
+            }
+        }
+        reader.expect(b"{")?;
+        let mut env = Vec::new();
+        env.extend_from_copies(&arguments);
+        self.read_terms(program, &mut reader, &mut env, depth)?;
+
+        let mut variants: Vec<Vec<usize>> = Vec::new();
+        'variants: for _ in 0..reader.left() {
+            if !reader.takes(b"variant") {
+                break;
+            }
+            reader.expect(b"(")?;
+            let mut fields = Vec::new();
+            'fields: for _ in 0..=reader.left() {
+                if !reader.has_item(b")", fields.is_empty())? {
+                    break;
+                }
+                match self.read_type(&mut reader, &env) {
+                    Term::Type(id) => fields.push(id),
+                    Term::Number(_) => return Ok(refused(name, "no translation for the type ")),
+                    refused => return Ok(refused),
+                }
+            }
+            variants.push(fields);
+        }
+        let mut orders: Vec<Vec<usize>> = Vec::new();
+        'orders: for _ in 0..reader.left() {
+            if !reader.takes(b"order") {
+                break;
+            }
+            let Some(fields) = variants.get(orders.len()) else {
+                return Ok(refused(name, "too many orders of fields in "));
+            };
+            let Some(order) = read_order(&mut reader, fields.len())? else {
+                return Ok(refused(name, "no translation for the order of fields in "));
+            };
+            orders.push(order);
+        }
+        let word = reader.next();
+        if !reader.is(word, b"}") {
+            return Ok(refused(word, "no translation for a type's "));
+        }
+        if variants.is_empty() {
+            return Ok(refused(name, "no translation for a type with no values, "));
+        }
+        match self.aggregate(item, arguments, &variants, &orders) {
+            Ok(it) => {
+                let id = self.types.len();
+                self.types.push(it);
+                Ok(Term::Type(id))
+            }
+            Err(TooLarge) => Ok(refused(name, "no translation for a type as large as ")),
+        }
+    }
+
+    /// Places a variant's fields in memory from `start` on, and gives each one's offset.
+    fn place(&self, fields: &[usize], order: Option<&Vec<usize>>, start: u64) -> Result<(Run, Vec<u64>), TooLarge> {
+        let mut run = Run::new(start);
+        let mut offsets = Vec::new();
+        'zeros: for _ in fields {
+            offsets.push(0);
+        }
+        'fields: for at in 0..fields.len() {
+            let index = match order {
+                Some(order) if !order.is_empty() => *order.get(at).ok_or(TooLarge)?,
+                _ => at,
+            };
+            let field = self.types.get(*fields.get(index).ok_or(TooLarge)?).ok_or(TooLarge)?;
+            let offset = run.place(field.layout)?;
+            *offsets.get_mut(index).ok_or(TooLarge)? = offset;
+        }
+        Ok((run, offsets))
+    }
+
+    fn aggregate(
+        &self,
+        item: usize,
+        arguments: Vec<Term>,
+        variants: &[Vec<usize>],
+        orders: &[Vec<usize>],
+    ) -> Result<Type, TooLarge> {
+        let mut runs = Vec::new();
+        let mut layouts = Vec::new();
+        let mut offsets = Vec::new();
+        'variants: for index in 0..variants.len() {
+            let (run, places) = self.place(&variants[index], orders.get(index), 0)?;
+            layouts.push(run.layout()?);
+            runs.push(run);
+            offsets.push(places);
+        }
+        let mut leaves = Vec::new();
+        let mut accesses = Vec::new();
+        let mut layout = *layouts.first().ok_or(TooLarge)?;
+        let is_enum = variants.len() > 1;
+        if is_enum {
+            let mut front = with_tag_in_front(variants.len() as u64, &runs)?;
+            let start = front.tag.size;
+            let mut end = start;
+            let mut in_front = Vec::new();
+            'behind: for index in 0..variants.len() {
+                let (run, places) = self.place(&variants[index], orders.get(index), start)?;
+                if run.end > end {
+                    end = run.end;
+                }
+                in_front.push(places);
+            }
+            front.layout.size = crate::layout::align_up(end, front.layout.align)?;
+
+            let mut plan = front;
+            let mut is_in_niche = false;
+            if let Some((niche, starts)) = with_tag_in_niche(&layouts)? {
+                if niche.layout.size < front.layout.size
+                    || niche.layout.size == front.layout.size && front.layout.niche.count < niche.layout.niche.count
+                {
+                    plan = niche;
+                    is_in_niche = true;
+                    offsets = shifted(&offsets, &starts)?;
+                }
+            }
+            if !is_in_niche {
+                offsets = in_front;
+            }
+            layout = plan.layout;
+            leaves.push(Scalar::U32);
+            accesses.push(Access::Tag { leaf: 0, tag: plan.tag });
+        }
+
+        let mut fields_of = Vec::new();
+        'fields: for index in 0..variants.len() {
+            let tys = &variants[index];
+            let places = offsets.get(index).ok_or(TooLarge)?;
+            let mut fields = Vec::new();
+            let steps = accesses.len();
+            if is_enum {
+                accesses.push(Access::Variant { leaf: 0, index: index as u64 });
+            }
+            'one: for at in 0..tys.len() {
+                let id = tys[at];
+                let field = self.types.get(id).ok_or(TooLarge)?;
+                let offset = *places.get(at).ok_or(TooLarge)?;
+                let leaf = leaves.len();
+                if leaf > MOST_LEAVES {
+                    return Err(TooLarge);
+                }
+                'accesses: for access in &field.accesses {
+                    accesses.push(access.within(leaf, offset)?);
+                }
+                leaves.extend_from_copies(&field.leaves);
+                fields.push(Field { ty: id, leaf, offset });
+            }
+            if is_enum {
+                if accesses.len() == steps + 1 {
+                    let _ = accesses.pop();
+                } else {
+                    accesses.push(Access::End);
+                }
+            }
+            fields_of.push(fields);
+        }
+        Ok(Type { key: Key::Named(item, arguments), leaves, variants: fields_of, element: None, layout, accesses })
+    }
+}
+
+/// The offsets of each variant's fields, from where the variant starts.
+fn shifted(offsets: &[Vec<u64>], starts: &[u64]) -> Result<Vec<Vec<u64>>, TooLarge> {
+    let mut all = Vec::new();
+    'variants: for index in 0..offsets.len() {
+        let start = *starts.get(index).ok_or(TooLarge)?;
+        let mut places = Vec::new();
+        'places: for &offset in &offsets[index] {
+            places.push(add(offset, start)?);
+        }
+        all.push(places);
+    }
+    Ok(all)
+}
+
+/// Reads `[1, 2, 0]`, which has each field once, or nothing if the fields are in order.
+fn read_order(reader: &mut Reader<'_>, count: usize) -> Result<Option<Vec<usize>>, Refusal> {
+    reader.expect(b"[")?;
+    let mut order: Vec<usize> = Vec::new();
+    'order: for _ in 0..=reader.left() {
+        if !reader.has_item(b"]", order.is_empty())? {
+            break;
+        }
+        let index = reader.number()?;
+        if index >= count as u64 || order.len() >= count {
+            return Ok(None);
+        }
+        let index = index as usize;
+        'known: for &it in &order {
+            if it == index {
+                return Ok(None);
+            }
+        }
+        order.push(index);
+    }
+    Ok(if order.is_empty() || order.len() == count { Some(order) } else { None })
+}

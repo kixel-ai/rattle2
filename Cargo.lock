@@ -390,7 +390,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_mux_core"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_route"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_track"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -612,12 +626,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattle-mux"
+version = "0.0.0"
+dependencies = [
+ "moq_mux_core",
+]
+
+[[package]]
 name = "rattle-slab"
 version = "0.0.0"
 dependencies = [
  "bytes",
  "slab",
  "swole",
+]
+
+[[package]]
+name = "rattle-track"
+version = "0.0.0"
+dependencies = [
+ "moq_track",
 ]
 
 [[package]]
@@ -628,6 +656,13 @@ dependencies = [
  "klaw",
  "swole",
  "wait",
+]
+
+[[package]]
+name = "rattle-worker"
+version = "0.0.0"
+dependencies = [
+ "worker",
 ]
 
 [[package]]
@@ -916,6 +951,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
+name = "varint"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "wait"
 version = "0.0.0"
 dependencies = [
@@ -999,6 +1041,13 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "swole",
+]
+
+[[package]]
+name = "worker"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

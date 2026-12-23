@@ -1204,7 +1204,11 @@ fn other_crates() {
         let interface = format!("{plain}public_type c::T {{\nderive \"Copy\"\n}}\n");
         export_all(&interface, &mir, "[stand-ins]\nd = \"real::d\"")
     };
-    let [.., (_, mir), _] = with("t5", "t11").expect("a buffer and a status");
+    let files = with("t5", "t11").expect("a buffer and a status");
+    let (_, mir) = files
+        .iter()
+        .find(|(name, _)| *name == "mir.rs")
+        .expect("the translation");
     assert!(
         mir.contains("::real::d::g({ let it = a0; core::slice::from_raw_parts_mut("),
         "{mir}"

@@ -32,6 +32,8 @@ struct Path {
     jitter: u64,
     /// Fills an application's gaps with probes.
     probes: bool,
+    /// Sends a larger packet right behind some others, as a probe of the MTU can leave before the pacer allows it.
+    larger: bool,
 }
 
 const LINK: Path = Path {
@@ -45,6 +47,7 @@ const LINK: Path = Path {
     limited: 0,
     jitter: 2 * MILLISECOND,
     probes: false,
+    larger: false,
 };
 
 /// Every call of every run, in order.
@@ -86,6 +89,13 @@ pub fn calls() -> Vec<String> {
             bytes_per_second: 500_000,
             later: 100_000,
             queue: 6000,
+            ..LINK
+        },
+        // So slow that the pacer's burst is one packet at any rate.
+        Path {
+            bytes_per_second: 80_000,
+            later: 50_000,
+            larger: true,
             ..LINK
         },
     ];
@@ -246,6 +256,7 @@ impl Run {
                 60
             };
             limited = false;
+            let mut follows = false;
             loop {
                 if budget == 0 {
                     let probe = self.replay.controller.metrics().probe_inflight;
@@ -262,8 +273,10 @@ impl Run {
                     self.call("blocked".to_string());
                     break;
                 }
+                let larger = path.larger && follows && random.random_ratio(1, 8);
+                let bytes = if larger { bytes + 252 } else { bytes };
                 let paced = self.call(format!("pace {at} {bytes}"));
-                if let Ok(ready) = paced.split(' ').next().unwrap().parse::<u64>() {
+                if !larger && let Ok(ready) = paced.split(' ').next().unwrap().parse::<u64>() {
                     if ready >= now + tick {
                         break;
                     }
@@ -291,6 +304,7 @@ impl Run {
                 });
                 sent += 1;
                 budget -= 1;
+                follows = true;
             }
             now += tick;
         }

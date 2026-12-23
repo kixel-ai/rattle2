@@ -49,6 +49,10 @@ mir2rs program:
 first-programs *names: toolchain
     quest gate rattle/first_programs.sh {{ names }}
 
+# Run Rattle's own tests and random programs through mir2rs, or those with these names, and compare what they do with its interpreter.
+mir2rs-corpus *names: toolchain
+    quest gate rattle/corpus.py {{ names }}
+
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
 miri *args:
     nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}
@@ -91,6 +95,10 @@ slab-bench mode *args:
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain
     quest gate python3 -I rattle/rangemap/bugs.py
+
+# Check that Rattle refuses planted bugs in rattle/kongest. `just kongest` proves it.
+kongest-bugs: toolchain
+    quest gate python3 -I rattle/kongest/bugs.py
 
 # Check that Rattle refuses planted bugs in rattle/comb. `just mir` proves it.
 comb-bugs: toolchain
@@ -231,3 +239,15 @@ kuic-wire-record:
 # Check that Rattle refuses planted bugs in the crates below rattle/kuic_wire. `just mir kuic_wire` proves them.
 kuic-wire-bugs: toolchain
     quest gate python3 -I rattle/kuic_wire/bugs.py
+
+# Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
+h264-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py h264_transform
+
+# Check that Rattle refuses planted bugs in rattle/wire_simd. `just mir wire_simd` proves it.
+wire-simd-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py wire_simd
+
+# Compare the kernels on vectors with hand-written Rust, and with themselves on each set of registers (sim, bench, or wasm in wasmtime).
+simd-bench mode *args:
+    nix develop .#bench --command quest gate mir2rs/tests/simd_bench.sh {{ mode }} {{ args }}

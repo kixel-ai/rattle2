@@ -1,0 +1,35 @@
+-- Lists with a piece replaced by one of the same length.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use
+    drop, drop-drop, drop_left, length, length-append, length-drop, length-take_of_le, set, set-eq-take-append-cons-drop, take,
+    take-append-drop, take_left
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `new` is `old` with these elements from `at` on.
+abbrev pub Replaced : (old new block : List ℕ) (at end : ℕ) → Type 0
+Replaced old new block at end =
+    (length new ≡ length old) × (take end new ≡ take at old ++ block) × (drop end new ≡ drop end old)
+
+pub replaced : (old new block : List ℕ) (at end : ℕ) → at + length block ≡ end → end ≤ length old
+    → new ≡ take at old ++ block ++ drop end old → Replaced old new block at end
+replaced old new block at end ends within is =
+    let front = take at old ++ block in
+    let long : length front ≡ end =
+      omega (length-append (take at old) block, length-take_of_le at old (omega (ends, within)), ends) in
+    (omega (ap length is, length-append front (drop end old), long, length-drop end old, within),
+      ap (take end) is ∙ ap (λ n. take n (front ++ drop end old)) (sym long) ∙ take_left front (drop end old),
+      ap (drop end) is ∙ ap (λ n. drop n (front ++ drop end old)) (sym long) ∙ drop_left front (drop end old))
+
+pub replaced-one : (old : List ℕ) (at value : ℕ) → at < length old → Replaced old (set old at value) [ value ] at (at + 1)
+replaced-one old at value within =
+    let next : suc at ≡ at + 1 = omega in
+    replaced old (set old at value) [ value ] at (at + 1) refl (omega within)
+      (set-eq-take-append-cons-drop old at value within ∙ ap (λ n. take at old ++ (value ∷ drop n old)) next
+        ∙ sym (append_assoc (take at old) [ value ] (drop (at + 1) old)))
+
+-- What is from `at` on starts with the piece up to `end`.
+pub splits : (list : List ℕ) (at count end : ℕ) → at + count ≡ end → drop at list ≡ take count (drop at list) ++ drop end list
+splits list at count end ends =
+    sym (take-append-drop count (drop at list)) ∙ ap (λ it. take count (drop at list) ++ it) (drop-drop count at list ∙ ap (λ n. drop n list) ends)

@@ -171,6 +171,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "h264_transform"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -948,6 +956,14 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+
+[[package]]
+name = "wire_simd"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
+]
 
 [[package]]
 name = "zlib-rs"

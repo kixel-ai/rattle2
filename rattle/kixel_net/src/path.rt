@@ -129,9 +129,14 @@ fn validate(text: &str) -> Result<Scan, Error>
 ///
 /// Cloning is cheap: all copies share one allocation. kixel-net's also stores a short path inline and shares the
 /// allocation with suffixes, which changes no answer.
+///
+/// Its text never ends in a `\` that escapes what comes after, so whatever `/` follows it separates. That is all that is
+/// proven of every `Path`, since [`Path::floor`] and [`Path::ceiling`] break the other rules: a map seeks only by its own
+/// type of key.
 #[derive(Clone, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Path {
     text: Arc<str>,
+    ghost whole: { paths.ends false text ≡ false },
 }
 
 impl Path {
@@ -153,6 +158,7 @@ impl Path {
 
     /// A copy of a string already known to be a path.
     fn copy(text: &str) -> Path
+        requires { paths.ends false text.now ≡ false }
         ensures { result.text ≡ text.now }
     {
         Path { text: text.into() }
@@ -211,7 +217,9 @@ impl Path {
     /// What sorts right after every path below this one, which isn't the root: `a0` for `a`, since `0` follows `/`.
     ///
     /// It is a key to seek and not a path below this one.
-    pub fn ceiling(&self) -> Path {
+    pub fn ceiling(&self) -> Path
+        ensures { result.text ≡ self.now.text ++ [ 48 ] }
+    {
         let mut text = String::with_capacity(self.len().saturating_add(1));
         text.push_str(self.as_str());
         text.push('0');
@@ -223,6 +231,7 @@ impl Path {
         ensures {
             elim result [ Some _ ↦ specs.within prefix.now.text self.now.text ≡ true | None ↦ specs.within prefix.now.text self.now.text ≡ false ]
         }
+        ensures whole { (rest : _) → result ≡ Some rest → paths.ends false rest.now ≡ false }
     {
         if prefix.is_empty() {
             return Some(self.as_str());
@@ -255,7 +264,11 @@ impl Path {
     }
 
     /// The first `n` segments and the rest, without the `/` between them, or `None` if the path has fewer.
-    fn cut(&self, n: usize) -> Option<(&str, &str)> {
+    fn cut(&self, n: usize) -> Option<(&str, &str)>
+        ensures whole {
+            (both : _) → result ≡ Some both → (paths.ends false both.0.now ≡ false) × (paths.ends false both.1.now ≡ false)
+        }
+    {
         let text = self.as_str();
         if n == 0 {
             return Some(("", text));
@@ -288,7 +301,9 @@ impl Path {
     }
 
     /// This path and every prefix above it as text, the root first. A map keyed by paths is looked up by each.
-    pub fn heads(&self) -> Vec<&str> {
+    pub fn heads(&self) -> Vec<&str>
+        ensures { specs.texts result ≡ specs.heads self.now.text }
+    {
         let text = self.as_str();
         let bytes = text.as_bytes();
         let mut heads = Vec::new();

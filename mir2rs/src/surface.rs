@@ -629,6 +629,9 @@ impl Emitter<'_, '_> {
     /// MIR's types for a `Vec<u8>`, its header and its allocator. The pin fixes what the header's numbers are: the
     /// capacity, and then the length.
     fn vec_types(&mut self) -> Result<[String; 3]> {
+        if !self.types.has_own_heap() {
+            return Err("no translation for its `Vec`, as the crate has a `#[global_allocator]`, and Rust another".into());
+        }
         let id = self.vec();
         let changed = || "its `Vec` isn't the one that mir2rs knows".to_string();
         let Type::Named(path, arguments) = self.types.get(id).clone() else {

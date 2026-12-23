@@ -171,7 +171,7 @@ impl Replay {
                 let mut ack = Ack::new(instant(words[1]), &packets, number(words[2]), duration(words[4]));
                 ack.app_limited = words[3] == "1";
                 self.delivery.on_ack(&ack);
-                self.controller.on_ack(ack, &mut self.delivery);
+                self.controller.on_ack(&ack, &mut self.delivery);
             }
             "loss" => {
                 let mut packets = Vec::new();

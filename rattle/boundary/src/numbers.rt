@@ -6,10 +6,18 @@ use std::num::MaybeNan;
 use std::simd::{cmp::*, num::*, prelude::*};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
-struct Hash(u64);
+pub struct Hash(u64);
 
 impl Hash {
-    fn add(&mut self, value: u64) {
+    pub fn new(start: u64) -> Hash {
+        Hash(start)
+    }
+
+    pub fn finish(&self) -> u64 {
+        self.0
+    }
+
+    pub fn add(&mut self, value: u64) {
         self.0 = (self.0 ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
     }
 

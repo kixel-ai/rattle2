@@ -67,3 +67,20 @@ fn a_dependency_with_the_same_file_stays() {
     assert_eq!(run(&own, &log("dep")).unwrap(), Outcome::default());
     assert_eq!(run(&own, &log("own")).unwrap().changes, 1);
 }
+
+/// Each round adds one of two bounds that belong at the same place.
+#[test]
+fn two_bounds_at_one_place_take_two_rounds() {
+    let text = "pub fn f<I: IntoIterator, J: IntoIterator>(i: I, j: J) {}\n";
+    let folder = Folder::new("rounds", &[("own/src/lib.rt", text)]);
+    let problem = |name: &str| {
+        format!(
+            "error: `{name}::IntoIter` doesn't implement `Drop`\n --> /crates/own/src/lib.rt:1:56\n"
+        )
+    };
+    let own = folder.path().join("own");
+    run(&own, &(problem("I") + &problem("J"))).unwrap();
+    run(&own, &problem("J")).unwrap();
+    let expected = text.replace("{}", "where I::IntoIter: Drop, J::IntoIter: Drop {}");
+    assert_eq!(folder.all("own/src")[0].1, expected);
+}

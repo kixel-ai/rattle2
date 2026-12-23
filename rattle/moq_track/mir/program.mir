@@ -15062,21 +15062,11 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
     term t6 = core::result::Result<t0, t5>
     term t7 = slab::store::Slab
     term t8 = alloc::vec::Vec<t7, t1, t2>
-    term t9 = non_null
-    term t10 = core::option::Option<t9>
-    term t11 = core::slice::MutSlice<t7>
-    term t12 = u8
-    term t13 = alloc::vec::Vec<t12, t1, t2>
-    term t14 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t15 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t16 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t14, t2, t15>
-    term t17 = impl "core::convert::fallible::impl-TryFrom-usize-for-u32"
-    term t18 = impl "core::ops::impl-Drop-for-T"<t5>
-    term t19 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t7, t1, t2>
-    term t20 = usize
-    term t21 = impl "core::slice::index::impl-SliceIndex-a-mut-T-for-usize"<t7>
-    term t22 = impl "core::ops::impl-Drop-for-T"<t12>
-    term t23 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t12, t1, t22, t2, t15>
+    term t9 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t10 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t11 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t9, t2, t10>
+    term t12 = impl "core::convert::fallible::impl-TryFrom-usize-for-u32"
+    term t13 = impl "core::ops::impl-Drop-for-T"<t5>
     let _1: t3
     let _2: u32
     let _3: u32
@@ -15088,30 +15078,22 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
     let _9: bool
     let _10: u32
     let _11: u32
-    let _12: t10
-    let _13: t11
+    let _12: bool
+    let _13: non_null
     let _14: non_null
-    let _15: usize
+    let _15: unit
     let _16: non_null
-    let _17: bool
-    let _18: u32
-    let _19: t13
-    let _20: non_null
-    let _21: unit
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
     let _22: non_null
-    let _23: unit
-    let _24: non_null
-    let _25: non_null
-    let _26: usize
-    let _27: u32
-    let _28: unit
-    let _29: raw_pointer
-    let _30: non_null
-    let _31: non_null
+    let _23: non_null
     _1 = call "alloc::vec::impl-Vec-T::new"<t0>()
-    _24 = address_of *(_0: t4).0.1
-    _28 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t14, t2, t15>(_24)
-    store *(_24: t3) = _1
+    _16 = address_of *(_0: t4).0.1
+    _20 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t9, t2, t10>(_16)
+    store *(_16: t3) = _1
     _2 = 0:u32
     block {
         block {
@@ -15119,7 +15101,7 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
             _7 = address_of *(_0: t4).0.0
             _6 = call "alloc::vec::impl-Vec-T-A-2::len"<t7, t1, t2>(_7)
             _5 = call "core::convert::fallible::impl-TryFrom-usize-for-u32::try_from"(_6)
-            _4 = call "core::result::impl-Result-T-E::unwrap_or"<t0, t5, t14, t18>(_5, 4294967295:u32)
+            _4 = call "core::result::impl-Result-T-E::unwrap_or"<t0, t5, t9, t13>(_5, 4294967295:u32)
             block {
                 block {
                     _8 = _4
@@ -15130,36 +15112,11 @@ fn "slab::store::impl-StreamSlab::trim"(_0: non_null) -> unit {
                                 _10 = _3
                                 _11 = add.wrapping u32 _3, 1:u32
                                 _3 = _11
-                                block {
-                                    block {
-                                        _14 = address_of *(_0: t4).0.0
-                                        _13 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t7, t1, t2>(_14)
-                                        _15 = cast u32 -> usize _10
-                                        _12 = call "core::slice::impl-MutSlice-a-T::get_mut"<t7, t20, t21>(_13, _15)
-                                        _27 = variant_of _12
-                                        switch _27 {
-                                            1 => {
-                                            }
-                                            otherwise => {
-                                                exit 0
-                                            }
-                                        }
-                                        _16 = extract _12.1.0
-                                        _18 = load *(_16: t7).0.2
-                                        _17 = eq u32 _18, 0:u32
-                                        cond _17 {
-                                            _19 = call "alloc::vec::impl-Vec-T::new"<t12>()
-                                            _24 = address_of *(_16: t7).0.0
-                                            _28 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t12, t1, t22, t2, t15>(_24)
-                                            store *(_24: t13) = _19
-                                            store *(_16: t7).0.1 = 0:usize
-                                            _20 = address_of *(_0: t4)
-                                            _21 = call "slab::store::impl-StreamSlab::leave"(_20, _10)
-                                            _22 = address_of *(_0: t4).0.1
-                                            _23 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_22, _10)
-                                        }
-                                        exit 1
-                                    }
+                                _13 = address_of *(_0: t4)
+                                _12 = call "slab::store::impl-StreamSlab::discard"(_13, _10)
+                                cond _12 {
+                                    _14 = address_of *(_0: t4).0.1
+                                    _15 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_14, _10)
                                 }
                             } else {
                                 exit 1
@@ -23139,59 +23096,75 @@ fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
     return _2
 }
 
-fn "slab::store::impl-StreamSlab::leave"(_0: non_null, _1: u32) -> unit {
-    term t0 = u32
+fn "slab::store::impl-StreamSlab::discard"(_0: non_null, _1: u32) -> bool {
+    term t0 = non_null
     term t1 = core::option::Option<t0>
-    term t2 = slab::store::StreamSlab
-    term t3 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
-    term t4 = impl "core::option::Option::impl-PartialEq"<t0, t3>
+    term t2 = slab::store::Slab
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = slab::store::StreamSlab
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t2, t5, t6>
+    term t8 = u8
+    term t9 = alloc::vec::Vec<t8, t5, t6>
+    term t10 = impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t2, t5, t6>
+    term t11 = usize
+    term t12 = impl "core::slice::index::impl-SliceIndex-a-mut-T-for-usize"<t2>
+    term t13 = impl "core::ops::impl-Drop-for-T"<t8>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t8, t5, t13, t6, t14>
     let _2: bool
     let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: t1
-    let _7: t1
+    let _4: t1
+    let _5: t3
+    let _6: non_null
+    let _7: usize
     let _8: bool
-    let _9: non_null
-    let _10: non_null
+    let _9: u32
+    let _10: t9
     let _11: non_null
-    let _12: t1
-    let _13: t1
+    let _12: unit
+    let _13: non_null
     let _14: non_null
-    let _15: unit
-    let _16: non_null
-    let _17: non_null
-    let _18: usize
-    let _19: u32
-    let _20: unit
-    let _21: raw_pointer
-    let _22: non_null
-    let _23: non_null
-    with_storage _5: t1 {
-        _3 = address_of *(_0: t2).0.2
-        _6 = construct t1.1(_1)
-        store *(_5: t1) = _6
-        _4 = address_of *(_5: t1)
-        _2 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_3, _4)
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    block {
+        block {
+            _6 = address_of *(_0: t4).0.0
+            _5 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t2, t5, t6>(_6)
+            _7 = cast u32 -> usize _1
+            _4 = call "core::slice::impl-MutSlice-a-T::get_mut"<t2, t11, t12>(_5, _7)
+            _16 = variant_of _4
+            switch _16 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _3 = extract _4.1.0
+            exit 1
+        }
+        return 0:bool
     }
-    cond _2 {
-        _7 = construct t1.0()
-        store *(_0: t2).0.2 = _7
-    }
-    with_storage _11: t1 {
-        _9 = address_of *(_0: t2).0.3
-        _12 = construct t1.1(_1)
-        store *(_11: t1) = _12
-        _10 = address_of *(_11: t1)
-        _8 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_9, _10)
-    }
+    _9 = load *(_3: t2).0.2
+    _8 = ne u32 _9, 0:u32
     cond _8 {
-        _13 = construct t1.0()
-        store *(_0: t2).0.3 = _13
+        return 0:bool
     }
-    _14 = address_of *(_0: t2)
-    _15 = call "slab::store::impl-StreamSlab::forget_tail"(_14, _1)
-    return 0:unit
+    _10 = call "alloc::vec::impl-Vec-T::new"<t8>()
+    _13 = address_of *(_3: t2).0.0
+    _17 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t8, t5, t13, t6, t14>(_13)
+    store *(_13: t9) = _10
+    store *(_3: t2).0.1 = 0:usize
+    _11 = address_of *(_0: t4)
+    _12 = call "slab::store::impl-StreamSlab::leave"(_11, _1)
+    _2 = 1:bool
+    return _2
 }
 
 fn "track_parts::group::impl-Group::write"(_0: non_null, _1: non_null, _2: t5, _3: bool, _4: non_null) -> t3 {
@@ -29632,52 +29605,58 @@ fn "moq_track::policy::impl-Engine::lose"(_0: non_null, _1: t0, _2: u64) -> unit
     return 0:unit
 }
 
-impl "core::cmp::scalars::impl-PartialEq-for-u32" {
-    trait #b93b52f7a5b1a4ee
+fn "slab::store::impl-StreamSlab::leave"(_0: non_null, _1: u32) -> unit {
     term t0 = u32
-    term t1 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
-    part t0
-    method "core::cmp::scalars::impl-PartialEq-for-u32::eq"
-    method "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"
-    method "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"
-}
-
-fn "slab::store::impl-StreamSlab::forget_tail"(_0: non_null, _1: u32) -> unit {
-    term t0 = slab::store::Tail
-    term t1 = slab::store::StreamSlab
-    term t2 = core::option::Option<t0>
-    let _2: t0
-    let _3: bool
-    let _4: u32
-    let _5: t2
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    block {
-        block {
-            _9 = variant_at *(_0: t1).0.4
-            switch _9 {
-                1 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _2 = load *(_0: t1).0.4.1.0
-            _4 = extract _2.0.0
-            _3 = eq u32 _4, _1
-            cond _3 {
-                _5 = construct t2.0()
-                store *(_0: t1).0.4 = _5
-            }
-            exit 1
-        }
+    term t1 = core::option::Option<t0>
+    term t2 = slab::store::StreamSlab
+    term t3 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
+    term t4 = impl "core::option::Option::impl-PartialEq"<t0, t3>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: t1
+    let _7: t1
+    let _8: bool
+    let _9: non_null
+    let _10: non_null
+    let _11: non_null
+    let _12: t1
+    let _13: t1
+    let _14: non_null
+    let _15: unit
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
+    let _22: non_null
+    let _23: non_null
+    with_storage _5: t1 {
+        _3 = address_of *(_0: t2).0.2
+        _6 = construct t1.1(_1)
+        store *(_5: t1) = _6
+        _4 = address_of *(_5: t1)
+        _2 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_3, _4)
     }
+    cond _2 {
+        _7 = construct t1.0()
+        store *(_0: t2).0.2 = _7
+    }
+    with_storage _11: t1 {
+        _9 = address_of *(_0: t2).0.3
+        _12 = construct t1.1(_1)
+        store *(_11: t1) = _12
+        _10 = address_of *(_11: t1)
+        _8 = call "core::option::Option::impl-PartialEq::eq"<t0, t3>(_9, _10)
+    }
+    cond _8 {
+        _13 = construct t1.0()
+        store *(_0: t2).0.3 = _13
+    }
+    _14 = address_of *(_0: t2)
+    _15 = call "slab::store::impl-StreamSlab::forget_tail"(_14, _1)
     return 0:unit
 }
 
@@ -34238,75 +34217,53 @@ fn "rangemap::set::impl-Set-R::insert"<t0, t1>(_0: non_null, _1: non_null) -> un
     return 0:unit
 }
 
-fn "core::cmp::scalars::impl-PartialEq-for-u32::eq"(_0: non_null, _1: non_null) -> bool {
-    hint inline
-    let _2: bool
-    let _3: u32
+impl "core::cmp::scalars::impl-PartialEq-for-u32" {
+    trait #b93b52f7a5b1a4ee
+    term t0 = u32
+    term t1 = impl "core::cmp::scalars::impl-PartialEq-for-u32"
+    part t0
+    method "core::cmp::scalars::impl-PartialEq-for-u32::eq"
+    method "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"
+    method "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"
+}
+
+fn "slab::store::impl-StreamSlab::forget_tail"(_0: non_null, _1: u32) -> unit {
+    term t0 = slab::store::Tail
+    term t1 = slab::store::StreamSlab
+    term t2 = core::option::Option<t0>
+    let _2: t0
+    let _3: bool
     let _4: u32
-    let _5: non_null
+    let _5: t2
     let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
     let _12: non_null
-    _3 = load *(_0: u32)
-    _4 = load *(_1: u32)
-    _2 = eq u32 _3, _4
-    return _2
-}
-
-fn "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
-    hint inline
-    term t0 = bool
-    term t1 = core::result::Result<t0, t0>
-    term t2 = u32
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = impl "core::cmp::scalars::impl-Runs-for-u32"
-    let _2: t1
-    let _3: t3
-    let _4: t3
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _7 = extract _0.0.1
-    _5 = extract _0.0.0
-    _3 = construct t3.0(_5, _7)
-    _7 = extract _1.0.1
-    _5 = extract _1.0.0
-    _4 = construct t3.0(_5, _7)
-    _2 = call core::cmp::scalars::eq_by_blocks<t2, t4>(_3, _4)
-    return _2
-}
-
-fn "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
-    hint inline
-    term t0 = bool
-    term t1 = core::option::Option<t0>
-    term t2 = u32
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = impl "core::cmp::scalars::impl-Searched-for-u32"
-    let _2: t1
-    let _3: t3
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _6 = extract _0.0.1
-    _4 = extract _0.0.0
-    _3 = construct t3.0(_4, _6)
-    _2 = call core::cmp::scalars::find_by_blocks<t2, t4>(_3, _1)
-    return _2
+    let _13: non_null
+    block {
+        block {
+            _9 = variant_at *(_0: t1).0.4
+            switch _9 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _2 = load *(_0: t1).0.4.1.0
+            _4 = extract _2.0.0
+            _3 = eq u32 _4, _1
+            cond _3 {
+                _5 = construct t2.0()
+                store *(_0: t1).0.4 = _5
+            }
+            exit 1
+        }
+    }
+    return 0:unit
 }
 
 fn "slab::store::impl-StreamSlab::fits"(_0: non_null, _1: usize) -> bool {
@@ -38830,25 +38787,75 @@ fn "rangemap::map::impl-Map-R-V-3::insert"<t0, t1, t2, t3, t4, t5, t6>(_0: non_n
     }
 }
 
-impl "core::cmp::scalars::impl-Runs-for-u32" {
-    trait #12e938a999386d67
-    term t0 = u32
-    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    term t2 = impl "core::cmp::scalars::impl-Runs-for-u32"
-    part t0
-    part t1
-    method "core::cmp::scalars::impl-Runs-for-u32::are_equal"
-    method "core::cmp::scalars::impl-Runs-for-u32::partial_order"
+fn "core::cmp::scalars::impl-PartialEq-for-u32::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
+    let _2: bool
+    let _3: u32
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = load *(_0: u32)
+    _4 = load *(_1: u32)
+    _2 = eq u32 _3, _4
+    return _2
 }
 
-impl "core::cmp::scalars::impl-Searched-for-u32" {
-    trait #173d6e6a7ca9b8a6
-    term t0 = u32
-    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    term t2 = impl "core::cmp::scalars::impl-Searched-for-u32"
-    part t0
-    part t1
-    method "core::cmp::scalars::impl-Searched-for-u32::has"
+fn "core::cmp::scalars::impl-PartialEq-for-u32::eq_in_bulk"(_0: t3, _1: t3) -> t1 {
+    hint inline
+    term t0 = bool
+    term t1 = core::result::Result<t0, t0>
+    term t2 = u32
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = impl "core::cmp::scalars::impl-Runs-for-u32"
+    let _2: t1
+    let _3: t3
+    let _4: t3
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _3 = construct t3.0(_5, _7)
+    _7 = extract _1.0.1
+    _5 = extract _1.0.0
+    _4 = construct t3.0(_5, _7)
+    _2 = call core::cmp::scalars::eq_by_blocks<t2, t4>(_3, _4)
+    return _2
+}
+
+fn "core::cmp::scalars::impl-PartialEq-for-u32::contains_in_bulk"(_0: t3, _1: non_null) -> t1 {
+    hint inline
+    term t0 = bool
+    term t1 = core::option::Option<t0>
+    term t2 = u32
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = impl "core::cmp::scalars::impl-Searched-for-u32"
+    let _2: t1
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _6 = extract _0.0.1
+    _4 = extract _0.0.0
+    _3 = construct t3.0(_4, _6)
+    _2 = call core::cmp::scalars::find_by_blocks<t2, t4>(_3, _1)
+    return _2
 }
 
 fn "slab::store::impl-StreamSlab::writable"(_0: non_null, _1: t2, _2: usize) -> t1 {
@@ -42422,89 +42429,25 @@ fn "rangemap::runs::impl-Runs-V-2::insert"<t0, t1, t2, t3, t4>(_0: non_null, _1:
     }
 }
 
-impl "core::cmp::scalars::impl-Scalar-for-u32" {
-    trait #775c1ac5628707e6
+impl "core::cmp::scalars::impl-Runs-for-u32" {
+    trait #12e938a999386d67
     term t0 = u32
     term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    term t2 = impl "core::cmp::scalars::impl-Runs-for-u32"
     part t0
-    method "core::cmp::scalars::impl-Scalar-for-u32::same"
-    method "core::cmp::scalars::impl-Scalar-for-u32::order"
+    part t1
+    method "core::cmp::scalars::impl-Runs-for-u32::are_equal"
+    method "core::cmp::scalars::impl-Runs-for-u32::partial_order"
 }
 
-fn "core::cmp::scalars::impl-Runs-for-u32::are_equal"(_0: t1, _1: t1) -> bool {
-    hint inline_never
+impl "core::cmp::scalars::impl-Searched-for-u32" {
+    trait #173d6e6a7ca9b8a6
     term t0 = u32
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    let _2: bool
-    let _3: t1
-    let _4: t1
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _7 = extract _0.0.1
-    _5 = extract _0.0.0
-    _3 = construct t1.0(_5, _7)
-    _7 = extract _1.0.1
-    _5 = extract _1.0.0
-    _4 = construct t1.0(_5, _7)
-    _2 = call core::cmp::blocks::are_equal<t0, t2>(_3, _4)
-    return _2
-}
-
-fn "core::cmp::scalars::impl-Runs-for-u32::partial_order"(_0: t3, _1: t3) -> t1 {
-    hint inline_never
-    term t0 = core::cmp::Ordering
-    term t1 = core::option::Option<t0>
-    term t2 = u32
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    let _2: t1
-    let _3: t3
-    let _4: t3
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _7 = extract _0.0.1
-    _5 = extract _0.0.0
-    _3 = construct t3.0(_5, _7)
-    _7 = extract _1.0.1
-    _5 = extract _1.0.0
-    _4 = construct t3.0(_5, _7)
-    _2 = call core::cmp::blocks::partial_order<t2, t4>(_3, _4)
-    return _2
-}
-
-fn "core::cmp::scalars::impl-Searched-for-u32::has"(_0: t1, _1: non_null) -> bool {
-    hint inline_never
-    term t0 = u32
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
-    let _2: bool
-    let _3: t1
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _6 = extract _0.0.1
-    _4 = extract _0.0.0
-    _3 = construct t1.0(_4, _6)
-    _2 = call core::cmp::blocks::has<t0, t2>(_3, _1)
-    return _2
+    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    term t2 = impl "core::cmp::scalars::impl-Searched-for-u32"
+    part t0
+    part t1
+    method "core::cmp::scalars::impl-Searched-for-u32::has"
 }
 
 fn "slab::store::impl-Slab::room"(_0: non_null) -> usize {
@@ -46418,11 +46361,23 @@ fn rangemap::runs::join_after<t0, t1, t2>(_0: non_null, _1: u64, _2: non_null) -
     return _3
 }
 
-fn "core::cmp::scalars::impl-Scalar-for-u32::same"(_0: non_null, _1: non_null) -> bool {
-    hint inline
+impl "core::cmp::scalars::impl-Scalar-for-u32" {
+    trait #775c1ac5628707e6
+    term t0 = u32
+    term t1 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    part t0
+    method "core::cmp::scalars::impl-Scalar-for-u32::same"
+    method "core::cmp::scalars::impl-Scalar-for-u32::order"
+}
+
+fn "core::cmp::scalars::impl-Runs-for-u32::are_equal"(_0: t1, _1: t1) -> bool {
+    hint inline_never
+    term t0 = u32
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
     let _2: bool
-    let _3: u32
-    let _4: u32
+    let _3: t1
+    let _4: t1
     let _5: non_null
     let _6: non_null
     let _7: usize
@@ -46431,62 +46386,63 @@ fn "core::cmp::scalars::impl-Scalar-for-u32::same"(_0: non_null, _1: non_null) -
     let _10: raw_pointer
     let _11: non_null
     let _12: non_null
-    _3 = load *(_0: u32)
-    _4 = load *(_1: u32)
-    _2 = eq u32 _3, _4
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _3 = construct t1.0(_5, _7)
+    _7 = extract _1.0.1
+    _5 = extract _1.0.0
+    _4 = construct t1.0(_5, _7)
+    _2 = call core::cmp::blocks::are_equal<t0, t2>(_3, _4)
     return _2
 }
 
-fn "core::cmp::scalars::impl-Scalar-for-u32::order"(_0: non_null, _1: non_null) -> t1 {
-    hint inline
+fn "core::cmp::scalars::impl-Runs-for-u32::partial_order"(_0: t3, _1: t3) -> t1 {
+    hint inline_never
     term t0 = core::cmp::Ordering
     term t1 = core::option::Option<t0>
     term t2 = u32
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = impl "core::cmp::scalars::impl-Scalar-for-u32"
     let _2: t1
-    let _3: u32
-    let _4: u32
-    let _5: t3
-    let _6: u32
+    let _3: t3
+    let _4: t3
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _7 = extract _0.0.1
+    _5 = extract _0.0.0
+    _3 = construct t3.0(_5, _7)
+    _7 = extract _1.0.1
+    _5 = extract _1.0.0
+    _4 = construct t3.0(_5, _7)
+    _2 = call core::cmp::blocks::partial_order<t2, t4>(_3, _4)
+    return _2
+}
+
+fn "core::cmp::scalars::impl-Searched-for-u32::has"(_0: t1, _1: non_null) -> bool {
+    hint inline_never
+    term t0 = u32
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = impl "core::cmp::scalars::impl-Scalar-for-u32"
+    let _2: bool
+    let _3: t1
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
     let _7: u32
-    let _8: bool
-    let _9: t0
-    let _10: bool
-    let _11: t0
-    let _12: bool
-    let _13: t0
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
-    let _20: non_null
-    let _21: non_null
-    _6 = load *(_0: u32)
-    _7 = load *(_1: u32)
-    _5 = construct t3.0(_6, _7)
-    _3 = extract _5.0.0
-    _4 = extract _5.0.1
-    _8 = lt u32 _3, _4
-    cond _8 {
-        _9 = construct t0.0()
-        _2 = construct t1.1(_9)
-    } else {
-        _10 = lt u32 _4, _3
-        cond _10 {
-            _11 = construct t0.2()
-            _2 = construct t1.1(_11)
-        } else {
-            _12 = eq u32 _3, _4
-            cond _12 {
-                _13 = construct t0.1()
-                _2 = construct t1.1(_13)
-            } else {
-                _2 = construct t1.0()
-            }
-        }
-    }
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _6 = extract _0.0.1
+    _4 = extract _0.0.0
+    _3 = construct t1.0(_4, _6)
+    _2 = call core::cmp::blocks::has<t0, t2>(_3, _1)
     return _2
 }
 
@@ -50008,6 +49964,78 @@ fn std::collections::btree_map::shifting::open<t0, t1>(_0: t3, _1: t5, _2: usize
     _17 = construct t3.0(_20, _22)
     _19 = call std::collections::btree_map::shifting::raise<t0, t1>(_17, _18, _5, _2, _3)
     return 0:unit
+}
+
+fn "core::cmp::scalars::impl-Scalar-for-u32::same"(_0: non_null, _1: non_null) -> bool {
+    hint inline
+    let _2: bool
+    let _3: u32
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = load *(_0: u32)
+    _4 = load *(_1: u32)
+    _2 = eq u32 _3, _4
+    return _2
+}
+
+fn "core::cmp::scalars::impl-Scalar-for-u32::order"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
+    term t0 = core::cmp::Ordering
+    term t1 = core::option::Option<t0>
+    term t2 = u32
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    let _2: t1
+    let _3: u32
+    let _4: u32
+    let _5: t3
+    let _6: u32
+    let _7: u32
+    let _8: bool
+    let _9: t0
+    let _10: bool
+    let _11: t0
+    let _12: bool
+    let _13: t0
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _6 = load *(_0: u32)
+    _7 = load *(_1: u32)
+    _5 = construct t3.0(_6, _7)
+    _3 = extract _5.0.0
+    _4 = extract _5.0.1
+    _8 = lt u32 _3, _4
+    cond _8 {
+        _9 = construct t0.0()
+        _2 = construct t1.1(_9)
+    } else {
+        _10 = lt u32 _4, _3
+        cond _10 {
+            _11 = construct t0.2()
+            _2 = construct t1.1(_11)
+        } else {
+            _12 = eq u32 _3, _4
+            cond _12 {
+                _13 = construct t0.1()
+                _2 = construct t1.1(_13)
+            } else {
+                _2 = construct t1.0()
+            }
+        }
+    }
+    return _2
 }
 
 fn "slab::store::impl-StreamSlab::reuse"(_0: non_null) -> t1 {

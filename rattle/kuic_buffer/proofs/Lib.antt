@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Pieces
+pub mod Acks
+pub mod Assembler
+pub mod Cells
+pub mod Filling
+pub mod Look
+pub mod Place
+pub mod Ranges
+pub mod Send
+pub mod Slabs
+pub mod Stored
+pub mod Stream
+pub mod Window
+
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = auto

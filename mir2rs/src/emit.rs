@@ -18,11 +18,6 @@ use std::rc::Rc;
 /// a program with Rust's allocator has none.
 const HAS_KEPT: &str = "heap::alloc::kept::has";
 
-/// What a call or a constant is if its witness is of another trait. That is undefined, so Rattle proved that nothing
-/// gets there. But a `dyn` of several traits is named after their number and shape, so `with_witness` also writes its body
-/// for tables that can't be there, and in those the parts are of other traits.
-pub const NEVER: &str = "rt::abort()";
-
 /// A function with its generic arguments.
 pub type Instance = (String, Vec<Id>);
 
@@ -392,13 +387,12 @@ impl Emitter<'_, '_> {
                     self.constant_of(witness, &dispatch.trait_name, *index, ty)?
                 }
                 Purpose::Call(method) | Purpose::Pointer(method) => {
-                    let found = self.types.method(
+                    let (path, arguments) = self.types.method(
                         witness,
                         &dispatch.trait_name,
                         method.index,
                         &method.more,
                     )?;
-                    let (path, arguments) = found.ok_or("a table is of another trait")?;
                     let (parameters, result) = self.signature(&path, &arguments)?;
                     if let Purpose::Pointer(_) = dispatch.purpose {
                         let name = self.function(&path, &arguments)?;
@@ -473,9 +467,8 @@ impl Emitter<'_, '_> {
         ty: Id,
     ) -> Result<String> {
         match self.types.constant(witness, trait_name, index)? {
-            None => Ok(NEVER.into()),
-            Some(Held::Number(number)) => self.word(number),
-            Some(Held::Static(path)) => {
+            Held::Number(number) => self.word(number),
+            Held::Static(path) => {
                 let name = self.static_name(&path)?;
                 Ok(format!("{name}.get().cast::<{}>().read()", self.ty(ty)?))
             }

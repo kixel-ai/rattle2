@@ -51,6 +51,19 @@ fn constructs_without_a_rule() {
     );
 }
 
+/// Only the arm of a `with_witness` can be one that nothing reaches.
+#[test]
+fn a_witness_of_another_trait() {
+    for body in ["call method t1.A::Named.0()", "read_constant t1.A::Named.0"] {
+        let mir = format!(
+            r#"fn f(_0: u32) -> u32 {{ term t0 = u32 term t1 = impl "A::other" _0 = {body} return _0 }}
+            impl "A::other" {{ trait A::Other term t0 = u32 part t0 }}"#
+        );
+        let error = mir2rs::translate(&mir, &["f".to_string()]).expect_err(body);
+        assert!(error.contains("is of another trait"), "{body}: {error}");
+    }
+}
+
 /// Rattle shares one body between all of its types. We would write one for each, and never end.
 #[test]
 fn a_function_that_calls_itself_with_ever_larger_types() {

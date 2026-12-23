@@ -2,7 +2,7 @@
 
 use crate::layout::{Layout, Width};
 use crate::syntax::{Callee, Format, Generics, ImplConstant, Int, Program, Statement, Term, Ty};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Rattle's own heap, whose place Rust's allocator takes. A program's `global::extern-allocate` and the like call it,
@@ -63,6 +63,8 @@ pub struct Types<'p> {
     nesting: Vec<usize>,
     ids: HashMap<Type, Id>,
     environments: HashMap<Id, Rc<Environment>>,
+    /// The functions that `arms::fits` found to use each witness as one of its own trait.
+    pub fits: HashSet<crate::emit::Instance>,
     /// What `in_rattle` found.
     same: HashMap<Id, Id>,
     pub(crate) layouts: HashMap<(Id, Width), Rc<Layout>>,
@@ -88,6 +90,7 @@ impl<'p> Types<'p> {
             ids: HashMap::new(),
             environments: HashMap::new(),
             same: HashMap::new(),
+            fits: HashSet::new(),
             layouts: HashMap::new(),
         }
     }
@@ -364,41 +367,32 @@ impl<'p> Types<'p> {
         Ok(&self.implementation(witness, 0)?.0.trait_name)
     }
 
-    /// The function that a method is, with its arguments, or `None` if the witness is of another trait.
+    /// The function that a method is, with its arguments.
     pub fn method(
         &mut self,
         witness: Id,
         trait_name: &str,
         index: usize,
         more: &[Id],
-    ) -> Result<Option<(String, Vec<Id>)>> {
+    ) -> Result<(String, Vec<Id>)> {
         let (it, environment) = self.implementation(witness, 0)?;
         if it.trait_name != trait_name {
-            return Ok(None);
+            return Err(format!("{} is of another trait", self.name(witness)));
         }
         let (name, own) = it
             .methods
             .get(index)
             .ok_or(format!("{} has no method {index}", self.name(witness)))?;
-        Ok(Some((
-            name.clone(),
-            [&pick(&environment, own)?[..], more].concat(),
-        )))
+        Ok((name.clone(), [&pick(&environment, own)?[..], more].concat()))
     }
 
-    /// `None` is as for `method`.
-    pub fn constant(
-        &mut self,
-        witness: Id,
-        trait_name: &str,
-        index: usize,
-    ) -> Result<Option<Held>> {
+    pub fn constant(&mut self, witness: Id, trait_name: &str, index: usize) -> Result<Held> {
         let (it, _) = self.implementation(witness, 0)?;
         let Type::Witness(_, arguments) = self.get(witness).clone() else {
             unreachable!("only a witness has an impl");
         };
         if it.trait_name != trait_name {
-            return Ok(None);
+            return Err(format!("{} is of another trait", self.name(witness)));
         }
         let argument = |parameter: usize| {
             arguments
@@ -408,12 +402,12 @@ impl<'p> Types<'p> {
         };
         match it.constants.get(index) {
             None => Err(format!("{} has no constant {index}", self.name(witness))),
-            Some(ImplConstant::Static(name)) => Ok(Some(Held::Static(name.clone()))),
+            Some(ImplConstant::Static(name)) => Ok(Held::Static(name.clone())),
             Some(ImplConstant::Forwarded(parameter, trait_name, index)) => {
                 self.constant(argument(*parameter)?, trait_name, *index)
             }
             Some(ImplConstant::Parameter(parameter)) => match self.get(argument(*parameter)?) {
-                Type::Const(number) => Ok(Some(Held::Number(*number))),
+                Type::Const(number) => Ok(Held::Number(*number)),
                 _ => Err(format!("t{parameter} isn't a number")),
             },
         }

@@ -340,7 +340,7 @@ It found four bugs in `mir2rs`, all fixed, each with a [test](mir2rs/tests/runs.
 
 - **Wrong answers**: a program's own `#[global_allocator]` was ignored, and Rust's used instead.
 - **Endless work**: a type's name could double with each level, and a function could need a copy for each of endlessly many types. The first now has a bound, and the second is refused.
-- **Refused for nothing**: a call that no type can reach, through another trait's `impl`. It now aborts.
+- **Refused for nothing**: a `dyn` whose code is written for each table that could be behind it, also calls what only some of them have. The others are now left out.
 
 ## The comb filter
 

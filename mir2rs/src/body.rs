@@ -1,6 +1,7 @@
 //! Writes a function's body as Rust. `logic/semantics/denotation/src` in Rattle says what each statement does.
 
-use crate::emit::{Dispatch, Emitter, Method, NEVER, Purpose, number};
+use crate::arms;
+use crate::emit::{Dispatch, Emitter, Method, Purpose, number};
 use crate::ops::{self, Scalar};
 use crate::syntax::*;
 use crate::types::{Environment, Id, Result, Type, lookup};
@@ -237,14 +238,11 @@ impl Body<'_, '_, '_> {
                     values.push(value);
                     types.push(ty);
                 }
-                let value = match self.callee(callee, &types, result)? {
-                    None => NEVER.into(),
-                    Some((name, table)) => {
-                        values.splice(0..0, table);
-                        format!("{name}({})", values.join(", "))
-                    }
-                };
-                self.set(*local, &value);
+                let (name, table) = self.callee(callee, &types, result)?;
+                if let Some(table) = table {
+                    values.insert(0, table);
+                }
+                self.set(*local, &format!("{name}({})", values.join(", ")));
             }
             Statement::ReadConstant(local, witness, trait_name, index) => {
                 let ty = self.local(*local)?;
@@ -401,6 +399,10 @@ impl Body<'_, '_, '_> {
             self.emitter
                 .types
                 .add_terms(&opened.terms, &mut self.environment, 0);
+            if !arms::fits(self.emitter.types, &opened.body, &self.environment) {
+                self.environment.truncate(outer_terms);
+                continue;
+            }
             self.check_terms()?;
             self.add_locals(variables)?;
             self.line(&format!("{id} => {{"));
@@ -539,14 +541,14 @@ impl Body<'_, '_, '_> {
             .collect()
     }
 
-    /// What to call, and a table to give it first. It is `None` for what is [`NEVER`] called.
+    /// What to call, and a table to give it first.
     fn callee(
         &mut self,
         callee: &Callee,
         parameters: &[Id],
         result: Id,
-    ) -> Result<Option<(String, Option<String>)>> {
-        Ok(Some(match callee {
+    ) -> Result<(String, Option<String>)> {
+        Ok(match callee {
             Callee::Function(path, arguments) => {
                 let arguments = self.known(arguments)?;
                 (self.emitter.function(path, &arguments)?, None)
@@ -556,10 +558,7 @@ impl Body<'_, '_, '_> {
                 match self.generic(witness)? {
                     Witness::Known(witness) => {
                         let types = &mut self.emitter.types;
-                        let found = types.method(witness, trait_name, *index, &more)?;
-                        let Some((path, arguments)) = found else {
-                            return Ok(None);
-                        };
+                        let (path, arguments) = types.method(witness, trait_name, *index, &more)?;
                         (self.emitter.function(&path, &arguments)?, None)
                     }
                     Witness::Table(pointer, part) => {
@@ -590,7 +589,7 @@ impl Body<'_, '_, '_> {
                     None,
                 )
             }
-        }))
+        })
     }
 
     // ---- Values
@@ -867,10 +866,8 @@ impl Body<'_, '_, '_> {
             });
             return Ok(format!("{name}({pointer})"));
         }
-        Ok(match self.callee(callee, &[], unit)? {
-            None => NEVER.into(),
-            Some((name, _)) => format!("{name} as *const () as *mut u8"),
-        })
+        let (name, _) = self.callee(callee, &[], unit)?;
+        Ok(format!("{name} as *const () as *mut u8"))
     }
 
     // ---- Places

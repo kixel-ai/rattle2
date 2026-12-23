@@ -260,24 +260,33 @@ fn a_program_can_have_its_own_allocator() {
 
 /// Both tables are of the trait `D`, but only `A::Two` has a part of the trait that the body calls.
 #[test]
-fn a_body_is_also_written_for_a_table_with_a_part_of_another_trait() {
-    let mir = r#"
-        fn f(_0: bool) -> u32 {
+fn an_arm_for_a_part_of_another_trait_is_left_out() {
+    // The part's method, here and in a function that takes the part, and its constant.
+    for body in [
+        "_2 = call method t4.A::Named.0()",
+        "_2 = call helper<t4>()",
+        "_2 = read_constant t4.A::Named.0",
+    ] {
+        let mir = format!(
+            r#"
+        fn f(_0: bool) -> u32 {{
             term t0 = u32 term t1 = impl "A::One" term t2 = impl "A::Two" let _1: non_null let _2: u32
             _1 = table_pointer t1
-            cond _0 { _1 = table_pointer t2 }
-            cond _0 { with_witness _1: D as t3 { term t4 = part t3.1 _2 = call method t4.A::Named.0() } }
+            cond _0 {{ _1 = table_pointer t2 }}
+            cond _0 {{ with_witness _1: D as t3 {{ term t4 = part t3.1 {body} }} }}
             return _2
-        }
-        fn seven() -> u32 { return 7:u32 }
-        impl "A::One" { trait D term t0 = u32 term t1 = impl "A::other" part t0 part t1 }
-        impl "A::Two" { trait D term t0 = u32 term t1 = impl "A::named" part t0 part t1 }
-        impl "A::other" { trait A::Other term t0 = u32 part t0 }
-        impl "A::named" { trait A::Named term t0 = u32 part t0 method seven }"#;
-    let main = r#"println!("{} {}", mir::f(true), mir::f(false));"#;
-    assert_eq!(run(mir, &["f"], main), "7 0\n");
-    let text = mir2rs::translate(mir, &["f".to_string()]).expect("a translation");
-    assert!(text.contains("_2 = rt::abort();"), "it has to stop: {text}");
+        }}
+        fn helper<t0>() -> u32 {{ let _0: u32 _0 = call method t0.A::Named.0() return _0 }}
+        fn seven() -> u32 {{ return 7:u32 }}
+        static "S": u32 {{ initial 7:u32 }}
+        impl "A::One" {{ trait D term t0 = u32 term t1 = impl "A::other" part t0 part t1 }}
+        impl "A::Two" {{ trait D term t0 = u32 term t1 = impl "A::named" part t0 part t1 }}
+        impl "A::other" {{ trait A::Other term t0 = u32 part t0 }}
+        impl "A::named" {{ trait A::Named term t0 = u32 part t0 constant static "S" method seven }}"#
+        );
+        let main = r#"println!("{} {}", mir::f(true), mir::f(false));"#;
+        assert_eq!(run(&mir, &["f"], main), "7 0\n", "{body}");
+    }
 }
 
 /// Each of these names the one before it twice, so the last one's name has 2^20 of the first's.

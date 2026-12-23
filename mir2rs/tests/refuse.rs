@@ -763,6 +763,11 @@ fn what_a_type_derives() {
         derives(byte, "variant(u8)", &own("std::fmt::Debug")),
         "Clone, PartialEq, Eq"
     );
+    // As a macro writes it.
+    assert_eq!(
+        derives(byte, "variant(u8)", &own("PartialEq < T >")),
+        "Clone, Debug"
+    );
     assert_eq!(
         derives(byte, "variant(u8)", &own("Clone")),
         "Debug, PartialEq, Eq"
@@ -1213,6 +1218,12 @@ fn other_crates() {
         mir.contains("::real::d::g({ let it = a0; core::slice::from_raw_parts_mut("),
         "{mir}"
     );
+    // Rust would take a `Vec` of anything here, and count its room in other elements.
+    let files = with("u32", "t3").expect("a buffer");
+    let given = files
+        .iter()
+        .any(|(_, text)| text.contains("rt::vec_parts::<u8>(result)"));
+    assert!(given);
     for (parameter, result, message) in [
         (
             "non_null",

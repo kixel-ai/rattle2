@@ -450,16 +450,23 @@ impl Emitter<'_, '_> {
 
         // The crate's own comparison may be another one than Rust would derive.
         let name = short(path);
+        // The source may have spaces around these, and what a macro writes does.
+        let last = |text: &str| {
+            let path = text.split('<').next().unwrap_or_default();
+            path.rsplit("::")
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
         for it in &self.interface.impls {
-            let ty = it.type_text.split('<').next().unwrap_or_default();
-            if ty.rsplit("::").next() != Some(&name) {
+            if last(&it.type_text) != name {
                 continue;
             }
-            let of = it.trait_text.split('<').next().unwrap_or_default();
-            match of.rsplit("::").next() {
-                Some("PartialEq" | "Eq") => (traits.partial_eq, traits.eq) = (false, false),
-                Some("Clone") => traits.clone = false,
-                Some("Debug") => traits.debug = false,
+            match last(&it.trait_text).as_str() {
+                "PartialEq" | "Eq" => (traits.partial_eq, traits.eq) = (false, false),
+                "Clone" => traits.clone = false,
+                "Debug" => traits.debug = false,
                 _ => {}
             }
         }

@@ -93,7 +93,8 @@ value-ghost|mir2rs|refuse|debug|boundary.rs|ghosts: shape.ghosts.clone()|ghosts:
 value-equal|mir2rs|refuse|debug|boundary.rs|(traits.partial_eq, traits.eq) = (false, false)|traits.eq = false|what_a_type_derives
 value-shared|mir2rs|refuse|debug|surface.rs|return Ok(!is_shared|return Ok(is_shared == is_shared|references_to_structs_that_rust_lays_out_itself
 tuple-field|boundary|values|debug|surface.rs|"all.f{index}"|"all.f{}", index ^ 1|mismatched types
-vec-elements|boundary|values|asan|surface.rs|let items = match self.is_exact(element, own)? {|let items = match true {|AddressSanitizer
+vec-elements|boundary|values|asan|surface.rs|let (item, items) = match self.is_exact(element, own)? {|let (item, items) = match true {|AddressSanitizer
+vec-named|mir2rs|refuse other_crates|debug|surface.rs|rt::vec_parts::<{item}>({items})|rt::vec_parts({items})|assertion failed: given
 vec-room|mir2rs|refuse|debug|surface.rs|it.size == 0|it.size == 1|elements_without_room
 callback-field|boundary|values|debug|boundary.rs|"a1.f{at}"|"a1.f0"|mismatched types
 stand-in-slice|mir2rs|refuse|debug|boundary.rs|Surface::Slice { .. } => Err("nothing says how long its slice lives".into()),||other_crates

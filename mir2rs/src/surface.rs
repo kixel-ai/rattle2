@@ -930,19 +930,20 @@ impl Emitter<'_, '_> {
     fn vec_incoming(&mut self, element: &Surface, id: Id, value: &str) -> Result<String> {
         let [ty, header, global] = self.vec_types(id)?;
         let own = self.argument(id, 0)?;
-        let items = match self.is_exact(element, own)? {
+        // A stand-in may give another `Vec` than MIR's, and the element's name here makes rustc say so.
+        let (item, items) = match self.is_exact(element, own)? {
             true => {
                 self.wrap(element, own);
-                value.to_string()
+                (element.rust(), value.to_string())
             }
-            false => format!(
-                "{value}.into_iter().map(|it| {}).collect::<Vec<{}>>()",
-                self.incoming(element, own, "it")?,
-                self.ty(own)?
-            ),
+            false => {
+                let it = self.incoming(element, own, "it")?;
+                let items = format!("{value}.into_iter().map(|it| {it}).collect::<Vec<_>>()");
+                (self.ty(own)?, items)
+            }
         };
         Ok(format!(
-            "{{ let (block, capacity, len) = rt::vec_parts({items}); \
+            "{{ let (block, capacity, len) = rt::vec_parts::<{item}>({items}); \
              {ty} {{ f0: {header} {{ f0: block, f1: capacity, f2: len }}, f1: {global} {{}} }} }}"
         ))
     }

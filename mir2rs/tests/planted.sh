@@ -63,6 +63,8 @@ bitmask|boundary|interpreter|debug|rt.rs|test(lanes[lane])|!test(lanes[lane])|le
 select|kongest|interpreter|debug|body.rs|({condition}, {a}, {b})|({condition}, {b}, {a})|left == right
 wide|boundary kongest|interpreter|armv7|emit.rs|int.bits() == 128|int.bits() == 256|another alignment
 wide-slice|mir2rs|refuse|debug|surface.rs|ends_with("128")|ends_with("256")|it has another alignment
+fold-names|mir2rs|runs|debug|fold.rs|classes[it]|classes[it] * 0|only_what_does_the_same_is_there_once
+fold-callees|boundary|interpreter|debug|fold.rs|classes[it]|if items[it].text.starts_with("pub unsafe fn") { 0 } else { classes[it] }|SIGABRT
 owned-linear|mir2rs|refuse|debug|boundary.rs|match (self.is_copy(id)?, &shape.drop)|match ([self.is_copy(id)?, shape.drop.is_none()].contains(&true), &shape.drop)|pub struct T
 '
 

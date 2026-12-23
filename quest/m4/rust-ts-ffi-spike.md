@@ -15,10 +15,6 @@ Prove the single-source MoQ pipeline end-to-end by exporting a real proven Rattl
 
 - [Export plain value structs, slice stand-ins, and richer boundary types in mir2rs](/quest/m4/mir2rs-rust2-boundary.md)
 
-## Related
-
-- [Deduplicate generic MIR functions in mir2rs to shrink WASM bundles](/quest/m4/mir2rs-generic-dedup.md)
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

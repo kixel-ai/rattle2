@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [53 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [55 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -220,9 +220,9 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
-- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
+- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work. Those that differ only in names [are written once](#size).
 - **Platforms**: little-endian ones with 64 bits, wasm32 and armv7. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones. Rust aligns a `u128` to 8 bytes on armv7 and Rattle to 16, so there we align it ourselves, and a function that takes a `&[u128]` doesn't compile.
-- **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them.
+- **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them. A crate that Cargo builds [for size](#size) has `#[inline]` for `#[inline(always)]`.
 
 It refuses anything else and names it, such as spawning a thread, files, the network and other system calls.
 
@@ -235,6 +235,24 @@ Some of its rules guard against Rust's own undefined behavior:
 - Rattle proved most arithmetic can't overflow, so on 64-bit machines it is `unchecked_add` and the like.
 - MIR may point anywhere as long as it doesn't read there, so an address is a `wrapping_add`. An `add` counted no fewer instructions.
 - Only a variable that might be read before it is written starts as zeros. `rustc` refuses the others if we are wrong.
+
+### Size
+
+What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, by `just size`:
+
+| | Before | Now | Now, gzipped | What it ports, and gzipped |
+|---|---|---|---|---|
+| [`moq_wire`](#wire-codecs) | 448,794 | 405,458 | 143,192 | 1,079,124 and 273,510 |
+| [`rangemap`](#ranges) | 88,794 | 47,095 | 15,839 | 68,954 and 19,348 |
+| [`wait`](#waiting-in-rust), with a channel | 7,823 | 7,779 | 3,570 | 15,989 and 6,044 |
+| [`slab`](#slabs), its store | 6,647 | 6,508 | 2,965 | 2,909 and 1,280 |
+
+moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be.
+
+- **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
+- **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, and there `swole` counts the same instructions as before, within 0.3%.
+
+A `BTreeMap` still has code of its own for each size of key and value. Checking arithmetic, which Rattle proved only for 64 bits, is another sixth of `moq_wire`.
 
 ## What safe Rust can call
 

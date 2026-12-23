@@ -282,10 +282,7 @@ pub type Order = (Rank, bool, bool, usize, Option<NodeName>, Key);
 /// may be sent, the next hop in use (`current`), the shorter path, the neighbour's Node ID, and its session.
 pub fn order(best: &Best, current: Option<Key>) -> Order
     ensures {
-        result ≡
-            ((best.now.offer.draining, record { field-0 = best.now.offer.priority }, best.now.offer.cost),
-             best.now.offer.marked, not (specs.is_via best.now.via current), length best.now.offer.path,
-             specs.last best.now.offer.path, best.now.via)
+        result ≡ specs.route_order best.now current
     }
 {
     let last = match best.offer.path.last() {

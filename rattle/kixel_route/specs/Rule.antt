@@ -11,7 +11,7 @@ from RattleOwnership.References use RefValue
 from Rattle.std.specs.Collections.BTree use BTreeMap, entries, has, lookup
 from Rattle.kixel_net.types use node-NodeId as NodeId
 from Rattle.kixel_route.types use
-    claim-Claim as Claim, offer-Hop as Hop, offer-NodeName as NodeName, offer-Offer as Offer
+    claim-Claim as Claim, offer-Best as Best, offer-Hop as Hop, offer-NodeName as NodeName, offer-Offer as Offer
 from RattleGenerated.Prelude use None, Option, Some, min
 from RattleIntegers.Integer use leb_ℤ, ltb_ℤ, pos, ℤ
 from native.Bool use eqb, leb, ltb
@@ -267,6 +267,14 @@ last (_ ∷ (next ∷ rest)) = last (next ∷ rest)
 abbrev pub is_via : ℕ → Option ℕ → Bool
 is_via _ None = false
 is_via via (Some current) = eqb current via
+
+-- How a candidate orders: its rank, whether it crossed a marked link, whether it isn't the one in use, its length, the
+-- neighbour, and the session with it.
+abbrev pub route_order : Best → (current : Option ℕ)
+    → (Bool × Reverse ℤ × ℕ) × Bool × Bool × ℕ × Option NodeName × ℕ
+route_order best current =
+    ((best.offer.draining, record { field-0 = best.offer.priority }, best.offer.cost),
+     best.offer.marked, not (is_via best.via current), length best.offer.path, last best.offer.path, best.via)
 
 abbrev pub joined : Claim → (route : Offer) → (Bool × Reverse ℤ × ℕ) × Bool
 joined claim route =

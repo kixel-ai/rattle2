@@ -1,0 +1,133 @@
+//! When the cache evicts, by the numbers of `moq-net`'s `model/cache.rs`: usage converges to the capacity by a debt that
+//! each write adds to, and what was read or written longer ago than the average goes first.
+
+/// A frame write outranks what was only inserted in the same tick, and a read outranks both.
+pub(crate) const WRITE_BOOST: u64 = 1;
+pub(crate) const READ_BOOST: u64 = 2;
+
+/// What a group counts for in the pool.
+#[derive(Clone, Copy)]
+pub(crate) struct Weight {
+    pub cost: u64,
+    pub kept: u64,
+    pub stamp: u64,
+    pub count: u64,
+}
+
+/// The sums over all groups.
+#[derive(Drop)]
+pub(crate) struct Pool {
+    capacity: u64,
+    used: u64,
+    /// What eviction spares: live edges and pinned groups.
+    kept: u64,
+    /// When the others were used, and how many they are.
+    stamps: u128,
+    count: u64,
+    tick: u64,
+}
+
+impl Pool {
+    #[total]
+    pub fn new(capacity: u64) -> Pool
+        ensures { (result.used ≡ 0) × (result.kept ≡ 0) × (result.stamps ≡ 0) × (result.count ≡ 0) }
+    {
+        Pool { capacity, used: 0, kept: 0, stamps: 0, count: 0, tick: 0 }
+    }
+
+    #[total]
+    pub fn used(&self) -> u64
+        ensures { result ≡ self.now.used }
+    {
+        self.used
+    }
+
+    #[total]
+    pub fn kept(&self) -> u64 {
+        self.kept
+    }
+
+    #[total]
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    #[total]
+    pub fn advance(&mut self, tick: u64)
+        ensures { self.new ≡ record self.old { tick = max self.old.tick tick } }
+    {
+        self.tick = self.tick.max(tick);
+    }
+
+    #[total]
+    pub fn resize(&mut self, capacity: u64)
+        ensures { self.new ≡ record self.old { capacity = capacity } }
+    {
+        self.capacity = capacity;
+    }
+
+    /// One group counts for `new` instead of `old`. False, and nothing changes, if all would cost 2^64 or more.
+    #[total]
+    pub fn change(&mut self, old: Weight, new: Weight) -> bool
+        requires { specs.MayChange self.old old new }
+        ensures fits { new.cost ≤ old.cost → result ≡ true }
+        ensures sums {
+            cond result
+                ((self.new.used + old.cost ≡ self.old.used + new.cost)
+                    × (self.new.kept + old.kept ≡ self.old.kept + new.kept)
+                    × (self.new.stamps + old.stamp ≡ self.old.stamps + new.stamp)
+                    × (self.new.count + old.count ≡ self.old.count + new.count))
+                (self.new ≡ self.old)
+        }
+    {
+        let Some(used) = (self.used - old.cost).checked_add(new.cost) else { return false };
+        self.used = used;
+        self.kept = self.kept - old.kept + new.kept;
+        self.stamps = self.stamps - old.stamp as u128 + new.stamp as u128;
+        self.count = self.count - old.count + new.count;
+        true
+    }
+
+    /// The capacity, or what eviction spares if that is more.
+    #[total]
+    fn target(&self) -> u64 {
+        self.capacity.max(self.kept)
+    }
+
+    #[total]
+    pub fn excess(&self) -> u64 {
+        self.used.saturating_sub(self.target())
+    }
+
+    #[total]
+    pub fn reclaimable(&self) -> u64 {
+        self.used.saturating_sub(self.kept)
+    }
+
+    /// The current tick, with what outranks others in the same one.
+    #[total]
+    pub fn stamp(&self, boost: u64) -> u64 {
+        self.tick.saturating_mul(4).saturating_add(boost)
+    }
+
+    #[total]
+    pub fn average(&self) -> Option<u64> {
+        if self.count == 0 {
+            return None;
+        }
+        Some(u64::try_from(self.stamps / self.count as u128).unwrap_or(u64::MAX))
+    }
+
+    /// The debt after a write of `written` bytes: `written * used / target` more, which is slightly more than was
+    /// written, and twice that if the track's content is `stale`. None at all within the target.
+    #[total]
+    pub fn owed(&self, debt: u64, written: u64, stale: bool) -> u64 {
+        if self.used <= self.target() {
+            return 0;
+        }
+        let product = written as u128 * self.used as u128;
+        let accrued = u64::try_from(product / self.target().max(1) as u128).unwrap_or(u64::MAX);
+        let more = if stale { accrued.saturating_mul(2) } else { accrued };
+        debt.saturating_add(more).min(self.reclaimable())
+    }
+}

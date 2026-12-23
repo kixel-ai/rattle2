@@ -8,7 +8,7 @@ from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, 
 from Rattle.core.types use cmp-Reverse as Reverse
 from Rattle.kixel_net.types use node-NodeId as NodeId
 from Rattle.kixel_route.specs.Rule use
-    Floors, Link, adopted, claim_order, exported, extend, knows, node_cmp, over, rank_cmp
+    Floors, Link, adopted, claim_order, exported, extend, knows, node_cmp, over, rank_cmp, route_order
 from Rattle.kixel_route.types use
     claim-Attr as Attr, claim-Claim as Claim, offer-Hop as Hop, offer-NodeName as NodeName, offer-Offer as Offer
 from RattleGenerated.Prelude use None, Option, Some
@@ -17,7 +17,7 @@ from RattleOwnership.References use RefValue
 from native.Bool use ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
-from std.List use List, []
+from std.List use List, [], ◌∷◌
 
 abbrev pub named : ℕ → NodeId
 named id = record { id = id }
@@ -58,16 +58,35 @@ first_of Greater _ other = other
 first_of Less one _ = one
 first_of Equal one _ = one
 
--- As `order` does, with no next hop in use: by rank, mark, length and the neighbour.
+-- The route as its neighbour offered it, without the hop that the node adds.
+abbrev pub before_last : List Hop → List Hop
+before_last [] = []
+before_last (_ ∷ []) = []
+before_last (hop ∷ (next ∷ rest)) = hop ∷ before_last (next ∷ rest)
+
+abbrev pub ordered : (from : NodeName) → Offer → (Bool × Reverse ℤ × ℕ) × Bool × Bool × ℕ × Option NodeName × ℕ
+ordered from it = route_order (record { via = from.relay.id; offer = record it { path = before_last it.path } }) None
+
+abbrev pub last_cmp : Option NodeName → Option NodeName → Ordering
+last_cmp None None = Equal
+last_cmp None (Some _) = Less
+last_cmp (Some _) None = Greater
+last_cmp (Some one) (Some other) = node_cmp one other
+
+-- Field by field, as Rust compares tuples.
+abbrev pub routes_cmp : (one other : (Bool × Reverse ℤ × ℕ) × Bool × Bool × ℕ × Option NodeName × ℕ) → Ordering
+routes_cmp one other =
+    and_then (rank_cmp one.0.0 one.0.1.field-0 one.0.2 other.0.0 other.0.1.field-0 other.0.2)
+      (and_then (bool_cmp one.1 other.1)
+        (and_then (bool_cmp one.2 other.2)
+          (and_then (nat_cmp one.3 other.3) (and_then (last_cmp one.4 other.4) (nat_cmp one.5 other.5)))))
+
+-- What `order` puts first, with no next hop in use.
 abbrev pub choose : (from : NodeName) → Option Offer → (from' : NodeName) → Option Offer → Option Offer
 choose _ None _ other = other
 choose _ (Some one) _ None = Some one
 choose from (Some one) from' (Some other) =
-    Some (first_of
-      (and_then (rank_cmp one.draining one.priority one.cost other.draining other.priority other.cost)
-        (and_then (bool_cmp one.marked other.marked)
-          (and_then (nat_cmp (length one.path) (length other.path)) (node_cmp from from'))))
-      one other)
+    Some (first_of (routes_cmp (ordered from one) (ordered from' other)) one other)
 
 -- ---- Claims
 

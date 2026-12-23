@@ -1,0 +1,92 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.slab.crate.given use
+    cache-impl-Cache-close-given, cache-impl-Cache-evict-given, cache-impl-Cache-expire-given,
+    cache-impl-Cache-forget-given, cache-impl-Cache-pay-given, cache-impl-Cache-make_room-given,
+    cache-impl-Cache-resize-given, store-impl-StreamSlab-trim-given, store-impl-StreamSlab-reuse-given
+from Rattle.slab.specs use Accounts, AllOut, Follows, Spares, SparesEdges, Unmoved, pieces_of
+from RattleGenerated.Prelude use [], length, min, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub store-impl-StreamSlab-trim {𝓁} : store-impl-StreamSlab-trim-given {𝓁, _}
+store-impl-StreamSlab-trim = record { slabs = λ now. Follows now.args.self.old.slabs [] now.self.old.slabs; }
+
+abbrev pub store-impl-StreamSlab-reuse {𝓁} : store-impl-StreamSlab-reuse-given {𝓁, _}
+store-impl-StreamSlab-reuse = record {
+  reuse = λ now. record {
+    keeps : Follows now.args.self.old.slabs [] now.self.old.slabs;
+    size : now.self.old.size ≡ now.args.self.old.size;
+  };
+  reuse-measure = λ now. length now.self.free;
+}
+
+abbrev pub cache-impl-Cache-evict {𝓁} : cache-impl-Cache-evict-given {𝓁, _}
+cache-impl-Cache-evict = record {
+  pieces = λ now.
+      let others = pieces_of now.self.old.arena.groups in
+      record {
+        out : Accounts now.self.old.store.slabs (λ _. 0) (now.pieces ++ others);
+        stays : Unmoved now.args.self.old.store.slabs now.self.old.store.slabs others;
+      };
+  pieces-measure = λ now. length now.pieces;
+}
+
+abbrev pub cache-impl-Cache-close {𝓁} : cache-impl-Cache-close-given {𝓁, _}
+cache-impl-Cache-close = record {
+  closed = λ now. AllOut now.self.old.store.slabs now.self.old.arena.groups;
+  closed-measure = λ now. length now.order;
+}
+
+abbrev pub cache-impl-Cache-expire {𝓁} : cache-impl-Cache-expire-given {𝓁, _}
+cache-impl-Cache-expire = record {
+  scan = λ now. record {
+    held : AllOut now.self.old.store.slabs now.self.old.arena.groups;
+    spares :
+      SparesEdges now.args.self.old.store.slabs now.args.self.old.arena.groups now.self.old.store.slabs now.self.old.arena.groups;
+    few : now.gone + now.left ≤ now.args.scan;
+  };
+  scan-measure = λ now. now.left;
+}
+
+abbrev pub cache-impl-Cache-pay {𝓁} : cache-impl-Cache-pay-given {𝓁, _}
+cache-impl-Cache-pay = record {
+  entries = λ now. record {
+    held : AllOut now.self.old.store.slabs now.self.old.arena.groups;
+    spares :
+      Spares now.args.self.old.store.slabs now.args.self.old.arena.groups now.self.old.store.slabs now.self.old.arena.groups;
+    paid : now.self.old.arena.pool.used + now.paid ≡ now.args.self.old.arena.pool.used;
+    tracks : length now.self.old.tracks ≡ length now.args.self.old.tracks;
+  };
+  entries-measure = λ now. now.entries;
+}
+
+-- A round in which anyone paid leaves less, and one in which nobody did is the last.
+abbrev pub cache-impl-Cache-resize {𝓁} : cache-impl-Cache-resize-given {𝓁, _}
+cache-impl-Cache-resize = record {
+  rounds = λ now. record {
+    held : AllOut now.self.old.store.slabs now.self.old.arena.groups;
+    spares :
+      Spares now.args.self.old.store.slabs now.args.self.old.arena.groups now.self.old.store.slabs now.self.old.arena.groups;
+    few : now.payers ≤ length now.self.old.tracks;
+  };
+  rounds-measure = λ now. now.self.arena.pool.used + min now.payers 1;
+  tracks = λ now. record {
+    held : AllOut now.self.old.store.slabs now.self.old.arena.groups;
+    spares :
+      Spares now.args.self.old.store.slabs now.args.self.old.arena.groups now.self.old.store.slabs now.self.old.arena.groups;
+    few : now.payers ≤ now.track;
+    inside : now.track ≤ length now.self.old.tracks;
+    paid : now.self.old.arena.pool.used + min now.payers 1 ≤ now.self-initial.old.arena.pool.used;
+  };
+  tracks-measure = λ now. length now.self.tracks - now.track;
+}
+
+abbrev pub cache-impl-Cache-make_room {𝓁} : cache-impl-Cache-make_room-given {𝓁, _}
+cache-impl-Cache-make_room = record {
+  mark = λ _. 0 ≤ 0;
+  mark-measure = λ now. now.mark-end - now.mark-counter;
+  slots-then-in_use-slabs = λ now. AllOut now.self.old.store.slabs now.self.old.arena.groups;
+}
+
+abbrev pub cache-impl-Cache-forget {𝓁} : cache-impl-Cache-forget-given {𝓁, _}
+cache-impl-Cache-forget = record { entries = λ _. 0 ≤ 0; entries-measure = λ now. length now.order; }

@@ -1,0 +1,178 @@
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌,
+    ◌⊎◌
+from Rattle.slab.types use
+    arena-Frames, arena-Group, arena-Meta, policy-Pool, policy-Weight, store-Slab, store-SliceRef
+from RattleOwnership.References use MutValue
+from native.Bool use ltb
+from native.List use get_elem?, set
+
+-- ---- Pieces
+
+-- A piece lies in the published front of its slab.
+abbrev pub Held : List store-Slab → store-SliceRef → Type 0
+Held slabs piece = (slab : store-Slab) × (get_elem? slabs piece.slab ≡ Some slab) × (piece.offset + piece.len ≤ slab.published)
+
+abbrev pub All : (store-SliceRef → Type 0) → List store-SliceRef → Type 0
+All _ [] = ⊤
+All Holds (piece ∷ rest) = Holds piece × All Holds rest
+
+abbrev pub AllHeld : List store-Slab → List store-SliceRef → Type 0
+AllHeld slabs = All (Held slabs)
+
+-- What a piece reads.
+abbrev pub cut : store-SliceRef → Option store-Slab → List ℕ
+cut _ None = []
+cut piece (Some slab) = take piece.len (drop piece.offset slab.bytes)
+
+abbrev pub content : List store-Slab → store-SliceRef → List ℕ
+content slabs piece = cut piece (get_elem? slabs piece.slab)
+
+-- How many of the pieces are of one slab.
+abbrev pub readers_of : ℕ → List store-SliceRef → ℕ
+readers_of _ [] = 0
+readers_of slab (piece ∷ rest) = cond (eqb piece.slab slab) 1 0 + readers_of slab rest
+
+-- ---- Who reads
+
+-- These pieces are out, and callers have lost so many more of each slab. Its count is exactly those.
+abbrev pub Accounts : List store-Slab → (ℕ → ℕ) → List store-SliceRef → Type 0
+Accounts slabs lost pieces =
+    ((i : ℕ) (slab : store-Slab) → get_elem? slabs i ≡ Some slab → readers_of i pieces + lost i ≡ slab.readers)
+    × ((i : ℕ) → length slabs ≤ i → lost i ≡ 0)
+    × AllHeld slabs pieces
+
+-- Each of the pieces reads the same bytes as before.
+abbrev pub Unmoved : List store-Slab → List store-Slab → List store-SliceRef → Type 0
+Unmoved old new = All (λ piece. content new piece ≡ content old piece)
+
+-- If all pieces that are out were accounted for, then so they are after a step that adds those in `added`, and the
+-- others didn't move. This is for any list of pieces, so for the ones that the callers have.
+abbrev pub Follows : List store-Slab → List store-SliceRef → List store-Slab → Type 0
+Follows old added new =
+    (lost : ℕ → ℕ) (pieces : List store-SliceRef)
+    → Accounts old lost pieces → Accounts new lost (added ++ pieces) × Unmoved old new pieces
+
+-- ---- Room
+
+-- This slab takes `need` more bytes and one more reader.
+abbrev pub Ready : List store-Slab → ℕ → ℕ → Type 0
+Ready slabs index need =
+    (slab : store-Slab) × (get_elem? slabs index ≡ Some slab) × (slab.published + need ≤ length slab.bytes)
+        × (slab.readers + 1 < 2 ^ 32)
+
+-- ---- What a group counts for
+
+-- Eviction spares a track's newest group, and those with a pin.
+abbrev pub kept : arena-Meta → Bool
+kept meta = cond meta.edge true (ltb 0 meta.pins)
+
+abbrev pub nothing : policy-Weight
+nothing = record { cost = 0; kept = 0; stamp = 0; count = 0 }
+
+abbrev pub weight : arena-Meta → policy-Weight
+weight meta =
+    cond (kept meta)
+      (record { cost = meta.cost; kept = meta.cost; stamp = 0; count = 0 })
+      (record { cost = meta.cost; kept = 0; stamp = meta.stamp; count = 1 })
+
+abbrev pub weighs : arena-Group → policy-Weight
+weighs group = cond group.live (weight group.meta) nothing
+
+abbrev pub total : (policy-Weight → ℕ) → List arena-Group → ℕ
+total _ [] = 0
+total part (group ∷ rest) = part (weighs group) + total part rest
+
+abbrev pub Tallied : policy-Pool → List arena-Group → Type 0
+Tallied pool groups =
+    (pool.used ≡ total (λ w. w.cost) groups)
+    × (pool.kept ≡ total (λ w. w.kept) groups)
+    × (pool.stamps ≡ total (λ w. w.stamp) groups)
+    × (pool.count ≡ total (λ w. w.count) groups)
+
+abbrev pub Timed : List arena-Group → Type 0
+Timed groups = (i : ℕ) (group : arena-Group) → get_elem? groups i ≡ Some group → group.meta.stamp ≤ 2 ^ 64
+
+abbrev pub MayChange : policy-Pool → (old new : policy-Weight) → Type 0
+MayChange pool old new =
+    (old.cost ≤ pool.used) × (old.kept ≤ pool.kept) × (old.stamp ≤ pool.stamps) × (old.count ≤ pool.count)
+        × (pool.kept + old.cost ≤ pool.used + old.kept) × (new.kept ≤ new.cost)
+        × (pool.stamps + new.stamp < 2 ^ 128) × (pool.count + new.count < 2 ^ 64)
+
+-- ---- What a step does to the groups
+
+abbrev pub IsAt : List arena-Group → ℕ → arena-Meta → Type 0
+IsAt groups slot meta =
+    (group : arena-Group) × (get_elem? groups slot ≡ Some group) × (group.live ≡ true) × (group.meta ≡ meta)
+
+abbrev pub HasFrames : List arena-Group → ℕ → arena-Frames → Type 0
+HasFrames groups slot frames =
+    (group : arena-Group) × (get_elem? groups slot ≡ Some group) × (group.live ≡ true) × (group.frames ≡ frames)
+
+-- Only what the group in the slot counts for changed, if anything.
+abbrev pub Remet : List arena-Group → ℕ → List arena-Group → Type 0
+Remet old slot new =
+    (new ≡ old)
+    ⊎ ((group : arena-Group) × (meta : arena-Meta) × (get_elem? old slot ≡ Some group)
+        × (new ≡ set old slot (record group { meta = meta })))
+
+abbrev pub LendsFrames : (old new : List arena-Group) → ℕ → MutValue arena-Frames → Type 0
+LendsFrames old new slot frames =
+    (group : arena-Group) × (get_elem? old slot ≡ Some group) × (group.live ≡ true) × (group.frames ≡ frames.old)
+        × (new ≡ set old slot (record group { frames = frames.new }))
+
+-- The new group has no pieces yet, and is where there were none.
+abbrev pub Begun : (old new : List arena-Group) → Type 0
+Begun old new =
+    (group : arena-Group) × (group.frames.pieces ≡ [])
+        × ((new ≡ old ++ [ group ])
+          ⊎ ((slot : ℕ) × (before : arena-Group) × (get_elem? old slot ≡ Some before) × (before.live ≡ false)
+              × (before.frames.pieces ≡ []) × (new ≡ set old slot group)))
+
+-- A group that wasn't kept is gone, and its pieces with it.
+abbrev pub TakenFrom : (old new : List arena-Group) → ℕ → List store-SliceRef → Type 0
+TakenFrom old new slot pieces =
+    (group : arena-Group) × (gone : arena-Group) × (get_elem? old slot ≡ Some group) × (group.live ≡ true)
+        × (kept group.meta ≡ false) × (group.frames.pieces ≡ pieces) × (gone.live ≡ false) × (gone.frames.pieces ≡ [])
+        × (new ≡ set old slot gone)
+
+-- ---- The groups' pieces
+
+abbrev pub pieces_of : List arena-Group → List store-SliceRef
+pieces_of [] = []
+pieces_of (group ∷ rest) = group.frames.pieces ++ pieces_of rest
+
+-- The groups have all pieces that are out, and none was lost. So no slab that a group reads is used again, and one that
+-- none reads is.
+abbrev pub AllOut : List store-Slab → List arena-Group → Type 0
+AllOut slabs groups = Accounts slabs (λ _. 0) (pieces_of groups)
+
+-- What pieces read, one after another.
+abbrev pub contents : List store-Slab → List store-SliceRef → List ℕ
+contents _ [] = []
+contents slabs (piece ∷ rest) = content slabs piece ++ contents slabs rest
+
+-- A group's pieces read these bytes more at their end, and all others the same as before.
+abbrev pub Adds : List store-Slab → List store-SliceRef → List store-Slab → List store-SliceRef → List ℕ → Type 0
+Adds old before new after bytes =
+    (lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (before ++ others)
+    → Accounts new lost (after ++ others) × Unmoved old new others × (contents new after ≡ contents old before ++ bytes)
+
+-- Each of these groups is still there, and reads the same.
+abbrev pub SparesIf : (arena-Meta → Bool) → List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
+SparesIf spared slabs groups slabs' groups' =
+    (i : ℕ) (group : arena-Group) → get_elem? groups i ≡ Some group → spared group.meta ≡ true
+    → (get_elem? groups' i ≡ Some group) × Unmoved slabs slabs' group.frames.pieces
+
+-- And so are those that eviction spares.
+abbrev pub Spares : List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
+Spares = SparesIf kept
+
+-- Expiry spares only each track's newest group.
+abbrev pub SparesEdges : List store-Slab → List arena-Group → List store-Slab → List arena-Group → Type 0
+SparesEdges = SparesIf (λ meta. meta.edge)
+
+abbrev pub IsChunk : List store-Slab → List arena-Group → (slot index : ℕ) → List ℕ → Type 0
+IsChunk slabs groups slot index bytes =
+    (group : arena-Group) × (piece : store-SliceRef) × (get_elem? groups slot ≡ Some group)
+        × (get_elem? group.frames.pieces index ≡ Some piece) × (bytes ≡ content slabs piece)

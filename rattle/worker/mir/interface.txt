@@ -131,4 +131,28 @@ public_fn "worker::engine::impl-Engine::sequence" {
     on "Engine" "worker::engine::Engine"
     receiver "&self" "worker::engine::Engine"
     parameter "Reader" "worker::engine::Reader"
-    result "Option<u
+    result "Option<u64>"
+}
+public_fn "worker::engine::impl-Engine::taken" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "Option<u64>"
+}
+public_fn "worker::engine::impl-Engine::lost" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "Option<u64>"
+}
+public_fn "worker::engine::impl-Engine::done" {
+    on "Engine" "worker::engine::Engine"
+    receiver "&mut self" "worker::engine::Engine"
+    parameter "Reader" "worker::engine::Reader"
+    result "bool"
+}
+public_fn worker::cases::worker_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+crate slab

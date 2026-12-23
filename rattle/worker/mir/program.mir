@@ -30763,3 +30763,126 @@ type core::cell::UnsafeCell<t0> {
 
 type heap::local::Local {
     term t0 = raw_pointer
+    term t1 = const 98
+    term t2 = [t0; t1]
+    term t3 = heap::recent::Recent
+    term t4 = heap::lent::Lent
+    term t5 = heap::run::Run
+    variant(t2, raw_pointer, raw_pointer, raw_pointer, usize, t3, usize, usize, t4, t5)
+    order [9, 0, 5, 1, 2, 3, 4, 6, 7, 8]
+}
+
+type heap::page::Page {
+    term t0 = heap::queue::Link
+    variant(t0, raw_pointer, usize, raw_pointer, usize, raw_pointer, raw_pointer, usize, usize, raw_pointer, usize, usize, usize, bool, bool, bool, bool, bool, bool, usize)
+}
+
+type heap::stack::Block {
+    variant(raw_pointer)
+}
+
+type core::ops::range::Range<t0> {
+    variant(t0, t0)
+}
+
+type core::sync::atomic::plain::Atomic<t0> {
+    term t1 = core::cell::UnsafeCell<t0>
+    variant(t1)
+}
+
+type heap::alloc::kept::Kept {
+    term t0 = raw_pointer
+    term t1 = const 85
+    term t2 = [t0; t1]
+    variant(t2)
+}
+
+type heap::run::Run {
+    variant(raw_pointer, usize, raw_pointer, raw_pointer)
+}
+
+type heap::segment::Segment {
+    term t0 = heap::queue::Link
+    term t1 = heap::stack::Block
+    term t2 = usize
+    term t3 = const 7
+    term t4 = [t2; t3]
+    term t5 = heap::page::Page
+    term t6 = const 32
+    term t7 = [t5; t6]
+    variant(t0, t1, usize, usize, usize, usize, raw_pointer, usize, t4, t7, usize, bool)
+}
+
+type core::sync::atomic::Ordering {
+    variant()
+    variant()
+    variant()
+    variant()
+    variant()
+}
+
+type heap::recent::Recent {
+    term t0 = raw_pointer
+    term t1 = const 65
+    term t2 = [t0; t1]
+    term t3 = usize
+    term t4 = [t3; t1]
+    variant(t2, t4)
+}
+
+type heap::lent::Lent {
+    term t0 = usize
+    term t1 = const 8
+    term t2 = [t0; t1]
+    variant(raw_pointer, usize, usize, usize, usize, raw_pointer, t2, t2, usize, usize, usize)
+    order [6, 7, 0, 1, 2, 3, 4, 5, 8, 9, 10]
+}
+
+type heap::Ending {
+    variant()
+}
+
+type heap::shared::Shared {
+    term t0 = heap::vacant::Spares
+    variant(usize, raw_pointer, raw_pointer, t0)
+}
+
+type heap::vacant::Spares {
+    variant(raw_pointer, usize, usize, usize, usize, usize, raw_pointer)
+}
+
+type os::thread_local::ThreadLocal<t0> {
+    term t1 = os::thread_local::Slot<t0>
+    term t2 = core::cell::UnsafeCell<t1>
+    variant(t2)
+}
+
+type heap::queue::Link {
+    variant(raw_pointer, raw_pointer)
+}
+
+type heap::slots::Slots {
+    term t0 = raw_pointer
+    term t1 = const 4096
+    term t2 = [t0; t1]
+    variant(t2)
+}
+
+type os::thread_local::Slot<t0> {
+    term t1 = os::thread_local::Node
+    term t2 = core::option::Option<t0>
+    term t3 = core::cell::UnsafeCell<t2>
+    term t4 = core::option::Option<t3>
+    variant(t1, u32, t4, raw_pointer)
+}
+
+type os::thread_local::Node {
+    variant(raw_pointer, raw_pointer, raw_pointer, u64)
+}
+
+type os::thread_local::Registered {
+    term t0 = raw_pointer
+    term t1 = core::cell::UnsafeCell<t0>
+    variant(t1)
+}
+

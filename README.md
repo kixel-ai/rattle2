@@ -1458,7 +1458,7 @@ A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rat
 
 | `moq_wire` and the 6 crates below it, on NixOS with 64 cores, busy with other work | |
 |---|---|
-| The driver before `snek`, with nothing proven yet | 67 s |
+| Our first driver, with nothing proven yet | 67 s |
 | `snek`, with nothing proven yet | 28 s |
 | Nothing changed, here or in a second checkout | 0.5 to 0.8 s |
 | A trial of `moq_ietf`, the first and the second time | 17 s, 5 s |

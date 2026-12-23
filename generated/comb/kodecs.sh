@@ -53,12 +53,12 @@ asan)
 	nix develop --command "$root/mir2rs/tests/asan.sh" test --locked -p kodecs-opus -p kodecs-opus-harness --tests
 	;;
 sim | bench)
-	# The kernel filters into another slice, and a decoder in place.
-	{
-		echo 'kodecs-opus/benches/kernels.rs::kernel[comb_filter]'
-		printf 'kodecs-opus-harness/benches/opus.rs::%s\n' \
-			'decode[kodecs-opus/celt-fb-stereo]' 'decode[kodecs-opus/celt-fb-stereo/loss]' 'encode[kodecs-opus/celt-fb-stereo]'
-	} >"$copy.benchmarks"
+	# The kernel filters into another slice, and a decoder in place. A whole stream changes by less than its time varies.
+	echo 'kodecs-opus/benches/kernels.rs::kernel[comb_filter]' >"$copy.benchmarks"
+	if [ "$mode" = sim ]; then
+		printf 'kodecs-opus-harness/benches/opus.rs::%s\n' 'decode[kodecs-opus/celt-fb-stereo]' \
+			'decode[kodecs-opus/celt-fb-stereo/loss]' 'encode[kodecs-opus/celt-fb-stereo]' >>"$copy.benchmarks"
+	fi
 	nix develop .#bench --command swole "$mode" "$commit" --benchmarks "$copy.benchmarks" -- \
 		-p kodecs-opus -p kodecs-opus-harness --bench kernels --bench opus
 	;;

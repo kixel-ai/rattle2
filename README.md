@@ -270,9 +270,9 @@ comb::filter_in_place(&mut right, comb)?;
 
 | [`swole`](generated/comb/kodecs.sh), against today's `kodecs-opus` | Instructions | Time |
 |---|---|---|
-| `kernel/comb_filter`, 20 ms into another slice | 14,887 to 8,330 (-44%) | 413 to 308 ns (-26%) |
-| Decoding `celt-fb-stereo`, which filters in place | -0.7% | |
-| Encoding `celt-fb-stereo` | -0.7% | |
+| `kernel/comb_filter`, 20 ms into another slice | 14,887 to 8,330 (-44%) | 407 to 303 ns (-26%) |
+| Decoding `celt-fb-stereo`, which filters in place | -0.7% | No change that we can measure |
+| Encoding `celt-fb-stereo` | -0.7% | No change that we can measure |
 
 With no bounds checks to stop at, LLVM filters four samples at a time, in both the cross-fade and the rest. The filter was under 2% of the decoder's instructions, and takes about 38% fewer.
 

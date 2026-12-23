@@ -1,0 +1,117 @@
+-- Totals, as one slot changes.
+from Prim.Native.Nat use suc, zero
+from Rattle.moq_archive.specs.Keys use place
+from Rattle.moq_archive.specs.Loads use At, busy, held, holds, is, load, loads, total
+from Rattle.moq_archive.types use loader-Slot
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, drop, eqb, inl, inr, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub total-append : (of : loader-Slot → ℕ) (a b : List loader-Slot) → total of (a ++ b) ≡ total of a + total of b
+total-append of [] b = omega
+total-append of (x ∷ a) b = omega (total-append of a b)
+
+pub total_set : (of : loader-Slot → ℕ) (slots : List loader-Slot) (at : ℕ) (old new : loader-Slot) → get_elem? slots at ≡ Some old
+    → total of (set slots at new) + of old ≡ total of slots + of new
+total_set of [] at old new is = grind_qf only is
+total_set of (x ∷ rest) zero old new is = grind_qf (ap (λ o. o) is)
+total_set of (x ∷ rest) (suc at) old new is = omega (total_set of rest at old new is)
+
+pub total_removed : (of : loader-Slot → ℕ) (slots : List loader-Slot) (at : ℕ) (old : loader-Slot) → get_elem? slots at ≡ Some old
+    → total of (take at slots ++ drop (suc at) slots) + of old ≡ total of slots
+total_removed of [] at old is = grind_qf only is
+total_removed of (x ∷ rest) zero old is = grind_qf is
+total_removed of (x ∷ rest) (suc at) old is = omega (total_removed of rest at old is)
+
+pub total_at : (of : loader-Slot → ℕ) (slots : List loader-Slot) (at : ℕ) (slot : loader-Slot) → get_elem? slots at ≡ Some slot
+    → of slot ≤ total of slots
+total_at of slots at slot is = omega (total_removed of slots at slot is)
+
+-- With nothing held and nothing being read, nothing is used.
+pub nothing_used : (slots : List loader-Slot) → total busy slots ≡ 0 → total held slots ≡ 0 → total load slots ≡ 0
+nothing_used [] _ _ = refl
+nothing_used (slot ∷ rest) no_busy no_held =
+    let more = nothing_used rest (omega no_busy) (omega no_held) in
+    grind_qf (more, no_busy, no_held)
+
+-- One more slot that a scan passed.
+pub total_next : (of : loader-Slot → ℕ) (slots : List loader-Slot) (at : ℕ) (slot : loader-Slot) → get_elem? slots at ≡ Some slot
+    → total of (take (at + 1) slots) ≡ total of (take at slots) + of slot
+total_next of slots at slot is = ap (total of) (take_next slots at is) ∙ total-append of (take at slots) [ slot ] ∙ omega
+
+-- What a change of one slot does to every total.
+abbrev pub Moves : (from to : List loader-Slot) (was slot : loader-Slot) → Type 0
+Moves from to was slot = (of : loader-Slot → ℕ) → total of to + of was ≡ total of from + of slot
+
+abbrev pub Loses : (from to : List loader-Slot) (slot : loader-Slot) → Type 0
+Loses from to slot = (of : loader-Slot → ℕ) → total of to + of slot ≡ total of from
+
+none_is : (key : ℕ) (slots : List loader-Slot) → total (is key) slots ≡ 0
+    → (total (holds key) slots ≡ 0) × (total (loads key) slots ≡ 0)
+none_is key [] _ = (refl, refl)
+none_is key (slot ∷ rest) none =
+    let more = none_is key rest (omega none) in
+    let other : is key slot ≡ 0 = omega none in
+    (grind_qf only (more.0, other), grind_qf only (more.1, other))
+
+pub unknown : (key : ℕ) (slots : List loader-Slot) → total (is key) slots ≡ 0 → total (loads key) slots ≡ 0
+unknown key slots none = (none_is key slots none).1
+
+-- A key's only slot is all that its totals count.
+pub alone : (key : ℕ) (slots : List loader-Slot) (at : ℕ) (slot : loader-Slot) → At slots at slot → place slot.key ≡ key
+    → total (is key) slots ≤ 1
+    → (total (is key) slots ≡ 1) × (total (holds key) slots ≡ held slot) × (total (loads key) slots ≡ busy slot)
+alone key slots at slot there same once =
+    let left : (of : loader-Slot → ℕ) → total of (take at slots ++ drop (suc at) slots) + of slot ≡ total of slots = λ of. total_removed of slots at slot there.0 in
+    let one : is key slot ≡ 1 = grind_qf only same in
+    let none = none_is key (take at slots ++ drop (suc at) slots) (omega only (left (is key), one, once)) in
+    let hold : holds key slot ≡ held slot = grind_qf only same in
+    let loading : loads key slot ≡ busy slot = grind_qf only same in
+    ( omega only (total_at (is key) slots at slot there.0, one, once),
+      omega only (left (holds key), none.0, hold),
+      omega only (left (loads key), none.1, loading) )
+
+pub alone_after : (key : ℕ) (from to : List loader-Slot) (at : ℕ) (was slot : loader-Slot) → At from at was → place was.key ≡ key
+    → slot.key ≡ was.key → total (is key) from ≤ 1 → Moves from to was slot
+    → (total (is key) to ≡ 1) × (total (holds key) to ≡ held slot) × (total (loads key) to ≡ busy slot)
+alone_after key from to at was slot there same keeps once moves =
+    let before = alone key from at was there same once in
+    let one : is key was ≡ 1 = grind_qf only same in
+    let two : is key slot ≡ 1 = grind_qf only (same, keeps) in
+    let hold : holds key was ≡ held was = grind_qf only same in
+    let hold_new : holds key slot ≡ held slot = grind_qf only (same, keeps) in
+    let loading : loads key was ≡ busy was = grind_qf only same in
+    let loading_new : loads key slot ≡ busy slot = grind_qf only (same, keeps) in
+    ( omega only (moves (is key), one, two, before.0),
+      omega only (moves (holds key), hold, hold_new, before.1),
+      omega only (moves (loads key), loading, loading_new, before.2) )
+
+pub gone_after : (key : ℕ) (from to : List loader-Slot) (slot : loader-Slot) → place slot.key ≡ key
+    → total (is key) from ≤ 1 → Loses from to slot → (total (is key) to ≡ 0) × (total (loads key) to ≡ 0)
+gone_after key from to slot same once loses =
+    let one : is key slot ≡ 1 = grind_qf only same in
+    let none : total (is key) to ≡ 0 = omega only (loses (is key), one, once) in
+    (none, unknown key to none)
+
+pub once_after : (from to : List loader-Slot) (was slot : loader-Slot) → slot.key ≡ was.key → Moves from to was slot
+    → ((key : ℕ) → total (is key) from ≤ 1) → (key : ℕ) → total (is key) to ≤ 1
+once_after from to was slot keeps moves once key =
+    let same : is key slot ≡ is key was = ap (λ k. cond (eqb (place k) key) 1 0) keeps in
+    omega only (moves (is key), same, once key)
+
+pub once_without : (from to : List loader-Slot) (slot : loader-Slot) → Loses from to slot
+    → ((key : ℕ) → total (is key) from ≤ 1) → (key : ℕ) → total (is key) to ≤ 1
+once_without from to slot loses once key = omega only (loses (is key), once key)
+
+pub once_more : (slots : List loader-Slot) (slot : loader-Slot) → total (is (place slot.key)) slots ≡ 0
+    → ((key : ℕ) → total (is key) slots ≤ 1) → (key : ℕ) → total (is key) (slots ++ [ slot ]) ≤ 1
+once_more slots slot none once key =
+    let more = total-append (is key) slots [ slot ] in
+    let cases : (place slot.key ≡ key) ⊎ (is key slot ≡ 0) = grind_qf in
+    elim cases [
+      inl same ↦ (let zero : total (is key) slots ≡ 0 = subst (λ k. total (is k) slots ≡ 0) same none in
+        let small : is key slot ≤ 1 = grind_qf in
+        omega only (more, zero, small))
+      | inr other ↦ omega only (more, once key, other)
+    ]

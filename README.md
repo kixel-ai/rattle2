@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [104 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [108 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -40,6 +40,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | What [`moq_auth`](#authorization) lets a token do at a path, the scope of its key allows too, in the same role | **Proven** by Rattle, about its MIR, [as below](#authorization) |
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
+| [moq's archive core](#archive-core) gives each stored key one meaning, holds no more than its caps, and writes and reads an archive in an order that shows no wrong end | **Proven** by Rattle, about its MIR and [a model of the store](#archive-core) |
+| That core does the same as moq's own | **Tested**, except for its loader and cuts, [which moq doesn't have yet](#archive-core) |
 | [kodecs' H.265 and RTMP parsers](#kodecs-parsers) never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
 | They read the same as kodecs' own | **Tested**, [as below](#kodecs-parsers) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
@@ -907,6 +909,33 @@ What differs from moq's code: a caller passes in the time and the jitter. The ji
 
 As in moq, `authorize` doesn't check the token's root. [A malformed one](rattle/AUTH_PORTING.md#prefix-confinement-and-delegation) is read literally at or beneath it.
 
+## Archive core
+
+[`moq_archive`](rattle/moq_archive) is what [`moq-archive`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/moq-archive) decides without touching a store. Each part has one owner, and nothing in it reads, writes or waits, so a caller in Rust does that.
+
+| Claim | How we know |
+|---|---|
+| No function panics, overflows or reads out of bounds, and each ends, whatever the keys and objects | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| **A key means one thing.** [`parse`](rattle/moq_archive/src/key.rt) takes just the bytes that `write` gives for a valid key, and gives that key back, so two keys never share their bytes, and no track's folder is `.skips` | **Proven** |
+| Names for a store that takes `A` and `a` for one come back as they were, and no two differ only in case | **Proven** ([`folded_apart`](rattle/moq_archive/lemmas/Keys.antt)) |
+| **An object's table is in proportion to its bytes.** Entries, frames and skipped runs together are fewer than the bytes, groups rise, runs don't touch, and the payloads fill the rest exactly | **Proven** ([`table.rt`](rattle/moq_archive/src/table.rt)). It can still take many times as much memory, 32 bytes for each empty frame of one or two, which no `budget` counts. That a skipped run isn't one of the object's own groups is only **tested** |
+| **Each cap holds.** The [loader](rattle/moq_archive/src/loader.rt) runs at most `turns` reads and one more, and keeps and reads at most `budget` bytes. It, the [index](rattle/moq_archive/src/index.rt) and the skipped runs have a most of entries. A [recorder](rattle/moq_archive/src/cut.rt) holds the frames of at most two objects, each of at most `ceiling` bytes, where a frame counts for 41 more than its payload, so that empty ones fill it too | **Proven**. The caller picks the caps, has to do as the loader says, has to stop a read at the size that it asked for, and has to bound an object's header and skipped runs, which `ceiling` doesn't count |
+| **Writes come in order**, a listing never goes back, an end is never before media that is stored, and a reader is told of an end only after the broadcast's | **Proven** of [a model](rattle/moq_archive/src/writes.rt) with one recorder at a time, atomic writes, and listings that show what was written up to some point |
+| **The index has what the listings say.** What was dropped doesn't come back, and a failed read drops an object only if a whole listing lacks it | **Proven** |
+| **A hole reads as skipped only where the source said so,** as lost elsewhere, and as neither if an object beside it can't say | **Proven** |
+| Keys, tables, the index, holes and the model do the same as moq's own | **Tested** by [`just archive`](parity/archive): 500,000 random inputs of each kind, in a copy of moq-archive that has our tests in it |
+| The Rust does the same as Rattle's interpreter | **Tested** on [1,957 inputs](rattle/moq_archive/mir/cases.txt), and against [1,600 answers of moq's](rattle/moq_archive/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th |
+
+`just archive-bugs` plants 25 bugs, such as a dot that needs no escape, a read past the budget and an end before its media. Rattle refuses each for its own reason.
+
+**Nothing compares the loader or the cuts with moq,** which has no loader with a budget and no cuts by size yet. Rattle's interpreter and the Rust agree on them. What happens at a cap is our choice too:
+
+- The loader forgets what has gone unasked for longest. That order is only **tested**.
+- The index refuses a listing that is past its cap or out of order, and stays as it was. It doesn't drop the oldest, since they would read as deleted.
+- Skipped runs past their cap are all dropped, and every hole then reads as unknown. A new `Skips` starts over from the next whole listing.
+
+Not ported: what retention deletes by age, groups that a deleted object tore, the objects that hold a group or are around a time, a late record that turns lost groups into skipped ones, writing an object, and the JSON of `.info` and `end`. No proof says that sorted keys are in the order of their content, so the index checks the order itself.
+
 ## kodecs' parsers
 
 Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`b89032a`](https://github.com/moq-dev/kodecs/tree/b89032a7058717ac734cfb72b24da6d4bb192446) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
@@ -1000,6 +1029,9 @@ just wire-bugs                  # check that Rattle refuses planted bugs in the 
 just wire-sim                   # compare the wire codecs' instructions with moq's
 just size                       # compare how many bytes the translated crates and those they port add to a wasm32 program
 just wire-record                # record moq's answers again, for `just ci` to compare with
+just archive                    # compare the archive core with moq's own on random inputs
+just archive-bugs               # check that Rattle refuses planted bugs in the archive core
+just archive-record             # record moq's answers again, for `just ci` to compare with
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-bugs                  # check that Rattle refuses planted bugs in moq_auth and its prefixes, and that its interpreter sees them
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with

@@ -1,0 +1,27 @@
+-- When an object closes, and how large it is.
+from Rattle.moq_archive.types use cut-Arrival, cut-Open, cut-Policy
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, leb, ltb, not, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌||◌
+
+-- What a frame counts for besides its payload.
+abbrev pub row : ℕ
+row = 41
+
+abbrev pub filling_size : Option cut-Open → ℕ
+filling_size None = 0
+filling_size (Some filling) = filling.size
+
+abbrev pub owed_size : Option ℕ → ℕ
+owed_size None = 0
+owed_size (Some size) = size
+
+-- Only an object's first group may start late. Else it closes at the ceiling, or once it's both long and either large or old.
+abbrev pub cuts : cut-Policy → cut-Open → cut-Arrival → Bool
+cuts policy filling frame =
+    (not (eqb frame.group filling.group) && not (eqb frame.index 0))
+      || ltb policy.ceiling (filling.size + frame.size)
+      || (leb policy.duration (frame.time - cond (eqb frame.group filling.group) filling.run filling.first)
+        && (leb policy.least filling.size || leb policy.flush (frame.now - filling.since)))
+
+abbrev pub cuts_filling : cut-Policy → Option cut-Open → cut-Arrival → Bool
+cuts_filling _ None _ = false
+cuts_filling policy (Some filling) frame = cuts policy filling frame

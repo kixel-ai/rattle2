@@ -506,11 +506,11 @@ There, a rendition's last owner may let go of it under the feed's lock, and its 
 
 [`rattle/fanout`](rattle/fanout) is a log with one writer and any number of readers, for a track that many workers serve. It is what [moq's own experiment](https://github.com/moq-dev/moq/pull/13172) left out: it evicts, messages expire, and a track can move to another route while readers read on.
 
-- **A slot is written once.** Each segment has 32, and only the writer's queue owns the messages. So eviction is one drop, and a reader that never comes back holds on to one segment and to no message.
+- **A slot is written once.** Each segment has 32, and until a close, only the writer's queue owns the messages. So eviction is one drop, and a reader that never comes back holds on to one segment and to no message.
 - **Reading takes no lock**, nor does publishing inside a segment. The writer takes a short one every 32 messages, and so does a reader that joins, or that fell behind by whole segments.
 - **A worker is woken once**, however many readers it has and messages it missed.
 - **A switch** hands out a new route number. What the old route still sends is refused, and readers go on from its last message to the new one's first. The new one's groups may start over.
-- **A close** leaves what is still kept to the readers, also once the publisher is gone. A publisher that is dropped without one takes it along, and wakes nobody.
+- **A close** leaves what is still kept to the readers, also once the publisher is gone. It is freed with the last reader and `Log`, and no longer expires before. A publisher that is dropped without one takes it along, and wakes nobody.
 - **A message is whole.** A group of many frames is out of scope.
 
 | Claim | How we know |

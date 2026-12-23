@@ -4,8 +4,8 @@ use crate::entry::Entry;
 use core::sync::SetOnce;
 use std::sync::{Arc, Weak};
 
-/// It keeps neither its entries nor the block behind it: only the writer does. So a reader that never comes back holds on
-/// to one block, and to no payload. Contracts see nothing of a type that links to itself.
+/// It keeps neither its entries nor the block behind it: only the writer does, or `Home` after a close. So until
+/// then, a reader that never comes back holds on to one block, and to no payload. Contracts see nothing of a type that links to itself.
 #[derive(Drop)]
 struct Block {
     slots: [SetOnce<Weak<Entry>>; 32],

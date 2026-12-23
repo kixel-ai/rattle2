@@ -12,4 +12,7 @@ exports = [
 ]
 
 # What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
-interpreted = ["wire_simd::cases::varints_cases", "wire_simd::cases::mask_cases"]
+interpreted = [
+  "wire_simd::cases::varints_cases",
+  "wire_simd::cases::mask_cases",
+]

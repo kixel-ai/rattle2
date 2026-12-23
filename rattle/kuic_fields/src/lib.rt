@@ -1,0 +1,15 @@
+//! What `kuic`'s frames, packet headers and transport parameters are made of.
+//!
+//! Each is a [`Field`]: a type with the bytes that it is written as, which it is read back from. A pair of fields is one too,
+//! so what follows a frame's type, however long, is read by one call, with one proof.
+#![total]
+
+pub mod error;
+pub mod field;
+pub mod id;
+pub mod stream;
+
+pub use error::Error;
+pub use field::{Field, take, take_rest};
+pub use id::{ConnectionId, MAX_CID_SIZE, PathId, PathStatus, RESET_TOKEN_SIZE, ResetToken};
+pub use stream::{Dir, Side, StreamId};

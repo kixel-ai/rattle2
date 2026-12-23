@@ -5,7 +5,7 @@ use base::ItemId;
 use codegen::Unit;
 use mir::{
     Body, Constant, Declaration, Element, Entry, Format, Function, FunctionRef, GenericArg, Generics,
-    Impl, ImplConstant, Intrinsic, List, Operand, Place, Projection, Rvalue, Statement, Static, Term,
+    Impl, ImplConstant, Intrinsic, List, Mask, Operand, Place, Projection, Rvalue, Statement, Static, Term,
     ThreadLocal, Ty, TypeDefinition, VectorOp,
 };
 use mir_library::Bodies;
@@ -458,6 +458,22 @@ impl Printer {
             VectorOp::FromArray(it) => format!("from_array {}", operand_text(it)),
             VectorOp::ToArray(it) => format!("to_array {}", operand_text(it)),
             VectorOp::ToBitmask(it) => format!("to_bitmask {}", operand_text(it)),
+            VectorOp::Select(Mask::TopBits(mask), left, right) => select_text("top_bits", mask, left, right),
+            VectorOp::Select(Mask::SetBits(mask), left, right) => select_text("set_bits", mask, left, right),
+            VectorOp::Fold(op, start, it) => {
+                format!("fold {} {}, {}", snake(op), operand_text(start), operand_text(it))
+            }
+            VectorOp::Shuffle(left, right, indices) => {
+                let mut lanes = Vec::new();
+                for it in indices.clone() {
+                    lanes.push(format!("{it}"));
+                }
+                let (left, right) = (operand_text(left), operand_text(right));
+                format!("shuffle {left}, {right}, [{}]", lanes.join(", "))
+            }
+            VectorOp::Swizzle(None, table, indices) => {
+                format!("swizzle {}, {}", operand_text(table), operand_text(indices))
+            }
             // `mir2rs` refuses the rest, by the first word.
             other => format!("other {}", snake(other)),
         }
@@ -594,6 +610,11 @@ fn numbers_text<'a, T: Debug + Element<'a>>(numbers: &List<'a, T>) -> String {
         texts.push(format!("{number:?}"));
     }
     texts.join(", ")
+}
+
+fn select_text(kind: &str, mask: &Operand, left: &Operand, right: &Operand) -> String {
+    let (mask, left, right) = (operand_text(mask), operand_text(left), operand_text(right));
+    format!("select {kind} {mask}, {left}, {right}")
 }
 
 fn operand_text(operand: &Operand) -> String {

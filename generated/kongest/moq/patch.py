@@ -44,7 +44,7 @@ def main():
     with tempfile.TemporaryDirectory() as made:
         # In our own checkout, whose toolchain builds `mir2rs`.
         subprocess.run(["cargo", "run", "-q", "-p", "mir2rs", "--", OURS.parent / "mir2rs.toml", made], cwd=OURS, check=True)
-        for name in ("api.rs", "mir.rs", "rt.rs"):
+        for name in ("api.rs", "mir.rs", "rt.rs", "simd.rs"):
             shutil.copyfile(Path(made) / name, src / name)
     shutil.copyfile(OURS / "translated.rs", src / "translated.rs")
     # The translation counts in nanoseconds from the clock's origin, which only `kio` could read.
@@ -60,6 +60,9 @@ mod mir;
 #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, clippy::allow_attributes, reason = "no crate needs all of it")]
 #[rustfmt::skip]
 mod rt;
+#[allow(dead_code, unexpected_cfgs, unused_unsafe, clippy::allow_attributes, reason = "no crate needs all of it, and none declares `mir2rs_scalar`")]
+#[rustfmt::skip]
+mod simd;
 mod translated;
 """
     for name in ("api.rs", "mir.rs"):

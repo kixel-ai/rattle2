@@ -199,18 +199,18 @@ cubic-impl-State-w_est-not_nan_mul-result-4 known =
 
 pub cubic-impl-Cubic-on_acked-not_nan_mul-cubic_inc {𝓁} : cubic-impl-Cubic-on_acked-not_nan_mul-cubic_inc-goal {𝓁}
 cubic-impl-Cubic-on_acked-not_nan_mul-cubic_inc known =
-    let target = known.w_cubic-w_cubic in
+    let target = known.in-Some-target-2.field-0.cubic in
     let from = known.to_f64 in
-    let window = known.to_f64-then-cubic_cwnd-to_u64 in
-    let mtu = known.to_f64-then-cubic_cwnd-to_u64-2 in
+    let window = known.to_f64-then-cubic_cwnd-bytes in
+    let mtu = known.to_f64-then-cubic_cwnd-bytes-2 in
     let before = known.ranges.self-invariant in
-    let gap = sub_finite binary64 target.result from.result target.ensures.value
+    let gap = sub_finite binary64 target from.result known.ranges-target.target-invariant.cubic_number
         (is_finite-of_within 1 (pos 64) from.result from.ensures.value.0) in
-    let grown = div_finite_nonzero binary64 (sub binary64 target.result from.result) window.result gap
+    let grown = div_finite_nonzero binary64 (sub binary64 target from.result) window.result gap
         (is_finite-of_within 1 (pos 64) window.result window.ensures.value.0)
         (not_zero-of_above 1 (pos 0) window.result omega (window.ensures.above known.ranges.self-state-invariant.open)) in
     scaled from.result mtu.result from.ensures.value.0 mtu.ensures.value.0 (mtu.ensures.above before.mtu_fits.0)
-      (div binary64 (sub binary64 target.result from.result) window.result) grown
+      (div binary64 (sub binary64 target from.result) window.result) grown
 
 -- Fast convergence keeps W_max under the window, so under the bound.
 converged : (x : Float) → Upto (power 64) x

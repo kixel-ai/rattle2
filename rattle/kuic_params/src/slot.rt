@@ -1,0 +1,128 @@
+//! Which parameters there are.
+
+/// How many slots there are. One of them never has a value: a reserved parameter, whose place in an order it has.
+pub const COUNT: usize = 26;
+
+/// What a parameter's value is.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Kind {
+    /// A number. If a parameter has a default, then being absent and having it are the same.
+    Number,
+    /// It is there, or not.
+    Flag,
+    Cid,
+    Token,
+    Address,
+    Discovery,
+    Path,
+    /// Of no meaning.
+    Reserved,
+}
+
+/// A parameter.
+#[derive(Copy, Clone)]
+pub struct Slot {
+    index: usize,
+    ghost fits: { index < 26 },
+}
+
+/// The numbers on the wire, by slot, in the order that `kuic` has them.
+const IDS: [u64; COUNT] = [
+    0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0e, 0x1b, 0x02, 0x0c, 0x20, 0x0d, 0x00,
+    0x0f, 0x10, 0x2ab2, 0xff04de1b, 0x1d, 0x4ac07, 0x4ac26, 0x3e, 0x9f81a176,
+];
+
+const KINDS: [Kind; COUNT] = [
+    Kind::Number, Kind::Number, Kind::Number, Kind::Number, Kind::Number, Kind::Number, Kind::Number,
+    Kind::Number, Kind::Number, Kind::Number, Kind::Number, Kind::Reserved, Kind::Token, Kind::Flag,
+    Kind::Number, Kind::Address, Kind::Cid, Kind::Cid, Kind::Cid, Kind::Flag, Kind::Number, Kind::Flag,
+    Kind::Number, Kind::Number, Kind::Path, Kind::Discovery,
+];
+
+/// The numbers that parameters have if the peer says none.
+const DEFAULTS: [Option<u32>; COUNT] = [
+    Some(0), Some(65527), Some(0), Some(0), Some(0), Some(0), Some(0), Some(0), Some(3), Some(25), Some(2),
+    None, None, None, None, None, None, None, None, None, None, None, Some(0), Some(0), None, None,
+];
+
+impl Slot {
+    /// Milliseconds, or 0 for no limit.
+    pub const MAX_IDLE_TIMEOUT: Slot = Slot { index: 0 };
+    pub const MAX_UDP_PAYLOAD_SIZE: Slot = Slot { index: 1 };
+    pub const INITIAL_MAX_DATA: Slot = Slot { index: 2 };
+    pub const INITIAL_MAX_STREAM_DATA_BIDI_LOCAL: Slot = Slot { index: 3 };
+    pub const INITIAL_MAX_STREAM_DATA_BIDI_REMOTE: Slot = Slot { index: 4 };
+    pub const INITIAL_MAX_STREAM_DATA_UNI: Slot = Slot { index: 5 };
+    pub const INITIAL_MAX_STREAMS_BIDI: Slot = Slot { index: 6 };
+    pub const INITIAL_MAX_STREAMS_UNI: Slot = Slot { index: 7 };
+    pub const ACK_DELAY_EXPONENT: Slot = Slot { index: 8 };
+    /// Milliseconds.
+    pub const MAX_ACK_DELAY: Slot = Slot { index: 9 };
+    pub const ACTIVE_CONNECTION_ID_LIMIT: Slot = Slot { index: 10 };
+    pub const STATELESS_RESET_TOKEN: Slot = Slot { index: 12 };
+    pub const DISABLE_ACTIVE_MIGRATION: Slot = Slot { index: 13 };
+    pub const MAX_DATAGRAM_FRAME_SIZE: Slot = Slot { index: 14 };
+    pub const PREFERRED_ADDRESS: Slot = Slot { index: 15 };
+    pub const ORIGINAL_DESTINATION_CONNECTION_ID: Slot = Slot { index: 16 };
+    pub const INITIAL_SOURCE_CONNECTION_ID: Slot = Slot { index: 17 };
+    pub const RETRY_SOURCE_CONNECTION_ID: Slot = Slot { index: 18 };
+    pub const GREASE_QUIC_BIT: Slot = Slot { index: 19 };
+    /// Microseconds.
+    pub const MIN_ACK_DELAY: Slot = Slot { index: 20 };
+    pub const RESET_STREAM_AT: Slot = Slot { index: 21 };
+    pub const MAX_RECEIVE_TIMESTAMPS_PER_ACK: Slot = Slot { index: 22 };
+    pub const RECEIVE_TIMESTAMPS_EXPONENT: Slot = Slot { index: 23 };
+    pub const INITIAL_MAX_PATH_ID: Slot = Slot { index: 24 };
+    pub const ADDRESS_DISCOVERY: Slot = Slot { index: 25 };
+
+    /// The parameter with this number, if it has a meaning here.
+    pub fn from_id(id: u64) -> Option<Slot>
+        ensures finds { (slot : _) → result ≡ Some slot → (id ≡ specs.id slot.index) × (slot.index ≢ 11) }
+        ensures none { result ≡ None → (slot : ℕ) → slot < 26 → slot ≢ 11 → id ≢ specs.id slot }
+    {
+        let mut index = 0;
+        'ids: while index < COUNT {
+            if IDS[index] == id && index != 11 {
+                return Some(Slot { index });
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// Its number on the wire.
+    pub fn id(self) -> u64
+        ensures { result ≡ specs.id self.index }
+    {
+        IDS[self.index]
+    }
+
+    pub fn kind(self) -> Kind
+        ensures { result ≡ specs.kind self.index }
+    {
+        KINDS[self.index]
+    }
+
+    /// The number that it has if the peer doesn't say one.
+    pub fn default(self) -> Option<u32>
+        ensures { result ≡ specs.default self.index }
+    {
+        DEFAULTS[self.index]
+    }
+}
+
+impl Slot {
+    /// The parameter at a place in `kuic`'s order.
+    pub fn new(index: usize) -> Option<Slot>
+        ensures { index < 26 → result ≡ Some (record { index = index }) }
+        ensures none { 26 ≤ index → result ≡ None }
+    {
+        if index < COUNT { Some(Slot { index }) } else { None }
+    }
+
+    pub fn index(self) -> usize
+        ensures { (result ≡ self.index) × (result < 26) }
+    {
+        self.index
+    }
+}

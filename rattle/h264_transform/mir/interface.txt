@@ -1,0 +1,88 @@
+public_type h264_transform::Qp {
+    derive "Clone"
+    derive "Copy"
+    field "value" "u8" private invariant
+    ghost "below"
+    send
+    sync
+}
+public_impl h264_transform "TryFrom<u8>" for "Qp"
+public_type h264_transform::Coefficients {
+    derive "Clone"
+    derive "Copy"
+    field "raster" "[i16; 16]" private invariant
+    ghost "small"
+    send
+    sync
+}
+public_fn "h264_transform::impl-Coefficients::raster" {
+    on "Coefficients" "h264_transform::Coefficients"
+    receiver "&self" "h264_transform::Coefficients"
+    result "&[i16]"
+}
+public_type h264_transform::Levels {
+    derive "Clone"
+    derive "Copy"
+    field "scan" "[i16; 16]" private
+    field "nonzero" "u8" private
+    send
+    sync
+}
+public_fn "h264_transform::impl-Levels::scan" {
+    on "Levels" "h264_transform::Levels"
+    receiver "&self" "h264_transform::Levels"
+    result "&[i16]"
+}
+public_fn "h264_transform::impl-Levels::nonzero" {
+    on "Levels" "h264_transform::Levels"
+    receiver "&self" "h264_transform::Levels"
+    result "u8"
+}
+public_fn h264_transform::satd4x4 {
+    parameter "&[u8]"
+    parameter "usize"
+    parameter "&[u8]"
+    parameter "usize"
+    result "Option<u32>"
+    clause "ensures"
+}
+public_fn h264_transform::forward4x4 {
+    parameter "&[u8]"
+    parameter "usize"
+    parameter "&[u8]"
+    parameter "usize"
+    result "Option<Coefficients>" "h264_transform::Coefficients"
+    clause "ensures"
+}
+public_fn h264_transform::quant4x4 {
+    parameter "&Coefficients" "h264_transform::Coefficients"
+    parameter "Qp" "h264_transform::Qp"
+    parameter "bool"
+    result "Levels" "h264_transform::Levels"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn h264_transform::scalar_satd4x4 {
+    parameter "&[u8]"
+    parameter "usize"
+    parameter "&[u8]"
+    parameter "usize"
+    result "Option<u32>"
+    clause "ensures"
+}
+public_fn h264_transform::scalar_forward4x4 {
+    parameter "&[u8]"
+    parameter "usize"
+    parameter "&[u8]"
+    parameter "usize"
+    result "Option<Coefficients>" "h264_transform::Coefficients"
+    clause "ensures"
+}
+public_fn h264_transform::scalar_quant4x4 {
+    parameter "&Coefficients" "h264_transform::Coefficients"
+    parameter "Qp" "h264_transform::Qp"
+    parameter "bool"
+    result "Levels" "h264_transform::Levels"
+    clause "ensures"
+    clause "ensures"
+}

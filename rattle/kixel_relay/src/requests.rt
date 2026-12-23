@@ -102,7 +102,7 @@ impl Router {
     /// leaves this node, stays short of the longest path, as [`Claim::exported`] requires.
     pub(crate) fn tellable(&self, peer: Key, origin: NodeName, broadcast: &Broadcast) -> bool {
         let fits = match self.known_claim(origin, broadcast) {
-            Some(claim) => claim.fits(self.me.relay, self.forwards),
+            Some(claim) => claim.fits(self.me().relay, self.forwards),
             None => true,
         };
         fits && self.admits(peer, origin, broadcast)
@@ -243,7 +243,7 @@ impl Router {
     /// claims behind it, and a copy that held the claim can leave with its session while this node's own copy stays, so
     /// nothing it shows changes when a way appears: a request it refused now would never be asked again.
     pub fn awaits(&self, origin: NodeName, broadcast: &Broadcast, asker: Option<Key>) -> bool {
-        if self.is_self(origin) || !self.best.contains_key(&origin) {
+        if self.is_self(origin) || !self.routes.best().contains_key(&origin) {
             return false;
         }
         // The asker's own copy is no way, so a route only through it leads nowhere.
@@ -262,7 +262,7 @@ impl Router {
     /// heard, or heard only unavailable or in an older revision.
     fn holds(&self, origin: NodeName, via: Key, broadcast: &Broadcast) -> bool {
         let Some(known) = self.known_claim(origin, broadcast) else { return false };
-        let Some(offers) = self.heard.get(&origin) else { return false };
+        let Some(offers) = self.routes.heard().get(&origin) else { return false };
         let Some(heard) = offers.get(&via) else { return false };
         match heard.items.get(broadcast) {
             Some(claim) => !claim.unavailable && precedence(claim.item) == precedence(known.item),
@@ -273,7 +273,7 @@ impl Router {
     /// The neighbour a request for `origin`'s claim of `broadcast` from `asker` leaves by: the route to `origin` when its
     /// neighbour holds the claim, else the best usable route whose does, never `asker`'s.
     fn lead(&self, origin: NodeName, broadcast: &Broadcast, asker: Option<Key>) -> Option<Key> {
-        let best = self.best.get(&origin)?;
+        let best = self.routes.best().get(&origin)?;
         if Some(best.via) != asker && self.holds(origin, best.via, broadcast) {
             return Some(best.via);
         }
@@ -339,7 +339,7 @@ impl Router {
             // Every usable route to its claimant whose neighbour holds the claim serves it, for the same reason.
             let lead = self.lead(origin, broadcast, None);
             // Only the best route is sent on to neighbours, as in `offer_for`.
-            let best: Option<Key> = match self.best.get(&origin) {
+            let best: Option<Key> = match self.routes.best().get(&origin) {
                 Some(best) => Some(best.via),
                 None => None,
             };
@@ -427,7 +427,7 @@ impl Router {
             }
             let mut route: Option<&Offer> = None;
             if !self.is_self(origin) {
-                let Some(best) = self.best.get(&origin) else { continue };
+                let Some(best) = self.routes.best().get(&origin) else { continue };
                 route = Some(&best.offer);
             }
             let key = claim_order(claim, route, origin);

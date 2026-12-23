@@ -1,0 +1,230 @@
+//! What a token grants, and what a key may sign.
+
+ghost { use Rattle.kixel_net.specs as net };
+ghost { use Rattle.paths.specs as paths };
+
+use kixel_net::Prefixes;
+use kio::clock::Wall;
+
+use crate::access::Access;
+use crate::error::Error;
+use crate::path;
+use crate::token_id::TokenId;
+
+/// The immutable ceiling on what a key may grant, embedded in its JWK.
+///
+/// Prefixes in `publish` and `subscribe` are relative to `root`, matching token claim semantics. A key signs a token only
+/// when every prefix the token grants lies at or beneath one the scope allows, in the same role; see
+/// [`allows`](Scope::allows).
+#[derive(Debug, Default, Clone, Drop, PartialEq, Eq)]
+pub struct Scope {
+    /// The root for the publish/subscribe prefixes below.
+    pub root: String,
+
+    /// Prefixes this key may grant to publishers.
+    pub publish: Prefixes,
+
+    /// Prefixes this key may grant to subscribers.
+    pub subscribe: Prefixes,
+}
+
+impl Scope {
+    /// Returns an error when the scope permits nothing, making the key unusable, or names a malformed root.
+    pub fn validate(&self) -> Result<(), Error> {
+        path::validate(&self.root)?;
+        if self.publish.is_empty() && self.subscribe.is_empty() {
+            return Err(Error::UselessScope);
+        }
+        Ok(())
+    }
+
+    /// Whether every prefix `claims` grants is covered by this scope, per role.
+    ///
+    /// Both sides are placed beneath their own root before comparing, so the same grant expressed as `root: "demo"` +
+    /// `publish: ["room"]` or as `publish: ["demo/room"]` is treated identically. Coverage is by segment, and the roles
+    /// are checked independently: a publish-only scope never authorizes a subscribe grant.
+    pub fn allows(&self, claims: &Claims) -> bool
+        ensures publish {
+            result ≡ true → (path : _)
+            → net.reaches (paths.names claims.now.root) claims.now.publish.path.members path ≡ true
+            → net.reaches (paths.names self.now.root) self.now.publish.members path ≡ true
+        }
+        ensures subscribe {
+            result ≡ true → (path : _)
+            → net.reaches (paths.names claims.now.root) claims.now.subscribe.path.members path ≡ true
+            → net.reaches (paths.names self.now.root) self.now.subscribe.members path ≡ true
+        }
+    {
+        covers(&self.publish, &self.root, &claims.publish.path, &claims.root)
+            && covers(&self.subscribe, &self.root, &claims.subscribe.path, &claims.root)
+    }
+
+    /// The access `claims` grant at `path`, if this scope allows them: what verifying a token with a scoped key and then
+    /// [`authorize`](Claims::authorize) give. Whatever it grants, the scope does too, in the same role.
+    pub fn authorize(&self, claims: &Claims, path: &str) -> Result<Permissions, Error>
+        ensures publish {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants it.publish.members rest ≡ true
+            → net.reaches (paths.names self.now.root) self.now.publish.members (paths.names path.now ++ rest) ≡ true
+        }
+        ensures subscribe {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants it.subscribe.members rest ≡ true
+            → net.reaches (paths.names self.now.root) self.now.subscribe.members (paths.names path.now ++ rest) ≡ true
+        }
+    {
+        if !self.allows(claims) {
+            return Err(Error::ScopeExceeded);
+        }
+        claims.authorize(path)
+    }
+}
+
+/// Whether one role of a scope covers what a token asks for in it.
+fn covers(granted: &Prefixes, root: &str, requested: &Prefixes, claimed: &str) -> bool
+    ensures {
+        result ≡ true → (path : _)
+        → net.reaches (paths.names claimed.now) requested.now.members path ≡ true
+        → net.reaches (paths.names root.now) granted.now.members path ≡ true
+    }
+{
+    // A root too deep to place the prefixes beneath cannot be granted either way.
+    let Ok(granted) = granted.rooted(root) else { return false };
+    let Ok(requested) = requested.rooted(claimed) else { return false };
+    granted.covers(&requested)
+}
+
+/// The access a [`Claims`] grants at a specific path, with every prefix rebased so it is relative to that path.
+///
+/// The empty prefix grants the path itself and everything beneath it.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Permissions {
+    /// Prefixes the holder may subscribe to, relative to the authorized path.
+    pub subscribe: Prefixes,
+
+    /// Prefixes the holder may publish to, relative to the authorized path.
+    pub publish: Prefixes,
+}
+
+impl Permissions {
+    /// Whether nothing is granted, which is a refusal.
+    pub fn is_empty(&self) -> bool {
+        self.publish.is_empty() && self.subscribe.is_empty()
+    }
+}
+
+/// The payload of a token: a root, plus the publish/subscribe prefixes granted beneath it.
+///
+/// Nothing here checks that the root is well formed: moq-auth doesn't in [`authorize`](Claims::authorize) either, and
+/// reads a `*` in it as a literal at the root and beneath it.
+#[derive(Debug, Default, Clone, Drop, PartialEq, Eq)]
+pub struct Claims {
+    /// The root for the publish/subscribe prefixes below. It's mostly for compression and is optional, defaulting to the
+    /// empty string.
+    pub root: String,
+
+    /// What the holder may publish, relative to the root.
+    pub publish: Access,
+
+    /// What the holder may subscribe to, relative to the root. A cap bounds what it receives from its subscriptions.
+    pub subscribe: Access,
+
+    /// The expiration time of the token (`exp`).
+    pub expires: Option<Wall>,
+
+    /// The issued time of the token (`iat`).
+    pub issued: Option<Wall>,
+
+    /// The time before which the token is refused (`nbf`). Enforced where its signature is verified.
+    pub not_before: Option<Wall>,
+
+    /// The token's identifier (`jti`), which its issuer may record to revoke it.
+    pub id: Option<TokenId>,
+}
+
+impl Claims {
+    /// Returns an error when the token grants nothing at all, making it useless.
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.publish.path.is_empty() && self.subscribe.path.is_empty() {
+            return Err(Error::UselessToken);
+        }
+        Ok(())
+    }
+
+    /// The access these claims grant at `path`, rebased so each returned prefix is relative to `path`.
+    ///
+    /// `path` and the root must overlap, in either direction:
+    ///
+    /// - `path` extends the root (root `demo`, path `demo/room`), so the extra `room` narrows each prefix and drops the
+    ///   ones outside it.
+    /// - `path` is a parent of the root (root `demo`, path ``), so `demo` is prepended to each prefix to keep it anchored
+    ///   where the token points.
+    ///
+    /// Matching is segment-aware, so a root of `foo` does not cover `foobar`. Slashes at the boundaries are implicit:
+    /// `/demo/` and `demo` are the same path.
+    ///
+    /// Returns [`Error::RootMismatch`] when the two don't overlap, and [`Error::NoAccess`] when they do but every prefix
+    /// falls outside `path`.
+    ///
+    /// This is authorization only. Verify the signature first, which is where expiry is enforced.
+    pub fn authorize(&self, path: &str) -> Result<Permissions, Error>
+        ensures publish {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants it.publish.members rest
+            ≡ net.reaches (paths.names self.now.root) self.now.publish.path.members (paths.names path.now ++ rest)
+        }
+        ensures subscribe {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants it.subscribe.members rest
+            ≡ net.reaches (paths.names self.now.root) self.now.subscribe.path.members (paths.names path.now ++ rest)
+        }
+    {
+        let path = path::normalize(path);
+        let root = path::normalize(&self.root);
+        let Some(place) = place(&path, &root) else { return Err(Error::RootMismatch(path)) };
+        let subscribe = seen_from(&self.subscribe.path, place)?;
+        let publish = seen_from(&self.publish.path, place)?;
+        if subscribe.is_empty() && publish.is_empty() {
+            return Err(Error::NoAccess(path));
+        }
+        Ok(Permissions { subscribe, publish })
+    }
+}
+
+/// How a path and a root overlap.
+#[derive(Clone, Copy)]
+enum Place<'a> {
+    /// The path is the root or beneath it, by this much.
+    Within(&'a str),
+    /// The root is beneath the path, by this much.
+    Above(&'a str),
+}
+
+/// Compares two normalized paths.
+fn place<'a>(path: &'a str, root: &'a str) -> Option<Place<'a>>
+    ensures {
+        (it : _) → result ≡ Some it → specs.Lies (paths.names path.now) (paths.names root.now) it
+    }
+{
+    if let Some(suffix) = path::strip_prefix(path, root) {
+        return Some(Place::Within(suffix));
+    }
+    match path::strip_prefix(root, path) {
+        Some(prefix) => Some(Place::Above(prefix)),
+        None => None,
+    }
+}
+
+/// A role's prefixes, which are relative to the root, as seen from the path.
+fn seen_from(prefixes: &Prefixes, place: Place<'_>) -> Result<Prefixes, Error>
+    ensures {
+        (it : _) → result ≡ Ok it → (path root rest : _) → specs.Lies path root place
+        → net.grants it.members rest ≡ net.reaches root prefixes.now.members (path ++ rest)
+    }
+{
+    match place {
+        // The path reaches into the grant; keep what each prefix covers below it.
+        Place::Within(suffix) => Ok(prefixes.rebase(suffix)),
+        // The grant sits below the path; name it from there.
+        Place::Above(prefix) => match prefixes.rooted(prefix) {
+            Ok(placed) => Ok(placed),
+            Err(error) => Err(Error::Prefix(error)),
+        },
+    }
+}

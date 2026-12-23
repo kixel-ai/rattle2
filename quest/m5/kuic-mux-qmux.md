@@ -6,14 +6,13 @@ Port and prove the sans-IO `kuic::connection::mux` / `qmux` core (~2,023 LOC: QU
 
 ## Plan
 
-- Port `kuic/src/connection/mux` (`mod`, `params`, `wire` and `timer`) and the stream state machine that it drives, `connection/streams` (`state`, `recv`, `send`, `schedule`, `lease` and `admission`), into a target-independent single-owner (`&mut self`) native Rattle crate (`rattle/qmux`) on `rattle/kuic_base` and the crates of the two quests below. `js/qmux` has the same parts as `frame`, `credit`, `scheduler`, `recv` and `send`. Split the crate if it passes [GUIDE.md](/rattle/GUIDE.md)'s suggested size.
+- Port `kuic/src/connection/mux` (`mod`, `params`, `wire` and `timer`) and the stream state machine that it drives, `connection/streams` (`state`, `recv`, `send`, `schedule`, `lease` and `admission`), into a target-independent single-owner (`&mut self`) native Rattle crate (`rattle/qmux`) on `rattle/kuic_base`, [`rattle/kuic_frame`](/rattle/kuic_frame) for the frames, [`rattle/kuic_params`](/rattle/kuic_params) for the limits, and the crate of the quest below. `js/qmux` has the same parts as `frame`, `credit`, `scheduler`, `recv` and `send`. Split the crate if it passes [GUIDE.md](/rattle/GUIDE.md)'s suggested size.
 - Prove `#![never_panics]`, `#[total]` termination on arbitrary peer frames, stream and connection flow-control credit conservation (sent/received offsets never exceed granted credit), and terminal close monotonicity (once closed, no new streams or frames are admitted).
 - Plant credit-overflow, frame-truncation, and post-close-resurrection bugs and confirm Rattle refuses each.
 - Translate via `mir2rs` for 64-bit, `wasm32-wasip1`, and `armv7`, verify against Rattle's interpreter and differentially against `moq`'s `kuic::connection::mux` / `qmux` tests in debug (`ub_checks`), release, ASan, and Miri, and track upstream files in `rattle/moq.tsv`.
 
 ## Required
 
-- [Port and prove kuic QUIC frame, packet, and transport_parameters codecs](/quest/m5/kuic-frame-packet.md)
 - [Port and prove kuic stream assembler and send_buffer on rattle/slab](/quest/m5/kuic-assembler.md)
 
 ## Hosts

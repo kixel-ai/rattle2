@@ -1,0 +1,193 @@
+//! The bookkeeping of moq-net's `util/{idle,later,wake}.rs` and its task set, with no waker in it.
+//!
+//! A `W` names a task. Where moq-net wakes one, a call here gives it, and the caller wakes it. One owner has all of these,
+//! so their flags are plain fields.
+
+use std::collections::VecDeque;
+
+use crate::waiters::{Waiters, Waiting};
+
+/// An early exit for a read that parked, and that nothing woke since.
+#[derive(Drop)]
+pub struct Idle<K, W> {
+    /// The read that parked last, while nothing disarmed it.
+    parked: Option<K>,
+    woken: bool,
+    task: W,
+}
+
+impl<K: Copy + Eq + Drop, W: Copy + Eq + Drop> Idle<K, W> {
+    /// Whether this read, for this task, would park just as it did last time.
+    pub fn parked(this: &Option<Self>, read: K, task: W) -> bool {
+        match this {
+            Some(idle) => match idle.parked {
+                Some(parked) => parked == read && !idle.woken && idle.task == task,
+                None => false,
+            },
+            None => false,
+        }
+    }
+
+    /// Starts a whole read. A wake from here on counts against it. Says whether the gate still has the waiter that it had,
+    /// so that what this waiter is registered on still wakes it: another task needs a new one.
+    pub fn start(this: &mut Option<Self>, task: W) -> bool {
+        let kept = match this {
+            Some(idle) => idle.task == task,
+            None => false,
+        };
+        *this = Some(Idle { parked: None, woken: false, task });
+        kept
+    }
+
+    /// Ends the read, and arms the gate if it parked.
+    pub fn finish(this: &mut Option<Self>, read: K, pending: bool) {
+        if let Some(idle) = this {
+            idle.parked = if pending { Some(read) } else { None };
+        }
+    }
+
+    /// Something that the read parked on changed. Gives the task to wake.
+    pub fn wake(this: &mut Option<Self>) -> Option<W> {
+        let idle = this.as_mut()?;
+        idle.woken = true;
+        Some(idle.task)
+    }
+
+    /// Forgets the read that parked: something that it depends on changed, and tells nobody.
+    pub fn disarm(this: &mut Option<Self>) {
+        if let Some(idle) = this {
+            idle.parked = None;
+        }
+    }
+
+    /// As [`Self::disarm`], for a change from outside the read, which the task has to hear of.
+    pub fn reopen(this: &mut Option<Self>) -> Option<W> {
+        Self::disarm(this);
+        Self::wake(this)
+    }
+}
+
+/// What one request learns for the others that were sent along with it.
+#[derive(Drop)]
+#[keyed_by(Ord)]
+pub struct Learning<T, W: Ord> {
+    answer: Option<T>,
+    waiting: Waiters<W>,
+}
+
+impl<T: Clone + Drop, W: Ord + Copy + Drop> Learning<T, W> {
+    pub fn new() -> Learning<T, W> {
+        Learning { answer: None, waiting: Waiters::new() }
+    }
+
+    /// Only the first answer counts. Gives the tasks to wake. For a request that was given up, the answer is that it was.
+    pub fn resolve(&mut self, answer: T) -> Vec<W> {
+        if self.answer.is_none() {
+            self.answer = Some(answer);
+        }
+        let mut woken = Vec::new();
+        self.waiting.take(&mut woken);
+        woken
+    }
+
+    pub fn peek(&self) -> Option<T> {
+        self.answer.clone()
+    }
+
+    /// The answer, or else the task waits for it.
+    pub fn poll<P: Waiting<W>>(&mut self, waiter: W, waiting: &P) -> Option<T> {
+        if self.answer.is_none() {
+            self.waiting.park(waiter, waiting);
+        }
+        self.answer.clone()
+    }
+}
+
+/// Whether a key is in its owner's queue, so that many wakes put it there once.
+#[derive(Clone, Copy, Drop)]
+pub struct Queued {
+    queued: bool,
+}
+
+impl Queued {
+    pub fn new() -> Queued {
+        Queued { queued: false }
+    }
+
+    pub fn wake<K>(&mut self, key: K, queue: &mut VecDeque<K>)
+    where
+        K: Drop,
+    {
+        if !self.queued {
+            self.queued = true;
+            queue.push_back(key);
+        }
+    }
+
+    /// The key left the queue. Call this before its work, so that a wake during that puts it in again.
+    pub fn popped(&mut self) {
+        self.queued = false;
+    }
+}
+
+/// The tasks that were given to a driver and that it hasn't taken yet.
+#[derive(Drop)]
+pub struct Submissions<T> {
+    queued: VecDeque<T>,
+    /// Handles that keep the driver running.
+    owners: usize,
+    closed: bool,
+}
+
+impl<T: Drop> Submissions<T> {
+    /// With one handle, which is the caller's.
+    pub fn new() -> Submissions<T> {
+        Submissions { queued: VecDeque::new(), owners: 1, closed: false }
+    }
+
+    /// Another handle. There is none to have once the last one is gone.
+    pub fn claim(&mut self) -> bool {
+        match self.owners.checked_add(1) {
+            Some(owners) if self.owners > 0 => {
+                self.owners = owners;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A handle is gone. Says whether it was the last.
+    pub fn release(&mut self) -> bool {
+        self.owners = self.owners.saturating_sub(1);
+        self.owners == 0
+    }
+
+    pub fn is_orphaned(&self) -> bool {
+        self.owners == 0
+    }
+
+    /// Gives a task to the driver. If that is gone, or no handle keeps it, the task comes back.
+    pub fn push(&mut self, task: T) -> Result<(), T> {
+        if self.closed || self.owners == 0 {
+            return Err(task);
+        }
+        self.queued.push_back(task);
+        Ok(())
+    }
+
+    /// The driver takes the next task.
+    pub fn pop(&mut self) -> Option<T> {
+        self.queued.pop_front()
+    }
+
+    /// Whether the driver ends once its own tasks do.
+    pub fn is_done(&self) -> bool {
+        self.queued.is_empty() && self.owners == 0
+    }
+
+    /// The driver is gone. Gives the tasks that it never took.
+    pub fn close(&mut self) -> VecDeque<T> {
+        self.closed = true;
+        std::mem::replace(&mut self.queued, VecDeque::new())
+    }
+}

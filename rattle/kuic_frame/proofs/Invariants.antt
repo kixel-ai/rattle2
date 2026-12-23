@@ -1,0 +1,25 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.kuic_frame.crate.given use close-cut-given, data-impl-Datagram-a-max_payload-given, frame-read_other-given
+from native.List use length
+
+abbrev pub close-cut {𝓁} : close-cut-given {𝓁, _}
+close-cut = record {
+  back = λ now. now.at ≤ now.room;
+  back-measure = λ now. now.at;
+}
+
+abbrev pub data-impl-Datagram-a-max_payload {𝓁} : data-impl-Datagram-a-max_payload-given {𝓁, _}
+data-impl-Datagram-a-max_payload = record {
+  less = λ now. now.payload + 2 ≤ now.budget;
+  less-measure = λ now. now.payload;
+}
+
+abbrev pub frame-read_other {𝓁} : frame-read_other-given {𝓁, _}
+frame-read_other = record {
+  zeros = λ now. length now.rest.now ≤ length now.args.buf.old.rest.now;
+  zeros-measure = λ now. length now.rest;
+}

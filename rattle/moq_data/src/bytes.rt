@@ -1,0 +1,24 @@
+//! What can become a buffer: moq-net's `model/bytes.rs`. A buffer of its own is kept, and a borrowed one is copied.
+
+pub trait IntoBytes {
+    ghost bytes: { Self → List ℕ };
+
+    fn into_bytes(self) -> Vec<u8>
+        ensures { result ≡ bytes self };
+}
+
+impl IntoBytes for Vec<u8> {
+    ghost bytes = { λ it. it };
+
+    fn into_bytes(self) -> Vec<u8> {
+        self
+    }
+}
+
+impl IntoBytes for &[u8] {
+    ghost bytes = { λ it. it.now };
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.to_vec()
+    }
+}

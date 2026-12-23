@@ -1,0 +1,37 @@
+-- When a lease expires and what it does then.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.kio.types use clock-Instant as Instant, clock-wall-Wall as Wall
+from Rattle.moq_auth.types use
+    At, Expired, Never, OutOfRange, Peer, grant-Deadline as Deadline, grant-Link as Link, lease-Due as Due
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- When a grant that expires at a wall time does so on the clock, if they read `now` and `wall`. A past expiry is now.
+unfoldable pub Expires : Option Wall → Instant → Wall → Deadline → Type 0
+Expires expires _ _ Never = expires ≡ none
+Expires expires now wall (At at) =
+    (then : Wall) × (expires ≡ some then) × (at.nanos ≡ now.nanos + (then.nanos - wall.nanos))
+Expires expires now wall OutOfRange =
+    (then : Wall) × (expires ≡ some then) × (2 ^ 64 ≤ now.nanos + (then.nanos - wall.nanos))
+
+-- Whether a lease has expired at this time.
+unfoldable pub Over : Deadline → Instant → Type 0
+Over deadline now = (at : Instant) × (deadline ≡ At at) × (at.nanos ≤ now.nanos)
+
+abbrev pub expired : Option Due
+expired = some Expired
+
+-- The link that a relay before 0.22 means, which only says whether there is one.
+abbrev pub bare : Option Bool → Option Link
+bare none = none
+bare (some is) = cond is (some Peer) none
+
+-- `/**`, which a pattern of a whole subtree ends with, and `**`, the pattern of every path.
+abbrev pub subtree : List ℕ
+subtree = 47 ∷ 42 ∷ 42 ∷ []
+
+abbrev pub everything : List ℕ
+everything = 42 ∷ 42 ∷ []

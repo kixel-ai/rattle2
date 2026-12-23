@@ -1,0 +1,279 @@
+//! What safe Rust can call of moq-net's model: the checks around the DEFLATE codec, a map for a peer's keys, and scripts
+//! that run the rest, whose types stay in Rattle until the crates above them are here.
+
+#![total]
+
+mod facade;
+mod pacing;
+mod reader;
+mod script;
+mod tables;
+mod waking;
+
+use moq_data::flate::{Did, Next, Output, Refused};
+
+/// The most bytes that a frame of `len` can take on the wire.
+pub fn bound(len: u64) -> u64 {
+    moq_data::flate::bound(len)
+}
+
+/// Cuts the end of the flush off a compressed frame, or says that it isn't there.
+pub fn strip(mut frame: Vec<u8>) -> Option<Vec<u8>> {
+    if moq_data::flate::strip(&mut frame) { Some(frame) } else { None }
+}
+
+/// The frame that a codec writes.
+#[derive(Drop)]
+pub struct Inflated {
+    output: Output,
+}
+
+/// What a call of the codec led to.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Step {
+    /// Call it again, with what is left of the input.
+    More,
+    /// It gave everything that this input has.
+    Done,
+    /// The frame isn't as long as it said.
+    WrongSize,
+    /// It isn't DEFLATE, or it ended the stream.
+    Malformed,
+}
+
+impl Inflated {
+    /// For a frame that says it has `size` bytes.
+    pub fn new(size: usize) -> Inflated {
+        Inflated { output: Output::new(size) }
+    }
+
+    pub fn written(&self) -> usize {
+        self.output.written()
+    }
+
+    /// Where the codec may write. Once the frame is whole there is nothing: then it gets one byte that is thrown away.
+    pub fn spare(&mut self) -> Option<&mut [u8]> {
+        self.output.spare()
+    }
+
+    /// The codec read `consumed` bytes of the `input` that it had, and wrote `produced`.
+    pub fn advance(&mut self, input: usize, consumed: usize, produced: usize, ended: bool) -> Step {
+        match self.output.advance(input, Did { consumed, produced, ended }) {
+            Ok(Next::More) => Step::More,
+            Ok(Next::Done) => Step::Done,
+            Err(Refused::WrongSize) => Step::WrongSize,
+            Err(Refused::Malformed) => Step::Malformed,
+        }
+    }
+
+    /// The whole frame, or nothing if there is less than it said.
+    pub fn finish(self) -> Option<Segments> {
+        match self.output.finish() {
+            Ok(mut segments) => {
+                segments.reverse();
+                Some(Segments { segments })
+            }
+            Err(_) => None,
+        }
+    }
+}
+
+/// The parts of a frame.
+#[derive(Drop)]
+pub struct Segments {
+    /// The first is at the end.
+    segments: Vec<Vec<u8>>,
+}
+
+impl Segments {
+    /// Takes the next part.
+    pub fn next(&mut self) -> Option<Vec<u8>> {
+        self.segments.pop()
+    }
+}
+
+/// Numbers by a key that a peer picks. The two hash keys have to be random, or the peer can pick keys that collide.
+#[derive(Drop)]
+pub struct PeerMap {
+    table: moq_data::ordered::Ordered<Vec<u8>, u64>,
+}
+
+impl PeerMap {
+    pub fn new(key0: u64, key1: u64) -> PeerMap {
+        PeerMap { table: moq_data::ordered::Ordered::new(moq_data::seeds::SeededState::new(key0, key1)) }
+    }
+
+    pub fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    pub fn insert(&mut self, key: &[u8], value: u64) -> Option<u64> {
+        self.table.insert(key.to_vec(), value)
+    }
+
+    pub fn get(&self, key: &[u8]) -> Option<u64> {
+        Some(*self.table.get(key)?)
+    }
+
+    pub fn remove(&mut self, key: &[u8]) -> Option<u64> {
+        self.table.remove(key)
+    }
+
+    /// Takes the oldest out.
+    pub fn pop(&mut self) -> Option<Vec<u8>> {
+        Some(self.table.pop_front()?.0)
+    }
+}
+
+/// Bytes that a script gave.
+#[derive(Drop)]
+pub struct Trace {
+    bytes: Vec<u8>,
+}
+
+impl Trace {
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+}
+
+/// Runs the script on `tables.rt`.
+pub fn hashed(bytes: &[u8]) -> Trace {
+    Trace { bytes: tables::hashed(bytes) }
+}
+
+/// Runs the script on `tables.rt`.
+pub fn sorted(bytes: &[u8]) -> Trace {
+    Trace { bytes: tables::sorted(bytes) }
+}
+
+/// Runs the script on `reader.rt`.
+pub fn delivered(bytes: &[u8]) -> Trace {
+    Trace { bytes: reader::delivered(bytes) }
+}
+
+/// Runs the script on `reader.rt`.
+pub fn skips(bytes: &[u8]) -> Trace {
+    Trace { bytes: reader::skips(bytes) }
+}
+
+/// Runs the script on `reader.rt`.
+pub fn record(bytes: &[u8]) -> Trace {
+    Trace { bytes: reader::record(bytes) }
+}
+
+/// Runs the script on `pacing.rt`.
+pub fn expiry(bytes: &[u8]) -> Trace {
+    Trace { bytes: pacing::expiry(bytes) }
+}
+
+/// Runs the script on `pacing.rt`.
+pub fn pace(bytes: &[u8]) -> Trace {
+    Trace { bytes: pacing::pace(bytes) }
+}
+
+/// Runs the script on `waking.rt`.
+pub fn waking(bytes: &[u8]) -> Trace {
+    Trace { bytes: waking::waking(bytes) }
+}
+
+/// Folds bytes into a hash.
+fn mix(hash: u64, bytes: &[u8]) -> u64 {
+    let mut hash = hash;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+pub fn hashed_cases(bytes: &[u8]) -> u64 {
+    mix(1, hashed(bytes).bytes())
+}
+
+pub fn sorted_cases(bytes: &[u8]) -> u64 {
+    mix(1, sorted(bytes).bytes())
+}
+
+pub fn delivered_cases(bytes: &[u8]) -> u64 {
+    mix(1, delivered(bytes).bytes())
+}
+
+pub fn skips_cases(bytes: &[u8]) -> u64 {
+    mix(1, skips(bytes).bytes())
+}
+
+pub fn record_cases(bytes: &[u8]) -> u64 {
+    mix(1, record(bytes).bytes())
+}
+
+pub fn expiry_cases(bytes: &[u8]) -> u64 {
+    mix(1, expiry(bytes).bytes())
+}
+
+pub fn pace_cases(bytes: &[u8]) -> u64 {
+    mix(1, pace(bytes).bytes())
+}
+
+pub fn waking_cases(bytes: &[u8]) -> u64 {
+    mix(1, waking(bytes).bytes())
+}
+
+/// Copies a frame through [`Inflated`], in steps that the bytes pick, as a codec that compresses nothing.
+pub fn flate_cases(bytes: &[u8]) -> u64 {
+    let [size, steps, rest @ ..] = bytes else { return 0 };
+    let Some(frame) = strip(rest.to_vec()) else { return mix(1, rest) };
+    let mut output = Inflated::new((*size as usize) * 40);
+    let mut input = frame.as_slice();
+    let mut hash = bound(frame.len() as u64);
+    for _ in 0..bytes.len() {
+        let mut produced: usize = 0;
+        if let Some(room) = output.spare() {
+            for (to, from) in room.iter_mut().zip(input).take((*steps % 64) as usize) {
+                *to = *from;
+                produced = produced.saturating_add(1);
+            }
+        }
+        let step = output.advance(input.len(), produced, produced, *steps == 64);
+        hash = hash.wrapping_mul(31).wrapping_add(step as u64);
+        input = input.split_at_checked(produced).unwrap_or((&[], &[])).1;
+        if step != Step::More {
+            break;
+        }
+    }
+    hash = hash.wrapping_mul(31).wrapping_add(output.written() as u64);
+    match output.finish() {
+        Some(mut segments) => match segments.next() {
+            Some(segment) => mix(hash, &segment),
+            None => hash,
+        },
+        None => hash.wrapping_add(1),
+    }
+}
+
+/// As [`tables::hashed`], through [`PeerMap`].
+pub fn peer_cases(bytes: &[u8]) -> u64 {
+    let mut map = PeerMap::new(bytes.len() as u64, 7);
+    let mut hash = 1;
+    for (index, key) in bytes.chunks(3).enumerate() {
+        let old = match key.first() {
+            Some(first) if *first >= 192 => map.remove(&key[1..]),
+            Some(255) => map.get(key),
+            _ => map.insert(key, index as u64),
+        };
+        hash = mix(hash, &old.unwrap_or(u64::MAX).to_le_bytes());
+    }
+    for _ in 0..map.len() {
+        if let Some(key) = map.pop() {
+            hash = mix(hash, &key);
+        }
+    }
+    hash
+}
+
+fn main() -> u8 {
+    let bytes = [6, 13, 3, 1, 2, 0];
+    let tables = hashed_cases(&bytes) ^ sorted_cases(&bytes) ^ peer_cases(&bytes);
+    let reader = delivered_cases(&bytes) ^ skips_cases(&bytes) ^ record_cases(&bytes);
+    let pacing = waking_cases(&bytes) ^ expiry_cases(&bytes) ^ pace_cases(&bytes) ^ flate_cases(&bytes);
+    if tables ^ reader ^ pacing == 0 { 1 } else { 0 }
+}

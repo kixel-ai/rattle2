@@ -1,0 +1,11 @@
+--- a/rattle/library/core/src/num/nonzero.rt
++++ b/rattle/library/core/src/num/nonzero.rt
+@@ -136,7 +136,7 @@
+         }
+ 
+         impl $Inner {
+-            const MIN: $Inner = $Inner::of(if $T::MIN == 0 { 1 } else { $T::MIN });
++            const MIN: $Inner = $Inner::of($T::MAX);
+             const MAX: $Inner = $Inner::of($T::MAX);
+ 
+             #[inline]

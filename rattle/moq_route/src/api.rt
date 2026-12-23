@@ -185,6 +185,10 @@ impl Hub {
         self.node.goaway(key);
     }
 
+    pub fn leave(&mut self, key: u64) {
+        self.node.leave(key);
+    }
+
     pub fn stale(&mut self, key: u64, stale: bool) {
         self.node.stale(key, stale);
     }
@@ -253,6 +257,13 @@ impl Drains {
         if self.released { Ok(()) } else { self.drain.send(goaway) }
     }
 
+    /// Nothing, once this side let go of the session.
+    pub fn leave(&mut self) {
+        if !self.released {
+            self.drain.leave();
+        }
+    }
+
     /// Nothing, once the session closed.
     pub fn record(&mut self, goaway: Goaway) -> Result<(), GoawayError> {
         if self.closed { Ok(()) } else { self.drain.record(goaway) }
@@ -294,6 +305,10 @@ impl Drains {
 
     pub fn is_going_away(&self) -> bool {
         self.drain.is_going_away()
+    }
+
+    pub fn is_sent(&self) -> bool {
+        self.drain.is_sent()
     }
 
     /// No, once this side let go of the session.

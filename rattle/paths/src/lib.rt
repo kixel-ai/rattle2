@@ -10,6 +10,8 @@ use std::borrow::Cow;
 
 mod strip;
 
+pub use strip::strip_prefix;
+
 /// The segments of `path`, split only at a `/` no escape covers and still escaped as written.
 ///
 /// The empty path has none. Anything else yields one more segment than it has separators,
@@ -23,10 +25,30 @@ mod strip;
 pub fn parts(path: &str) -> Parts<'_>
     ensures { result.rest ≡ cond (eqb (length path.now) 0) None (Some path) }
     ensures finite { specs.left result.rest < specs.endless }
+    ensures cuts { specs.names_left result.rest ≡ specs.names path.now }
 {
 	Parts {
 		rest: (!path.is_empty()).then_some(path),
 	}
+}
+
+/// `path` with its slashes trimmed and collapsed, as a broadcast path is normalized.
+///
+/// An escaped `\/` stays inside its segment. This doesn't validate the result.
+pub fn normalize(path: &str) -> String
+    ensures { result ≡ specs.joined (specs.names path.now) }
+{
+	let mut out = String::with_capacity(path.len());
+	for part in parts(path) {
+		if part.is_empty() {
+			continue;
+		}
+		if !out.is_empty() {
+			out.push('/');
+		}
+		out.push_str(part);
+	}
+	out
 }
 
 /// The iterator [`parts`] returns, walking from either end.
@@ -43,6 +65,15 @@ fn escaped(bytes: &[u8], at: usize) -> bool
     ensures { result ≡ specs.escaped (take at bytes.now) }
 {
 	bytes[..at].iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 1
+}
+
+impl<'a> Parts<'a> {
+	/// The text that is left, or `None` after the last part.
+	pub fn rest(&self) -> Option<&'a str>
+	    ensures { result ≡ self.now.rest }
+	{
+		self.rest
+	}
 }
 
 impl<'a> Iterator for Parts<'a> {

@@ -1,0 +1,82 @@
+//! Reading parameters, writing them in another order, and reading them again.
+
+use crate::api::note_error;
+use crate::log::{note_bytes, note_flag, note_some};
+use kuic_fields::Side;
+use kuic_params::{AddressDiscovery, Order, PreferredAddress, Reserved, Slot, TransportParameters, Value};
+
+fn note_address(log: &mut Vec<u64>, it: &PreferredAddress) {
+    match it.v4() {
+        Some((ip, port)) => {
+            note_bytes(log, &ip.octets());
+            log.push(port as u64);
+        }
+        None => log.push(0),
+    }
+    match it.v6() {
+        Some((ip, port)) => {
+            note_bytes(log, &ip.octets());
+            log.push(port as u64);
+        }
+        None => log.push(0),
+    }
+    note_bytes(log, it.connection_id().as_slice());
+    note_bytes(log, &it.stateless_reset_token().0);
+}
+
+fn note_value(log: &mut Vec<u64>, value: &Value) {
+    match value {
+        Value::Number(number) => log.push(number.into_inner()),
+        Value::Flag => log.push(1),
+        Value::Cid(cid) => note_bytes(log, cid.as_slice()),
+        Value::Token(token) => note_bytes(log, &token.0),
+        Value::Address(it) => note_address(log, it),
+        Value::Discovery(it) => log.push(match it {
+            AddressDiscovery::Send => 0,
+            AddressDiscovery::Receive => 1,
+            AddressDiscovery::Both => 2,
+        }),
+        Value::Path(path) => log.push(path.0 as u64),
+    }
+}
+
+/// Notes every parameter, a default like one that was sent.
+fn note_all(log: &mut Vec<u64>, params: &TransportParameters) {
+    for index in 0..26 {
+        let Some(slot) = Slot::new(index) else { return };
+        if slot.default().is_some() {
+            log.push(params.number(slot));
+            continue;
+        }
+        note_flag(log, params.has(slot));
+        if let Some(value) = params.get(slot) {
+            note_value(log, &value);
+        }
+    }
+    note_some(log, match params.initial_max_path_id() {
+        Some(path) => Some(path.0 as u64),
+        None => None,
+    });
+}
+
+pub fn parameters(bytes: &[u8], client: bool, order: [u8; 26], mark: u64, log: &mut Vec<u64>) {
+    let side = if client { Side::Client } else { Side::Server };
+    let params = match TransportParameters::read(side, bytes) {
+        Ok(params) => params,
+        Err(error) => return note_error(log, &error.error()),
+    };
+    note_all(log, &params);
+    let Some(order) = Order::new(order) else { return };
+    let reserved = if mark % 3 == 0 {
+        None
+    } else {
+        Some(Reserved::new(mark, (mark % 16) as usize, [(mark % 0x100) as u8; 16]))
+    };
+    let mut out = Vec::new();
+    params.write(&mut out, &order, reserved.as_ref());
+    note_bytes(log, &out);
+    match TransportParameters::read(side, &out) {
+        Ok(params) => note_all(log, &params),
+        Err(error) => note_error(log, &error.error()),
+    }
+}

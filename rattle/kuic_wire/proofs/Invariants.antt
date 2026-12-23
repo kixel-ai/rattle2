@@ -1,0 +1,15 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌^◌, ◌≤◌, ℕ
+from Rattle.kuic_ack.specs.Timestamps use Earlier
+from Rattle.kuic_base.specs.Sets use All
+from Rattle.kuic_wire.crate.given use writes-in_order-given
+
+abbrev pub writes-in_order {𝓁} : writes-in_order-given {𝓁, _}
+writes-in_order = record {
+  times = λ now.
+      Earlier now.last now.left.now × All (λ (it : ℕ × ℕ). it.0 ≤ now.args.largest) now.left.now
+      → Earlier (2 ^ 62 - 1) now.args.received.now × All (λ (it : ℕ × ℕ). it.0 ≤ now.args.largest) now.args.received.now;
+}

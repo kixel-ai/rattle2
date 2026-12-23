@@ -8,3 +8,5 @@ rattle/kongest/facade/mir/** linguist-generated -diff
 generated/comb/tests/kodecs/comb.rs linguist-vendored
 # Written by `just wire-record`.
 rattle/moq_wire/moq.txt linguist-generated -diff
+# Written by `just kuic-base-record`.
+rattle/kuic_base/moq.txt linguist-generated -diff

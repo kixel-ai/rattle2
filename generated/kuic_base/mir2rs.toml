@@ -1,0 +1,16 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/kuic_base/mir"
+
+# What safe Rust can call.
+exports = [
+  "kuic_base::script::sets_cases",
+  "kuic_base::script::varint_cases",
+  "kuic_base::script::codec_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "kuic_base::script::sets_cases",
+  "kuic_base::script::varint_cases",
+  "kuic_base::script::codec_cases",
+]

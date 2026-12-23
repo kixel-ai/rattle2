@@ -30,6 +30,14 @@ impl<'a> Reader<'a> {
         self.rest.len()
     }
 
+    /// The bytes that are still to be read.
+    #[total]
+    pub fn rest(&self) -> &'a [u8]
+        ensures { result ≡ self.now.rest }
+    {
+        self.rest
+    }
+
     /// Reads `N` bytes, or none if there are fewer.
     #[total]
     pub fn array<const N: usize>(&mut self) -> Result<[u8; N]>

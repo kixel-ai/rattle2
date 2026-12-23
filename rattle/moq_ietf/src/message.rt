@@ -3,7 +3,7 @@
 ghost { use Rattle.moq_coding.specs as coding };
 
 use crate::Version;
-use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, varint};
 
 /// The most bytes that a control message's body has.
 pub const MAX_CONTROL_MESSAGE_SIZE: usize = 0xffff;
@@ -74,7 +74,7 @@ pub fn decode_length(r: &mut Decoder<'_>, version: Version) -> Result<usize, Dec
     match usize::try_from(size) {
         Ok(size) if size <= MAX_CONTROL_MESSAGE_SIZE => Ok(size),
         Ok(size) => Err(DecodeError::MessageTooLarge { size, max: MAX_CONTROL_MESSAGE_SIZE }),
-        Err(_) => Err(DecodeError::MessageTooLarge { size: usize::MAX, max: MAX_CONTROL_MESSAGE_SIZE }),
+        Err(_) => Err(DecodeError::MessageTooLarge { size: varint::HUGE, max: MAX_CONTROL_MESSAGE_SIZE }),
     }
 }
 

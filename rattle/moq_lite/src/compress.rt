@@ -190,7 +190,7 @@ impl AnnounceEncoder {
 
 /// The bytes `value` takes as a varint in `form`.
 fn varint_size(value: u64, form: Form) -> usize {
-    varint::size(value, form).unwrap_or(usize::MAX)
+    varint::size(value, form).unwrap_or(varint::HUGE)
 }
 
 /// The bytes `path` takes on the wire: a varint length, then the string.

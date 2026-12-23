@@ -24,7 +24,6 @@ fn put_nodes(out: &mut Vec<u8>, nodes: &[NodeId]) {
 /// Reads announcements until one is wrong, or names a base or an id that isn't there.
 pub fn resolve(version: Version, bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut consumed: usize = 0;
     let mut r = Decoder::new(bytes, version.form());
     let mut decoder = AnnounceDecoder::default();
     // Every message has bytes.
@@ -68,8 +67,6 @@ pub fn resolve(version: Version, bytes: &[u8]) -> Vec<u8> {
             }
             _ => {}
         }
-        consumed = r.position();
     }
-    put(&mut out, consumed as u64);
     out
 }

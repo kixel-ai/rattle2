@@ -4,25 +4,40 @@ use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 use moq_net::fuzz::Announced;
+use moq_net::open;
 
 use crate::codec::{hex, mutate};
-use crate::{script_clock, script_ledger, script_paths, script_times};
 
 type Run = fn(&[u8]) -> Vec<u8>;
 
 /// What the real crates answer, and what the translation of the port does.
-const SCRIPTS: [(&str, Run, Run); 4] = [
-    ("clock", script_clock::run, |it| {
+pub const SCRIPTS: [(&str, Run, Run); 9] = [
+    ("clock", open::clock::run, |it| {
         moq_wire::clock(it).bytes().to_vec()
     }),
-    ("ledger", script_ledger::run, |it| {
+    ("ledger", open::ledger::run, |it| {
         moq_wire::ledger(it).bytes().to_vec()
     }),
-    ("paths", script_paths::run, |it| {
+    ("paths", open::paths::run, |it| {
         moq_wire::paths(it).bytes().to_vec()
     }),
-    ("times", script_times::run, |it| {
+    ("times", open::times::run, |it| {
         moq_wire::times(it).bytes().to_vec()
+    }),
+    ("codes", open::codes::run, |it| {
+        moq_wire::codes(it).bytes().to_vec()
+    }),
+    ("objects", open::objects::run, |it| {
+        moq_wire::objects(it).bytes().to_vec()
+    }),
+    ("options", open::options::run, |it| {
+        moq_wire::options(it).bytes().to_vec()
+    }),
+    ("ranges", open::ranges::run, |it| {
+        moq_wire::ranges(it).bytes().to_vec()
+    }),
+    ("requests", open::requests::run, |it| {
+        moq_wire::requests(it).bytes().to_vec()
     }),
 ];
 
@@ -62,7 +77,7 @@ fn put(out: &mut Vec<u8>, number: u64) {
 }
 
 /// The events of moq-net, as the port writes them.
-fn announces(bytes: &[u8], compress: bool) -> Vec<u8> {
+pub fn announces(bytes: &[u8], compress: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let put_hops = |out: &mut Vec<u8>, hops: Vec<u64>| {
         put(out, hops.len() as u64);
@@ -93,7 +108,7 @@ fn announces(bytes: &[u8], compress: bool) -> Vec<u8> {
 }
 
 /// A stream in which most suffixes extend one before, and most ids are there.
-fn announce_stream(random: &mut Pcg64Mcg, compress: bool) -> Vec<u8> {
+pub fn announce_stream(random: &mut Pcg64Mcg, compress: bool) -> Vec<u8> {
     let mut live = Vec::new();
     let mut all = Vec::new();
     let mut next = 0;
@@ -146,11 +161,9 @@ pub fn fuzz_announces(count: u64) {
         }
         let real = announces(&bytes, compress);
         let port = moq_wire::announces(if compress { 7 } else { 6 }, &bytes).expect("a version");
-        // How much it read comes last, which moq-net doesn't tell.
-        let (port, _) = port.bytes().split_last_chunk::<8>().expect("a number");
         assert_eq!(
             real,
-            port,
+            port.bytes(),
             "the real one, and the port, on {compress} {}",
             hex(&bytes)
         );

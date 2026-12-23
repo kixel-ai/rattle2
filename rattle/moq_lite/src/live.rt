@@ -1,8 +1,8 @@
 //! The live ranges of a subscription, which both of its ends keep.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
-use moq_coding::coding::{DecodeError, EncodeError};
+use moq_coding::coding::{DecodeError, EncodeError, varint};
 
 use crate::message::MAX_MESSAGE_SIZE;
 use crate::ranges::{Anchor, Policy, Range};
@@ -115,7 +115,7 @@ impl LiveRanges {
 
     /// The bytes `range` takes on the wire. One past the varint's reach can't come off the wire, and is refused once added.
     fn size_of(&self, range: &Range) -> usize {
-        range.size(self.version.form()).unwrap_or(usize::MAX)
+        range.size(self.version.form()).unwrap_or(varint::HUGE)
     }
 
     /// Makes `range` live under the next Range ID, or gives `None` once none is left.
@@ -280,7 +280,7 @@ impl LiveRanges {
             return Ok((RangeEdit::Replace(self.replace(wanted)), Vec::new()));
         }
         // Each live range keeps at most one wanted copy, so duplicates edit like any other.
-        let mut counts: HashMap<(u64, Range), usize> = HashMap::new();
+        let mut counts: BTreeMap<(u64, Range), usize> = BTreeMap::new();
         for pair in wanted {
             let count = counts.get(pair).copied().unwrap_or(0);
             counts.insert(*pair, count.saturating_add(1));
@@ -329,7 +329,7 @@ impl LiveRanges {
         for (id, range) in retuned {
             self.remove(id);
             self.insert(id, range);
-            retune.push((id, Retune { policy: range.policy(), max: range.max() }));
+            retune.push((id, Retune { policy: range.policy(), max: range.max_age() }));
         }
         let mut ids = Vec::new();
         let mut add = Vec::new();
@@ -365,7 +365,7 @@ impl LiveRanges {
 }
 
 /// Takes one of what `counts` has of `pair`.
-fn take(counts: &mut HashMap<(u64, Range), usize>, pair: &(u64, Range)) -> bool {
+fn take(counts: &mut BTreeMap<(u64, Range), usize>, pair: &(u64, Range)) -> bool {
     match counts.get(pair).copied() {
         Some(count) if count > 0 => {
             counts.insert(*pair, count - 1);

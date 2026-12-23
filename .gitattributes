@@ -5,3 +5,4 @@ generated/*/src/mir.rs linguist-generated -diff
 rattle/*/mir/** linguist-generated -diff
 # A copy of kodecs' own.
 generated/comb/tests/kodecs/comb.rs linguist-vendored
+rattle/moq_wire/moq.txt linguist-generated -diff

@@ -15,6 +15,9 @@ impl fmt::Display for BoundsExceeded {
     }
 }
 
+/// More bytes than any message has. `usize::MAX` isn't one number for 32 and 64 bits, so `mir2rs` refuses it for 32.
+pub const HUGE: usize = u32::MAX as usize;
+
 /// The largest value the QUIC form can carry.
 pub const MAX_QUIC: u64 = 0x3fff_ffff_ffff_ffff;
 

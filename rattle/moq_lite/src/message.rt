@@ -3,7 +3,7 @@
 ghost { use Rattle.moq_coding.specs as coding };
 
 use crate::Version;
-use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, Prefix};
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, Prefix, varint};
 
 /// The most bytes that a message's body has, unless the message says otherwise.
 pub const MAX_MESSAGE_SIZE: usize = 0xffff;
@@ -68,7 +68,7 @@ pub fn decode_size(r: &mut Decoder<'_>, max: usize) -> Result<usize, DecodeError
     match usize::try_from(size) {
         Ok(size) if size <= max => Ok(size),
         Ok(size) => Err(DecodeError::MessageTooLarge { size, max }),
-        Err(_) => Err(DecodeError::MessageTooLarge { size: usize::MAX, max }),
+        Err(_) => Err(DecodeError::MessageTooLarge { size: varint::HUGE, max }),
     }
 }
 

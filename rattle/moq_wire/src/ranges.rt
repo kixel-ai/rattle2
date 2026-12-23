@@ -1,0 +1,236 @@
+//! The live ranges of a moq-lite subscription: a subscriber's, and those of the publisher that reads its edits.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use crate::api::{Anchor, Applied, LiveRanges, Order, Policy, Position, Range, RangeEdit, Retune, edit_keyed, lite_version, numbered, top};
+use crate::script::{Script, put, put_bool, put_duration, put_text, shown};
+
+fn age(script: &mut Script<'_>) -> Option<Duration> {
+    match script.byte() % 4 {
+        0 => None,
+        more => Some(Duration::from_millis(more as u64 * 100)),
+    }
+}
+
+fn position(script: &mut Script<'_>) -> Position {
+    Position { group: (script.byte() % 4) as u64 * 1000, frame: (script.byte() % 3) as u64 }
+}
+
+fn policy(script: &mut Script<'_>) -> Policy {
+    let byte = script.byte();
+    Policy { priority: (byte % 3) as i8 - 1, order: if byte / 8 % 2 == 0 { Order::Ascending } else { Order::Descending } }
+}
+
+/// One of a few, so that some are the same.
+fn range(script: &mut Script<'_>) -> Range {
+    let start = match script.byte() % 8 {
+        0 | 1 => None,
+        2 | 3 => Some(Anchor::Absolute(position(script))),
+        4 => Some(Anchor::Time(script.number())),
+        5 | 6 => Some(Anchor::Live { min: age(script), max: age(script) }),
+        _ => Some(Anchor::Joined { at: position(script), max: age(script) }),
+    };
+    let end = match script.byte() % 8 {
+        0 => Some(Anchor::Absolute(position(script))),
+        1 => Some(Anchor::Time(script.number())),
+        _ => None,
+    };
+    let Policy { priority, order } = policy(script);
+    Range { start, end, priority, order }
+}
+
+fn put_age(out: &mut Vec<u8>, age: Option<Duration>) {
+    match age {
+        Some(age) => put_duration(out, age),
+        None => out.push(0),
+    }
+}
+
+fn put_position(out: &mut Vec<u8>, at: Position) {
+    put(out, at.group);
+    put(out, at.frame);
+}
+
+fn put_anchor(out: &mut Vec<u8>, anchor: Option<Anchor>) {
+    match anchor {
+        None => out.push(0),
+        Some(Anchor::Absolute(at)) => {
+            out.push(1);
+            put_position(out, at);
+        }
+        Some(Anchor::Time(at)) => {
+            out.push(2);
+            put(out, at);
+        }
+        Some(Anchor::Live { min, max }) => {
+            out.push(3);
+            put_age(out, min);
+            put_age(out, max);
+        }
+        Some(Anchor::Joined { at, max }) => {
+            out.push(4);
+            put_position(out, at);
+            put_age(out, max);
+        }
+    }
+}
+
+fn put_policy(out: &mut Vec<u8>, policy: Policy) {
+    put(out, (policy.priority as i16 + 128) as u64);
+    put_bool(out, policy.order == Order::Descending);
+}
+
+fn put_range(out: &mut Vec<u8>, range: &Range) {
+    put_anchor(out, range.start);
+    put_anchor(out, range.end);
+    put_policy(out, range.policy());
+}
+
+fn put_ranges(out: &mut Vec<u8>, ranges: &[(u64, Range)]) {
+    put(out, ranges.len() as u64);
+    for (id, range) in ranges {
+        put(out, *id);
+        put_range(out, range);
+    }
+}
+
+fn put_live(out: &mut Vec<u8>, live: &LiveRanges) {
+    put(out, live.next());
+    put_policy(out, live.top());
+    put_bool(out, live.reports_starts());
+    put_ranges(out, &numbered(live));
+}
+
+fn put_edit(out: &mut Vec<u8>, edit: &RangeEdit) {
+    match edit {
+        RangeEdit::Replace(ranges) => {
+            for range in ranges {
+                put_range(out, range);
+            }
+        }
+        RangeEdit::Edit { remove, add, retune } => {
+            put(out, remove.len() as u64);
+            for id in remove {
+                put(out, *id);
+            }
+            put(out, add.len() as u64);
+            for range in add {
+                put_range(out, range);
+            }
+            for (id, retune) in retune {
+                put(out, *id);
+                put_policy(out, retune.policy);
+                put_age(out, retune.max);
+            }
+        }
+    }
+}
+
+fn put_applied(out: &mut Vec<u8>, applied: &Applied) {
+    match applied {
+        Applied::Replace(ranges) => put_ranges(out, ranges),
+        Applied::Edit { retired, added, retuned } => {
+            put(out, retired.len() as u64);
+            for id in retired {
+                put(out, *id);
+            }
+            put_ranges(out, added);
+            put_ranges(out, retuned);
+        }
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let Some(version) = lite_version(if script.byte() % 4 == 0 { 6 } else { 7 }) else { return out };
+    let mut first = Vec::new();
+    let mut keys: BTreeMap<u64, u64> = BTreeMap::new();
+    for id in 0..script.byte() % 3 + 1 {
+        first.push(range(&mut script));
+        keys.insert(id as u64, 0);
+    }
+    put_policy(&mut out, top(&first));
+    let mut subscriber = LiveRanges::new(version, &first);
+    let mut publisher = LiveRanges::new(version, &first);
+    let mut folded: Option<Applied> = None;
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        let edit = match step % 4 {
+            // As a subscriber has them, with the ranges of two owners.
+            0 | 1 | 2 => {
+                let mut wanted: Vec<(u64, Range)> = Vec::new();
+                for (id, it) in numbered(&subscriber) {
+                    if script.byte() % 4 > 0 {
+                        let mut kept = it;
+                        if script.byte() % 4 == 0 {
+                            kept = kept.with_policy(policy(&mut script));
+                        }
+                        wanted.push((keys.get(&id).copied().unwrap_or(0), kept));
+                    }
+                }
+                for _ in 0..script.byte() % 3 {
+                    wanted.push(((script.byte() % 2) as u64, range(&mut script)));
+                }
+                match edit_keyed(&mut subscriber, &wanted, &keys) {
+                    Ok((edit, ids)) => {
+                        for (id, key) in ids {
+                            put(&mut out, id);
+                            put(&mut out, key);
+                            keys.insert(id, key);
+                        }
+                        edit
+                    }
+                    Err(error) => {
+                        put_text(&mut out, &shown(&error));
+                        subscriber.unchanged()
+                    }
+                }
+            }
+            // As a hostile one could. What stays of the ranges doesn't matter then.
+            _ => {
+                let mut remove = Vec::new();
+                let mut retune = Vec::new();
+                for _ in 0..script.byte() % 3 {
+                    remove.push((script.byte() % 16) as u64);
+                }
+                for _ in 0..script.byte() % 3 {
+                    retune.push(((script.byte() % 16) as u64, Retune { policy: policy(&mut script), max: age(&mut script) }));
+                }
+                let mut hostile = publisher.clone();
+                match hostile.apply(RangeEdit::Edit { remove, add: Vec::new(), retune }) {
+                    Ok(applied) => {
+                        put_applied(&mut out, &applied);
+                        put_live(&mut out, &hostile);
+                    }
+                    Err(error) => put_text(&mut out, &shown(&error)),
+                }
+                continue;
+            }
+        };
+        put_edit(&mut out, &edit);
+        put_live(&mut out, &subscriber);
+        match publisher.apply(edit) {
+            Ok(applied) => {
+                put_applied(&mut out, &applied);
+                folded = match folded {
+                    Some(before) if step >= 64 => Some(before.then(applied)),
+                    _ => Some(applied),
+                };
+            }
+            Err(error) => put_text(&mut out, &shown(&error)),
+        }
+        if let Some(folded) = &folded {
+            put_applied(&mut out, folded);
+        }
+        put_live(&mut out, &publisher);
+        put_bool(&mut out, publisher.assigned(step as u64));
+        if let Some(range) = publisher.get((step % 8) as u64) {
+            put_range(&mut out, range);
+            put_bool(&mut out, range.follows_live());
+        }
+    }
+    out
+}

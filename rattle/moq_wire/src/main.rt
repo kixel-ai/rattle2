@@ -7,10 +7,15 @@
 mod announce;
 mod api;
 mod clock;
+mod codes;
 mod ietf;
 mod ledger;
 mod lite;
+mod objects;
+mod options;
 mod paths;
+mod ranges;
+mod requests;
 mod script;
 mod times;
 
@@ -88,8 +93,32 @@ pub fn times(bytes: &[u8]) -> Trace {
     Trace { bytes: times::run(bytes) }
 }
 
-/// Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events, and
-/// then how much it read.
+/// Runs the script on `codes.rt`.
+pub fn codes(bytes: &[u8]) -> Trace {
+    Trace { bytes: codes::run(bytes) }
+}
+
+/// Runs the script on `objects.rt`.
+pub fn objects(bytes: &[u8]) -> Trace {
+    Trace { bytes: objects::run(bytes) }
+}
+
+/// Runs the script on `options.rt`.
+pub fn options(bytes: &[u8]) -> Trace {
+    Trace { bytes: options::run(bytes) }
+}
+
+/// Runs the script on `ranges.rt`.
+pub fn ranges(bytes: &[u8]) -> Trace {
+    Trace { bytes: ranges::run(bytes) }
+}
+
+/// Runs the script on `requests.rt`.
+pub fn requests(bytes: &[u8]) -> Trace {
+    Trace { bytes: requests::run(bytes) }
+}
+
+/// Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events.
 pub fn announces(version: u8, bytes: &[u8]) -> Option<Trace> {
     Some(Trace { bytes: announce::resolve(lite::version(version)?, bytes) })
 }
@@ -147,6 +176,26 @@ pub fn times_cases(bytes: &[u8]) -> u64 {
     mix(1, times(bytes).bytes())
 }
 
+pub fn codes_cases(bytes: &[u8]) -> u64 {
+    mix(1, codes(bytes).bytes())
+}
+
+pub fn objects_cases(bytes: &[u8]) -> u64 {
+    mix(1, objects(bytes).bytes())
+}
+
+pub fn options_cases(bytes: &[u8]) -> u64 {
+    mix(1, options(bytes).bytes())
+}
+
+pub fn ranges_cases(bytes: &[u8]) -> u64 {
+    mix(1, ranges(bytes).bytes())
+}
+
+pub fn requests_cases(bytes: &[u8]) -> u64 {
+    mix(1, requests(bytes).bytes())
+}
+
 pub fn announces_cases(bytes: &[u8]) -> u64 {
     let (version, rest) = match bytes.split_first() {
         Some((version, rest)) => (*version, rest),
@@ -162,5 +211,6 @@ fn main() -> u8 {
     let bytes = [6, 13, 3, 1, 2, 0];
     let codecs = lite_cases(&bytes) ^ ietf_cases(&bytes) ^ announces_cases(&bytes);
     let scripts = clock_cases(&bytes) ^ ledger_cases(&bytes) ^ paths_cases(&bytes) ^ times_cases(&bytes);
-    if codecs ^ scripts == 0 { 1 } else { 0 }
+    let more = codes_cases(&bytes) ^ objects_cases(&bytes) ^ options_cases(&bytes) ^ ranges_cases(&bytes) ^ requests_cases(&bytes);
+    if codecs ^ scripts ^ more == 0 { 1 } else { 0 }
 }

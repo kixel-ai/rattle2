@@ -95,7 +95,7 @@ pub fn live_millis(lag: Duration) -> u64 {
 }
 
 /// One end of a [`Range`], as the wire carries it.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Anchor {
     /// A position: a start delivers from it, and an end stops just before it. Matches the named group exactly (never falling
     /// back to an earlier group whose span contains it). Frame may be 0 (whole group from frame 0, or exclusive end before
@@ -120,7 +120,7 @@ pub enum Anchor {
 /// `Group Start` decodes as no start, and so does a lite-06 `Group Start` of 0 with a `Frame Start` of 0, the same absence of
 /// a floor there. No start encodes as an absent `Group Start`, which a pre-06 publisher reads as the latest group and a
 /// lite-06 one as no floor.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Range {
     /// Where delivery starts, or `None` for the oldest group the max age allows.
     pub start: Option<Anchor>,
@@ -160,7 +160,7 @@ impl Range {
     }
 
     /// This range's live join max age, or `None` without a limit or for one that is not a live join.
-    pub(crate) fn max(&self) -> Option<Duration> {
+    pub(crate) fn max_age(&self) -> Option<Duration> {
         match self.start {
             Some(Anchor::Live { min: _, max }) => max,
             Some(Anchor::Joined { at: _, max }) => max,

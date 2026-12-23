@@ -46,7 +46,7 @@ fn size_at(data: &[u8]) -> Option<usize> {
 }
 
 /// Changes a message, and mostly keeps its size right, so that the fields behind it are read.
-fn mutate_message(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
+pub fn mutate_message(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
     if random.random_range(0..4) == 0 {
         data[0] = match random.random_range(0..8) {
             7 => 23,
@@ -93,15 +93,18 @@ pub fn mutate(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
     data.truncate(400);
 }
 
-/// Messages that the real one read, by target and kind.
+/// Messages by target and kind.
+pub type Pool = BTreeMap<(&'static str, u8), Vec<Vec<u8>>>;
+
+/// How many messages the real one read, by target and kind.
 type Counts = BTreeMap<(&'static str, u8), u64>;
 
 /// The number of inputs, after each target's own seeds.
 pub fn fuzz(count: u64) {
     let threads = 8;
-    let parts: Vec<(Counts, u64)> = std::thread::scope(|scope| {
+    let parts: Vec<(Pool, Counts, u64)> = std::thread::scope(|scope| {
         let running: Vec<_> = (0..threads)
-            .map(|seed| scope.spawn(move || fuzz_part(count / threads, seed)))
+            .map(|seed| scope.spawn(move || explore(count / threads, seed)))
             .collect();
         running
             .into_iter()
@@ -109,7 +112,7 @@ pub fn fuzz(count: u64) {
             .collect()
     });
     let mut all = Counts::new();
-    for (counts, _) in &parts {
+    for (_, counts, _) in &parts {
         for (kind, count) in counts {
             *all.entry(*kind).or_default() += count;
         }
@@ -122,16 +125,17 @@ pub fn fuzz(count: u64) {
     );
     println!(
         "codecs: the same answers to {} inputs, of which {} are messages, and at least {} of each kind {:?}",
-        parts.iter().map(|it| it.1).sum::<u64>(),
+        parts.iter().map(|it| it.2).sum::<u64>(),
         all.values().sum::<u64>(),
         least.1,
         least.0,
     );
 }
 
-fn fuzz_part(count: u64, seed: u64) -> (Counts, u64) {
+/// Compares changed messages, and changes those again that are still messages.
+pub fn explore(count: u64, seed: u64) -> (Pool, Counts, u64) {
     let mut random = Pcg64Mcg::seed_from_u64(seed);
-    let mut pool: BTreeMap<(&'static str, u8), Vec<Vec<u8>>> = BTreeMap::new();
+    let mut pool = Pool::new();
     let mut counts = Counts::new();
     let mut total = 0;
     let mut check = |target: &'static str, data: &[u8]| {
@@ -172,5 +176,5 @@ fn fuzz_part(count: u64, seed: u64) -> (Counts, u64) {
             }
         }
     }
-    (counts, total)
+    (pool, counts, total)
 }

@@ -31,7 +31,7 @@ pub enum Format {
 }
 
 /// In which order groups are delivered.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Order {
     /// The oldest group first.
     Ascending,

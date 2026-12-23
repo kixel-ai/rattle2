@@ -256,7 +256,7 @@ fn decode_request(r: &mut Decoder<'_>) -> Result<AnnounceBroadcast, DecodeError>
 
 /// The bytes `value` takes as a varint of `version`.
 fn varint_size(value: u64, version: Version) -> usize {
-    varint::size(value, version.form()).unwrap_or(usize::MAX)
+    varint::size(value, version.form()).unwrap_or(varint::HUGE)
 }
 
 /// The bytes one Add of `prefix` takes: its length, its bytes, and its flag.
@@ -771,7 +771,7 @@ impl<'a> Message<'a> for AnnounceInit {
     }
 
     fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<AnnounceInit, DecodeError> {
-        AnnounceInit::decode_suffixes(r, version, usize::MAX)
+        AnnounceInit::decode_suffixes(r, version, varint::HUGE)
     }
 }
 

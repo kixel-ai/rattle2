@@ -366,7 +366,6 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 [[package]]
 name = "kio"
 version = "0.7.2"
-source = "git+https://github.com/moq-dev/moq?rev=34c9411dce8ed3830d034a0c8575f1771139c344#34c9411dce8ed3830d034a0c8575f1771139c344"
 dependencies = [
  "crossbeam-epoch",
  "futures",
@@ -385,7 +384,6 @@ dependencies = [
 [[package]]
 name = "kio-macros"
 version = "0.7.0"
-source = "git+https://github.com/moq-dev/moq?rev=34c9411dce8ed3830d034a0c8575f1771139c344#34c9411dce8ed3830d034a0c8575f1771139c344"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -395,7 +393,6 @@ dependencies = [
 [[package]]
 name = "kixel-net"
 version = "0.1.0"
-source = "git+https://github.com/moq-dev/moq?rev=34c9411dce8ed3830d034a0c8575f1771139c344#34c9411dce8ed3830d034a0c8575f1771139c344"
 dependencies = [
  "arrayvec",
  "bytes",
@@ -441,7 +438,6 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "moq-net"
 version = "0.22.3"
-source = "git+https://github.com/moq-dev/moq?rev=34c9411dce8ed3830d034a0c8575f1771139c344#34c9411dce8ed3830d034a0c8575f1771139c344"
 dependencies = [
  "arrayvec",
  "bytes",
@@ -508,8 +504,6 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "parity-wire"
 version = "0.0.0"
 dependencies = [
- "kio",
- "kixel-net",
  "moq-net",
  "moq_wire",
  "rand",

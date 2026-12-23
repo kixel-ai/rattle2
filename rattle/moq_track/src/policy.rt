@@ -351,7 +351,7 @@ impl Engine {
         let Some(it) = self.tracks.get(track) else { return 0 };
         let Some(latest) = it.latest else { return 0 };
         let Some(cached) = self.groups.get_mut(latest) else { return 0 };
-        if cached.pins > 0 || cached.group.head_bytes() == 0 || cached.group.head_bytes() > debt {
+        if cached.pins > 0 || cached.group.head_cost() == 0 || cached.group.head_cost() > debt {
             return 0;
         }
         let unbilled = cached.group.cool(&mut self.store);

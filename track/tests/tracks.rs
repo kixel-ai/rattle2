@@ -414,3 +414,32 @@ fn small_groups_share_a_slab() {
         publish(&mut tracks, large, key, &[7; 60_000]);
     }
 }
+
+/// Empty frames have no bytes, but their places cost something too.
+#[test]
+fn a_head_of_empty_frames_ends() {
+    let config = Config::new(1 << 20).with_warm(1000).with_tail(0);
+    let (mut tracks, track) = open(config);
+    let mut viewer = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
+    let group = tracks.commands().begin(track, 0).expect("room");
+    for _ in 0..1000 {
+        tracks.commands().write(group, b"", true);
+    }
+    let steps = viewer.read(&mut tracks);
+    let shed = steps.iter().position(|it| matches!(it, Step::Shed(_)));
+    // The group itself, and frames of 32 each.
+    assert_eq!(shed, Some(1 + 1000 / 32));
+}
+
+#[test]
+fn a_closed_session_leaves_its_account_to_its_tracks() {
+    let mut tracks = Tracks::new(Config::new(1 << 20));
+    let mut commands = tracks.commands();
+    let first = commands.open_session(Some(4000), false).expect("room");
+    let track = commands.open_track(Some(first), 0, false).expect("room");
+    commands.close_session(first);
+    let second = commands.open_session(Some(4000), false).expect("room");
+    let group = commands.begin(track, 0).expect("room");
+    commands.write(group, &[7; 1000], true);
+    assert_eq!(commands.tab(second), 0);
+}

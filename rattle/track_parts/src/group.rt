@@ -87,8 +87,8 @@ pub struct Group {
     grows: bool,
     /// All chunks' bytes.
     bytes: u64,
-    /// The head's.
-    head_bytes: u64,
+    /// The head's bytes, and what its slots cost.
+    head_cost: u64,
     price: Price,
     slots: Slots,
     slots_cost: u64,
@@ -112,7 +112,7 @@ impl Group {
             epoch: 0,
             grows: true,
             bytes: 0,
-            head_bytes: 0,
+            head_cost: 0,
             price,
             slots: Slots::new(0),
             slots_cost: 0,
@@ -175,8 +175,8 @@ impl Group {
 
     #[inline]
     #[total]
-    pub fn head_bytes(&self) -> u64 {
-        self.head_bytes
+    pub fn head_cost(&self) -> u64 {
+        self.head_cost
     }
 
     /// Writes as much of a frame as fits in a slab, and wakes whoever waited for it. `last` says that the frame ends with
@@ -202,7 +202,7 @@ impl Group {
         self.wake(woken);
         let end = self.end;
         if self.slots.reserve(end) {
-            self.slots_cost = self.slots.cost(self.base, self.price);
+            self.slots_cost = self.slots.cost(self.base, self.head.len(), self.price);
         }
         self.chunks.push_back(Chunk { piece, last });
         self.end = end + 1;
@@ -297,7 +297,8 @@ impl Group {
     }
 
     /// Drops whole frames from the front. A group that still grows keeps its newest one unless `Shed::end` says that it
-    /// was read, for the reader that is about to take it. The first `warm` bytes stay as its head.
+    /// was read, for the reader that is about to take it. Its head stays: as many of its first frames as cost `warm`
+    /// at most, with their slots.
     #[total]
     pub fn shed(&mut self, store: &mut StreamSlab, shed: Shed, warm: u64) -> Unbilled
         ensures cost { result.cost ≡ specs.cost_of self.new }
@@ -311,7 +312,7 @@ impl Group {
             if self.base.saturating_add(count as u64) > shed.end {
                 break;
             }
-            let is_head = warm > 0 && self.base == self.head.len() as u64 && bytes <= warm.saturating_sub(self.head_bytes);
+            let is_head = warm > 0 && self.base == self.head.len() as u64 && bytes.saturating_add(self.price.slots(count)) <= warm.saturating_sub(self.head_cost);
             if !is_head && bytes > shed.debt.saturating_sub(freed) {
                 break;
             }
@@ -325,7 +326,7 @@ impl Group {
         if self.base == self.end {
             self.slots = Slots::new(self.end);
         }
-        self.slots_cost = self.slots.cost(self.base, self.price);
+        self.slots_cost = self.slots.cost(self.base, self.head.len(), self.price);
         Unbilled::new(before, self.cost())
     }
 
@@ -362,7 +363,7 @@ impl Group {
         self.base += 1;
         let bytes = chunk.piece.len() as u64;
         if is_head {
-            self.head_bytes = self.head_bytes.saturating_add(bytes);
+            self.head_cost = self.head_cost.saturating_add(bytes).saturating_add(self.price.slots(1));
             self.head.push(chunk);
             return;
         }
@@ -380,6 +381,7 @@ impl Group {
     {
         let before = self.cost();
         self.drop_head(store);
+        self.slots_cost = self.slots.cost(self.base, self.head.len(), self.price);
         Unbilled::new(before, self.cost())
     }
 
@@ -393,7 +395,7 @@ impl Group {
             let Chunk { piece, last: _ } = chunk;
             store.release(piece);
         }
-        self.head_bytes = 0;
+        self.head_cost = 0;
     }
 
     /// Gives all bytes back, and wakes whoever waited. No more chunks come.
@@ -429,7 +431,7 @@ impl Group {
             epoch: _,
             grows: _,
             bytes: _,
-            head_bytes: _,
+            head_cost: _,
             price: _,
             slots: _,
             slots_cost: _,

@@ -167,11 +167,15 @@ impl Engine {
     /// Ends a session. Its tracks have to be closed before, or its account isn't used again.
     #[total]
     pub fn close_session(&mut self, session: Id) {
-        if let Some(it) = self.sessions.take(session) {
-            if self.ledger.sum(it.tab) == 0 {
-                self.tabs.push(it.tab);
+        let Some(it) = self.sessions.take(session) else { return };
+        'tracks: for slot in 0..self.tracks.slots() {
+            let Some(id) = self.tracks.at(slot) else { continue };
+            let Some(track) = self.tracks.get(id) else { continue };
+            if track.session == Some(session) {
+                return;
             }
         }
+        self.tabs.push(it.tab);
     }
 
     /// Opens a track. `fills` says that the source can be asked for groups that were evicted.

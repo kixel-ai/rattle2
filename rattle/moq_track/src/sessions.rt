@@ -147,7 +147,7 @@ impl Engine {
             let Some(latest) = it.latest else { continue };
             let Some(cached) = self.groups.get_mut(latest) else { continue };
             let end = cached.taken;
-            if cached.group.head_bytes() > 0 && end >= cached.group.base() {
+            if cached.group.head_cost() > 0 && end >= cached.group.base() {
                 let unbilled = cached.group.cool(&mut self.store);
                 unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
             }

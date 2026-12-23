@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_wire`, `moq_auth`, `moq_route`, `moq_model`, `kuic_base`, `kuic_wire`, `h264_transform` and `wire_simd` on wasm32, and checks that it refuses `spike`, which Rattle proved only for x86-64.
+# Runs the tests of `boundary`, `comb`, `rangemap`, `slab`, `wait`, `hls`, `kongest`, `moq_wire`, `moq_auth`, `moq_route`, `moq_model`, `kuic_base`, `kuic_wire`, `h264_transform`, `wire_simd` and `moq_archive` on wasm32, and checks that it refuses `spike`, which Rattle proved only for x86-64.
 # It builds them for size, as a page does, so this also runs what `mir2rs` writes for that. The debug checks stay.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 export CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime
 export CARGO_PROFILE_TEST_OPT_LEVEL=z CARGO_PROFILE_DEV_OPT_LEVEL=z
-cargo test -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd --tests --target wasm32-wasip1
-cargo build -p boundary -p comb -p rangemap@0.0.0 -p rattle-slab -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd --target wasm32-unknown-unknown
+cargo test -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive --tests --target wasm32-wasip1
+cargo build -p boundary -p comb -p rangemap@0.0.0 -p rattle-slab -p rattle-wait -p hls -p kongest -p moq_wire -p moq_auth -p moq_route -p rattle-model -p kuic_base -p kuic_wire -p h264_transform -p wire_simd -p moq_archive --target wasm32-unknown-unknown
 if output=$(cargo build -p spike --target wasm32-wasip1 2>&1); then
 	echo "spike builds for wasm32"
 	exit 1

@@ -267,6 +267,16 @@ fn owned_types_and_their_markers() {
     let synced = api("sync");
     assert!(synced.contains("unsafe impl Sync for T {}") && !synced.contains("Send for"));
 
+    // Its signature doesn't mention the type.
+    let associated = "on \"T\" \"c::T\"\nparameter \"u32\"\nresult \"u32\"";
+    let mir = IDENTITY.to_string() + OWNED.split_once("return _0 }").expect("its rest").1;
+    let api = export(&owned(associated, "drop \"c::drop\""), &mir, "").expect("a function");
+    assert!(
+        api.contains("pub fn f(a0: u32)") && api.contains("pub struct T("),
+        "{api}"
+    );
+    cannot_export(&owned(associated, "send"), &mir, "it is linear");
+
     let with = |drop: &str| owned(method, &format!("drop \"{drop}\""));
     cannot_export(&with("c::missing"), OWNED, "c::missing isn't in the input");
     cannot_export(&with("c::f"), OWNED, "takes more than its address");
@@ -359,6 +369,19 @@ fn a_borrow_cannot_carry_a_callback_away() {
     };
     let keeps = with("&mut (dyn FnMut(u8) + Unconditional)");
     cannot_export(&keeps, dynamic, "its result could keep the callback");
+
+    // MIR doesn't say where that leads, so nothing could check that the closure takes the same.
+    for callback in [
+        "&mut (dyn FnMut(&T) + Unconditional)",
+        "&mut (dyn FnMut(Option<&Self>) + Unconditional)",
+        "&(dyn Fn() -> &T + Unconditional)",
+    ] {
+        cannot_export(
+            &with(callback),
+            dynamic,
+            "no rule for a reference to a type of the crate in a callback",
+        );
+    }
 }
 
 /// `Ticket` has no `Drop` in `rattle/boundary`, and what Rattle's compiler found of it says so.

@@ -156,6 +156,16 @@ impl Surface {
         }
     }
 
+    /// Whether it leads to a type of the crate, which MIR doesn't name.
+    fn has_reference(&self) -> bool {
+        match self {
+            Surface::Reference { .. } => true,
+            Surface::Option(inner) => inner.has_reference(),
+            Surface::Result(ok, err) => ok.has_reference() || err.has_reference(),
+            _ => false,
+        }
+    }
+
     pub fn rust(&self) -> String {
         match self {
             Surface::Unit => "()".into(),
@@ -395,6 +405,13 @@ impl Parser<'_> {
         {
             return Err("a callback's own types have a named lifetime".into());
         }
+        if parameters
+            .iter()
+            .chain([&result])
+            .any(Surface::has_reference)
+        {
+            return Err("no rule for a reference to a type of the crate in a callback".into());
+        }
         let mut is_unconditional = false;
         while self.take("+") {
             match self.next()?.as_str() {
@@ -617,13 +634,13 @@ impl Emitter<'_, '_> {
     }
 
     /// The type that a reference leads to, which MIR doesn't say.
-    fn target(&mut self, target: &Surface) -> Result<Id> {
+    pub fn target(&mut self, target: &Surface) -> Result<Id> {
         match target {
             Surface::Named {
                 path: Some(path), ..
             } => Ok(self.types.intern(Type::Named(path.clone(), Vec::new()))),
             _ => Err(format!(
-                "no translation for a reference to `{}` in a callback or a conversion",
+                "no translation for a reference to `{}` in a conversion",
                 target.rust()
             )),
         }
@@ -676,7 +693,7 @@ impl Emitter<'_, '_> {
         }
     }
 
-    fn wrap(&mut self, surface: &Surface, id: Id) {
+    pub fn wrap(&mut self, surface: &Surface, id: Id) {
         let Surface::Named { name, .. } = surface else {
             return;
         };

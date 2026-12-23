@@ -95,7 +95,12 @@ impl Emitter<'_, '_> {
             .ok_or("it isn't a public function of the crate")?;
         check_contract(signature)?;
         let owner = match &signature.owner {
-            Some(it) => Some(Surface::read(&it.ty, None)?),
+            Some(it) => {
+                let surface = Surface::read(&it.ty, None)?;
+                let id = self.target(&surface)?;
+                self.wrap(&surface, id);
+                Some(surface)
+            }
             None => None,
         };
         let (own, own_result) = self.signature(path, &[])?;

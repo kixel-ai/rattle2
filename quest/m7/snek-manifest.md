@@ -17,7 +17,7 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 
 **`snek rs` replaces the `mir2rs` command.**
 
-- `snek rs` holds everything that goes through generated Rust and LLVM, which is for bootstrapping. The commands outside it are Rattle's own, so the subcommand picks the compiler, and no flag does. This quest adds `emit`, and [`snek rs bench` and `snek rs inspect`](/quest/m7/snek-bench-parity.md) come later.
+- `snek rs` holds the commands that write, measure and inspect generated Rust, which is for bootstrapping. This quest adds `emit`, and [`snek rs bench` and `snek rs inspect`](/quest/m7/snek-bench-parity.md) come later. Outside it, [`snek test` and `snek bugs`](/quest/m7/snek-test-bugs.md) run that Rust too, and `snek bench` only to compare, with `--compare-rs`.
 - `snek rs emit CRATE [--out FOLDER]` writes a crate's Rust, by default to `.tmp/generated/CRATE`. `snek rs emit --entries PATH... < program.mir` prints that of a program without a manifest.
 - `mir2rs/` stays a crate with only a library, which `snek rs emit` and the shared `build.rs` both call. So `cargo build` needs no `snek` binary, and both write the same Rust.
 - Delete `mir2rs/src/main.rs`, and move every script and recipe that runs it to `snek rs emit`. `just mir2rs` becomes `just rs`. The Rust of every crate stays byte-identical.
@@ -33,7 +33,7 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 - Fetched MIR lets a host test the translation. It is never reported as `proven` there. This shares no proof between hosts, so the proof cache stays local.
 - A build that finds no MIR fails, and names the `snek` command that gets it. Plain `cargo build` never uses the network.
 - Test on a host without Rattle: fetch, then the whole of `just ci`. A changed byte in a bundle, a stale hash and an `.rt` edit that wasn't proved each fail.
-- Update `AGENTS.md`, `justfile`, `quest.toml`, the README and `rattle/GUIDE.md`. `AGENTS.md` says today that `just ci` never needs Rattle.
+- Update `AGENTS.md`, `justfile`, `quest.toml`, the README, `rattle/GUIDE.md` and the [`rattle` skill](/.agents/skills/rattle/SKILL.md), which names `just mir2rs`. `AGENTS.md` says today that `just ci` never needs Rattle.
 - Decided 2026-12-23: ✅ drop committed MIR (~41 MB) from git, run snek prove in x86-64 CI with shared cache, and fetch pre-built MIR bundles on non-x86-64 hosts (rejected: keep program.mir.zst in git, keep uncompressed program.mir).
 
 ## Required

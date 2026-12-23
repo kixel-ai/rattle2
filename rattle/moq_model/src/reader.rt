@@ -1,0 +1,335 @@
+//! What a reader did with each group: moq-net's `delivered`, `skipped`, `skips` and `record`.
+
+use std::ops::Range;
+use std::time::Duration;
+
+use crate::facade::{Declared, Handed, Reader, Stale, Stands, Why};
+use crate::script::{Script, put, put_bool, put_duration, put_option};
+
+fn put_runs(out: &mut Vec<u8>, runs: Vec<Range<u64>>) {
+    put(out, runs.len() as u64);
+    for run in runs {
+        put(out, run.start);
+        put(out, run.end);
+    }
+}
+
+fn put_run(out: &mut Vec<u8>, run: Option<Range<u64>>) {
+    put_bool(out, run.is_some());
+    if let Some(run) = run {
+        put(out, run.start);
+        put(out, run.end);
+    }
+}
+
+/// Near the others, so that runs touch. None is the highest number, which stands for no group.
+fn key(script: &mut Script<'_>, base: u64) -> u64 {
+    base.saturating_add((script.byte() % 40) as u64)
+}
+
+fn run(script: &mut Script<'_>, base: u64) -> Range<u64> {
+    let start = key(script, base);
+    start..start.saturating_add(1 + (script.byte() % 8) as u64)
+}
+
+/// This can be empty.
+fn stretch(script: &mut Script<'_>, base: u64) -> Range<u64> {
+    let start = key(script, base);
+    start..start.saturating_add((script.byte() % 8) as u64)
+}
+
+fn runs(script: &mut Script<'_>, base: u64) -> Vec<Range<u64>> {
+    let mut runs = Vec::new();
+    for _ in 0..script.byte() % 4 {
+        runs.push(run(script, base));
+    }
+    runs
+}
+
+fn budget(script: &mut Script<'_>) -> Duration {
+    match script.byte() % 8 {
+        7 => Duration::MAX,
+        seconds => Duration::from_secs(seconds as u64),
+    }
+}
+
+/// The widest, and others for runs that don't overlap.
+fn budgets(script: &mut Script<'_>, base: u64) -> (Duration, Vec<(Range<u64>, Duration)>) {
+    let widest = budget(script);
+    let mut runs = Vec::new();
+    let mut from = base;
+    for _ in 0..script.byte() % 4 {
+        let start = from.saturating_add((script.byte() % 8) as u64);
+        let end = start.saturating_add(1 + (script.byte() % 8) as u64);
+        runs.push((start..end, budget(script).min(widest)));
+        from = end;
+    }
+    (widest, runs)
+}
+
+/// Near the highest group, or near 0.
+fn base(script: &mut Script<'_>) -> u64 {
+    if script.byte() % 8 == 0 {
+        u64::MAX - 60
+    } else {
+        0
+    }
+}
+
+pub fn delivered(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let base = base(&mut script);
+    let mut handed = Handed::new();
+    let mut other = Handed::new();
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        let at = key(&mut script, base);
+        match step % 16 {
+            0 | 1 | 2 | 3 | 4 => put_bool(&mut out, handed.insert(at)),
+            5 => handed.insert_run(stretch(&mut script, base)),
+            6 => handed.compact_skip(stretch(&mut script, base)),
+            7 => handed.remove(stretch(&mut script, base)),
+            8 | 9 | 10 => handed.fold_below(at, Some(&runs(&mut script, base))),
+            11 => handed.fold_below(at, None),
+            12 => handed.reopen(&runs(&mut script, base)),
+            13 => put_bool(&mut out, other.insert(at)),
+            14 => handed.settle_below(at),
+            _ => {
+                if step < 128 {
+                    handed.pass_below(at);
+                } else {
+                    handed.forget_below(at);
+                }
+            }
+        }
+        let asked = stretch(&mut script, base);
+        put(&mut out, handed.floor());
+        put(&mut out, handed.runs() as u64);
+        put_option(&mut out, handed.end());
+        put_option(&mut out, handed.above_gap());
+        put_run(&mut out, Some(handed.unreported()));
+        put_bool(&mut out, handed.covers(asked.start..asked.end));
+        put_bool(&mut out, handed.judged(asked.start..asked.end));
+        put_runs(&mut out, handed.gaps(asked.start..asked.end));
+        put_runs(&mut out, handed.gaps_in_both(&other, asked.start..asked.end));
+        put(&mut out, handed.count_runs_in(asked.start..asked.end, 2) as u64);
+        for key in base..base.saturating_add(48) {
+            let known = handed.contains(key) as u8 + 2 * handed.is_unjudged(key) as u8;
+            out.push(known);
+        }
+        for key in asked {
+            put_option(&mut out, handed.settled_run_end(key));
+            put_option(&mut out, handed.next_settled_from(key));
+            put_run(&mut out, handed.next_unjudged(key));
+            put_option(&mut out, handed.last_before(key));
+            put_run(&mut out, handed.gap_before(key));
+            put_run(&mut out, handed.gap_after(key));
+            put_option(&mut out, handed.run_end(key));
+            put_option(&mut out, handed.next_from(key));
+        }
+    }
+    out
+}
+
+/// What was stale, and what copies of a track declared.
+pub fn skips(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let base = base(&mut script);
+    let mut stale = Stale::new();
+    let mut parent = Stale::new();
+    let mut handed = Handed::new();
+    let mut declared = Declared::new(match script.byte() % 4 {
+        0 => u64::MAX,
+        more => more as u64 * 224,
+    });
+    let mut seen: u64 = 0;
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        let at = key(&mut script, base);
+        match step % 16 {
+            0 | 1 | 2 | 3 => stale.insert(at, budget(&mut script)),
+            4 => stale.forward(&mut parent, &handed),
+            5 => stale.remove(at),
+            6 => {
+                stale.release(at);
+                put_bool(&mut out, handed.insert(at));
+            }
+            7 => put_runs(&mut out, stale.take_released()),
+            8 | 9 => {
+                let (widest, runs) = budgets(&mut script, base);
+                put_runs(&mut out, stale.widened(widest, &runs));
+            }
+            10 => stale.forget(stretch(&mut script, base)),
+            // Every other group, until it has to give up runs. Few scripts do, since it is slow.
+            11 => {
+                if script.byte() == 77 && script.byte() % 4 == 0 {
+                    for index in 0..4200 {
+                        stale.insert(100 + index * 2, Duration::from_secs(1));
+                    }
+                }
+            }
+            _ => declared.learn(&runs(&mut script, base)),
+        }
+        let asked = run(&mut script, base);
+        put(&mut out, stale.runs() as u64);
+        put_bool(&mut out, stale.is_empty());
+        put_bool(&mut out, stale.widens(at, budget(&mut script)));
+        put_option(&mut out, stale.run_end(at));
+        put_option(&mut out, stale.next_from(at));
+        put_runs(&mut out, stale.gaps(asked.start..asked.end));
+        put_runs(&mut out, parent.gaps(base..base.saturating_add(48)));
+        put(&mut out, declared.used());
+        put_bool(&mut out, declared.makes_room());
+        put_option(&mut out, declared.hole_end(at));
+        put(&mut out, declared.skipped_below(at));
+        put_runs(&mut out, declared.skipped_in(base..base.saturating_add(48)));
+        let asked = stretch(&mut script, base);
+        put_run(&mut out, declared.held(asked.start..asked.end));
+        put_runs(&mut out, declared.skipped_in(asked.start..asked.end));
+        if step >= 128 {
+            put_runs(&mut out, declared.since(&mut seen, step >= 240, asked));
+            put(&mut out, seen);
+        }
+    }
+    out
+}
+
+fn why(script: &mut Script<'_>) -> Why {
+    match script.byte() % 8 {
+        0 | 1 => Why::Skip,
+        2 | 3 => Why::Drop,
+        4 => Why::Superseded,
+        _ => Why::Old(budget(script)),
+    }
+}
+
+/// No key at all, half of the time.
+fn some_key(script: &mut Script<'_>, base: u64) -> Option<u64> {
+    if script.byte() % 2 == 0 {
+        None
+    } else {
+        Some(key(script, base))
+    }
+}
+
+fn put_code(out: &mut Vec<u8>, (code, budget): (u8, Option<Duration>)) {
+    out.push(code);
+    put_bool(out, budget.is_some());
+    put_duration(out, budget.unwrap_or(Duration::ZERO));
+}
+
+fn put_reader(out: &mut Vec<u8>, reader: &Reader, all: Range<u64>, asked: Range<u64>, withdrawable: bool) {
+    put(out, reader.billed());
+    put(out, reader.runs());
+    put_bool(out, reader.has_stale(withdrawable));
+    for key in all.start..all.end {
+        out.push(reader.told(key) as u8 + 2 * reader.folded(key) as u8);
+    }
+    put_runs(out, reader.untold(asked.start..asked.end));
+    put_run(out, reader.first_untold(asked));
+    put_runs(out, reader.undelivered(all.start..all.end));
+    put_runs(out, reader.unskipped(all));
+    put_runs(out, reader.written_off());
+    put_runs(out, reader.missed());
+    for (run, code, received) in reader.pending() {
+        put_run(out, Some(run));
+        put_code(out, code);
+        put_bool(out, received);
+    }
+    for (run, stale) in reader.reported() {
+        put_run(out, Some(run));
+        put_code(out, (0, stale));
+    }
+}
+
+pub fn record(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let base = base(&mut script);
+    let withdrawable = script.byte() % 2 == 0;
+    // This one has more than the runs that a record keeps while it owes nothing.
+    let long = script.byte() % 8 == 0;
+    // Such a reader reports nothing, and has the skips.
+    let silent = script.byte() % 3 == 0;
+    let mut reader = Reader::new();
+    if long {
+        for index in 0..40 {
+            reader.hands_out(1000 + index * 3);
+            if !silent {
+                reader.tell(1000 + index * 3..1001 + index * 3, None);
+            }
+        }
+    }
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        match step % 32 {
+            0 | 1 | 2 | 3 | 4 | 5 => put_bool(&mut out, reader.hands_out(key(&mut script, base))),
+            6 | 7 => {
+                let at = key(&mut script, base);
+                reader.is_stale(at, budget(&mut script));
+            }
+            8 => reader.folds_below(key(&mut script, base)),
+            9 | 10 => {
+                let run = run(&mut script, base);
+                if !silent {
+                    reader.gives_up(run, why(&mut script), step >= 128);
+                }
+            }
+            11 | 12 => reader.misses(run(&mut script, base), step >= 160),
+            13 => reader.declares(run(&mut script, base)),
+            14 | 15 => reader.moves(&runs(&mut script, base)),
+            16 | 17 => {
+                if let Some((run, code)) = reader.next_pending(withdrawable) {
+                    put_run(&mut out, Some(run));
+                    put_code(&mut out, code);
+                }
+            }
+            18 => {
+                let run = run(&mut script, base);
+                if !silent {
+                    put_run(&mut out, reader.report(run, why(&mut script), withdrawable));
+                }
+            }
+            19 | 20 | 21 => {
+                let run = run(&mut script, base);
+                if !silent {
+                    let stale = if script.byte() % 4 == 0 {
+                        Some(budget(&mut script))
+                    } else {
+                        None
+                    };
+                    reader.tell(run, stale);
+                }
+            }
+            22 => reader.untell(run(&mut script, base)),
+            23 | 24 => {
+                let (widest, runs) = budgets(&mut script, base);
+                put_runs(&mut out, reader.rejudge(widest, &runs, withdrawable));
+            }
+            25 => reader.owe(script.byte() as u64 * 64),
+            _ => {
+                let stands = Stands {
+                    from: if script.byte() % 2 == 0 {
+                        0
+                    } else {
+                        key(&mut script, base)
+                    },
+                    handed: some_key(&mut script, base),
+                    held: some_key(&mut script, base),
+                    reports: script.byte() % 2 == 0,
+                    placed: script.byte() % 4 != 0,
+                };
+                reader.settle(stands, silent);
+                put_bool(&mut out, reader.takes_rescan());
+            }
+        }
+        let asked = run(&mut script, base);
+        put_reader(&mut out, &reader, base..base.saturating_add(50), asked, withdrawable);
+        if long {
+            put_reader(&mut out, &reader, 1000..1120, 1000..1120, withdrawable);
+        }
+    }
+    out
+}

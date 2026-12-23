@@ -1,0 +1,52 @@
+//! Grant roots, by the same segment boundaries as `kixel_net::Path`.
+
+use kixel_net::path::MAX_BYTES;
+use paths::parts;
+
+pub use paths::{normalize, strip_prefix};
+
+use crate::error::Error;
+
+fn invalid(root: &str, reason: &str) -> Error {
+    Error::InvalidRoot(format!("{root:?} {reason}"))
+}
+
+/// Whether each `\` is before another or a `/`.
+fn escapes_well(root: &str) -> bool {
+    let mut escaping = false;
+    for &byte in root.as_bytes() {
+        if escaping && byte != b'\\' && byte != b'/' {
+            return false;
+        }
+        escaping = byte == b'\\' && !escaping;
+    }
+    !escaping
+}
+
+/// Refuse a root longer than 4096 bytes, with a `\` before anything but `\` or `/`, or with a leading, trailing, or
+/// doubled `/` no `\` escapes. Verifying a key's scope checks this, so keys minted before [`signable`] tightened it still
+/// load.
+pub fn validate(root: &str) -> Result<(), Error> {
+    if root.len() > MAX_BYTES {
+        return Err(invalid(root, "is longer than 4096 bytes"));
+    }
+    if !escapes_well(root) {
+        return Err(invalid(root, r"contains a `\` that escapes neither `\` nor `/`"));
+    }
+    for part in parts(root) {
+        if part.is_empty() {
+            return Err(invalid(root, "contains an empty segment"));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a root `kixel_net::Path::new` would, so a token or key scope is never minted for a root no session can dial.
+pub fn signable(root: &str) -> Result<(), Error> {
+    validate(root)?;
+    // TEMPORARY MIGRATION, as in moq-auth: the previous release splits at every `/`, escaped or not.
+    if root.ends_with('/') || root.contains("//") {
+        return Err(invalid(root, "contains a `//` or a trailing `/`, which the previous release re-spells"));
+    }
+    Ok(())
+}

@@ -1,0 +1,14 @@
+-- Which keys a run has.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌
+from Rattle.core.types use ops-range-Range as Range
+from native.Bool use eqb, ltb
+from std.Bool use Bool, not, ◌&&◌
+
+pub from Rattle.rangemap.specs.Ranges use covers
+
+abbrev pub among : Range ℕ → ℕ → Bool
+among run key = not (ltb key run.start) && ltb key run.end
+
+-- The key itself, but for the reserved one.
+abbrev pub is_one : ℕ → ℕ → Bool
+is_one key other = eqb key other && ltb key (2 ^ 64 - 1)

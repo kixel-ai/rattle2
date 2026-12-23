@@ -1,0 +1,23 @@
+-- A map from keys to the nodes of an arena that has the entries.
+from Prim.Native.Nat use ℕ
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.std.specs.Collections.Hashed use lookup
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from native.List use get_elem?
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+-- As `Tagged` derives it.
+abbrev pub same : {K : Type 0} → (K → K → Bool) → Tagged K → Tagged K → Bool
+same eq x y = is_eq (nat_cmp x.tag y.tag) && (eq x.key y.key && true)
+
+pub record AreSynced {K V : Type 0} (eq : K → K → Bool) (index : List (K × ℕ)) (items : List (Option (K × V))) : Type 0 where
+  pub to_item : (at : ℕ) (key : K) (node : ℕ) → get_elem? index at ≡ some (key, node)
+      → (entry : K × V) × (get_elem? items node ≡ some (some entry)) × (eq key entry.0 ≡ true)
+  pub to_index : (node : ℕ) (entry : K × V) → get_elem? items node ≡ some (some entry)
+      → lookup index (eq entry.0) ≡ some node
+
+abbrev pub Synced : {K V : Type 0} → (K → K → Bool) → List (Tagged K × ℕ) → List (Option (Tagged K × V)) → Type 0
+Synced eq index items = AreSynced (same eq) index items

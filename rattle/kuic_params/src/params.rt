@@ -1,0 +1,216 @@
+//! Reading, writing and checking all parameters.
+
+use crate::order::Order;
+use crate::slot::{COUNT, Slot};
+use crate::value::Value;
+use crate::Error;
+use kuic_base::coding::{Codec, Reader, write_var};
+use kuic_base::varint::VarInt;
+use kuic_fields::{Field, Side};
+
+ghost { from native.List use get_or, set };
+
+/// The most streams that there can be of one kind.
+const MAX_STREAM_COUNT: u64 = 1 << 60;
+
+/// What an endpoint says about itself. It takes about 1.8 KB, so it isn't `Copy`.
+#[derive(Clone, Drop)]
+pub struct TransportParameters {
+    /// By slot. A parameter that has its default is as absent as one that wasn't sent.
+    values: [Option<Value>; COUNT],
+    ghost fits: { specs.Holds values },
+}
+
+/// A parameter of no meaning, which an endpoint sends so that others keep ignoring those they don't know.
+#[derive(Copy, Clone)]
+pub struct Reserved {
+    id: u64,
+    len: usize,
+    payload: [u8; 16],
+    ghost fits: { (id < 2 ^ 62) × specs.Meaningless id × (len ≤ 16) },
+}
+
+impl Reserved {
+    /// A parameter with one of the reserved numbers, which `random` picks. The two of them that do have a meaning, those of
+    /// the receive timestamps, `kuic` could pick too.
+    pub fn new(random: u64, len: usize, payload: [u8; 16]) -> Reserved
+        requires { len ≤ 16 }
+    {
+        let picked = random % ((1 << 62) - 27) / 31 * 31 + 27;
+        let id = if Slot::from_id(picked).is_none() { picked } else { 58 };
+        Reserved { id, len, payload }
+    }
+}
+
+impl TransportParameters {
+    /// What an endpoint has that says nothing.
+    pub fn new() -> TransportParameters
+        ensures { result.values ≡ specs.nothing }
+    {
+        TransportParameters { values: [None; COUNT] }
+    }
+
+    /// Changes one. Setting a default is the same as saying none.
+    pub(crate) fn set(&mut self, slot: Slot, value: Value)
+        requires { specs.kind_of value ≡ specs.kind slot.index }
+        ensures { self.new.values ≡ set self.old.values slot.index (specs.kept slot.index value) }
+    {
+        value.within_limits();
+        self.values[slot.index()] = if value.is_default(slot) { None } else { Some(value) };
+    }
+
+    pub(crate) fn clear(&mut self, slot: Slot)
+        ensures { self.new.values ≡ set self.old.values slot.index None }
+    {
+        self.values[slot.index()] = None;
+    }
+
+    pub(crate) fn get(&self, slot: Slot) -> Option<Value>
+        ensures { result ≡ specs.at self.now.values slot.index }
+    {
+        self.values[slot.index()]
+    }
+
+    /// The number that it has, or else its default, or 0 if it has none.
+    pub(crate) fn number(&self, slot: Slot) -> VarInt
+        ensures { result ≡ specs.number self.now.values slot.index }
+    {
+        match self.get(slot) {
+            Some(Value::Number(number)) => number,
+            _ => match slot.default() {
+                Some(number) => VarInt::from_u32(number),
+                None => VarInt::from_u32(0),
+            },
+        }
+    }
+
+    /// Whether it says something: a parameter that was sent with its default doesn't.
+    pub(crate) fn has(&self, slot: Slot) -> bool
+        ensures { result ≡ specs.has_value (specs.at self.now.values slot.index) }
+    {
+        self.get(slot).is_some()
+    }
+
+    /// Appends those that say something, in this order.
+    pub fn write(&self, out: &mut Vec<u8>, order: &Order, reserved: Option<&Reserved>)
+        ensures {
+            out.new ≡ out.old
+                ++ specs.written self.now.values (elim reserved [ Some it ↦ specs.varint it.now.id ++ specs.prefixed (take it.now.len it.now.payload) | None ↦ [] ]) order.now.slots
+        }
+        ensures holds { specs.Holds self.now.values }
+        ensures order { specs.Permutes order.now.slots }
+    {
+        let mut left = order.slots();
+        'slots: while let [slot, rest @ ..] = left {
+            left = rest;
+            if *slot == 11 {
+                if let Some(it) = reserved {
+                    write_var(out, it.id);
+                    (&it.payload[..it.len]).write(out);
+                }
+            } else if let Some(slot) = Slot::new(*slot as usize) {
+                if let Some(value) = self.get(slot) {
+                    let mut bytes = Vec::new();
+                    value.write(&mut bytes);
+                    write_var(out, slot.id());
+                    (&bytes[..]).write(out);
+                }
+            }
+        }
+    }
+
+    /// Reads what the peer says. `side` is ours, not the peer's.
+    pub fn read(side: Side, bytes: &[u8]) -> Result<TransportParameters, Error>
+        ensures inverse {
+            (values : _) (extra : List ℕ) (order : List ℕ) → specs.Holds values → length values ≡ 26 → specs.Permutes order
+            → specs.Extra extra → bytes.now ≡ specs.written values extra order
+            → result ≡ cond (specs.legal side values) (Ok (record { values = values })) (Err types.IllegalValue)
+        }
+    {
+        let mut buf = Reader::new(bytes);
+        let mut found = Found { params: TransportParameters::new(), seen: [false; COUNT] };
+        'params: while buf.remaining() > 0 {
+            let id = VarInt::decode(&mut buf)?.into_inner();
+            let value = Field::read(&mut buf)?;
+            found.add(id, value)?;
+        }
+        if !found.params.is_legal(side) {
+            return Err(Error::IllegalValue);
+        }
+        Ok(found.params)
+    }
+
+    /// Whether the peer of an endpoint on this side may say all of it.
+    pub fn is_legal(&self, side: Side) -> bool
+        ensures { result ≡ specs.legal side self.now.values }
+    {
+        self.numbers_legal() && self.timing_legal() && self.address_legal(side)
+    }
+
+    /// RFC 9000 sections 18.2 and 4.6.
+    fn numbers_legal(&self) -> bool
+        ensures { result ≡ specs.numbers_legal self.now.values }
+    {
+        self.number(Slot::ACTIVE_CONNECTION_ID_LIMIT).into_inner() >= 2
+            && self.number(Slot::MAX_UDP_PAYLOAD_SIZE).into_inner() >= 1200
+            && self.number(Slot::INITIAL_MAX_STREAMS_BIDI).into_inner() <= MAX_STREAM_COUNT
+            && self.number(Slot::INITIAL_MAX_STREAMS_UNI).into_inner() <= MAX_STREAM_COUNT
+    }
+
+    fn timing_legal(&self) -> bool
+        ensures { result ≡ specs.timing_legal self.now.values }
+    {
+        let max_ack_delay = self.number(Slot::MAX_ACK_DELAY).into_inner();
+        self.number(Slot::ACK_DELAY_EXPONENT).into_inner() <= 20
+            // Without a maximum, the exponent has no meaning.
+            && (self.number(Slot::MAX_RECEIVE_TIMESTAMPS_PER_ACK).into_inner() == 0 || self.number(Slot::RECEIVE_TIMESTAMPS_EXPONENT).into_inner() <= 20)
+            && max_ack_delay < 1 << 14
+            // One counts microseconds, and the other milliseconds.
+            && self.number(Slot::MIN_ACK_DELAY).into_inner() <= max_ack_delay * 1000
+    }
+
+    fn address_legal(&self, side: Side) -> bool
+        ensures { result ≡ specs.address_legal side self.now.values }
+    {
+        let by_client = matches!(side, Side::Server);
+        let by_server = self.has(Slot::ORIGINAL_DESTINATION_CONNECTION_ID)
+            || self.has(Slot::PREFERRED_ADDRESS)
+            || self.has(Slot::RETRY_SOURCE_CONNECTION_ID)
+            || self.has(Slot::STATELESS_RESET_TOKEN);
+        let addressed = match self.get(Slot::PREFERRED_ADDRESS) {
+            Some(Value::Address(it)) => !it.connection_id().is_empty(),
+            _ => true,
+        };
+        !(by_client && by_server) && addressed
+    }
+}
+
+/// What was read so far.
+#[derive(Drop)]
+struct Found {
+    params: TransportParameters,
+    /// Whether a parameter was there, even with its default.
+    seen: [bool; COUNT],
+}
+
+impl Found {
+    fn add(&mut self, id: u64, bytes: &[u8]) -> Result<(), Error>
+        ensures one {
+            (slot : ℕ) (value : _) → slot < 26 → slot ≢ 11 → id ≡ specs.id slot → get_or self.old.seen slot true ≡ false
+            → specs.kind_of value ≡ specs.kind slot → specs.Small value → specs.is_default (specs.default slot) value ≡ false
+            → bytes.now ≡ specs.value value
+            → (result ≡ Ok tt) × (self.new.params.values ≡ set self.old.params.values slot (Some value))
+              × (self.new.seen ≡ set self.old.seen slot true)
+        }
+        ensures reserved { specs.Meaningless id → (result ≡ Ok tt) × (self.new ≡ self.old) }
+    {
+        let Some(slot) = Slot::from_id(id) else { return Ok(()) };
+        let index = slot.index();
+        if self.seen[index] {
+            return Err(Error::Malformed);
+        }
+        self.seen[index] = true;
+        self.params.set(slot, Value::read(slot.kind(), bytes)?);
+        Ok(())
+    }
+}

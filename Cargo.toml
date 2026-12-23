@@ -3,6 +3,7 @@ members = [
   "generated/*",
   "migrate",
   "mir2rs",
+  "model",
   "parity",
   "python",
   "slab",
@@ -14,6 +15,10 @@ resolver = "3"
 [workspace.package]
 edition = "2024"
 publish = false
+
+[workspace.lints.rust]
+# Translations use no vector registers with it, which the benchmarks compare.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"

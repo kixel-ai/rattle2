@@ -1,0 +1,214 @@
+-- The goals of `ordered.rt`: the map and the arena stay in step.
+from RattleGenerated.Prelude use ThisTarget
+mod Ordereds ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.core.specs.Lemmas.Traits.Hash use both, default_hasher, same_nat
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.moq_data.crate.needs use
+    ordered-impl-Ordered-K-V-find-returns-goal, ordered-impl-Ordered-K-V-get_mut-invariant_of-self-goal,
+    ordered-impl-Ordered-K-V-place-get_mut-requires-clause-full-goal, ordered-impl-Ordered-K-V-place-invariant_of-self-goal,
+    ordered-impl-Ordered-K-V-place-move_to-requires-clause-full-goal, ordered-impl-Ordered-K-V-take-invariant_of-self-goal
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from Rattle.moq_data.specs.Chain use IsFull, IsPut
+from Rattle.moq_data.specs.Ordered use AreSynced, Synced, same
+from Rattle.std.specs.Collections.Hashed use AreDistinct, Assigns, lookup, value_of
+from Rattle.std.specs.Lemmas.Hashed use search
+from native.Bool use eqb
+from native.List use get_elem?, length, set
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {K V : Type 0} {eq : K → K → Bool} (laws : IsEquivalence eq) where
+  same_lookup : {A : Type 0} (list : List (K × A)) (one other : K) → eq one other ≡ true
+      → lookup list (eq one) ≡ lookup list (eq other)
+  same_lookup [] _ _ _ = refl
+  same_lookup (first ∷ rest) one other e = grind only (laws.congr one other first.0 e, same_lookup rest one other e)
+
+  -- What is stored under a key that equals this one.
+  found : {A : Type 0} (list : List (K × A)) (key : K) (value : A) → lookup list (eq key) ≡ some value
+      → (at : ℕ) × (stored : K) × (get_elem? list at ≡ some (stored, value)) × (eq key stored ≡ true)
+  found list key value there = elim (search (eq key) list) [
+    | inl it ↦ (it.index, it.entry.0, it.is_at ∙ ap (λ v. some (it.entry.0, v)) (grind only (it.is_value, there)), it.passes)
+    | inr it ↦ absurd (grind only (it.0, there))
+  ]
+
+  -- The key of an entry finds its value.
+  finds : {A : Type 0} (list : List (K × A)) → AreDistinct eq list → (at : ℕ) (key : K) (value : A)
+      → get_elem? list at ≡ some (key, value) → lookup list (eq key) ≡ some value
+  finds [] _ _ _ _ there = absurd (grind only there)
+  finds (first ∷ _) _ zero key value there = grind only (there, laws.refl key)
+  finds (first ∷ rest) (alone, others) (suc at) key value there =
+      let later = finds rest others at key value there in
+      by_bool (eq key first.0)
+        (λ e. absurd (grind only (alone, later, same_lookup rest first.0 key (laws.symm first.0 key ∙ e))))
+        λ e. grind only (e, later)
+
+  mod _ {index : List (K × ℕ)} {items : List (Option (K × V))} (it : AreSynced eq index items) where
+    replaced : {node : ℕ} {key : K} {old new : V} {after : List (Option (K × V))}
+        → get_elem? items node ≡ some (some (key, old)) → after ≡ set items node (some (key, new)) → AreSynced eq index after
+    replaced {node} {key} {old} {new} {after} there is = record {
+      to_item = λ at own i held.
+        let (entry, item, passes) = it.to_item at own i held in
+        elim (same_or_not i node) [
+          | inl same ↦
+            let is_key : entry.0 ≡ key = grind only (item, there, same) in
+            ((key, new), now i ∙ grind_qf only same, ap (eq own) (sym is_key) ∙ passes)
+          | inr differs ↦ (entry, now i ∙ grind_qf only (differs, item), passes)
+        ];
+      to_index = λ i entry held. elim (same_or_not i node) [
+        | inl same ↦
+          let is_key : entry.0 ≡ key = grind only (now i, held, same) in
+          ap (λ k. lookup index (eq k)) is_key ∙ it.to_index node (key, old) there ∙ ap some (sym same)
+        | inr differs ↦ it.to_index i entry (grind_qf only (now i, held, differs))
+      ];
+    }
+      where
+        now : (i : ℕ) → get_elem? after i ≡ cond (eqb i node) (some (some (key, new))) (get_elem? items i)
+        now i = ap (λ l. get_elem? l i) is ∙ elim (same_or_not i node) [
+          | inl same ↦ ap (get_elem? (set items node (some (key, new)))) same
+            ∙ at_set_same items node (some (key, new)) (at_bound items node there) ∙ grind_qf only same
+          | inr differs ↦ at_set_other items node i (some (key, new)) differs ∙ grind_qf only differs
+        ]
+
+    mod _ {hash : K → ℕ → Type 0} {after-index : List (K × ℕ)} {after : List (Option (K × V))} {node : ℕ} where
+      added : {key : K} {value : V} → lookup index (eq key) ≡ none → IsPut items node (key, value) after
+          → Assigns eq hash (eq key) (some node) index after-index → AreSynced eq after-index after
+      added {key} {value} new puts assigns = record {
+        to_item = λ at own i held.
+          let lookups = finds after-index assigns.is_map.distinct at own i held in
+          by_bool (eq key own)
+            (λ e.
+              let same : i ≡ node = grind only (lookups, assigns.lookups own, e) in
+              ((key, value), ap (get_elem? after) same ∙ puts.here, laws.symm own key ∙ e))
+            λ e.
+              let (at, stored, there, passes) = found index own i (grind only (lookups, assigns.lookups own, e)) in
+              let (entry, item, also) = it.to_item at stored i there in
+              (entry, puts.keeps i entry item, laws.congr own stored entry.0 passes ∙ also);
+        to_index = λ i entry held. elim (same_or_not i node) [
+          | inl same ↦
+            let is_entry : entry ≡ (key, value) = grind only (held, puts.here, same) in
+            assigns.lookups entry.0 ∙ grind only (ap (λ e. eq key e.0) is_entry, laws.refl key, same)
+          | inr differs ↦
+            let was = it.to_index i entry (puts.others i entry differs held) in
+            by_bool (eq key entry.0)
+              (λ e. absurd (grind only (same_lookup index key entry.0 e, was, new)))
+              λ e. grind only (assigns.lookups entry.0, e, was)
+        ];
+      }
+
+      taken : {entry : K × V} {test : K → Bool} → ((k : K) → test k ≡ eq entry.0 k)
+          → get_elem? items node ≡ some (some entry) → after ≡ set items node none
+          → Assigns eq hash test none index after-index → AreSynced eq after-index after
+      taken {entry} {test} tests there is assigns = record {
+        to_item = λ at own i held.
+          let lookups = finds after-index assigns.is_map.distinct at own i held in
+          by_bool (eq entry.0 own)
+            (λ e. absurd (grind only (lookups, assigns.lookups own, tests own, e)))
+            λ e.
+              let (at, stored, there', passes) = found index own i (grind only (lookups, assigns.lookups own, tests own, e)) in
+              let (other, item, also) = it.to_item at stored i there' in
+              let own_is = laws.congr own stored other.0 passes ∙ also in
+              let differs : i ≢ node = λ same.
+                let is_entry : other ≡ entry = grind only (item, there, same) in
+                grind only (e, own_is, laws.symm entry.0 own, ap (λ o. eq own o.0) is_entry) in
+              (other, now i differs ∙ item, own_is);
+        to_index = λ i other held.
+          let differs : i ≢ node = λ same. grind only (gone, held, same) in
+          let was = it.to_index i other (sym (now i differs) ∙ held) in
+          by_bool (eq entry.0 other.0)
+            (λ e. absurd (grind only (same_lookup index entry.0 other.0 e, was, it.to_index node entry there, differs)))
+            λ e. grind only (assigns.lookups other.0, tests other.0, e, was);
+      }
+        where
+          now : (i : ℕ) → i ≢ node → get_elem? after i ≡ get_elem? items i
+          now i differs = ap (λ l. get_elem? l i) is ∙ at_set_other items node i none differs
+          gone : get_elem? after node ≡ some none
+          gone = ap (λ l. get_elem? l node) is ∙ at_set_same items node none (at_bound items node there)
+
+-- Any test finds only a node that has an entry.
+found_full : {K V : Type 0} {eq : K → K → Bool} {index : List (K × ℕ)} {items : List (Option (K × V))} → AreSynced eq index items
+    → (test : K → Bool) (node : ℕ) → lookup index test ≡ some node → IsFull items node
+found_full {index} {items} it test node there = elim (search test index) [
+  | inl at ↦
+    let is_node : at.entry.1 ≡ node = grind only (at.is_value, there) in
+    let (entry, item, _) = it.to_item at.index at.entry.0 at.entry.1 at.is_at in
+    (entry, ap (get_elem? items) (sym is_node) ∙ item)
+  | inr none_there ↦ absurd (grind only (none_there.0, there))
+]
+
+same_laws : {K : Type 0} {eq : K → K → Bool} → IsEquivalence eq → IsEquivalence (same eq)
+same_laws {eq} laws = record {
+  refl = λ x. grind only (tag_refl x.tag, laws.refl x.key);
+  symm = λ x y. grind only (tag_symm x.tag y.tag, laws.symm x.key y.key);
+  congr = λ x y z e.
+    let (tags, keys) = both (is_eq (nat_cmp x.tag y.tag)) (eq x.key y.key && true) e in
+    grind only (ap (λ t. is_eq (nat_cmp t z.tag)) (same_nat x.tag y.tag tags), laws.congr x.key y.key z.key (both (eq x.key y.key) true keys).0);
+}
+  where
+    tag_refl : (t : ℕ) → is_eq (nat_cmp t t) ≡ true
+    tag_refl t = grind
+    tag_symm : (s t : ℕ) → is_eq (nat_cmp s t) ≡ is_eq (nat_cmp t s)
+    tag_symm s t = grind
+
+mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub ordered-impl-Ordered-K-V-find-returns : ordered-impl-Ordered-K-V-find-returns-goal {𝓁}
+  ordered-impl-Ordered-K-V-find-returns generics known =
+      found_full known.ranges.self-invariant.synced _ known.in_ok-get.field-0.now
+        (sym (known.get.ensures.value default_hasher) ∙ grind only (known.in_ok-get.is))
+
+  pub ordered-impl-Ordered-K-V-get_mut-invariant_of-self : ordered-impl-Ordered-K-V-get_mut-invariant_of-self-goal {𝓁}
+  ordered-impl-Ordered-K-V-get_mut-invariant_of-self generics known = record {
+    synced = replaced (same_laws generics.K-Eq.laws) known.ranges.self-invariant.synced
+        known.get_mut.ensures.value.0
+        (known.get_mut.ensures.value.1 ∙ ap (λ e. set known.args.self.old.chain known.in_ok-node.field-0 (some e)) known.end-value);
+  }
+
+  pub ordered-impl-Ordered-K-V-place-move_to-requires-clause-full : ordered-impl-Ordered-K-V-place-move_to-requires-clause-full-goal {𝓁}
+  ordered-impl-Ordered-K-V-place-move_to-requires-clause-full generics known =
+      found_full known.ranges.self-invariant.synced _ known.in-Some.field-0.now
+        (sym (known.get.ensures.value default_hasher) ∙ grind only (known.in-Some.is))
+
+  pub ordered-impl-Ordered-K-V-place-get_mut-requires-clause-full : ordered-impl-Ordered-K-V-place-get_mut-requires-clause-full-goal {𝓁}
+  ordered-impl-Ordered-K-V-place-get_mut-requires-clause-full generics known =
+      subst (λ l. IsFull l known.in-Some.field-0.now) (sym known.move_to.ensures.value)
+        (found_full known.ranges.self-invariant.synced _ known.in-Some.field-0.now
+          (sym (known.get.ensures.value default_hasher) ∙ grind only (known.in-Some.is)))
+
+  pub ordered-impl-Ordered-K-V-place-invariant_of-self : ordered-impl-Ordered-K-V-place-invariant_of-self-goal {𝓁}
+  ordered-impl-Ordered-K-V-place-invariant_of-self generics known =
+      let laws = same_laws generics.K-Eq.laws in
+      let inv = known.ranges.self-invariant.synced in
+      record {
+        synced = elim known.match-get.branch [
+          | inl way ↦
+            let same = way.move_to.ensures.value in
+            replaced laws (subst (AreSynced _ known.match-get.self-index) (sym same)
+                (subst (λ l. AreSynced _ l known.args.self.old.chain) (sym way.self-index-is) inv))
+              way.get_mut.ensures.value.0
+              (way.self-chain-is ∙ way.get_mut.ensures.value.1
+                ∙ ap (λ e. set way.borrow-move_to.new way.in-Some.field-0.now (some e)) way.end-value)
+          | inr way ↦
+            subst (AreSynced _ known.match-get.self-index) (sym way.self-chain-is)
+              (subst (λ l. AreSynced _ l way.borrow-put.new) (sym way.self-index-is)
+                (added laws inv
+                  (sym (known.get.ensures.value default_hasher) ∙ grind only (way.in-None.is))
+                  (subst (λ k. IsPut known.args.self.old.chain way.put-node.result (k, known.args.value) way.borrow-put.new)
+                    (λ i. record { tag = way.clone.ensures.value.0.tag i; key = generics.K-Clone-exact (Unit {𝓁}) known.tag-key.result.key way.clone.result.key way.clone.ensures.value.0.key i }) way.put-node.ensures.puts)
+                  (way.insert.ensures.value default_hasher).1))
+        ];
+      }
+
+  pub ordered-impl-Ordered-K-V-take-invariant_of-self : ordered-impl-Ordered-K-V-take-invariant_of-self-goal {𝓁}
+  ordered-impl-Ordered-K-V-take-invariant_of-self generics known = record {
+    synced = taken (same_laws generics.K-Eq.laws) known.ranges.self-invariant.synced (λ _. refl)
+        known.take-key.ensures.gives known.take-key.ensures.leaves (known.remove.ensures.value default_hasher).1;
+  }

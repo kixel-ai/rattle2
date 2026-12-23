@@ -1,0 +1,143 @@
+//! The frames that say which packets arrived.
+
+use crate::kind::{self, put};
+use kuic_ack::timestamps::size;
+use kuic_ack::{AckIter, Blocks, EcnCounts, ReceiveTimestamps, Timestamps, blocks};
+use kuic_base::array_range_set::ArrayRangeSet;
+use kuic_base::coding::{Reader, get_var, write_var};
+use kuic_base::varint::VarInt;
+use kuic_fields::{Error, Field, PathId};
+use std::ops::Range;
+
+/// The packets that arrived.
+#[derive(Copy, Clone)]
+pub struct Ack<'a> {
+    /// How long the newest was held back, in units that the peer chose.
+    pub delay: VarInt,
+    pub blocks: Blocks<'a>,
+    pub ecn: Option<EcnCounts>,
+    pub timestamps: Option<Timestamps<'a>>,
+}
+
+impl<'a> Ack<'a> {
+    /// Reads what follows a type, which says whether there are counts of congestion marks and times.
+    pub fn read(buf: &mut Reader<'a>, ecn: bool, timestamps: bool) -> Result<Ack<'a>, Error>
+        ensures inverse {
+            (value : _) (body rest : List ℕ) → specs.AckReads ecn timestamps value body → buf.old.rest.now ≡ body ++ rest
+            → (result ≡ Ok value) × (buf.new.rest.now ≡ rest)
+        }
+        ensures within { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        let largest = get_var(buf)?;
+        let delay = VarInt::read(buf)?;
+        let more = get_var(buf)?;
+        let blocks = Blocks::read(buf, largest, more)?;
+        let ecn = if ecn { Some(EcnCounts::read(buf)?) } else { None };
+        let timestamps = if timestamps { Some(Timestamps::read(buf, largest)?) } else { None };
+        Ok(Ack { delay, blocks, ecn, timestamps })
+    }
+
+    /// The newest packet.
+    pub fn largest(&self) -> u64 {
+        self.blocks.largest()
+    }
+
+    /// Each range's first and last packet, the newest range first.
+    pub fn iter(&self) -> AckIter<'a> {
+        self.blocks.iter()
+    }
+
+    /// The delay in microseconds, if the peer's exponent is this. It is `u64::MAX` if it's more.
+    pub fn delay_micros(&self, exponent: u8) -> u64
+        requires { exponent ≤ 20 }
+    {
+        self.delay.into_inner().saturating_mul(1 << exponent)
+    }
+
+    /// Each packet and when it arrived, the newest arrival first, if the frame says.
+    pub fn receive_timestamps(&self) -> Option<ReceiveTimestamps<'a>> {
+        Some(self.timestamps?.iter())
+    }
+}
+
+/// The packets of a path that arrived (RFC 10069).
+#[derive(Copy, Clone)]
+pub struct PathAck<'a> {
+    /// The path, as the peer sent it.
+    pub path: VarInt,
+    pub delay: VarInt,
+    pub blocks: Blocks<'a>,
+    pub ecn: Option<EcnCounts>,
+    /// How many times it had, or `u32::MAX` if it's more. They were checked, and aren't kept.
+    pub timestamps: Option<u32>,
+}
+
+impl<'a> PathAck<'a> {
+    /// Reads what follows the path.
+    pub fn read(buf: &mut Reader<'a>, path: VarInt, ecn: bool, timestamps: bool) -> Result<PathAck<'a>, Error>
+        ensures { (value : _) → result ≡ Ok value → length buf.new.rest.now ≤ length buf.old.rest.now }
+    {
+        let Ack { delay, blocks, ecn, timestamps } = Ack::read(buf, ecn, timestamps)?;
+        let timestamps = match timestamps {
+            Some(all) => Some(u32::try_from(all.count()).unwrap_or(u32::MAX)),
+            None => None,
+        };
+        Ok(PathAck { path, delay, blocks, ecn, timestamps })
+    }
+}
+
+/// Writes what an ACK and a PATH_ACK share. There has to be a packet, and none may have a number that is no varint.
+fn write_fields(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>)
+    requires some { ranges.now ≢ [] }
+    requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+    ensures { out.new ≡ out.old ++ specs.ack_fields delay ranges.now (elim ecn [ Some it ↦ Some it.now | None ↦ None ]) }
+{
+    blocks::write(out, delay.into_inner(), ranges);
+    if let Some(ecn) = ecn {
+        ecn.write(out);
+    }
+}
+
+/// Writes an ACK. If it is to have `timestamps`, their field has to be written after it.
+pub fn write(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>, timestamps: bool)
+    requires some { ranges.now ≢ [] }
+    requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+    ensures {
+        timestamps ≡ false
+        → out.new ≡ out.old ++ (specs.varint (elim ecn [ Some _ ↦ 3 | None ↦ 2 ]) ++ specs.ack_fields delay ranges.now (elim ecn [ Some it ↦ Some it.now | None ↦ None ]))
+    }
+{
+    let ty = match (ecn, timestamps) {
+        (None, false) => kind::ACK,
+        (Some(_), false) => kind::ACK_ECN,
+        (None, true) => kind::ACK_RECEIVE_TIMESTAMPS,
+        (Some(_), true) => kind::ACK_RECEIVE_TIMESTAMPS_ECN,
+    };
+    write_var(out, ty);
+    write_fields(out, delay, ranges, ecn);
+}
+
+/// Writes a PATH_ACK.
+pub fn write_path(out: &mut Vec<u8>, path: PathId, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>)
+    requires some { ranges.now ≢ [] }
+    requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+{
+    let ty = if ecn.is_some() { kind::PATH_ACK_ECN } else { kind::PATH_ACK };
+    put(out, ty, &VarInt::from(path));
+    write_fields(out, delay, ranges, ecn);
+}
+
+/// How many bytes an ACK, or a PATH_ACK, takes for just the `newest` range, without times. None with older ranges is smaller.
+pub fn newest_size(path: Option<PathId>, delay: u64, newest: Range<u64>, ecn: Option<&EcnCounts>) -> usize
+    requires { newest.start < newest.end }
+{
+    let front = match path {
+        None => 1,
+        Some(path) => 1 + size(path.0 as u64),
+    };
+    let marks = match ecn {
+        Some(ecn) => size(ecn.ect0.into_inner()) + size(ecn.ect1.into_inner()) + size(ecn.ce.into_inner()),
+        None => 0,
+    };
+    front + size(newest.end - 1) + size(delay) + 1 + size(newest.end - newest.start - 1) + marks
+}

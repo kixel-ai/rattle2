@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads kuic's files that `rattle/kuic_base` ports into `.tmp/kuic`, as they were when `rattle/moq.tsv` pinned them.
+# Downloads kuic's files that `rattle/kuic_base` and `rattle/kuic_wire` port into `.tmp/kuic`, as they were when `rattle/moq.tsv` pinned them.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -16,3 +16,5 @@ while read -r commit blob path; do
 		exit 1
 	fi
 done <rattle/moq.tsv
+# Private there, so it needs a door.
+cat .tmp/kuic/transport_parameters.rs parity/kuic_wire/src/reserved.rs >.tmp/kuic/opened_parameters.rs

@@ -1,0 +1,196 @@
+//! When packets arrived (draft-ietf-quic-receive-ts).
+
+use kuic_base::coding::{Reader, get_var, write_var};
+use kuic_base::varint::VarInt;
+use kuic_fields::Error;
+
+/// The Receive Timestamps field of an ACK.
+#[derive(Copy, Clone)]
+pub struct Timestamps<'a> {
+    largest: u64,
+    ranges: u64,
+    /// How many there are, or `u64::MAX` if it's more.
+    count: u64,
+    bytes: &'a [u8],
+    ghost walked: { specs.Stamps ranges largest None bytes.now },
+}
+
+impl<'a> Timestamps<'a> {
+    /// Reads the field, whose packets are at most `largest`, and whose times never go back past the start.
+    pub fn read(buf: &mut Reader<'a>, largest: u64) -> Result<Timestamps<'a>, Error>
+        ensures {
+            (it : _) → result ≡ Ok it → length buf.new.rest.now ≤ length buf.old.rest.now
+        }
+    {
+        let ranges = get_var(buf)?;
+        let start = buf.rest();
+        let mut rest = Reader::new(start);
+        let mut time = None;
+        let mut total = 0u64;
+        let mut done = 0;
+        'ranges: while done < ranges {
+            let gap = get_var(&mut rest)?;
+            let Some(packet) = largest.checked_sub(gap) else { return Err(Error::Malformed) };
+            let count = get_var(&mut rest)?;
+            // They count down from `packet`, so there have to be as many numbers.
+            if count > packet.saturating_add(1) {
+                return Err(Error::Malformed);
+            }
+            total = total.saturating_add(count);
+            let mut read = 0;
+            'times: while read < count {
+                let delta = get_var(&mut rest)?;
+                let now = match time {
+                    None => delta,
+                    Some(last) => {
+                        let Some(now) = u64::checked_sub(last, delta) else { return Err(Error::Malformed) };
+                        now
+                    }
+                };
+                time = Some(now);
+                read += 1;
+            }
+            done += 1;
+        }
+        let (bytes, after) = start.split_at(start.len() - rest.remaining());
+        *buf = Reader::new(after);
+        Ok(Timestamps { largest, ranges, count: total, bytes })
+    }
+
+    /// How many there are, or `u64::MAX` if it's more.
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// Each packet and when it arrived, the newest arrival first.
+    pub fn iter(&self) -> ReceiveTimestamps<'a> {
+        ReceiveTimestamps { largest: self.largest, bytes: self.bytes, ranges: self.ranges, left: 0, packet: 0, time: None }
+    }
+}
+
+/// Packets and when they arrived, the newest arrival first. Only the differences between the times mean something.
+#[derive(Copy, Clone)]
+pub struct ReceiveTimestamps<'a> {
+    largest: u64,
+    bytes: &'a [u8],
+    /// Ranges that aren't started yet.
+    ranges: u64,
+    /// How many are left of this range.
+    left: u64,
+    /// The next packet of this range, if any is left.
+    packet: u64,
+    /// The last time, from which the next one counts back.
+    time: Option<u64>,
+    ghost walked: { specs.Times left time bytes.now (specs.Stamps ranges largest) },
+    ghost enough: { left ≤ packet + 1 },
+}
+
+impl<'a> ReceiveTimestamps<'a> {
+    /// The next packet, and when it arrived.
+    pub fn next(&mut self) -> Option<(u64, u64)> {
+        let mut rest = Reader::new(self.bytes);
+        let (mut ranges, mut left, mut packet) = (self.ranges, self.left, self.packet);
+        'ranges: while left == 0 {
+            if ranges == 0 {
+                return None;
+            }
+            let Ok(gap) = get_var(&mut rest) else { unreachable!() };
+            let Ok(count) = get_var(&mut rest) else { unreachable!() };
+            ranges -= 1;
+            packet = self.largest - gap;
+            left = count;
+        }
+        let Ok(delta) = get_var(&mut rest) else { unreachable!() };
+        let time = match self.time {
+            None => delta,
+            Some(last) => last - delta,
+        };
+        self.bytes = rest.rest();
+        self.ranges = ranges;
+        self.left = left - 1;
+        self.packet = packet.wrapping_sub(1);
+        self.time = Some(time);
+        Some((packet, time))
+    }
+}
+
+/// How many bytes a number takes, or 8 if it has no varint.
+pub fn size(value: u64) -> usize
+    ensures { result ≡ specs.size value }
+    ensures small { result ≤ 8 }
+{
+    match VarInt::from_u64(value) {
+        Ok(value) => value.size(),
+        Err(_) => 8,
+    }
+}
+
+/// Whether the packet at `at` is the one before the last.
+fn follows(received: &[(u64, u64)], at: usize) -> bool
+    requires { at < length received.now }
+{
+    at > 0 && received[at - 1].0.checked_sub(1) == Some(received[at].0)
+}
+
+/// How many units the arrival at `at` is before the last one, or after the start if it is the first.
+fn delta(received: &[(u64, u64)], at: usize) -> u64
+    requires within { at < length received.now }
+    requires arrivals { specs.Arrivals received.now }
+    ensures { result < 2 ^ 62 }
+{
+    if at == 0 { received[0].1 } else { received[at - 1].1 - received[at].1 }
+}
+
+/// Writes the Receive Timestamps field for packets and when they arrived, the newest arrival first, as many as fit in `space`
+/// bytes. Returns how many it wrote.
+pub fn write(out: &mut Vec<u8>, largest: u64, received: &[(u64, u64)], space: usize) -> usize
+    requires small { largest < 2 ^ 62 }
+    requires count { length received.now < 2 ^ 62 }
+    requires arrivals { specs.Arrivals received.now }
+    requires packets { specs.All (λ (it : ℕ × ℕ). it.0 ≤ largest) received.now }
+    ensures { result ≤ length received.now }
+{
+    // With no ranges, only their number is written.
+    let mut used = 1usize;
+    let mut ranges = 0u64;
+    // How many this range has.
+    let mut run = 0u64;
+    let mut kept = 0;
+    'fits: while kept < received.len() {
+        let mut cost = size(delta(received, kept));
+        let follows = follows(received, kept);
+        if follows {
+            cost += size(run + 1) - size(run);
+        } else {
+            cost += size(largest - received[kept].0) + 1;
+            cost += size(ranges + 1) - size(ranges);
+        }
+        if used > space || cost > space - used {
+            break;
+        }
+        used += cost;
+        if follows {
+            run += 1;
+        } else {
+            run = 1;
+            ranges += 1;
+        }
+        kept += 1;
+    }
+
+    write_var(out, ranges);
+    let mut at = 0;
+    'ranges: while at < kept {
+        let mut end = at + 1;
+        'run: while end < kept && follows(received, end) {
+            end += 1;
+        }
+        write_var(out, largest - received[at].0);
+        write_var(out, (end - at) as u64);
+        'times: while at < end {
+            write_var(out, delta(received, at));
+            at += 1;
+        }
+    }
+    kept
+}

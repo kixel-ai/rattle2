@@ -1,0 +1,111 @@
+//! The types of frames, and their names.
+
+use kuic_base::varint::VarInt;
+use kuic_fields::Field;
+use std::fmt;
+
+/// The number that a frame starts with.
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub struct FrameType(pub VarInt);
+
+macro_rules! kinds {
+    ($($NAME:ident = $number:literal,)*) => {
+        $(pub const $NAME: u64 = $number;)*
+
+        impl FrameType {
+            /// The name of the frame, if it has just one type.
+            pub fn name(self) -> Option<&'static str> {
+                match self.0.into_inner() {
+                    $($NAME => Some(stringify!($NAME)),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+kinds! {
+    PADDING = 0x00,
+    PING = 0x01,
+    ACK = 0x02,
+    ACK_ECN = 0x03,
+    RESET_STREAM = 0x04,
+    STOP_SENDING = 0x05,
+    CRYPTO = 0x06,
+    NEW_TOKEN = 0x07,
+    MAX_DATA = 0x10,
+    MAX_STREAM_DATA = 0x11,
+    MAX_STREAMS_BIDI = 0x12,
+    MAX_STREAMS_UNI = 0x13,
+    DATA_BLOCKED = 0x14,
+    STREAM_DATA_BLOCKED = 0x15,
+    STREAMS_BLOCKED_BIDI = 0x16,
+    STREAMS_BLOCKED_UNI = 0x17,
+    NEW_CONNECTION_ID = 0x18,
+    RETIRE_CONNECTION_ID = 0x19,
+    PATH_CHALLENGE = 0x1a,
+    PATH_RESPONSE = 0x1b,
+    CONNECTION_CLOSE = 0x1c,
+    APPLICATION_CLOSE = 0x1d,
+    HANDSHAKE_DONE = 0x1e,
+    RESET_STREAM_AT = 0x24,
+    ACK_FREQUENCY = 0xaf,
+    IMMEDIATE_ACK = 0x1f,
+    OBSERVED_ADDRESS_V4 = 0x9f81a6,
+    OBSERVED_ADDRESS_V6 = 0x9f81a7,
+    ACK_RECEIVE_TIMESTAMPS = 0x03178307,
+    ACK_RECEIVE_TIMESTAMPS_ECN = 0x03178308,
+    PATH_ACK = 0x3e,
+    PATH_ACK_ECN = 0x3f,
+    PATH_ABANDON = 0x3e75,
+    PATH_STATUS_BACKUP = 0x3e76,
+    PATH_STATUS_AVAILABLE = 0x3e77,
+    PATH_NEW_CONNECTION_ID = 0x3e78,
+    PATH_RETIRE_CONNECTION_ID = 0x3e79,
+    MAX_PATH_ID = 0x3e7a,
+    PATHS_BLOCKED = 0x3e7b,
+    PATH_CIDS_BLOCKED = 0x3e7c,
+    PATH_ACK_RECEIVE_TIMESTAMPS = 0x03178309,
+    PATH_ACK_RECEIVE_TIMESTAMPS_ECN = 0x0317830a,
+}
+
+/// The first of the eight types of STREAM. The bits after it say whether the stream ends, and whether a length and an offset
+/// are there.
+pub const STREAM: u64 = 0x08;
+pub const STREAM_LAST: u64 = 0x0f;
+
+/// A DATAGRAM up to the end of its packet, and one with a length.
+pub const DATAGRAM: u64 = 0x30;
+pub const DATAGRAM_LEN: u64 = 0x31;
+
+impl fmt::Debug for FrameType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.name() {
+            Some(name) => f.write_str(name),
+            None => write!(f, "Type({:02x})", self.0.into_inner()),
+        }
+    }
+}
+
+impl fmt::Display for FrameType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(name) = self.name() {
+            return f.write_str(name);
+        }
+        match self.0.into_inner() {
+            STREAM..=STREAM_LAST => f.write_str("STREAM"),
+            DATAGRAM | DATAGRAM_LEN => f.write_str("DATAGRAM"),
+            number => write!(f, "<unknown {:02x}>", number),
+        }
+    }
+}
+
+/// Appends a frame's type and what is after it.
+pub fn put<'a, T: Field<'a>>(out: &mut Vec<u8>, ty: u64, body: &T)
+    requires ty { ty < 2 ^ 62 }
+    requires body { T-Field.Asks body.now }
+    ensures { out.new ≡ out.old ++ (specs.varint ty ++ T-Field.wire body.now) }
+{
+    kuic_base::coding::write_var(out, ty);
+    body.write(out);
+}

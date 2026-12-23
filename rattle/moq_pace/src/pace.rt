@@ -1,0 +1,305 @@
+//! How far a group's writer goes ahead of its fastest reader: moq-net's `model/pace.rs`.
+//!
+//! A paced writer stops reading its stream while it is a window ahead, so that flow control reaches the publisher. Nobody
+//! waits for a slower reader, which falls off the group's front.
+//!
+//! Progress is in bytes. Each committed frame ends where it and those before it add up to.
+
+use moq_data::slots::Slots;
+
+/// What a group keeps of the live edge.
+pub const MAX_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The most that a paced writer goes ahead. The other half of what a group keeps is for the slower readers.
+pub const AHEAD: u64 = MAX_CACHE_BYTES / 2;
+
+/// The same for a local writer, which has no stream to keep filled.
+pub const LOCAL: u64 = 2 * 1024 * 1024;
+
+/// How much a long group writes or reads between two reports of its window.
+pub const REPORT_EVERY: u64 = 256 * 1024;
+
+/// What a transport lets a stream have in flight.
+#[derive(Clone, Copy, Drop)]
+pub struct ReceiveWindow {
+    pub stream: u64,
+    /// For all streams together, if there is a limit.
+    pub connection: Option<u64>,
+}
+
+/// How far the reader of a stream goes ahead: what the transport gives one stream, up to [`AHEAD`]. A transport that says
+/// nothing never pauses a stream.
+pub fn window(receive: Option<ReceiveWindow>) -> u64
+    ensures { result ≤ types.pace-AHEAD }
+{
+    let Some(receive) = receive else { return AHEAD };
+    let stream = receive.stream.min(AHEAD);
+    match receive.connection {
+        Some(connection) => stream.min(connection),
+        None => stream,
+    }
+}
+
+/// One reader.
+#[derive(Clone, Copy, Drop)]
+struct Cursor {
+    /// The frame that it reads next.
+    at: u64,
+    /// The tick of the cache when it last read. Only the caller looks at it.
+    refreshed: u64,
+}
+
+/// What the caller has to do after a change.
+#[derive(Drop)]
+pub struct News<W> {
+    /// Wake the writer.
+    pub writer: Option<W>,
+    /// Report [`Pace::snapshot`].
+    pub window: bool,
+    /// Report that a frame was read which the group still has.
+    pub took: bool,
+}
+
+/// The part of a group that its fastest reader has yet to read.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Unread {
+    pub readers: usize,
+    pub written: u64,
+    pub front: u64,
+}
+
+/// The progress of one group's writer and readers.
+#[derive(Drop)]
+pub struct Pace<W> {
+    /// Where the last frame ends that the fastest reader took.
+    read: u64,
+    /// Where the last committed frame ends.
+    written: u64,
+    /// Where the last frame ends that the group shed. A reader before it fell off.
+    front: u64,
+    /// The writer, if it waits.
+    writer: Option<W>,
+    /// Whether the caller wants reports.
+    reports: bool,
+    readers: Slots<Cursor>,
+    /// The frame that the slowest reader reads next, unless a reader came, moved or left since.
+    slowest: Option<Option<u64>>,
+    window: u64,
+    paces: bool,
+    /// Nobody reads what wasn't written.
+    ghost behind: { read ≤ written },
+}
+
+impl<W: Drop> Pace<W> {
+    pub fn new(reports: bool) -> Pace<W>
+        ensures { (result.read ≡ 0) × (result.written ≡ 0) × (result.front ≡ 0) }
+    {
+        Pace {
+            read: 0,
+            written: 0,
+            front: 0,
+            writer: None,
+            reports,
+            readers: Slots::new(),
+            slowest: None,
+            window: AHEAD,
+            paces: false,
+        }
+    }
+
+    // ---- Readers
+
+    /// Adds a reader that reads this frame next, and gives its key. The caller then reports the window.
+    pub fn join(&mut self, at: u64, refreshed: u64) -> Option<u64> {
+        self.slowest = None;
+        self.readers.insert(Cursor { at, refreshed }).ok()
+    }
+
+    /// The reader reads this frame next.
+    pub fn at(&mut self, reader: u64, at: u64) {
+        if let Some(cursor) = self.readers.get_mut(reader) {
+            if cursor.at != at {
+                cursor.at = at;
+                self.slowest = None;
+            }
+        }
+    }
+
+    /// The reader is gone. The caller then reports the window.
+    pub fn leave(&mut self, reader: u64) {
+        self.readers.remove(reader);
+        self.slowest = None;
+    }
+
+    pub fn refreshed(&self, reader: u64) -> Option<u64> {
+        Some(self.readers.get(reader)?.refreshed)
+    }
+
+    pub fn refresh(&mut self, reader: u64, tick: u64) {
+        if let Some(cursor) = self.readers.get_mut(reader) {
+            cursor.refreshed = tick;
+        }
+    }
+
+    /// The frame that the slowest reader reads next. It looks at all of them only if one changed, so a write costs no scan
+    /// while they stall.
+    pub fn slowest(&mut self) -> Option<u64> {
+        if let Some(slowest) = self.slowest {
+            return slowest;
+        }
+        let mut slowest: Option<u64> = None;
+        for (_, cursor) in self.readers.iter() {
+            slowest = Some(match slowest {
+                Some(slowest) => slowest.min(cursor.at),
+                None => cursor.at,
+            });
+        }
+        self.slowest = Some(slowest);
+        slowest
+    }
+
+    // ---- Progress
+
+    /// A reader took the frame that ends here, and so all before it.
+    pub fn took(&mut self, end: u64) -> News<W>
+        ensures read { self.new.read ≡ max self.old.read (min end self.old.written) }
+        ensures rest { (self.new.written ≡ self.old.written) × (self.new.front ≡ self.old.front) }
+    {
+        let end = end.min(self.written);
+        if self.read >= end {
+            return News { writer: None, window: false, took: false };
+        }
+        let prior = self.read;
+        self.read = end;
+        let took = self.reports && end > self.front;
+        News { writer: self.wake(), window: took && is_due(prior, end), took }
+    }
+
+    /// A reader took every frame that there is.
+    pub fn took_committed(&mut self) -> News<W> {
+        self.took(self.written)
+    }
+
+    /// Whether to report again that a frame was read, because more of what was read can go now.
+    pub fn retake(&self) -> bool {
+        self.reports && self.read > self.front
+    }
+
+    fn wake(&mut self) -> Option<W>
+        ensures {
+            (self.new.read ≡ self.old.read) × (self.new.written ≡ self.old.written) × (self.new.front ≡ self.old.front)
+        }
+    {
+        std::mem::replace(&mut self.writer, None)
+    }
+
+    /// The writer committed a frame that costs this much. Gives where it ends, and whether to report the window.
+    pub fn commit(&mut self, cost: u64) -> (u64, bool)
+        ensures {
+            (result.0 ≡ self.new.written) × (self.new.written ≡ min (self.old.written + cost) (2 ^ 64 - 1))
+              × (self.new.read ≡ self.old.read) × (self.new.front ≡ self.old.front)
+        }
+    {
+        let prior = self.written;
+        self.written = prior.saturating_add(cost);
+        (self.written, self.reports && is_due(prior, self.written))
+    }
+
+    /// The group shed all frames up to the one that ends here. If the fastest reader fell off, the writer doesn't wait for
+    /// it any more.
+    pub fn shed(&mut self, end: u64) -> News<W>
+        ensures {
+            (self.new.front ≡ max self.old.front end) × (self.new.read ≡ self.old.read)
+              × (self.new.written ≡ self.old.written)
+        }
+    {
+        self.front = self.front.max(end);
+        News { writer: self.wake(), window: self.reports && end > self.read, took: false }
+    }
+
+    pub fn written(&self) -> u64 {
+        self.written
+    }
+
+    pub fn read(&self) -> u64 {
+        self.read
+    }
+
+    /// What nobody read yet. `first` is what the first frame costs, which is counted elsewhere.
+    pub fn snapshot(&self, first: u64) -> Unread {
+        Unread { readers: self.readers.len(), written: self.written, front: self.read.max(self.front).max(first) }
+    }
+
+    // ---- The writer
+
+    /// Whether a writer that has `partial` bytes of its next frame is more than `window` ahead.
+    ///
+    /// It never is while a reader took all that there is, since that one waits for the writer, or once it fell off.
+    pub fn ahead(&self, partial: u64, window: u64) -> bool
+        ensures {
+            result ≡ specs.is_ahead self.now.read self.now.written self.now.front partial window
+        }
+    {
+        self.read < self.written
+            && self.read >= self.front
+            && self.written.saturating_add(partial) - self.read > window
+    }
+
+    /// How many bytes more a writer with `partial` bytes of its next frame may take before it is more than `window` ahead.
+    /// `None` if nothing holds it back: the fastest reader fell off, or the window is used up and no reader is `owed` the
+    /// group.
+    pub fn room(&self, partial: u64, window: u64, owed: bool) -> Option<u64>
+        ensures {
+            elim result [
+                Some room ↦ specs.IsRoom self.now.read self.now.written partial window room
+                | None ↦ (self.now.read < self.now.front) ⊎ (owed ≡ false)
+            ]
+        }
+    {
+        if self.read < self.front {
+            return None;
+        }
+        let lead = self.written.saturating_add(partial) - self.read;
+        match window.checked_sub(lead) {
+            Some(room) => Some(room),
+            None => {
+                if owed {
+                    Some(0)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    /// The writer waits for the next read or shed. Gives how far readers got.
+    pub fn park(&mut self, writer: W) -> u64 {
+        self.writer = Some(writer);
+        self.read
+    }
+
+    /// The writer paces from now on. The caller then reports the window, if it wants reports.
+    pub fn start(&mut self, reports: bool) {
+        self.reports = self.reports || reports;
+        self.paces = true;
+    }
+
+    pub fn paces(&self) -> bool {
+        self.paces
+    }
+
+    pub fn pace_at(&mut self, window: u64) {
+        self.window = window;
+    }
+
+    /// The window that the writer paced at last, or [`AHEAD`].
+    pub fn window(&self) -> u64 {
+        self.window
+    }
+}
+
+/// Whether to report the window after progress from `prior` to `end`. A small group reports each, and a long one each time
+/// that it passes a multiple of [`REPORT_EVERY`].
+fn is_due(prior: u64, end: u64) -> bool {
+    prior < REPORT_EVERY || prior / REPORT_EVERY != end / REPORT_EVERY
+}

@@ -11,7 +11,7 @@ import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
 
-**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) are ported too: no bytes from a peer make them panic, read out of bounds or run forever.
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) and [media parsers](#media-parsers) are ported too: no bytes from a peer make them panic, read out of bounds or run forever.
 
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
@@ -33,6 +33,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
+| [moq-mux's media parsers](#media-parsers) never panic, overflow or read out of bounds, and always end. They rescale times exactly | **Proven** by Rattle, about their MIR |
+| The parsers do the same as moq-mux | **Tested**, [as below](#media-parsers) |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -621,6 +623,48 @@ The `#[inline]` hints of Rattle's own library make the ledger and live ranges fa
 
 A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a message borrows its text and payload from what it was read from. A caller passes in random numbers. Arithmetic saturates where moq's would panic in a debug build, and a varint is made with arithmetic, not bit operations. `Properties` and `Parameters` are lists in order. `ietf/request_update`, `PeerSetupState`, `PeerImplementation` and `route` aren't ported. Nor are what moq-net only uses around its codecs: which extensions a session offers, how much memory a ledger's run takes, and a `Timestamp` of its jittered clock.
 
+## Media parsers
+
+What [`moq-mux`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-mux) does to media without any IO, in [`moq_mux_core`](rattle/moq_mux_core): H.264 and H.265 units, AV1 units, fragmented MP4, edit lists, and the arithmetic of timestamps. [`rattle-mux`](mux) is that in safe Rust. It borrows what it reads:
+
+```rust
+for unit in rattle_mux::annexb::units(&stream) { /* &[u8], or why it can't be read */ }
+for frame in rattle_mux::fmp4::frames(&fragment, None, track)? { /* its payload, time and duration */ }
+```
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the bytes. Each unit and each box moves on, whatever size it claims | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| The samples of a fragment are inside it, none is empty, and no two share a byte | **Proven** |
+| A time in another scale is the nearest tick, or `None` if 64 bits don't hold it. A `trun` duration is exact, or an error | **Proven** |
+| A shift between clocks rounds down, so all tracks of one scale move alike. An edit list moves each sample by the same | **Proven** |
+| The first start code is the first `0 0 1` | **Proven** |
+| What the units, boxes and samples say, such as which one is a keyframe | **Tested**. No contract speaks of it |
+| All of it does the same as moq-mux | **Tested** by [`just mux`](parity/mux/src): 4 million random inputs of each of four kinds, 780,000 of them fragments that are good. Private parts too, in a copy of moq-mux that has our tests in it |
+| `rattle-mux`, and the translation to Rust | **Tested** only |
+
+**The Rust is tested** on [1,180 recorded inputs](rattle/moq_mux_core/moq.txt): it, `rattle-mux`, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th. There are no TypeScript bindings yet, only the tests on wasm32.
+
+**It sees mistakes.** `just mux-bugs` plants 13 bugs. Rattle refuses nine, each for the goal that it breaks, and proves the other four, as no contract speaks of them. The recorded inputs find all but the count in 32 bits:
+
+| [Planted bug](rattle/moq_mux_core/bugs.py) | What Rattle says |
+|---|---|
+| A box without a body is read forever | Its bytes left don't get fewer |
+| An empty unit with a length is read forever | The same |
+| A cut off AV1 unit, or a length past the end, counts as whole | The result is not inside the buffer |
+| A time, or a shift, is multiplied in 64 bits | It overflows |
+| A sample count from the peer is multiplied in 32 bits | It overflows |
+| Two samples may share bytes | They aren't apart |
+| The end of an edit rounds down | It is not what the contract says |
+| Another flag, header or rate is taken for a keyframe, a delimiter or a normal rate (four bugs) | Nothing |
+
+A few things differ from moq-mux:
+
+- **Other boxes are opaque.** moq-mux also reads boxes that a fragment doesn't need, such as a `moov`, and fails if one is malformed. The port only checks their size.
+- A `moof` inside a `traf` is an error.
+- The AV1 splitter has no clock, so its caller always passes in the time.
+- Not ported: the parameter sets that a track keeps and puts back into its keyframes, what a sequence header says, the catalog, and writing MP4.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -687,6 +731,9 @@ just wire                       # compare the wire codecs with moq's own crates 
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
 just wire-sim                   # compare the wire codecs' instructions with moq's
 just wire-record                # record moq's answers again, for `just ci` to compare with
+just mux                        # compare the media parsers with moq-mux on random inputs
+just mux-bugs                   # check that Rattle refuses planted bugs in the media parsers, and that its interpreter sees them
+just mux-record                 # record moq-mux's answers again, for `just ci` to compare with
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)

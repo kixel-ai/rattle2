@@ -47,7 +47,7 @@ const TFDT: u32 = 0x74666474;
 const TRUN: u32 = 0x7472756e;
 
 /// The largest box that is read whole, which any but `mdat` is.
-const MAX_BOX: usize = 2 * 1024 * 1024;
+const MAX_BOX: u64 = 2 * 1024 * 1024;
 
 /// The most samples of a fragment.
 const MAX_SAMPLES: u64 = 131_072;
@@ -60,7 +60,7 @@ const FREE_SAMPLES: u64 = 4096;
 pub struct BoxHeader {
     kind: u32,
     len: usize,
-    size: Option<usize>,
+    size: Option<u64>,
 }
 
 impl BoxHeader {
@@ -79,7 +79,7 @@ impl BoxHeader {
     }
 
     /// How many bytes follow it, or `None` if the box runs to the end of the file.
-    pub fn size(self) -> Option<usize>
+    pub fn size(self) -> Option<u64>
         ensures { result ≡ self.size }
     {
         self.size
@@ -97,16 +97,12 @@ impl BoxHeader {
             1 => {
                 let Some(size) = reader.u64() else { return Ok(None) };
                 let size = size.checked_sub(16).ok_or(FragmentError::Malformed)?;
-                // Pointers of 32 bits can't hold every size.
-                match usize::try_from(size) {
-                    Ok(size) => Ok(Some(BoxHeader { kind, len: 16, size: Some(size) })),
-                    Err(_) => Err(FragmentError::Malformed),
-                }
+                Ok(Some(BoxHeader { kind, len: 16, size: Some(size) }))
             }
-            _ => match usize::try_from(size.checked_sub(8).ok_or(FragmentError::Malformed)?) {
-                Ok(size) => Ok(Some(BoxHeader { kind, len: 8, size: Some(size) })),
-                Err(_) => Err(FragmentError::Malformed),
-            },
+            _ => {
+                let size = size.checked_sub(8).ok_or(FragmentError::Malformed)?;
+                Ok(Some(BoxHeader { kind, len: 8, size: Some(size as u64) }))
+            }
         }
     }
 }
@@ -174,10 +170,12 @@ fn next_atom(data: &[u8], at: usize) -> Result<Option<Atom>, FragmentError>
     }
     let Some(header) = BoxHeader::read(rest)? else { return Err(FragmentError::Malformed) };
     let left = rest.len() - header.len();
-    let size = header.size().unwrap_or(left);
+    let size = header.size().unwrap_or(left as u64);
     if header.kind() != MDAT && size > MAX_BOX {
         return Err(FragmentError::BoxTooLarge);
     }
+    // Pointers of 32 bits can't hold every size.
+    let Ok(size) = usize::try_from(size) else { return Err(FragmentError::Malformed) };
     if size > left {
         return Err(FragmentError::Malformed);
     }

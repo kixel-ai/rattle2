@@ -146,6 +146,11 @@ impl Offset {
     /// The timestamp on the catalog's clock, in its own scale.
     pub fn shift(self, at: Timestamp) -> Result<Timestamp, ShiftError>
         ensures scale { (it : _) → result ≡ Ok it → it.scale ≡ at.scale }
+        ensures moved {
+            (it : _) → result ≡ Ok it → let by = pos it.value -ℤ pos at.value in
+            (by *ℤ pos 1000000 ≤ℤ self.micros *ℤ pos at.scale.units)
+            × (self.micros *ℤ pos at.scale.units <ℤ (by +ℤ pos 1) *ℤ pos 1000000)
+        }
         ensures still { self.micros ≡ pos 0 → result ≡ Ok at }
     {
         if self.micros == 0 {

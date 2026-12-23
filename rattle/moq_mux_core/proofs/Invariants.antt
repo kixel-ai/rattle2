@@ -10,7 +10,7 @@ from Rattle.moq_mux_core.crate.given use
     annexb-to_length_prefixed-given, annexb-unescape-given,
     av1-find_sequence_header-given, av1-impl-Splitter-push-given, av1-impl-Splitter-push_units-given, av1-lead-given,
     av1-leb128-given, edit-impl-Edit-new-given, fmp4-count_samples-given, fmp4-find-given, fmp4-place-given,
-    fmp4-read_moof-given, fmp4-read_traf-given, fmp4-stamp-given
+    api-prefixed_units-given, api-sei_messages-given, api-units-given, fmp4-read_moof-given, fmp4-read_traf-given, fmp4-stamp-given
 from Rattle.moq_mux_core.specs use AllApart, Found, IsCode, SamePayloads
 from Rattle.moq_mux_core.types use annexb-Span
 from RattleOwnership.References use RefValue
@@ -116,3 +116,12 @@ fmp4-place = record {
   runs = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
   samples = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
 }
+
+abbrev pub api-units {𝓁} : api-units-given {𝓁, _}
+api-units = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }
+
+abbrev pub api-prefixed_units {𝓁} : api-prefixed_units-given {𝓁, _}
+api-prefixed_units = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }
+
+abbrev pub api-sei_messages {𝓁} : api-sei_messages-given {𝓁, _}
+api-sei_messages = record { messages = λ now. ⊤; messages-measure = λ now. length now.rest; }

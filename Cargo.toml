@@ -3,6 +3,7 @@ members = [
   "generated/*",
   "migrate",
   "mir2rs",
+  "mux",
   "parity",
   "python",
   "slab",

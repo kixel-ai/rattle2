@@ -352,6 +352,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_mux_core"
+version = "0.0.0"
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 
@@ -543,6 +547,13 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rattle-mux"
+version = "0.0.0"
+dependencies = [
+ "moq_mux_core",
+]
 
 [[package]]
 name = "rattle-slab"

@@ -1,0 +1,280 @@
+//! QUIC's use of TLS, by `rustls` on `rind`, as functions that Rattle can declare.
+//!
+//! Those take numbers, slices and opaque types, and return no `Option` or `Result` of one. So a type here may hold nothing,
+//! and then each of its functions refuses. They check each length, and never panic themselves, since a panic that reaches
+//! Rattle aborts.
+
+use std::sync::Arc;
+
+use rcgen::{CertificateParams, PKCS_ECDSA_P256_SHA256};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
+use rustls::quic::{self, Connection, KeyChange, Space, Version};
+use rustls::{ClientConfig, RootCertStore, ServerConfig};
+
+/// The name that an [`Identity`]'s certificate is for.
+const NAME: &str = "localhost";
+
+/// A certificate for `localhost`, and what a server that has it and a client that trusts only it are set up with.
+pub struct Identity(Option<(Arc<ClientConfig>, Arc<ServerConfig>)>);
+
+impl Identity {
+    /// Makes a new key, and signs its certificate with it.
+    #[expect(clippy::new_without_default, reason = "each is another key")]
+    pub fn new() -> Identity {
+        Identity(configs().ok())
+    }
+}
+
+fn configs() -> Result<(Arc<ClientConfig>, Arc<ServerConfig>), Box<dyn std::error::Error>> {
+    let key = rind_rcgen::KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+    let mut params = CertificateParams::new(vec![NAME.into()])?;
+    // Without a backend of its own, `rcgen` can't draw one.
+    params.serial_number = Some(1u64.into());
+    let certificate: CertificateDer<'static> = params.self_signed(&key)?.into();
+    let key = PrivateKeyDer::from(PrivatePkcs8KeyDer::from(key.serialize_der()));
+
+    let provider = Arc::new(rind_rustls::default_provider());
+    let mut roots = RootCertStore::empty();
+    roots.add(certificate.clone())?;
+    let client = ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let server = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate], key)?;
+    Ok((Arc::new(client), Arc::new(server)))
+}
+
+/// One side of a handshake.
+pub struct Session {
+    /// None once it failed.
+    tls: Option<Connection>,
+    flight: Vec<u8>,
+    /// Those of the last change, until each is taken.
+    seal: PacketKey,
+    open: PacketKey,
+    hide: HeaderKey,
+    show: HeaderKey,
+}
+
+/// What [`Session::write`] says of the keys for all that it writes later.
+pub const SAME_KEYS: u8 = 0;
+pub const HANDSHAKE_KEYS: u8 = 1;
+pub const DATA_KEYS: u8 = 2;
+
+impl Session {
+    fn new(tls: Option<Connection>) -> Session {
+        Session {
+            tls,
+            flight: Vec::new(),
+            seal: PacketKey(None),
+            open: PacketKey(None),
+            hide: HeaderKey(None),
+            show: HeaderKey(None),
+        }
+    }
+
+    /// A client that sends these transport parameters.
+    pub fn client(identity: &Identity, params: &[u8]) -> Session {
+        Session::new(identity.0.as_ref().and_then(|(client, _)| {
+            let name = ServerName::try_from(NAME).ok()?;
+            quic::ClientConnection::new(client.clone(), Version::V1, name, params.to_vec())
+                .ok()
+                .map(Connection::Client)
+        }))
+    }
+
+    pub fn server(identity: &Identity, params: &[u8]) -> Session {
+        Session::new(identity.0.as_ref().and_then(|(_, server)| {
+            quic::ServerConnection::new(server.clone(), Version::V1, params.to_vec())
+                .ok()
+                .map(Connection::Server)
+        }))
+    }
+
+    /// Takes what the peer wrote with these keys, one of [`SAME_KEYS`], for none, and the others. Once this is false, the
+    /// session has failed.
+    pub fn read(&mut self, keys: u8, bytes: &[u8]) -> bool {
+        let space = match keys {
+            SAME_KEYS => Some(Space::Initial),
+            HANDSHAKE_KEYS => Some(Space::Handshake),
+            DATA_KEYS => Some(Space::ApplicationData),
+            _ => None,
+        };
+        let is_read = space
+            .zip(self.tls.as_mut())
+            .is_some_and(|(space, tls)| tls.read_hs_in_space(bytes, space).is_ok());
+        if !is_read {
+            self.tls = None;
+        }
+        is_read
+    }
+
+    /// Writes the next [`flight`](Session::flight), which goes out with the keys from before this call.
+    pub fn write(&mut self) -> u8 {
+        self.flight.clear();
+        let Some(tls) = &mut self.tls else {
+            return SAME_KEYS;
+        };
+        let (change, keys) = match tls.write_hs(&mut self.flight) {
+            None => return SAME_KEYS,
+            Some(KeyChange::Handshake { keys }) => (HANDSHAKE_KEYS, keys),
+            Some(KeyChange::OneRtt { keys, .. }) => (DATA_KEYS, keys),
+        };
+        self.seal = PacketKey(Some(keys.local.packet));
+        self.open = PacketKey(Some(keys.remote.packet));
+        self.hide = HeaderKey(Some(keys.local.header));
+        self.show = HeaderKey(Some(keys.remote.header));
+        change
+    }
+
+    pub fn flight(&self) -> &[u8] {
+        &self.flight
+    }
+
+    /// Whether the handshake is over, and hasn't failed.
+    pub fn is_done(&self) -> bool {
+        self.tls.as_ref().is_some_and(|tls| !tls.is_handshaking())
+    }
+
+    /// The transport parameters that the peer sent, or none yet.
+    pub fn peer_params(&self) -> &[u8] {
+        self.tls
+            .as_ref()
+            .and_then(|tls| tls.quic_transport_parameters())
+            .unwrap_or_default()
+    }
+
+    /// The key for what this side sends. Each of these four takes the key out.
+    pub fn seal_key(&mut self) -> PacketKey {
+        PacketKey(self.seal.0.take())
+    }
+
+    pub fn open_key(&mut self) -> PacketKey {
+        PacketKey(self.open.0.take())
+    }
+
+    pub fn hide_key(&mut self) -> HeaderKey {
+        HeaderKey(self.hide.0.take())
+    }
+
+    pub fn show_key(&mut self) -> HeaderKey {
+        HeaderKey(self.show.0.take())
+    }
+}
+
+/// Protects what is after a packet's header, in one direction.
+pub struct PacketKey(Option<Box<dyn quic::PacketKey>>);
+
+impl PacketKey {
+    /// 0 if there is no key.
+    pub fn tag_len(&self) -> u8 {
+        self.0
+            .as_ref()
+            .map_or(0, |key| u8::try_from(key.tag_len()).unwrap_or(0))
+    }
+
+    /// Encrypts all between the header and the tag, and writes the tag at the end. If it can't, it wipes that instead, so
+    /// that nobody sends it in the clear.
+    pub fn seal(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> bool {
+        let is_sealed = self.try_seal(path, number, packet, header_len).is_some();
+        if !is_sealed {
+            packet.get_mut(header_len..).unwrap_or_default().fill(0);
+        }
+        is_sealed
+    }
+
+    fn try_seal(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<()> {
+        let key = self.0.as_ref()?;
+        let (header, rest) = packet.split_at_mut_checked(header_len)?;
+        let (payload, room) = rest.split_at_mut_checked(rest.len().checked_sub(key.tag_len())?)?;
+        let tag = key
+            .encrypt_in_place_for_path(path, number, header, payload)
+            .ok()?;
+        room.copy_from_slice(tag.as_ref());
+        Some(())
+    }
+
+    /// Decrypts a payload with its tag in place, and returns whether it is genuine. If it is, its first `plain_len` bytes
+    /// are the plain ones, and if not, `plain_len` is 0.
+    pub fn open(
+        &self,
+        path: u32,
+        number: u64,
+        header: &[u8],
+        payload: &mut [u8],
+        plain_len: &mut usize,
+    ) -> bool {
+        let plain = self.0.as_ref().and_then(|key| {
+            key.decrypt_in_place_for_path(path, number, header, payload)
+                .ok()
+        });
+        *plain_len = plain.map_or(0, <[u8]>::len);
+        plain.is_some()
+    }
+}
+
+/// Hides packet numbers, in one direction (RFC 9001, section 5.4).
+pub struct HeaderKey(Option<Box<dyn quic::HeaderProtectionKey>>);
+
+impl HeaderKey {
+    /// 0 if there is no key.
+    pub fn sample_len(&self) -> u8 {
+        self.0
+            .as_ref()
+            .map_or(0, |key| u8::try_from(key.sample_len()).unwrap_or(0))
+    }
+
+    /// Hides the number at `number_at`. Without a key, or if the packet is too short, it changes nothing.
+    pub fn hide(&self, number_at: usize, packet: &mut [u8]) -> bool {
+        self.apply(number_at, packet, |key, sample, first, number| {
+            key.encrypt_in_place(sample, first, number)
+        })
+    }
+
+    pub fn show(&self, number_at: usize, packet: &mut [u8]) -> bool {
+        self.apply(number_at, packet, |key, sample, first, number| {
+            key.decrypt_in_place(sample, first, number)
+        })
+    }
+
+    fn apply(
+        &self,
+        number_at: usize,
+        packet: &mut [u8],
+        with: impl FnOnce(
+            &dyn quic::HeaderProtectionKey,
+            &[u8],
+            &mut u8,
+            &mut [u8],
+        ) -> Result<(), rustls::Error>,
+    ) -> bool {
+        let Some(key) = self.0.as_deref() else {
+            return false;
+        };
+        // The first byte, the rest of the header, a number of up to four bytes, and the sample.
+        let Some((first, rest)) = packet.split_first_mut() else {
+            return false;
+        };
+        let Some((_, rest)) = number_at
+            .checked_sub(1)
+            .and_then(|at| rest.split_at_mut_checked(at))
+        else {
+            return false;
+        };
+        let Some((number, rest)) = rest.split_at_mut_checked(4) else {
+            return false;
+        };
+        let Some(sample) = rest.get(..key.sample_len()) else {
+            return false;
+        };
+        with(key, sample, first, number).is_ok()
+    }
+}
+
+/// Does nothing, for what a call alone costs.
+pub fn nothing(value: u64) -> u64 {
+    value
+}

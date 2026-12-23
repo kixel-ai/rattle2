@@ -1,4 +1,4 @@
-"""steps.py stdlib | prove [--executable | --library | --tests | --unproved] CRATE... | trial [--only PREFIX]... CRATE... | mirtext | corpus
+"""steps.py stdlib | prove [--executable | --library | --tests | [--unproved] [--foreign | --image [--axiom PATH]...]] CRATE... | trial [--only PREFIX]... CRATE... | mirtext | corpus
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl).
 
@@ -7,7 +7,12 @@ Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel
            has a src/main.rt (it may have a src/lib.rt too), it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
            --executable, a second verdict writes /proofs/CRATE. With --library, its src/main.rt is left out. With --tests, the last one is a library, which is
            proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
-           /proofs/CRATE-unproved, and proves nothing
+           /proofs/CRATE-unproved, and proves nothing.
+           If a crate calls foreign code, that takes two runs. With --foreign, it proves the crates, and writes what the
+           foreign code is linked with into /proofs/CRATE.foreign: imports.o, and SHIMS.rs for each crate that calls Rust.
+           With --image, /image is that link's result, and the verdict writes /proofs/CRATE for it, given the axioms. It
+           lists those in /proofs/CRATE.axioms. With --unproved too, the last crate may be a library with exports, and
+           /proofs/CRATE-unproved is the image with it
   trial    looks for open goals in the last crate alone, with AnTT's cache of the last trial, and proves nothing. With
            --only, just in the functions whose names start so, and not in those that they call. All that it writes stays
            in /trials, which nothing else reads
@@ -39,6 +44,10 @@ VERDICTS = PROOFS / "verdicts"
 # The proofs of this checkout, for a job with a folder of its own to start from.
 SEED = Path("/seed")
 TRIALS = Path("/trials")
+# What the system's linker made of a program's foreign code.
+IMAGE = Path("/image")
+# How much stack that code can count on. A TLS handshake needs more than the 100 KiB that it gets by default.
+FOREIGN_STACK = ["--foreign-stack", str(1 << 20)]
 RATTLE = STDLIB / "rattle"
 # The environment and the threads that Rattle's Bazel rules give a proof.
 TUNING = "glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
@@ -464,13 +473,64 @@ def test(crates, pool):
     run_tests(crate, harness)
 
 
+def write_foreign(crates, known, is_unproved, pool):
+    """Writes what the foreign code is linked with: the names that the crates import, and the Rust that calls Rust."""
+    last = crates[-1]
+    folder = Path(f"{last.out}.foreign")
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    if is_unproved:
+        for crate in crates:
+            interface = pool.submit(rattle, "interface", crate.file("rti"), *named(crate), "--codegen-output", crate.file("rtc"), *sources(crate))
+            rattle("bodies", crate.file("rtb"), *named(crate), "--export-output", crate.file("rtg"), *sources(crate))
+            interface.result()
+        bodies = [it.file("rtb") for it in [last, *known.values(), *crates[:-1]]]
+        rattle("object", folder / "program.o", *names(last, known.values()), "-O3", "--whole-program", *bodies)
+        rattle("imports", folder / "imports.o", *names(last, []), folder / "program.o")
+    else:
+        objects = []
+        for crate in crates:
+            objects.append(folder / f"{crate.name}.o")
+            exports = [it.file("rtg") for it in crate.below()]
+            rattle("object", objects[-1], *names(crate, known.values()), crate.file("rtb"), *exports)
+        rattle("imports", folder / "imports.o", *names(last, []), *objects)
+    for crate in crates:
+        rattle("shims", folder / f"{crate.name}.rs", *named(crate), *sources(crate))
+
+
+def link_image(crates, axioms, is_unproved):
+    """Adds the program to its image, with a verdict that takes these axioms, or with none."""
+    last = crates[-1]
+    if is_unproved:
+        rattle("link", last.out, "--unproved", *names(last, []), "--image", IMAGE, *FOREIGN_STACK, f"{last.out}.foreign/program.o")
+        return
+    verdict(last, last.out, "-O3", "--image", IMAGE, *FOREIGN_STACK, *each("--axiom", axioms))
+
+
 def prove_crates(words, pool):
-    options = [it for it in words if it.startswith("--")]
-    if len(options) > 1 or not set(options) <= {"--executable", "--library", "--tests", "--unproved"}:
-        sys.exit(__doc__)
+    words, options, axioms, crate_names = deque(words), set(), [], []
+    while words:
+        word = words.popleft()
+        if word == "--axiom" and words:
+            axioms.append(words.popleft())
+        elif word.startswith("--"):
+            options.add(word)
+        else:
+            crate_names.append(word)
     has_executable, has_tests, is_unproved = (it in options for it in ("--executable", "--tests", "--unproved"))
+    is_foreign, has_image = "--foreign" in options, "--image" in options
+    allowed = [{it} for it in ("--executable", "--library", "--tests", "--unproved", "--foreign", "--image")]
+    allowed += [set(), {"--unproved", "--foreign"}, {"--unproved", "--image"}]
+    if options not in allowed or (axioms and options != {"--image"}):
+        sys.exit(__doc__)
     suffix = "-tests" if has_tests else "-unproved" if is_unproved else ""
-    known, crates = crates_in(PROOFS, [it for it in words if it not in options], suffix, has_tests, "--library" in options)
+    known, crates = crates_in(PROOFS, crate_names, suffix, has_tests, "--library" in options)
+    if is_unproved and is_foreign:
+        write_foreign(crates, known, True, pool)
+        return
+    if is_unproved and has_image:
+        link_image(crates, [], True)
+        return
     if is_unproved:
         build_unproved(crates, known)
         return
@@ -478,10 +538,14 @@ def prove_crates(words, pool):
     program = crates[-1] if crates[-1].is_program else None
     if program:
         # They come back once this run has proved all that they rest on, so none is there after an error.
-        for old in (Path(program.file("mir")), program.out):
+        for old in (Path(program.file("mir")), program.out, Path(program.file("axioms"))):
             old.unlink(missing_ok=True)
     prove_all(crates, pool)
-    if program:
+    if is_foreign:
+        write_foreign(crates, known, False, pool)
+    elif has_image:
+        link_image(crates, axioms, False)
+    elif program:
         judge(crates, has_executable, pool)
     if has_tests:
         test(crates, pool)

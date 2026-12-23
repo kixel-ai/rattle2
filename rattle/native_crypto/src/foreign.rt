@@ -1,0 +1,109 @@
+//! Each function here is an axiom of any program that uses this crate. See `rattle/native_ffi/axioms.tsv`.
+
+#[rust_path = "rattle_native::tls"]
+unsafe extern "Rust" {
+    #[rust_name = "Identity"]
+    pub type Identity: Send + Sync;
+
+    #[rust_name = "Session"]
+    pub type Session: Send + Sync;
+
+    #[rust_name = "PacketKey"]
+    pub type PacketKey: Send + Sync;
+
+    #[rust_name = "HeaderKey"]
+    pub type HeaderKey: Send + Sync;
+
+    #[total]
+    #[rust_name = "Identity::new"]
+    pub safe fn new_identity() -> Identity;
+
+    #[total]
+    #[rust_name = "Session::client"]
+    pub safe fn client(identity: &Identity, params: &[u8]) -> Session;
+
+    #[total]
+    #[rust_name = "Session::server"]
+    pub safe fn server(identity: &Identity, params: &[u8]) -> Session;
+
+    #[total]
+    #[rust_name = "Session::read"]
+    pub safe fn read(session: &mut Session, keys: u8, bytes: &[u8]) -> bool;
+
+    #[total]
+    #[rust_name = "Session::write"]
+    pub safe fn write(session: &mut Session) -> u8;
+
+    #[total]
+    #[rust_name = "Session::flight"]
+    pub safe fn flight(session: &Session) -> &[u8];
+
+    #[total]
+    #[rust_name = "Session::is_done"]
+    pub safe fn is_done(session: &Session) -> bool;
+
+    #[total]
+    #[rust_name = "Session::peer_params"]
+    pub safe fn peer_params(session: &Session) -> &[u8];
+
+    #[total]
+    #[rust_name = "Session::seal_key"]
+    pub safe fn seal_key(session: &mut Session) -> PacketKey;
+
+    #[total]
+    #[rust_name = "Session::open_key"]
+    pub safe fn open_key(session: &mut Session) -> PacketKey;
+
+    #[total]
+    #[rust_name = "Session::hide_key"]
+    pub safe fn hide_key(session: &mut Session) -> HeaderKey;
+
+    #[total]
+    #[rust_name = "Session::show_key"]
+    pub safe fn show_key(session: &mut Session) -> HeaderKey;
+
+    #[total]
+    #[rust_name = "PacketKey::tag_len"]
+    pub safe fn tag_len(key: &PacketKey) -> u8;
+
+    #[total]
+    #[rust_name = "PacketKey::seal"]
+    pub safe fn seal(key: &PacketKey, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> bool;
+
+    #[total]
+    #[rust_name = "PacketKey::open"]
+    pub safe fn open(key: &PacketKey, path: u32, number: u64, header: &[u8], payload: &mut [u8], plain_len: &mut usize) -> bool
+        ensures { plain_len.new ≤ length payload.new };
+
+    #[total]
+    #[rust_name = "HeaderKey::sample_len"]
+    pub safe fn sample_len(key: &HeaderKey) -> u8;
+
+    #[total]
+    #[rust_name = "HeaderKey::hide"]
+    pub safe fn hide(key: &HeaderKey, number_at: usize, packet: &mut [u8]) -> bool;
+
+    #[total]
+    #[rust_name = "HeaderKey::show"]
+    pub safe fn show(key: &HeaderKey, number_at: usize, packet: &mut [u8]) -> bool;
+}
+
+unsafe impl Drop for Identity {
+    #[total]
+    fn drop(&mut self);
+}
+
+unsafe impl Drop for Session {
+    #[total]
+    fn drop(&mut self);
+}
+
+unsafe impl Drop for PacketKey {
+    #[total]
+    fn drop(&mut self);
+}
+
+unsafe impl Drop for HeaderKey {
+    #[total]
+    fn drop(&mut self);
+}

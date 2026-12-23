@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # mir.sh [PROGRAM...]
 #
-# Proves the programs we translate with the pinned Rattle, or only these, and rewrites what `just ci` compares: their MIR
-# and interfaces, the inputs, the interpreter's answers and our Rust.
+# Proves the programs we translate with the pinned Rattle, or only these, and rewrites what `just ci` builds and compares:
+# their MIR and interfaces, the inputs and the interpreter's answers.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -29,5 +29,5 @@ for name in ("shown", "exports", "interpreted"): print(*config.get(name, []))' "
 		/^== / { file = ""; if ($2 ~ /^(shown|program)\.mir$|^[a-z_]+\.txt$/ && $2 != "cases.txt") file = out "/" $2; next }
 		file { print > file }'
 	echo "$sources" >"$out/sources.sha256"
-	cargo run -q -p mir2rs -- "generated/$program/mir2rs.toml"
+	just mir2rs "$program"
 done

@@ -10,8 +10,7 @@ ci *args:
 
 # Apply formatters without changing program behavior.
 fix:
-    # `mir2rs --check` compares its files byte for byte.
-    quest fmt --excludes 'generated/*/src/*'
+    quest fmt
 
 # Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. `just ci` needs neither.
 toolchain:
@@ -33,13 +32,14 @@ test-prove: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR, the interpreter's answers and our Rust.
+# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR and the interpreter's answers.
 mir *programs: toolchain
     quest gate rattle/mir.sh {{ programs }}
 
-# Write only our Rust again, from the MIR we have.
-mir2rs:
-    cargo run -q -p mir2rs -- generated/*/mir2rs.toml
+# Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
+mir2rs program:
+    mkdir -p .tmp/generated/{{ program }}
+    cargo run -q -p mir2rs -- generated/{{ program }}/mir2rs.toml .tmp/generated/{{ program }}
 
 # Translate Rattle's own first programs, and compare what they print with its answers.
 first-programs *names: toolchain

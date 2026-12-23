@@ -4,7 +4,7 @@ Experiments that take [Rattle](https://github.com/anthropics/rattle)'s proven MI
 
 Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](mir2rs) translates it to `unsafe` Rust, which `rustc` takes to any platform and [rust2](https://github.com/kixel-ai/rust2) to any language. Around that it writes a safe API, or refuses.
 
-`sum` is proven in Rattle, [translated to Rust](generated/spike/src/mir.rs), and called from Python:
+`sum` is proven in Rattle, [translated to Rust](generated/spike/build.rs), and called from Python:
 
 ```python
 import rattle2_spike
@@ -21,7 +21,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
 | [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [50 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
-| The [safe functions](generated/boundary/src/api.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
+| The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from Rust](generated/boundary/tests/crossing.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
@@ -311,11 +311,11 @@ A crate can use another that only its proof needs in Rattle. [`boundary`](genera
 | armv7, with debug checks | Refused, as above | 203 inputs, in QEMU | 180, in QEMU | 2,486, in QEMU | |
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
 
-`just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). Without Rattle, it checks that [hashes](generated/boundary/hashes.txt) of the source, the MIR, the translator and its output still match.
+`just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). It needs no Rattle: only the MIR is committed, and [each crate's build](generated/boundary/build.rs) translates it. So it also checks that the [hashes](rattle/boundary/mir/sources.sha256) of the sources behind that MIR still match.
 
 ## The comb filter
 
-[`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/comb/src/api.rs) checks only how long the slices are:
+[`rattle/comb`](rattle/comb/src/main.rt) is the pitch filter of [`kodecs-opus`](https://github.com/moq-dev/kodecs/blob/6fd4959dda2f60ad68ff2d06033ee9b54bdd8178/kodecs-opus/src/safe/celt/comb.rs), whose indices depend on two pitch periods, an offset and a length. A caller checks those once, for all channels, and then the [generated Rust](generated/comb/mir2rs.toml) checks only how long the slices are:
 
 ```rust
 let fade = comb::fade(old, new, Some(Window::try_from(&weights[..])?));
@@ -386,7 +386,7 @@ They don't say that a woken task runs soon, or that a caller who gets `AlreadyMe
 
 ### Waiting in Rust
 
-[`rattle-wait`](wait/src/lib.rs) wraps [what `mir2rs` made of it](generated/wait/src/api.rs), without the generic `Channel` and `select!`. Whoever waits is a number, and so is an item:
+[`rattle-wait`](wait/src/lib.rs) wraps [what `mir2rs` makes of it](generated/wait/mir2rs.toml), without the generic `Channel` and `select!`. Whoever waits is a number, and so is an item:
 
 ```rust
 match numbers.poll_pop(|task| { scheduler.wake(task); }) {
@@ -634,7 +634,7 @@ just slab-bench bench           # time the slabs beside moq's frames, or count i
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just drift                      # list what changed in moq since we ported it
-just mir                        # prove what we ship as Rust again, and rewrite their MIR, answers and Rust (or name some: just mir moq_wire)
+just mir                        # prove what we ship as Rust again, and rewrite their MIR and answers (or name some: just mir moq_wire)
 just wire                       # compare the wire codecs with moq's own crates on random inputs
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
 just wire-sim                   # compare the wire codecs' instructions with moq's
@@ -643,7 +643,7 @@ just comb-bugs                  # check that Rattle refuses planted bugs in ratt
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
-just mir2rs                     # rewrite only the Rust, from the MIR we have
+just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
 just first-programs             # translate Rattle's first programs, and compare what they print
 just miri                       # look for undefined behavior and leaks with Miri
 just test-prove                 # test `just prove` on true and false contracts

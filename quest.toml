@@ -21,6 +21,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
+  "kuic_buffer/**",
   "migrate/**",
   "mir2rs/**",
   "parity/**",
@@ -38,7 +39,7 @@ cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 for it in parity/kuic/src/*.rs parity/wire/{src,benches,moq-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p kuic_base
+cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p kuic_base -p kuic_buffer -p rattle-kuic-buffer
 """
 
 # AddressSanitizer, also for leaks. Each crate in generated/ is what mir2rs/ makes of its MIR, so this reads all of these.
@@ -48,6 +49,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
+  "kuic_buffer/**",
   "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
@@ -57,7 +59,7 @@ paths = [
   "stand-ins/**",
   "wait/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p kuic_base --tests"
+run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p wait -p rattle-wait -p hls -p kongest -p moq_wire -p kuic_base -p kuic_buffer -p rattle-kuic-buffer --tests"
 
 # ThreadSanitizer, for what threads share.
 [tests.tsan]
@@ -78,6 +80,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
+  "kuic_buffer/**",
   "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
@@ -96,6 +99,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
+  "kuic_buffer/**",
   "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",
@@ -114,6 +118,7 @@ paths = [
   "Cargo.*",
   "rust-toolchain.toml",
   "generated/**",
+  "kuic_buffer/**",
   "mir2rs/**",
   "rattle/*/mir/**",
   "rattle/comb/clip.s16le",

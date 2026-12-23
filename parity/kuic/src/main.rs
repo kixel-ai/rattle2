@@ -1,6 +1,10 @@
-//! Compares `rattle/kuic_base` with the files of `kuic` that it ports.
+//! Compares `rattle/kuic_base` and `rattle/kuic_buffer` with the files of `kuic` that they port.
 
 mod api;
+#[allow(unused_labels, reason = "Rattle names goals by them")]
+#[path = "../../../rattle/kuic_buffer/src/script.rt"]
+mod buffer_script;
+mod buffers;
 #[allow(dead_code, reason = "kuic uses all of it")]
 #[path = "../../../.tmp/kuic/coding.rs"]
 mod coding;
@@ -22,10 +26,22 @@ pub(crate) use varint::VarInt;
 type Run = fn(&[u8]) -> u64;
 
 /// What kuic's own code answers, and what the translation of the port does.
-const SCRIPTS: [(&str, Run, Run); 3] = [
+const BASE: &[(&str, Run, Run)] = &[
     ("sets", script::sets_cases, kuic_base::sets_cases),
     ("varint", script::varint_cases, kuic_base::varint_cases),
     ("codec", script::codec_cases, kuic_base::codec_cases),
+];
+const BUFFER: &[(&str, Run, Run)] = &[
+    (
+        "assembler",
+        buffer_script::assembler_cases,
+        kuic_buffer::assembler_cases,
+    ),
+    (
+        "send_buffer",
+        buffer_script::send_buffer_cases,
+        kuic_buffer::send_buffer_cases,
+    ),
 ];
 
 fn input(random: &mut Pcg64Mcg, most: usize) -> Vec<u8> {
@@ -39,7 +55,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Inputs with kuic's answers, for the tests that can't download it.
-fn record() {
+fn record(scripts: &[(&str, Run, Run)]) {
     let mut random = Pcg64Mcg::seed_from_u64(9);
     let mut inputs: Vec<Vec<u8>> = vec![vec![], vec![0], vec![0xff]];
     // Each length at first, so that every read ends early somewhere.
@@ -51,15 +67,18 @@ fn record() {
     inputs.extend((0..400).map(|_| input(&mut random, 120)));
     inputs.extend((0..20).map(|_| input(&mut random, 900)));
     for bytes in inputs {
-        let answers = SCRIPTS.map(|(_, real, _)| real(&bytes).to_string());
+        let answers: Vec<String> = scripts
+            .iter()
+            .map(|(_, real, _)| real(&bytes).to_string())
+            .collect();
         println!("{} {}", hex(&bytes), answers.join(" "));
     }
 }
 
-fn fuzz(count: u64) {
+fn fuzz(scripts: &[(&'static str, Run, Run)], count: u64) {
     let threads = 8;
     std::thread::scope(|scope| {
-        for (index, (name, real, port)) in SCRIPTS.into_iter().enumerate() {
+        for (index, (name, real, port)) in scripts.iter().copied().enumerate() {
             for part in 0..threads {
                 scope.spawn(move || {
                     let mut random = Pcg64Mcg::seed_from_u64(index as u64 * 100 + part);
@@ -80,10 +99,19 @@ fn fuzz(count: u64) {
     println!("{count} inputs of each kind: kuic and the port agree");
 }
 
-/// With a number, compares that many random inputs of each kind. With `record`, prints `rattle/kuic_base/moq.txt`.
+/// `base` or `buffer`, and then a number to compare that many random inputs of each kind, or `record` to print its `moq.txt`.
 fn main() {
-    match std::env::args().nth(1).as_deref() {
-        Some("record") => record(),
-        it => fuzz(it.map_or(100_000, |it| it.parse().expect("a count, or `record`"))),
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let [name, work] = &arguments[..] else {
+        panic!("two arguments: `base` or `buffer`, and a count or `record`");
+    };
+    let scripts = match name.as_str() {
+        "base" => BASE,
+        "buffer" => BUFFER,
+        _ => panic!("no scripts for {name}"),
+    };
+    match work.as_str() {
+        "record" => record(scripts),
+        count => fuzz(scripts, count.parse().expect("a count, or `record`")),
     }
 }

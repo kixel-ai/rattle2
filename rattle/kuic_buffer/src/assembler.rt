@@ -36,7 +36,7 @@ pub struct Assembler {
 fn slabs(window: u64) -> Pieces
     ensures { result ≡ [] }
 {
-    // With all pieces full, they hold the window four times.
+    // All slabs together hold the window twice, and 8 slabs more.
     let size = (window / 512).clamp(SMALLEST_SLAB, LARGEST_SLAB);
     Pieces::new(size as u32, u32::try_from(window / size * 2 + 8).unwrap_or(u32::MAX))
 }

@@ -6,6 +6,7 @@
 
 pub mod assembler;
 mod buffers;
+pub mod edge;
 mod pieces;
 pub mod script;
 pub mod send_buffer;

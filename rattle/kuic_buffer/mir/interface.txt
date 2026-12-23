@@ -1,0 +1,291 @@
+public_type kuic_buffer::assembler::Assembler {
+    derive "Drop"
+    field "window" "u64" private invariant
+    field "read" "u64" private invariant
+    field "buffered" "u64" private invariant
+    field "pieces" "Pieces" private invariant
+    field "cells" "VecDeque<Option<u8>>" private invariant
+    ghost "ordered"
+    ghost "one"
+    ghost "exact"
+    ghost "inside"
+    ghost "few"
+    ghost "fits"
+    send
+    sync
+    drop "kuic_buffer::assembler::Assembler::impl-Drop::drop"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::new" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    parameter "u64"
+    result "Assembler" "kuic_buffer::assembler::Assembler"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::insert" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&mut self" "kuic_buffer::assembler::Assembler"
+    parameter "u64"
+    parameter "&[u8]"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::read" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&mut self" "kuic_buffer::assembler::Assembler"
+    parameter "usize"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::bytes_read" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&self" "kuic_buffer::assembler::Assembler"
+    result "u64"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::buffered" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&self" "kuic_buffer::assembler::Assembler"
+    result "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::allocated" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&self" "kuic_buffer::assembler::Assembler"
+    result "u64"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::unread_before" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&self" "kuic_buffer::assembler::Assembler"
+    parameter "u64"
+    result "u64"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::is_contiguous_to" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&self" "kuic_buffer::assembler::Assembler"
+    parameter "u64"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::truncate" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&mut self" "kuic_buffer::assembler::Assembler"
+    parameter "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::assembler::impl-Assembler::clear" {
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&mut self" "kuic_buffer::assembler::Assembler"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn kuic_buffer::edge::ack {
+    parameter "&mut SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "u64"
+    parameter "u64"
+}
+public_fn kuic_buffer::edge::retransmit {
+    parameter "&mut SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "u64"
+    parameter "u64"
+}
+public_fn kuic_buffer::edge::unacked {
+    parameter "&SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "u64"
+    parameter "u64"
+    result "bool"
+}
+public_fn kuic_buffer::edge::duplicate {
+    parameter "&SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "u64"
+    parameter "u64"
+    parameter "usize"
+    result "Option<Frame>" "kuic_buffer::send_buffer::Frame"
+}
+public_fn "kuic_buffer::edge::impl-Frame::start" {
+    on "Frame" "kuic_buffer::send_buffer::Frame"
+    receiver "&self" "kuic_buffer::send_buffer::Frame"
+    result "u64"
+}
+public_fn "kuic_buffer::edge::impl-Frame::end" {
+    on "Frame" "kuic_buffer::send_buffer::Frame"
+    receiver "&self" "kuic_buffer::send_buffer::Frame"
+    result "u64"
+}
+public_fn "kuic_buffer::edge::impl-Frame::encode_length" {
+    on "Frame" "kuic_buffer::send_buffer::Frame"
+    receiver "&self" "kuic_buffer::send_buffer::Frame"
+    result "bool"
+}
+public_impl kuic_buffer::pieces "Model" for "Pieces"
+public_fn kuic_buffer::script::assembler_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_buffer::script::send_buffer_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_type kuic_buffer::send_buffer::SendBuffer {
+    derive "Drop"
+    field "pieces" "Pieces" private invariant
+    field "acked" "u64" private invariant
+    field "unsent" "u64" private invariant
+    field "offset" "u64" private invariant
+    field "acks" "RangeSet" private invariant
+    field "retransmits" "RangeSet" private invariant
+    ghost "whole"
+    ghost "ordered"
+    ghost "apart"
+    ghost "ahead"
+    ghost "lost"
+    send
+    sync
+    drop "kuic_buffer::send_buffer::SendBuffer::impl-Drop::drop"
+}
+public_type kuic_buffer::send_buffer::Frame {
+    derive "Clone"
+    derive "Copy"
+    field "start" "u64" public
+    field "end" "u64" public
+    field "encode_length" "bool" public
+    send
+    sync
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::new" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    result "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::write" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "&[u8]"
+    result "usize"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::ack" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "Range<u64>"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::poll_transmit" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "usize"
+    result "Frame" "kuic_buffer::send_buffer::Frame"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::unacked" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "Range<u64>"
+    result "bool"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::duplicate" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "Range<u64>"
+    parameter "usize"
+    result "Option<Frame>" "kuic_buffer::send_buffer::Frame"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::get" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "u64"
+    parameter "u64"
+    result "&[u8]"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::truncate" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "u64"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::retransmit" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&mut self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter "Range<u64>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::offset" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "u64"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::sent" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "u64"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acked" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "u64"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::is_fully_acked" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "bool"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::has_unsent_data" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "bool"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::buffered" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "u64"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acks" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "&RangeSet"
+    clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::allocated" {
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "u64"
+}
+crate rangemap
+crate kuic_base
+crate slab

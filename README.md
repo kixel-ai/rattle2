@@ -32,6 +32,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `rangemap` answers as Rust's [`rangemap`](https://github.com/jeffparsons/rangemap) does | **Tested**, [as below](#ranges) |
 | [`kuic_base`](#quic-base), QUIC's varints and range sets, reads back what it writes, and holds the numbers that its operations say | **Proven** by Rattle, about its MIR, [as below](#quic-base) |
 | `kuic_base` answers as moq's own `kuic` does | **Tested**, [as below](#quic-base) |
+| [`kuic_buffer`](#quic-buffers), what QUIC keeps of a stream on each side, gives back each byte that came, once and in order, and buffers no more than its window | **Proven** by Rattle, about its MIR, [as below](#quic-buffers) |
+| `kuic_buffer` answers as moq's own `kuic` does | **Tested**, [as below](#quic-buffers) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -376,6 +378,33 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 
 **It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. As with `rangemap`, [`generated/kuic_base`](generated/kuic_base) only has the test scripts for Rust to call, and we haven't compared speeds.
 
+## QUIC buffers
+
+[`rattle/kuic_buffer`](rattle/kuic_buffer) is what `kuic` keeps of each stream, for one owner, on [`rattle/slab`](#slabs). [`assembler.rt`](rattle/kuic_buffer/src/assembler.rt) puts what a peer sends back in order, and [`send_buffer.rt`](rattle/kuic_buffer/src/send_buffer.rt) keeps what the peer doesn't have yet and says what to send next. Neither does IO.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer sends, and every method always ends (`#![never_panics]`, `#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
+| **`insert` adds exactly the bytes that are new** and in the window, and changes no other. What comes twice counts once. If it is beyond the window, nothing changes | **Proven**, for each offset ([`stored`](rattle/kuic_buffer/specs/State.antt)) |
+| **`read` gives the next bytes in order,** moves by as many, and stops only at a gap, a piece's end or `max` | **Proven** (`Reads`) |
+| **Pieces are in order and never overlap,** and `buffered` is exactly how many bytes came and weren't read, at most the window | **Proven** (`Ordered`, `counted`) |
+| **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
+| **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame with its header fits in the packet | **Proven** |
+| A peer's gaps make at most 2,048 pieces, and then one window of cells | **Proven** |
+| All that takes at most four windows of memory and 8 slabs, and an idle stream at most one slab | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on the shorter ones in Miri, and by `just kuic-buffer` on 300,000 random inputs of each kind |
+| [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
+
+`just kuic-buffer-bugs` plants 31 bugs, such as a frame that overlaps a later piece, a read cursor that is off by one, and bytes that count twice or not at all. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` inside.**
+
+- **Pieces.** `kuic` keeps frames that overlap, sorted by a handwritten order, and skips what is double as it reads or compacts. Ours stores only the gaps that a frame fills, so the count is exact and there is no order to define. The first byte that came for an offset stays, which matters only for a peer that breaks QUIC.
+- **The window.** `kuic` has a bitmap beside its dense bytes, about 1.125 bytes for each offset. Ours has a `VecDeque<Option<u8>>`, which takes 2. Both leave it once it is empty.
+- **Limits.** `Assembler::new` takes the window, and `insert` refuses what is beyond it. `kuic` relies on its caller for both. `ack` and `retransmit` also ignore what wasn't sent.
+- **Copies.** Each byte is copied into a slab, and out of it on a read, where `kuic` keeps the datagram's `Bytes`. We haven't compared speeds.
+- **One answer.** For an end that was already read, `kuic`'s `is_contiguous_to` says no in one mode if a gap follows, and yes in the other. Ours says yes. `kuic` never asks, so the comparison doesn't either.
+
 ## Waiting
 
 [`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. A poll that can't finish returns what it waits for, and registering that is a separate step:
@@ -711,6 +740,9 @@ just rangemap-bugs              # check that Rattle refuses planted bugs in ratt
 just kuic-base                  # compare the QUIC base with kuic's own files on random inputs
 just kuic-base-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-base-bugs             # check that Rattle refuses planted bugs in rattle/kuic_base
+just kuic-buffer                # the same three for the QUIC buffers
+just kuic-buffer-record
+just kuic-buffer-bugs
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

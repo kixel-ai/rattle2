@@ -11,13 +11,14 @@ publish = false
 # What the files of kuic use, as it asks for them.
 bytes = "1"
 kuic_base = { path = "../../generated/kuic_base" }
+kuic_buffer = { path = "../../generated/kuic_buffer" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
 thiserror = "2"
 tinyvec = { version = "1.1", features = ["alloc"] }
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(feature, values(\"_retransmits\"))"] }
 
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]

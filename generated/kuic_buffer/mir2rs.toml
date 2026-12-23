@@ -1,0 +1,43 @@
+# Rattle's MIR, which `build.rs` has `mir2rs` translate. `just mir` proves the crate and runs it.
+mir = "../../rattle/kuic_buffer/mir"
+
+# What safe Rust can call.
+exports = [
+  "kuic_buffer::assembler::impl-Assembler::allocated",
+  "kuic_buffer::assembler::impl-Assembler::bytes_read",
+  "kuic_buffer::assembler::impl-Assembler::buffered",
+  "kuic_buffer::assembler::impl-Assembler::clear",
+  "kuic_buffer::assembler::impl-Assembler::insert",
+  "kuic_buffer::assembler::impl-Assembler::is_contiguous_to",
+  "kuic_buffer::assembler::impl-Assembler::new",
+  "kuic_buffer::assembler::impl-Assembler::read",
+  "kuic_buffer::assembler::impl-Assembler::truncate",
+  "kuic_buffer::assembler::impl-Assembler::unread_before",
+  "kuic_buffer::edge::ack",
+  "kuic_buffer::edge::duplicate",
+  "kuic_buffer::edge::impl-Frame::encode_length",
+  "kuic_buffer::edge::impl-Frame::end",
+  "kuic_buffer::edge::impl-Frame::start",
+  "kuic_buffer::edge::retransmit",
+  "kuic_buffer::edge::unacked",
+  "kuic_buffer::script::assembler_cases",
+  "kuic_buffer::script::send_buffer_cases",
+  "kuic_buffer::send_buffer::impl-SendBuffer::acked",
+  "kuic_buffer::send_buffer::impl-SendBuffer::allocated",
+  "kuic_buffer::send_buffer::impl-SendBuffer::buffered",
+  "kuic_buffer::send_buffer::impl-SendBuffer::get",
+  "kuic_buffer::send_buffer::impl-SendBuffer::has_unsent_data",
+  "kuic_buffer::send_buffer::impl-SendBuffer::is_fully_acked",
+  "kuic_buffer::send_buffer::impl-SendBuffer::new",
+  "kuic_buffer::send_buffer::impl-SendBuffer::offset",
+  "kuic_buffer::send_buffer::impl-SendBuffer::poll_transmit",
+  "kuic_buffer::send_buffer::impl-SendBuffer::sent",
+  "kuic_buffer::send_buffer::impl-SendBuffer::truncate",
+  "kuic_buffer::send_buffer::impl-SendBuffer::write",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "kuic_buffer::script::assembler_cases",
+  "kuic_buffer::script::send_buffer_cases",
+]

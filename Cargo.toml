@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "generated/*",
+  "kuic_buffer",
   "migrate",
   "mir2rs",
   "parity",

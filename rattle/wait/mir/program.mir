@@ -1390,6 +1390,7 @@ fn wait::cases::wait_cases(_0: t1) -> u64 {
 }
 
 fn "wait::history::Ledger::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::history::Ledger
     term t1 = wait::history::Appends
     term t2 = impl "wait::history::impl-Algebra-for-Appends"
@@ -1409,6 +1410,7 @@ fn "wait::history::Ledger::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::history::Seen::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::history::Seen
     term t1 = wait::history::Appends
     term t2 = impl "wait::history::impl-Algebra-for-Appends"
@@ -1428,6 +1430,7 @@ fn "wait::history::Seen::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::table::Wait::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::table::Wait
     term t1 = wait::history::Seen
     term t2 = impl "wait::history::Seen::impl-Drop"
@@ -1445,6 +1448,7 @@ fn "wait::table::Wait::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::table::WaitTable::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::table::WaitTable
     term t1 = wait::table::Waiter
     term t2 = alloc::alloc::Global
@@ -1471,6 +1475,7 @@ fn "wait::table::WaitTable::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::signal::Signal::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::signal::Signal
     term t1 = wait::table::WaitTable
     term t2 = std::sync::mutex::Leveled
@@ -1491,6 +1496,7 @@ fn "wait::signal::Signal::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::tasks::Tasks::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::tasks::Tasks
     term t1 = wait::tasks::Board
     term t2 = std::sync::mutex::Leveled
@@ -1511,6 +1517,7 @@ fn "wait::tasks::Tasks::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::export::Snapshot::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::export::Snapshot
     term t1 = u64
     term t2 = alloc::alloc::Global
@@ -1533,6 +1540,7 @@ fn "wait::export::Snapshot::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::export::Notifier::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::export::Notifier
     term t1 = wait::signal::Signal
     term t2 = impl "wait::signal::Signal::impl-Drop"
@@ -1550,6 +1558,7 @@ fn "wait::export::Notifier::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::export::Numbers::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::export::Numbers
     term t1 = u64
     term t2 = wait::queue::Queue<t1>
@@ -1569,6 +1578,7 @@ fn "wait::export::Numbers::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "wait::export::Scheduler::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::export::Scheduler
     term t1 = wait::tasks::Tasks
     term t2 = impl "wait::tasks::Tasks::impl-Drop"
@@ -1889,6 +1899,7 @@ fn "wait::signal::impl-Signal::poll"(_0: non_null, _1: t3) -> t2 {
 }
 
 fn "wait::table::Poll::impl-Drop::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
     term t4 = wait::table::Poll<t0, t1>
     let _1: non_null
     let _2: non_null
@@ -2021,6 +2032,7 @@ fn "wait::signal::impl-Signal::publish"<t0, t1>(_0: non_null, _1: non_null) -> t
 }
 
 fn "core::result::impl-Result-T-E::ok"<t0, t1, t2>(_0: t4) -> t3 {
+    hint inline
     term t3 = core::option::Option<t0>
     term t4 = core::result::Result<t0, t1>
     let _1: non_null
@@ -2141,6 +2153,7 @@ impl "alloc::alloc::impl-Allocator-for-Global" {
 }
 
 fn "alloc::vec::impl-Vec-T::new"<t0>() -> t3 {
+    hint inline
     term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t3 = alloc::vec::Vec<t0, t1, t2>
@@ -2416,6 +2429,7 @@ impl "core::num::nonzero::impl-Integer-for-usize" {
 }
 
 fn "core::num::nonzero::impl-NonZero-T::new"<t0, t1>(_0: t0) -> t3 {
+    hint inline
     term t2 = core::num::nonzero::NonZero<t0, t1>
     term t3 = core::option::Option<t2>
     term t4 = const 0
@@ -3414,6 +3428,7 @@ fn "wait::tasks::impl-Tasks::wake"(_0: non_null, _1: u64) -> bool {
 }
 
 fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::slice::RefSlice<t0>
     term t4 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
     let _1: t3
@@ -3540,6 +3555,7 @@ impl "core::slice::iter::Iter::impl-Drop"<t0> {
 }
 
 fn "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0: t1) -> usize {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     let _1: usize
     let _2: non_null
@@ -3656,6 +3672,7 @@ fn wait::cases::key(_0: u64) -> t0 {
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -3671,6 +3688,7 @@ fn "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0: u64, _1: u64) -
 }
 
 fn "core::object::impl-FromSized-a-mut-T-for-MutDyn-a-D::from_sized"<t0, t1>(_0: non_null, _1: non_null) -> t2 {
+    hint inline
     term t2 = core::object::MutDyn<t1>
     term t3 = non_null
     let _2: t2
@@ -3703,6 +3721,7 @@ fn "core::object::impl-FromSized-a-mut-T-for-MutDyn-a-D::from_sized"<t0, t1>(_0:
 }
 
 fn "core::option::impl-Option-T-2::unwrap_or"<t0, t1>(_0: t2, _1: t0) -> t0 {
+    hint inline
     term t2 = core::option::Option<t0>
     term t3 = impl "core::option::Option::impl-Drop"<t0, t1>
     let _2: non_null
@@ -3791,6 +3810,7 @@ fn wait::cases::fold_all(_0: u64, _1: non_null) -> u64 {
 }
 
 fn "core::slice::iter::Iter::impl-Drop::drop"<t0>(_0: non_null) -> unit {
+    hint inline
     term t1 = core::slice::iter::Iter<t0>
     let _1: non_null
     let _2: non_null
@@ -3820,6 +3840,7 @@ impl "core::algebra::Element::impl-Drop"<t0, t1> {
 }
 
 fn "core::algebra::Element::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -3975,6 +3996,7 @@ impl "wait::queue::Queue::impl-Drop"<t0, t1> {
 }
 
 fn "wait::queue::Queue::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = wait::queue::Queue<t0>
     term t3 = wait::queue::Queued<t0>
     term t4 = std::sync::mutex::Leveled
@@ -4416,6 +4438,7 @@ fn "wait::table::impl-WaitTable::new"(_0: t1) -> t0 {
 }
 
 fn "core::ops::impl-Drop-for-T::drop"<t0>(_0: non_null) -> unit {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -4428,6 +4451,7 @@ fn "core::ops::impl-Drop-for-T::drop"<t0>(_0: non_null) -> unit {
 }
 
 fn "core::ops::impl-Drop-for-T::drops_nothing"<t0>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -4442,6 +4466,7 @@ fn "core::ops::impl-Drop-for-T::drops_nothing"<t0>() -> bool {
 }
 
 fn core::ops::Drop::drops_nothing<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: non_null
     let _2: non_null
@@ -4538,6 +4563,7 @@ fn "wait::table::impl-WaitTable::wait_for"(_0: non_null, _1: u64, _2: t1) -> t0 
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -4560,6 +4586,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::allocate"(_0: non_null, _1: usize, 
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline
     term t0 = alloc::alloc::Ledger
     let _4: non_null
     let _5: non_null
@@ -4579,6 +4606,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::deallocate"(_0: non_null, _1: raw_p
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::allocate_zeroed"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -4601,6 +4629,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::allocate_zeroed"(_0: non_null, _1: 
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -4623,6 +4652,7 @@ fn "alloc::alloc::impl-Allocator-for-Global::reallocate"(_0: non_null, _1: raw_p
 }
 
 fn alloc::vec::buffer::dangling_address<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: usize
     let _2: bool
@@ -4889,6 +4919,7 @@ fn "std::collections::vec_deque::impl-Clone-for-VecDeque-T::clone"<t0, t1>(_0: n
 }
 
 fn "core::num::nonzero::impl-Integer-for-usize::is_zero"(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: non_null
     let _3: non_null
@@ -4903,6 +4934,7 @@ fn "core::num::nonzero::impl-Integer-for-usize::is_zero"(_0: usize) -> bool {
 }
 
 fn "core::num::nonzero::impl-Integer-for-usize::wrap"(_0: usize) -> t0 {
+    hint inline
     term t0 = core::num::nonzero::InnerUsize
     let _1: t0
     let _2: non_null
@@ -4918,6 +4950,7 @@ fn "core::num::nonzero::impl-Integer-for-usize::wrap"(_0: usize) -> t0 {
 }
 
 fn "core::num::nonzero::impl-Integer-for-usize::unwrap"(_0: t0) -> usize {
+    hint inline
     term t0 = core::num::nonzero::InnerUsize
     let _1: usize
     let _2: non_null
@@ -4933,6 +4966,7 @@ fn "core::num::nonzero::impl-Integer-for-usize::unwrap"(_0: t0) -> usize {
 }
 
 fn "core::num::nonzero::impl-NonZero-T::get"<t0, t1>(_0: t2) -> t0 {
+    hint inline
     term t2 = core::num::nonzero::NonZero<t0, t1>
     term t3 = part t1.1
     let _1: t0
@@ -4977,6 +5011,7 @@ fn "wait::queue::impl-Queued-T::new"<t0>(_0: usize) -> t1 {
 }
 
 fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::option::Option<t0>
     let _1: non_null
     let _2: non_null
@@ -5003,6 +5038,7 @@ fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "core::option::Option::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -5071,6 +5107,7 @@ fn "wait::queue::impl-Queued-T::pop"<t0>(_0: non_null) -> t6 {
 }
 
 fn "core::result::Result::impl-Drop::drop"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
     term t4 = core::result::Result<t0, t1>
     let _1: non_null
     let _2: non_null
@@ -5099,6 +5136,7 @@ fn "core::result::Result::impl-Drop::drop"<t0, t1, t2, t3>(_0: non_null) -> unit
 }
 
 fn "core::result::Result::impl-Drop::drops_nothing"<t0, t1, t2, t3>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: bool
@@ -5118,6 +5156,7 @@ fn "core::result::Result::impl-Drop::drops_nothing"<t0, t1, t2, t3>() -> bool {
 }
 
 fn "core::option::impl-Option-T::take"<t0>(_0: non_null) -> t1 {
+    hint inline
     term t1 = core::option::Option<t0>
     let _1: t1
     let _2: non_null
@@ -5208,6 +5247,7 @@ impl "std::collections::vec_deque::iter::Iter::impl-Drop"<t0> {
 }
 
 fn "std::collections::vec_deque::iter::impl-VecDeque-T::iter"<t0>(_0: non_null) -> t1 {
+    hint inline
     term t1 = std::collections::vec_deque::iter::Iter<t0>
     term t2 = core::slice::RefSlice<t0>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -5248,6 +5288,7 @@ fn "std::collections::vec_deque::iter::impl-VecDeque-T::iter"<t0>(_0: non_null) 
 }
 
 fn "std::collections::vec_deque::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_0: non_null) -> t2 {
+    hint inline
     term t1 = non_null
     term t2 = core::option::Option<t1>
     term t3 = std::collections::vec_deque::iter::Iter<t0>
@@ -5286,6 +5327,7 @@ fn "std::collections::vec_deque::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_0:
 }
 
 fn "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_0: non_null, _1: t0) -> unit {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     term t5 = non_null
@@ -5335,6 +5377,7 @@ fn "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_0: non_null, _1: t0) -> unit {
 }
 
 fn "std::collections::vec_deque::iter::Iter::impl-Drop::drop"<t0>(_0: non_null) -> unit {
+    hint inline
     term t1 = std::collections::vec_deque::iter::Iter<t0>
     term t2 = core::slice::iter::Iter<t0>
     term t3 = impl "core::slice::iter::Iter::impl-Drop"<t0>
@@ -5672,6 +5715,7 @@ impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2> {
 }
 
 fn "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0: non_null) -> usize {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     let _1: usize
@@ -5692,6 +5736,7 @@ fn "alloc::vec::impl-Vec-T-A-2::len"<t0, t1, t2>(_0: non_null) -> usize {
 }
 
 fn "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::slice::RefSlice<t0>
     term t4 = alloc::vec::Vec<t0, t1, t2>
     term t5 = alloc::vec::Header<t0>
@@ -5771,6 +5816,7 @@ fn "wait::tasks::impl-Stage::word"(_0: t0) -> u64 {
 }
 
 fn "std::collections::vec_deque::impl-VecDeque-T::len"<t0>(_0: non_null) -> usize {
+    hint inline
     term t1 = std::collections::vec_deque::VecDeque<t0>
     let _1: usize
     let _2: non_null
@@ -6105,6 +6151,7 @@ fn "wait::cases::wait_cases::closure-1::FnMut::call_mut"(_0: non_null, _1: t1) -
 }
 
 fn core::mem::drop<t0, t1>(_0: t0) -> unit {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: non_null
@@ -6305,6 +6352,7 @@ impl "core::cell::UnsafeCell::impl-Drop"<t0, t1> {
 }
 
 fn "core::cell::UnsafeCell::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = core::cell::UnsafeCell<t0>
     let _1: non_null
     let _2: non_null
@@ -6320,6 +6368,7 @@ fn "core::cell::UnsafeCell::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
 }
 
 fn "wait::tasks::Board::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     term t0 = wait::tasks::Board
     term t1 = wait::tasks::Slot
     term t2 = alloc::alloc::Global
@@ -6544,6 +6593,7 @@ fn os::lock::release(_0: raw_pointer) -> unit {
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -6717,6 +6767,7 @@ impl "alloc::vec::impl-DerefSliceMut-for-Vec-T-A"<t0, t1, t2> {
 }
 
 fn "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::slice::MutSlice<t0>
     term t4 = alloc::vec::Vec<t0, t1, t2>
     term t5 = alloc::vec::Header<t0>
@@ -6784,6 +6835,7 @@ fn "core::slice::edit::impl-MutSlice-a-T::reverse"<t0>(_0: t1) -> unit {
 }
 
 fn "alloc::vec::editing::impl-Vec-T-A::pop"<t0, t1, t2>(_0: non_null) -> t3 {
+    hint inline
     term t3 = core::option::Option<t0>
     term t4 = alloc::vec::Vec<t0, t1, t2>
     let _1: t3
@@ -6906,6 +6958,7 @@ fn os::lock::unlocked() -> t0 {
 }
 
 fn "core::cell::impl-UnsafeCell-T::new"<t0>(_0: t0) -> t1 {
+    hint inline
     term t1 = core::cell::UnsafeCell<t0>
     let _1: t1
     let _2: non_null
@@ -7061,6 +7114,7 @@ static alloc::alloc::LEDGER: t0 {
 }
 
 fn alloc::alloc::take(_0: usize, _1: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -7090,6 +7144,7 @@ fn alloc::alloc::take(_0: usize, _1: usize) -> t2 {
 }
 
 fn alloc::alloc::give_back(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline
     let _3: bool
     let _4: unit
     let _5: non_null
@@ -7109,6 +7164,7 @@ fn alloc::alloc::give_back(_0: raw_pointer, _1: usize, _2: usize) -> unit {
 }
 
 fn alloc::alloc::take_zeroed(_0: usize, _1: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -7138,6 +7194,7 @@ fn alloc::alloc::take_zeroed(_0: usize, _1: usize) -> t2 {
 }
 
 fn alloc::alloc::resize(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+    hint inline
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -7202,6 +7259,7 @@ fn "wait::state::impl-WaitKey::words"(_0: t2) -> t1 {
 }
 
 fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
+    hint inline
     let _1: t0
     let _2: non_null
     let _3: non_null
@@ -7216,6 +7274,7 @@ fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
 }
 
 fn "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>(_0: t2, _1: t3) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t0>
@@ -7242,6 +7301,7 @@ fn "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>(_0: t2, _1: t3) -> bool {
 }
 
 fn "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>(_0: t2, _1: non_null) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     let _2: bool
@@ -7262,6 +7322,7 @@ fn "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>(_0: t2, _1: non_null) -> bo
 }
 
 fn core::clone::Clone::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
+    hint inline
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -7279,6 +7340,7 @@ fn core::clone::Clone::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
 }
 
 fn core::clone::Clone::fill_in_bulk<t0, t1>(_0: t3, _1: non_null) -> bool {
+    hint inline
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     let _2: bool
@@ -7295,6 +7357,7 @@ fn core::clone::Clone::fill_in_bulk<t0, t1>(_0: t3, _1: non_null) -> bool {
 }
 
 fn "std::collections::vec_deque::impl-VecDeque-T::as_slices"<t0>(_0: non_null) -> t2 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     term t3 = core::slot::Slot<t0>
@@ -7327,6 +7390,7 @@ fn "std::collections::vec_deque::impl-VecDeque-T::as_slices"<t0>(_0: non_null) -
 }
 
 fn "alloc::vec::impl-Vec-T::with_capacity"<t0>(_0: usize) -> t3 {
+    hint inline
     term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t3 = alloc::vec::Vec<t0, t1, t2>
@@ -7420,6 +7484,7 @@ fn std::collections::vec_deque::from_vec<t0>(_0: t4) -> t1 {
 }
 
 fn "core::num::nonzero::impl-InnerUsize::of"(_0: usize) -> t0 {
+    hint inline
     term t0 = core::num::nonzero::InnerUsize
     let _1: t0
     let _2: non_null
@@ -7435,6 +7500,7 @@ fn "core::num::nonzero::impl-InnerUsize::of"(_0: usize) -> t0 {
 }
 
 fn "core::num::nonzero::impl-InnerUsize::number"(_0: t0) -> usize {
+    hint inline
     term t0 = core::num::nonzero::InnerUsize
     let _1: usize
     let _2: non_null
@@ -7450,6 +7516,7 @@ fn "core::num::nonzero::impl-InnerUsize::number"(_0: t0) -> usize {
 }
 
 fn "std::collections::vec_deque::impl-VecDeque-T::new"<t0>() -> t1 {
+    hint inline
     term t1 = std::collections::vec_deque::VecDeque<t0>
     term t2 = alloc::vec::block::Slots<t0>
     let _0: t1
@@ -7468,6 +7535,7 @@ fn "std::collections::vec_deque::impl-VecDeque-T::new"<t0>() -> t1 {
 }
 
 fn "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_0: non_null) -> t1 {
+    hint inline
     term t1 = core::option::Option<t0>
     term t2 = std::collections::vec_deque::VecDeque<t0>
     term t3 = alloc::vec::block::Slots<t0>
@@ -7512,6 +7580,7 @@ fn "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_0: non_null) -
 }
 
 fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
+    hint inline
     let _2: t0
     let _3: raw_pointer
     let _4: t0
@@ -7535,6 +7604,7 @@ fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
 }
 
 fn "std::collections::vec_deque::impl-VecDeque-T::push_back"<t0>(_0: non_null, _1: t0) -> unit {
+    hint inline
     term t1 = std::collections::vec_deque::VecDeque<t0>
     term t2 = alloc::vec::block::Slots<t0>
     let _2: usize
@@ -7768,6 +7838,7 @@ fn core::iter::iterator::Iterator::last<t0, t1, t2, t3>(_0: t0) -> t5 {
 }
 
 fn alloc::vec::buffer::doubled(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: usize
     let _4: usize
@@ -7786,6 +7857,7 @@ fn alloc::vec::buffer::doubled(_0: usize, _1: usize) -> usize {
 }
 
 fn alloc::vec::buffer::grow_to<t0, t1, t2>(_0: raw_pointer, _1: non_null, _2: usize, _3: usize) -> non_null {
+    hint inline
     term t3 = non_null
     term t4 = raw_pointer
     let _4: non_null
@@ -7825,6 +7897,7 @@ fn alloc::vec::buffer::grow_to<t0, t1, t2>(_0: raw_pointer, _1: non_null, _2: us
 }
 
 fn alloc::vec::slot<t0>(_0: non_null, _1: usize) -> raw_pointer {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _2: raw_pointer
@@ -7851,6 +7924,7 @@ fn alloc::vec::slot<t0>(_0: non_null, _1: usize) -> raw_pointer {
 }
 
 fn "wait::tasks::Slot::impl-Clone::clone"(_0: non_null) -> t0 {
+    hint inline
     term t0 = wait::tasks::Slot
     let _1: t0
     let _2: non_null
@@ -7866,6 +7940,7 @@ fn "wait::tasks::Slot::impl-Clone::clone"(_0: non_null) -> t0 {
 }
 
 fn "wait::tasks::Slot::impl-Clone::clone_in_bulk"(_0: t2, _1: t3) -> bool {
+    hint inline
     term t0 = wait::tasks::Slot
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
@@ -7884,6 +7959,7 @@ fn "wait::tasks::Slot::impl-Clone::clone_in_bulk"(_0: t2, _1: t3) -> bool {
 }
 
 fn "alloc::vec::impl-Vec-T-A::allocator"<t0, t1, t2>(_0: non_null) -> non_null {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     let _1: non_null
     let _2: non_null
@@ -8036,6 +8112,7 @@ fn wait::tasks::replace(_0: non_null, _1: u64, _2: t0) -> unit {
 }
 
 fn core::slice::from_raw_parts<t0>(_0: raw_pointer, _1: usize) -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = non_null
     term t3 = raw_pointer
@@ -8193,6 +8270,7 @@ fn "core::slice::iter::impl-DoubleEndedIterator-for-Iter-a-T::next_back"<t0>(_0:
 }
 
 fn "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_0: u64, _1: u64) -> u64 {
+    hint inline
     term t0 = u64
     let _2: u64
     let _3: non_null
@@ -8231,6 +8309,7 @@ fn "wait::cases::fold_all::closure-1::FnMut::call_mut"(_0: non_null, _1: t2) -> 
 }
 
 fn "os::lock::RawLock::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -8243,6 +8322,7 @@ fn "os::lock::RawLock::impl-Drop::drop"(_0: non_null) -> unit {
 }
 
 fn "core::cell::UnsafeCell::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -8290,6 +8370,7 @@ fn "std::collections::vec_deque::impl-Drop-for-VecDeque-T::drop"<t0, t1>(_0: non
 }
 
 fn "wait::queue::Queued::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = wait::queue::Queued<t0>
     term t3 = wait::table::WaitTable
     term t4 = std::collections::vec_deque::VecDeque<t0>
@@ -8475,6 +8556,7 @@ fn os::lock::word::give(_0: raw_pointer) -> unit {
 }
 
 fn "core::algebra::impl-Element-A::new"<t0, t1>() -> t2 {
+    hint inline
     term t2 = core::algebra::Element<t0, t1>
     term t3 = raw_pointer
     term t4 = core::marker::PhantomData<t3>
@@ -8525,6 +8607,7 @@ fn core::mem::swap<t0>(_0: non_null, _1: non_null) -> unit {
 }
 
 fn "core::algebra::impl-Element-A::split"<t0, t1>(_0: t2) -> t3 {
+    hint inline
     term t2 = core::algebra::Element<t0, t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
     term t4 = raw_pointer
@@ -8564,6 +8647,7 @@ fn "wait::ticket::impl-WokenTicket::new"(_0: u64) -> t0 {
 }
 
 fn core::slice::from_raw_parts_mut<t0>(_0: raw_pointer, _1: usize) -> t1 {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = non_null
     term t3 = const 0
@@ -8595,6 +8679,7 @@ fn core::slice::from_raw_parts_mut<t0>(_0: raw_pointer, _1: usize) -> t1 {
 }
 
 fn "core::slice::edit::impl-MutSlice-a-T::swap_ends"<t0>(_0: t1, _1: usize) -> unit {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     let _2: usize
@@ -8659,6 +8744,7 @@ fn "core::slice::edit::impl-MutSlice-a-T::swap_ends"<t0>(_0: t1, _1: usize) -> u
 }
 
 fn "alloc::vec::impl-Vec-T-A::remove_last"<t0, t1, t2>(_0: non_null) -> t0 {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = alloc::vec::Header<t0>
     term t5 = non_null
@@ -8693,6 +8779,7 @@ fn "alloc::vec::impl-Vec-T-A::remove_last"<t0, t1, t2>(_0: non_null) -> t0 {
 }
 
 fn "wait::table::Waiter::impl-Clone::clone"(_0: non_null) -> t0 {
+    hint inline
     term t0 = wait::table::Waiter
     let _1: t0
     let _2: non_null
@@ -8708,6 +8795,7 @@ fn "wait::table::Waiter::impl-Clone::clone"(_0: non_null) -> t0 {
 }
 
 fn "wait::table::Waiter::impl-Clone::clone_in_bulk"(_0: t2, _1: t3) -> bool {
+    hint inline
     term t0 = wait::table::Waiter
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
@@ -8726,6 +8814,7 @@ fn "wait::table::Waiter::impl-Clone::clone_in_bulk"(_0: t2, _1: t3) -> bool {
 }
 
 fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -8749,6 +8838,7 @@ fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
 }
 
 fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline_always
     term t0 = heap::alloc::Heap
     term t1 = impl "heap::alloc::impl-Allocator-for-Heap"
     let _3: non_null
@@ -8769,6 +8859,7 @@ fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
 }
 
 fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -8792,6 +8883,7 @@ fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
 }
 
 fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+    hint inline_always
     term t0 = raw_pointer
     term t1 = core::alloc::allocator::AllocError
     term t2 = core::result::Result<t0, t1>
@@ -8815,6 +8907,7 @@ fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize)
 }
 
 fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t0>
@@ -8864,6 +8957,7 @@ fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
 }
 
 fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     let _2: bool
@@ -8889,6 +8983,7 @@ fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
 }
 
 fn "alloc::vec::block::impl-Slots-T::as_slice"<t0>(_0: non_null) -> t2 {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::RefSlice<t1>
     term t3 = alloc::vec::block::Slots<t0>
@@ -8926,6 +9021,7 @@ fn "alloc::vec::block::impl-Slots-T::as_slice"<t0>(_0: non_null) -> t2 {
 }
 
 fn std::collections::vec_deque::ring::halves<t0>(_0: t4, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     term t3 = core::slot::Slot<t0>
@@ -9026,6 +9122,7 @@ impl "alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce"<t
 }
 
 fn core::slice::slots::clones_in_bulk<t0, t1>() -> bool {
+    hint inline
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -9056,6 +9153,7 @@ fn core::slice::slots::clones_in_bulk<t0, t1>() -> bool {
 }
 
 fn alloc::vec::gap::replace_with<t0, t1, t2>(_0: non_null, _1: t1) -> unit {
+    hint inline
     let _2: raw_pointer
     let _3: t0
     let _4: t1
@@ -9081,6 +9179,7 @@ fn alloc::vec::gap::replace_with<t0, t1, t2>(_0: non_null, _1: t1) -> unit {
 }
 
 fn "alloc::vec::editing::impl-Vec-T-A::append_clones"<t0, t1, t2, t3>(_0: non_null, _1: t4) -> unit {
+    hint inline
     term t4 = core::slice::RefSlice<t0>
     term t5 = alloc::vec::Vec<t0, t1, t2>
     let _2: usize
@@ -9143,6 +9242,7 @@ fn "alloc::vec::block::impl-Slots-T::from_vec"<t0>(_0: t4) -> t1 {
 }
 
 fn "alloc::vec::block::impl-Slots-T-2::new"<t0>() -> t1 {
+    hint inline
     term t1 = alloc::vec::block::Slots<t0>
     term t2 = non_null
     term t3 = u8
@@ -9169,6 +9269,7 @@ fn "alloc::vec::block::impl-Slots-T-2::new"<t0>() -> t1 {
 }
 
 fn "alloc::vec::block::impl-Slots-T-2::capacity"<t0>(_0: non_null) -> usize {
+    hint inline
     term t1 = alloc::vec::block::Slots<t0>
     let _1: usize
     let _2: non_null
@@ -9184,6 +9285,7 @@ fn "alloc::vec::block::impl-Slots-T-2::capacity"<t0>(_0: non_null) -> usize {
 }
 
 fn std::collections::vec_deque::ring::next(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: usize
     let _4: bool
@@ -9206,6 +9308,7 @@ fn std::collections::vec_deque::ring::next(_0: usize, _1: usize) -> usize {
 }
 
 fn "alloc::vec::block::impl-Slots-T-2::take"<t0>(_0: non_null, _1: usize) -> t0 {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = alloc::vec::block::Slots<t0>
@@ -9236,6 +9339,7 @@ fn "alloc::vec::block::impl-Slots-T-2::take"<t0>(_0: non_null, _1: usize) -> t0 
 }
 
 fn std::collections::vec_deque::capacity::make_room<t0>(_0: non_null, _1: non_null, _2: usize, _3: usize) -> unit {
+    hint inline
     term t1 = alloc::vec::block::Slots<t0>
     term t2 = impl "alloc::vec::block::impl-Drop-for-Slots-T"<t0>
     let _4: bool
@@ -9275,6 +9379,7 @@ fn std::collections::vec_deque::capacity::make_room<t0>(_0: non_null, _1: non_nu
 }
 
 fn std::collections::vec_deque::ring::position(_0: usize, _1: usize, _2: usize) -> usize {
+    hint inline
     let _3: usize
     let _4: usize
     let _5: bool
@@ -9297,6 +9402,7 @@ fn std::collections::vec_deque::ring::position(_0: usize, _1: usize, _2: usize) 
 }
 
 fn "alloc::vec::block::impl-Slots-T::put"<t0>(_0: non_null, _1: usize, _2: t0) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = alloc::vec::block::Slots<t0>
@@ -9366,6 +9472,7 @@ fn "std::collections::vec_deque::iter::impl-ExactSizeIterator-for-Iter-T::len"<t
 }
 
 fn alloc::vec::buffer::least_capacity(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: bool
@@ -9392,6 +9499,7 @@ fn alloc::vec::buffer::least_capacity(_0: usize) -> usize {
 }
 
 fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -9407,6 +9515,7 @@ fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
 }
 
 fn alloc::vec::buffer::resize_or_abort<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize, _5: usize) -> raw_pointer {
+    hint inline_never
     term t2 = raw_pointer
     term t3 = core::alloc::allocator::AllocError
     term t4 = core::result::Result<t2, t3>
@@ -9513,6 +9622,7 @@ fn alloc::vec::buffer::allocate_in<t0, t1, t2>(_0: non_null, _1: usize) -> t5 {
 }
 
 fn alloc::alloc::out_of_memory() -> t0 {
+    hint inline_never
     term t0 = generated_7f443bcd057b90f4
     let _0: t0
     let _1: non_null
@@ -9528,6 +9638,7 @@ fn alloc::alloc::out_of_memory() -> t0 {
 }
 
 fn core::slice::iter::split_at_most<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     let _2: t2
@@ -9594,6 +9705,7 @@ fn "core::slice::iter::impl-DoubleEndedIterator-for-Iter-a-T::nth_back"<t0, t1>(
 }
 
 fn "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     term t3 = non_null
@@ -10208,6 +10320,7 @@ fn core::mem::swapping::swap_bytes(_0: raw_pointer, _1: raw_pointer, _2: usize) 
 }
 
 fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = generated_5515cc7a453fbe40<t1, t1>
     term t3 = non_null
@@ -10396,6 +10509,7 @@ fn "heap::alloc::impl-Allocator-for-Heap::reallocate"(_0: non_null, _1: raw_poin
 }
 
 fn core::slice::slots::copy_from<t0>(_0: t2, _1: t3) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t0>
@@ -10506,6 +10620,7 @@ fn core::slice::slots::fill_with_copies<t0>(_0: t2, _1: t0) -> unit {
 }
 
 fn std::collections::vec_deque::ring::least(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: bool
     let _4: non_null
@@ -10526,6 +10641,7 @@ fn std::collections::vec_deque::ring::least(_0: usize, _1: usize) -> usize {
 }
 
 fn core::slice::slots::values<t0>(_0: t3) -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::RefSlice<t2>
@@ -10586,6 +10702,7 @@ fn alloc::alloc::checked_size<t0>(_0: usize) -> usize {
 }
 
 fn alloc::alloc::allocate_bytes(_0: usize, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = alloc::alloc::Ledger
     term t1 = raw_pointer
     term t2 = core::alloc::allocator::AllocError
@@ -10656,6 +10773,7 @@ fn "alloc::vec::editing::impl-Vec-T-A::extend_from_slice::closure-1::FnOnce::cal
 }
 
 fn core::slice::views::empty_mut<t0>() -> t1 {
+    hint inline
     term t1 = core::slice::MutSlice<t0>
     term t2 = non_null
     term t3 = const 0
@@ -10691,6 +10809,7 @@ fn core::slice::views::empty_mut<t0>() -> t1 {
 }
 
 fn core::slice::views::empty<t0>() -> t1 {
+    hint inline
     term t1 = core::slice::RefSlice<t0>
     term t2 = core::slice::MutSlice<t0>
     let _0: t1
@@ -10715,6 +10834,7 @@ fn core::slice::views::empty<t0>() -> t1 {
 }
 
 fn alloc::vec::gap::apply<t0, t1, t2>(_0: t1, _1: t0) -> t0 {
+    hint inline
     term t3 = generated_f8fa5e1c5000811a<t0>
     let _2: t0
     let _3: t1
@@ -10793,6 +10913,7 @@ fn "alloc::vec::impl-Vec-T-A::clone_into_spare"<t0, t1, t2, t3>(_0: non_null, _1
 }
 
 fn "alloc::vec::block::impl-Slots-T-2::as_mut_slice"<t0>(_0: non_null) -> t2 {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = alloc::vec::block::Slots<t0>
@@ -10834,6 +10955,7 @@ fn "alloc::vec::block::impl-Slots-T-2::as_mut_slice"<t0>(_0: non_null) -> t2 {
 }
 
 fn "core::slot::impl-Slot-T-2::take"<t0>(_0: non_null) -> t0 {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _1: t0
@@ -10852,6 +10974,7 @@ fn "core::slot::impl-Slot-T-2::take"<t0>(_0: non_null) -> t0 {
 }
 
 fn std::collections::vec_deque::capacity::grown<t0>(_0: t1, _1: usize, _2: usize, _3: usize) -> t1 {
+    hint inline_never
     term t1 = alloc::vec::block::Slots<t0>
     term t2 = usize
     term t3 = core::option::Option<t2>
@@ -10910,6 +11033,7 @@ fn std::collections::vec_deque::capacity::grown<t0>(_0: t1, _1: usize, _2: usize
 }
 
 fn "core::slot::impl-Slot-T::put"<t0>(_0: non_null, _1: t0) -> unit {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _2: raw_pointer
@@ -10929,6 +11053,7 @@ fn "core::slot::impl-Slot-T::put"<t0>(_0: non_null, _1: t0) -> unit {
 }
 
 fn alloc::vec::buffer::resize<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize, _5: usize) -> t4 {
+    hint inline_never
     term t2 = raw_pointer
     term t3 = core::alloc::allocator::AllocError
     term t4 = core::result::Result<t2, t3>
@@ -10995,6 +11120,7 @@ fn alloc::vec::buffer::resize<t0, t1>(_0: non_null, _1: raw_pointer, _2: usize, 
 }
 
 fn alloc::alloc::max_count<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: usize
     let _2: usize
@@ -11021,6 +11147,7 @@ fn alloc::alloc::max_count<t0>() -> usize {
 }
 
 fn core::iter::counting::excess(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: bool
     let _4: non_null
@@ -11040,6 +11167,7 @@ fn core::iter::counting::excess(_0: usize, _1: usize) -> usize {
 }
 
 fn core::slice::element<t0>(_0: non_null, _1: usize) -> non_null {
+    hint inline
     term t1 = non_null
     term t2 = raw_pointer
     let _2: non_null
@@ -11120,6 +11248,7 @@ fn std::collections::vec_deque::editing::drop_range<t0, t1>(_0: t3, _1: usize, _
 }
 
 fn alloc::vec::block::deallocate_if_any<t0>(_0: non_null, _1: usize) -> unit {
+    hint inline
     term t1 = non_null
     let _2: bool
     let _3: unit
@@ -11228,6 +11357,7 @@ static heap::alloc::HEAPS: t0 {
 }
 
 fn "heap::alloc::impl-Heaps::allocate"(_0: non_null, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_always
     term t0 = u8
     let _3: raw_pointer
     let _4: bool
@@ -11269,6 +11399,7 @@ fn "heap::alloc::impl-Heaps::allocate"(_0: non_null, _1: usize, _2: usize) -> ra
 }
 
 fn "heap::alloc::impl-Heaps::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline_always
     let _4: bool
     let _5: bool
     let _6: unit
@@ -11348,6 +11479,7 @@ fn "heap::alloc::impl-Heaps::allocate_zeroed"(_0: non_null, _1: usize, _2: usize
 }
 
 fn "heap::alloc::impl-Heaps::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _5: raw_pointer
     let _6: bool
@@ -11414,6 +11546,7 @@ fn "heap::alloc::impl-Heaps::reallocate"(_0: non_null, _1: raw_pointer, _2: usiz
 }
 
 fn core::mem::size_of<t0>() -> usize {
+    hint inline
     let _0: usize
     let _1: non_null
     let _2: non_null
@@ -11428,6 +11561,7 @@ fn core::mem::size_of<t0>() -> usize {
 }
 
 fn core::slice::slots::fits_lanes(_0: usize) -> bool {
+    hint inline_always
     let _1: bool
     let _2: bool
     let _3: bool
@@ -11487,6 +11621,7 @@ fn core::slice::slots::fits_lanes(_0: usize) -> bool {
 }
 
 fn core::slice::slots::put_copies<t0>(_0: t2, _1: t0) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = usize
@@ -11538,6 +11673,7 @@ fn core::slice::slots::put_copies<t0>(_0: t2, _1: t0) -> unit {
 }
 
 fn core::slice::slots::put_first<t0>(_0: t2, _1: t0) -> usize {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = core::slice::RefSlice<t1>
@@ -11605,6 +11741,7 @@ fn core::slice::slots::put_first<t0>(_0: t2, _1: t0) -> usize {
 }
 
 fn "core::cmp::impl-usize::min"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -11620,6 +11757,7 @@ fn "core::cmp::impl-usize::min"(_0: usize, _1: usize) -> usize {
 }
 
 fn core::slice::slots::copy_front<t0>(_0: t2, _1: usize, _2: usize) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -11685,6 +11823,7 @@ fn core::slice::slots::copy_front<t0>(_0: t2, _1: usize, _2: usize) -> unit {
 }
 
 fn alloc::vec::editing::with_clones<t0, t1, t2, t3>(_0: t4, _1: t5) -> t4 {
+    hint inline
     term t4 = alloc::vec::Vec<t0, t1, t3>
     term t5 = core::slice::RefSlice<t0>
     term t6 = core::slot::Slot<t0>
@@ -11778,6 +11917,7 @@ fn alloc::vec::editing::with_clones<t0, t1, t2, t3>(_0: t4, _1: t5) -> t4 {
 }
 
 fn alloc::vec::buffer::make_room<t0, t1, t2>(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
+    hint inline
     term t3 = alloc::vec::Header<t0>
     term t4 = non_null
     let _3: usize
@@ -11812,6 +11952,7 @@ fn alloc::vec::buffer::make_room<t0, t1, t2>(_0: raw_pointer, _1: raw_pointer, _
 }
 
 fn alloc::vec::clone_at<t0, t1>(_0: t2, _1: usize) -> t0 {
+    hint inline
     term t2 = core::slice::RefSlice<t0>
     let _2: t0
     let _3: non_null
@@ -11836,6 +11977,7 @@ fn alloc::vec::clone_at<t0, t1>(_0: t2, _1: usize) -> t0 {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::checked_add"(_0: usize, _1: usize) -> t1 {
+    hint inline
     term t0 = usize
     term t1 = core::option::Option<t0>
     let _2: t1
@@ -11961,6 +12103,7 @@ fn std::collections::vec_deque::capacity::move_to<t0>(_0: t1, _1: non_null, _2: 
 }
 
 fn core::mem::needs_drop<t0, t1>() -> bool {
+    hint inline
     let _0: bool
     let _1: bool
     let _2: non_null
@@ -11977,6 +12120,7 @@ fn core::mem::needs_drop<t0, t1>() -> bool {
 }
 
 fn "core::slot::impl-Slot-T-2::clear"<t0, t1>(_0: non_null) -> unit {
+    hint inline
     term t2 = non_null
     term t3 = raw_pointer
     let _1: raw_pointer
@@ -12020,6 +12164,7 @@ fn alloc::alloc::deallocate<t0>(_0: non_null, _1: usize) -> unit {
 }
 
 fn heap::alloc::is_small(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: bool
     let _4: bool
@@ -12052,6 +12197,7 @@ fn heap::alloc::is_small(_0: usize, _1: usize) -> bool {
 }
 
 fn heap::allocate(_0: usize, _1: usize) -> raw_pointer {
+    hint inline_always
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -12089,6 +12235,7 @@ fn heap::allocate(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn "heap::alloc::impl-Heaps::allocate_slowly"(_0: non_null, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _3: raw_pointer
     let _4: raw_pointer
@@ -12126,6 +12273,7 @@ fn "heap::alloc::impl-Heaps::allocate_slowly"(_0: non_null, _1: usize, _2: usize
 }
 
 fn heap::deallocate(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline_always
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -12222,6 +12370,7 @@ fn heap::alloc::kept::keep(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::alloc::gets_new_zeros(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: bool
     let _3: bool
@@ -12286,6 +12435,7 @@ fn heap::alloc::declining(_0: usize) -> usize {
 }
 
 fn "heap::alloc::impl-Heaps::map"(_0: non_null, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _4: raw_pointer
     let _5: usize
@@ -12399,6 +12549,7 @@ fn heap::allocate_zeros(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn core::alloc::zeros::write_zeros(_0: raw_pointer, _1: usize) -> unit {
+    hint inline
     let _2: unit
     let _3: non_null
     let _4: non_null
@@ -12413,6 +12564,7 @@ fn core::alloc::zeros::write_zeros(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::alloc::extending::extend(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::page::Page
     term t1 = u8
     term t2 = heap::stack::Block
@@ -12501,6 +12653,7 @@ fn heap::alloc::extending::extend(_0: raw_pointer, _1: usize, _2: usize, _3: usi
 }
 
 fn heap::alloc::growing::grow(_0: raw_pointer, _1: usize, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     term t1 = raw_pointer
     let _5: raw_pointer
@@ -12574,6 +12727,7 @@ fn heap::alloc::growing::grow(_0: raw_pointer, _1: usize, _2: usize, _3: usize, 
 }
 
 fn "heap::alloc::impl-Heaps::relocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _5: raw_pointer
     let _6: raw_pointer
@@ -12616,6 +12770,7 @@ fn "heap::alloc::impl-Heaps::relocate"(_0: non_null, _1: raw_pointer, _2: usize,
 }
 
 fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = const 16
@@ -12699,6 +12854,7 @@ fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
 }
 
 fn "alloc::vec::slots::impl-Vec-T-A::into_slots"<t0, t1, t2>(_0: t5) -> t4 {
+    hint inline
     term t3 = core::slot::Slot<t0>
     term t4 = alloc::vec::Vec<t3, t1, t2>
     term t5 = alloc::vec::Vec<t0, t1, t2>
@@ -12747,6 +12903,7 @@ fn "alloc::vec::slots::impl-Vec-T-A::into_slots"<t0, t1, t2>(_0: t5) -> t4 {
 }
 
 fn "alloc::vec::slots::impl-Vec-Slot-T-A::add_slots"<t0, t1, t2>(_0: non_null, _1: usize) -> unit {
+    hint inline
     term t3 = core::slot::Slot<t0>
     term t4 = alloc::vec::Vec<t3, t1, t2>
     term t5 = alloc::vec::Header<t3>
@@ -12775,6 +12932,7 @@ fn "alloc::vec::slots::impl-Vec-Slot-T-A::add_slots"<t0, t1, t2>(_0: non_null, _
 }
 
 fn core::slice::slots::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
+    hint inline
     term t2 = core::slot::Slot<t0>
     term t3 = core::slice::MutSlice<t2>
     term t4 = core::slice::RefSlice<t0>
@@ -12801,6 +12959,7 @@ fn core::slice::slots::clone_in_bulk<t0, t1>(_0: t3, _1: t4) -> bool {
 }
 
 fn "alloc::vec::slots::impl-Vec-Slot-T-A::into_values"<t0, t1, t2>(_0: t5) -> t3 {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = core::slot::Slot<t0>
     term t5 = alloc::vec::Vec<t4, t1, t2>
@@ -12849,6 +13008,7 @@ fn "alloc::vec::slots::impl-Vec-Slot-T-A::into_values"<t0, t1, t2>(_0: t5) -> t3
 }
 
 fn alloc::vec::gap::first_values<t0, t1, t2>(_0: t5, _1: usize) -> t3 {
+    hint inline
     term t3 = alloc::vec::Vec<t0, t1, t2>
     term t4 = core::slot::Slot<t0>
     term t5 = alloc::vec::Vec<t4, t1, t2>
@@ -12919,6 +13079,7 @@ fn alloc::vec::buffer::larger_capacity(_0: usize, _1: usize, _2: usize, _3: usiz
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -13011,6 +13172,7 @@ fn std::collections::vec_deque::ring::move_in<t0>(_0: t2, _1: usize, _2: usize, 
 }
 
 fn alloc::alloc::deallocate_bytes(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    hint inline
     term t0 = alloc::alloc::Ledger
     let _3: non_null
     let _4: non_null
@@ -13034,6 +13196,7 @@ thread_local heap::HEAP: t0 {
 }
 
 fn heap::allocate_first(_0: usize, _1: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     let _2: raw_pointer
     let _3: raw_pointer
@@ -13068,6 +13231,7 @@ fn heap::allocate_first(_0: usize, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::allocate(_0: raw_pointer, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_always
     let _3: raw_pointer
     let _4: bool
     let _5: raw_pointer
@@ -13175,6 +13339,7 @@ fn heap::alloc::kept::take(_0: usize, _1: usize, _2: usize) -> raw_pointer {
 }
 
 fn heap::local::deallocate_remote(_0: raw_pointer) -> unit {
+    hint inline_never
     let _1: raw_pointer
     let _2: raw_pointer
     let _3: raw_pointer
@@ -13197,6 +13362,7 @@ fn heap::local::deallocate_remote(_0: raw_pointer) -> unit {
 }
 
 fn heap::local::deallocate(_0: raw_pointer, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    hint inline
     let _4: bool
     let _5: raw_pointer
     let _6: raw_pointer
@@ -13841,6 +14007,7 @@ fn heap::local::zeros::allocate(_0: raw_pointer, _1: usize, _2: usize) -> raw_po
 }
 
 fn heap::segment::of(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _1: raw_pointer
     let _2: raw_pointer
@@ -13870,6 +14037,7 @@ fn heap::segment::of(_0: raw_pointer) -> raw_pointer {
 }
 
 fn heap::segment::page_of(_0: raw_pointer, _1: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::segment::Segment
     term t1 = heap::page::Page
     term t2 = const 32
@@ -13904,6 +14072,7 @@ fn heap::segment::page_of(_0: raw_pointer, _1: raw_pointer) -> raw_pointer {
 }
 
 fn heap::size::is_natural(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: non_null
     let _3: non_null
@@ -14285,6 +14454,7 @@ fn heap::alloc::growing::remap(_0: raw_pointer, _1: usize, _2: usize, _3: usize)
 }
 
 fn "heap::alloc::impl-Heaps::allocate_roomy"(_0: non_null, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline
     term t0 = u8
     let _4: raw_pointer
     let _5: bool
@@ -14317,6 +14487,7 @@ fn "heap::alloc::impl-Heaps::allocate_roomy"(_0: non_null, _1: usize, _2: usize,
 }
 
 fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -14368,6 +14539,7 @@ fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
 }
 
 fn "alloc::vec::slots::impl-Vec-Slot-T-A-2::set_slot_count"<t0, t1, t2>(_0: non_null, _1: usize) -> unit {
+    hint inline
     term t3 = core::slot::Slot<t0>
     term t4 = alloc::vec::Vec<t3, t1, t2>
     term t5 = alloc::vec::Header<t3>
@@ -14398,6 +14570,7 @@ fn "alloc::vec::slots::impl-Vec-Slot-T-A-2::set_slot_count"<t0, t1, t2>(_0: non_
 }
 
 fn std::collections::vec_deque::ring::move_piece<t0>(_0: t2, _1: usize, _2: t2, _3: usize, _4: usize) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     let _5: t2
@@ -14523,6 +14696,7 @@ fn heap::local::new() -> raw_pointer {
 }
 
 fn heap::replace_heap(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::Current
     term t1 = raw_pointer
     term t2 = core::cell::UnsafeCell<t1>
@@ -14573,6 +14747,7 @@ fn heap::end_with_thread() -> unit {
 }
 
 fn heap::local::allocate_block(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline_always
     term t0 = heap::local::Local
     term t1 = raw_pointer
     term t2 = const 98
@@ -14623,6 +14798,7 @@ fn heap::local::allocate_block(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::allocate_aligned(_0: raw_pointer, _1: usize, _2: usize) -> raw_pointer {
+    hint inline_never
     term t0 = u8
     let _3: raw_pointer
     let _4: raw_pointer
@@ -14766,6 +14942,7 @@ fn heap::alloc::kept::suits(_0: raw_pointer, _1: usize, _2: usize) -> bool {
 }
 
 fn heap::page::owner(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = usize
     let _1: usize
@@ -14784,6 +14961,7 @@ fn heap::page::owner(_0: raw_pointer) -> usize {
 }
 
 fn heap::run::free_other(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
+    hint inline
     term t0 = heap::segment::Segment
     let _3: bool
     let _4: unit
@@ -14820,6 +14998,7 @@ fn heap::run::free_other(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
 }
 
 fn heap::local::free_quickly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::local::Local
     term t1 = heap::page::Page
     let _3: bool
@@ -14860,6 +15039,7 @@ fn heap::local::free_quickly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) 
 }
 
 fn heap::local::free_slowly(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: usize, _4: bool) -> unit {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::recent::Recent
     term t2 = heap::run::Run
@@ -15227,6 +15407,7 @@ fn heap::alloc::padding(_0: usize) -> usize {
 }
 
 fn heap::local::trim(_0: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::lent::Lent
     let _1: unit
@@ -15319,6 +15500,7 @@ fn heap::abandoned::reclaim_all() -> unit {
 }
 
 fn heap::size::bin_of(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: usize
@@ -15483,6 +15665,7 @@ fn heap::page::cut_zeros(_0: raw_pointer) -> raw_pointer {
 }
 
 fn heap::run::end(_0: raw_pointer) -> unit {
+    hint inline
     term t0 = heap::run::Run
     let _1: usize
     let _2: bool
@@ -15511,6 +15694,7 @@ fn heap::run::end(_0: raw_pointer) -> unit {
 }
 
 fn heap::local::finding::reuse(_0: raw_pointer, _1: usize, _2: bool) -> raw_pointer {
+    hint inline_always
     term t0 = heap::stack::Block
     let _3: raw_pointer
     let _4: raw_pointer
@@ -15742,6 +15926,7 @@ fn heap::page::extend(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::pop(_0: raw_pointer) -> raw_pointer {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     let _1: raw_pointer
@@ -15784,6 +15969,7 @@ static heap::alloc::lent::LAST_SIZE: t1 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::store"(_0: non_null, _1: usize, _2: t0) -> unit {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -15939,6 +16125,7 @@ fn heap::alloc::growing::move_up(_0: raw_pointer, _1: usize, _2: usize) -> unit 
 }
 
 fn heap::alloc::outgrows(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: bool
     let _4: bool
@@ -15971,6 +16158,7 @@ fn heap::alloc::outgrows(_0: usize, _1: usize) -> bool {
 }
 
 fn std::collections::vec_deque::ring::part<t0>(_0: t2, _1: usize, _2: usize) -> t2 {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = generated_5515cc7a453fbe40<t2, t2>
@@ -16014,6 +16202,7 @@ fn std::collections::vec_deque::ring::part<t0>(_0: t2, _1: usize, _2: usize) -> 
 }
 
 fn core::slice::slots::move_from<t0>(_0: t2, _1: t2) -> unit {
+    hint inline
     term t1 = core::slot::Slot<t0>
     term t2 = core::slice::MutSlice<t1>
     term t3 = non_null
@@ -16211,6 +16400,7 @@ fn heap::replace_ending(_0: t1) -> t1 {
 }
 
 fn core::mem::forget<t0, t1>(_0: t0) -> unit {
+    hint inline
     let _1: unit
     let _2: non_null
     let _3: non_null
@@ -16225,6 +16415,7 @@ fn core::mem::forget<t0, t1>(_0: t0) -> unit {
 }
 
 fn heap::local::allocate_generic(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::recent::Recent
     term t2 = heap::run::Run
@@ -16461,6 +16652,7 @@ fn heap::run::free_left(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: u
 }
 
 fn heap::page::remote::free_remote(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::stack::Block
     term t1 = heap::page::Page
     term t2 = usize
@@ -16535,6 +16727,7 @@ fn heap::page::remote::free_remote(_0: raw_pointer, _1: raw_pointer, _2: raw_poi
 }
 
 fn heap::page::word::had_count(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: usize
     let _3: usize
@@ -16553,6 +16746,7 @@ fn heap::page::word::had_count(_0: usize) -> bool {
 }
 
 fn heap::abandoned::reclaim_known(_0: usize) -> unit {
+    hint inline_never
     let _1: usize
     let _2: unit
     let _3: bool
@@ -16577,6 +16771,7 @@ fn heap::abandoned::reclaim_known(_0: usize) -> unit {
 }
 
 fn heap::page::free_local(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     let _2: raw_pointer
@@ -16600,6 +16795,7 @@ fn heap::page::free_local(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::local::retire(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::page::Page
     let _2: bool
     let _3: unit
@@ -16646,6 +16842,7 @@ fn heap::local::retire(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::recent::push(_0: raw_pointer, _1: usize, _2: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = usize
     term t2 = const 65
@@ -16693,6 +16890,7 @@ fn heap::recent::push(_0: raw_pointer, _1: usize, _2: raw_pointer) -> bool {
 }
 
 fn heap::recent::take(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = raw_pointer
     term t2 = const 65
@@ -16737,6 +16935,7 @@ fn heap::recent::take(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::free_kept(_0: raw_pointer, _1: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::stack::Block
     let _2: raw_pointer
     let _3: bool
@@ -16779,6 +16978,7 @@ fn heap::local::free_kept(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::run::join(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: bool) -> bool {
+    hint inline
     term t0 = heap::run::Run
     term t1 = heap::stack::Block
     term t2 = heap::page::Page
@@ -16864,6 +17064,7 @@ fn heap::run::join(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: bool) 
 }
 
 fn heap::local::free_block(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: raw_pointer, _4: usize) -> unit {
+    hint inline
     term t0 = heap::local::Local
     term t1 = heap::segment::Segment
     term t2 = heap::page::Page
@@ -16930,6 +17131,7 @@ fn heap::local::free_block(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::load"(_0: non_null, _1: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -16958,6 +17160,7 @@ fn "core::sync::atomic::plain::impl-Atomic-usize::load"(_0: non_null, _1: t0) ->
 }
 
 fn "core::sync::atomic::updates::impl-Atomic-usize-2::compare_exchange"(_0: non_null, _1: usize, _2: usize, _3: t2, _4: t2) -> t1 {
+    hint inline
     term t0 = usize
     term t1 = core::result::Result<t0, t0>
     term t2 = core::sync::atomic::Ordering
@@ -16994,6 +17197,7 @@ fn "core::sync::atomic::updates::impl-Atomic-usize-2::compare_exchange"(_0: non_
 }
 
 fn "core::result::impl-Result-T-E::is_ok"<t0, t1>(_0: non_null) -> bool {
+    hint inline
     term t2 = core::result::Result<t0, t1>
     let _1: bool
     let _2: non_null
@@ -17077,6 +17281,7 @@ fn heap::lent::hand_back(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn heap::hints::is_any_filled() -> bool {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = usize
     term t2 = core::sync::atomic::plain::Atomic<t1>
@@ -17603,6 +17808,7 @@ fn heap::size::spaced_bin_of(_0: usize) -> usize {
 }
 
 fn heap::page::word::has_all(_0: usize, _1: usize) -> bool {
+    hint inline
     let _2: bool
     let _3: usize
     let _4: usize
@@ -17781,6 +17987,7 @@ fn heap::local::finding::search(_0: raw_pointer, _1: usize) -> raw_pointer {
 }
 
 fn heap::local::finding::search_left(_0: raw_pointer, _1: usize, _2: bool) -> raw_pointer {
+    hint inline_never
     term t0 = heap::local::Local
     term t1 = heap::page::Page
     term t2 = heap::stack::Block
@@ -17922,6 +18129,7 @@ fn heap::size::block_size(_0: usize) -> usize {
 }
 
 fn heap::segment::map(_0: usize, _1: usize, _2: usize, _3: usize) -> raw_pointer {
+    hint inline_never
     term t0 = heap::segment::Segment
     term t1 = heap::page::Page
     term t2 = const 32
@@ -18188,6 +18396,7 @@ fn heap::local::size_to_map(_0: raw_pointer, _1: usize) -> usize {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_mul"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -18379,6 +18588,7 @@ fn os::thread_local::replace<t0>(_0: raw_pointer, _1: t1, _2: non_null, _3: u64)
 }
 
 fn heap::recent::pop(_0: raw_pointer, _1: usize) -> raw_pointer {
+    hint inline
     term t0 = heap::recent::Recent
     term t1 = raw_pointer
     term t2 = const 65
@@ -18555,6 +18765,7 @@ fn heap::hints::room_in(_0: usize, _1: bool, _2: bool) -> usize {
 }
 
 fn heap::page::remote::free_counted(_0: raw_pointer, _1: raw_pointer, _2: raw_pointer, _3: usize) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = heap::stack::Block
     term t2 = usize
@@ -18892,6 +19103,7 @@ fn heap::local::free_page(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::run::restart(_0: raw_pointer, _1: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::run::Run
     let _2: bool
     let _3: usize
@@ -18923,6 +19135,7 @@ fn heap::run::restart(_0: raw_pointer, _1: raw_pointer) -> bool {
 }
 
 fn heap::page::remote::out(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::page::Page
     term t1 = usize
     let _1: usize
@@ -18943,6 +19156,7 @@ fn heap::page::remote::out(_0: raw_pointer) -> usize {
 }
 
 fn heap::page::was_free(_0: raw_pointer) -> bool {
+    hint inline
     term t0 = heap::page::Page
     let _1: bool
     let _2: non_null
@@ -18958,6 +19172,7 @@ fn heap::page::was_free(_0: raw_pointer) -> bool {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize::exchange"(_0: non_null, _1: usize, _2: usize, _3: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -19565,6 +19780,7 @@ fn heap::hints::note_visit(_0: usize, _1: bool) -> unit {
 }
 
 fn heap::page::word::offset(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: usize
@@ -20429,6 +20645,7 @@ fn heap::vacant::give_up(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::word::pushed(_0: usize, _1: usize, _2: usize) -> usize {
+    hint inline
     let _3: usize
     let _4: usize
     let _5: usize
@@ -20463,6 +20680,7 @@ fn heap::page::word::pushed(_0: usize, _1: usize, _2: usize) -> usize {
 }
 
 fn heap::page::word::out(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: bool
     let _3: usize
@@ -20537,6 +20755,7 @@ fn heap::page::clear(_0: raw_pointer) -> bool {
 }
 
 fn heap::segment::owner(_0: raw_pointer) -> usize {
+    hint inline
     term t0 = heap::segment::Segment
     term t1 = usize
     let _1: usize
@@ -20637,6 +20856,7 @@ fn heap::segment::return_page(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn heap::segment::unmap(_0: raw_pointer) -> unit {
+    hint inline_never
     term t0 = heap::segment::Segment
     let _1: usize
     let _2: bool
@@ -20751,6 +20971,7 @@ fn heap::lent::uncount(_0: raw_pointer, _1: usize) -> unit {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -20871,6 +21092,7 @@ static heap::hints::MARKS: t2 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::load"(_0: non_null, _1: t0) -> u32 {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -20899,6 +21121,7 @@ fn "core::sync::atomic::plain::impl-Atomic-u32::load"(_0: non_null, _1: t0) -> u
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::store"(_0: non_null, _1: u32, _2: t0) -> unit {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -20928,6 +21151,7 @@ fn "core::sync::atomic::plain::impl-Atomic-u32::store"(_0: non_null, _1: u32, _2
 }
 
 fn "core::sync::atomic::updates::impl-Atomic-u32-2::compare_exchange"(_0: non_null, _1: u32, _2: u32, _3: t2, _4: t2) -> t1 {
+    hint inline
     term t0 = u32
     term t1 = core::result::Result<t0, t0>
     term t2 = core::sync::atomic::Ordering
@@ -21754,6 +21978,7 @@ fn heap::mapping::unmap(_0: raw_pointer, _1: raw_pointer, _2: usize) -> unit {
 }
 
 fn "core::cell::impl-UnsafeCell-T::into_inner"<t0>(_0: t1) -> t0 {
+    hint inline
     term t1 = core::cell::UnsafeCell<t0>
     let _1: t0
     let _2: non_null
@@ -21880,6 +22105,7 @@ fn heap::vacant::keep(_0: raw_pointer) -> unit {
 }
 
 fn "core::num::bits::impl-u32-2::trailing_zeros"(_0: u32) -> u32 {
+    hint inline
     term t0 = u32
     let _1: u32
     let _2: u32
@@ -21897,6 +22123,7 @@ fn "core::num::bits::impl-u32-2::trailing_zeros"(_0: u32) -> u32 {
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-u32::exchange"(_0: non_null, _1: u32, _2: u32, _3: t0) -> u32 {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -22355,6 +22582,7 @@ fn heap::hints::next_start() -> usize {
 }
 
 fn "core::num::unsigned::arithmetic::impl-usize::wrapping_add"(_0: usize, _1: usize) -> usize {
+    hint inline
     term t0 = usize
     let _2: usize
     let _3: non_null
@@ -22813,6 +23041,7 @@ fn heap::abandoned::visits::tidy_page(_0: raw_pointer, _1: raw_pointer, _2: usiz
 }
 
 fn "core::sync::atomic::plain::impl-Atomic-usize-2::fetch_add"(_0: non_null, _1: usize, _2: t0) -> usize {
+    hint inline
     term t0 = core::sync::atomic::Ordering
     term t1 = non_null
     term t2 = raw_pointer
@@ -22927,6 +23156,7 @@ fn heap::stack::push(_0: raw_pointer, _1: raw_pointer) -> unit {
 }
 
 fn "core::num::direct::impl-usize::trailing_zeros"(_0: usize) -> u32 {
+    hint inline
     term t0 = usize
     term t1 = u32
     let _1: u32
@@ -23166,6 +23396,7 @@ fn heap::segment::lending::park(_0: raw_pointer) -> unit {
 }
 
 fn heap::page::word::is_in_doubt(_0: usize) -> bool {
+    hint inline
     let _1: bool
     let _2: bool
     let _3: bool
@@ -23365,6 +23596,7 @@ fn heap::abandoned::visits::take_free(_0: raw_pointer, _1: usize, _2: raw_pointe
 }
 
 fn heap::page::word::more(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: non_null
@@ -23381,6 +23613,7 @@ fn heap::page::word::more(_0: usize) -> usize {
 }
 
 fn heap::page::word::out_with(_0: usize, _1: usize) -> usize {
+    hint inline
     let _2: usize
     let _3: bool
     let _4: usize
@@ -23411,6 +23644,7 @@ fn heap::page::word::out_with(_0: usize, _1: usize) -> usize {
 }
 
 fn heap::page::word::less(_0: usize) -> usize {
+    hint inline
     let _1: usize
     let _2: usize
     let _3: usize

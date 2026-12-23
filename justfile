@@ -29,23 +29,9 @@ migrate from to *conditions: toolchain
 test-prove: toolchain
     quest gate rattle/test.sh
 
-# Prove again all that we say is proven, with Anthropic's Rattle in place of our fork, and no cache.
-verify-upstream:
-    quest gate rattle/verify-upstream.sh
-
-# Compare how long Anthropic's Rattle and our fork take to prove our crates.
-timings *rounds:
-    RATTLE_PIN=fork rattle/toolchain.sh
-    RATTLE_PIN=upstream rattle/toolchain.sh
-    quest gate rattle/timings.py {{ rounds }}
-
 # Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
-
-# The same, but starting from Anthropic's compiler, which takes minutes.
-rebuild:
-    quest gate --timeout 2h rattle/toolchain.sh --rebuild
 
 # Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR, the interpreter's answers and our Rust.
 mir *programs: toolchain

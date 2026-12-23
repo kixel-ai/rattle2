@@ -5,8 +5,7 @@
 # /rattle and this folder at /ours (all read-only) and a home directory of its own, but not ours, our environment or the
 # sockets in our folders. Without --offline it shares our network, so it can also reach what listens on localhost.
 # With --build it gets that checkout instead, and can write to it. With --proofs it also gets the proven standard library
-# at /stdlib, and .tmp/proofs (or $RATTLE_PROOFS) at /proofs, which only one such command uses at a time. The last two add
-# a folder of ours.
+# at /stdlib, and .tmp/proofs at /proofs, which only one such command uses at a time. The last two add a folder of ours.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,7 +20,7 @@ while :; do
 	--offline) network=(--unshare-net) && shift ;;
 	--build) checkout=(--bind "$2") && shift 2 ;;
 	--proofs)
-		proofs=${RATTLE_PROOFS:-$repo/.tmp/proofs}
+		proofs=$repo/.tmp/proofs
 		mkdir -p "$proofs"
 		folders+=(--ro-bind "$STDLIB" /stdlib --bind "$proofs" /proofs)
 		exec 7>"$proofs.lock"
@@ -49,7 +48,7 @@ glibc=$(dirname "$(dirname "$(realpath "$root/usr/lib64/ld-linux-x86-64.so.2")")
 
 # shellcheck disable=SC2016 # The inner Bash expands them.
 exec "$bwrap" --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session \
-	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb --setenv RATTLE_PIN "$RATTLE_PIN" \
+	--clearenv --setenv PATH /usr/bin --setenv HOME /home/build --setenv USER build --setenv LANG C.UTF-8 --setenv TERM dumb \
 	--ro-bind /nix/store /nix/store --tmpfs "$glibc/etc" --ro-bind "$root/usr" /usr \
 	--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
 	--ro-bind-data 8 /etc/passwd --ro-bind-data 9 /etc/hosts --ro-bind "$(realpath /etc/resolv.conf)" /etc/resolv.conf \

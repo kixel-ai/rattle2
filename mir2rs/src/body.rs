@@ -8,10 +8,24 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 /// What an `exit` can leave or go round.
-#[derive(Clone, Copy)]
 struct Scope {
     is_loop: bool,
     label: usize,
+    /// How many locals there are around it. A witness's own end inside, and the next witness's have the same numbers.
+    locals: usize,
+    /// What has a value at every `exit` that leaves it.
+    exits: Assigned,
+}
+
+/// The locals that have a value on every way to here, or `None` if there is no way.
+type Assigned = Option<BTreeSet<usize>>;
+
+/// Where two ways join.
+fn join(left: Assigned, right: Assigned) -> Assigned {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left.intersection(&right).copied().collect()),
+        (left, right) => left.or(right),
+    }
 }
 
 struct Body<'e, 't, 'p> {
@@ -22,6 +36,10 @@ struct Body<'e, 't, 'p> {
     scopes: Vec<Scope>,
     labels: usize,
     used: BTreeSet<usize>,
+    assigned: Assigned,
+    /// The locals that something may read before they have a value. Only these start as zeros. rustc refuses to build
+    /// a function where this lacks one.
+    read_early: BTreeSet<usize>,
     text: String,
     depth: usize,
     /// Within `each_lane`, how many lanes there are. A vector then stands for its lane `i`.
@@ -51,6 +69,8 @@ pub fn text(
         scopes: Vec::new(),
         labels: 0,
         used: BTreeSet::new(),
+        assigned: Some((0..function.parameters).collect()),
+        read_early: BTreeSet::new(),
         text: String::new(),
         depth: 1,
         lanes: None,
@@ -110,7 +130,11 @@ impl Body<'_, '_, '_> {
             if self.used.remove(&index) {
                 let ty = self.emitter.ty(self.locals[index])?;
                 let indent = "    ".repeat(self.depth);
-                let _ = writeln!(text, "{indent}let mut _{index}: {ty} = rt::zeroed();");
+                let initial = match self.read_early.remove(&index) {
+                    true => " = rt::zeroed()",
+                    false => "",
+                };
+                let _ = writeln!(text, "{indent}let mut _{index}: {ty}{initial};");
             }
         }
         Ok(text)
@@ -168,8 +192,15 @@ impl Body<'_, '_, '_> {
         let own = self.local(local)?;
         self.same(ty, own)
             .map_err(|it| format!("at _{local}: {it}"))?;
-        self.line(&format!("_{local} = {value};"));
+        self.set(local, value);
         Ok(())
+    }
+
+    fn set(&mut self, local: usize, value: &str) {
+        self.line(&format!("_{local} = {value};"));
+        if let Some(assigned) = &mut self.assigned {
+            assigned.insert(local);
+        }
     }
 
     fn unit(&mut self) -> Id {
@@ -210,7 +241,7 @@ impl Body<'_, '_, '_> {
                 if let Some(table) = table {
                     values.insert(0, table);
                 }
-                self.line(&format!("_{local} = {name}({});", values.join(", ")));
+                self.set(*local, &format!("{name}({})", values.join(", ")));
             }
             Statement::ReadConstant(local, witness, trait_name, index) => {
                 let ty = self.local(*local)?;
@@ -227,18 +258,18 @@ impl Body<'_, '_, '_> {
                         format!("{name}({pointer})")
                     }
                 };
-                self.line(&format!("_{local} = {value};"));
+                self.set(*local, &value);
             }
             Statement::Storage(local, ty, body) => {
                 let ty = self.resolve(*ty)?;
-                let ty = self.emitter.ty(ty)?;
+                let ty = self.emitter.stored(ty)?;
                 self.local(*local)?;
                 self.line("{");
                 self.depth += 1;
                 self.line(&format!(
                     "let mut storage = core::mem::MaybeUninit::<{ty}>::uninit();"
                 ));
-                self.line(&format!("_{local} = (&raw mut storage).cast::<u8>();"));
+                self.set(*local, "(&raw mut storage).cast::<u8>()");
                 self.statements(body)?;
                 self.depth -= 1;
                 self.line("}");
@@ -250,11 +281,14 @@ impl Body<'_, '_, '_> {
                     return Err("a condition isn't a `bool`".into());
                 }
                 self.line(&format!("if {condition} {{"));
+                let before = self.assigned.clone();
                 self.inner(on_true)?;
+                let after = std::mem::replace(&mut self.assigned, before);
                 if !on_false.is_empty() {
                     self.line("} else {");
                     self.inner(on_false)?;
                 }
+                self.assigned = join(after, self.assigned.take());
                 self.line("}");
             }
             Statement::Switch(operand, arms, otherwise) => {
@@ -268,14 +302,18 @@ impl Body<'_, '_, '_> {
                 };
                 self.line(&format!("match {value} {{"));
                 self.depth += 1;
+                let before = self.assigned.clone();
+                let mut after = None;
                 for (keys, body) in arms {
                     let keys: Vec<String> = keys.iter().map(u128::to_string).collect();
                     self.line(&format!("{} => {{", keys.join(" | ")));
                     self.inner(body)?;
+                    after = join(after, std::mem::replace(&mut self.assigned, before.clone()));
                     self.line("}");
                 }
                 self.line("_ => {");
                 self.inner(otherwise)?;
+                self.assigned = join(after, self.assigned.take());
                 self.line("}");
                 self.depth -= 1;
                 self.line("}");
@@ -283,21 +321,34 @@ impl Body<'_, '_, '_> {
             Statement::Block(body) => self.scope(false, body)?,
             Statement::Loop(body) => self.scope(true, body)?,
             Statement::Exit(depth) => {
-                let scope = self.scopes.iter().rev().nth(*depth);
-                let scope = *scope.ok_or("an exit leaves the function")?;
-                self.line(&if scope.is_loop {
+                let mut assigned = self.assigned.take();
+                let scope = self.scopes.iter_mut().rev().nth(*depth);
+                let scope = scope.ok_or("an exit leaves the function")?;
+                let text = if scope.is_loop {
                     format!("continue 'l{};", scope.label)
                 } else {
+                    if let Some(assigned) = &mut assigned {
+                        assigned.retain(|&it| it < scope.locals);
+                    }
+                    scope.exits = join(scope.exits.take(), assigned);
                     format!("break 'b{};", scope.label)
-                });
+                };
+                self.line(&text);
             }
             Statement::Return(operand) => {
                 let (value, ty) = self.operand(operand)?;
                 self.same(ty, self.result)?;
                 self.line(&format!("return {value};"));
+                self.assigned = None;
             }
-            Statement::Abort => self.line("rt::abort();"),
-            Statement::Unreachable => self.line("rt::unreachable();"),
+            Statement::Abort => {
+                self.line("rt::abort();");
+                self.assigned = None;
+            }
+            Statement::Unreachable => {
+                self.line("rt::unreachable();");
+                self.assigned = None;
+            }
         }
         Ok(())
     }
@@ -305,7 +356,12 @@ impl Body<'_, '_, '_> {
     fn scope(&mut self, is_loop: bool, body: &[Statement]) -> Result<()> {
         let label = self.labels;
         self.labels += 1;
-        self.scopes.push(Scope { is_loop, label });
+        self.scopes.push(Scope {
+            is_loop,
+            label,
+            locals: self.locals.len(),
+            exits: None,
+        });
         self.line(&if is_loop {
             format!("'l{label}: loop {{")
         } else {
@@ -313,7 +369,12 @@ impl Body<'_, '_, '_> {
         });
         self.inner(body)?;
         self.line("}");
-        self.scopes.pop();
+        let exits = self.scopes.pop().and_then(|it| it.exits);
+        // A loop's end goes round again, so only an `exit` of a block around it gets any further.
+        self.assigned = match is_loop {
+            true => None,
+            false => join(exits, self.assigned.take()),
+        };
         Ok(())
     }
 
@@ -330,6 +391,8 @@ impl Body<'_, '_, '_> {
         }
         self.line(&format!("match rt::table({table}).id {{"));
         self.depth += 1;
+        let entry = self.assigned.clone();
+        let mut after = None;
         for (id, witness) in self.emitter.candidates(&opened.trait_name, None)? {
             self.environment.push(Ok(witness));
             self.emitter
@@ -349,7 +412,13 @@ impl Body<'_, '_, '_> {
             self.line("}");
             self.environment.truncate(outer_terms);
             self.locals.truncate(outer_locals);
+            // Each arm has its own locals with these numbers.
+            if let Some(assigned) = &mut self.assigned {
+                assigned.retain(|&it| it < outer_locals);
+            }
+            after = join(after, std::mem::replace(&mut self.assigned, entry.clone()));
         }
+        self.assigned = after;
         // One of Rust's closures, which has no code here.
         self.line("_ => rt::abort(),");
         self.depth -= 1;
@@ -440,7 +509,7 @@ impl Body<'_, '_, '_> {
             }
             _ => return Err("a vector operation's result has another type".into()),
         };
-        self.line(&format!("_{local} = {value};"));
+        self.set(local, &value);
         Ok(())
     }
 
@@ -524,6 +593,13 @@ impl Body<'_, '_, '_> {
         match *operand {
             Operand::Copy(local) => {
                 let ty = self.local(local)?;
+                if self
+                    .assigned
+                    .as_ref()
+                    .is_some_and(|it| !it.contains(&local))
+                {
+                    self.read_early.insert(local);
+                }
                 if let (Some(count), &Type::Simd(lane, own)) =
                     (self.lanes, self.emitter.types.get(ty))
                 {
@@ -661,7 +737,10 @@ impl Body<'_, '_, '_> {
                 let place = self.place(place)?;
                 let value = if self.has_tag(place.ty)? {
                     let ty = self.emitter.ty(place.ty)?;
-                    format!("<{ty} as rt::Enum>::variant({})", place.pointer)
+                    format!(
+                        "<{ty} as rt::Enum>::variant({}, {})",
+                        place.pointer, !place.is_unaligned
+                    )
                 } else {
                     "0u32".to_string()
                 };
@@ -674,7 +753,13 @@ impl Body<'_, '_, '_> {
                 } else {
                     "read"
                 };
-                (format!("{}.{method}()", self.cast(&place)?), place.ty)
+                let value = format!("{}.{method}()", self.cast(&place)?);
+                // Rattle proves that the bytes are a value of the type, so not zero.
+                let value = match self.emitter.types.get(place.ty) {
+                    Type::NonNull => format!("rt::non_null({value})"),
+                    _ => value,
+                };
+                (value, place.ty)
             }
             Rvalue::AddressOf(place) => (self.place(place)?.pointer, pointer),
             Rvalue::SizeOf(ty) => {
@@ -683,7 +768,7 @@ impl Body<'_, '_, '_> {
             }
             Rvalue::AlignOf(ty) => {
                 let ty = self.resolve(*ty)?;
-                (format!("align_of::<{}>()", self.emitter.ty(ty)?), usize)
+                (format!("align_of::<{}>()", self.emitter.stored(ty)?), usize)
             }
             Rvalue::SizeFrom(generic) => (self.table_field(generic, "size")?, usize),
             Rvalue::AlignFrom(generic) => (self.table_field(generic, "align")?, usize),
@@ -741,7 +826,7 @@ impl Body<'_, '_, '_> {
             }
             Generic::Known(term) => {
                 let ty = lookup(&self.environment, *term)?;
-                Ok(format!("{field}_of::<{}>()", self.emitter.ty(ty)?))
+                Ok(format!("{field}_of::<{}>()", self.emitter.stored(ty)?))
             }
             _ => Err("no translation for the size of a table's other parts".into()),
         }
@@ -976,7 +1061,10 @@ impl Body<'_, '_, '_> {
             (Intrinsic::Select, [condition, a, b]) if named.len() == 1 => {
                 self.same(found[1], named[0])?;
                 self.same(found[2], named[0])?;
-                (format!("if {condition} {{ {a} }} else {{ {b} }}"), named[0])
+                (
+                    format!("core::hint::select_unpredictable({condition}, {a}, {b})"),
+                    named[0],
+                )
             }
             (Intrinsic::Repeat, [value]) => {
                 match named.first().map(|&it| (it, self.emitter.types.get(it))) {

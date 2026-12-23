@@ -17,7 +17,16 @@ fn a_callback_panics() {
         return;
     }
     let test = std::env::current_exe().expect("this test");
-    let output = Command::new(test)
+    // The kernel can't start a program for another machine.
+    let mut command = match std::env::var_os("RATTLE2_EMULATOR") {
+        Some(emulator) => {
+            let mut command = Command::new(emulator);
+            command.arg(test);
+            command
+        }
+        None => Command::new(test),
+    };
+    let output = command
         .args(["--exact", "a_callback_panics", "--nocapture"])
         .env(CHILD, "1")
         .output()

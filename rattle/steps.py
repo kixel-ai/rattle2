@@ -16,7 +16,6 @@ Modeled on scripts/prove of https://github.com/omnet-systems/rattle-http (MIT).
 import hashlib
 import os
 import re
-import resource
 import shutil
 import subprocess
 import sys
@@ -197,10 +196,11 @@ def verdict(program, output, *options):
 
 
 def key_of(files, *words):
-    """Names all that some outputs are made from. RATTLE_PIN says which of the Rattles in pin.sh makes them."""
-    key = hashlib.sha256(repr((os.environ["RATTLE_PIN"], *words)).encode())
-    for file in [Path(__file__), Path("/ours/pin.sh"), *files]:
-        key.update(f"\0{file}\0{hashlib.sha256(Path(file).read_bytes()).hexdigest()}".encode())
+    """Names all that some outputs are made from, with the compiler itself, since another may take its place at /stdlib."""
+    key = hashlib.sha256(repr(words).encode())
+    for path in [Path(__file__), Path("/ours/pin.sh"), RATTLE, *files]:
+        with open(path, "rb") as file:
+            key.update(f"\0{path}\0{hashlib.file_digest(file, 'sha256').hexdigest()}".encode())
     return key.hexdigest()
 
 
@@ -371,7 +371,7 @@ def make_stdlib(pool):
 
 def make_mirtext():
     labels = ["codegen", "object"]
-    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/cli/header:file_header"]
+    labels = [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header"]
     script = """
         source bootstrap/steps.sh
         for label; do crates "$label"; done | awk '!seen[$0]++' | while read -r crate; do
@@ -393,8 +393,6 @@ def make_mirtext():
 def main():
     with ThreadPoolExecutor(STEPS) as pool:
         run(pool)
-    used = resource.getrusage(resource.RUSAGE_CHILDREN)
-    print(f"{used.ru_utime + used.ru_stime:7.1f} s  of CPU time in all", file=sys.stderr)
 
 
 def run(pool):

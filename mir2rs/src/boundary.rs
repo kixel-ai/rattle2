@@ -151,7 +151,7 @@ impl Emitter<'_, '_> {
             _ => (String::new(), ""),
         };
         Ok(format!(
-            "{start}/// `{path}`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.\npub fn {}{generics}({}) -> {} {{\n{lines}    \
+            "{start}/// `{path}`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{lines}    \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
@@ -201,7 +201,7 @@ impl Emitter<'_, '_> {
         if let Some(function) = destructor {
             let _ = write!(
                 text,
-                "impl{generics} Drop for {name}{generics} {{\n    fn drop(&mut self) {{\n        \
+                "impl{generics} Drop for {name}{generics} {{\n    #[inline]\n    fn drop(&mut self) {{\n        \
                  // SAFETY: Rattle proved the MIR for each value of the type, and Rust drops one at most once.\n        \
                  unsafe {{ mir::{function}(self.0.get().cast()) }}\n    }}\n}}\n\n"
             );
@@ -330,7 +330,7 @@ impl Emitter<'_, '_> {
         };
         let value = self.outgoing(&given, result, &call)?;
         Ok(format!(
-            "impl{generics} {trait_name}<{}> for {} {{\n{error_line}    fn {method}(value: {}) -> {} {{\n        \
+            "impl{generics} {trait_name}<{}> for {} {{\n{error_line}    #[inline]\n    fn {method}(value: {}) -> {} {{\n        \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n        unsafe {{ {value} }}\n    }}\n}}\n\n",
             from.rust(),
             to.rust(),

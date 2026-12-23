@@ -6,12 +6,14 @@ use crate::mir::{self, *};
 use crate::rt;
 
 /// `rangemap::cases::before_mut_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+#[inline]
 pub fn before_mut_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
     unsafe { mir::f0_before_mut_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }
 }
 
 /// `rangemap::cases::rangemap_cases`. Rattle proved that its MIR has no undefined behavior, whatever the arguments.
+#[inline]
 pub fn rangemap_cases(a0: &[u8]) -> u64 {
     // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.
     unsafe { mir::f1_rangemap_cases(T0_RefSlice { f1: a0.len(), f0: a0.as_ptr().cast_mut().cast() }) }

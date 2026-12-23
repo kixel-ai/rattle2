@@ -14,7 +14,7 @@ planted='
 arithmetic|spike boundary|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 precondition|spike boundary|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
 field-offset|spike boundary|interpreter|debug|emit.rs|"rt::put(start, {offset}, f{index}); "|"rt::put(start, {offset} + 1, f{index}); "|misaligned pointer
-bounds|spike boundary|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|heap-buffer-overflow
+bounds|spike boundary|interpreter|asan|body.rs|"{start}.{method}({count}){back}"|"{start}.{method}({count} + 1){back}"|-buffer-overflow
 leak|spike boundary|interpreter|asan|rt.rs|std::alloc::dealloc(block, layout)|let _ = (block, layout);|LeakSanitizer
 wait-order|wait|interpreter|debug|ops.rs|Binary::Lt => Some("<")|Binary::Lt => Some(">")|left == right
 wait-precondition|wait|interpreter|debug|rt.rs|self.unchecked_sub(other)|other.unchecked_sub(self)|unsafe precondition
@@ -74,11 +74,12 @@ plant() {
 	*) cargo=cargo ;;
 	esac
 	# rustc refuses some of them, so the message has to say why this fails.
+	# `bounds` overflows on the heap in one test and on the stack in another, and they race.
 	if "$cargo" "${arguments[@]}" >"$work/$name.log" 2>&1; then
 		echo "$name: no test saw it"
 		return 1
 	fi
-	if ! grep -qF "$message" "$work/$name.log"; then
+	if ! grep -qF -- "$message" "$work/$name.log"; then
 		echo "$name: the tests failed for another reason"
 		tail -n 40 "$work/$name.log"
 		return 1

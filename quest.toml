@@ -32,6 +32,7 @@ paths = [
   "python/**",
   "rattle/**",
   "slab/**",
+  "snek/**",
   "stand-ins/**",
   "track/**",
   "wait/**",

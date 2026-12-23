@@ -1,0 +1,285 @@
+//! Says what came of a run: a few lines that start with what failed, or JSON with everything.
+
+use crate::repo::Repo;
+use serde::Serialize;
+use snek::explain::{Record, Why};
+use snek::goals::{Problem, Report};
+use snek::ledger::{Standing, Target};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+/// Where a crate is, and what is known of it.
+#[derive(Debug, Serialize)]
+pub struct Line {
+    #[serde(rename = "crate")]
+    pub folder: String,
+    pub target: Option<Target>,
+    #[serde(flatten)]
+    pub standing: Standing,
+}
+
+/// A step that failed, with what it printed.
+#[derive(Debug, Serialize)]
+pub struct Failure {
+    pub step: String,
+    /// The sandbox's own error, which says nothing about the crate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub broken: Option<String>,
+    #[serde(flatten)]
+    pub report: Report,
+    /// The file with all that it printed.
+    pub log: String,
+    #[serde(skip)]
+    pub text: String,
+}
+
+/// Something that a step printed though it passed.
+#[derive(Debug, Serialize)]
+pub struct Note {
+    pub step: String,
+    pub text: String,
+}
+
+/// What came of `check` or `prove`.
+#[derive(Debug, Serialize)]
+pub struct Outcome {
+    pub ok: bool,
+    pub ran: Vec<String>,
+    pub reused: usize,
+    pub crates: Vec<Line>,
+    pub failures: Vec<Failure>,
+    pub notes: Vec<Note>,
+    /// The files of this checkout that it wrote.
+    pub wrote: Vec<String>,
+}
+
+/// Where the sandbox's `/crates/NAME` is for the user.
+pub fn outside(path: &str, folders: &BTreeMap<String, String>) -> String {
+    let inside = path
+        .strip_prefix("/crates/")
+        .and_then(|it| it.split_once('/'));
+    let found = inside.and_then(|(name, file)| Some(format!("{}/{file}", folders.get(name)?)));
+    found.unwrap_or_else(|| path.to_owned())
+}
+
+/// Gives each problem the path that the user has for its file.
+pub fn move_outside(report: &mut Report, folders: &BTreeMap<String, String>) {
+    for problem in &mut report.problems {
+        if let Some(place) = &mut problem.place {
+            place.file = outside(&place.file, folders);
+        }
+        for line in &mut problem.details {
+            for (name, folder) in folders {
+                *line = line.replace(&format!("/crates/{name}/"), &format!("{folder}/"));
+            }
+        }
+        for goal in &mut problem.goals {
+            goal.file = goal.file.as_ref().map(|it| outside(it, folders));
+        }
+    }
+}
+
+fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
+    match standing {
+        Standing::Proven(it) => match it.mir() {
+            Some(mir) => format!("proven (Rattle's MIR, {:.12})", mir.to_string()),
+            None => "proven (Rattle's MIR)".to_owned(),
+        },
+        Standing::Conditional(_) => {
+            "proven only if what it assumes of foreign code holds (Rattle's MIR)".to_owned()
+        }
+        Standing::Tested(_) => "tested (Rattle's own binary)".to_owned(),
+        Standing::Trial(it) => match it.only() {
+            Some(prefix) => format!(
+                "trial of `{prefix}*` passed, which proves nothing, and didn't look at what those call"
+            ),
+            None => "trial passed, which proves nothing".to_owned(),
+        },
+        Standing::Stale(it) => {
+            let changed: Vec<_> = it.changed().iter().map(|it| outside(it, folders)).collect();
+            let was = format!("{:?}", it.was()).to_lowercase();
+            let why = if changed.is_empty() {
+                "is no longer in the cache".to_owned()
+            } else {
+                format!("changed: {}", changed.join(", "))
+            };
+            format!("stale (was {was}; {} {why})", it.step())
+        }
+        Standing::Unproved => "compiled, and unproved".to_owned(),
+        Standing::Answered => "the interpreter's answers are written".to_owned(),
+        Standing::Failed { steps, blocked } => match (steps.is_empty(), blocked.is_empty()) {
+            (false, _) => format!("FAILED at {}", steps.join(", ")),
+            (true, false) => format!("not proven, as {} didn't run", blocked.join(", ")),
+            (true, true) => "FAILED, as its steps don't show it".to_owned(),
+        },
+        _ => "unknown".to_owned(),
+    }
+}
+
+fn problem(text: &mut String, it: &Problem) {
+    let place = it
+        .place
+        .as_ref()
+        .map(|it| format!("{}:{}:{}: ", it.file, it.line, it.column));
+    let _ = writeln!(text, "error: {}{}", place.unwrap_or_default(), it.message);
+    for goal in &it.goals {
+        let line = goal
+            .line
+            .map(|it| format!(", line {it}"))
+            .unwrap_or_default();
+        let _ = writeln!(text, "  goal {}{line} : {}", goal.goal, goal.claim);
+        for hint in &goal.hints {
+            let _ = writeln!(text, "    -- {hint}");
+        }
+    }
+    // How to answer a goal is the same for each, and the log has it.
+    if it.goals.is_empty() {
+        for line in &it.details {
+            let _ = writeln!(text, "  {}", line.trim_end());
+        }
+    }
+}
+
+impl Outcome {
+    /// The short answer.
+    pub fn text(&self, folders: &BTreeMap<String, String>) -> String {
+        let mut text = String::new();
+        // Two steps may refuse the same line.
+        let mut said = BTreeSet::new();
+        for failure in &self.failures {
+            if let Some(why) = &failure.broken {
+                let _ = writeln!(
+                    text,
+                    "BROKEN {}, which says nothing about the crate: {why}",
+                    failure.step
+                );
+            }
+            for it in &failure.report.problems {
+                if said.insert(&it.text) {
+                    problem(&mut text, it);
+                }
+            }
+            if failure.report.omitted > 0 {
+                let _ = writeln!(
+                    text,
+                    "Rattle has {} more errors that it doesn't print",
+                    failure.report.omitted
+                );
+            }
+            if !failure.report.unparsed.is_empty() {
+                let _ = writeln!(
+                    text,
+                    "snek can't read this part of what {} printed:",
+                    failure.step
+                );
+                for line in &failure.report.unparsed {
+                    let _ = writeln!(text, "{line}");
+                }
+            }
+            if failure.broken.is_none() {
+                let _ = writeln!(
+                    text,
+                    "all that {} printed, with what each goal may use: {}\n",
+                    failure.step, failure.log
+                );
+            }
+        }
+        for note in &self.notes {
+            let _ = writeln!(text, "{} printed: {}", note.step, note.text.trim_end());
+        }
+        let (good, bad): (Vec<_>, Vec<_>) =
+            self.crates.iter().partition(|it| it.standing.is_good());
+        for line in bad.into_iter().chain(good) {
+            let _ = writeln!(
+                text,
+                "{}: {}",
+                line.folder,
+                describe(&line.standing, folders)
+            );
+        }
+        for file in &self.wrote {
+            let _ = writeln!(text, "wrote {file}");
+        }
+        let steps = if self.ran.len() == 1 { "step" } else { "steps" };
+        let _ = writeln!(
+            text,
+            "{} {steps} ran, {} reused",
+            self.ran.len(),
+            self.reused
+        );
+        text
+    }
+}
+
+/// The ledger, with one line for each crate and target.
+pub fn ledger(lines: &[Line], folders: &BTreeMap<String, String>) -> String {
+    let mut text = String::new();
+    // What needs work first.
+    let rank = |it: &Line| match it.standing {
+        Standing::Failed { .. } => 0,
+        Standing::Stale(_) => 1,
+        Standing::Unknown => 2,
+        _ => 3,
+    };
+    let mut lines: Vec<_> = lines.iter().collect();
+    lines.sort_by_key(|it| rank(it));
+    for line in lines {
+        let target = line.target.map_or("", Target::as_str);
+        let _ = writeln!(
+            text,
+            "{} {target}: {}",
+            line.folder,
+            describe(&line.standing, folders)
+        );
+    }
+    text
+}
+
+/// Why the steps of a crate's last run here ran, those that did first.
+pub fn explain(
+    folder: &str,
+    target: Target,
+    record: &Record,
+    folders: &BTreeMap<String, String>,
+) -> String {
+    let was = format!("{:?}", record.was).to_lowercase();
+    let mut text = format!("{folder} {target}: the last run here ended as {was}\n");
+    let (reused, ran): (Vec<_>, Vec<_>) = record.steps.iter().partition(|it| it.why == Why::Reused);
+    for step in ran {
+        let why = match &step.why {
+            Why::New => "it hadn't run here before, nor anywhere with these inputs".to_owned(),
+            Why::Changed { inputs } => {
+                let inputs: Vec<_> = inputs.iter().map(|it| outside(it, folders)).collect();
+                format!("changed: {}", inputs.join(", "))
+            }
+            Why::Damaged { reason } => {
+                format!("its inputs are the same, but its entry in the cache was damaged: {reason}")
+            }
+            Why::Absent => "its inputs are the same, but no run with them had passed".to_owned(),
+            Why::Asked => "its inputs are the same, but `--no-cache` asked for it".to_owned(),
+            _ => "a trial always runs".to_owned(),
+        };
+        let word = if step.has_failed { "failed" } else { "ran" };
+        let _ = writeln!(text, "  {word} {}: {why}", step.name);
+    }
+    if !reused.is_empty() {
+        let names: Vec<_> = reused.iter().map(|it| it.name.as_str()).collect();
+        let _ = writeln!(
+            text,
+            "  reused, as a run with the same inputs had passed: {}",
+            names.join(", ")
+        );
+    }
+    text
+}
+
+/// Keeps what a step printed, and says where.
+pub fn log(repo: &Repo, step: &str, text: &str) -> anyhow::Result<String> {
+    let path = repo.log(step);
+    crate::repo::write(&path, text.as_bytes())?;
+    Ok(path
+        .strip_prefix(&repo.root)
+        .unwrap_or(&path)
+        .display()
+        .to_string())
+}

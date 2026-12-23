@@ -2,7 +2,7 @@
 
 fn main() {
     let root = std::env::var("CARGO_MANIFEST_DIR").expect("Cargo sets it");
-    let imports = format!("{root}/../../../.tmp/proofs/native_bench-unproved.foreign/imports.o");
+    let imports = format!("{root}/../../../.tmp/proofs/native_bench.foreign/imports.o");
     println!("cargo::rerun-if-changed={imports}");
     println!("cargo::rustc-link-arg-cdylib={imports}");
     // Rattle's libraries have to stay loaded.

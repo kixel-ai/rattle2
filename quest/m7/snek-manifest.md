@@ -36,10 +36,6 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 - Update `AGENTS.md`, `justfile`, `quest.toml`, the README, `rattle/GUIDE.md` and the [`rattle` skill](/.agents/skills/rattle/SKILL.md), which names `just mir2rs`. `AGENTS.md` says today that `just ci` never needs Rattle.
 - Decided 2026-12-23: ✅ drop committed MIR (~41 MB) from git, run snek prove in x86-64 CI with shared cache, and fetch pre-built MIR bundles on non-x86-64 hosts (rejected: keep program.mir.zst in git, keep uncompressed program.mir).
 
-## Required
-
-- [snek core](/quest/m7/snek-core.md) - the CLI and its cache
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

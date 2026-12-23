@@ -4,9 +4,9 @@
 use rattle_native as _;
 
 /// Rattle writes a function for each import of these crates, so `rustc` checks its name and its types.
-#[path = "../../../../.tmp/proofs/native_bench-unproved.foreign/native_crypto.rs"]
+#[path = "../../../../.tmp/proofs/native_bench.foreign/native_crypto.rs"]
 mod native_crypto;
-#[path = "../../../../.tmp/proofs/native_bench-unproved.foreign/native_bench.rs"]
+#[path = "../../../../.tmp/proofs/native_bench.foreign/native_bench.rs"]
 mod shims;
 
 /// C's half of an empty call. It is C's calling convention that counts, and not the compiler.

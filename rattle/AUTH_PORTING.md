@@ -128,7 +128,7 @@ The first column counts functions, and 3 of the 29 have two causes.
 
 **How far to trust the zero.**
 
-- The whole of [`prove.sh`](prove.sh) passes on it too, and not just the trial.
+- The whole of `just prove` passes on it too, and not just the trial.
 - Four bugs planted in the migrated slice and six in the native one are all refused.
 - Both native versions answer as the Rust does on every string of up to 5 characters for parsing and up to 3 for the rest, over four characters: 537,174 answers. With a wrong `Prefix::contains` they don't.
 - It is about panics only. **Under `#![total]`, 16 functions are open:** 12 that walk a path, since [`paths`](paths/README.md) leaves termination unchecked, `from_iter` over any iterator, and 3 that lock a `Mutex` with no level.
@@ -186,7 +186,7 @@ Prove them in this order:
 
 ### Leases and the wire
 
-We wrote these as contracts on the slice. **`auto` proved each with no help, on the stand-in clock,** and refused each of six bodies that we broke, one in each function but `renew`. `prove.sh` passes on them too.
+We wrote these as contracts on the slice. **`auto` proved each with no help, on the stand-in clock,** and refused each of six bodies that we broke, one in each function but `renew`. `just prove` passes on them too.
 
 | Function | Contract |
 |---|---|

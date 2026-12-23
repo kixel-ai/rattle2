@@ -20,9 +20,12 @@ def scratch():
 
 
 def prove(folder, *words):
-    """Whether prove.sh proves these, or builds them with --unproved, and what it prints. The outputs go into this folder,
-    so it needn't wait for others."""
-    done = subprocess.run([RATTLE / "prove.sh", "--proofs-in", Path(folder) / "proofs", *words], capture_output=True, text=True)
+    """Whether `snek` proves these, or builds them with --unproved, and what Rattle prints. The program goes into this
+    folder, so it replaces no other's."""
+    done = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--out", Path(folder) / "proofs", *words], capture_output=True, text=True)
+    # Then it can't tell, which is no refusal.
+    if done.returncode not in (0, 1) and "error: " not in done.stdout:
+        sys.exit(f"snek failed:\n{done.stdout}{done.stderr}")
     return done.returncode == 0, done.stdout + done.stderr
 
 
@@ -39,9 +42,9 @@ def sandbox(folder, *command):
 
 
 def prove_below(crates):
-    """Proves crates without bugs in this checkout's own folder, from which each folder of a job starts."""
+    """Proves crates without bugs once, for all jobs."""
     if crates:
-        subprocess.run([RATTLE / "prove.sh", "--library", *crates], check=True)
+        subprocess.run([RATTLE / "snek.sh", "prove", *crates], check=True)
 
 
 def check_all(check, jobs, below=()):

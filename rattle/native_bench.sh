@@ -14,9 +14,9 @@ sim | bench) ;;
 	;;
 esac
 crates=(rattle/{rangemap,kuic_base,kuic_fields,kuic_packet,native_crypto,native_udp,native_bench})
-rattle/prove.sh --unproved --foreign "${crates[@]}"
+rattle/snek.sh prove --foreign "${crates[@]}"
 env -u LIBURING_INCLUDE -u LIBURING_LIB cargo build --release --manifest-path native/bench/Cargo.toml -p native-bench-image --target-dir .tmp/native
-rattle/prove.sh --unproved --image .tmp/native/release/libnative_bench_image.so "${crates[@]}"
+rattle/snek.sh prove --unproved --image .tmp/native/release/libnative_bench_image.so "${crates[@]}"
 
 # The shared object is what Rattle's linker wrote, so all that loads it stays in the sandbox, which has no network and none
 # of our folders but these. Cargo builds the benchmarks in there, from these copies of what they depend on.

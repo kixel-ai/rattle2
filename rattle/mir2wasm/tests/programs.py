@@ -93,7 +93,8 @@ def comb_cases(engine, case):
     has_window = flags & 1
     engine.call("comb::fade", *filters, I32(has_window), window, 120, I32(results + 32), result=None)
     fade = struct.unpack("<QIB3xQIB3xQQ", engine.read(results + 32, 48))
-    assert (fade[6] != 0) == has_window
+    if (fade[6] != 0) != has_window:
+        return "a window that comes or goes"
     fade = [fade[0], F32(fade[1]), I32(fade[2]), fade[3], F32(fade[4]), I32(fade[5]), I32(has_window), *fade[6:]]
     engine.call("comb::comb", *fade, at, n, I32(results + 80), result=None)
     comb = struct.unpack("<QIB3xQIB3xQQQQ", engine.read(results + 80, 64))

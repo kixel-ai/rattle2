@@ -1,7 +1,7 @@
 //! The locks of moq-hls's fanout, with a level for each. Rattle proves that no thread waits for ever.
 //!
 //! It is a program because Rattle gives only a program a verdict, and only a verdict has the MIR that `mir2rs` translates
-//! to `generated/hls`. `lib.rt` is the same crate for `race`. There is no `#![targets(..)]`, so each goal also holds for a
+//! to `generated/hls`. `lib.rt` is the same crate for `players`. There is no `#![targets(..)]`, so each goal also holds for a
 //! 32-bit `usize`.
 #![total]
 #![never_panics]

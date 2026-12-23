@@ -1,0 +1,107 @@
+-- An arena of values, linked in one line.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.moq_data.types use chain-Ends as Ends, chain-Node as Node
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, map
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub is_there : {A : Type 0} → Option A → Bool
+is_there none = false
+is_there (some _) = true
+
+-- The node with this index has a value.
+abbrev pub IsFull : {T : Type 0} → List (Option T) → ℕ → Type 0
+IsFull {T} items node = (item : T) × (get_elem? items node ≡ some (some item))
+
+pub record IsPut {T : Type 0} (old : List (Option T)) (node : ℕ) (item : T) (new : List (Option T)) : Type 0 where
+  pub here : get_elem? new node ≡ some (some item)
+  pub others : (other : ℕ) (its : T) → other ≢ node → get_elem? new other ≡ some (some its) → get_elem? old other ≡ some (some its)
+  pub keeps : (other : ℕ) (its : T) → get_elem? old other ≡ some (some its) → get_elem? new other ≡ some (some its)
+
+-- ---- Lines. `order` gives the nodes in the line by their place, and `now` says which ones those are.
+
+-- What is just before a place.
+abbrev pub ahead : (ℕ → Option ℕ) → ℕ → Option ℕ
+ahead _ zero = none
+ahead order (suc place) = order place
+
+pub record Line (order : ℕ → Option ℕ) (len : ℕ) (prev next : ℕ → Option ℕ) (front back : Option ℕ) : Type 0 where
+  pub filled : (place : ℕ) → place < len → (i : ℕ) × (order place ≡ some i)
+  pub ends : (place : ℕ) → len ≤ place → order place ≡ none
+  -- So no node comes twice, and the line isn't a ring.
+  pub once : (one other i : ℕ) → order one ≡ some i → order other ≡ some i → one ≡ other
+  pub prevs : (place i : ℕ) → order place ≡ some i → prev i ≡ ahead order place
+  pub nexts : (place i : ℕ) → order place ≡ some i → next i ≡ order (suc place)
+  pub is_front : front ≡ order 0
+  pub is_back : back ≡ ahead order len
+
+abbrev pub with_one : (ℕ → Bool) → ℕ → ℕ → Bool
+with_one now node i = eqb i node || now i
+
+abbrev pub without : (ℕ → Bool) → ℕ → ℕ → Bool
+without now node i = not (eqb i node) && now i
+
+abbrev pub front_of : Option Ends → Option ℕ
+front_of none = none
+front_of (some ends) = some ends.front
+
+abbrev pub back_of : Option Ends → Option ℕ
+back_of none = none
+back_of (some ends) = some ends.back
+
+pub record IsLinked (now : ℕ → Bool) (count : ℕ) (prev next : ℕ → Option ℕ) (ends : Option Ends) : Type 0 where
+  pub order : ℕ → Option ℕ
+  pub len : ℕ
+  pub line : Line order len prev next (front_of ends) (back_of ends)
+  pub placed : (i : ℕ) → now i ≡ true → (place : ℕ) × (order place ≡ some i)
+  pub linked : (place i : ℕ) → order place ≡ some i → (now i ≡ true) × (i < count)
+
+-- The unused nodes are the empty ones, each once.
+pub record IsSpare (count : ℕ) (full : ℕ → Bool) (free : List ℕ) : Type 0 where
+  pub empty : (n i : ℕ) → get_elem? free n ≡ some i → (i < count) × (full i ≡ false)
+  pub once : (m n i : ℕ) → get_elem? free m ≡ some i → get_elem? free n ≡ some i → m ≡ n
+  pub all : (i : ℕ) → i < count → full i ≡ false → (n : ℕ) × (get_elem? free n ≡ some i)
+
+mod _ {T : Type 0} where
+  abbrev pub item_in : Option (Node T) → Option T
+  item_in none = none
+  item_in (some node) = node.item
+
+  abbrev pub prev_in : Option (Node T) → Option ℕ
+  prev_in none = none
+  prev_in (some node) = node.prev
+
+  abbrev pub next_in : Option (Node T) → Option ℕ
+  next_in none = none
+  next_in (some node) = node.next
+
+  abbrev pub full : List (Node T) → ℕ → Bool
+  full nodes i = is_there (item_in (get_elem? nodes i))
+
+  abbrev pub prev_of : List (Node T) → ℕ → Option ℕ
+  prev_of nodes i = prev_in (get_elem? nodes i)
+
+  abbrev pub next_of : List (Node T) → ℕ → Option ℕ
+  next_of nodes i = next_in (get_elem? nodes i)
+
+  abbrev pub items : List (Node T) → List (Option T)
+  items nodes = map (λ (node : Node T). node.item) nodes
+
+  abbrev pub Linked : (now : ℕ → Bool) (nodes : List (Node T)) (ends : Option Ends) → Type 0
+  Linked now nodes ends = IsLinked now (length nodes) (prev_of nodes) (next_of nodes) ends
+
+  abbrev pub Spare : (nodes : List (Node T)) (free : List ℕ) → Type 0
+  Spare nodes free = IsSpare (length nodes) (full nodes) free
+
+  -- What a call does to any line that these nodes have, so to that of the nodes with a value.
+  abbrev pub LinksOne : List (Node T) → Option Ends → ℕ → List (Node T) → Option Ends → Type 0
+  LinksOne old ends node new after =
+      (now : ℕ → Bool) → now node ≡ false → Linked now old ends → Linked (with_one now node) new after
+
+  abbrev pub LeavesOut : List (Node T) → Option Ends → ℕ → List (Node T) → Option Ends → Type 0
+  LeavesOut old ends node new after =
+      (now : ℕ → Bool) → now node ≡ true → Linked now old ends → Linked (without now node) new after

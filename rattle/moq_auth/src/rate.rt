@@ -1,0 +1,51 @@
+//! Caps on a session's bitrate.
+
+use std::fmt;
+
+/// A bitrate cap on one direction of a session, in bits per second.
+///
+/// Positive, and at most 2^53 - 1 so every JSON reader holds it exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rate {
+    bps: u64,
+    ghost positive: { 0 < bps },
+    ghost exact: { bps < 2 ^ 53 },
+}
+
+/// A bitrate that is zero or past JSON's exact integer range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidRate;
+
+impl Rate {
+    /// The largest rate JSON carries exactly: 2^53 - 1 bits per second.
+    pub const MAX: Rate = Rate { bps: 9_007_199_254_740_991 };
+
+    /// A cap of `bps` bits per second.
+    pub fn from_bps(bps: u64) -> Result<Rate, InvalidRate>
+        ensures valid { (rate : _) → result ≡ Ok rate → rate.bps ≡ bps }
+        ensures invalid { (error : _) → result ≡ Err error → (bps ≡ 0) ⊎ (2 ^ 53 ≤ bps) }
+    {
+        if bps == 0 || bps > 9_007_199_254_740_991 { Err(InvalidRate) } else { Ok(Rate { bps }) }
+    }
+
+    /// This cap in bits per second.
+    pub fn as_bps(self) -> u64
+        ensures { result ≡ self.bps }
+        ensures positive { 0 < result }
+        ensures exact { result < 2 ^ 53 }
+    {
+        self.bps
+    }
+}
+
+impl fmt::Display for Rate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}bps", self.bps)
+    }
+}
+
+impl fmt::Display for InvalidRate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("rate must be a positive integer of at most 9007199254740991 bits per second")
+    }
+}

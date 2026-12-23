@@ -1,0 +1,306 @@
+//! The group keys that a reader handed out, so that it never hands one out twice: moq-net's `model/delivered.rs`.
+
+use crate::cover::{Cover, above, clip, minus, within};
+use rangemap::set::RangeSet;
+use std::ops::Range;
+
+/// The keys that were handed out, as runs.
+///
+/// A reader stops waiting for a group that is past its budget, and counts everything below as handed out. The run from 0 is
+/// that floor, so only the gaps above it cost memory. It never has the key `u64::MAX`, which moq-net reserves.
+#[derive(Drop)]
+pub struct Delivered {
+    runs: RangeSet,
+    /// From the first to the last key that is in `runs` but was neither handed out nor reported: a budget closed it, or
+    /// a fold went over a declared skip. One range is enough to keep a fold from counting such a key as reported.
+    unreported: Range<u64>,
+    /// The keys that a fold counted as handed out when no range held them, so no budget judged them. A range that is added
+    /// later owes them again. Each is in `runs`.
+    unjudged: RangeSet,
+}
+
+impl Delivered {
+    pub fn new() -> Delivered
+        ensures { (key : ℕ) → specs.covers result.runs key ≡ false }
+    {
+        Delivered { runs: RangeSet::new(), unreported: 0..0, unjudged: RangeSet::new() }
+    }
+
+    /// Whether the key was handed out, or is below the floor.
+    pub fn contains(&self, key: u64) -> bool
+        ensures { result ≡ specs.covers self.now.runs key }
+    {
+        self.runs.contains(key)
+    }
+
+    /// The first key above those handed out from 0 on.
+    pub fn floor(&self) -> u64 {
+        self.run_end(0).unwrap_or(0)
+    }
+
+    /// Whether all of these were handed out, or are below the floor.
+    pub fn covers(&self, groups: &Range<u64>) -> bool {
+        self.runs.gaps(groups).next().is_none()
+    }
+
+    /// Whether a new range of times doesn't have to place these groups, since nothing that a fold passed is among them.
+    pub fn judged(&self, groups: &Range<u64>) -> bool {
+        self.covers(groups) && !self.unjudged.overlaps(groups)
+    }
+
+    /// Hands the key out, unless it already was. The reserved key never is.
+    pub fn insert(&mut self, key: u64) -> bool
+        ensures once { key < 2 ^ 64 - 1 → result ≡ not (specs.covers self.old.runs key) }
+        ensures keeps { (other : ℕ) → specs.covers self.new.runs other ≡ (specs.is_one key other || specs.covers self.old.runs other) }
+    {
+        if key == u64::MAX || self.contains(key) {
+            return false;
+        }
+        self.runs.insert(&(key..key + 1));
+        true
+    }
+
+    /// Counts these as handed out.
+    pub fn insert_run(&mut self, groups: &Range<u64>)
+        ensures { (key : ℕ) → specs.covers self.new.runs key ≡ (specs.among groups.now key || specs.covers self.old.runs key) }
+    {
+        self.unjudged.remove(groups);
+        self.runs.insert(groups);
+    }
+
+    /// Counts a gap of declared skips as handed out, so that the runs around it become one. A fold won't count it as reported.
+    pub fn compact_skip(&mut self, groups: &Range<u64>) {
+        self.runs.insert(groups);
+        self.mark_unreported(groups);
+    }
+
+    fn mark_unreported(&mut self, span: &Range<u64>) {
+        if span.is_empty() {
+            return;
+        }
+        self.unreported = if self.unreported.is_empty() {
+            span.start..span.end
+        } else {
+            self.unreported.start.min(span.start)..self.unreported.end.max(span.end)
+        };
+    }
+
+    /// Forgets that these were handed out.
+    pub fn remove(&mut self, groups: &Range<u64>)
+        ensures {
+            (key : ℕ) → specs.covers self.new.runs key ≡ (not (specs.among groups.now key) && specs.covers self.old.runs key)
+        }
+    {
+        if groups.is_empty() {
+            return;
+        }
+        self.unjudged.remove(groups);
+        self.runs.remove(groups);
+        if self.unreported.is_empty() {
+            return;
+        }
+        // Keys that are handed out later, where nothing is now, can then be reported.
+        let mut within = self.runs.overlapping(&self.unreported);
+        self.unreported = match within.next() {
+            Some(first) => {
+                let end = match within.next_back() {
+                    Some(last) => last.end,
+                    None => first.end,
+                };
+                clip(&(first.start..end), &self.unreported)
+            }
+            None => 0..0,
+        };
+    }
+
+    /// The parts of these that weren't handed out, lowest first.
+    pub fn gaps(&self, groups: &Range<u64>) -> Vec<Range<u64>> {
+        let mut gaps = Vec::new();
+        for gap in self.runs.gaps(groups) {
+            gaps.push(gap);
+        }
+        gaps
+    }
+
+    /// The parts of these that none of `taken` handed out, lowest first.
+    pub fn gaps_in_all(taken: &[&Delivered], groups: Range<u64>) -> Vec<Range<u64>> {
+        let mut gaps = Vec::new();
+        gaps.push(groups);
+        for taken in taken {
+            let mut left = Vec::new();
+            for gap in gaps.iter() {
+                for gap in taken.runs.gaps(gap) {
+                    left.push(gap);
+                }
+            }
+            gaps = left;
+        }
+        gaps
+    }
+
+    /// Counts every key below `floor` as handed out, as a fold past the reader's budget does. A range that is added later
+    /// owes again each key that this closes and that `judged` doesn't hold: every one while the ranges aren't placed yet.
+    ///
+    /// Ranges that keep moving must leave no more runs than they hold. So what lies between two runs that are owed again,
+    /// and that `judged` doesn't hold, joins them. A range over it may then hand a group out twice, which does no harm
+    /// as it is the same group, where missing one would.
+    pub fn fold_below(&mut self, floor: u64, judged: Option<&Cover>) {
+        let closed = self.floor()..floor;
+        let gaps = self.gaps(&closed);
+        for gap in gaps.iter() {
+            match judged {
+                Some(judged) => {
+                    for part in minus(gap, judged).iter() {
+                        self.unjudged.insert(part);
+                    }
+                }
+                None => self.unjudged.insert(gap),
+            }
+        }
+        self.mark_unreported(&closed);
+        self.forget_below(floor);
+        // While the ranges aren't placed, another fold follows once they are.
+        let Some(judged) = judged else { return };
+        if gaps.is_empty() {
+            return;
+        }
+        let (Some(first), Some(last)) = (self.unjudged.first(), self.unjudged.last()) else { return };
+        for part in minus(&(first.start..last.end), judged).iter() {
+            self.unjudged.insert(part);
+            // But not what was given back since. That is owed, and not counted as handed out.
+            for owed in self.runs.gaps(part) {
+                self.unjudged.remove(&owed);
+            }
+        }
+    }
+
+    /// From the first to the last key that a budget or a skip closed, and that was never reported.
+    pub fn unreported(&self) -> Range<u64> {
+        self.unreported.start..self.unreported.end
+    }
+
+    /// Where the keys that were handed out from this one on end, or where the unreported ones start.
+    pub fn settled_run_end(&self, key: u64) -> Option<u64> {
+        if self.unreported.contains(&key) {
+            return None;
+        }
+        let end = self.run_end(key)?;
+        let stops = !self.unreported.is_empty() && key < self.unreported.start && end > self.unreported.start;
+        Some(if stops { self.unreported.start } else { end })
+    }
+
+    /// The lowest key from this one on that was handed out and isn't among the unreported.
+    pub fn next_settled_from(&self, key: u64) -> Option<u64> {
+        let start = self.next_from(key)?;
+        if self.unreported.contains(&start) { self.next_from(self.unreported.end) } else { Some(start) }
+    }
+
+    /// Whether a fold counted the key as handed out when no range held it.
+    pub fn is_unjudged(&self, key: u64) -> bool {
+        self.unjudged.contains(key)
+    }
+
+    /// The lowest unjudged key from this one on, and the end of its run.
+    pub fn next_unjudged(&self, key: u64) -> Option<Range<u64>> {
+        let run = self.unjudged.overlapping(&above(key)).next()?;
+        Some(run.start.max(key)..run.end)
+    }
+
+    /// Takes back each unjudged key that `judged` holds now, so that it is owed again.
+    pub fn reopen(&mut self, judged: &Cover) {
+        let mut held = Vec::new();
+        for run in self.unjudged.iter() {
+            for part in within(&run, judged) {
+                held.push(part);
+            }
+        }
+        for run in held.iter() {
+            self.remove(run);
+        }
+    }
+
+    /// Counts every key below `floor` as handed out for good, whatever range is added later.
+    pub fn settle_below(&mut self, floor: u64) {
+        self.pass_below(floor);
+        if self.unreported.end <= floor {
+            self.unreported = 0..0;
+        } else if self.unreported.start < floor {
+            self.unreported.start = floor;
+        }
+    }
+
+    /// Counts every key below `floor` as handed out and judged, as an ordered read does, which never goes back.
+    pub fn pass_below(&mut self, floor: u64)
+        ensures { (key : ℕ) → specs.covers self.new.runs key ≡ (ltb key floor || specs.covers self.old.runs key) }
+    {
+        self.forget_below(floor);
+        self.unjudged.remove(&(0..floor));
+    }
+
+    /// Counts every key below `floor` as handed out.
+    pub fn forget_below(&mut self, floor: u64)
+        ensures { (key : ℕ) → specs.covers self.new.runs key ≡ (ltb key floor || specs.covers self.old.runs key) }
+    {
+        self.runs.insert(&(0..floor));
+    }
+
+    /// The lowest key above a gap that was handed out.
+    pub fn above_gap(&self) -> Option<u64> {
+        let mut runs = self.runs.iter();
+        let first = runs.next()?.start;
+        if first == 0 { Some(runs.next()?.start) } else { Some(first) }
+    }
+
+    /// Where the last run that starts below the key starts.
+    pub fn last_before(&self, key: u64) -> Option<u64> {
+        Some(self.runs.overlapping(&(0..key)).next_back()?.start)
+    }
+
+    /// The gap just below the run that has the key, unless that would join the floor.
+    pub fn gap_before(&self, key: u64) -> Option<Range<u64>> {
+        let run = self.runs.get(key)?;
+        let below = self.runs.overlapping(&(0..run.start)).next_back()?;
+        if below.start > 0 && below.end < run.start { Some(below.end..run.start) } else { None }
+    }
+
+    /// The gap just above the run that has the key, unless that would join the floor.
+    pub fn gap_after(&self, key: u64) -> Option<Range<u64>> {
+        let run = self.runs.get(key)?;
+        if run.start == 0 {
+            return None;
+        }
+        let next = self.runs.overlapping(&above(run.end)).next()?;
+        if run.end < next.start { Some(run.end..next.start) } else { None }
+    }
+
+    /// Where the run that has the key ends.
+    pub fn run_end(&self, key: u64) -> Option<u64> {
+        Some(self.runs.get(key)?.end)
+    }
+
+    /// The lowest key from this one on that was handed out.
+    pub fn next_from(&self, key: u64) -> Option<u64> {
+        Some(self.runs.overlapping(&above(key)).next()?.start.max(key))
+    }
+
+    /// Above every key that was handed out.
+    pub fn end(&self) -> Option<u64> {
+        Some(self.runs.last()?.end)
+    }
+
+    /// How many runs there are: one for each gap, one for the floor, and those that are owed again.
+    pub fn runs(&self) -> usize {
+        self.runs.len().saturating_add(self.unjudged.len())
+    }
+
+    /// How many runs have any of these, up to `limit`.
+    pub fn count_runs_in(&self, groups: &Range<u64>, limit: usize) -> usize {
+        let mut runs = self.runs.overlapping(groups);
+        for count in 0..limit {
+            if runs.next().is_none() {
+                return count;
+            }
+        }
+        limit
+    }
+}

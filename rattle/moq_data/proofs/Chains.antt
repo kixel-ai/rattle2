@@ -1,0 +1,683 @@
+-- The goals of `chain.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Chains ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ⊤
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_end, at_front, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.moq_data.crate.needs use
+    chain-link_back-returns-clause-linked-goal, chain-link_back-returns-else-ends-clause-linked-goal,
+    chain-link_front-returns-clause-linked-goal, chain-link_front-returns-else-ends-clause-linked-goal,
+    chain-set_next-returns-clause-nexts-goal, chain-set_next-returns-clause-prevs-goal, chain-set_next-returns-clause-same-goal,
+    chain-set_prev-returns-clause-nexts-goal, chain-set_prev-returns-clause-prevs-goal, chain-set_prev-returns-clause-same-goal,
+    chain-unlink-returns-clause-linked-goal,
+    chain-impl-Chain-T-new-invariant_of-result-goal,
+    chain-impl-Chain-T-front-returns-in_err-self-goal,
+    chain-impl-Chain-T-front-returns-goal,
+    chain-impl-Chain-T-next-in_bounds-value-goal,
+    chain-impl-Chain-T-next-returns-goal,
+    chain-impl-Chain-T-get-in_bounds-value-goal,
+    chain-impl-Chain-T-get-unreachable!abort-allowed-goal,
+    chain-impl-Chain-T-get-returns-goal,
+    chain-impl-Chain-T-get_mut-in_bounds-value-goal,
+    chain-impl-Chain-T-get_mut-unreachable!abort-allowed-goal,
+    chain-impl-Chain-T-get_mut-invariant_of-self-goal,
+    chain-impl-Chain-T-get_mut-returns-goal,
+    chain-impl-Chain-T-put-link-requires-clause-linked-goal,
+    chain-impl-Chain-T-put-invariant_of-self-goal,
+    chain-impl-Chain-T-put-returns-clause-empty-goal,
+    chain-impl-Chain-T-put-returns-clause-puts-goal,
+    chain-impl-Chain-T-move_to-unlink-ends-requires-clause-linked-goal,
+    chain-impl-Chain-T-move_to-link-requires-clause-inside-goal,
+    chain-impl-Chain-T-move_to-link-requires-clause-linked-goal,
+    chain-impl-Chain-T-move_to-invariant_of-self-goal,
+    chain-impl-Chain-T-take-unlink-ends-requires-clause-linked-goal,
+    chain-impl-Chain-T-take-in_bounds-value-goal,
+    chain-impl-Chain-T-take-unreachable!abort-allowed-goal,
+    chain-impl-Chain-T-take-invariant_of-self-goal,
+    chain-impl-Chain-T-take-returns-clause-gives-goal,
+    chain-impl-Chain-T-take-returns-clause-leaves-goal
+from Rattle.moq_data.crate.proofs.Arena use
+    full_is, inside, is_full, item_at, items_end, items_kept, items_set, left_out, linked_back, linked_front, relinked,
+    same_full, set_at, spare_less, spare_more, spare_none
+from Rattle.moq_data.crate.proofs.Lines use is, is_none, is_some, or_else
+from Rattle.moq_data.specs.Chain use
+    IsFull, IsLinked, IsPut, is_there, LeavesOut, Line, Linked, LinksOne, Spare, back_of, front_of, full, item_in, items, next_in, next_of,
+    prev_in, prev_of, with_one, without
+from Rattle.moq_data.types use chain-Ends as Ends, chain-Node as Node
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length, length-append, length-map, length-set, length-take_of_le, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {T : Type 0} where
+  -- What a write to one node does to what is read of them all.
+  read : {A : Type 0} (f : Option (Node T) → A) (old new : List (Node T)) (i : ℕ) (node : Node T)
+      → i < length old → new ≡ set old i node
+      → (k : ℕ) → f (get_elem? new k) ≡ cond (eqb k i) (f (some node)) (f (get_elem? old k))
+  read f old new i node below is k =
+      ap (λ l. f (get_elem? l k)) is ∙ ap f (set_at old i k node below)
+      ∙ by_bool (eqb k i) (λ e. grind_qf only e) λ e. grind_qf only e
+
+  unread : {A : Type 0} (f : Option (Node T) → A) (old new : List (Node T)) (i : ℕ) (was node : Node T)
+      → get_elem? old i ≡ some was → f (some node) ≡ f (some was) → new ≡ set old i node
+      → (k : ℕ) → f (get_elem? new k) ≡ f (get_elem? old k)
+  unread f old new i was node there same is k =
+      read f old new i node (at_bound old i there) is k ∙ elim (same_or_not k i) [
+        | inl e ↦ grind_qf only e ∙ same ∙ ap f (sym there) ∙ ap (λ i. f (get_elem? old i)) (sym e)
+        | inr e ↦ grind_qf only e
+      ]
+
+abbrev put_prev : {T : Type 0} → Node T → Option ℕ → Node T
+put_prev node it = record { item = node.item; prev = it; next = node.next }
+
+abbrev put_next : {T : Type 0} → Node T → Option ℕ → Node T
+put_next node it = record { item = node.item; prev = node.prev; next = it }
+
+no_ends : {ends : Option Ends} → ends ≡ none → (k : ℕ)
+    → (is (front_of ends) k ≡ false) × (is (back_of ends) k ≡ false)
+no_ends e k = (ap (λ it. is (front_of it) k) e ∙ is_none k, ap (λ it. is (back_of it) k) e ∙ is_none k)
+
+the_ends : {ends : Option Ends} {it : Ends} → ends ≡ some it → (k : ℕ)
+    → (is (front_of ends) k ≡ eqb k it.front) × (is (back_of ends) k ≡ eqb k it.back)
+the_ends {it} e k = (ap (λ it. is (front_of it) k) e ∙ is_some it.front k, ap (λ it. is (back_of it) k) e ∙ is_some it.back k)
+
+or_none : {it : Option ℕ} (node : ℕ) → it ≡ none → some node ≡ or_else it (some node)
+unfolding or_else
+or_none node e = sym (ap (λ it. or_else it (some node)) e)
+
+or_some : {it : Option ℕ} {x : ℕ} (node : ℕ) → it ≡ some x → some x ≡ or_else it (some node)
+unfolding or_else
+or_some node e = sym (ap (λ it. or_else it (some node)) e)
+
+-- One node written, all of whose item stays: `f` is what is read of a node.
+mod _ {T : Type 0} (old new : List (Node T)) (i : ℕ) (was node : Node T)
+    (there : get_elem? old i ≡ some was) (is : new ≡ set old i node) where
+  same_items : node.item ≡ was.item → (items new ≡ items old) × (length new ≡ length old)
+  same_items same = (ap items is ∙ items_kept old i was node there same, ap length is ∙ length-set old i node)
+
+-- The two halves of `unlink`: the node before this one, and then the one after it.
+mod _ {T : Type 0} where
+  abbrev Relinked : (old new : List (Node T)) (at it : Option ℕ) → Type 0
+  Relinked old new at it = ((k : ℕ) → prev_of new k ≡ prev_of old k)
+      × ((k : ℕ) → next_of new k ≡ cond (is at k) it (next_of old k)) × (length new ≡ length old)
+
+  abbrev Relinked-2 : (old new : List (Node T)) (at it : Option ℕ) → Type 0
+  Relinked-2 old new at it = ((k : ℕ) → prev_of new k ≡ cond (is at k) it (prev_of old k))
+      × ((k : ℕ) → next_of new k ≡ next_of old k) × (length new ≡ length old)
+
+  is_at : {at : Option ℕ} {i : ℕ} → at ≡ some i → (k : ℕ) → is at k ≡ eqb k i
+  is_at {i} e k = ap (λ it. is it k) e ∙ is_some i k
+
+  isnt_at : {at : Option ℕ} → at ≡ none → (k : ℕ) → is at k ≡ false
+  isnt_at e k = ap (λ it. is it k) e ∙ is_none k
+
+  relink : {old mid new : List (Node T)} {at it : Option ℕ} {i : ℕ} → at ≡ some i → new ≡ mid
+      → ((k : ℕ) → prev_of mid k ≡ prev_of old k) → ((k : ℕ) → next_of mid k ≡ cond (eqb k i) it (next_of old k))
+      → length mid ≡ length old → Relinked old new at it
+  relink e same prevs nexts count =
+      ( λ k. ap (λ l. prev_of l k) same ∙ prevs k
+      , λ k. ap (λ l. next_of l k) same ∙ nexts k ∙ grind_qf only (is_at e k)
+      , ap length same ∙ count)
+
+  unrelink : {old new : List (Node T)} {at it : Option ℕ} → at ≡ none → new ≡ old → Relinked old new at it
+  unrelink e same =
+      (λ k. ap (λ l. prev_of l k) same, λ k. ap (λ l. next_of l k) same ∙ grind_qf only (isnt_at e k), ap length same)
+
+  relink-2 : {old mid new : List (Node T)} {at it : Option ℕ} {i : ℕ} → at ≡ some i → new ≡ mid
+      → ((k : ℕ) → prev_of mid k ≡ cond (eqb k i) it (prev_of old k)) → ((k : ℕ) → next_of mid k ≡ next_of old k)
+      → length mid ≡ length old → Relinked-2 old new at it
+  relink-2 e same prevs nexts count =
+      ( λ k. ap (λ l. prev_of l k) same ∙ prevs k ∙ grind_qf only (is_at e k)
+      , λ k. ap (λ l. next_of l k) same ∙ nexts k
+      , ap length same ∙ count)
+
+  unrelink-2 : {old new : List (Node T)} {at it : Option ℕ} → at ≡ none → new ≡ old → Relinked-2 old new at it
+  unrelink-2 e same =
+      (λ k. ap (λ l. prev_of l k) same ∙ grind_qf only (isnt_at e k), λ k. ap (λ l. next_of l k) same, ap length same)
+
+-- ---- The arena, after a write to one node that leaves its links
+mod _ {T : Type 0} where
+  respare : {old new : List (Node T)} {free : List ℕ} → length new ≡ length old
+      → ((k : ℕ) → full new k ≡ full old k) → Spare old free → Spare new free
+  respare count fulls it = record {
+    empty = λ n i there. let (low, hollow) = it.empty n i there in (omega (low, count), fulls i ∙ hollow);
+    once = it.once;
+    all = λ i low hollow. it.all i (omega (low, count)) (sym (fulls i) ∙ hollow);
+  }
+
+  record Wrote (old new : List (Node T)) (i : ℕ) (item : Option T) : Type 0 where
+    count : length new ≡ length old
+    prevs : (k : ℕ) → prev_of new k ≡ prev_of old k
+    nexts : (k : ℕ) → next_of new k ≡ next_of old k
+    fulls : (k : ℕ) → full new k ≡ cond (eqb k i) (is_there item) (full old k)
+    are : items new ≡ set (items old) i item
+
+  wrote : {old new : List (Node T)} {i : ℕ} (was : Node T) (item : Option T) → get_elem? old i ≡ some was
+      → new ≡ set old i (record { item = item; prev = was.prev; next = was.next }) → Wrote old new i item
+  wrote {old} {new} {i} was item there is = let node : Node T = record { item = item; prev = was.prev; next = was.next } in record {
+    count = ap length is ∙ length-set old i node;
+    prevs = unread prev_in old new i was node there refl is;
+    nexts = unread next_in old new i was node there refl is;
+    fulls = read (λ it. is_there (item_in it)) old new i node (at_bound old i there) is;
+    are = ap items is ∙ items_set old i node;
+  }
+
+  -- A value put into an unused node, or a new one, which isn't linked yet.
+  record Filled (old mid : List (Node T)) (rest : List ℕ) (node : ℕ) (item : T) : Type 0 where
+    longer : length old ≤ length mid
+    below : node < length mid
+    empty : full old node ≡ false
+    prevs : (k : ℕ) → prev_of mid k ≡ prev_of old k
+    nexts : (k : ℕ) → next_of mid k ≡ next_of old k
+    fulls : (k : ℕ) → full mid k ≡ with_one (full old) node k
+    puts : IsPut (items old) node item (items mid)
+    spare : Spare mid rest
+
+  no_item : (nodes : List (Node T)) (i : ℕ) (its : T) → full nodes i ≡ false → get_elem? (items nodes) i ≢ some (some its)
+  no_item nodes i its e there = absurd (grind only (e, is_full nodes i (its, there)))
+
+  popped : {old mid : List (Node T)} {free rest : List ℕ} {node : ℕ} (was : Node T) (item : T)
+      → some node ≡ get_elem? free (length free - 1) → rest ≡ take (length free - 1) free
+      → get_elem? old node ≡ some was
+      → mid ≡ set old node (record { item = some item; prev = was.prev; next = was.next })
+      → Spare old free → Filled old mid rest node item
+  popped {old} {mid} {free} {rest} {node} was item last is there new it =
+      let it' = wrote was (some item) there new in
+      let last' = sym last in
+      let (low, hollow) = it.empty (length free - 1) node last' in
+      let low' : node < length (items old) = omega (low, length-map old (λ (n : Node T). n.item)) in
+      let fulls : (k : ℕ) → full mid k ≡ with_one (full old) node k = λ k. it'.fulls k ∙ by_bool (eqb k node)
+          (λ e. grind_qf only e) (λ e. grind_qf only e) in
+      record {
+        longer = omega it'.count;
+        below = omega (it'.count, low);
+        empty = hollow;
+        prevs = it'.prevs;
+        nexts = it'.nexts;
+        fulls = fulls;
+        puts = record {
+          here = ap (λ l. get_elem? l node) it'.are ∙ at_set_same (items old) node (some item) low';
+          others = λ other its apart has.
+            sym (at_set_other (items old) node other (some item) apart) ∙ sym (ap (λ l. get_elem? l other) it'.are) ∙ has;
+          keeps = λ other its has.
+            let apart : other ≢ node = λ same. no_item old node its hollow (ap (get_elem? (items old)) (sym same) ∙ has) in
+            ap (λ l. get_elem? l other) it'.are ∙ at_set_other (items old) node other (some item) apart ∙ has;
+        };
+        spare = spare_less free rest (omega (at_bound free (length free - 1) last')) last' is it'.count fulls it;
+      }
+
+  pushed : {old mid : List (Node T)} {free rest : List ℕ} {node : ℕ} (item : T)
+      → length free ≡ 0 → rest ≡ take (length free - 1) free
+      → node ≡ length mid - 1
+      → mid ≡ old ++ [ record { item = some item; prev = none; next = none } ]
+      → Spare old free → Filled old mid rest node item
+  pushed {old} {mid} {free} {rest} {node} item none_left is at new it =
+      let one : Node T = record { item = some item; prev = none; next = none } in
+      let count : length mid ≡ suc (length old) = omega (ap length new, length-append old [ one ]) in
+      let here : node ≡ length old = omega (at, count) in
+      let past = λ (k : ℕ) (above : length old ≤ k). past_end old k above in
+      let get : (A : Type 0) (f : Option (Node T) → A) (k : ℕ) → f (get_elem? mid k) ≡ cond (eqb k node) (f (some one)) (f (get_elem? old k)) =
+          λ A f k. ap (λ l. f (get_elem? l k)) new ∙ at_grown f old one node k here in
+      let fulls : (k : ℕ) → full mid k ≡ with_one (full old) node k = λ k. get Bool (λ it. is_there (item_in it)) k
+          ∙ by_bool (eqb k node) (λ e. grind_qf only e) (λ e. grind_qf only e) in
+      let empty : full old node ≡ false = ap (λ it. is_there (item_in it)) (past node (omega here)) in
+      let get_item : (k : ℕ) → get_elem? (items mid) k ≡ cond (eqb k node) (some (some item)) (get_elem? (items old) k) =
+          λ k. item_at mid k ∙ get (Option (Option T)) (λ it. elim it [ none ↦ none | some n ↦ some n.item ]) k
+            ∙ ap (cond (eqb k node) (some (some item))) (sym (item_at old k)) in
+      record {
+        longer = omega count;
+        below = omega (count, here);
+        empty = empty;
+        prevs = λ k. get (Option ℕ) prev_in k ∙ grown_none prev_in old node k refl (past node (omega here));
+        nexts = λ k. get (Option ℕ) next_in k ∙ grown_none next_in old node k refl (past node (omega here));
+        fulls = fulls;
+        puts = record {
+          here = get_item node ∙ grind_qf;
+          others = λ other its apart has. grind_qf only (get_item other, apart, has);
+          keeps = λ other its has.
+            let apart : other ≢ node = λ same. no_item old node its empty (ap (get_elem? (items old)) (sym same) ∙ has) in
+            grind_qf only (get_item other, apart, has);
+        };
+        spare = spare_none free rest none_left
+          (subst (λ l. length l ≤ length free) (sym is) (omega (length-take_of_le (length free - 1) free omega)))
+          count (λ k. fulls k ∙ ap (λ n. with_one (full old) n k) here) it;
+      }
+    where
+      past_end : {A : Type 0} (l : List A) (k : ℕ) → length l ≤ k → get_elem? l k ≡ none
+      past_end [] _ _ = refl
+      past_end (_ ∷ _) zero above = absurd (omega above)
+      past_end (_ ∷ l) (suc k) above = past_end l k (omega above)
+      at_grown : {A : Type 0} (f : Option (Node T) → A) (old : List (Node T)) (one : Node T) (node k : ℕ) → node ≡ length old
+          → f (get_elem? (old ++ [ one ]) k) ≡ cond (eqb k node) (f (some one)) (f (get_elem? old k))
+      at_grown f old one node k here = elim (same_or_not k node) [
+        | inl same ↦ ap (λ i. f (get_elem? (old ++ [ one ]) i)) (same ∙ here) ∙ ap f (at_end old one) ∙ grind_qf only same
+        | inr differs ↦ by_bool (ltb k (length old))
+          (λ e. ap f (at_front old [ one ] k (grind only e)) ∙ grind_qf only differs)
+          λ e.
+            let least : length old ≤ k = grind only e in
+            let above : length old < k = omega (least, differs, here) in
+            ap f (past_end (old ++ [ one ]) k (omega (above, length-append old [ one ])) ∙ sym (past_end old k (omega above)))
+            ∙ grind_qf only differs
+      ]
+      grown_none : {A : Type 0} (f : Option (Node T) → A) (old : List (Node T)) (node k : ℕ) {it : A}
+          → it ≡ f none → get_elem? old node ≡ none → cond (eqb k node) it (f (get_elem? old k)) ≡ f (get_elem? old k)
+      grown_none f old node k e past = elim (same_or_not k node) [
+        | inl same ↦ grind_qf only same ∙ e ∙ ap f (sym past) ∙ ap (λ i. f (get_elem? old i)) (sym same)
+        | inr differs ↦ grind_qf only differs
+      ]
+
+back_in : (now : ℕ → Bool) (node : ℕ) → now node ≡ true → (k : ℕ) → now k ≡ with_one (without now node) node k
+back_in now node held k = elim (same_or_not k node) [
+  | inl same ↦ ap now same ∙ held ∙ grind_qf only same
+  | inr differs ↦ grind_qf only differs
+]
+
+still_full : (now : ℕ → Bool) (node : ℕ) → now node ≡ true → (k : ℕ) → cond (eqb k node) true (now k) ≡ now k
+still_full now node held k = elim (same_or_not k node) [
+  | inl same ↦ grind_qf only same ∙ sym held ∙ ap now (sym same)
+  | inr differs ↦ grind_qf only differs
+]
+
+is_out : (now : ℕ → Bool) (node : ℕ) → without now node node ≡ false
+is_out now node = grind_qf
+
+-- ---- The whole arena
+mod _ {T : Type 0} where
+  no_nodes : Linked {T = T} (full {T = T} []) [] none
+  no_nodes = record {
+    order = λ _. none;
+    len = 0;
+    line = record {
+      filled = λ _ below. absurd (omega below);
+      ends = λ _ _. refl;
+      once = λ _ _ _ e _. absurd (grind only e);
+      prevs = λ _ _ e. absurd (grind only e);
+      nexts = λ _ _ e. absurd (grind only e);
+      is_front = refl;
+      is_back = refl;
+    };
+    placed = λ _ e. absurd (grind only e);
+    linked = λ _ _ e. absurd (grind only e);
+  }
+
+  none_spare : {free : List ℕ} → free ≡ [] → Spare {T = T} [] free
+  none_spare none_left = subst (λ l. Spare {T = T} [] l) (sym none_left) record {
+    empty = λ _ _ e. absurd (grind only e);
+    once = λ _ _ _ e _. absurd (grind only e);
+    all = λ _ below _. absurd (omega below);
+  }
+
+  placed_below : {order : ℕ → Option ℕ} {len : ℕ} {prev next : ℕ → Option ℕ} {front back : Option ℕ}
+      → Line order len prev next front back → (place i : ℕ) → order place ≡ some i → place < len
+  placed_below {len} line place i there = by_bool (ltb place len) (λ e. grind only e)
+      λ e. absurd (grind only (line.ends place (grind only e), there))
+
+  no_front : {nodes : List (Node T)} {ends : Option Ends} → ends ≡ none → Linked (full nodes) nodes ends
+      → (node : ℕ) → IsFull (items nodes) node → ⊥
+  no_front {nodes} e it node held =
+      let (place, there) = it.placed node (is_full nodes node held) in
+      let (_, first) = it.line.filled 0 (omega (placed_below it.line place node there)) in
+      grind only (ap front_of e, it.line.is_front, first)
+
+  front_full : {nodes : List (Node T)} {ends : Option Ends} {it : Ends} → ends ≡ some it → Linked (full nodes) nodes ends
+      → IsFull (items nodes) it.front
+  front_full {nodes} {it = at} e it =
+      full_is nodes at.front (it.linked 0 at.front (sym it.line.is_front ∙ ap front_of e)).0
+
+  next_full : {nodes : List (Node T)} {ends : Option Ends} (node : ℕ) (it : Option ℕ) → next_of nodes node ≡ it
+      → full nodes node ≡ true → Linked (full nodes) nodes ends
+      → elim it [ none ↦ ⊤ | some next ↦ IsFull (items nodes) next ]
+  next_full _ none _ _ _ = tt
+  next_full {nodes} node (some next) e held it =
+      let (place, there) = it.placed node held in
+      full_is nodes next (it.linked (suc place) next (sym (it.line.nexts place node there) ∙ e)).0
+
+  read_item : (nodes : List (Node T)) (i : ℕ) (node : Node T) → get_elem? nodes i ≡ some node
+      → get_elem? (items nodes) i ≡ some node.item
+  read_item nodes i node there =
+      item_at nodes i ∙ ap (λ (it : Option (Node T)). elim it [ none ↦ none | some node ↦ some node.item ]) there
+
+  item_is : (nodes : List (Node T)) (i : ℕ) (node : Node T) (item : T) → get_elem? nodes i ≡ some node
+      → get_elem? (items nodes) i ≡ some (some item) → node.item ≡ some item
+  item_is nodes i node item there held =
+      grind only (read_item nodes i node there, held)
+
+mod _ {𝓁} where
+  pub chain-impl-Chain-T-new-invariant_of-result : chain-impl-Chain-T-new-invariant_of-result-goal {𝓁}
+  chain-impl-Chain-T-new-invariant_of-result generics known =
+      let nodes = known.new.ensures.value in
+      record {
+        linked = subst (λ l. Linked (full l) l none) (sym nodes) (no_nodes {T = generics.T.Value});
+        spare = subst (λ l. Spare l known.new-2.result) (sym nodes) (none_spare {T = generics.T.Value} known.new-2.ensures.value);
+      }
+
+  pub chain-impl-Chain-T-front-returns-in_err-self : chain-impl-Chain-T-front-returns-in_err-self-goal {𝓁}
+  chain-impl-Chain-T-front-returns-in_err-self _ known node held =
+      no_front known.in_err-self.is known.invariant_of-self.linked node
+        (subst (λ l. IsFull l node) known.fields_of-self.is held)
+
+  pub chain-impl-Chain-T-front-returns : chain-impl-Chain-T-front-returns-goal {𝓁}
+  chain-impl-Chain-T-front-returns _ known =
+      subst (λ l. IsFull l known.in_ok-self.field-0.front) (sym known.fields_of-self.is)
+        (front_full known.in_ok-self.is known.invariant_of-self.linked)
+
+  pub chain-impl-Chain-T-next-in_bounds-value : chain-impl-Chain-T-next-in_bounds-value-goal {𝓁}
+  chain-impl-Chain-T-next-in_bounds-value _ known =
+      let below = inside known.fields_of-self.nodes known.args.node
+          (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      grind_qf only (below, known.deref.ensures)
+
+  pub chain-impl-Chain-T-next-returns : chain-impl-Chain-T-next-returns-goal {𝓁}
+  chain-impl-Chain-T-next-returns _ known =
+      let there : get_elem? known.fields_of-self.nodes known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref.ensures, known.element-value.is) in
+      subst (λ l. elim known.element-value.value.next [ none ↦ ⊤ | some next ↦ IsFull l next ]) (sym known.fields_of-self.is)
+        (next_full known.args.node known.element-value.value.next
+          (ap next_in there)
+          (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full))
+          known.invariant_of-self.linked)
+
+  pub chain-impl-Chain-T-get-in_bounds-value : chain-impl-Chain-T-get-in_bounds-value-goal {𝓁}
+  chain-impl-Chain-T-get-in_bounds-value _ known =
+      let below = inside known.fields_of-self.nodes known.args.node
+          (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      grind_qf only (below, known.deref-item.ensures)
+
+  pub chain-impl-Chain-T-get-unreachable!abort-allowed : chain-impl-Chain-T-get-unreachable!abort-allowed-goal {𝓁}
+  chain-impl-Chain-T-get-unreachable!abort-allowed _ known _ =
+      let (item, held) = known.requires.full in
+      let is = item_is known.fields_of-self.nodes known.args.node known.element-value.value item
+          (grind_qf only (known.deref-item.ensures, known.element-value.is))
+          (ap (λ l. get_elem? l known.args.node) (sym known.fields_of-self.is) ∙ held) in
+      absurd (grind only (is, known.in-None.is))
+
+  pub chain-impl-Chain-T-get_mut-in_bounds-value : chain-impl-Chain-T-get_mut-in_bounds-value-goal {𝓁}
+  chain-impl-Chain-T-get_mut-in_bounds-value _ known =
+      let below = inside known.fields_of-self.nodes known.args.node
+          (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      grind_qf only (below, known.deref_mut-item.ensures)
+
+  pub chain-impl-Chain-T-get_mut-unreachable!abort-allowed : chain-impl-Chain-T-get_mut-unreachable!abort-allowed-goal {𝓁}
+  chain-impl-Chain-T-get_mut-unreachable!abort-allowed _ known _ =
+      let (item, held) = known.requires.full in
+      let is = item_is known.fields_of-self.nodes known.args.node known.element-value.value item
+          (grind_qf only (known.deref_mut-item.ensures, known.element-value.is))
+          (ap (λ l. get_elem? l known.args.node) (sym known.fields_of-self.is) ∙ held) in
+      absurd (grind only (is, known.in-None.is))
+
+  pub chain-impl-Chain-T-get-returns : chain-impl-Chain-T-get-returns-goal {𝓁}
+  chain-impl-Chain-T-get-returns _ known =
+      ap (λ l. get_elem? l known.args.node) known.fields_of-self.is
+        ∙ read_item known.fields_of-self.nodes known.args.node known.element-value.value (grind_qf only (known.deref-item.ensures, known.element-value.is))
+        ∙ ap some known.in-Some.is
+
+  pub chain-impl-Chain-T-get_mut-invariant_of-self : chain-impl-Chain-T-get_mut-invariant_of-self-goal {𝓁}
+  chain-impl-Chain-T-get_mut-invariant_of-self _ known =
+      let there : get_elem? known.fields_of-self.nodes known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref_mut-item.ensures, known.element-value.is) in
+      let it = wrote known.element-value.value (some known.borrow-item-in-Some.new) there
+          (grind_qf only (known.deref_mut-item.ensures, known.end-value, known.end-value-2)) in
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      let fulls = λ (k : ℕ). it.fulls k ∙ still_full (full known.fields_of-self.nodes) known.args.node held k in
+      record {
+        linked = relinked fulls (omega it.count) it.prevs it.nexts known.invariant_of-self.linked;
+        spare = respare it.count fulls known.invariant_of-self.spare;
+      }
+
+  pub chain-impl-Chain-T-get_mut-returns : chain-impl-Chain-T-get_mut-returns-goal {𝓁}
+  chain-impl-Chain-T-get_mut-returns _ known =
+      let there : get_elem? known.fields_of-self.nodes known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref_mut-item.ensures, known.element-value.is) in
+      let it = wrote known.element-value.value (some known.borrow-item-in-Some.new) there
+          (grind_qf only (known.deref_mut-item.ensures, known.end-value, known.end-value-2)) in
+      ( ap (λ l. get_elem? l known.args.node) known.fields_of-self.is
+        ∙ read_item known.fields_of-self.nodes known.args.node known.element-value.value there
+        ∙ ap some known.in-Some.is
+      , known.end-self ∙ it.are ∙ ap (λ l. set l known.args.node (some known.borrow-item-in-Some.new)) (sym known.fields_of-self.is) )
+
+  pub chain-impl-Chain-T-put-link-requires-clause-linked : chain-impl-Chain-T-put-link-requires-clause-linked-goal {𝓁}
+  chain-impl-Chain-T-put-link-requires-clause-linked _ known =
+      let it : Filled known.fields_of-self.nodes known.match-pop.self-nodes known.borrow-pop.new known.match-pop.node known.args.item =
+          elim known.match-pop.branch [
+            | inl way ↦ popped way.element-value.value known.args.item
+              (ap some way.node-is ∙ sym way.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
+              (grind_qf only (way.deref_mut.ensures, way.element-value.is, way.node-is))
+              (grind_qf only (way.deref_mut.ensures, way.end-value, way.node-is, way.self-nodes-is)) known.invariant_of-self.spare
+            | inr way ↦ pushed known.args.item (known.pop.ensures.some way.in-None.is) known.pop.ensures.rest
+              (grind_qf only (way.node-is, way.node.is, way.len.ensures, way.self-nodes-is))
+              (grind_qf only (way.self-nodes-is, way.push.ensures)) known.invariant_of-self.spare
+          ] in
+      ( full known.fields_of-self.nodes, it.empty
+      , relinked (λ _. refl) it.longer it.prevs it.nexts known.invariant_of-self.linked )
+
+  pub chain-impl-Chain-T-put-invariant_of-self : chain-impl-Chain-T-put-invariant_of-self-goal {𝓁}
+  chain-impl-Chain-T-put-invariant_of-self _ known =
+      let it : Filled known.fields_of-self.nodes known.match-pop.self-nodes known.borrow-pop.new known.match-pop.node known.args.item =
+          elim known.match-pop.branch [
+            | inl way ↦ popped way.element-value.value known.args.item
+              (ap some way.node-is ∙ sym way.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
+              (grind_qf only (way.deref_mut.ensures, way.element-value.is, way.node-is))
+              (grind_qf only (way.deref_mut.ensures, way.end-value, way.node-is, way.self-nodes-is)) known.invariant_of-self.spare
+            | inr way ↦ pushed known.args.item (known.pop.ensures.some way.in-None.is) known.pop.ensures.rest
+              (grind_qf only (way.node-is, way.node.is, way.len.ensures, way.self-nodes-is))
+              (grind_qf only (way.self-nodes-is, way.push.ensures)) known.invariant_of-self.spare
+          ] in
+      let same = known.link.ensures.same in
+      let fulls = same_full known.borrow-link.new known.match-pop.self-nodes same.0 in
+      let linked = known.link.ensures.linked (full known.fields_of-self.nodes) it.empty
+          (relinked (λ _. refl) it.longer it.prevs it.nexts known.invariant_of-self.linked) in
+      record {
+        linked = relinked (λ k. fulls k ∙ it.fulls k) omega (λ _. refl) (λ _. refl) linked;
+        spare = respare same.1 fulls it.spare;
+      }
+
+  pub chain-impl-Chain-T-put-returns-clause-empty : chain-impl-Chain-T-put-returns-clause-empty-goal {𝓁}
+  chain-impl-Chain-T-put-returns-clause-empty _ known held =
+      let it : Filled known.fields_of-self.nodes known.match-pop.self-nodes known.borrow-pop.new known.match-pop.node known.args.item =
+          elim known.match-pop.branch [
+            | inl way ↦ popped way.element-value.value known.args.item
+              (ap some way.node-is ∙ sym way.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
+              (grind_qf only (way.deref_mut.ensures, way.element-value.is, way.node-is))
+              (grind_qf only (way.deref_mut.ensures, way.end-value, way.node-is, way.self-nodes-is)) known.invariant_of-self.spare
+            | inr way ↦ pushed known.args.item (known.pop.ensures.some way.in-None.is) known.pop.ensures.rest
+              (grind_qf only (way.node-is, way.node.is, way.len.ensures, way.self-nodes-is))
+              (grind_qf only (way.self-nodes-is, way.push.ensures)) known.invariant_of-self.spare
+          ] in
+      grind only (it.empty, is_full known.fields_of-self.nodes known.match-pop.node
+        (subst (λ l. IsFull l known.match-pop.node) known.fields_of-self.is held))
+
+  pub chain-impl-Chain-T-put-returns-clause-puts : chain-impl-Chain-T-put-returns-clause-puts-goal {𝓁}
+  chain-impl-Chain-T-put-returns-clause-puts _ known =
+      let it : Filled known.fields_of-self.nodes known.match-pop.self-nodes known.borrow-pop.new known.match-pop.node known.args.item =
+          elim known.match-pop.branch [
+            | inl way ↦ popped way.element-value.value known.args.item
+              (ap some way.node-is ∙ sym way.in-Some.is ∙ known.pop.ensures.last) known.pop.ensures.rest
+              (grind_qf only (way.deref_mut.ensures, way.element-value.is, way.node-is))
+              (grind_qf only (way.deref_mut.ensures, way.end-value, way.node-is, way.self-nodes-is)) known.invariant_of-self.spare
+            | inr way ↦ pushed known.args.item (known.pop.ensures.some way.in-None.is) known.pop.ensures.rest
+              (grind_qf only (way.node-is, way.node.is, way.len.ensures, way.self-nodes-is))
+              (grind_qf only (way.self-nodes-is, way.push.ensures)) known.invariant_of-self.spare
+          ] in
+      subst (λ l. IsPut l known.match-pop.node known.args.item known.args.self.new) (sym known.fields_of-self.is)
+        (subst (IsPut (items known.fields_of-self.nodes) known.match-pop.node known.args.item)
+          (sym (known.end-self ∙ known.link.ensures.same.0)) it.puts)
+
+  pub chain-impl-Chain-T-move_to-unlink-ends-requires-clause-linked : chain-impl-Chain-T-move_to-unlink-ends-requires-clause-linked-goal {𝓁}
+  chain-impl-Chain-T-move_to-unlink-ends-requires-clause-linked _ known =
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      (full known.fields_of-self.nodes, held, known.invariant_of-self.linked)
+
+  pub chain-impl-Chain-T-take-unlink-ends-requires-clause-linked : chain-impl-Chain-T-take-unlink-ends-requires-clause-linked-goal {𝓁}
+  chain-impl-Chain-T-take-unlink-ends-requires-clause-linked _ known =
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      (full known.fields_of-self.nodes, held, known.invariant_of-self.linked)
+
+  pub chain-impl-Chain-T-move_to-link-requires-clause-inside : chain-impl-Chain-T-move_to-link-requires-clause-inside-goal {𝓁}
+  chain-impl-Chain-T-move_to-link-requires-clause-inside _ known =
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      omega (inside known.fields_of-self.nodes known.args.node held, known.unlink-ends.ensures.same.1)
+
+  pub chain-impl-Chain-T-move_to-link-requires-clause-linked : chain-impl-Chain-T-move_to-link-requires-clause-linked-goal {𝓁}
+  chain-impl-Chain-T-move_to-link-requires-clause-linked _ known =
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      let apart = known.unlink-ends.ensures.linked (full known.fields_of-self.nodes) held known.invariant_of-self.linked in
+      ( without (full known.fields_of-self.nodes) known.args.node
+      , is_out (full known.fields_of-self.nodes) known.args.node, apart )
+
+  pub chain-impl-Chain-T-move_to-invariant_of-self : chain-impl-Chain-T-move_to-invariant_of-self-goal {𝓁}
+  chain-impl-Chain-T-move_to-invariant_of-self _ known =
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      let apart = known.unlink-ends.ensures.linked (full known.fields_of-self.nodes) held known.invariant_of-self.linked in
+      let now = full known.fields_of-self.nodes in
+      let count = known.link.ensures.same.1 ∙ known.unlink-ends.ensures.same.1 in
+      let fulls = same_full known.borrow-link.new known.fields_of-self.nodes
+          (known.link.ensures.same.0 ∙ known.unlink-ends.ensures.same.0) in
+      record {
+        linked = relinked (λ k. fulls k ∙ back_in now known.args.node held k) omega (λ _. refl) (λ _. refl)
+          (known.link.ensures.linked (without now known.args.node) (is_out now known.args.node) apart);
+        spare = respare count fulls known.invariant_of-self.spare;
+      }
+
+  pub chain-impl-Chain-T-take-in_bounds-value : chain-impl-Chain-T-take-in_bounds-value-goal {𝓁}
+  chain-impl-Chain-T-take-in_bounds-value _ known =
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      let low : known.args.node < length known.borrow-unlink.new =
+          omega (inside known.fields_of-self.nodes known.args.node held, known.unlink-ends.ensures.same.1) in
+      grind_qf only (low, known.deref_mut.ensures)
+
+  pub chain-impl-Chain-T-take-unreachable!abort-allowed : chain-impl-Chain-T-take-unreachable!abort-allowed-goal {𝓁}
+  chain-impl-Chain-T-take-unreachable!abort-allowed _ known _ =
+      let there : get_elem? known.borrow-unlink.new known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref_mut.ensures, known.element-value.is) in
+      let (item, held) = known.requires.full in
+      let is = item_is known.borrow-unlink.new known.args.node known.element-value.value item there
+          (ap (λ l. get_elem? l known.args.node) (known.unlink-ends.ensures.same.0 ∙ sym known.fields_of-self.is) ∙ held) in
+      absurd (grind only (is, known.in-None.is, known.take-item.ensures))
+
+  pub chain-impl-Chain-T-take-invariant_of-self : chain-impl-Chain-T-take-invariant_of-self-goal {𝓁}
+  chain-impl-Chain-T-take-invariant_of-self _ known =
+      let held = (is_full known.fields_of-self.nodes known.args.node (subst (λ l. IsFull l known.args.node) known.fields_of-self.is known.requires.full)) in
+      let apart = known.unlink-ends.ensures.linked (full known.fields_of-self.nodes) held known.invariant_of-self.linked in
+      let there : get_elem? known.borrow-unlink.new known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref_mut.ensures, known.element-value.is) in
+      let it = wrote known.element-value.value none there
+          (grind_qf only (known.deref_mut.ensures, known.end-value, known.take-item.ensures)) in
+      let old = known.fields_of-self.nodes in
+      let count = it.count ∙ known.unlink-ends.ensures.same.1 in
+      let fulls : (k : ℕ) → full known.borrow-deref_mut.new k ≡ without (full old) known.args.node k =
+          λ k. it.fulls k ∙ grind_qf only (same_full known.borrow-unlink.new old known.unlink-ends.ensures.same.0 k) in
+      record {
+        linked = relinked fulls (omega it.count) it.prevs it.nexts apart;
+        spare = subst (Spare known.borrow-deref_mut.new) (sym known.push.ensures.value)
+          (spare_more known.fields_of-self.free (inside old known.args.node held) held count fulls known.invariant_of-self.spare);
+      }
+
+  pub chain-impl-Chain-T-take-returns-clause-gives : chain-impl-Chain-T-take-returns-clause-gives-goal {𝓁}
+  chain-impl-Chain-T-take-returns-clause-gives _ known =
+      let there : get_elem? known.borrow-unlink.new known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref_mut.ensures, known.element-value.is) in
+      ap (λ l. get_elem? l known.args.node) (known.fields_of-self.is ∙ sym known.unlink-ends.ensures.same.0)
+        ∙ read_item known.borrow-unlink.new known.args.node known.element-value.value there
+        ∙ grind only (known.take-item.ensures, known.in-Some.is)
+
+  pub chain-impl-Chain-T-take-returns-clause-leaves : chain-impl-Chain-T-take-returns-clause-leaves-goal {𝓁}
+  chain-impl-Chain-T-take-returns-clause-leaves _ known =
+      let there : get_elem? known.borrow-unlink.new known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref_mut.ensures, known.element-value.is) in
+      let it = wrote known.element-value.value none there
+          (grind_qf only (known.deref_mut.ensures, known.end-value, known.take-item.ensures)) in
+      known.end-self ∙ it.are
+        ∙ ap (λ l. set l known.args.node none) (known.unlink-ends.ensures.same.0 ∙ sym known.fields_of-self.is)
+
+  pub chain-set_prev-returns-clause-prevs : chain-set_prev-returns-clause-prevs-goal {𝓁}
+  chain-set_prev-returns-clause-prevs _ known =
+      read prev_in known.args.nodes.old known.args.nodes.new known.args.node (put_prev known.element-value.value known.args.prev) known.requires
+        (grind_qf only (known.deref_mut.ensures, known.end-value))
+
+  pub chain-set_prev-returns-clause-nexts : chain-set_prev-returns-clause-nexts-goal {𝓁}
+  chain-set_prev-returns-clause-nexts _ known =
+      unread next_in known.args.nodes.old known.args.nodes.new known.args.node known.element-value.value
+        (put_prev known.element-value.value known.args.prev)
+        (grind_qf only (known.deref_mut.ensures, known.element-value.is)) refl
+        (grind_qf only (known.deref_mut.ensures, known.end-value))
+
+  pub chain-set_prev-returns-clause-same : chain-set_prev-returns-clause-same-goal {𝓁}
+  chain-set_prev-returns-clause-same _ known =
+      same_items known.args.nodes.old known.args.nodes.new known.args.node known.element-value.value (put_prev known.element-value.value known.args.prev)
+        (grind_qf only (known.deref_mut.ensures, known.element-value.is))
+        (grind_qf only (known.deref_mut.ensures, known.end-value)) refl
+
+  pub chain-set_next-returns-clause-nexts : chain-set_next-returns-clause-nexts-goal {𝓁}
+  chain-set_next-returns-clause-nexts _ known =
+      read next_in known.args.nodes.old known.args.nodes.new known.args.node (put_next known.element-value.value known.args.next) known.requires
+        (grind_qf only (known.deref_mut.ensures, known.end-value))
+
+  pub chain-set_next-returns-clause-prevs : chain-set_next-returns-clause-prevs-goal {𝓁}
+  chain-set_next-returns-clause-prevs _ known =
+      unread prev_in known.args.nodes.old known.args.nodes.new known.args.node known.element-value.value
+        (put_next known.element-value.value known.args.next)
+        (grind_qf only (known.deref_mut.ensures, known.element-value.is)) refl
+        (grind_qf only (known.deref_mut.ensures, known.end-value))
+
+  pub chain-set_next-returns-clause-same : chain-set_next-returns-clause-same-goal {𝓁}
+  chain-set_next-returns-clause-same _ known =
+      same_items known.args.nodes.old known.args.nodes.new known.args.node known.element-value.value (put_next known.element-value.value known.args.next)
+        (grind_qf only (known.deref_mut.ensures, known.element-value.is))
+        (grind_qf only (known.deref_mut.ensures, known.end-value)) refl
+
+  pub chain-link_front-returns-else-ends-clause-linked : chain-link_front-returns-else-ends-clause-linked-goal {𝓁}
+  chain-link_front-returns-else-ends-clause-linked _ known =
+      linked_front (known.set_next.ensures.same.1 ∙ known.set_prev.ensures.same.1) known.requires.inside
+        (λ k. grind_qf only (known.set_next.ensures.prevs k, known.set_prev.ensures.prevs k, (no_ends known.in-None.is k).0))
+        (λ k. grind_qf only (known.set_next.ensures.nexts k, known.set_prev.ensures.nexts k, ap front_of known.in-None.is))
+        refl (or_none known.args.node (ap back_of known.in-None.is))
+
+  pub chain-link_front-returns-clause-linked : chain-link_front-returns-clause-linked-goal {𝓁}
+  chain-link_front-returns-clause-linked _ known =
+      linked_front (known.set_prev-2.ensures.same.1 ∙ known.set_next-2.ensures.same.1 ∙ known.set_prev.ensures.same.1) known.requires.inside
+        (λ k. grind_qf only (known.set_prev-2.ensures.prevs k, known.set_next-2.ensures.prevs k, known.set_prev.ensures.prevs k, (the_ends known.in-Some.is k).0))
+        (λ k. grind_qf only (known.set_prev-2.ensures.nexts k, known.set_next-2.ensures.nexts k, known.set_prev.ensures.nexts k, ap front_of known.in-Some.is))
+        refl (or_some known.args.node (ap back_of known.in-Some.is))
+
+  pub chain-link_back-returns-else-ends-clause-linked : chain-link_back-returns-else-ends-clause-linked-goal {𝓁}
+  chain-link_back-returns-else-ends-clause-linked _ known =
+      linked_back (known.set_prev.ensures.same.1 ∙ known.set_next.ensures.same.1) known.requires.inside
+        (λ k. grind_qf only (known.set_prev.ensures.prevs k, known.set_next.ensures.prevs k, ap back_of known.in-None.is))
+        (λ k. grind_qf only (known.set_prev.ensures.nexts k, known.set_next.ensures.nexts k, (no_ends known.in-None.is k).1))
+        (or_none known.args.node (ap front_of known.in-None.is)) refl
+
+  pub chain-link_back-returns-clause-linked : chain-link_back-returns-clause-linked-goal {𝓁}
+  chain-link_back-returns-clause-linked _ known =
+      linked_back (known.set_next-2.ensures.same.1 ∙ known.set_prev-2.ensures.same.1 ∙ known.set_next.ensures.same.1) known.requires.inside
+        (λ k. grind_qf only (known.set_next-2.ensures.prevs k, known.set_prev-2.ensures.prevs k, known.set_next.ensures.prevs k, ap back_of known.in-Some.is))
+        (λ k. grind_qf only (known.set_next-2.ensures.nexts k, known.set_prev-2.ensures.nexts k, known.set_next.ensures.nexts k, (the_ends known.in-Some.is k).1))
+        (or_some known.args.node (ap front_of known.in-Some.is)) refl
+
+  pub chain-unlink-returns-clause-linked : chain-unlink-returns-clause-linked-goal {𝓁}
+  chain-unlink-returns-clause-linked _ known =
+      let at_node : get_elem? known.args.nodes.old known.args.node ≡ some known.element-value.value =
+          grind_qf only (known.deref-prev.ensures, known.element-value.is) in
+      let at_node-2 : get_elem? known.args.nodes.old known.args.node ≡ some known.element-value-2.value =
+          grind_qf only (known.deref-next.ensures, known.element-value-2.is) in
+      let before : prev_of known.args.nodes.old known.args.node ≡ known.element-value.value.prev = ap prev_in at_node in
+      let behind : next_of known.args.nodes.old known.args.node ≡ known.element-value-2.value.next = ap next_in at_node-2 in
+      let first : Relinked known.args.nodes.old known.after-match-prev.nodes known.element-value.value.prev known.element-value-2.value.next =
+          elim known.after-match-prev.branch [
+            | inl way ↦ relink way.in-Some.is way.nodes-is way.set_next.ensures.prevs way.set_next.ensures.nexts way.set_next.ensures.same.1
+            | inr way ↦ unrelink way.in-None.is way.nodes-is
+          ] in
+      let second : Relinked-2 known.after-match-prev.nodes known.args.nodes.new known.element-value-2.value.next known.element-value.value.prev =
+          elim known.after-match-next.branch [
+            | inl way ↦ relink-2 way.in-Some-next.is refl way.set_prev.ensures.prevs way.set_prev.ensures.nexts way.set_prev.ensures.same.1
+            | inr way ↦ unrelink-2 way.in-None-next.is way.end-nodes
+          ] in
+      left_out (second.2 ∙ first.2)
+        (λ k. second.0 k ∙ grind_qf only (first.0 k, before, behind))
+        (λ k. second.1 k ∙ first.1 k ∙ grind_qf only (before, behind))
+        (known.ends_without.ensures.front ∙ grind_qf only (before, behind, ap front_of known.in-Some-ends.is))
+        (known.ends_without.ensures.back ∙ grind_qf only (before, behind, ap back_of known.in-Some-ends.is))

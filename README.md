@@ -826,15 +826,15 @@ What differs from `moq-net`:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 57,424 | 7,438 | −87% |
-| 1 of 64 B | 64 | 1,566,682 | 79,555 | −95% |
-| 1 of 64 B | 512 | 12,338,663 | 578,194 | −95% |
-| 30 of 64 B | 1 | 190,178 | 37,697 | −80% |
-| 30 of 64 B | 64 | 5,317,617 | 948,075 | −82% |
-| 30 of 64 B | 512 | 41,053,276 | 7,408,017 | −82% |
-| 30 of 1200 B | 1 | 178,255 | 38,410 | −78% |
-| 30 of 1200 B | 64 | 5,304,150 | 947,979 | −82% |
-| 30 of 1200 B | 512 | 40,795,535 | 7,403,245 | −82% |
+| 1 of 64 B | 1 | 57,424 | 7,470 | −87% |
+| 1 of 64 B | 64 | 1,566,682 | 79,587 | −95% |
+| 1 of 64 B | 512 | 12,338,663 | 578,226 | −95% |
+| 30 of 64 B | 1 | 190,178 | 38,631 | −80% |
+| 30 of 64 B | 64 | 5,317,617 | 949,009 | −82% |
+| 30 of 64 B | 512 | 41,053,276 | 7,408,951 | −82% |
+| 30 of 1200 B | 1 | 178,255 | 39,475 | −78% |
+| 30 of 1200 B | 64 | 5,304,150 | 949,042 | −82% |
+| 30 of 1200 B | 512 | 40,795,535 | 7,404,314 | −82% |
 
 These don't do the same work. `moq-net` judges a reader by timestamps, and locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. For threads there would be [one engine each](quest/m5/per-worker-engines-spike.md).
 

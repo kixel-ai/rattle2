@@ -24,6 +24,7 @@ fn moq_net_agrees() {
             "record" => moq_model::record_cases,
             "expiry" => moq_model::expiry_cases,
             "pace" => moq_model::pace_cases,
+            "waking" => moq_model::waking_cases,
             other => panic!("{other} is new"),
         };
         assert_eq!(function(&bytes).to_string(), answer, "{line}");

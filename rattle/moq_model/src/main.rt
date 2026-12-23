@@ -8,6 +8,7 @@ mod pacing;
 mod reader;
 mod script;
 mod tables;
+mod waking;
 
 use moq_data::flate::{Did, Next, Output, Refused};
 
@@ -171,6 +172,11 @@ pub fn pace(bytes: &[u8]) -> Trace {
     Trace { bytes: pacing::pace(bytes) }
 }
 
+/// Runs the script on `waking.rt`.
+pub fn waking(bytes: &[u8]) -> Trace {
+    Trace { bytes: waking::waking(bytes) }
+}
+
 /// Folds bytes into a hash.
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
     let mut hash = hash;
@@ -206,6 +212,10 @@ pub fn expiry_cases(bytes: &[u8]) -> u64 {
 
 pub fn pace_cases(bytes: &[u8]) -> u64 {
     mix(1, pace(bytes).bytes())
+}
+
+pub fn waking_cases(bytes: &[u8]) -> u64 {
+    mix(1, waking(bytes).bytes())
 }
 
 /// Copies a frame through [`Inflated`], in steps that the bytes pick, as a codec that compresses nothing.
@@ -264,6 +274,6 @@ fn main() -> u8 {
     let bytes = [6, 13, 3, 1, 2, 0];
     let tables = hashed_cases(&bytes) ^ sorted_cases(&bytes) ^ peer_cases(&bytes);
     let reader = delivered_cases(&bytes) ^ skips_cases(&bytes) ^ record_cases(&bytes);
-    let pacing = expiry_cases(&bytes) ^ pace_cases(&bytes) ^ flate_cases(&bytes);
+    let pacing = waking_cases(&bytes) ^ expiry_cases(&bytes) ^ pace_cases(&bytes) ^ flate_cases(&bytes);
     if tables ^ reader ^ pacing == 0 { 1 } else { 0 }
 }

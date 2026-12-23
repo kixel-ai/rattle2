@@ -14,6 +14,7 @@ pub mod ordered;
 pub mod seeds;
 pub mod shrink;
 pub mod slots;
+pub mod waiters;
 pub mod wake;
 pub mod weak_cache;
 pub mod window;

@@ -65,10 +65,6 @@ impl<T: Drop> Slots<T> {
         self.slots.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
-    }
-
     /// The values and their keys, the oldest first.
     pub fn iter(&self) -> btree_map::Iter<'_, u64, T>
         ensures ends { result.len < 2 ^ 64 }

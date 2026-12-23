@@ -2,7 +2,7 @@
 //!
 //! Where moq-net shares something with its cache or wakes a task, this has the part of it that shows in an answer.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
 use std::time::Duration;
 
@@ -12,10 +12,13 @@ use moq_data::by_id::ById;
 use moq_data::ordered::Ordered;
 use moq_data::seeds::SeededState;
 use moq_data::slots::Slots;
+use moq_data::bytes::IntoBytes;
+use moq_data::waiters::Waiting;
+use moq_data::wake::{Idle, Learning, Queued, Submissions};
 use moq_data::weak_cache::{Probe, WeakCache};
 use moq_data::window::WindowMap;
-use moq_pace::expiry::{Waiting, Wakes};
-use moq_pace::pace::{Pace, ReceiveWindow};
+use moq_pace::expiry::Wakes;
+use moq_pace::pace::{News, Pace, ReceiveWindow, Unread};
 use moq_record::account::{Account, accrue};
 use moq_record::budget::Budget;
 use moq_record::cover::Cover;
@@ -895,6 +898,23 @@ impl Tasks {
     fn waiter(&self, task: u8) -> u64 {
         self.rounds[(task % 8) as usize].wrapping_mul(8).wrapping_add((task % 8) as u64)
     }
+
+    /// All that the task waits for goes, without a word.
+    fn leave(&mut self, task: u8) {
+        let round = &mut self.rounds[(task % 8) as usize];
+        *round = round.wrapping_add(1);
+    }
+
+    /// Which tasks are woken, as bits.
+    fn woken(&self, waiters: Vec<u64>) -> u64 {
+        let mut tasks = 0;
+        for waiter in waiters {
+            if self.is_parked(&waiter) {
+                tasks |= 1_u64 << (waiter % 8);
+            }
+        }
+        tasks
+    }
 }
 
 impl Waiting<u64> for Tasks {
@@ -915,26 +935,13 @@ impl Parked {
         Parked { it: Wakes::new(), tasks: Tasks { rounds: [0; 8] } }
     }
 
-    /// The task's reads all go, without a word.
     pub fn leave(&mut self, task: u8) {
-        let round = &mut self.tasks.rounds[(task % 8) as usize];
-        *round = round.wrapping_add(1);
-    }
-
-    /// Which tasks are woken, as bits.
-    fn woken(&self, waiters: Vec<u64>) -> u64 {
-        let mut tasks = 0;
-        for waiter in waiters {
-            if self.tasks.is_parked(&waiter) {
-                tasks |= 1_u64 << (waiter % 8);
-            }
-        }
-        tasks
+        self.tasks.leave(task);
     }
 
     pub fn presented(&mut self, micros: u64) -> u64 {
         let woken = self.it.presented(Timestamp::from_micros(micros).unwrap_or(Timestamp::unscaled(0)));
-        self.woken(woken)
+        self.tasks.woken(woken)
     }
 
     pub fn watch_deadline(&mut self, micros: u64, budget: Duration, task: u8) {
@@ -952,11 +959,11 @@ impl Parked {
 
     pub fn release_wall(&mut self, now: Instant) -> u64 {
         let woken = self.it.release_wall(now);
-        self.woken(woken)
+        self.tasks.woken(woken)
     }
 
     pub fn watch_landing(&mut self, key: u64, task: u8) -> bool {
-        self.it.watch_landing(key, self.tasks.waiter(task))
+        self.it.watch_landing(key, self.tasks.waiter(task), &self.tasks)
     }
 
     pub fn watch_held(&mut self, key: u64, task: u8) {
@@ -969,21 +976,26 @@ impl Parked {
 
     pub fn arrived(&mut self, first: u64, last: u64) -> u64 {
         let woken = self.it.arrived(first, last);
-        self.woken(woken)
+        self.tasks.woken(woken)
     }
 
     pub fn landed(&mut self, below: Option<u64>, key: u64, oldest: u64) -> u64 {
         let woken = self.it.landed(below, key, oldest);
-        self.woken(woken)
+        self.tasks.woken(woken)
     }
 
     pub fn wake_all(&mut self) -> u64 {
         let woken = self.it.wake_all();
-        self.woken(woken)
+        self.tasks.woken(woken)
     }
 
     pub fn indexed(&self) -> (usize, usize) {
         self.it.indexed()
+    }
+
+    /// Whether more wait for one group than 8 tasks can explain, with as many that left.
+    pub fn is_crowded(&self) -> bool {
+        self.it.crowd() > 16
     }
 }
 
@@ -992,21 +1004,55 @@ impl Parked {
 pub struct Group {
     it: Pace<u8>,
     readers: [Option<u64>; 4],
+    /// Whether anyone hears of the reports.
+    reports: bool,
+    window: Option<Unread>,
+    took: bool,
 }
 
+/// What a group's first frame costs beside its bytes.
+const ENTRY_HEAP: u64 = 129;
+
 impl Group {
-    pub fn new() -> Group {
-        Group { it: Pace::new(false), readers: [None; 4] }
+    pub fn new(reports: bool) -> Group {
+        Group { it: Pace::new(reports), readers: [None; 4], reports, window: None, took: false }
+    }
+
+    /// The window as the group last reported it, and whether it reported a read, since the last call.
+    pub fn reported(&mut self) -> (Option<(usize, u64, u64)>, bool) {
+        let took = self.took;
+        self.took = false;
+        match std::mem::replace(&mut self.window, None) {
+            Some(Unread { readers, written, front }) => (Some((readers, written, front)), took),
+            None => (None, took),
+        }
+    }
+
+    fn report(&mut self) {
+        if self.reports {
+            self.window = Some(self.it.snapshot(ENTRY_HEAP));
+        }
+    }
+
+    /// Whether the writer is woken.
+    fn heard(&mut self, news: News<u8>) -> bool {
+        if news.window {
+            self.report();
+        }
+        self.took = self.took || news.took;
+        news.writer.is_some()
     }
 
     pub fn join(&mut self, reader: u8, at: usize, tick: u64) {
         self.leave(reader);
         self.readers[(reader % 4) as usize] = self.it.join(at as u64, tick);
+        self.report();
     }
 
     pub fn leave(&mut self, reader: u8) {
         if let Some(key) = self.readers[(reader % 4) as usize] {
             self.it.leave(key);
+            self.report();
         }
         self.readers[(reader % 4) as usize] = None;
     }
@@ -1028,21 +1074,31 @@ impl Group {
         self.it.slowest()
     }
 
-    /// Whether the writer is woken.
     pub fn took(&mut self, end: u64) -> bool {
-        self.it.took(end).writer.is_some()
+        let news = self.it.took(end);
+        self.heard(news)
     }
 
     pub fn took_committed(&mut self) -> bool {
-        self.it.took_committed().writer.is_some()
+        let news = self.it.took_committed();
+        self.heard(news)
     }
 
     pub fn commit(&mut self, cost: u64) -> u64 {
-        self.it.commit(cost).0
+        let (end, window) = self.it.commit(cost);
+        if window {
+            self.report();
+        }
+        end
     }
 
     pub fn shed(&mut self, end: u64) -> bool {
-        self.it.shed(end).writer.is_some()
+        let news = self.it.shed(end);
+        self.heard(news)
+    }
+
+    pub fn retake(&mut self) {
+        self.took = self.took || self.it.retake();
     }
 
     pub fn park(&mut self) -> u64 {
@@ -1065,9 +1121,13 @@ impl Group {
         self.it.room(partial, window, owed)
     }
 
-    pub fn paces(&mut self, window: u64) -> (bool, u64) {
+    pub fn paces(&mut self, window: u64, reports: bool) -> (bool, u64) {
         let before = (self.it.paces(), self.it.window());
-        self.it.start(false);
+        self.it.start(reports);
+        if reports {
+            self.reports = true;
+            self.report();
+        }
         self.it.pace_at(window);
         before
     }
@@ -1081,18 +1141,28 @@ pub fn receive_window(stream: Option<u64>, connection: Option<u64>) -> u64 {
 }
 
 /// What a run costs in a record and in the skips, how far a local writer goes ahead, and the sizes of the codec's buffers.
-pub fn constants() -> [u64; 5] {
+pub fn constants() -> [u64; 6] {
     [
         moq_record::record::RUN_OVERHEAD,
         moq_record::skips::RUN_OVERHEAD,
         moq_pace::pace::LOCAL,
         moq_data::flate::SEGMENT as u64,
         moq_data::flate::CHUNK as u64,
+        ENTRY_HEAP,
     ]
 }
 
 pub fn bound(len: u64) -> u64 {
     moq_data::flate::bound(len)
+}
+
+/// What a buffer of its own becomes, and a borrowed one.
+pub fn owned(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    (bytes.to_vec().into_bytes(), bytes.into_bytes())
+}
+
+pub fn jitter(hash: u64) -> Duration {
+    moq_data::clock::jitter(hash)
 }
 
 /// `EPOCH` is the start of 2020.
@@ -1106,4 +1176,194 @@ pub fn instant(nanos: u64) -> Instant {
 
 pub fn nanos(at: Instant) -> u64 {
     at.to_nanos()
+}
+
+// ---- Who is woken
+
+/// A read behind an early exit, by one of two tasks, of something that wakes those who registered on it.
+#[derive(Drop)]
+pub struct Gate {
+    idle: Option<Idle<u8, u8>>,
+    /// Whether the gate's own waiter is registered.
+    registered: bool,
+    woken: u64,
+}
+
+impl Gate {
+    pub fn new() -> Gate {
+        Gate { idle: None, registered: false, woken: 0 }
+    }
+
+    fn wakes(&mut self, task: Option<u8>) {
+        if let Some(task) = task {
+            self.woken |= 1_u64 << (task % 2);
+        }
+    }
+
+    /// Whether it had to read. The thing may change while it does.
+    pub fn read(&mut self, key: u8, task: u8, pending: bool, changes: bool) -> bool {
+        if Idle::parked(&self.idle, key, task) {
+            return false;
+        }
+        if !Idle::start(&mut self.idle, task) {
+            self.registered = false;
+        }
+        self.registered = true;
+        if changes {
+            self.change();
+        }
+        Idle::finish(&mut self.idle, key, pending);
+        true
+    }
+
+    pub fn change(&mut self) {
+        if self.registered {
+            self.registered = false;
+            let task = Idle::wake(&mut self.idle);
+            self.wakes(task);
+        }
+    }
+
+    pub fn disarm(&mut self) {
+        Idle::disarm(&mut self.idle);
+    }
+
+    pub fn reopen(&mut self) {
+        let task = Idle::reopen(&mut self.idle);
+        self.wakes(task);
+    }
+
+    /// The tasks that were woken since the last call.
+    pub fn woken(&mut self) -> u64 {
+        std::mem::replace(&mut self.woken, 0)
+    }
+}
+
+/// An answer that 8 tasks wait for. `None` is that the request was given up.
+#[derive(Drop)]
+pub struct Owed {
+    it: Learning<Option<u64>, u64>,
+    tasks: Tasks,
+    given_up: bool,
+}
+
+impl Owed {
+    pub fn new() -> Owed {
+        Owed { it: Learning::new(), tasks: Tasks { rounds: [0; 8] }, given_up: false }
+    }
+
+    /// The task doesn't wait any more.
+    pub fn leave(&mut self, task: u8) {
+        self.tasks.leave(task);
+    }
+
+    pub fn resolve(&mut self, answer: u64) -> u64 {
+        if self.given_up { 0 } else { self.answer(Some(answer)) }
+    }
+
+    pub fn give_up(&mut self) -> u64 {
+        self.given_up = true;
+        self.answer(None)
+    }
+
+    fn answer(&mut self, answer: Option<u64>) -> u64 {
+        let woken = self.it.resolve(answer);
+        self.tasks.woken(woken)
+    }
+
+    pub fn peek(&self) -> Option<u64> {
+        self.it.peek()?
+    }
+
+    pub fn poll(&mut self, task: u8) -> Option<Option<u64>> {
+        self.it.poll(self.tasks.waiter(task), &self.tasks)
+    }
+}
+
+/// Four keys that wait for their owner's next pass.
+#[derive(Drop)]
+pub struct Keys {
+    queued: [Queued; 4],
+    queue: VecDeque<u8>,
+}
+
+impl Keys {
+    pub fn new() -> Keys {
+        Keys { queued: [Queued::new(); 4], queue: VecDeque::new() }
+    }
+
+    pub fn wake(&mut self, key: u8) {
+        self.queued[(key % 4) as usize].wake(key % 4, &mut self.queue);
+    }
+
+    pub fn pop(&mut self) -> Option<u64> {
+        let key = self.queue.pop_front()?;
+        self.queued[(key % 4) as usize].popped();
+        Some(key as u64)
+    }
+}
+
+/// Tasks for a driver, each a number that it notes once it runs.
+#[derive(Drop)]
+pub struct Jobs {
+    it: Submissions<u64>,
+    handles: usize,
+    gone: bool,
+    cancelled: Vec<u64>,
+}
+
+impl Jobs {
+    pub fn new() -> Jobs {
+        Jobs { it: Submissions::new(), handles: 1, gone: false, cancelled: Vec::new() }
+    }
+
+    pub fn claim(&mut self) {
+        if self.it.claim() {
+            self.handles = self.handles.saturating_add(1);
+        }
+    }
+
+    pub fn release(&mut self) {
+        if self.handles > 0 {
+            self.handles -= 1;
+            self.it.release();
+        }
+    }
+
+    pub fn is_orphaned(&self) -> bool {
+        self.it.is_orphaned()
+    }
+
+    pub fn push(&mut self, job: u64) {
+        if let Err(job) = self.it.push(job) {
+            self.cancelled.push(job);
+        }
+    }
+
+    /// The jobs that ran, sorted, since kio picks an order of its own, and whether the driver ended.
+    pub fn run(&mut self) -> (Vec<u64>, bool) {
+        let mut ran = Vec::new();
+        if self.gone {
+            return (ran, true);
+        }
+        for _ in 0..usize::MAX {
+            let Some(job) = self.it.pop() else { break };
+            ran.push(job);
+        }
+        ran.sort();
+        (ran, self.it.is_done())
+    }
+
+    /// The driver goes.
+    pub fn close(&mut self) {
+        self.gone = true;
+        for job in self.it.close() {
+            self.cancelled.push(job);
+        }
+    }
+
+    /// The jobs that will never run, since the last call.
+    pub fn cancelled(&mut self) -> Vec<u64> {
+        std::mem::replace(&mut self.cancelled, Vec::new())
+    }
 }

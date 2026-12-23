@@ -67,7 +67,7 @@ pub const ROUTES: [(&str, Run, Run); 5] = [
 ];
 
 /// The same for the parts of moq-net's model.
-pub const MODEL: [(&str, Run, Run); 7] = [
+pub const MODEL: [(&str, Run, Run); 8] = [
     ("hashed", open::tables::hashed, |it| {
         moq_model::hashed(it).bytes().to_vec()
     }),
@@ -88,6 +88,9 @@ pub const MODEL: [(&str, Run, Run); 7] = [
     }),
     ("pace", open::pacing::pace, |it| {
         moq_model::pace(it).bytes().to_vec()
+    }),
+    ("waking", open::waking::waking, |it| {
+        moq_model::waking(it).bytes().to_vec()
     }),
 ];
 

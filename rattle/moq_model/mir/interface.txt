@@ -157,6 +157,10 @@ public_fn moq_model::pace {
     parameter "&[u8]"
     result "Trace" "moq_model::Trace"
 }
+public_fn moq_model::waking {
+    parameter "&[u8]"
+    result "Trace" "moq_model::Trace"
+}
 public_fn moq_model::hashed_cases {
     parameter "&[u8]"
     result "u64"
@@ -182,6 +186,10 @@ public_fn moq_model::expiry_cases {
     result "u64"
 }
 public_fn moq_model::pace_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_model::waking_cases {
     parameter "&[u8]"
     result "u64"
 }

@@ -35,3 +35,5 @@ pub mod sessions;
 pub mod tables;
 #[path = "../../../rattle/moq_wire/src/times.rt"]
 pub mod times;
+#[path = "../../../rattle/moq_model/src/waking.rt"]
+pub mod waking;

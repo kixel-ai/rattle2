@@ -5,6 +5,8 @@
 
 use std::collections::VecDeque;
 
+use crate::waiters::{Waiters, Waiting};
+
 /// An early exit for a read that parked, and that nothing woke since.
 #[derive(Drop)]
 pub struct Idle<K, W> {
@@ -67,14 +69,15 @@ impl<K: Copy + Eq + Drop, W: Copy + Eq + Drop> Idle<K, W> {
 
 /// What one request learns for the others that were sent along with it.
 #[derive(Drop)]
-pub struct Learning<T, W> {
+#[keyed_by(Ord)]
+pub struct Learning<T, W: Ord> {
     answer: Option<T>,
-    waiting: Vec<W>,
+    waiting: Waiters<W>,
 }
 
-impl<T: Clone + Drop, W: Drop> Learning<T, W> {
+impl<T: Clone + Drop, W: Ord + Copy + Drop> Learning<T, W> {
     pub fn new() -> Learning<T, W> {
-        Learning { answer: None, waiting: Vec::new() }
+        Learning { answer: None, waiting: Waiters::new() }
     }
 
     /// Only the first answer counts. Gives the tasks to wake. For a request that was given up, the answer is that it was.
@@ -82,7 +85,9 @@ impl<T: Clone + Drop, W: Drop> Learning<T, W> {
         if self.answer.is_none() {
             self.answer = Some(answer);
         }
-        std::mem::replace(&mut self.waiting, Vec::new())
+        let mut woken = Vec::new();
+        self.waiting.take(&mut woken);
+        woken
     }
 
     pub fn peek(&self) -> Option<T> {
@@ -90,9 +95,9 @@ impl<T: Clone + Drop, W: Drop> Learning<T, W> {
     }
 
     /// The answer, or else the task waits for it.
-    pub fn poll(&mut self, waiter: W) -> Option<T> {
+    pub fn poll<P: Waiting<W>>(&mut self, waiter: W, waiting: &P) -> Option<T> {
         if self.answer.is_none() {
-            self.waiting.push(waiter);
+            self.waiting.park(waiter, waiting);
         }
         self.answer.clone()
     }

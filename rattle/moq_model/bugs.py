@@ -2,7 +2,7 @@
 don't fill an account up, and don't read a frame that was shed."""
 
 # How many recorded scripts the interpreter takes. It doesn't get through more of them.
-CASES = {it: 20 for it in ("hashed", "sorted", "delivered", "skips", "record", "expiry", "pace")}
+CASES = {it: 20 for it in ("hashed", "sorted", "delivered", "skips", "record", "expiry", "pace", "waking")}
 
 # crate: a file, what to replace, by what, what Rattle says of it (the function whose goal it can't prove, and the goal or
 # the proof of ours that fails), and whose recorded inputs show it, if any do.
@@ -62,12 +62,22 @@ UNSEEN = [
     ("moq_data", "ordered.rt", "self.chain.move_to(node, front);", "self.chain.move_to(node, false);", "hashed"),
     # Looks at one entry only for each that comes, so closed ones pile up.
     ("moq_data", "weak_cache.rt", "const GC_PROBE: usize = 2;", "const GC_PROBE: usize = 1;", "hashed"),
+    # Parks a read again that was woken.
+    ("moq_data", "wake.rt", "parked == read && !idle.woken && idle.task == task", "parked == read && idle.task == task", "waking"),
+    # Never puts a key in line again.
+    ("moq_data", "wake.rt", "        self.queued = false;", "        self.queued = true;", "waking"),
+    # Lets another answer take the place of the first.
+    ("moq_data", "wake.rt", "if self.answer.is_none() {\n            self.answer = Some(answer);", "if true {\n            self.answer = Some(answer);", "waking"),
+    # Keeps the waiters that left.
+    ("moq_data", "waiters.rt", "if self.waiting.len() >= self.sweep {", "if self.waiting.len() > usize::MAX / 2 {", "expiry"),
     # Takes a report back under the budget that it was judged by.
     ("moq_record", "record.rt", "\n                        if now > judged {", "\n                        if now >= judged {", "record"),
     # Offers a group again under the same budget.
     ("moq_record", "skipped.rt", "Some(judged) => *judged < budget,", "Some(judged) => *judged <= budget,", "skips"),
     # Bills too little for a run.
     ("moq_record", "skips.rt", "const RUN_OVERHEAD: u64 = 112;", "const RUN_OVERHEAD: u64 = 96;", "skips"),
+    # Reports a read of what the group shed.
+    ("moq_pace", "pace.rt", "let took = self.reports && end > self.front;", "let took = self.reports;", "pace"),
     # Doesn't wake a read of the last group that came.
     ("moq_pace", "expiry.rt", "first, last, true, &mut woken", "first, last, false, &mut woken", "expiry"),
 ]

@@ -5,38 +5,22 @@
 
 use kio::clock::Instant;
 use moq_coding::Timestamp;
+use moq_data::waiters::{Waiters, Waiting, sweep_at};
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Included};
 use std::time::Duration;
-
-/// An index of fewer lists isn't worth sweeping.
-const SWEEP_MIN: usize = 16;
-
-/// What the caller knows of its waiters.
-pub trait Waiting<W> {
-    /// Whether the read is still parked. One that returned or was dropped tells nobody.
-    fn is_parked(&self, waiter: &W) -> bool;
-}
-
-/// How many lists an index has when it is next swept, if it has this many now. Twice as many, so the lists that were added
-/// since pay for each sweep.
-fn sweep_at(len: usize) -> usize
-    ensures { len ≤ result }
-{
-    len.saturating_mul(2).max(SWEEP_MIN)
-}
 
 /// Parked reads by a key. A read may leave without a word, so the lists that all reads have left go once there are twice as
 /// many. So N reads cost a time in N, and not in its square.
 #[derive(Drop)]
 #[keyed_by(Ord)]
-struct Swept<K: Ord, W> {
-    lists: BTreeMap<K, Vec<W>>,
+struct Swept<K: Ord, W: Ord> {
+    lists: BTreeMap<K, Waiters<W>>,
     /// How many lists there are at the next sweep.
     sweep: usize,
 }
 
-impl<K: Ord + Copy + Drop, W: Drop> Swept<K, W> {
+impl<K: Ord + Copy + Drop, W: Ord + Copy + Drop> Swept<K, W> {
     fn new() -> Swept<K, W> {
         Swept { lists: BTreeMap::new(), sweep: 0 }
     }
@@ -45,21 +29,14 @@ impl<K: Ord + Copy + Drop, W: Drop> Swept<K, W> {
         if self.lists.len() >= self.sweep {
             self.sweep(waiting);
         }
-        push(&mut self.lists, key, waiter);
+        push(&mut self.lists, key, waiter, waiting);
     }
 
     #[cold]
     fn sweep<P: Waiting<W>>(&mut self, waiting: &P) {
         let mut left = Vec::new();
         for (key, waiters) in self.lists.iter() {
-            let mut parked = false;
-            for waiter in waiters.iter() {
-                if waiting.is_parked(waiter) {
-                    parked = true;
-                    break;
-                }
-            }
-            if !parked {
+            if !waiters.is_parked(waiting) {
                 left.push(*key);
             }
         }
@@ -83,7 +60,7 @@ impl<K: Ord + Copy + Drop, W: Drop> Swept<K, W> {
                 _ => break,
             }
             if let Some((_, mut list)) = self.lists.pop_first() {
-                woken.append(&mut list);
+                list.take(woken);
             }
         }
         self.drained();
@@ -94,18 +71,29 @@ impl<K: Ord + Copy + Drop, W: Drop> Swept<K, W> {
     }
 }
 
-fn push<K: Ord + Drop, W: Drop>(lists: &mut BTreeMap<K, Vec<W>>, key: K, waiter: W) {
+fn push<K: Ord + Drop, W: Ord + Copy + Drop, P: Waiting<W>>(
+    lists: &mut BTreeMap<K, Waiters<W>>,
+    key: K,
+    waiter: W,
+    waiting: &P,
+) {
     if let Some(list) = lists.get_mut(&key) {
-        list.push(waiter);
+        list.park(waiter, waiting);
         return;
     }
-    let mut list = Vec::new();
-    list.push(waiter);
+    let mut list = Waiters::new();
+    list.park(waiter, waiting);
     lists.insert(key, list);
 }
 
 /// Takes the reads from `first` on, up to `end`, which is included if `with_end` says so.
-fn take_from<W: Drop>(lists: &mut BTreeMap<u64, Vec<W>>, first: u64, end: u64, with_end: bool, woken: &mut Vec<W>) {
+fn take_from<W: Ord + Copy + Drop>(
+    lists: &mut BTreeMap<u64, Waiters<W>>,
+    first: u64,
+    end: u64,
+    with_end: bool,
+    woken: &mut Vec<W>,
+) {
     if first > end || (first == end && !with_end) {
         return;
     }
@@ -114,7 +102,7 @@ fn take_from<W: Drop>(lists: &mut BTreeMap<u64, Vec<W>>, first: u64, end: u64, w
         let Some((key, _)) = lists.range((Included(&first), to)).next() else { break };
         let key = *key;
         if let Some(mut list) = lists.remove(&key) {
-            woken.append(&mut list);
+            list.take(woken);
         }
     }
 }
@@ -124,11 +112,12 @@ fn take_from<W: Drop>(lists: &mut BTreeMap<u64, Vec<W>>, first: u64, end: u64, w
 /// Most reads wait for the newest timestamp to reach a deadline. Only a frame that is written moves that. Others wait for the
 /// wall clock, for a newer group, or for one group to arrive.
 #[derive(Drop)]
-pub struct Wakes<W> {
+#[keyed_by(Ord)]
+pub struct Wakes<W: Ord> {
     /// By deadline in whole microseconds, so never later than it is.
     deadlines: Swept<u64, W>,
     /// By the group that is read, until a group above it lands.
-    landings: BTreeMap<u64, Vec<W>>,
+    landings: BTreeMap<u64, Waiters<W>>,
     /// The same, for a group that is held from another copy of the track. Its own group landing here ends the wait too. This
     /// copy may never have had it, so being below the oldest group here doesn't.
     held: Swept<u64, W>,
@@ -141,7 +130,7 @@ pub struct Wakes<W> {
     newest: u64,
 }
 
-impl<W: Drop> Wakes<W> {
+impl<W: Ord + Copy + Drop> Wakes<W> {
     pub fn new() -> Wakes<W> {
         Wakes {
             deadlines: Swept::new(),
@@ -204,8 +193,8 @@ impl<W: Drop> Wakes<W> {
     }
 
     /// Waits for a group above this one. Says whether one landed already, also if it is gone since.
-    pub fn watch_landing(&mut self, key: u64, waiter: W) -> bool {
-        push(&mut self.landings, key, waiter);
+    pub fn watch_landing<P: Waiting<W>>(&mut self, key: u64, waiter: W, waiting: &P) -> bool {
+        push(&mut self.landings, key, waiter, waiting);
         self.newest > key
     }
 
@@ -263,16 +252,25 @@ impl<W: Drop> Wakes<W> {
     pub fn indexed(&self) -> (usize, usize) {
         (self.deadlines.lists.len(), self.wall.lists.len())
     }
-}
 
-fn drain<K: Ord + Drop, W: Drop>(lists: &mut BTreeMap<K, Vec<W>>, woken: &mut Vec<W>) {
-    for _ in 0..lists.len() {
-        let Some((_, mut list)) = lists.pop_first() else { break };
-        woken.append(&mut list);
+    /// The most reads that wait for one group to be passed, also those that left.
+    pub fn crowd(&self) -> usize {
+        let mut most = 0;
+        for (_, list) in self.landings.iter() {
+            most = most.max(list.len());
+        }
+        most
     }
 }
 
-fn take_all<K: Ord + Copy + Drop, W: Drop>(index: &mut Swept<K, W>, woken: &mut Vec<W>) {
+fn drain<K: Ord + Drop, W: Ord + Copy + Drop>(lists: &mut BTreeMap<K, Waiters<W>>, woken: &mut Vec<W>) {
+    for _ in 0..lists.len() {
+        let Some((_, mut list)) = lists.pop_first() else { break };
+        list.take(woken);
+    }
+}
+
+fn take_all<K: Ord + Copy + Drop, W: Ord + Copy + Drop>(index: &mut Swept<K, W>, woken: &mut Vec<W>) {
     drain(&mut index.lists, woken);
     index.sweep = 0;
 }

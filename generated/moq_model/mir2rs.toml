@@ -24,6 +24,7 @@ exports = [
   "moq_model::record",
   "moq_model::expiry",
   "moq_model::pace",
+  "moq_model::waking",
   "moq_model::hashed_cases",
   "moq_model::sorted_cases",
   "moq_model::delivered_cases",
@@ -31,6 +32,7 @@ exports = [
   "moq_model::record_cases",
   "moq_model::expiry_cases",
   "moq_model::pace_cases",
+  "moq_model::waking_cases",
   "moq_model::flate_cases",
   "moq_model::peer_cases",
   "moq_model::impl-Trace::bytes",
@@ -45,6 +47,7 @@ interpreted = [
   "moq_model::record_cases",
   "moq_model::expiry_cases",
   "moq_model::pace_cases",
+  "moq_model::waking_cases",
   "moq_model::flate_cases",
   "moq_model::peer_cases",
 ]

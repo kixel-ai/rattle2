@@ -28,13 +28,6 @@ pub struct Pending {
     pub received: bool,
 }
 
-impl Pending {
-    /// What this reader decided itself.
-    pub fn own(hole: Hole) -> Pending {
-        Pending { hole, received: false }
-    }
-}
-
 /// How a reader reported a run.
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
 pub enum Report {

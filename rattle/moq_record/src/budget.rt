@@ -30,13 +30,6 @@ impl Budget {
         self.widest
     }
 
-    pub fn at(&self, key: u64) -> Duration {
-        match self.runs.get(key) {
-            Some(budget) => *budget,
-            None => self.widest,
-        }
-    }
-
     /// The keys, cut where the budget changes, lowest first.
     pub fn runs(&self, keys: &Range<u64>) -> Vec<(Range<u64>, Duration)> {
         let mut cut = Vec::new();

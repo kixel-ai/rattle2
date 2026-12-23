@@ -55,6 +55,13 @@ pub fn expiry(bytes: &[u8]) -> Vec<u8> {
                 if task == 0 {
                     put(&mut out, parked.wake_all());
                 }
+                // One task asks again and again, and others leave.
+                for index in 0..script.byte() % 64 {
+                    parked.watch_landing(key, task);
+                    if index % 2 == 0 {
+                        parked.leave(task);
+                    }
+                }
             }
             // Many reads come and go, so that it sweeps.
             _ => {
@@ -70,6 +77,7 @@ pub fn expiry(bytes: &[u8]) -> Vec<u8> {
             parked.leave(task);
         }
         put_option(&mut out, parked.armed().map(|it| nanos(it)));
+        put_bool(&mut out, parked.is_crowded());
         let (deadlines, wall) = parked.indexed();
         put(&mut out, deadlines as u64);
         put(&mut out, wall as u64);
@@ -84,7 +92,7 @@ pub fn pace(bytes: &[u8]) -> Vec<u8> {
     for it in constants() {
         put(&mut out, it);
     }
-    let mut group = Group::new();
+    let mut group = Group::new(script.byte() % 2 == 0);
     // Where each frame ends.
     let mut ends = Vec::new();
     ends.push(0);
@@ -112,7 +120,8 @@ pub fn pace(bytes: &[u8]) -> Vec<u8> {
             12 => put_bool(&mut out, group.shed(end)),
             13 => put(&mut out, group.park()),
             14 => {
-                let (paces, window) = group.paces(script.number());
+                group.retake();
+                let (paces, window) = group.paces(script.number(), reader % 4 == 0);
                 put_bool(&mut out, paces);
                 put(&mut out, window);
             }
@@ -133,13 +142,21 @@ pub fn pace(bytes: &[u8]) -> Vec<u8> {
             }
         }
         let partial = script.number() % (1 << 24);
-        let window = script.number() % (1 << 26);
+        let room = script.number() % (1 << 26);
         put(&mut out, group.written());
         put(&mut out, group.read());
         put_option(&mut out, group.slowest());
-        put_bool(&mut out, group.ahead(partial, window));
-        put_option(&mut out, group.room(partial, window, false));
-        put_option(&mut out, group.room(partial, window, true));
+        let (window, took) = group.reported();
+        if let Some((readers, written, front)) = window {
+            put(&mut out, readers as u64);
+            put(&mut out, written);
+            put(&mut out, front);
+        }
+        put_bool(&mut out, window.is_some());
+        put_bool(&mut out, took);
+        put_bool(&mut out, group.ahead(partial, room));
+        put_option(&mut out, group.room(partial, room, false));
+        put_option(&mut out, group.room(partial, room, true));
     }
     out
 }

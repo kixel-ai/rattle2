@@ -5,14 +5,15 @@ use std::borrow::Cow;
 use std::ops::{Range, RangeInclusive};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::{Wake, Waker};
+use std::task::{Poll, Wake, Waker};
 use std::time::Duration;
 
 use bytes::Buf;
 use hashbrown::HashSet;
-use kio::Waiter;
+use kio::{Waiter, WaiterList};
 use rangemap::RangeSet;
 
+use super::bytes::IntoBytes;
 use super::delivered::Delivered;
 use super::expiry::Wakes;
 use super::frame::Payload;
@@ -25,9 +26,10 @@ use super::slots::Slots;
 use super::subscription::{Budget, Cover};
 use super::track::Hole;
 use super::weak_cache::{WeakCache, WeakEntry};
-use super::{Timestamp, cache, clock, flate, frame, pace, record, skips};
+use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};
 use crate::clock::Instant;
 use crate::transport::ReceiveWindow;
+use crate::util::{Idle, Later, Learning, QueueWake, TaskSet, Tasks, TasksWeak};
 use crate::util::{ById, WindowMap};
 
 fn name(key: u8) -> Vec<u8> {
@@ -805,6 +807,14 @@ impl Wake for Flag {
     }
 }
 
+/// The flags that are up, as bits. Takes them down.
+fn raised(flags: &[Arc<Flag>]) -> u64 {
+    let flags = flags.iter().enumerate();
+    flags
+        .map(|(task, flag)| u64::from(flag.0.swap(false, Ordering::Relaxed)) << task)
+        .sum()
+}
+
 fn waiter(flag: &Arc<Flag>) -> Waiter {
     Waiter::new(Waker::from(flag.clone()))
 }
@@ -835,10 +845,7 @@ impl Parked {
     }
 
     fn woken(&self) -> u64 {
-        let flags = self.flags.iter().enumerate();
-        flags
-            .map(|(task, flag)| u64::from(flag.0.swap(false, Ordering::Relaxed)) << task)
-            .sum()
+        raised(&self.flags)
     }
 
     pub fn presented(&mut self, micros: u64) -> u64 {
@@ -895,6 +902,11 @@ impl Parked {
     pub fn indexed(&self) -> (usize, usize) {
         self.wakes.deadlines_indexed()
     }
+
+    /// kio's lists have tests of their own for that.
+    pub fn is_crowded(&self) -> bool {
+        false
+    }
 }
 
 fn timestamp(micros: u64) -> Timestamp {
@@ -910,9 +922,10 @@ pub struct Group {
 }
 
 impl Group {
-    pub fn new() -> Self {
+    pub fn new(reports: bool) -> Self {
+        cache::probe::take();
         Self {
-            pace: Pace::default(),
+            pace: Pace::new(reports.then(cache::Report::probe)),
             writer: Arc::default(),
             readers: Default::default(),
         }
@@ -944,6 +957,14 @@ impl Group {
 
     pub fn slowest(&mut self) -> Option<u64> {
         Some(self.pace.slowest()? as u64)
+    }
+
+    pub fn reported(&mut self) -> (Option<(usize, u64, u64)>, bool) {
+        cache::probe::take()
+    }
+
+    pub fn retake(&mut self) {
+        self.pace.retake();
     }
 
     fn woken(&self) -> bool {
@@ -989,9 +1010,9 @@ impl Group {
         self.pace.room(partial, window, || owed)
     }
 
-    pub fn paces(&mut self, window: u64) -> (bool, u64) {
+    pub fn paces(&mut self, window: u64, reports: bool) -> (bool, u64) {
         let before = (self.pace.paces(), self.pace.window());
-        self.pace.start(None);
+        self.pace.start(reports.then(cache::Report::probe));
         self.pace.pace_at(window);
         before
     }
@@ -1002,18 +1023,27 @@ pub fn receive_window(stream: Option<u64>, connection: Option<u64>) -> u64 {
     pace::window(stream.map(|stream| ReceiveWindow::new(connection, stream)))
 }
 
-pub fn constants() -> [u64; 5] {
+pub fn constants() -> [u64; 6] {
     [
         record::RUN_OVERHEAD,
         skips::RUN_OVERHEAD,
         pace::LOCAL,
         frame::SEGMENT as u64,
         flate::CHUNK as u64,
+        group::ENTRY_HEAP,
     ]
 }
 
 pub fn bound(len: u64) -> u64 {
     flate::bound(len)
+}
+
+pub fn owned(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    (bytes.to_vec().into_bytes().to_vec(), bytes.into_bytes().to_vec())
+}
+
+pub fn jitter(hash: u64) -> Duration {
+    clock::jitter(hash)
 }
 
 pub fn offset(unix: Duration, jitter: Duration) -> Duration {
@@ -1026,6 +1056,206 @@ pub fn instant(nanos: u64) -> Instant {
 
 pub fn nanos(at: Instant) -> u64 {
     at.saturating_duration_since(Instant::ZERO).as_nanos() as u64
+}
+
+// ---- Who is woken
+
+#[derive(Default)]
+pub struct Gate {
+    idle: Option<Box<Idle<u8>>>,
+    list: WaiterList,
+    flags: [Arc<Flag>; 2],
+}
+
+impl Gate {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn read(&mut self, key: u8, task: u8, pending: bool, changes: bool) -> bool {
+        let task = waiter(&self.flags[usize::from(task % 2)]);
+        if Idle::parked(&self.idle, key, &task) {
+            return false;
+        }
+        let mut idle = Idle::start(&mut self.idle, &task);
+        idle.with_waiter(|it| self.list.register(it));
+        if changes {
+            self.list.wake();
+        }
+        idle.finish(&mut self.idle, key, pending);
+        true
+    }
+
+    pub fn change(&mut self) {
+        self.list.wake();
+    }
+
+    pub fn disarm(&mut self) {
+        Idle::disarm(&mut self.idle);
+    }
+
+    pub fn reopen(&mut self) {
+        Idle::reopen(&mut self.idle);
+    }
+
+    pub fn woken(&mut self) -> u64 {
+        raised(&self.flags)
+    }
+}
+
+pub struct Owed {
+    learning: Option<Learning<u64>>,
+    later: Later<u64>,
+    flags: [Arc<Flag>; 8],
+    waiters: [Waiter; 8],
+}
+
+impl Owed {
+    pub fn new() -> Self {
+        let learning = Learning::new();
+        let flags: [Arc<Flag>; 8] = Default::default();
+        Self {
+            later: learning.later(),
+            learning: Some(learning),
+            waiters: flags.each_ref().map(waiter),
+            flags,
+        }
+    }
+
+    pub fn leave(&mut self, task: u8) {
+        let task = usize::from(task % 8);
+        self.waiters[task] = waiter(&self.flags[task]);
+    }
+
+    pub fn resolve(&mut self, answer: u64) -> u64 {
+        if let Some(learning) = &self.learning {
+            learning.resolve(Ok(answer));
+        }
+        raised(&self.flags)
+    }
+
+    pub fn give_up(&mut self) -> u64 {
+        self.learning = None;
+        raised(&self.flags)
+    }
+
+    pub fn peek(&self) -> Option<u64> {
+        self.later.peek()?.ok()
+    }
+
+    pub fn poll(&mut self, task: u8) -> Option<Option<u64>> {
+        match self.later.poll(&self.waiters[usize::from(task % 8)]) {
+            Poll::Ready(answer) => Some(answer.ok()),
+            Poll::Pending => None,
+        }
+    }
+}
+
+pub struct Keys {
+    wakes: [Arc<QueueWake<u8>>; 4],
+    queue: kio::Queue<u8>,
+}
+
+impl Keys {
+    pub fn new() -> Self {
+        let queue = kio::Queue::new();
+        Self {
+            wakes: [0, 1, 2, 3].map(|key| QueueWake::new(key, queue.clone())),
+            queue,
+        }
+    }
+
+    pub fn wake(&mut self, key: u8) {
+        self.wakes[usize::from(key % 4)].wake_by_ref();
+    }
+
+    pub fn pop(&mut self) -> Option<u64> {
+        let key = self.queue.try_pop().ok()??;
+        self.wakes[usize::from(key)].popped();
+        Some(key.into())
+    }
+}
+
+/// Notes its number when it runs, or when it is dropped before.
+struct Job {
+    number: u64,
+    done: bool,
+    ran: Arc<Mutex<Vec<u64>>>,
+    cancelled: Arc<Mutex<Vec<u64>>>,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        if !self.done {
+            self.cancelled.lock().unwrap().push(self.number);
+        }
+    }
+}
+
+pub struct Jobs {
+    handles: Vec<Tasks>,
+    weak: TasksWeak,
+    set: Option<TaskSet>,
+    ran: Arc<Mutex<Vec<u64>>>,
+    cancelled: Arc<Mutex<Vec<u64>>>,
+}
+
+impl Jobs {
+    pub fn new() -> Self {
+        let (tasks, set) = TaskSet::new();
+        Self {
+            weak: tasks.downgrade(),
+            handles: vec![tasks],
+            set: Some(set),
+            ran: Arc::default(),
+            cancelled: Arc::default(),
+        }
+    }
+
+    pub fn claim(&mut self) {
+        self.handles.extend(self.handles.first().cloned());
+    }
+
+    pub fn release(&mut self) {
+        self.handles.pop();
+    }
+
+    pub fn is_orphaned(&self) -> bool {
+        self.weak.poll_orphaned(&Waiter::noop()).is_ready()
+    }
+
+    pub fn push(&mut self, number: u64) {
+        let (ran, cancelled) = (self.ran.clone(), self.cancelled.clone());
+        let mut job = Job {
+            number,
+            done: false,
+            ran,
+            cancelled,
+        };
+        self.weak.push(move |_: &Waiter| {
+            job.done = true;
+            job.ran.lock().unwrap().push(job.number);
+            Poll::Ready(())
+        });
+    }
+
+    pub fn run(&mut self) -> (Vec<u64>, bool) {
+        let ended = match &mut self.set {
+            Some(set) => set.poll(&Waiter::noop()).is_ready(),
+            None => true,
+        };
+        let mut ran = std::mem::take(&mut *self.ran.lock().unwrap());
+        ran.sort();
+        (ran, ended)
+    }
+
+    pub fn close(&mut self) {
+        self.set = None;
+    }
+
+    pub fn cancelled(&mut self) -> Vec<u64> {
+        std::mem::take(&mut *self.cancelled.lock().unwrap())
+    }
 }
 
 /// Frames as moq-net compresses them, one after the other.

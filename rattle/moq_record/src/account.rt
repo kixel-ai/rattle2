@@ -21,12 +21,6 @@ impl Account {
         self.used
     }
 
-    pub fn max(&self) -> u64
-        ensures { result ≡ self.now.max }
-    {
-        self.max
-    }
-
     /// Takes bytes, all or none.
     pub fn charge(&mut self, bytes: u64) -> bool
         ensures {

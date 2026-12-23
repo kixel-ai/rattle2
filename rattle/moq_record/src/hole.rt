@@ -17,14 +17,6 @@ pub enum Hole {
     },
 }
 
-/// What a reader that waits for the key ends with.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
-pub enum HoleError {
-    Skip,
-    NotFound,
-    Old,
-}
-
 impl Hole {
     /// A group that is stale under this budget.
     pub fn stale(budget: Duration) -> Hole {
@@ -52,26 +44,10 @@ impl Hole {
         }
     }
 
-    pub fn error(self) -> HoleError {
-        match self {
-            Hole::Skip => HoleError::Skip,
-            Hole::Drop => HoleError::NotFound,
-            Hole::Old { .. } => HoleError::Old,
-        }
-    }
-
     /// The budget of a stale verdict.
     pub fn stale_budget(self) -> Option<Duration> {
         match self {
             Hole::Old { max_age, .. } => max_age,
-            _ => None,
-        }
-    }
-
-    /// The end of the groups that a stale verdict was judged among, if it is known.
-    pub fn stale_cap(self) -> Option<u64> {
-        match self {
-            Hole::Old { max_age: Some(_), cap } => cap,
             _ => None,
         }
     }

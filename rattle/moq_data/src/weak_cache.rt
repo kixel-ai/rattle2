@@ -39,10 +39,6 @@ impl<K: Hash + Eq + Clone + ExactClone + Drop, V: Clone + Drop> WeakCache<K, V> 
         self.map.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
-    }
-
     /// The handle, unless it is closed. The caller takes a closed one out with [`Self::remove`].
     pub fn get<Q: HashQuery + Eq + Hash, P: Probe<V>>(&self, key: Q, probe: &P) -> Option<V>
     where

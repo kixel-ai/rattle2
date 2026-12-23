@@ -75,11 +75,6 @@ impl Skips {
         (self.runs.len() as u64).saturating_mul(RUN_OVERHEAD)
     }
 
-    /// The last change. A reader keeps it for [`Self::since`].
-    pub fn revision(&self) -> u64 {
-        self.changes.revision
-    }
-
     /// Keeps these as skipped, and says whether any is new, so that the caller wakes the readers. Then the older runs pay
     /// what the pool asks. A run that the account has no room for isn't learned.
     pub fn learn<P: Pool>(&mut self, runs: &RangeSet, account: &mut Account, pool: &P) -> bool {

@@ -30,14 +30,6 @@ impl<V: Eq + Clone + Drop> WindowMap<V> {
         self.runs.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.runs.is_empty()
-    }
-
-    pub fn first(&self) -> Option<&Run<V>> {
-        self.runs.front()
-    }
-
     pub fn last(&self) -> Option<&Run<V>> {
         self.runs.back()
     }

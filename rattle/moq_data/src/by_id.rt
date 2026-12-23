@@ -22,10 +22,6 @@ impl<T: Drop> ById<T> {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     pub fn get(&self, id: u64) -> Option<&T> {
         match self {
             ById::Empty => None,

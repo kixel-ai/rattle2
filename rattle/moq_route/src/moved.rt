@@ -1,0 +1,47 @@
+//! What moq-net adds to the route layer: where two sets of regions disagree, and how a session that the router closed counts.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::moq::{Moved, Path, close, scopes};
+use crate::script::{Script, put, put_path};
+
+fn put_moved(out: &mut Vec<u8>, moved: Vec<Moved>, map: &BTreeMap<Path, u64>) {
+    put(out, moved.len() as u64);
+    for moved in moved {
+        for (path, value) in moved.reach(map) {
+            put_path(out, path);
+            put(out, *value);
+        }
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    for error in 0..10 {
+        out.push(close(error));
+    }
+    let mut map: BTreeMap<Path, u64> = BTreeMap::new();
+    let size = script.below(30);
+    for index in 0..size {
+        map.insert(script.path(), index as u64);
+    }
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        out.push(step);
+        let before: BTreeSet<Path> = script.path_set(6);
+        let after: BTreeSet<Path> = script.path_set(6);
+        put_moved(&mut out, Moved::between(&before, &after), &map);
+        // So deep that some of the grant has no path.
+        let mut root = script.path();
+        if step % 4 == 0 {
+            for _ in 0..step / 8 {
+                if let Ok(deeper) = root.join(&script.path()) {
+                    root = deeper;
+                }
+            }
+        }
+        put_moved(&mut out, scopes(&root, &before, &after), &map);
+    }
+    out
+}

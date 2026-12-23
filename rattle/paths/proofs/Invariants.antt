@@ -4,9 +4,9 @@ from Prim.Native.Nat use ◌-◌
 from native.List use length
 from std.Path use ◌≡◌
 from Rattle.paths.specs use Progress, escape as quote, decode
-from Rattle.paths.crate.given use escape-given, unescape-given, is_segment-given
+from Rattle.paths.crate.given use escape-given, unescape-given, is_segment-given, normalize-given
 from std.Bool use false
-from Rattle.paths.specs use Clear, segment
+from Rattle.paths.specs use Clear, joined, names, names_left, onto, segment
 from Rattle.core.specs.Text.Str use IsBoundary
 from Rattle.paths.crate.given use
     impl-Iterator-for-Parts-a-next-given, impl-DoubleEndedIterator-for-Parts-next_back-given
@@ -31,3 +31,8 @@ unescape = record { loop-chars = λ s. Progress (decode false) s.segment.now s.o
 
 abbrev pub is_segment {𝓁} : is_segment-given {𝓁, _}
 is_segment = record { loop-bytes = λ s. segment false s.segment.now ≡ segment false s.bytes; loop-bytes-measure = λ s. length s.bytes; }
+
+abbrev pub normalize {𝓁} : normalize-given {𝓁, _}
+normalize = record {
+  loop-part = λ s. onto s.out (names_left s.part-iterator.rest) ≡ joined (names s.path.now);
+}

@@ -38,9 +38,10 @@ from Rattle.slab.crate.needs use
     store-impl-StreamSlab-vacant-returns-then-index-limit-clause-keeps-goal,
     store-impl-StreamSlab-vacant-invariant_of-self-2-goal, store-impl-StreamSlab-vacant-returns-clause-keeps-goal,
     store-impl-StreamSlab-vacant-returns-clause-ready-goal
+from Rattle.slab.crate.proofs.Lending use Changed, indexed, kept, lent, missed
 from Rattle.slab.crate.proofs.Steps use
-    added, changed, even_push, even_set, even_take, follows_then, front_cut, front_stays, grown, lent, missed, popped, pushed, released, set_same, some_reader, still,
-    unmoved, write_back, write_front, write_joined
+    added, changed, even_push, even_set, even_take, follows_then, front_cut, front_stays, grown, popped, pushed, released,
+    some_reader, still, unmoved, write_back, write_front, write_joined
 from Rattle.core.specs.Sequences.Slice use Gets, GetsOr
 from Rattle.slab.specs use Accounts, Even, Follows, Held, Ready, Unmoved, content, cut, readers_of
 from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
@@ -61,21 +62,9 @@ Slabs = List store-Slab
 
 -- ---- What a store is after one of its slabs changed
 
--- `get_mut` found a slab, and it ended as `t`.
-theirs : (old new lent_old lent_new : Slabs) (i : ℕ) (s t : store-Slab)
-    → lent_old ≡ old → lent_new ≡ new → (get_elem? lent_old i ≡ Some s) → (lent_new ≡ set lent_old i t)
-    → (get_elem? old i ≡ Some s) × (new ≡ set old i t)
-theirs old new lent_old lent_new i s t before after at is =
-    (ap (λ l. get_elem? l i) (sym before) ∙ at, sym after ∙ is ∙ ap (λ l. set l i t) before)
-
 even_after : (size : ℕ) (old new : Slabs) (i : ℕ) (s t : store-Slab)
-    → (get_elem? old i ≡ Some s) × (new ≡ set old i t) → length t.bytes ≡ length s.bytes → Even size old → Even size new
+    → Changed old new i s t → length t.bytes ≡ length s.bytes → Even size old → Even size new
 even_after size old new i s t is same even = subst (Even size) (sym is.1) (even_set size old i s t is.0 same even)
-
--- It ended as it was.
-kept : (old new : Slabs) (i : ℕ) (s t : store-Slab)
-    → (get_elem? old i ≡ Some s) × (new ≡ set old i t) → t ≡ s → new ≡ old
-kept old new i s t is same = is.1 ∙ ap (set old i) same ∙ set_same old i s is.0
 
 with_slabs : (new old : store-StreamSlab) (slabs : Slabs)
     → new ≡ record { slabs = slabs; free = old.free; stream = old.stream; small = old.small; size = old.size; limit = old.limit; }
@@ -161,9 +150,8 @@ store-impl-StreamSlab-extend-invariant_of-self-then-published-len known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.old.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.old.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let same_slab : t ≡ s = elim known.after-if-published-offset-2.branch [ inl way ↦ way.end-slab | inr way ↦ way.end-slab ] in
     let same = kept old _ _ s t is same_slab in
     record { even = subst (Even known.args.self.old.size) (sym same) known.ranges.self-invariant.even }
@@ -173,9 +161,8 @@ store-impl-StreamSlab-extend-returns-then-published-len-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.old.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.old.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let same_slab : t ≡ s = elim known.after-if-published-offset-2.branch [ inl way ↦ way.end-slab | inr way ↦ way.end-slab ] in
     let same = kept old _ _ s t is same_slab in
     let new : known.args.self.new.slabs ≡ old = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ same in
@@ -186,9 +173,8 @@ store-impl-StreamSlab-extend-returns-then-published-len-clause-bytes known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.old.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.old.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let same_slab : t ≡ s = elim known.after-if-published-offset-2.branch [ inl way ↦ way.end-slab | inr way ↦ way.end-slab ] in
     let same = kept old _ _ s t is same_slab in
     let new : known.args.self.new.slabs ≡ old = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ same in
@@ -199,9 +185,8 @@ store-impl-StreamSlab-extend-invariant_of-self-2 known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.old.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.old.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let written = known.write-count.ensures in
     record {
       even = even_after _ old _ _ s t is
@@ -213,9 +198,8 @@ store-impl-StreamSlab-extend-returns-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.old.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.old.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let written = known.write-count.ensures in
     let new : known.args.self.new.slabs ≡ set old known.args.piece.old.slab t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
     let front : take s.published t.bytes ≡ take s.published s.bytes =
@@ -231,9 +215,8 @@ store-impl-StreamSlab-extend-returns-clause-bytes known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.old.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.old.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let written = known.write-count.ensures in
     let piece = known.args.piece.old in
     let r = known.write-count.result in
@@ -261,9 +244,8 @@ store-impl-StreamSlab-slice-invariant_of-self-in_err-offset known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.now.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.now.slab _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = subst (Even known.args.self.old.size) (sym (kept old _ _ s t is known.end-slab)) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-slice-invariant_of-self-in_err-readers {𝓁} : store-impl-StreamSlab-slice-invariant_of-self-in_err-readers-goal {𝓁}
@@ -271,9 +253,8 @@ store-impl-StreamSlab-slice-invariant_of-self-in_err-readers known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.now.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.now.slab _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = subst (Even known.args.self.old.size) (sym (kept old _ _ s t is known.end-slab)) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-slice-returns-in_err-readers-clause-keeps {𝓁} : store-impl-StreamSlab-slice-returns-in_err-readers-clause-keeps-goal {𝓁}
@@ -281,9 +262,8 @@ store-impl-StreamSlab-slice-returns-in_err-readers-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.now.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.now.slab _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     λ _. with_slabs _ _ _ known.end-self (kept old _ _ s t is known.end-slab)
 
 pub store-impl-StreamSlab-slice-invariant_of-self-2 {𝓁} : store-impl-StreamSlab-slice-invariant_of-self-2-goal {𝓁}
@@ -291,9 +271,8 @@ store-impl-StreamSlab-slice-invariant_of-self-2 known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.now.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.now.slab _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = even_after _ old _ _ s t is (ap (λ (it : store-Slab). length it.bytes) known.end-slab) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-slice-returns-clause-keeps {𝓁} : store-impl-StreamSlab-slice-returns-clause-keeps-goal {𝓁}
@@ -301,9 +280,8 @@ store-impl-StreamSlab-slice-returns-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.now.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.now.slab _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let piece = known.args.piece.now in
     let part : store-SliceRef = record { slab = piece.slab; offset = known.in_ok-offset.field-0; len = known.args.len; } in
     let new : known.args.self.new.slabs ≡ set old piece.slab t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
@@ -341,9 +319,8 @@ store-impl-StreamSlab-release-invariant_of-self-then-readers-ne1 known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = even_after _ old _ _ s t is (ap (λ (it : store-Slab). length it.bytes) known.end-slab) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-release-returns-then-readers-ne1-clause-keeps {𝓁} : store-impl-StreamSlab-release-returns-then-readers-ne1-clause-keeps-goal {𝓁}
@@ -351,9 +328,8 @@ store-impl-StreamSlab-release-returns-then-readers-ne1-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let new : known.args.self.new.slabs ≡ set old known.args.piece.slab t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
     λ lost others accounts.
       subst (λ slabs. Accounts slabs lost others × Unmoved old slabs others) (sym new)
@@ -367,9 +343,8 @@ store-impl-StreamSlab-release-invariant_of-self-2 known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = even_after _ old _ _ s t is (ap (λ (it : store-Slab). length it.bytes) known.end-slab) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-release-returns-clause-keeps {𝓁} : store-impl-StreamSlab-release-returns-clause-keeps-goal {𝓁}
@@ -377,9 +352,8 @@ store-impl-StreamSlab-release-returns-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some.field-0.old in
     let t = known.in-Some.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in-Some.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.args.piece.slab s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.piece.slab _ known.get_mut-slab.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let new : known.args.self.new.slabs ≡ set old known.args.piece.slab t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
     λ lost others accounts.
       subst (λ slabs. Accounts slabs lost others × Unmoved old slabs others) (sym new)
@@ -399,7 +373,7 @@ store-impl-StreamSlab-tail-invariant_of-self known =
     let old = known.borrow-writable.new.slabs in
     let s = known.element-value.value in
     let t = known.borrow-slab.new in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut-slab.result.old known.deref_mut-slab.result.new known.in_ok-index.field-0 s t
+    let is = indexed old known.borrow-deref_mut.new known.deref_mut-slab.result known.in_ok-index.field-0 s t
       known.deref_mut-slab.ensures.before known.deref_mut-slab.ensures.after known.element-value.is known.end-value in
     record { even = even_after _ old _ _ s t is (grind) known.ranges-returned-self.self-invariant.even }
 
@@ -408,7 +382,7 @@ store-impl-StreamSlab-tail-returns known =
     let old = known.borrow-writable.new.slabs in
     let s = known.element-value.value in
     let t = known.borrow-slab.new in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut-slab.result.old known.deref_mut-slab.result.new known.in_ok-index.field-0 s t
+    let is = indexed old known.borrow-deref_mut.new known.deref_mut-slab.result known.in_ok-index.field-0 s t
       known.deref_mut-slab.ensures.before known.deref_mut-slab.ensures.after known.element-value.is known.end-value in
     let bytes : t.bytes ≡ take s.published s.bytes ++ known.split_at_mut.result.1.new = grind in
     let split = known.ranges-slab.slab-invariant.split in
@@ -426,9 +400,8 @@ store-impl-StreamSlab-publish-invariant_of-self-then-room-count known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in_ok-self.field-0 s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in_ok-self.field-0 _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = subst (Even known.args.self.old.size) (sym (kept old _ _ s t is known.end-slab)) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-publish-returns-then-room-count {𝓁} : store-impl-StreamSlab-publish-returns-then-room-count-goal {𝓁}
@@ -436,9 +409,8 @@ store-impl-StreamSlab-publish-returns-then-room-count known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in_ok-self.field-0 s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in_ok-self.field-0 _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     with_slabs _ _ _ known.end-self (kept old _ _ s t is known.end-slab)
 
 pub store-impl-StreamSlab-publish-invariant_of-self-in_err-readers {𝓁} : store-impl-StreamSlab-publish-invariant_of-self-in_err-readers-goal {𝓁}
@@ -446,9 +418,8 @@ store-impl-StreamSlab-publish-invariant_of-self-in_err-readers known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in_ok-self.field-0 s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in_ok-self.field-0 _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = subst (Even known.args.self.old.size) (sym (kept old _ _ s t is known.end-slab)) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-publish-returns-in_err-readers {𝓁} : store-impl-StreamSlab-publish-returns-in_err-readers-goal {𝓁}
@@ -456,9 +427,8 @@ store-impl-StreamSlab-publish-returns-in_err-readers known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in_ok-self.field-0 s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in_ok-self.field-0 _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     with_slabs _ _ _ known.end-self (kept old _ _ s t is known.end-slab)
 
 pub store-impl-StreamSlab-publish-invariant_of-self-2 {𝓁} : store-impl-StreamSlab-publish-invariant_of-self-2-goal {𝓁}
@@ -466,9 +436,8 @@ store-impl-StreamSlab-publish-invariant_of-self-2 known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in_ok-self.field-0 s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in_ok-self.field-0 _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     record { even = even_after _ old _ _ s t is (ap (λ (it : store-Slab). length it.bytes) known.end-slab) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-publish-returns {𝓁} : store-impl-StreamSlab-publish-returns-goal {𝓁}
@@ -476,9 +445,8 @@ store-impl-StreamSlab-publish-returns known =
     let old = known.args.self.old.slabs in
     let s = known.in_ok-slab.field-0.old in
     let t = known.in_ok-slab.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut-slab.ensures.value known.in_ok-slab.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in_ok-self.field-0 s t
-      known.deref_mut.ensures.before known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in_ok-self.field-0 _ known.get_mut-slab.ensures.value known.in_ok-slab.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
     let i = known.in_ok-self.field-0 in
     let piece : store-SliceRef = record { slab = i; offset = known.offset.result; len = known.args.count; } in
     let new : known.args.self.new.slabs ≡ set old i t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
@@ -524,7 +492,7 @@ store-impl-StreamSlab-write-invariant_of-self known =
     let old = known.args.self.old.slabs in
     let s = known.element-value.value in
     let t = known.borrow-slab.new in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut-slab.result.old known.deref_mut-slab.result.new known.args.index s t
+    let is = indexed old known.borrow-deref_mut.new known.deref_mut-slab.result known.args.index s t
       known.deref_mut-slab.ensures.before known.deref_mut-slab.ensures.after known.element-value.is known.end-value in
     let split : s.published ≤ length s.bytes = known.ranges-slab.slab-invariant.split in
     let written = known.write-len.ensures in
@@ -536,7 +504,7 @@ store-impl-StreamSlab-write-returns-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.element-value.value in
     let t = known.borrow-slab.new in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut-slab.result.old known.deref_mut-slab.result.new known.args.index s t
+    let is = indexed old known.borrow-deref_mut.new known.deref_mut-slab.result known.args.index s t
       known.deref_mut-slab.ensures.before known.deref_mut-slab.ensures.after known.element-value.is known.end-value in
     let split : s.published ≤ length s.bytes = known.ranges-slab.slab-invariant.split in
     let written = known.write-len.ensures in
@@ -557,7 +525,7 @@ store-impl-StreamSlab-write-returns-clause-bytes known =
     let old = known.args.self.old.slabs in
     let s = known.element-value.value in
     let t = known.borrow-slab.new in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut-slab.result.old known.deref_mut-slab.result.new known.args.index s t
+    let is = indexed old known.borrow-deref_mut.new known.deref_mut-slab.result known.args.index s t
       known.deref_mut-slab.ensures.before known.deref_mut-slab.ensures.after known.element-value.is known.end-value in
     let split : s.published ≤ length s.bytes = known.ranges-slab.slab-invariant.split in
     let written = known.write-len.ensures in
@@ -585,9 +553,8 @@ store-impl-StreamSlab-vacant-invariant_of-self known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some-get_mut.field-0.old in
     let t = known.in-Some-get_mut.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut.ensures.value known.in-Some-get_mut.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in-Some.field-0 s t
-      (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 _ known.get_mut.ensures.value known.in-Some-get_mut.is
+      (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after in
     record { even = even_after _ old _ _ s t is (ap (λ (it : store-Slab). length it.bytes) known.end-slab) known.ranges.self-invariant.even }
 
 pub store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-keeps {𝓁} : store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-keeps-goal {𝓁}
@@ -595,9 +562,8 @@ store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-keeps known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some-get_mut.field-0.old in
     let t = known.in-Some-get_mut.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut.ensures.value known.in-Some-get_mut.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in-Some.field-0 s t
-      (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 _ known.get_mut.ensures.value known.in-Some-get_mut.is
+      (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after in
     let i = known.in-Some.field-0 in
     let new : known.args.self.new.slabs ≡ set old i t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
     λ lost pieces accounts.
@@ -610,9 +576,8 @@ store-impl-StreamSlab-vacant-returns-then-readers-eq0-clause-ready known =
     let old = known.args.self.old.slabs in
     let s = known.in-Some-get_mut.field-0.old in
     let t = known.in-Some-get_mut.field-0.new in
-    let part = lent _ known.deref_mut.result _ _ known.get_mut.ensures.value known.in-Some-get_mut.is in
-    let is = theirs old known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new known.in-Some.field-0 s t
-      (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after part.0 part.1 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 _ known.get_mut.ensures.value known.in-Some-get_mut.is
+      (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after in
     let i = known.in-Some.field-0 in
     let new : known.args.self.new.slabs ≡ set old i t = ap (λ (it : store-StreamSlab). it.slabs) known.end-self ∙ is.1 in
     let at : get_elem? known.args.self.new.slabs i ≡ Some t = ap (λ l. get_elem? l i) new ∙ at_set_same old i t (at_bound old i is.0) in
@@ -628,10 +593,9 @@ store-impl-StreamSlab-vacant-reuse-preserved known =
       | inl way ↦
         let s = way.in-Some-get_mut.field-0.old in
         let t = way.in-Some-get_mut.field-0.new in
-        let part = lent _ known.deref_mut.result _ _ known.get_mut.ensures.value way.in-Some-get_mut.is in
-        let is = theirs known.args.self.old.slabs known.borrow-deref_mut.new known.deref_mut.result.old known.deref_mut.result.new
-          known.in-Some.field-0 s t
-          (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after part.0 part.1 in
+        let is = lent _ known.args.self.old.slabs known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 _
+          known.get_mut.ensures.value way.in-Some-get_mut.is
+          (known.deref_mut.ensures.before ∙ known.reuse.invariant) known.deref_mut.ensures.after in
         kept _ _ _ s t is way.end-slab
       | inr way ↦
         sym known.deref_mut.ensures.after ∙ missed _ known.deref_mut.result _ known.get_mut.ensures.value way.in-None-get_mut.is

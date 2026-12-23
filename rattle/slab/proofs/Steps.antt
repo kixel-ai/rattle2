@@ -4,8 +4,6 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌,
     ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
-from Rattle.core.specs.Sequences.Slice use GetsOr, HasAt, IsKept, LendsAt
-from RattleOwnership.References use MutValue
 from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, same_or_not
 from Rattle.slab.specs use Accounts, AllHeld, Even, Follows, Held, Unmoved, content, cut, readers_of
@@ -21,23 +19,6 @@ Pieces = List store-SliceRef
 
 abbrev Slabs : Type 0
 Slabs = List store-Slab
-
--- ---- What `get_mut` lends
-
-pub lent : (got : Option (MutValue store-Slab)) (whole : MutValue Slabs) (i : ℕ) (part : MutValue store-Slab)
-    → GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole) got → got ≡ Some part
-    → LendsAt whole i part
-lent got whole i part gets is = (subst (GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole)) is gets).1
-
-pub missed : (got : Option (MutValue store-Slab)) (whole : MutValue Slabs) (i : ℕ)
-    → GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole) got → got ≡ None
-    → whole.new ≡ whole.old
-missed got whole i gets is = (subst (GetsOr (i < length whole.old) (LendsAt whole i) (IsKept whole)) is gets).1
-
-pub set_same : (slabs : Slabs) (i : ℕ) (s : store-Slab) → get_elem? slabs i ≡ Some s → set slabs i s ≡ slabs
-set_same [] _ _ _ = refl
-set_same (first ∷ rest) zero s at = grind
-set_same (first ∷ rest) (suc i) s at = ap (λ more. first ∷ more) (set_same rest i s (grind))
 
 -- ---- One slab
 

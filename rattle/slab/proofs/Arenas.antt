@@ -1,0 +1,399 @@
+-- `arena.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Arenas ⦃this_target : ThisTarget⦄ where
+
+from Rattle.slab.crate.needs use
+    arena-impl-Arena-set-invariant_of-self-then-serial-serial-goal, arena-impl-Arena-set-change-requires-goal,
+    arena-impl-Arena-set-invariant_of-self-then-not-change-goal, arena-impl-Arena-set-invariant_of-self-2-goal,
+    arena-impl-Arena-frames_mut-invariant_of-self-2-goal, arena-impl-Arena-frames_mut-returns-goal,
+    arena-impl-Arena-begin-change-requires-goal, arena-impl-Arena-begin-invariant_of-self-goal,
+    arena-impl-Arena-begin-returns-then-not-change-goal, arena-impl-Arena-begin-invariant_of-self-then-is_empty-goal,
+    arena-impl-Arena-begin-invariant_of-self-in_err-slot-goal, arena-impl-Arena-begin-returns-in_err-slot-goal,
+    arena-impl-Arena-begin-change-2-requires-goal, arena-impl-Arena-begin-invariant_of-self-then-not-change-goal,
+    arena-impl-Arena-begin-returns-then-not-change-2-goal, arena-impl-Arena-begin-invariant_of-self-2-goal,
+    arena-impl-Arena-begin-returns-goal, arena-impl-Arena-take-invariant_of-self-then-is_kept-goal,
+    arena-impl-Arena-take-returns-then-is_kept-goal, arena-impl-Arena-take-change-requires-goal,
+    arena-impl-Arena-take-invariant_of-self-then-not-change-goal, arena-impl-Arena-take-returns-then-not-change-goal,
+    arena-impl-Arena-take-invariant_of-self-2-goal, arena-impl-Arena-take-returns-goal
+from Rattle.slab.crate.proofs.Lending use kept, lent, missed
+from Rattle.slab.crate.proofs.Totals use
+    Light, Moved, few_set, may_change, may_push, tallied_push, tallied_set, tallied_still, timed_push, timed_set, weight_light
+from Rattle.slab.specs use Tallied, Timed, nothing, weighs
+from Rattle.slab.types use arena-Arena, arena-Group, policy-Pool, policy-Weight
+from RattleGenerated.Prelude use Bool, [], cond, false, inl, inr, length, refl, true, ◌++◌, ◌≡◌, ◌≤◌, ◌∷◌
+from native.List use length-append, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Answers : (before after : policy-Pool) → (old new : policy-Weight) → Bool → Type 0
+Answers before after old new result = cond result (Moved before after old new) (after ≡ before)
+
+moved : {before after : policy-Pool} {old new : policy-Weight} {result : Bool}
+    → Answers before after old new result → result ≡ true → Moved before after old new
+moved {before} {after} {old} {new} answers is = subst (Answers before after old new) is answers
+
+refused : {before after : policy-Pool} {old new : policy-Weight} {result : Bool}
+    → Answers before after old new result → result ≡ false → after ≡ before
+refused {before} {after} {old} {new} answers is = subst (Answers before after old new) is answers
+
+pub arena-impl-Arena-set-invariant_of-self-then-serial-serial {𝓁} : arena-impl-Arena-set-invariant_of-self-then-serial-serial-goal {𝓁}
+arena-impl-Arena-set-invariant_of-self-then-serial-serial known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.id.slot part known.get_mut-group.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old _ _ _ _ is (elim known.after-if-not-live-2.branch [ inl way ↦ way.end-group | inr way ↦ way.end-group ]) in
+    record {
+      tallied = subst (Tallied known.args.self.old.pool) (sym same) known.ranges.self-invariant.tallied;
+      timed = subst Timed (sym same) known.ranges.self-invariant.timed;
+      few = omega (known.ranges.self-invariant.few, ap length same);
+    }
+
+pub arena-impl-Arena-set-change-requires {𝓁} : arena-impl-Arena-set-change-requires-goal {𝓁}
+arena-impl-Arena-set-change-requires known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.id.slot part known.get_mut-group.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let was : weighs part.old ≡ known.weight.result = grind only (known.if-not-live.is, known.weight.ensures.value) in
+    may_change known.args.self.old.pool old _ _ _ _ known.ranges.self-invariant.tallied known.ranges.self-invariant.timed known.ranges.self-invariant.few is.0 was
+      (subst Light (sym known.weight-2.ensures.value) (weight_light known.args.meta (omega known.ranges.meta-stamp)))
+
+pub arena-impl-Arena-set-invariant_of-self-then-not-change {𝓁} : arena-impl-Arena-set-invariant_of-self-then-not-change-goal {𝓁}
+arena-impl-Arena-set-invariant_of-self-then-not-change known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.id.slot part known.get_mut-group.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old _ _ _ _ is known.end-group in
+    let pool = refused known.change.ensures.sums known.if-not-change.is in
+    record {
+      tallied = subst (Tallied known.borrow-change.new) (sym same) (subst (λ pool. Tallied pool old) (sym pool) known.ranges.self-invariant.tallied);
+      timed = subst Timed (sym same) known.ranges.self-invariant.timed;
+      few = omega (known.ranges.self-invariant.few, ap length same);
+    }
+
+pub arena-impl-Arena-set-invariant_of-self-2 {𝓁} : arena-impl-Arena-set-invariant_of-self-2-goal {𝓁}
+arena-impl-Arena-set-invariant_of-self-2 known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.id.slot part known.get_mut-group.ensures.value known.in-Some.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let was : weighs part.old ≡ known.weight.result = grind only (known.if-not-live.is, known.weight.ensures.value) in
+    let will : weighs part.new ≡ known.weight-2.result =
+      grind only (known.end-group, known.if-not-live.is, known.weight-2.ensures.value) in
+    record {
+      tallied = tallied_set known.args.self.old.pool known.borrow-change.new old _ _ _ _ _ _ known.ranges.self-invariant.tallied is was will (moved known.change.ensures.sums known.if-not-change.is);
+      timed = timed_set old _ _ _ _ known.ranges.self-invariant.timed is (grind only (known.end-group, known.ranges.meta-stamp));
+      few = few_set old _ _ _ _ known.ranges.self-invariant.few is;
+    }
+
+pub arena-impl-Arena-frames_mut-invariant_of-self-2 {𝓁} : arena-impl-Arena-frames_mut-invariant_of-self-2-goal {𝓁}
+arena-impl-Arena-frames_mut-invariant_of-self-2 known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.id.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let meta : weighs part.new ≡ weighs part.old = grind only known.end-group in
+    record {
+      tallied = tallied_still known.args.self.old.pool old _ _ _ _ known.ranges.self-invariant.tallied is meta;
+      timed = timed_set old _ _ _ _ known.ranges.self-invariant.timed is
+        (grind only (known.end-group, known.ranges-value-field-0.value-meta-stamp));
+      few = few_set old _ _ _ _ known.ranges.self-invariant.few is;
+    }
+
+pub arena-impl-Arena-frames_mut-returns {𝓁} : arena-impl-Arena-frames_mut-returns-goal {𝓁}
+arena-impl-Arena-frames_mut-returns known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.id.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let new : known.args.self.new.groups ≡ set old known.args.id.slot part.new = ap (λ (it : arena-Arena). it.groups) known.end-self ∙ is.1 in
+    elim known.after-if-live.branch [
+      | inl way ↦
+        let group : part.new ≡ record part.old { frames = way.borrow-frames.new } =
+          grind only (known.end-group, way.group-frames-is) in
+        rw way.value-is (part.old, is.0, way.if-live.is, refl, new ∙ ap (set old known.args.id.slot) group)
+      | inr way ↦
+        let group : part.new ≡ part.old = grind only (known.end-group, way.group-frames-is) in
+        rw way.value-is (ap (λ (it : arena-Arena). it.groups) known.end-self ∙ kept old _ _ _ _ is group)
+      ]
+
+pub arena-impl-Arena-begin-change-requires {𝓁} : arena-impl-Arena-begin-change-requires-goal {𝓁}
+arena-impl-Arena-begin-change-requires known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some-get_mut.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 part known.get_mut.ensures.value known.in-Some-get_mut.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let was : weighs part.old ≡ nothing = grind only known.if-not-live.is in
+    may_change known.args.self.old.pool old _ _ _ _ known.ranges.self-invariant.tallied known.ranges.self-invariant.timed known.ranges.self-invariant.few is.0 was
+      (subst Light (sym known.weight.ensures.value) (weight_light known.args.meta (omega known.ranges.meta-stamp)))
+
+pub arena-impl-Arena-begin-invariant_of-self {𝓁} : arena-impl-Arena-begin-invariant_of-self-goal {𝓁}
+arena-impl-Arena-begin-invariant_of-self known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some-get_mut.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 part known.get_mut.ensures.value known.in-Some-get_mut.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old _ _ _ _ is known.end-old in
+    let pool = refused known.change.ensures.sums known.if-not-change.is in
+    record {
+      tallied = subst (Tallied known.borrow-change.new) (sym same) (subst (λ pool. Tallied pool old) (sym pool) known.ranges.self-invariant.tallied);
+      timed = subst Timed (sym same) known.ranges.self-invariant.timed;
+      few = omega (known.ranges.self-invariant.few, ap length same);
+    }
+
+pub arena-impl-Arena-begin-returns-then-not-change {𝓁} : arena-impl-Arena-begin-returns-then-not-change-goal {𝓁}
+arena-impl-Arena-begin-returns-then-not-change known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some-get_mut.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 part known.get_mut.ensures.value known.in-Some-get_mut.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    ap (λ (it : arena-Arena). it.groups) known.end-self ∙ kept old _ _ _ _ is known.end-old
+
+pub arena-impl-Arena-begin-invariant_of-self-then-is_empty {𝓁} : arena-impl-Arena-begin-invariant_of-self-then-is_empty-goal {𝓁}
+arena-impl-Arena-begin-invariant_of-self-then-is_empty known =
+    let old = known.args.self.old.groups in
+    let part = known.in-Some-get_mut.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.in-Some.field-0 part known.get_mut.ensures.value known.in-Some-get_mut.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let was : weighs part.old ≡ nothing = grind only known.if-not-live.is in
+    let will : weighs part.new ≡ known.weight.result = grind only (known.end-old, known.weight.ensures.value) in
+    record {
+      tallied = tallied_set known.args.self.old.pool known.borrow-change.new old _ _ _ _ _ _ known.ranges.self-invariant.tallied is was will (moved known.change.ensures.sums known.if-not-change.is);
+      timed = timed_set old _ _ _ _ known.ranges.self-invariant.timed is (grind only (known.end-old, known.ranges.meta-stamp));
+      few = few_set old _ _ _ _ known.ranges.self-invariant.few is;
+    }
+
+pub arena-impl-Arena-begin-invariant_of-self-in_err-slot {𝓁} : arena-impl-Arena-begin-invariant_of-self-in_err-slot-goal {𝓁}
+arena-impl-Arena-begin-invariant_of-self-in_err-slot known =
+    let old = known.args.self.old.groups in
+    let same : known.after-match-pop.self-groups ≡ old =
+      elim known.after-match-pop.branch [
+        | inl way ↦ way.self-groups-is ∙ elim way.after-match-get_mut.branch [
+          | inl found ↦
+            let part = found.in-Some-get_mut.field-0 in
+            let is = lent _ old way.borrow-deref_mut.new way.deref_mut.result way.in-Some.field-0 part way.get_mut.ensures.value
+              found.in-Some-get_mut.is way.deref_mut.ensures.before way.deref_mut.ensures.after in
+            kept old _ _ _ _ is (elim found.not-then-not-live.branch [ inl it ↦ it.end-old | inr it ↦ it.end-old ])
+          | inr none ↦
+            sym way.deref_mut.ensures.after ∙ missed _ way.deref_mut.result _ way.get_mut.ensures.value none.in-None-get_mut.is
+              ∙ way.deref_mut.ensures.before
+          ]
+        | inr way ↦ way.self-groups-is
+        ] in
+    record {
+      tallied = subst (Tallied known.args.self.old.pool) (sym same) known.ranges.self-invariant.tallied;
+      timed = subst Timed (sym same) known.ranges.self-invariant.timed;
+      few = omega (known.ranges.self-invariant.few, ap length same);
+    }
+
+pub arena-impl-Arena-begin-returns-in_err-slot {𝓁} : arena-impl-Arena-begin-returns-in_err-slot-goal {𝓁}
+arena-impl-Arena-begin-returns-in_err-slot known =
+    let old = known.args.self.old.groups in
+    let same : known.after-match-pop.self-groups ≡ old =
+      elim known.after-match-pop.branch [
+        | inl way ↦ way.self-groups-is ∙ elim way.after-match-get_mut.branch [
+          | inl found ↦
+            let part = found.in-Some-get_mut.field-0 in
+            let is = lent _ old way.borrow-deref_mut.new way.deref_mut.result way.in-Some.field-0 part way.get_mut.ensures.value
+              found.in-Some-get_mut.is way.deref_mut.ensures.before way.deref_mut.ensures.after in
+            kept old _ _ _ _ is (elim found.not-then-not-live.branch [ inl it ↦ it.end-old | inr it ↦ it.end-old ])
+          | inr none ↦
+            sym way.deref_mut.ensures.after ∙ missed _ way.deref_mut.result _ way.get_mut.ensures.value none.in-None-get_mut.is
+              ∙ way.deref_mut.ensures.before
+          ]
+        | inr way ↦ way.self-groups-is
+        ] in
+    ap (λ (it : arena-Arena). it.groups) known.end-self ∙ same
+
+pub arena-impl-Arena-begin-change-2-requires {𝓁} : arena-impl-Arena-begin-change-2-requires-goal {𝓁}
+arena-impl-Arena-begin-change-2-requires known =
+    may_push known.args.self.old.pool known.args.self.old.groups known.weight-2.result known.ranges.self-invariant.tallied known.ranges.self-invariant.timed known.ranges.self-invariant.few
+      (subst Light (sym known.weight-2.ensures.value) (weight_light known.args.meta (omega known.ranges.meta-stamp)))
+
+pub arena-impl-Arena-begin-invariant_of-self-then-not-change {𝓁} : arena-impl-Arena-begin-invariant_of-self-then-not-change-goal {𝓁}
+arena-impl-Arena-begin-invariant_of-self-then-not-change known =
+    let old = known.args.self.old.groups in
+    let same : known.after-match-pop.self-groups ≡ old =
+      elim known.after-match-pop.branch [
+        | inl way ↦ way.self-groups-is ∙ elim way.after-match-get_mut.branch [
+          | inl found ↦
+            let part = found.in-Some-get_mut.field-0 in
+            let is = lent _ old way.borrow-deref_mut.new way.deref_mut.result way.in-Some.field-0 part way.get_mut.ensures.value
+              found.in-Some-get_mut.is way.deref_mut.ensures.before way.deref_mut.ensures.after in
+            kept old _ _ _ _ is (elim found.not-then-not-live.branch [ inl it ↦ it.end-old | inr it ↦ it.end-old ])
+          | inr none ↦
+            sym way.deref_mut.ensures.after ∙ missed _ way.deref_mut.result _ way.get_mut.ensures.value none.in-None-get_mut.is
+              ∙ way.deref_mut.ensures.before
+          ]
+        | inr way ↦ way.self-groups-is
+        ] in
+    let pool = refused known.change-2.ensures.sums known.if-not-change-2.is in
+    record {
+      tallied = subst (Tallied known.borrow-change-2.new) (sym same) (subst (λ pool. Tallied pool old) (sym pool) known.ranges.self-invariant.tallied);
+      timed = subst Timed (sym same) known.ranges.self-invariant.timed;
+      few = omega (known.ranges.self-invariant.few, ap length same);
+    }
+
+pub arena-impl-Arena-begin-returns-then-not-change-2 {𝓁} : arena-impl-Arena-begin-returns-then-not-change-2-goal {𝓁}
+arena-impl-Arena-begin-returns-then-not-change-2 known =
+    let old = known.args.self.old.groups in
+    let same : known.after-match-pop.self-groups ≡ old =
+      elim known.after-match-pop.branch [
+        | inl way ↦ way.self-groups-is ∙ elim way.after-match-get_mut.branch [
+          | inl found ↦
+            let part = found.in-Some-get_mut.field-0 in
+            let is = lent _ old way.borrow-deref_mut.new way.deref_mut.result way.in-Some.field-0 part way.get_mut.ensures.value
+              found.in-Some-get_mut.is way.deref_mut.ensures.before way.deref_mut.ensures.after in
+            kept old _ _ _ _ is (elim found.not-then-not-live.branch [ inl it ↦ it.end-old | inr it ↦ it.end-old ])
+          | inr none ↦
+            sym way.deref_mut.ensures.after ∙ missed _ way.deref_mut.result _ way.get_mut.ensures.value none.in-None-get_mut.is
+              ∙ way.deref_mut.ensures.before
+          ]
+        | inr way ↦ way.self-groups-is
+        ] in
+    ap (λ (it : arena-Arena). it.groups) known.end-self ∙ same
+
+pub arena-impl-Arena-begin-invariant_of-self-2 {𝓁} : arena-impl-Arena-begin-invariant_of-self-2-goal {𝓁}
+arena-impl-Arena-begin-invariant_of-self-2 known =
+    let old = known.args.self.old.groups in
+    let same : known.after-match-pop.self-groups ≡ old =
+      elim known.after-match-pop.branch [
+        | inl way ↦ way.self-groups-is ∙ elim way.after-match-get_mut.branch [
+          | inl found ↦
+            let part = found.in-Some-get_mut.field-0 in
+            let is = lent _ old way.borrow-deref_mut.new way.deref_mut.result way.in-Some.field-0 part way.get_mut.ensures.value
+              found.in-Some-get_mut.is way.deref_mut.ensures.before way.deref_mut.ensures.after in
+            kept old _ _ _ _ is (elim found.not-then-not-live.branch [ inl it ↦ it.end-old | inr it ↦ it.end-old ])
+          | inr none ↦
+            sym way.deref_mut.ensures.after ∙ missed _ way.deref_mut.result _ way.get_mut.ensures.value none.in-None-get_mut.is
+              ∙ way.deref_mut.ensures.before
+          ]
+        | inr way ↦ way.self-groups-is
+        ] in
+    let group : arena-Group =
+      record {
+        serial = known.args.self.old.serial;
+        live = true;
+        meta = known.args.meta;
+        frames = record { pieces = known.new.result; ends = known.new-2.result };
+      } in
+    let is : known.borrow-push.new ≡ old ++ [ group ] = known.push.ensures.value ∙ ap (λ all. all ++ [ group ]) same in
+    record {
+      tallied = subst (Tallied known.borrow-change-2.new) (sym is)
+        (tallied_push known.args.self.old.pool known.borrow-change-2.new old group _ known.ranges.self-invariant.tallied (sym known.weight-2.ensures.value)
+          (moved known.change-2.ensures.sums known.if-not-change-2.is));
+      timed = subst Timed (sym is) (timed_push old group known.ranges.self-invariant.timed (omega known.ranges.meta-stamp));
+      few = grind (is, length-append, same, known.len.ensures.value, known.try_from.ensures.value, known.ok-slot.ensures.value,
+        known.in_ok-slot.is, known.ranges-value-field-0-2.value);
+    }
+
+pub arena-impl-Arena-begin-returns {𝓁} : arena-impl-Arena-begin-returns-goal {𝓁}
+arena-impl-Arena-begin-returns known =
+    let old = known.args.self.old.groups in
+    let same : known.after-match-pop.self-groups ≡ old =
+      elim known.after-match-pop.branch [
+        | inl way ↦ way.self-groups-is ∙ elim way.after-match-get_mut.branch [
+          | inl found ↦
+            let part = found.in-Some-get_mut.field-0 in
+            let is = lent _ old way.borrow-deref_mut.new way.deref_mut.result way.in-Some.field-0 part way.get_mut.ensures.value
+              found.in-Some-get_mut.is way.deref_mut.ensures.before way.deref_mut.ensures.after in
+            kept old _ _ _ _ is (elim found.not-then-not-live.branch [ inl it ↦ it.end-old | inr it ↦ it.end-old ])
+          | inr none ↦
+            sym way.deref_mut.ensures.after ∙ missed _ way.deref_mut.result _ way.get_mut.ensures.value none.in-None-get_mut.is
+              ∙ way.deref_mut.ensures.before
+          ]
+        | inr way ↦ way.self-groups-is
+        ] in
+    let group : arena-Group =
+      record {
+        serial = known.args.self.old.serial;
+        live = true;
+        meta = known.args.meta;
+        frames = record { pieces = known.new.result; ends = known.new-2.result };
+      } in
+    let is : known.borrow-push.new ≡ old ++ [ group ] = known.push.ensures.value ∙ ap (λ all. all ++ [ group ]) same in
+    (group, known.new.ensures.value, inl (ap (λ (it : arena-Arena). it.groups) known.end-self ∙ is))
+
+pub arena-impl-Arena-take-invariant_of-self-then-is_kept {𝓁} : arena-impl-Arena-take-invariant_of-self-then-is_kept-goal {𝓁}
+arena-impl-Arena-take-invariant_of-self-then-is_kept known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old _ _ _ _ is (elim known.after-if-not-live-2.branch [ inl way ↦ way.end-group | inr way ↦ way.end-group ]) in
+    record {
+      tallied = subst (Tallied known.args.self.old.pool) (sym same) known.ranges.self-invariant.tallied;
+      timed = subst Timed (sym same) known.ranges.self-invariant.timed;
+      few = omega (known.ranges.self-invariant.few, ap length same);
+    }
+
+pub arena-impl-Arena-take-returns-then-is_kept {𝓁} : arena-impl-Arena-take-returns-then-is_kept-goal {𝓁}
+arena-impl-Arena-take-returns-then-is_kept known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old _ _ _ _ is (elim known.after-if-not-live-2.branch [ inl way ↦ way.end-group | inr way ↦ way.end-group ]) in
+    grind only (known.end-self, same)
+
+pub arena-impl-Arena-take-change-requires {𝓁} : arena-impl-Arena-take-change-requires-goal {𝓁}
+arena-impl-Arena-take-change-requires known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let was : weighs part.old ≡ known.weight.result = grind only (known.if-not-live.is, known.weight.ensures.value) in
+    may_change known.args.self.old.pool old _ _ _ _ known.ranges.self-invariant.tallied known.ranges.self-invariant.timed known.ranges.self-invariant.few is.0 was (omega, omega, omega)
+
+pub arena-impl-Arena-take-invariant_of-self-then-not-change {𝓁} : arena-impl-Arena-take-invariant_of-self-then-not-change-goal {𝓁}
+arena-impl-Arena-take-invariant_of-self-then-not-change known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old _ _ _ _ is known.end-group in
+    let pool = refused known.change.ensures.sums known.if-not-change.is in
+    record {
+      tallied = subst (Tallied known.borrow-change.new) (sym same) (subst (λ pool. Tallied pool old) (sym pool) known.ranges.self-invariant.tallied);
+      timed = subst Timed (sym same) known.ranges.self-invariant.timed;
+      few = omega (known.ranges.self-invariant.few, ap length same);
+    }
+
+pub arena-impl-Arena-take-returns-then-not-change {𝓁} : arena-impl-Arena-take-returns-then-not-change-goal {𝓁}
+arena-impl-Arena-take-returns-then-not-change known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old _ _ _ _ is known.end-group in
+    let pool = refused known.change.ensures.sums known.if-not-change.is in
+    grind only (known.end-self, same, pool)
+
+pub arena-impl-Arena-take-invariant_of-self-2 {𝓁} : arena-impl-Arena-take-invariant_of-self-2-goal {𝓁}
+arena-impl-Arena-take-invariant_of-self-2 known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let was : weighs part.old ≡ known.weight.result = grind only (known.if-not-live.is, known.weight.ensures.value) in
+    let will : weighs part.new ≡ nothing = grind only known.end-group in
+    record {
+      tallied = tallied_set known.args.self.old.pool known.borrow-change.new old _ _ _ _ _ _ known.ranges.self-invariant.tallied is was will (moved known.change.ensures.sums known.if-not-change.is);
+      timed = timed_set old _ _ _ _ known.ranges.self-invariant.timed is (grind only (known.end-group, known.ranges-value-field-0.value-meta-stamp));
+      few = few_set old _ _ _ _ known.ranges.self-invariant.few is;
+    }
+
+pub arena-impl-Arena-take-returns {𝓁} : arena-impl-Arena-take-returns-goal {𝓁}
+arena-impl-Arena-take-returns known =
+    let old = known.args.self.old.groups in
+    let part = known.in_ok-group.field-0 in
+    let is = lent _ old known.borrow-deref_mut.new known.deref_mut.result known.args.slot part known.get_mut-group.ensures.value known.in_ok-group.is
+      known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let new : known.args.self.new.groups ≡ set old known.args.slot part.new = ap (λ (it : arena-Arena). it.groups) known.end-self ∙ is.1 in
+    let paid = moved known.change.ensures.sums known.if-not-change.is in
+    ((part.old, part.new, is.0, known.if-not-live.is, sym known.is_kept.ensures.value ∙ known.if-is_kept.is,
+        sym known.replace-pieces.ensures.value,
+        grind only known.end-group,
+        grind only (known.end-group, known.replace-pieces.ensures.unnamed-2, known.new.ensures.value), new),
+      grind only (paid.0, known.end-self, known.weight.ensures.value))

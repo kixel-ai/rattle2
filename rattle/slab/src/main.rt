@@ -2,7 +2,7 @@
 //! for a 32-bit `usize`.
 #![never_panics]
 
-mod cache;
+mod arena;
 mod policy;
 pub mod store;
 

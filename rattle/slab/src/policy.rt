@@ -29,12 +29,16 @@ pub(crate) struct Pool {
 
 impl Pool {
     #[total]
-    pub fn new(capacity: u64) -> Pool {
+    pub fn new(capacity: u64) -> Pool
+        ensures { (result.used ≡ 0) × (result.kept ≡ 0) × (result.stamps ≡ 0) × (result.count ≡ 0) }
+    {
         Pool { capacity, used: 0, kept: 0, stamps: 0, count: 0, tick: 0 }
     }
 
     #[total]
-    pub fn used(&self) -> u64 {
+    pub fn used(&self) -> u64
+        ensures { result ≡ self.now.used }
+    {
         self.used
     }
 
@@ -49,22 +53,39 @@ impl Pool {
     }
 
     #[total]
-    pub fn advance(&mut self, tick: u64) {
+    pub fn advance(&mut self, tick: u64)
+        ensures { self.new ≡ record self.old { tick = max self.old.tick tick } }
+    {
         self.tick = self.tick.max(tick);
     }
 
     #[total]
-    pub fn resize(&mut self, capacity: u64) {
+    pub fn resize(&mut self, capacity: u64)
+        ensures { self.new ≡ record self.old { capacity = capacity } }
+    {
         self.capacity = capacity;
     }
 
-    /// One group counts for `new` instead of `old`.
+    /// One group counts for `new` instead of `old`. False, and nothing changes, if all would cost 2^64 or more.
     #[total]
-    pub fn change(&mut self, old: Weight, new: Weight) {
-        self.used = self.used - old.cost + new.cost;
+    pub fn change(&mut self, old: Weight, new: Weight) -> bool
+        requires { specs.MayChange self.old old new }
+        ensures fits { new.cost ≤ old.cost → result ≡ true }
+        ensures sums {
+            cond result
+                ((self.new.used + old.cost ≡ self.old.used + new.cost)
+                    × (self.new.kept + old.kept ≡ self.old.kept + new.kept)
+                    × (self.new.stamps + old.stamp ≡ self.old.stamps + new.stamp)
+                    × (self.new.count + old.count ≡ self.old.count + new.count))
+                (self.new ≡ self.old)
+        }
+    {
+        let Some(used) = (self.used - old.cost).checked_add(new.cost) else { return false };
+        self.used = used;
         self.kept = self.kept - old.kept + new.kept;
         self.stamps = self.stamps - old.stamp as u128 + new.stamp as u128;
         self.count = self.count - old.count + new.count;
+        true
     }
 
     /// The capacity, or what eviction spares if that is more.

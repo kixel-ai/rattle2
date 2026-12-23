@@ -1,4 +1,4 @@
-//! What Rattle prints about a crate that `rattle/prove.sh` can't prove.
+//! What Rattle prints about a crate that `just prove` refuses.
 
 use std::path::{Path, PathBuf};
 

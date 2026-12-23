@@ -1,0 +1,1143 @@
+//! The steps that check, prove, test or build some crates, and what those steps would show.
+//!
+//! They run Rattle's command line as its own Bazel rules do (`bazel/proofs.bzl` and `bazel/dev.bzl`). A step's sandbox has
+//! its inputs and nothing else, so a file that isn't listed here can't change what it does without anyone noticing.
+
+use crate::Digest;
+use crate::answers::Wanted;
+use crate::manifest::{self, LIBRARY};
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt;
+
+#[cfg(test)]
+mod test;
+
+const RATTLE: &str = "/stdlib/rattle";
+/// The threads that Rattle's Bazel rules give a proof.
+const THREADS: &str = "12";
+
+/// Something that can be proved: a folder with src/, specs/, lemmas/ and proofs/.
+#[derive(Debug, Clone)]
+pub struct Crate {
+    /// Where it is, for people.
+    pub folder: String,
+    /// All files that Rattle may see, by their paths in the folder.
+    pub files: BTreeMap<String, Digest>,
+}
+
+impl Crate {
+    /// The name that Rattle has for it.
+    pub fn name(&self) -> &str {
+        manifest::name_of(&self.folder)
+    }
+
+    fn has(&self, file: &str) -> bool {
+        self.files.contains_key(file)
+    }
+
+    fn below(&self, folder: &str) -> Vec<(String, Digest)> {
+        let files = self.files.iter();
+        let mut files: Vec<_> = files
+            .filter(|it| {
+                it.0.strip_prefix(folder)
+                    .is_some_and(|it| it.starts_with('/'))
+            })
+            .map(|(path, digest)| (path.clone(), *digest))
+            .collect();
+        // Rattle has always been given a folder's files before what sorts after its name.
+        files.sort_by(|a, b| a.0.split('/').cmp(b.0.split('/')));
+        files
+    }
+}
+
+/// What to do with some crates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Mode {
+    /// Prove them.
+    Prove {
+        /// Whether to compile the last one, a program, from its proven MIR too.
+        executable: bool,
+    },
+    /// Prove the last one, a library, with its tests, and run those.
+    Tests,
+    /// Compile the last one, a program, and prove nothing.
+    Unproved,
+    /// Try the proofs of the last one.
+    Trial {
+        /// Only of the functions whose names start with this, and not of what those call.
+        only: Option<String>,
+    },
+}
+
+/// Which step this is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum Kind {
+    /// Reads what other crates are checked against.
+    Interface,
+    /// Compiles the crate's MIR.
+    Bodies,
+    /// Checks its contracts, which others' proofs rely on.
+    Contracts,
+    /// Checks its proofs.
+    Theorem,
+    /// Checks its MIR's types, without which a library isn't proved.
+    Typing,
+    /// Links the theorems of a program and all below it, and writes the MIR or the executable that this covers.
+    Verdict,
+    /// Reports what is unproved, and gives nothing that a proof could use.
+    Trial,
+    /// Compiles with no proof.
+    Build,
+    /// Lists the tests.
+    TestList,
+    /// Runs them.
+    Test,
+    /// Lists what the macros of a program wrote.
+    Expand,
+    /// Prints what we translate, and runs the interpreter.
+    Answers,
+}
+
+impl Kind {
+    /// Whether it is part of what makes a crate proven.
+    pub fn proves(self) -> bool {
+        matches!(
+            self,
+            Kind::Interface
+                | Kind::Bodies
+                | Kind::Contracts
+                | Kind::Theorem
+                | Kind::Typing
+                | Kind::Verdict
+        )
+    }
+
+    /// Whether another run may use what it made. A trial starts from AnTT's own cache, which has made AnTT accept false
+    /// statements.
+    pub fn is_reusable(self) -> bool {
+        self != Kind::Trial
+    }
+}
+
+/// A step's place in its plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StepId(pub(crate) usize);
+
+/// Where an input comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum From {
+    /// A file of ours.
+    File(Digest),
+    /// The output of that path of an earlier step.
+    Step(StepId),
+}
+
+/// One command in a sandbox of its own.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub struct Step {
+    /// Which step it is.
+    pub kind: Kind,
+    /// The crate that it is about.
+    pub crate_name: String,
+    /// What it runs.
+    pub command: Vec<String>,
+    /// What it reads, by the path in its sandbox.
+    pub inputs: BTreeMap<String, From>,
+    /// What it writes.
+    pub outputs: Vec<String>,
+    /// Whether it also sees Rattle's checkout.
+    pub has_checkout: bool,
+    /// AnTT's cache, which only a trial may keep for the next one.
+    pub kept: Option<String>,
+}
+
+impl Step {
+    /// What people call it, such as `moq_wire.theorem`.
+    pub fn name(&self) -> String {
+        let kind = match self.kind {
+            Kind::Interface => "interface",
+            Kind::Bodies => "bodies",
+            Kind::Contracts => "contracts",
+            Kind::Theorem => "theorem",
+            Kind::Typing => "typing",
+            Kind::Verdict if self.command.iter().any(|it| it == "--mir") => "mir",
+            Kind::Verdict => "executable",
+            Kind::Trial => "trial",
+            Kind::Build => "build",
+            Kind::TestList => "test-list",
+            Kind::Test => "test",
+            Kind::Expand => "expand",
+            Kind::Answers => "answers",
+        };
+        format!("{}.{kind}", self.crate_name)
+    }
+}
+
+/// What its steps show if they all pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Claim {
+    /// Rattle proves the crate's MIR.
+    Proven {
+        /// Where the MIR of a program is, which the verdict wrote.
+        mir: Option<(StepId, String)>,
+    },
+    /// Rattle's own binary passes the crate's tests.
+    Tested {
+        /// Where the tests' own report is.
+        report: (StepId, String),
+    },
+    /// A trial of these functions, or of all, found nothing.
+    Trial {
+        /// The prefix of their names.
+        only: Option<String>,
+    },
+    /// It compiles.
+    Unproved,
+    /// The interpreter's answers were written down.
+    Answered {
+        /// Where all of them are.
+        printed: (StepId, String),
+    },
+}
+
+/// A claim about a crate, and the steps that it rests on.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Aim {
+    /// The crate's folder.
+    pub folder: String,
+    /// What is claimed.
+    pub claim: Claim,
+    /// All of these have to pass.
+    pub needs: Vec<StepId>,
+}
+
+/// A file that outlives the run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Export {
+    /// Its name in the folder of proofs.
+    pub name: String,
+    /// The step that writes it.
+    pub step: StepId,
+    /// Its path in that step's sandbox.
+    pub path: String,
+}
+
+/// Why some crates have no plan.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// What is wrong with their names.
+    Manifest(manifest::Error),
+    /// This one has neither root.
+    NoRoot(String),
+    /// This one is a program, and not the last.
+    ProgramBelow(String),
+    /// This one is no program, and the mode needs one.
+    NotAProgram(String),
+    /// This one is no library, and the mode needs one.
+    NotALibrary(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Manifest(it) => it.fmt(f),
+            Error::NoRoot(it) => write!(f, "{it} has neither src/lib.rt nor src/main.rt"),
+            Error::ProgramBelow(it) => {
+                write!(f, "{it} is a program, so it has to be the last crate")
+            }
+            Error::NotAProgram(it) => write!(f, "{it} is not a program"),
+            Error::NotALibrary(it) => write!(f, "{it} is a program, and its tests need a library"),
+        }
+    }
+}
+
+impl core::error::Error for Error {}
+
+impl core::convert::From<manifest::Error> for Error {
+    fn from(error: manifest::Error) -> Self {
+        Error::Manifest(error)
+    }
+}
+
+/// The logic that proofs may import: the names of its libraries, each after those that it imports.
+#[derive(Debug, Clone, Default)]
+pub struct Logic {
+    /// What crates are proved with.
+    pub crates: Vec<String>,
+    /// What a verdict is, which adds our model of Linux.
+    pub linux: Vec<String>,
+}
+
+/// The files of Rattle's own that run a crate's tests, and ours that print what we translate.
+#[derive(Debug, Clone, Default)]
+pub struct Tools {
+    /// By their paths in the sandbox.
+    pub harness: BTreeMap<String, Digest>,
+    /// The same.
+    pub printing: BTreeMap<String, Digest>,
+}
+
+/// What to print of a proven program.
+#[derive(Debug, Clone)]
+pub struct Printing {
+    /// Which functions.
+    pub wanted: Wanted,
+    /// The inputs for the interpreter.
+    pub cases: Digest,
+}
+
+/// The steps, each after those that it needs, and what they show.
+#[derive(Debug, Default)]
+pub struct Plan {
+    steps: Vec<Step>,
+    index: BTreeMap<Step, StepId>,
+    aims: Vec<Aim>,
+    newest: usize,
+    exports: Vec<Export>,
+}
+
+/// How a crate takes part.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Library,
+    /// One that keeps its tests.
+    Tested,
+    Program,
+}
+
+/// A crate, with the steps that others need of it.
+struct Planned {
+    name: String,
+    /// What its files in the sandbox are called.
+    stem: String,
+    role: Role,
+    interface: Option<StepId>,
+    bodies: Option<StepId>,
+    contracts: Option<StepId>,
+    theorem: Option<StepId>,
+    typing: Option<StepId>,
+}
+
+impl Planned {
+    fn file(&self, extension: &str) -> String {
+        format!("/proofs/{}.{extension}", self.stem)
+    }
+}
+
+/// The crates of the standard library, each after those that it uses.
+fn library() -> Vec<&'static str> {
+    fn visit(name: &'static str, found: &mut Vec<&'static str>) {
+        let deps = LIBRARY
+            .iter()
+            .find(|it| it.0 == name)
+            .map_or(&[][..], |it| it.1);
+        for dep in deps {
+            visit(dep, found);
+        }
+        if !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    let mut found = Vec::new();
+    visit("std", &mut found);
+    found
+}
+
+fn in_library(name: &str, extension: &str) -> String {
+    format!("/stdlib/crates/{name}.{extension}")
+}
+
+fn words<const N: usize>(list: [&str; N]) -> Vec<String> {
+    list.map(ToOwned::to_owned).into()
+}
+
+fn each(option: &str, files: impl IntoIterator<Item = String>) -> Vec<String> {
+    files
+        .into_iter()
+        .flat_map(|it| [option.to_owned(), it])
+        .collect()
+}
+
+/// A command and its inputs, while they are put together.
+struct Draft {
+    kind: Kind,
+    crate_name: String,
+    command: Vec<String>,
+    inputs: BTreeMap<String, From>,
+}
+
+impl Draft {
+    /// A step of Rattle's command line that writes this output.
+    fn new(kind: Kind, step: &str, of: &Planned, output: &str) -> Self {
+        let command = words([RATTLE, step, "--output", output]);
+        Draft {
+            kind,
+            crate_name: of.stem.clone(),
+            command,
+            inputs: BTreeMap::new(),
+        }
+    }
+
+    /// The same for one that uses AnTT.
+    fn proof(kind: Kind, step: &str, of: &Planned, output: &str) -> Self {
+        let mut draft = Draft::new(kind, step, of, output);
+        draft.add(words(["--threads", THREADS]));
+        draft
+    }
+
+    fn add(&mut self, words: Vec<String>) -> &mut Self {
+        self.command.extend(words);
+        self
+    }
+
+    /// Reads what an earlier step wrote, if there is one.
+    fn reads(&mut self, step: Option<StepId>, path: String) -> &mut Self {
+        if let Some(step) = step {
+            self.inputs.insert(path, From::Step(step));
+        }
+        self
+    }
+
+    /// Reads our files, which the sandbox has in this folder.
+    fn sees(&mut self, at: &str, files: Vec<(String, Digest)>) -> &mut Self {
+        let files = files.into_iter();
+        self.inputs
+            .extend(files.map(|(path, digest)| (format!("{at}/{path}"), From::File(digest))));
+        self
+    }
+
+    fn named(&mut self, of: &Planned, library: &[&str]) -> &mut Self {
+        self.add(words(["--crate-name", &of.name]));
+        if !library.is_empty() {
+            self.add(vec!["--library-crates".to_owned(), library.join(",")]);
+        }
+        if of.role == Role::Tested {
+            self.add(words(["--tests"]));
+        }
+        self
+    }
+
+    fn logic(&mut self, name: &str, libraries: &[String]) -> &mut Self {
+        self.add(vec![
+            "--checked-logic".to_owned(),
+            format!("/stdlib/checked_{name}"),
+        ]);
+        self.add(vec![
+            "--logic-hashes".to_owned(),
+            format!("/stdlib/{name}.hashes"),
+        ]);
+        let libraries = libraries.iter();
+        self.add(each(
+            "--logic",
+            libraries.map(|it| format!("{it}=/stdlib/logic/{it}/src")),
+        ))
+    }
+
+    fn done(self, outputs: Vec<String>) -> Step {
+        Step {
+            kind: self.kind,
+            crate_name: self.crate_name,
+            command: self.command,
+            inputs: self.inputs,
+            outputs,
+            has_checkout: false,
+            kept: None,
+        }
+    }
+}
+
+impl Plan {
+    /// A plan with no steps.
+    pub fn new() -> Self {
+        Plan::default()
+    }
+
+    /// All steps, each after those that it needs.
+    pub fn steps(&self) -> impl Iterator<Item = (StepId, &Step)> {
+        self.steps
+            .iter()
+            .enumerate()
+            .map(|(index, it)| (StepId(index), it))
+    }
+
+    /// One step.
+    pub fn step(&self, id: StepId) -> Option<&Step> {
+        self.steps.get(id.0)
+    }
+
+    /// What the steps show.
+    pub fn aims(&self) -> &[Aim] {
+        &self.aims
+    }
+
+    /// What outlives the run.
+    pub fn exports(&self) -> &[Export] {
+        &self.exports
+    }
+
+    fn push(&mut self, step: Step) -> StepId {
+        if let Some(id) = self.index.get(&step) {
+            return *id;
+        }
+        let id = StepId(self.steps.len());
+        self.index.insert(step.clone(), id);
+        self.steps.push(step);
+        id
+    }
+
+    fn aim(&mut self, folder: &str, claim: Claim, needs: Vec<StepId>) {
+        let is_same = |it: &Aim| it.folder == folder && it.claim == claim && it.needs == needs;
+        self.newest = match self.aims.iter().position(is_same) {
+            Some(index) => index,
+            None => {
+                self.aims.push(Aim {
+                    folder: folder.to_owned(),
+                    claim,
+                    needs,
+                });
+                self.aims.len().saturating_sub(1)
+            }
+        };
+    }
+
+    /// The last aim that `add` asked for, which may be one that was there.
+    pub fn newest(&self) -> usize {
+        self.newest
+    }
+
+    fn export(&mut self, name: String, step: StepId, path: String) {
+        let export = Export { name, step, path };
+        if !self.exports.contains(&export) {
+            self.exports.push(export);
+        }
+    }
+
+    /// Adds what this mode takes for these crates, each of which can use those before it.
+    pub fn add(
+        &mut self,
+        crates: &[Crate],
+        mode: &Mode,
+        logic: &Logic,
+        tools: &Tools,
+        printing: Option<&Printing>,
+    ) -> Result<(), Error> {
+        let folders: Vec<_> = crates.iter().map(|it| it.folder.clone()).collect();
+        let name = folders.last().map_or("", |it| manifest::name_of(it));
+        manifest::check_chain(name, &folders)?;
+        let Some((last, below)) = crates.split_last() else {
+            return Ok(());
+        };
+        for it in crates {
+            if !it.has("src/lib.rt") && !it.has("src/main.rt") {
+                return Err(Error::NoRoot(it.folder.clone()));
+            }
+        }
+        // A crate with both roots is a library for those after it and for its tests, and a program by itself.
+        if let Some(it) = below.iter().find(|it| !it.has("src/lib.rt")) {
+            return Err(Error::ProgramBelow(it.folder.clone()));
+        }
+        match mode {
+            Mode::Tests if !last.has("src/lib.rt") => {
+                return Err(Error::NotALibrary(last.folder.clone()));
+            }
+            Mode::Unproved | Mode::Prove { executable: true } if !last.has("src/main.rt") => {
+                return Err(Error::NotAProgram(last.folder.clone()));
+            }
+            Mode::Unproved => {
+                self.build(crates, last);
+                return Ok(());
+            }
+            _ => {}
+        }
+
+        let mut planned: Vec<Planned> = Vec::new();
+        // All that has to pass for the last of them to be proven.
+        let mut proof = Vec::new();
+        let is_trial = matches!(mode, Mode::Trial { .. });
+        for it in below {
+            let mut own = self.plan(it, Role::Library, &planned, logic, is_trial);
+            if !is_trial {
+                self.prove(it, &mut own, &planned, logic, &mut proof);
+                self.aim(&it.folder, Claim::Proven { mir: None }, proof.clone());
+            }
+            planned.push(own);
+        }
+        match mode {
+            Mode::Trial { only } => self.trial(last, &planned, logic, only.as_ref()),
+            Mode::Tests => {
+                let mut own = self.plan(last, Role::Tested, &planned, logic, false);
+                self.prove(last, &mut own, &planned, logic, &mut proof);
+                self.test(last, own, planned, logic, tools, proof);
+            }
+            _ if last.has("src/main.rt") => {
+                let mut own = self.plan(last, Role::Program, &planned, logic, false);
+                self.prove(last, &mut own, &planned, logic, &mut proof);
+                self.verdicts(
+                    crates, last, own, &planned, logic, tools, proof, mode, printing,
+                );
+            }
+            _ => {
+                let mut own = self.plan(last, Role::Library, &planned, logic, false);
+                self.prove(last, &mut own, &planned, logic, &mut proof);
+                self.aim(&last.folder, Claim::Proven { mir: None }, proof);
+            }
+        }
+        Ok(())
+    }
+
+    /// The first steps of a crate, which those after it need.
+    fn plan(
+        &mut self,
+        it: &Crate,
+        role: Role,
+        below: &[Planned],
+        logic: &Logic,
+        is_trial: bool,
+    ) -> Planned {
+        let stem = match role {
+            Role::Tested => format!("{}-tests", it.name()),
+            _ => it.name().to_owned(),
+        };
+        let mut own = Planned {
+            name: it.name().to_owned(),
+            stem,
+            role,
+            interface: None,
+            bodies: None,
+            contracts: None,
+            theorem: None,
+            typing: None,
+        };
+        let root = root_of(it, role);
+
+        let (interface, layouts) = (own.file("rti"), own.file("rtc"));
+        let mut draft = Draft::new(Kind::Interface, "interface", &own, &interface);
+        draft
+            .named(&own, &[])
+            .add(vec!["--codegen-output".to_owned(), layouts.clone()]);
+        source_words(&mut draft, below);
+        draft.add(vec![root.clone()]).sees(&at(it), it.below("src"));
+        own.interface = Some(self.push(draft.done(vec![interface, layouts])));
+
+        if !is_trial {
+            let (bodies, exported) = (own.file("rtb"), own.file("rtg"));
+            let mut draft = Draft::new(Kind::Bodies, "bodies", &own, &bodies);
+            draft
+                .named(&own, &[])
+                .add(vec!["--export-output".to_owned(), exported.clone()]);
+            source_words(&mut draft, below);
+            draft.add(vec![root.clone()]).sees(&at(it), it.below("src"));
+            own.bodies = Some(self.push(draft.done(vec![bodies, exported])));
+        }
+
+        if role != Role::Program {
+            let contracts = own.file("contracts");
+            let mut draft = Draft::proof(Kind::Contracts, "contracts", &own, &contracts);
+            draft.named(&own, &library());
+            common_words(&mut draft, below, logic);
+            draft
+                .add(each("--antt", specs(it)))
+                .add(vec![root])
+                .sees(&at(it), it.below("src"));
+            sees_specs(&mut draft, it);
+            let beside = ["below", "layouts", "records"].map(|part| format!("{contracts}.{part}"));
+            let outputs = [contracts].into_iter().chain(beside).collect();
+            own.contracts = Some(self.push(draft.done(outputs)));
+        }
+        own
+    }
+
+    /// The steps that prove a crate, and that nothing after it waits for.
+    fn prove(
+        &mut self,
+        it: &Crate,
+        own: &mut Planned,
+        below: &[Planned],
+        logic: &Logic,
+        proof: &mut Vec<StepId>,
+    ) {
+        let root = root_of(it, own.role);
+        let theorem = own.file("theorem");
+        let mut draft = Draft::proof(Kind::Theorem, "theorem", own, &theorem);
+        draft.named(own, &[]);
+        common_words(&mut draft, below, logic);
+        if own.role != Role::Program {
+            let contracts = own.file("contracts");
+            draft.add(vec!["--contracts".to_owned(), contracts.clone()]);
+            draft.reads(own.contracts, contracts.clone());
+            draft.reads(own.contracts, format!("{contracts}.below"));
+            draft.reads(own.contracts, format!("{contracts}.records"));
+        }
+        draft.add(each("--antt", proofs(it)));
+        if own.role == Role::Program {
+            // Its theorem checks its contracts, and its verdict its types.
+            draft.add(each("--spec", specs(it)));
+            sees_specs(&mut draft, it);
+        }
+        draft.add(vec![root]);
+        draft
+            .sees(&at(it), it.below("src"))
+            .sees(&at(it), it.below("proofs"));
+        own.theorem = Some(self.push(draft.done(vec![theorem.clone()])));
+
+        if own.role != Role::Program {
+            let typing = own.file("typing");
+            let mut draft = Draft::proof(Kind::Typing, "typing", own, &typing);
+            draft.named(own, &[]).logic("logic", &logic.crates);
+            let known = library().into_iter().map(|it| in_library(it, "contracts"));
+            draft.add(each("--contracts", known));
+            for it in below {
+                let contracts = it.file("contracts");
+                draft.add(vec!["--contracts".to_owned(), contracts.clone()]);
+                draft.reads(it.contracts, contracts.clone());
+                draft.reads(it.contracts, format!("{contracts}.layouts"));
+            }
+            draft.add(vec![theorem.clone()]).reads(own.theorem, theorem);
+            own.typing = Some(self.push(draft.done(vec![typing])));
+        }
+        proof.extend(
+            [
+                own.interface,
+                own.bodies,
+                own.contracts,
+                own.theorem,
+                own.typing,
+            ]
+            .into_iter()
+            .flatten(),
+        );
+    }
+
+    /// Links the theorems of a program and of all below it.
+    fn verdict(
+        &mut self,
+        own: &Planned,
+        below: &[Planned],
+        logic: &Logic,
+        output: &str,
+        options: Vec<String>,
+    ) -> StepId {
+        let mut draft = Draft::proof(Kind::Verdict, "verdict", own, output);
+        draft
+            .add(words(["--crate-name", &own.name]))
+            .logic("linux_logic", &logic.linux)
+            .add(options);
+        draft.add(each(
+            "--bodies",
+            library().into_iter().map(|it| in_library(it, "rtb")),
+        ));
+        for it in below.iter().chain([own]) {
+            draft
+                .add(vec!["--bodies".to_owned(), it.file("rtb")])
+                .reads(it.bodies, it.file("rtb"));
+        }
+        // It checks the types of what it takes from the standard library, and of the program.
+        draft.add(
+            library()
+                .into_iter()
+                .map(|it| in_library(it, "theorem"))
+                .collect(),
+        );
+        for it in below {
+            draft
+                .add(vec![it.file("typing")])
+                .reads(it.typing, it.file("typing"));
+        }
+        draft
+            .add(vec![own.file("theorem")])
+            .reads(own.theorem, own.file("theorem"));
+        self.push(draft.done(vec![output.to_owned()]))
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one caller, which has them all by these names"
+    )]
+    fn verdicts(
+        &mut self,
+        crates: &[Crate],
+        last: &Crate,
+        own: Planned,
+        below: &[Planned],
+        logic: &Logic,
+        tools: &Tools,
+        mut proof: Vec<StepId>,
+        mode: &Mode,
+        printing: Option<&Printing>,
+    ) {
+        let path = own.file("mir");
+        let mir = self.verdict(&own, below, logic, &path, words(["--mir"]));
+        proof.push(mir);
+        self.export(format!("{}.mir", own.stem), mir, path.clone());
+        let is_executable = *mode == Mode::Prove { executable: true };
+        let executable = format!("/proofs/{}", own.stem);
+        let compiled = (is_executable || printing.is_some()).then(|| {
+            let compiled = self.verdict(&own, below, logic, &executable, Vec::new());
+            self.export(own.stem.clone(), compiled, executable.clone());
+            compiled
+        });
+        proof.extend(compiled.filter(|_| is_executable));
+        let claim = Claim::Proven {
+            mir: Some((mir, path.clone())),
+        };
+        self.aim(&last.folder, claim, proof.clone());
+        let Some(printing) = printing else {
+            return;
+        };
+
+        let expansion = own.file("expansion");
+        let mut draft = Draft::new(Kind::Expand, "expand", &own, &expansion);
+        draft.named(&own, &[]);
+        source_words(&mut draft, below);
+        draft
+            .add(vec![root_of(last, Role::Program)])
+            .sees(&at(last), last.below("src"));
+        let expanded = self.push(draft.done(vec![expansion.clone()]));
+
+        let mirtext = self.mirtext(tools);
+        let printed = own.file("answers");
+        let wanted = &printing.wanted;
+        // `print.sh` names each crate by its folder in rattle/.
+        let folders: Vec<_> = crates
+            .iter()
+            .map(|it| it.folder.trim_start_matches("rattle/"))
+            .collect();
+        let libraries = folders
+            .split_last()
+            .map_or(String::new(), |it| it.1.join(" "));
+        let script = format!("bash /ours/print.sh \"$@\" </proofs/cases.txt >{printed}");
+        let mut command = words(["bash", "-euo", "pipefail", "-c", &script, "print"]);
+        command.push(folders.last().map_or(String::new(), ToString::to_string));
+        command.push(libraries);
+        command
+            .extend([&wanted.shown, &wanted.exports, &wanted.interpreted].map(|it| it.join(" ")));
+        let mut draft = Draft {
+            kind: Kind::Answers,
+            crate_name: own.stem.clone(),
+            command,
+            inputs: BTreeMap::new(),
+        };
+        for (it, folder) in crates.iter().zip(&folders) {
+            draft.sees(&format!("/ours/{folder}"), it.below("src"));
+        }
+        let script = tools.printing.get_key_value("/ours/print.sh");
+        draft
+            .inputs
+            .extend(script.map(|(path, digest)| (path.clone(), From::File(*digest))));
+        draft
+            .inputs
+            .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
+        draft
+            .reads(Some(mir), path)
+            .reads(compiled, executable)
+            .reads(own.interface, own.file("rti"))
+            .reads(Some(expanded), expansion)
+            .reads(Some(mirtext), "/proofs/mirtext".to_owned());
+        let answers = self.push(draft.done(vec![printed.clone()]));
+        let needs = proof
+            .into_iter()
+            .chain(compiled)
+            .chain([expanded, mirtext, answers])
+            .collect();
+        self.aim(
+            &last.folder,
+            Claim::Answered {
+                printed: (answers, printed),
+            },
+            needs,
+        );
+    }
+
+    /// Compiles rattle/mirtext, which no proof covers.
+    fn mirtext(&mut self, tools: &Tools) -> StepId {
+        let script = "cd /rattle/rattle && exec python3 -I /ours/steps.py mirtext";
+        let files = tools.printing.iter().filter(|it| it.0 != "/ours/print.sh");
+        self.push(Step {
+            kind: Kind::Build,
+            crate_name: "mirtext".to_owned(),
+            command: words(["bash", "-euc", script]),
+            inputs: files
+                .map(|(path, digest)| (path.clone(), From::File(*digest)))
+                .collect(),
+            outputs: words(["/proofs/mirtext"]),
+            has_checkout: true,
+            kept: None,
+        })
+    }
+
+    /// Proves Rattle's own program that runs one of the crate's tests, and runs each.
+    fn test(
+        &mut self,
+        last: &Crate,
+        own: Planned,
+        mut below: Vec<Planned>,
+        logic: &Logic,
+        tools: &Tools,
+        mut proof: Vec<StepId>,
+    ) {
+        let mut draft = Draft::new(Kind::TestList, "test-list", &own, &own.file("test-list"));
+        draft.named(&own, &[]);
+        source_words(&mut draft, &below);
+        draft
+            .add(vec![root_of(last, Role::Tested)])
+            .sees(&at(last), last.below("src"));
+        let listed = self.push(draft.done(vec![own.file("test-list")]));
+
+        let harness = Crate {
+            folder: format!("{}_harness", last.name()),
+            files: tools
+                .harness
+                .iter()
+                .filter(|it| it.0.starts_with("src/"))
+                .map(|(path, digest)| (path.clone(), *digest))
+                .collect(),
+        };
+        let (stem, list) = (own.stem.clone(), own.file("test-list"));
+        below.push(own);
+        let mut runner = self.plan(&harness, Role::Program, &below, logic, false);
+        self.prove(&harness, &mut runner, &below, logic, &mut proof);
+        let executable = format!("/proofs/{}", runner.stem);
+        let compiled = self.verdict(&runner, &below, logic, &executable, Vec::new());
+
+        // The second program is for tests with `io` clauses, which we don't support. An empty one fails them.
+        let report = format!("/proofs/{stem}.report");
+        let script = format!(
+            "touch /tmp/none; bash /tests/run_tests.sh {executable} /tmp/none {list} | tee {report}"
+        );
+        let command = words(["bash", "-euo", "pipefail", "-c", &script]);
+        let mut draft = Draft {
+            kind: Kind::Test,
+            crate_name: last.name().to_owned(),
+            command,
+            inputs: BTreeMap::new(),
+        };
+        let script = tools.harness.get("run_tests.sh");
+        draft
+            .inputs
+            .extend(script.map(|it| ("/tests/run_tests.sh".to_owned(), From::File(*it))));
+        draft
+            .reads(Some(compiled), executable)
+            .reads(Some(listed), list);
+        let ran = self.push(draft.done(vec![report.clone()]));
+        proof.extend([compiled, listed, ran]);
+        self.aim(
+            &last.folder,
+            Claim::Tested {
+                report: (ran, report),
+            },
+            proof,
+        );
+    }
+
+    /// Reports what is unproved, starting from AnTT's cache of the last trial.
+    fn trial(&mut self, last: &Crate, below: &[Planned], logic: &Logic, only: Option<&String>) {
+        let role = if last.has("src/main.rt") {
+            Role::Program
+        } else {
+            Role::Library
+        };
+        let own = Planned {
+            name: last.name().to_owned(),
+            stem: last.name().to_owned(),
+            role,
+            interface: None,
+            bodies: None,
+            contracts: None,
+            theorem: None,
+            typing: None,
+        };
+        let output = own.file("trial");
+        let mut draft = Draft::proof(Kind::Trial, "theorem", &own, &output);
+        draft.add(words(["--trial"]));
+        if let Some(prefix) = only {
+            draft.add(words(["--only", prefix, "--no-callees"]));
+        }
+        draft.named(&own, &[]);
+        common_words(&mut draft, below, logic);
+        draft.add(each(
+            "--records",
+            library()
+                .into_iter()
+                .map(|it| in_library(it, "contracts.records")),
+        ));
+        for it in below {
+            let records = it.file("contracts.records");
+            draft
+                .add(vec!["--records".to_owned(), records.clone()])
+                .reads(it.contracts, records);
+        }
+        draft
+            .add(each("--spec", specs(last)))
+            .add(each("--antt", proofs(last)))
+            .add(vec![root_of(last, role)]);
+        for part in ["src", "proofs"] {
+            draft.sees(&at(last), last.below(part));
+        }
+        sees_specs(&mut draft, last);
+        let mut step = draft.done(Vec::new());
+        step.kept = Some(format!("{output}.cache"));
+        let trial = self.push(step);
+        let needs = below
+            .iter()
+            .flat_map(|it| [it.interface, it.contracts])
+            .flatten()
+            .chain([trial])
+            .collect();
+        self.aim(
+            &last.folder,
+            Claim::Trial {
+                only: only.cloned(),
+            },
+            needs,
+        );
+    }
+
+    /// Compiles a program with no proof.
+    fn build(&mut self, crates: &[Crate], last: &Crate) {
+        let stem = format!("{}-unproved", last.name());
+        let output = format!("/proofs/{stem}");
+        let library = LIBRARY.map(|it| it.0).join(",");
+        let mut command = words([RATTLE, "build", "--output", &output, "--unproved", "-O3"]);
+        command.extend(words([
+            "--crate-name",
+            last.name(),
+            "--library-crates",
+            &library,
+        ]));
+        for (name, deps) in LIBRARY {
+            let words: Vec<_> = [format!("{name}={}", in_library(name, "rti"))]
+                .into_iter()
+                .chain(deps.iter().map(ToString::to_string))
+                .collect();
+            command.push(words.join(","));
+        }
+        let mut inputs = BTreeMap::new();
+        let mut known = words(["core", "std"]);
+        for it in crates {
+            let is_last = it.folder == last.folder;
+            let root = root_of(
+                it,
+                if is_last {
+                    Role::Program
+                } else {
+                    Role::Library
+                },
+            );
+            command.push(format!("{}={root},{}", it.name(), known.join(",")));
+            known.push(it.name().to_owned());
+            inputs.extend(
+                it.below("src")
+                    .into_iter()
+                    .map(|(path, digest)| (format!("{}/{path}", at(it)), From::File(digest))),
+            );
+        }
+        let step = self.push(Step {
+            kind: Kind::Build,
+            crate_name: last.name().to_owned(),
+            command,
+            inputs,
+            outputs: vec![output.clone()],
+            has_checkout: false,
+            kept: None,
+        });
+        self.export(stem, step, output);
+        self.aim(&last.folder, Claim::Unproved, vec![step]);
+    }
+}
+
+fn at(it: &Crate) -> String {
+    format!("/crates/{}", it.name())
+}
+
+fn root_of(it: &Crate, role: Role) -> String {
+    let root = if role == Role::Program { "main" } else { "lib" };
+    format!("{}/src/{root}.rt", at(it))
+}
+
+/// The crates that Rattle resolves names in, and those whose layouts it needs.
+fn source_words(draft: &mut Draft, below: &[Planned]) {
+    for (option, extension) in [("--interface", "rti"), ("--codegen-interface", "rtc")] {
+        draft.add(each(
+            option,
+            ["core", "std"].map(|it| in_library(it, extension)),
+        ));
+        for it in below {
+            draft
+                .add(vec![option.to_owned(), it.file(extension)])
+                .reads(it.interface, it.file(extension));
+        }
+    }
+}
+
+/// What the contracts and the theorem of a crate both take.
+fn common_words(draft: &mut Draft, below: &[Planned], logic: &Logic) {
+    draft.logic("logic", &logic.crates);
+    source_words(draft, below);
+    draft.add(each(
+        "--contracts",
+        library().into_iter().map(|it| in_library(it, "contracts")),
+    ));
+    for it in below {
+        let contracts = it.file("contracts");
+        draft.add(vec!["--contracts".to_owned(), contracts.clone()]);
+        draft.reads(it.contracts, contracts.clone());
+        draft.reads(it.contracts, format!("{contracts}.below"));
+    }
+    // Rattle needn't track what it reads, since the key of a step has all of it.
+    draft.add(words(["--untracked"]));
+}
+
+fn antt(it: &Crate, folder: &str) -> Vec<String> {
+    let files = it.below(folder).into_iter().map(|it| it.0);
+    files.filter(|it| it.ends_with(".antt")).collect()
+}
+
+/// These proofs give the members of impls, so contracts read them.
+fn is_impls(path: &str) -> bool {
+    path == "proofs/Impls.antt" || path.starts_with("proofs/Impls/")
+}
+
+/// What states the contracts, by the names that Rattle's rules give it.
+fn specs(it: &Crate) -> Vec<String> {
+    let named = |name: String, path: &str| format!("{name}={}/{path}", at(it));
+    let specs = antt(it, "specs").into_iter();
+    let specs = specs.map(|path| named(path.trim_start_matches("specs/").to_owned(), &path));
+    let lemmas = antt(it, "lemmas").into_iter();
+    let lemmas = lemmas.map(|path| {
+        named(
+            format!("Lemmas/{}", path.trim_start_matches("lemmas/")),
+            &path,
+        )
+    });
+    let impls = antt(it, "proofs").into_iter().filter(|it| is_impls(it));
+    let impls = impls.map(|path| named(format!("../{path}"), &path));
+    specs.chain(lemmas).chain(impls).collect()
+}
+
+fn sees_specs(draft: &mut Draft, it: &Crate) {
+    draft
+        .sees(&at(it), it.below("specs"))
+        .sees(&at(it), it.below("lemmas"));
+    let impls = it.below("proofs").into_iter().filter(|it| is_impls(&it.0));
+    draft.sees(&at(it), impls.collect());
+}
+
+fn proofs(it: &Crate) -> Vec<String> {
+    let files = antt(it, "proofs").into_iter();
+    files
+        .map(|path| format!("{}={}/{path}", path.trim_start_matches("proofs/"), at(it)))
+        .collect()
+}

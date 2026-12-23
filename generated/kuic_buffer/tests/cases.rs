@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote, and with those of moq's
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote, and with those of moq's
 //! own `kuic`, which `just kuic-buffer-record` wrote.
 
 const CASES: &str = include_str!("../../../rattle/kuic_buffer/mir/cases.txt");

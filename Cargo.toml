@@ -10,6 +10,7 @@ members = [
   "parity",
   "python",
   "slab",
+  "snek",
   "stand-ins",
   "track",
   "wait",
@@ -37,3 +38,10 @@ spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"
 toml = "1"
+
+# `snek` hashes and unpacks hundreds of megabytes on each run, which takes minutes without optimizations.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zstd-sys]
+opt-level = 3

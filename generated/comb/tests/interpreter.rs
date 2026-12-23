@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote.
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote.
 //!
 //! This reads each case as `rattle/comb/src/cases.rt` does, but in Rust, and calls only the safe functions.
 

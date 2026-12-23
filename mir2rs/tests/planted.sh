@@ -110,6 +110,8 @@ own-allocator|mir2rs|runs|debug|emit.rs|path.strip_prefix(HEAP)|path.strip_prefi
 other-allocator|mir2rs|refuse|debug|surface.rs|if !self.types.has_own_heap() {|if false {|references_to_what_rust_lays_out_itself
 other-trait|mir2rs|runs|debug|arms.rs|!= trait_name => return false|!= trait_name => return true|is of another trait
 long-name|mir2rs|runs|debug|types.rs|const MAX_NAME: usize = 2000|const MAX_NAME: usize = 200_000_000|the names are too long
+fold-names|mir2rs|runs|debug|fold.rs|classes[it]|classes[it] * 0|only_what_does_the_same_is_there_once
+fold-callees|boundary|interpreter|debug|fold.rs|classes[it]|if items[it].text.starts_with("pub unsafe fn") { 0 } else { classes[it] }|SIGABRT
 owned-linear|mir2rs|refuse|debug|boundary.rs|match (self.is_copy(id)?, &shape.drop)|match ([self.is_copy(id)?, shape.drop.is_none()].contains(&true), &shape.drop)|pub struct T
 '
 

@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [96 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [98 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2 and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -235,10 +235,10 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
 - **Vectors**: [`simd.rs`](mir2rs/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
-- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work.
+- **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work. Those that differ only in names [are written once](#size).
 - **Platforms**: little-endian ones with 64 bits, wasm32 and armv7. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones. Rust aligns a `u128` to 8 bytes on armv7 and Rattle to 16, so there we align it ourselves, and a function that takes a `&[u128]` doesn't compile.
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
-- **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them.
+- **Hints**: `#[inline]`, `#[cold]` and `select_unpredictable`, as the Rattle source has them. A crate that Cargo builds [for size](#size) has `#[inline]` for `#[inline(always)]`.
 
 It refuses anything else and names it, such as spawning a thread, files, the network and other system calls, coroutines, foreign functions, and code that needs a copy for each of endlessly many types.
 
@@ -251,6 +251,25 @@ Some of its rules guard against Rust's own undefined behavior:
 - Rattle proved most arithmetic can't overflow, so on 64-bit machines it is `unchecked_add` and the like.
 - MIR may point anywhere as long as it doesn't read there, so an address is a `wrapping_add`. An `add` counted no fewer instructions.
 - Only a variable that might be read before it is written starts as zeros. `rustc` refuses the others if we are wrong.
+
+### Size
+
+What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, by `just size`:
+
+| | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
+|---|---|---|---|
+| [`moq_wire`](#wire-codecs) | 449,104 and 157,326 | 405,766 and 143,373 | 1,079,257 and 273,605 |
+| [`moq_route`](#routes) | 1,192,263 and 369,617 | 761,143 and 224,479 | 873,863 and 322,689 |
+| [`rangemap`](#ranges) | 88,794 and 23,336 | 47,095 and 15,839 | 68,955 and 19,337 |
+| [`wait`](#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,623 | 15,989 and 6,038 |
+| [`slab`](#slabs), its store | 6,647 and 3,016 | 6,508 and 2,965 | 2,909 and 1,280 |
+
+At `"s"`, `moq_wire` went from 501,300 to 463,723, `moq_route` from 1,310,905 to 919,044, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
+
+- **Types and functions that differ only in names are written once**, at any level. LLVM merges such functions too, but not if their types have other names.
+- **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.
+
+A `BTreeMap` still has code of its own for each size of key and value. Checking arithmetic, which Rattle proved only for 64 bits, is another sixth of `moq_wire`.
 
 ## What safe Rust can call
 
@@ -1004,6 +1023,7 @@ just mir                        # prove what we ship as Rust again, and rewrite 
 just wire                       # compare the wire codecs with moq's own crates on random inputs
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
 just wire-sim                   # compare the wire codecs' instructions with moq's
+just size                       # compare how many bytes the translated crates and those they port add to a wasm32 program
 just wire-record                # record moq's answers again, for `just ci` to compare with
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-bugs                  # check that Rattle refuses planted bugs in moq_auth and its prefixes, and that its interpreter sees them

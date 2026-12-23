@@ -188,6 +188,30 @@ fn hints_become_attributes() {
     assert!(error.contains("a hint has no rule"), "{error}");
 }
 
+/// A crate that is built for size has the same functions, but rustc may refuse to inline them.
+#[test]
+fn a_small_crate_always_inlines_nothing() {
+    let config = Path::new("../generated/slab/mir2rs.toml");
+    let of = |goal| {
+        let files = mir2rs::generate(config, goal).expect("a translation");
+        let [(_, mir)] = files
+            .iter()
+            .filter(|it| it.0 == "mir.rs")
+            .collect::<Vec<_>>()[..]
+        else {
+            panic!("one `mir.rs`")
+        };
+        mir.clone()
+    };
+    let always = "#[inline(always)]\npub unsafe fn";
+    let fast = of(mir2rs::Goal::Speed);
+    assert!(fast.contains(always));
+    assert_eq!(
+        of(mir2rs::Goal::Size),
+        fast.replace(always, "#[inline]\npub unsafe fn")
+    );
+}
+
 /// No answer of the program would tell, since a sleeper may wake for no reason.
 #[test]
 fn a_wake_has_its_count() {
@@ -232,6 +256,68 @@ fn a_type_that_others_share_is_looked_at_once() {
         );
     }
     mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+}
+
+/// How many functions and types a translation has.
+fn items(text: &str) -> (usize, usize) {
+    let count = |what: &str| text.lines().filter(|it| it.starts_with(what)).count();
+    (count("pub unsafe fn "), count("pub struct "))
+}
+
+/// `Id` and `Key` have the same layout, and the functions of the one are those of the other.
+#[test]
+fn what_only_has_another_name_is_there_once() {
+    let mir = "
+        fn f(_0: u64) -> u64 {
+            term t0 = A::Id term t1 = A::Key let _1: t0 let _2: t1 let _3: u64 let _4: u64
+            _1 = construct t0.0(_0) _2 = construct t1.0(_0)
+            _3 = call inner<t0>(_1) _4 = call inner<t1>(_2) _3 = add.wrapping u64 _3, _4 return _3
+        }
+        fn inner<t0>(_0: t0) -> u64 { let _1: u64 _1 = call size<t0>(_0) return _1 }
+        fn size<t0>(_0: t0) -> u64 { let _1: usize let _2: u64 _1 = size_of t0 _2 = cast usize -> u64 _1 return _2 }
+        type A::Id { variant(u64) }
+        type A::Key { variant(u64) }";
+    let text = mir2rs::translate(mir, &["f".to_string()]).expect("a translation");
+    assert_eq!(items(&text), (3, 1));
+    // Each can still be found by what it is.
+    assert!(text.contains("/// `size<A::Id>`\n/// `size<A::Key>`\npub unsafe fn"));
+    assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(1));"#), "16\n");
+}
+
+/// `up` and `down` are the same but for what `first` and `second` do below them, and the types but for a field below.
+#[test]
+fn only_what_does_the_same_is_there_once() {
+    let mir = "
+        fn f(_0: u64) -> u64 {
+            term t0 = u32 term t1 = u64 term t2 = A::Outer<t0> term t3 = A::Outer<t1> let _1: u64 let _2: u64 let _3: usize let _4: usize
+            _1 = call up(_0) _2 = call down(_0) _1 = mul.wrapping u64 _1, 100:u64 _1 = add.wrapping u64 _1, _2
+            _3 = size_of t2 _4 = size_of t3 _3 = sub.wrapping usize _4, _3 _2 = cast usize -> u64 _3
+            _1 = mul.wrapping u64 _1, 100:u64 _1 = add.wrapping u64 _1, _2 return _1
+        }
+        fn up(_0: u64) -> u64 { let _1: u64 _1 = call first(_0) return _1 }
+        fn down(_0: u64) -> u64 { let _1: u64 _1 = call second(_0) return _1 }
+        fn first(_0: u64) -> u64 { let _1: u64 _1 = add.wrapping u64 _0, 1:u64 return _1 }
+        fn second(_0: u64) -> u64 { let _1: u64 _1 = sub.wrapping u64 _0, 1:u64 return _1 }
+        type A::Outer<t0> { term t1 = A::Inner<t0> variant(t1, t1) }
+        type A::Inner<t0> { variant(t0) }";
+    let text = mir2rs::translate(mir, &["f".to_string()]).expect("a translation");
+    assert_eq!(items(&text), (5, 4));
+    // 5 + 1, 5 - 1, and 16 bytes less 8.
+    assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(5));"#), "60408\n");
+}
+
+/// Two that call only each other, or themselves, still do the same.
+#[test]
+fn functions_that_go_round_are_there_once() {
+    let mir = "
+        fn f(_0: u64) -> u64 { let _1: u64 let _2: u64 _1 = call a(_0) _2 = call b(_0) _1 = add.wrapping u64 _1, _2 return _1 }
+        fn a(_0: u64) -> u64 { let _1: bool let _2: u64 _1 = eq u64 _0, 0:u64 cond _1 { return 0:u64 }
+            _2 = sub.wrapping u64 _0, 1:u64 _2 = call b(_2) _2 = add.wrapping u64 _2, 2:u64 return _2 }
+        fn b(_0: u64) -> u64 { let _1: bool let _2: u64 _1 = eq u64 _0, 0:u64 cond _1 { return 0:u64 }
+            _2 = sub.wrapping u64 _0, 1:u64 _2 = call a(_2) _2 = add.wrapping u64 _2, 2:u64 return _2 }";
+    let text = mir2rs::translate(mir, &["f".to_string()]).expect("a translation");
+    assert_eq!(items(&text), (2, 0));
+    assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(3));"#), "12\n");
 }
 
 const RESULT: &str = "term t0 = raw_pointer term t1 = A::Error term t2 = A::Result<t0, t1>";

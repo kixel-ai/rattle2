@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage: mir2rs CONFIG FOLDER
-           write the Rust of this mir2rs.toml's crate to this folder, as the crate's build does
+           write the Rust of this mir2rs.toml's crate to this folder, as the crate's build for speed does
        mir2rs --entries PATH... < program.mir > mir.rs
            write only the unsafe functions at these paths, and those that they call";
 
@@ -16,7 +16,7 @@ fn main() -> ExitCode {
     let outcome = match words[..] {
         ["--entries", ref entries @ ..] if !entries.is_empty() => translate(entries),
         [config, folder] if !config.starts_with('-') => {
-            mir2rs::write(Path::new(config), Path::new(folder))
+            mir2rs::write(Path::new(config), Path::new(folder), mir2rs::Goal::Speed)
         }
         _ => Err(USAGE.to_string()),
     };

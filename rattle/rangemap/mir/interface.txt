@@ -6,60 +6,6 @@ public_fn rangemap::cases::before_mut_cases {
     parameter "&[u8]"
     result "u64"
 }
-public_type rangemap::export::Keys {
-    derive "Drop"
-    field "set" "RangeInclusiveSet" private
-    send
-    sync
-    drop "rangemap::export::Keys::impl-Drop::drop"
-}
-public_fn "rangemap::export::impl-Keys::new" {
-    on "Keys" "rangemap::export::Keys"
-    result "Keys" "rangemap::export::Keys"
-}
-public_fn "rangemap::export::impl-Keys::len" {
-    on "Keys" "rangemap::export::Keys"
-    receiver "&self" "rangemap::export::Keys"
-    result "usize"
-}
-public_fn "rangemap::export::impl-Keys::contains" {
-    on "Keys" "rangemap::export::Keys"
-    receiver "&self" "rangemap::export::Keys"
-    parameter "u64"
-    result "bool"
-}
-public_fn "rangemap::export::impl-Keys::overlaps" {
-    on "Keys" "rangemap::export::Keys"
-    receiver "&self" "rangemap::export::Keys"
-    parameter "u64"
-    parameter "u64"
-    result "bool"
-}
-public_fn "rangemap::export::impl-Keys::last_from" {
-    on "Keys" "rangemap::export::Keys"
-    receiver "&self" "rangemap::export::Keys"
-    parameter "u64"
-    result "Option<u64>"
-}
-public_fn "rangemap::export::impl-Keys::missing" {
-    on "Keys" "rangemap::export::Keys"
-    receiver "&self" "rangemap::export::Keys"
-    parameter "u64"
-    parameter "u64"
-    result "Option<u64>"
-}
-public_fn "rangemap::export::impl-Keys::insert" {
-    on "Keys" "rangemap::export::Keys"
-    receiver "&mut self" "rangemap::export::Keys"
-    parameter "u64"
-    parameter "u64"
-}
-public_fn "rangemap::export::impl-Keys::remove" {
-    on "Keys" "rangemap::export::Keys"
-    receiver "&mut self" "rangemap::export::Keys"
-    parameter "u64"
-    parameter "u64"
-}
 public_type rangemap::iter::Iter {
     lifetime "'a"
     generic "R"

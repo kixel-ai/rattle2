@@ -5,7 +5,6 @@
 #![never_panics]
 
 pub mod cases;
-pub mod export;
 pub mod iter;
 pub mod map;
 pub mod one_sided;

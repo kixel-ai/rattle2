@@ -312,328 +312,6 @@ fn rangemap::cases::rangemap_cases(_0: t1) -> u64 {
     return _1
 }
 
-fn "rangemap::export::impl-Keys::contains"(_0: non_null, _1: u64) -> bool {
-    term t0 = rangemap::export::Keys
-    term t1 = u64
-    term t2 = core::ops::range::RangeInclusive<t1>
-    term t3 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t4 = rangemap::set::Set<t2, t3>
-    let _2: bool
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = address_of *(_0: t0).0.0
-    _2 = call "rangemap::set::impl-Set-R::contains"<t2, t3>(_3, _1)
-    return _2
-}
-
-fn "rangemap::export::impl-Keys::insert"(_0: non_null, _1: u64, _2: u64) -> unit {
-    term t0 = u64
-    term t1 = core::ops::range::RangeInclusive<t0>
-    term t2 = rangemap::export::Keys
-    term t3 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t4 = rangemap::set::Set<t1, t3>
-    term t5 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t6 = impl "core::ops::range::RangeInclusive::impl-Drop"<t0, t5>
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: non_null
-    let _7: unit
-    let _8: t1
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    with_storage _6: t1 {
-        _8 = call "core::ops::range::impl-RangeInclusive-T::new"<t0>(_1, _2)
-        store *(_6: t1) = _8
-        _5 = address_of *(_6: t1)
-        _4 = address_of *(_0: t2).0.0
-        _7 = call "rangemap::set::impl-Set-R::insert"<t1, t3>(_4, _5)
-        _9 = address_of *(_6: t1)
-        _13 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t5>(_9)
-    }
-    return 0:unit
-}
-
-fn "rangemap::export::impl-Keys::last_from"(_0: non_null, _1: u64) -> t1 {
-    term t0 = u64
-    term t1 = core::option::Option<t0>
-    term t2 = core::ops::range::RangeInclusive<t0>
-    term t3 = core::option::Option<t2>
-    term t4 = rangemap::export::Keys
-    term t5 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t6 = rangemap::set::Set<t2, t5>
-    term t7 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t8 = impl "core::ops::range::RangeInclusive::impl-Drop"<t0, t7>
-    let _2: t1
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: t3
-    let _7: non_null
-    let _8: t2
-    let _9: t1
-    let _10: u64
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    with_storage _5: t2 {
-        _7 = address_of *(_0: t4).0.0
-        _6 = call "rangemap::set::impl-Set-R::get"<t2, t5>(_7, _1)
-        _14 = variant_of _6
-        switch _14 {
-            1 => {
-                _8 = extract _6.1.0
-                store *(_5: t2) = _8
-            }
-            0 => {
-                _9 = construct t1.0()
-                return _9
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        _4 = address_of *(_5: t2)
-        _3 = call "core::ops::range::impl-RangeInclusive-T::end"<t0>(_4)
-        _10 = load *(_3: u64)
-        _2 = construct t1.1(_10)
-        _11 = address_of *(_5: t2)
-        _15 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t7>(_11)
-    }
-    return _2
-}
-
-fn "rangemap::export::impl-Keys::len"(_0: non_null) -> usize {
-    term t0 = rangemap::export::Keys
-    term t1 = u64
-    term t2 = core::ops::range::RangeInclusive<t1>
-    term t3 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t4 = rangemap::set::Set<t2, t3>
-    let _1: usize
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t0).0.0
-    _1 = call "rangemap::set::impl-Set-R::len"<t2, t3>(_2)
-    return _1
-}
-
-fn "rangemap::export::impl-Keys::missing"(_0: non_null, _1: u64, _2: u64) -> t1 {
-    term t0 = u64
-    term t1 = core::option::Option<t0>
-    term t2 = core::ops::range::RangeInclusive<t0>
-    term t3 = core::option::Option<t2>
-    term t4 = unit
-    term t5 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t6 = rangemap::iter::Gaps<t2, t4, t5>
-    term t7 = rangemap::export::Keys
-    term t8 = rangemap::set::Set<t2, t5>
-    term t9 = impl "rangemap::iter::impl-Iterator-for-Gaps-a-R-V"<t2, t4, t5>
-    term t10 = impl "rangemap::iter::Gaps::impl-Drop"<t2, t4, t5>
-    term t11 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t12 = impl "core::ops::range::RangeInclusive::impl-Drop"<t0, t11>
-    let _3: t1
-    let _4: non_null
-    let _5: non_null
-    let _6: non_null
-    let _7: t3
-    let _8: non_null
-    let _9: non_null
-    let _10: non_null
-    let _11: non_null
-    let _12: non_null
-    let _13: t2
-    let _14: t6
-    let _15: t2
-    let _16: t1
-    let _17: u64
-    let _18: non_null
-    let _19: non_null
-    let _20: usize
-    let _21: u32
-    let _22: unit
-    let _23: raw_pointer
-    let _24: non_null
-    let _25: non_null
-    with_storage _6: t2 {
-        with_storage _8: t6 {
-            with_storage _11: t2 {
-                _9 = address_of *(_0: t7).0.0
-                _13 = call "core::ops::range::impl-RangeInclusive-T::new"<t0>(_1, _2)
-                store *(_11: t2) = _13
-                _10 = address_of *(_11: t2)
-                _14 = call "rangemap::set::impl-Set-R::gaps"<t2, t5>(_9, _10)
-                store *(_8: t6) = _14
-                _12 = address_of *(_8: t6)
-                _7 = call "rangemap::iter::impl-Iterator-for-Gaps-a-R-V::next"<t2, t4, t5>(_12)
-                _21 = variant_of _7
-                switch _21 {
-                    1 => {
-                        _15 = extract _7.1.0
-                        store *(_6: t2) = _15
-                    }
-                    0 => {
-                        _16 = construct t1.0()
-                        _18 = address_of *(_8: t6)
-                        _22 = call "rangemap::iter::Gaps::impl-Drop::drop"<t2, t4, t5>(_18)
-                        _18 = address_of *(_11: t2)
-                        _22 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t11>(_18)
-                        return _16
-                    }
-                    otherwise => {
-                        unreachable
-                    }
-                }
-                _5 = address_of *(_6: t2)
-                _4 = call "core::ops::range::impl-RangeInclusive-T::start"<t0>(_5)
-                _17 = load *(_4: u64)
-                _3 = construct t1.1(_17)
-                _18 = address_of *(_6: t2)
-                _22 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t11>(_18)
-                _18 = address_of *(_8: t6)
-                _22 = call "rangemap::iter::Gaps::impl-Drop::drop"<t2, t4, t5>(_18)
-                _18 = address_of *(_11: t2)
-                _22 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t11>(_18)
-            }
-        }
-    }
-    return _3
-}
-
-fn "rangemap::export::impl-Keys::new"() -> t0 {
-    term t0 = rangemap::export::Keys
-    term t1 = u64
-    term t2 = core::ops::range::RangeInclusive<t1>
-    term t3 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t4 = rangemap::set::Set<t2, t3>
-    let _0: t0
-    let _1: t4
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = call "rangemap::set::impl-Set-R::new"<t2, t3>()
-    _0 = construct t0.0(_1)
-    return _0
-}
-
-fn "rangemap::export::impl-Keys::overlaps"(_0: non_null, _1: u64, _2: u64) -> bool {
-    term t0 = u64
-    term t1 = core::ops::range::RangeInclusive<t0>
-    term t2 = rangemap::export::Keys
-    term t3 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t4 = rangemap::set::Set<t1, t3>
-    term t5 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t6 = impl "core::ops::range::RangeInclusive::impl-Drop"<t0, t5>
-    let _3: bool
-    let _4: non_null
-    let _5: non_null
-    let _6: non_null
-    let _7: t1
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    with_storage _6: t1 {
-        _4 = address_of *(_0: t2).0.0
-        _7 = call "core::ops::range::impl-RangeInclusive-T::new"<t0>(_1, _2)
-        store *(_6: t1) = _7
-        _5 = address_of *(_6: t1)
-        _3 = call "rangemap::set::impl-Set-R::overlaps"<t1, t3>(_4, _5)
-        _8 = address_of *(_6: t1)
-        _12 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t5>(_8)
-    }
-    return _3
-}
-
-fn "rangemap::export::impl-Keys::remove"(_0: non_null, _1: u64, _2: u64) -> unit {
-    term t0 = u64
-    term t1 = core::ops::range::RangeInclusive<t0>
-    term t2 = rangemap::export::Keys
-    term t3 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t4 = rangemap::set::Set<t1, t3>
-    term t5 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t6 = impl "core::ops::range::RangeInclusive::impl-Drop"<t0, t5>
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: non_null
-    let _7: unit
-    let _8: t1
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    with_storage _6: t1 {
-        _8 = call "core::ops::range::impl-RangeInclusive-T::new"<t0>(_1, _2)
-        store *(_6: t1) = _8
-        _5 = address_of *(_6: t1)
-        _4 = address_of *(_0: t2).0.0
-        _7 = call "rangemap::set::impl-Set-R::remove"<t1, t3>(_4, _5)
-        _9 = address_of *(_6: t1)
-        _13 = call "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t5>(_9)
-    }
-    return 0:unit
-}
-
-fn "rangemap::export::Keys::impl-Drop::drop"(_0: non_null) -> unit {
-    term t0 = rangemap::export::Keys
-    term t1 = u64
-    term t2 = core::ops::range::RangeInclusive<t1>
-    term t3 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t4 = rangemap::set::Set<t2, t3>
-    term t5 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t6 = impl "core::ops::range::RangeInclusive::impl-Drop"<t1, t5>
-    term t7 = impl "rangemap::set::Set::impl-Drop"<t2, t3, t6>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t0).0.0
-    _5 = call "rangemap::set::Set::impl-Drop::drop"<t2, t3, t6>(_1)
-    return 0:unit
-}
-
 impl "core::cmp::scalars::impl-Ord-for-u8" {
     trait #a4d41168547a9c6e
     term t0 = u8
@@ -1507,379 +1185,6 @@ fn "rangemap::map::Map::impl-Drop::drop"<t0, t1, t2, t3, t4, t5>(_0: non_null) -
     return 0:unit
 }
 
-fn "rangemap::set::impl-Set-R::contains"<t0, t1>(_0: non_null, _1: u64) -> bool {
-    term t2 = rangemap::set::Set<t0, t1>
-    term t3 = unit
-    term t4 = impl "core::cmp::impl-Eq-for"
-    term t5 = rangemap::map::Map<t0, t3, t1, t4>
-    let _2: bool
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = address_of *(_0: t2).0.0
-    _2 = call "rangemap::map::impl-Map-R-V::contains_key"<t0, t3, t1, t4>(_3, _1)
-    return _2
-}
-
-fn "rangemap::set::impl-Set-R::insert"<t0, t1>(_0: non_null, _1: non_null) -> unit {
-    term t2 = rangemap::set::Set<t0, t1>
-    term t3 = unit
-    term t4 = impl "core::cmp::impl-Eq-for"
-    term t5 = rangemap::map::Map<t0, t3, t1, t4>
-    term t6 = impl "core::clone::impl-Clone-for-T"<t3>
-    term t7 = impl "core::clone::impl-ExactClone-for-T"<t3>
-    term t8 = impl "core::ops::impl-Drop-for-T"<t3>
-    let _2: non_null
-    let _3: unit
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _2 = address_of *(_0: t2).0.0
-    _3 = call "rangemap::map::impl-Map-R-V-3::insert"<t0, t3, t1, t4, t6, t7, t8>(_2, _1, 0:unit)
-    return 0:unit
-}
-
-fn "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
-    term t2 = core::ops::range::RangeInclusive<t0>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t2).0.0
-    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
-    _1 = address_of *(_0: t2).0.1
-    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
-    return 0:unit
-}
-
-fn "rangemap::set::impl-Set-R::get"<t0, t1>(_0: non_null, _1: u64) -> t2 {
-    term t2 = core::option::Option<t0>
-    term t3 = non_null
-    term t4 = generated_5515cc7a453fbe40<t0, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = rangemap::set::Set<t0, t1>
-    term t7 = unit
-    term t8 = impl "core::cmp::impl-Eq-for"
-    term t9 = rangemap::map::Map<t0, t7, t1, t8>
-    let _2: t2
-    let _3: t4
-    let _4: t5
-    let _5: non_null
-    let _6: t4
-    let _7: t2
-    let _8: t0
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _5 = address_of *(_0: t6).0.0
-    _4 = call "rangemap::map::impl-Map-R-V::get_key_value"<t0, t7, t1, t8>(_5, _1)
-    _12 = variant_of _4
-    switch _12 {
-        1 => {
-            _6 = extract _4.1.0
-            _3 = _6
-        }
-        0 => {
-            _7 = construct t2.0()
-            return _7
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _8 = extract _3.0.0
-    _2 = construct t2.1(_8)
-    return _2
-}
-
-fn "core::ops::range::impl-RangeInclusive-T::end"<t0>(_0: non_null) -> non_null {
-    term t1 = core::ops::range::RangeInclusive<t0>
-    let _1: non_null
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = address_of *(_0: t1).0.1
-    return _1
-}
-
-fn "rangemap::set::impl-Set-R::len"<t0, t1>(_0: non_null) -> usize {
-    term t2 = rangemap::set::Set<t0, t1>
-    term t3 = unit
-    term t4 = impl "core::cmp::impl-Eq-for"
-    term t5 = rangemap::map::Map<t0, t3, t1, t4>
-    let _1: usize
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t2).0.0
-    _1 = call "rangemap::map::impl-Map-R-V::len"<t0, t3, t1, t4>(_2)
-    return _1
-}
-
-impl "rangemap::iter::impl-Iterator-for-Gaps-a-R-V"<t0, t1, t2> {
-    trait #a7db76fad2153770
-    term t3 = rangemap::iter::Gaps<t0, t1, t2>
-    term t4 = impl "rangemap::iter::impl-Iterator-for-Gaps-a-R-V"<t0, t1, t2>
-    part t3
-    part t0
-    method "rangemap::iter::impl-Iterator-for-Gaps-a-R-V::next"<t0, t1, t2>
-    method core::iter::iterator::Iterator::size_hint<t3, t4>
-    method core::iter::iterator::Iterator::nth<t3, t4>
-    method core::iter::iterator::Iterator::count<t3, t4>
-    method core::iter::iterator::Iterator::last<t3, t4>
-}
-
-impl "rangemap::iter::Gaps::impl-Drop"<t0, t1, t2> {
-    trait #bb6fbcc5043d0a1c
-    term t3 = rangemap::iter::Gaps<t0, t1, t2>
-    term t4 = impl "rangemap::iter::Gaps::impl-Drop"<t0, t1, t2>
-    part t3
-    method "rangemap::iter::Gaps::impl-Drop::drop"<t0, t1, t2>
-    method core::ops::Drop::drops_nothing<t3, t4>
-}
-
-fn "rangemap::set::impl-Set-R::gaps"<t0, t1>(_0: non_null, _1: non_null) -> t3 {
-    term t2 = unit
-    term t3 = rangemap::iter::Gaps<t0, t2, t1>
-    term t4 = rangemap::set::Set<t0, t1>
-    term t5 = impl "core::cmp::impl-Eq-for"
-    term t6 = rangemap::map::Map<t0, t2, t1, t5>
-    let _2: t3
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = address_of *(_0: t4).0.0
-    _2 = call "rangemap::map::impl-Map-R-V::gaps"<t0, t2, t1, t5>(_3, _1)
-    return _2
-}
-
-fn "rangemap::iter::impl-Iterator-for-Gaps-a-R-V::next"<t0, t1, t2>(_0: non_null) -> t3 {
-    term t3 = core::option::Option<t0>
-    term t4 = u64
-    term t5 = generated_5515cc7a453fbe40<t4, t4>
-    term t6 = rangemap::iter::Gaps<t0, t1, t2>
-    term t7 = core::option::Option<t5>
-    term t8 = non_null
-    term t9 = generated_5515cc7a453fbe40<t8, t8>
-    term t10 = core::option::Option<t9>
-    term t11 = generated_5515cc7a453fbe40<t4, t1>
-    term t12 = std::collections::btree_map::iter::Range<t4, t11>
-    term t13 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t4, t11>
-    let _1: t3
-    let _2: u64
-    let _3: u64
-    let _4: non_null
-    let _5: non_null
-    let _6: t5
-    let _7: t5
-    let _8: t3
-    let _9: non_null
-    let _10: non_null
-    let _11: t10
-    let _12: t7
-    let _13: t3
-    let _14: t0
-    let _15: t7
-    let _16: bool
-    let _17: u64
-    let _18: t5
-    let _19: u64
-    let _20: u64
-    let _21: bool
-    let _22: u64
-    let _23: t3
-    let _24: t0
-    let _25: u64
-    let _26: u64
-    let _27: non_null
-    let _28: non_null
-    let _29: usize
-    let _30: u32
-    let _31: unit
-    let _32: raw_pointer
-    let _33: non_null
-    let _34: non_null
-    block {
-        loop {
-            _30 = variant_at *(_0: t6).0.1
-            switch _30 {
-                1 => {
-                    _7 = load *(_0: t6).0.1.1.0
-                    _6 = _7
-                }
-                0 => {
-                    _8 = construct t3.0()
-                    return _8
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            _2 = extract _6.0.0
-            _3 = extract _6.0.1
-            block {
-                block {
-                    with_storage _9: t10 {
-                        _10 = address_of *(_0: t6).0.0
-                        _11 = call "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t4, t11>(_10)
-                        store *(_9: t10) = _11
-                        _30 = variant_at *(_9: t10)
-                        switch _30 {
-                            1 => {
-                            }
-                            otherwise => {
-                                exit 0
-                            }
-                        }
-                        _4 = load *(_9: t10).1.0.0.0
-                        _5 = load *(_9: t10).1.0.0.1
-                    }
-                    exit 1
-                }
-                _12 = construct t7.0()
-                store *(_0: t6).0.1 = _12
-                _14 = call method t2.#ff2dd6ca3b17c565.1(_2, _3)
-                _13 = construct t3.1(_14)
-                return _13
-            }
-            _17 = load *(_5: t11).0.0
-            _16 = lt u64 _17, _3
-            cond _16 {
-                _20 = load *(_5: t11).0.0
-                _19 = add.strict u64 _20, 1:u64
-                _18 = construct t5.0(_19, _3)
-                _15 = construct t7.1(_18)
-            } else {
-                _15 = construct t7.0()
-            }
-            store *(_0: t6).0.1 = _15
-            _22 = load *(_4: u64)
-            _21 = lt u64 _2, _22
-            cond _21 {
-                _26 = load *(_4: u64)
-                _25 = sub.strict u64 _26, 1:u64
-                _24 = call method t2.#ff2dd6ca3b17c565.1(_2, _25)
-                _23 = construct t3.1(_24)
-                return _23
-            }
-        }
-    }
-}
-
-fn "rangemap::iter::Gaps::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
-    term t3 = rangemap::iter::Gaps<t0, t1, t2>
-    term t4 = u64
-    term t5 = generated_5515cc7a453fbe40<t4, t1>
-    term t6 = std::collections::btree_map::iter::Range<t4, t5>
-    term t7 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t4, t5>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t3).0.0
-    _5 = call "std::collections::btree_map::iter::Range::impl-Drop::drop"<t4, t5>(_1)
-    return 0:unit
-}
-
-fn "core::ops::range::impl-RangeInclusive-T::start"<t0>(_0: non_null) -> non_null {
-    term t1 = core::ops::range::RangeInclusive<t0>
-    let _1: non_null
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = address_of *(_0: t1).0.0
-    return _1
-}
-
-fn "rangemap::set::impl-Set-R::overlaps"<t0, t1>(_0: non_null, _1: non_null) -> bool {
-    term t2 = rangemap::set::Set<t0, t1>
-    term t3 = unit
-    term t4 = impl "core::cmp::impl-Eq-for"
-    term t5 = rangemap::map::Map<t0, t3, t1, t4>
-    let _2: bool
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = address_of *(_0: t2).0.0
-    _2 = call "rangemap::map::impl-Map-R-V::overlaps"<t0, t3, t1, t4>(_3, _1)
-    return _2
-}
-
-fn "rangemap::set::impl-Set-R::remove"<t0, t1>(_0: non_null, _1: non_null) -> unit {
-    term t2 = rangemap::set::Set<t0, t1>
-    term t3 = unit
-    term t4 = impl "core::cmp::impl-Eq-for"
-    term t5 = rangemap::map::Map<t0, t3, t1, t4>
-    term t6 = impl "core::clone::impl-Clone-for-T"<t3>
-    term t7 = impl "core::clone::impl-ExactClone-for-T"<t3>
-    term t8 = impl "core::ops::impl-Drop-for-T"<t3>
-    let _2: non_null
-    let _3: unit
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _2 = address_of *(_0: t2).0.0
-    _3 = call "rangemap::map::impl-Map-R-V-3::remove"<t0, t3, t1, t4, t6, t7, t8>(_2, _1)
-    return 0:unit
-}
-
 impl "core::cmp::scalars::impl-Eq-for-u8" {
     trait #35a9cd6fa8ba487d
     term t0 = u8
@@ -2482,6 +1787,23 @@ fn "core::ops::range::Range::impl-Drop::drops_nothing"<t0, t1>() -> bool {
     return _1
 }
 
+fn "core::ops::range::RangeInclusive::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    term t2 = core::ops::range::RangeInclusive<t0>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t2).0.0
+    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
+    _1 = address_of *(_0: t2).0.1
+    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
+    return 0:unit
+}
+
 fn "std::string::String::impl-Drop::drop"(_0: non_null) -> unit {
     term t0 = std::string::String
     term t1 = u8
@@ -2959,6 +2281,29 @@ fn "rangemap::map::impl-Map-R-V-3::insert"<t0, t1, t2, t3, t4, t5, t6>(_0: non_n
     }
 }
 
+fn "rangemap::set::impl-Set-R::insert"<t0, t1>(_0: non_null, _1: non_null) -> unit {
+    term t2 = rangemap::set::Set<t0, t1>
+    term t3 = unit
+    term t4 = impl "core::cmp::impl-Eq-for"
+    term t5 = rangemap::map::Map<t0, t3, t1, t4>
+    term t6 = impl "core::clone::impl-Clone-for-T"<t3>
+    term t7 = impl "core::clone::impl-ExactClone-for-T"<t3>
+    term t8 = impl "core::ops::impl-Drop-for-T"<t3>
+    let _2: non_null
+    let _3: unit
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = address_of *(_0: t2).0.0
+    _3 = call "rangemap::map::impl-Map-R-V-3::insert"<t0, t3, t1, t4, t6, t7, t8>(_2, _1, 0:unit)
+    return 0:unit
+}
+
 fn "rangemap::map::impl-Map-R-V-3::remove"<t0, t1, t2, t3, t4, t5, t6>(_0: non_null, _1: non_null) -> unit {
     term t7 = u64
     term t8 = generated_5515cc7a453fbe40<t7, t7>
@@ -3000,6 +2345,29 @@ fn "rangemap::map::impl-Map-R-V-3::remove"<t0, t1, t2, t3, t4, t5, t6>(_0: non_n
             exit 1
         }
     }
+    return 0:unit
+}
+
+fn "rangemap::set::impl-Set-R::remove"<t0, t1>(_0: non_null, _1: non_null) -> unit {
+    term t2 = rangemap::set::Set<t0, t1>
+    term t3 = unit
+    term t4 = impl "core::cmp::impl-Eq-for"
+    term t5 = rangemap::map::Map<t0, t3, t1, t4>
+    term t6 = impl "core::clone::impl-Clone-for-T"<t3>
+    term t7 = impl "core::clone::impl-ExactClone-for-T"<t3>
+    term t8 = impl "core::ops::impl-Drop-for-T"<t3>
+    let _2: non_null
+    let _3: unit
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = address_of *(_0: t2).0.0
+    _3 = call "rangemap::map::impl-Map-R-V-3::remove"<t0, t3, t1, t4, t6, t7, t8>(_2, _1)
     return 0:unit
 }
 
@@ -4185,503 +3553,6 @@ fn "rangemap::runs::Runs::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
     return 0:unit
 }
 
-fn "rangemap::map::impl-Map-R-V::contains_key"<t0, t1, t2, t3>(_0: non_null, _1: u64) -> bool {
-    term t4 = non_null
-    term t5 = core::option::Option<t4>
-    let _2: bool
-    let _3: non_null
-    let _4: non_null
-    let _5: t5
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    with_storage _4: t5 {
-        _5 = call "rangemap::map::impl-Map-R-V::get"<t0, t1, t2, t3>(_0, _1)
-        store *(_4: t5) = _5
-        _3 = address_of *(_4: t5)
-        _2 = call "core::option::impl-Option-T::is_some"<t4>(_3)
-    }
-    return _2
-}
-
-impl "core::clone::impl-Clone-for-T"<t0> {
-    trait #44d90972256ccd7
-    term t1 = impl "core::clone::impl-Clone-for-T"<t0>
-    part t0
-    method "core::clone::impl-Clone-for-T::clone"<t0>
-    method "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>
-    method "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>
-}
-
-fn "rangemap::map::impl-Map-R-V::get_key_value"<t0, t1, t2, t3>(_0: non_null, _1: u64) -> t6 {
-    term t4 = non_null
-    term t5 = generated_5515cc7a453fbe40<t0, t4>
-    term t6 = core::option::Option<t5>
-    term t7 = u64
-    term t8 = generated_5515cc7a453fbe40<t7, t4>
-    term t9 = core::option::Option<t8>
-    term t10 = rangemap::map::Map<t0, t1, t2, t3>
-    term t11 = rangemap::runs::Runs<t1, t3>
-    term t12 = generated_5515cc7a453fbe40<t7, t1>
-    let _2: t6
-    let _3: u64
-    let _4: non_null
-    let _5: t8
-    let _6: t9
-    let _7: non_null
-    let _8: t8
-    let _9: t6
-    let _10: t5
-    let _11: t0
-    let _12: non_null
-    let _13: u64
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
-    let _20: non_null
-    let _21: non_null
-    _7 = address_of *(_0: t10).0.0
-    _6 = call "rangemap::runs::impl-Runs-V::get"<t1, t3>(_7, _1)
-    _17 = variant_of _6
-    switch _17 {
-        1 => {
-            _8 = extract _6.1.0
-            _5 = _8
-        }
-        0 => {
-            _9 = construct t6.0()
-            return _9
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _3 = extract _5.0.0
-    _4 = extract _5.0.1
-    _13 = load *(_4: t12).0.0
-    _11 = call method t2.#ff2dd6ca3b17c565.1(_3, _13)
-    _12 = address_of *(_4: t12).0.1
-    _10 = construct t5.0(_11, _12)
-    _2 = construct t6.1(_10)
-    return _2
-}
-
-fn "rangemap::map::impl-Map-R-V::len"<t0, t1, t2, t3>(_0: non_null) -> usize {
-    term t4 = rangemap::map::Map<t0, t1, t2, t3>
-    term t5 = rangemap::runs::Runs<t1, t3>
-    let _1: usize
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t4).0.0
-    _1 = call "rangemap::runs::impl-Runs-V::len"<t1, t3>(_2)
-    return _1
-}
-
-fn core::iter::iterator::Iterator::size_hint<t0, t1>(_0: non_null) -> t4 {
-    term t2 = usize
-    term t3 = core::option::Option<t2>
-    term t4 = generated_5515cc7a453fbe40<t2, t3>
-    let _1: t4
-    let _2: t3
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = construct t3.0()
-    _1 = construct t4.0(0:usize, _2)
-    return _1
-}
-
-fn core::iter::iterator::Iterator::nth<t0, t1, t2>(_0: non_null, _1: usize) -> t4 {
-    term t3 = part t1.1
-    term t4 = core::option::Option<t3>
-    let _2: t4
-    let _3: non_null
-    let _4: t4
-    let _5: non_null
-    let _6: t3
-    let _7: t4
-    let _8: bool
-    let _9: t4
-    let _10: t3
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    block {
-        loop {
-            with_storage _3: t3 {
-                _5 = address_of *(_0: t0)
-                _4 = call method t1.#a7db76fad2153770.0(_5)
-                _14 = variant_of _4
-                switch _14 {
-                    1 => {
-                        _6 = extract _4.1.0
-                        store *(_3: t3) = _6
-                    }
-                    0 => {
-                        _7 = construct t4.0()
-                        return _7
-                    }
-                    otherwise => {
-                        unreachable
-                    }
-                }
-                _8 = eq usize _1, 0:usize
-                cond _8 {
-                    _10 = load *(_3: t3)
-                    _9 = construct t4.1(_10)
-                    return _9
-                }
-                _1 = sub.strict usize _1, 1:usize
-                _11 = address_of *(_3: t3)
-                _15 = call method t2.#bb6fbcc5043d0a1c.0(_11)
-            }
-        }
-    }
-}
-
-fn core::iter::iterator::Iterator::count<t0, t1, t2, t3>(_0: t0) -> usize {
-    term t4 = part t1.1
-    term t5 = core::option::Option<t4>
-    term t6 = usize
-    let _1: non_null
-    let _2: usize
-    let _3: usize
-    let _4: t5
-    let _5: non_null
-    let _6: non_null
-    let _7: t4
-    let _8: usize
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    with_storage _1: t0 {
-        store *(_1: t0) = _0
-        _3 = 0:usize
-        block {
-            loop {
-                block {
-                    block {
-                        with_storage _6: t4 {
-                            _5 = address_of *(_1: t0)
-                            _4 = call method t1.#a7db76fad2153770.0(_5)
-                            _12 = variant_of _4
-                            switch _12 {
-                                1 => {
-                                }
-                                otherwise => {
-                                    exit 0
-                                }
-                            }
-                            _7 = extract _4.1.0
-                            store *(_6: t4) = _7
-                            _8 = add.wrapping usize _3, 1:usize
-                            _3 = _8
-                            _9 = address_of *(_6: t4)
-                            _13 = call method t3.#bb6fbcc5043d0a1c.0(_9)
-                        }
-                        exit 1
-                    }
-                    exit 2
-                }
-            }
-        }
-        _2 = _3
-        _9 = address_of *(_1: t0)
-        _13 = call method t2.#bb6fbcc5043d0a1c.0(_9)
-        return _2
-    }
-}
-
-fn core::iter::iterator::Iterator::last<t0, t1, t2, t3>(_0: t0) -> t5 {
-    term t4 = part t1.1
-    term t5 = core::option::Option<t4>
-    let _1: non_null
-    let _2: t5
-    let _3: non_null
-    let _4: t5
-    let _5: non_null
-    let _6: t4
-    let _7: t5
-    let _8: t5
-    let _9: non_null
-    let _10: t4
-    let _11: t4
-    let _12: t4
-    let _13: non_null
-    let _14: non_null
-    let _15: usize
-    let _16: u32
-    let _17: unit
-    let _18: raw_pointer
-    let _19: non_null
-    let _20: non_null
-    with_storage _1: t0 {
-        store *(_1: t0) = _0
-        with_storage _3: t4 {
-            _5 = address_of *(_1: t0)
-            _4 = call method t1.#a7db76fad2153770.0(_5)
-            _16 = variant_of _4
-            switch _16 {
-                1 => {
-                    _6 = extract _4.1.0
-                    store *(_3: t4) = _6
-                }
-                0 => {
-                    _7 = construct t5.0()
-                    _13 = address_of *(_1: t0)
-                    _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
-                    return _7
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            block {
-                loop {
-                    block {
-                        block {
-                            _9 = address_of *(_1: t0)
-                            _8 = call method t1.#a7db76fad2153770.0(_9)
-                            _16 = variant_of _8
-                            switch _16 {
-                                1 => {
-                                }
-                                otherwise => {
-                                    exit 0
-                                }
-                            }
-                            _10 = extract _8.1.0
-                            _11 = _10
-                            _13 = address_of *(_3: t4)
-                            _17 = call method t3.#bb6fbcc5043d0a1c.0(_13)
-                            store *(_3: t4) = _11
-                            exit 1
-                        }
-                        exit 2
-                    }
-                }
-            }
-            _12 = load *(_3: t4)
-            _2 = construct t5.1(_12)
-        }
-        _13 = address_of *(_1: t0)
-        _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
-        return _2
-    }
-}
-
-fn "rangemap::map::impl-Map-R-V::gaps"<t0, t1, t2, t3>(_0: non_null, _1: non_null) -> t4 {
-    term t4 = rangemap::iter::Gaps<t0, t1, t2>
-    term t5 = u64
-    term t6 = generated_5515cc7a453fbe40<t5, t5>
-    term t7 = core::option::Option<t6>
-    term t8 = generated_5515cc7a453fbe40<t5, t1>
-    term t9 = std::collections::btree_map::iter::Range<t5, t8>
-    term t10 = rangemap::map::Map<t0, t1, t2, t3>
-    term t11 = rangemap::runs::Runs<t1, t3>
-    let _2: t4
-    let _3: non_null
-    let _4: t7
-    let _5: u64
-    let _6: u64
-    let _7: t9
-    let _8: non_null
-    let _9: t7
-    let _10: t6
-    let _11: t9
-    let _12: non_null
-    let _13: t7
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
-    let _20: non_null
-    let _21: non_null
-    with_storage _3: t7 {
-        _4 = call method t2.#ff2dd6ca3b17c565.0(_1)
-        store *(_3: t7) = _4
-        _17 = variant_at *(_3: t7)
-        switch _17 {
-            1 => {
-                _5 = load *(_3: t7).1.0.0.0
-                _6 = load *(_3: t7).1.0.0.1
-                _8 = address_of *(_0: t10).0.0
-                _7 = call "rangemap::runs::impl-Runs-V::overlapping"<t1, t3>(_8, _5, _6)
-                _10 = construct t6.0(_5, _6)
-                _9 = construct t7.1(_10)
-                _2 = call "rangemap::iter::impl-Gaps-a-R-V::new"<t0, t1, t2>(_7, _9)
-            }
-            0 => {
-                _12 = address_of *(_0: t10).0.0
-                _11 = call "rangemap::runs::impl-Runs-V::nothing"<t1, t3>(_12)
-                _13 = construct t7.0()
-                _2 = call "rangemap::iter::impl-Gaps-a-R-V::new"<t0, t1, t2>(_11, _13)
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-    }
-    return _2
-}
-
-impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t0, t1> {
-    trait #a7db76fad2153770
-    term t2 = std::collections::btree_map::iter::Range<t0, t1>
-    term t3 = non_null
-    term t4 = generated_5515cc7a453fbe40<t3, t3>
-    term t5 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t0, t1>
-    part t2
-    part t4
-    method "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t0, t1>
-    method core::iter::iterator::Iterator::size_hint<t2, t5>
-    method core::iter::iterator::Iterator::nth<t2, t5>
-    method core::iter::iterator::Iterator::count<t2, t5>
-    method "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::last"<t0, t1>
-}
-
-fn "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
-    term t2 = non_null
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = std::collections::btree_map::iter::Range<t0, t1>
-    term t6 = std::collections::btree_map::ranges::Entries<t0, t1>
-    let _1: t4
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t5).0.0
-    _1 = call "std::collections::btree_map::ranges::impl-Entries-a-K-V::next"<t0, t1>(_2)
-    return _1
-}
-
-impl "std::collections::btree_map::iter::Range::impl-Drop"<t0, t1> {
-    trait #bb6fbcc5043d0a1c
-    term t2 = std::collections::btree_map::iter::Range<t0, t1>
-    term t3 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t0, t1>
-    part t2
-    method "std::collections::btree_map::iter::Range::impl-Drop::drop"<t0, t1>
-    method core::ops::Drop::drops_nothing<t2, t3>
-}
-
-fn "std::collections::btree_map::iter::Range::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
-    term t2 = std::collections::btree_map::iter::Range<t0, t1>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    return 0:unit
-}
-
-fn "rangemap::map::impl-Map-R-V::overlaps"<t0, t1, t2, t3>(_0: non_null, _1: non_null) -> bool {
-    term t4 = u64
-    term t5 = generated_5515cc7a453fbe40<t4, t4>
-    term t6 = core::option::Option<t5>
-    term t7 = non_null
-    term t8 = generated_5515cc7a453fbe40<t7, t7>
-    term t9 = core::option::Option<t8>
-    term t10 = generated_5515cc7a453fbe40<t4, t1>
-    term t11 = std::collections::btree_map::iter::Range<t4, t10>
-    term t12 = rangemap::map::Map<t0, t1, t2, t3>
-    term t13 = rangemap::runs::Runs<t1, t3>
-    term t14 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t4, t10>
-    term t15 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t4, t10>
-    let _2: bool
-    let _3: non_null
-    let _4: t6
-    let _5: u64
-    let _6: u64
-    let _7: non_null
-    let _8: non_null
-    let _9: non_null
-    let _10: non_null
-    let _11: non_null
-    let _12: t11
-    let _13: t9
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
-    let _20: non_null
-    let _21: non_null
-    with_storage _3: t6 {
-        _4 = call method t2.#ff2dd6ca3b17c565.0(_1)
-        store *(_3: t6) = _4
-        _17 = variant_at *(_3: t6)
-        switch _17 {
-            1 => {
-                _5 = load *(_3: t6).1.0.0.0
-                _6 = load *(_3: t6).1.0.0.1
-                with_storage _8: t9 {
-                    with_storage _9: t11 {
-                        _10 = address_of *(_0: t12).0.0
-                        _12 = call "rangemap::runs::impl-Runs-V::overlapping"<t1, t3>(_10, _5, _6)
-                        store *(_9: t11) = _12
-                        _11 = address_of *(_9: t11)
-                        _13 = call "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t4, t10>(_11)
-                        store *(_8: t9) = _13
-                        _7 = address_of *(_8: t9)
-                        _2 = call "core::option::impl-Option-T::is_some"<t8>(_7)
-                        _14 = address_of *(_9: t11)
-                        _18 = call "std::collections::btree_map::iter::Range::impl-Drop::drop"<t4, t10>(_14)
-                    }
-                }
-            }
-            0 => {
-                _2 = 0:bool
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-    }
-    return _2
-}
-
 impl "core::cmp::scalars::impl-PartialEq-for-u8" {
     trait #b93b52f7a5b1a4ee
     term t0 = u8
@@ -5719,6 +4590,36 @@ fn "core::ops::range::impl-RangeInclusive-T-2::is_empty"<t0, t1>(_0: non_null) -
     return _1
 }
 
+fn "core::ops::range::impl-RangeInclusive-T::start"<t0>(_0: non_null) -> non_null {
+    term t1 = core::ops::range::RangeInclusive<t0>
+    let _1: non_null
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = address_of *(_0: t1).0.0
+    return _1
+}
+
+fn "core::ops::range::impl-RangeInclusive-T::end"<t0>(_0: non_null) -> non_null {
+    term t1 = core::ops::range::RangeInclusive<t0>
+    let _1: non_null
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = address_of *(_0: t1).0.1
+    return _1
+}
+
 impl "alloc::alloc::impl-Allocator-for-Global" {
     trait #1f7efd5383b70dbd
     term t0 = alloc::alloc::Global
@@ -5918,6 +4819,214 @@ fn core::clone::Clone::fill_in_bulk<t0, t1>(_0: t3, _1: non_null) -> bool {
     let _10: non_null
     _2 = 0:bool
     return _2
+}
+
+fn core::iter::iterator::Iterator::size_hint<t0, t1>(_0: non_null) -> t4 {
+    term t2 = usize
+    term t3 = core::option::Option<t2>
+    term t4 = generated_5515cc7a453fbe40<t2, t3>
+    let _1: t4
+    let _2: t3
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = construct t3.0()
+    _1 = construct t4.0(0:usize, _2)
+    return _1
+}
+
+fn core::iter::iterator::Iterator::nth<t0, t1, t2>(_0: non_null, _1: usize) -> t4 {
+    term t3 = part t1.1
+    term t4 = core::option::Option<t3>
+    let _2: t4
+    let _3: non_null
+    let _4: t4
+    let _5: non_null
+    let _6: t3
+    let _7: t4
+    let _8: bool
+    let _9: t4
+    let _10: t3
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    block {
+        loop {
+            with_storage _3: t3 {
+                _5 = address_of *(_0: t0)
+                _4 = call method t1.#a7db76fad2153770.0(_5)
+                _14 = variant_of _4
+                switch _14 {
+                    1 => {
+                        _6 = extract _4.1.0
+                        store *(_3: t3) = _6
+                    }
+                    0 => {
+                        _7 = construct t4.0()
+                        return _7
+                    }
+                    otherwise => {
+                        unreachable
+                    }
+                }
+                _8 = eq usize _1, 0:usize
+                cond _8 {
+                    _10 = load *(_3: t3)
+                    _9 = construct t4.1(_10)
+                    return _9
+                }
+                _1 = sub.strict usize _1, 1:usize
+                _11 = address_of *(_3: t3)
+                _15 = call method t2.#bb6fbcc5043d0a1c.0(_11)
+            }
+        }
+    }
+}
+
+fn core::iter::iterator::Iterator::count<t0, t1, t2, t3>(_0: t0) -> usize {
+    term t4 = part t1.1
+    term t5 = core::option::Option<t4>
+    term t6 = usize
+    let _1: non_null
+    let _2: usize
+    let _3: usize
+    let _4: t5
+    let _5: non_null
+    let _6: non_null
+    let _7: t4
+    let _8: usize
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    with_storage _1: t0 {
+        store *(_1: t0) = _0
+        _3 = 0:usize
+        block {
+            loop {
+                block {
+                    block {
+                        with_storage _6: t4 {
+                            _5 = address_of *(_1: t0)
+                            _4 = call method t1.#a7db76fad2153770.0(_5)
+                            _12 = variant_of _4
+                            switch _12 {
+                                1 => {
+                                }
+                                otherwise => {
+                                    exit 0
+                                }
+                            }
+                            _7 = extract _4.1.0
+                            store *(_6: t4) = _7
+                            _8 = add.wrapping usize _3, 1:usize
+                            _3 = _8
+                            _9 = address_of *(_6: t4)
+                            _13 = call method t3.#bb6fbcc5043d0a1c.0(_9)
+                        }
+                        exit 1
+                    }
+                    exit 2
+                }
+            }
+        }
+        _2 = _3
+        _9 = address_of *(_1: t0)
+        _13 = call method t2.#bb6fbcc5043d0a1c.0(_9)
+        return _2
+    }
+}
+
+fn core::iter::iterator::Iterator::last<t0, t1, t2, t3>(_0: t0) -> t5 {
+    term t4 = part t1.1
+    term t5 = core::option::Option<t4>
+    let _1: non_null
+    let _2: t5
+    let _3: non_null
+    let _4: t5
+    let _5: non_null
+    let _6: t4
+    let _7: t5
+    let _8: t5
+    let _9: non_null
+    let _10: t4
+    let _11: t4
+    let _12: t4
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    with_storage _1: t0 {
+        store *(_1: t0) = _0
+        with_storage _3: t4 {
+            _5 = address_of *(_1: t0)
+            _4 = call method t1.#a7db76fad2153770.0(_5)
+            _16 = variant_of _4
+            switch _16 {
+                1 => {
+                    _6 = extract _4.1.0
+                    store *(_3: t4) = _6
+                }
+                0 => {
+                    _7 = construct t5.0()
+                    _13 = address_of *(_1: t0)
+                    _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
+                    return _7
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            block {
+                loop {
+                    block {
+                        block {
+                            _9 = address_of *(_1: t0)
+                            _8 = call method t1.#a7db76fad2153770.0(_9)
+                            _16 = variant_of _8
+                            switch _16 {
+                                1 => {
+                                }
+                                otherwise => {
+                                    exit 0
+                                }
+                            }
+                            _10 = extract _8.1.0
+                            _11 = _10
+                            _13 = address_of *(_3: t4)
+                            _17 = call method t3.#bb6fbcc5043d0a1c.0(_13)
+                            store *(_3: t4) = _11
+                            exit 1
+                        }
+                        exit 2
+                    }
+                }
+            }
+            _12 = load *(_3: t4)
+            _2 = construct t5.1(_12)
+        }
+        _13 = address_of *(_1: t0)
+        _17 = call method t2.#bb6fbcc5043d0a1c.0(_13)
+        return _2
+    }
 }
 
 fn "rangemap::map::impl-Extend-R-V-for-Map-R-V::extend_one"<t0, t1, t2, t3, t4, t5, t6, t7>(_0: non_null, _1: t8) -> unit {
@@ -6308,6 +5417,15 @@ fn "rangemap::runs::impl-Runs-V-2::insert"<t0, t1, t2, t3, t4>(_0: non_null, _1:
     }
 }
 
+impl "core::clone::impl-Clone-for-T"<t0> {
+    trait #44d90972256ccd7
+    term t1 = impl "core::clone::impl-Clone-for-T"<t0>
+    part t0
+    method "core::clone::impl-Clone-for-T::clone"<t0>
+    method "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>
+    method "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>
+}
+
 fn "rangemap::runs::impl-Runs-V-2::remove"<t0, t1, t2, t3, t4>(_0: non_null, _1: u64, _2: u64) -> unit {
     term t5 = rangemap::runs::Runs<t0, t1>
     term t6 = u64
@@ -6416,6 +5534,42 @@ fn "rangemap::iter::impl-Iter-a-R-V::new"<t0, t1, t2>(_0: t6) -> t3 {
     return _1
 }
 
+impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t0, t1> {
+    trait #a7db76fad2153770
+    term t2 = std::collections::btree_map::iter::Range<t0, t1>
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t3, t3>
+    term t5 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t0, t1>
+    part t2
+    part t4
+    method "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t0, t1>
+    method core::iter::iterator::Iterator::size_hint<t2, t5>
+    method core::iter::iterator::Iterator::nth<t2, t5>
+    method core::iter::iterator::Iterator::count<t2, t5>
+    method "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::last"<t0, t1>
+}
+
+fn "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    term t2 = non_null
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = std::collections::btree_map::iter::Range<t0, t1>
+    term t6 = std::collections::btree_map::ranges::Entries<t0, t1>
+    let _1: t4
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t5).0.0
+    _1 = call "std::collections::btree_map::ranges::impl-Entries-a-K-V::next"<t0, t1>(_2)
+    return _1
+}
+
 fn "std::string::impl-String::len"(_0: non_null) -> usize {
     term t0 = std::string::String
     term t1 = u8
@@ -6464,6 +5618,28 @@ fn "std::string::impl-String::as_str"(_0: non_null) -> t0 {
     _2 = construct t2.0(_5, _7)
     _1 = call core::str::from_utf8_unchecked(_2)
     return _1
+}
+
+impl "std::collections::btree_map::iter::Range::impl-Drop"<t0, t1> {
+    trait #bb6fbcc5043d0a1c
+    term t2 = std::collections::btree_map::iter::Range<t0, t1>
+    term t3 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t0, t1>
+    part t2
+    method "std::collections::btree_map::iter::Range::impl-Drop::drop"<t0, t1>
+    method core::ops::Drop::drops_nothing<t2, t3>
+}
+
+fn "std::collections::btree_map::iter::Range::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    term t2 = std::collections::btree_map::iter::Range<t0, t1>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
 }
 
 impl "rangemap::runs::impl-PartialEq-for-Runs-V"<t0, t1> {
@@ -6611,6 +5787,46 @@ impl "core::iter::order::Rev::impl-Drop"<t0, t1> {
     method core::ops::Drop::drops_nothing<t2, t3>
 }
 
+impl "rangemap::iter::impl-Iterator-for-Gaps-a-R-V"<t0, t1, t2> {
+    trait #a7db76fad2153770
+    term t3 = rangemap::iter::Gaps<t0, t1, t2>
+    term t4 = impl "rangemap::iter::impl-Iterator-for-Gaps-a-R-V"<t0, t1, t2>
+    part t3
+    part t0
+    method "rangemap::iter::impl-Iterator-for-Gaps-a-R-V::next"<t0, t1, t2>
+    method core::iter::iterator::Iterator::size_hint<t3, t4>
+    method core::iter::iterator::Iterator::nth<t3, t4>
+    method core::iter::iterator::Iterator::count<t3, t4>
+    method core::iter::iterator::Iterator::last<t3, t4>
+}
+
+impl "rangemap::iter::Gaps::impl-Drop"<t0, t1, t2> {
+    trait #bb6fbcc5043d0a1c
+    term t3 = rangemap::iter::Gaps<t0, t1, t2>
+    term t4 = impl "rangemap::iter::Gaps::impl-Drop"<t0, t1, t2>
+    part t3
+    method "rangemap::iter::Gaps::impl-Drop::drop"<t0, t1, t2>
+    method core::ops::Drop::drops_nothing<t3, t4>
+}
+
+fn "rangemap::map::impl-Map-R-V::len"<t0, t1, t2, t3>(_0: non_null) -> usize {
+    term t4 = rangemap::map::Map<t0, t1, t2, t3>
+    term t5 = rangemap::runs::Runs<t1, t3>
+    let _1: usize
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t4).0.0
+    _1 = call "rangemap::runs::impl-Runs-V::len"<t1, t3>(_2)
+    return _1
+}
+
 fn "rangemap::map::impl-Map-R-V::is_empty"<t0, t1, t2, t3>(_0: non_null) -> bool {
     term t4 = rangemap::map::Map<t0, t1, t2, t3>
     term t5 = rangemap::runs::Runs<t1, t3>
@@ -6646,6 +5862,97 @@ fn rangemap::cases::fold_flag(_0: u64, _1: bool) -> u64 {
         _3 = 0:u64
     }
     _2 = call rangemap::cases::fold(_0, _3)
+    return _2
+}
+
+fn "rangemap::map::impl-Map-R-V::contains_key"<t0, t1, t2, t3>(_0: non_null, _1: u64) -> bool {
+    term t4 = non_null
+    term t5 = core::option::Option<t4>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: t5
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    with_storage _4: t5 {
+        _5 = call "rangemap::map::impl-Map-R-V::get"<t0, t1, t2, t3>(_0, _1)
+        store *(_4: t5) = _5
+        _3 = address_of *(_4: t5)
+        _2 = call "core::option::impl-Option-T::is_some"<t4>(_3)
+    }
+    return _2
+}
+
+fn "rangemap::map::impl-Map-R-V::overlaps"<t0, t1, t2, t3>(_0: non_null, _1: non_null) -> bool {
+    term t4 = u64
+    term t5 = generated_5515cc7a453fbe40<t4, t4>
+    term t6 = core::option::Option<t5>
+    term t7 = non_null
+    term t8 = generated_5515cc7a453fbe40<t7, t7>
+    term t9 = core::option::Option<t8>
+    term t10 = generated_5515cc7a453fbe40<t4, t1>
+    term t11 = std::collections::btree_map::iter::Range<t4, t10>
+    term t12 = rangemap::map::Map<t0, t1, t2, t3>
+    term t13 = rangemap::runs::Runs<t1, t3>
+    term t14 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t4, t10>
+    term t15 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t4, t10>
+    let _2: bool
+    let _3: non_null
+    let _4: t6
+    let _5: u64
+    let _6: u64
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: non_null
+    let _11: non_null
+    let _12: t11
+    let _13: t9
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    with_storage _3: t6 {
+        _4 = call method t2.#ff2dd6ca3b17c565.0(_1)
+        store *(_3: t6) = _4
+        _17 = variant_at *(_3: t6)
+        switch _17 {
+            1 => {
+                _5 = load *(_3: t6).1.0.0.0
+                _6 = load *(_3: t6).1.0.0.1
+                with_storage _8: t9 {
+                    with_storage _9: t11 {
+                        _10 = address_of *(_0: t12).0.0
+                        _12 = call "rangemap::runs::impl-Runs-V::overlapping"<t1, t3>(_10, _5, _6)
+                        store *(_9: t11) = _12
+                        _11 = address_of *(_9: t11)
+                        _13 = call "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t4, t10>(_11)
+                        store *(_8: t9) = _13
+                        _7 = address_of *(_8: t9)
+                        _2 = call "core::option::impl-Option-T::is_some"<t8>(_7)
+                        _14 = address_of *(_9: t11)
+                        _18 = call "std::collections::btree_map::iter::Range::impl-Drop::drop"<t4, t10>(_14)
+                    }
+                }
+            }
+            0 => {
+                _2 = 0:bool
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+    }
     return _2
 }
 
@@ -6692,6 +5999,62 @@ fn "rangemap::map::impl-Map-R-V::get"<t0, t1, t2, t3>(_0: non_null, _1: u64) -> 
     _9 = extract _4.0.1
     _3 = address_of *(_9: t11).0.1
     _2 = construct t5.1(_3)
+    return _2
+}
+
+fn "rangemap::map::impl-Map-R-V::get_key_value"<t0, t1, t2, t3>(_0: non_null, _1: u64) -> t6 {
+    term t4 = non_null
+    term t5 = generated_5515cc7a453fbe40<t0, t4>
+    term t6 = core::option::Option<t5>
+    term t7 = u64
+    term t8 = generated_5515cc7a453fbe40<t7, t4>
+    term t9 = core::option::Option<t8>
+    term t10 = rangemap::map::Map<t0, t1, t2, t3>
+    term t11 = rangemap::runs::Runs<t1, t3>
+    term t12 = generated_5515cc7a453fbe40<t7, t1>
+    let _2: t6
+    let _3: u64
+    let _4: non_null
+    let _5: t8
+    let _6: t9
+    let _7: non_null
+    let _8: t8
+    let _9: t6
+    let _10: t5
+    let _11: t0
+    let _12: non_null
+    let _13: u64
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _7 = address_of *(_0: t10).0.0
+    _6 = call "rangemap::runs::impl-Runs-V::get"<t1, t3>(_7, _1)
+    _17 = variant_of _6
+    switch _17 {
+        1 => {
+            _8 = extract _6.1.0
+            _5 = _8
+        }
+        0 => {
+            _9 = construct t6.0()
+            return _9
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _3 = extract _5.0.0
+    _4 = extract _5.0.1
+    _13 = load *(_4: t12).0.0
+    _11 = call method t2.#ff2dd6ca3b17c565.1(_3, _13)
+    _12 = address_of *(_4: t12).0.1
+    _10 = construct t5.0(_11, _12)
+    _2 = construct t6.1(_10)
     return _2
 }
 
@@ -6892,6 +6255,195 @@ fn "core::iter::order::Rev::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
     return 0:unit
 }
 
+fn "rangemap::map::impl-Map-R-V::gaps"<t0, t1, t2, t3>(_0: non_null, _1: non_null) -> t4 {
+    term t4 = rangemap::iter::Gaps<t0, t1, t2>
+    term t5 = u64
+    term t6 = generated_5515cc7a453fbe40<t5, t5>
+    term t7 = core::option::Option<t6>
+    term t8 = generated_5515cc7a453fbe40<t5, t1>
+    term t9 = std::collections::btree_map::iter::Range<t5, t8>
+    term t10 = rangemap::map::Map<t0, t1, t2, t3>
+    term t11 = rangemap::runs::Runs<t1, t3>
+    let _2: t4
+    let _3: non_null
+    let _4: t7
+    let _5: u64
+    let _6: u64
+    let _7: t9
+    let _8: non_null
+    let _9: t7
+    let _10: t6
+    let _11: t9
+    let _12: non_null
+    let _13: t7
+    let _14: non_null
+    let _15: non_null
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    with_storage _3: t7 {
+        _4 = call method t2.#ff2dd6ca3b17c565.0(_1)
+        store *(_3: t7) = _4
+        _17 = variant_at *(_3: t7)
+        switch _17 {
+            1 => {
+                _5 = load *(_3: t7).1.0.0.0
+                _6 = load *(_3: t7).1.0.0.1
+                _8 = address_of *(_0: t10).0.0
+                _7 = call "rangemap::runs::impl-Runs-V::overlapping"<t1, t3>(_8, _5, _6)
+                _10 = construct t6.0(_5, _6)
+                _9 = construct t7.1(_10)
+                _2 = call "rangemap::iter::impl-Gaps-a-R-V::new"<t0, t1, t2>(_7, _9)
+            }
+            0 => {
+                _12 = address_of *(_0: t10).0.0
+                _11 = call "rangemap::runs::impl-Runs-V::nothing"<t1, t3>(_12)
+                _13 = construct t7.0()
+                _2 = call "rangemap::iter::impl-Gaps-a-R-V::new"<t0, t1, t2>(_11, _13)
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+    }
+    return _2
+}
+
+fn "rangemap::iter::impl-Iterator-for-Gaps-a-R-V::next"<t0, t1, t2>(_0: non_null) -> t3 {
+    term t3 = core::option::Option<t0>
+    term t4 = u64
+    term t5 = generated_5515cc7a453fbe40<t4, t4>
+    term t6 = rangemap::iter::Gaps<t0, t1, t2>
+    term t7 = core::option::Option<t5>
+    term t8 = non_null
+    term t9 = generated_5515cc7a453fbe40<t8, t8>
+    term t10 = core::option::Option<t9>
+    term t11 = generated_5515cc7a453fbe40<t4, t1>
+    term t12 = std::collections::btree_map::iter::Range<t4, t11>
+    term t13 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t4, t11>
+    let _1: t3
+    let _2: u64
+    let _3: u64
+    let _4: non_null
+    let _5: non_null
+    let _6: t5
+    let _7: t5
+    let _8: t3
+    let _9: non_null
+    let _10: non_null
+    let _11: t10
+    let _12: t7
+    let _13: t3
+    let _14: t0
+    let _15: t7
+    let _16: bool
+    let _17: u64
+    let _18: t5
+    let _19: u64
+    let _20: u64
+    let _21: bool
+    let _22: u64
+    let _23: t3
+    let _24: t0
+    let _25: u64
+    let _26: u64
+    let _27: non_null
+    let _28: non_null
+    let _29: usize
+    let _30: u32
+    let _31: unit
+    let _32: raw_pointer
+    let _33: non_null
+    let _34: non_null
+    block {
+        loop {
+            _30 = variant_at *(_0: t6).0.1
+            switch _30 {
+                1 => {
+                    _7 = load *(_0: t6).0.1.1.0
+                    _6 = _7
+                }
+                0 => {
+                    _8 = construct t3.0()
+                    return _8
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _2 = extract _6.0.0
+            _3 = extract _6.0.1
+            block {
+                block {
+                    with_storage _9: t10 {
+                        _10 = address_of *(_0: t6).0.0
+                        _11 = call "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::next"<t4, t11>(_10)
+                        store *(_9: t10) = _11
+                        _30 = variant_at *(_9: t10)
+                        switch _30 {
+                            1 => {
+                            }
+                            otherwise => {
+                                exit 0
+                            }
+                        }
+                        _4 = load *(_9: t10).1.0.0.0
+                        _5 = load *(_9: t10).1.0.0.1
+                    }
+                    exit 1
+                }
+                _12 = construct t7.0()
+                store *(_0: t6).0.1 = _12
+                _14 = call method t2.#ff2dd6ca3b17c565.1(_2, _3)
+                _13 = construct t3.1(_14)
+                return _13
+            }
+            _17 = load *(_5: t11).0.0
+            _16 = lt u64 _17, _3
+            cond _16 {
+                _20 = load *(_5: t11).0.0
+                _19 = add.strict u64 _20, 1:u64
+                _18 = construct t5.0(_19, _3)
+                _15 = construct t7.1(_18)
+            } else {
+                _15 = construct t7.0()
+            }
+            store *(_0: t6).0.1 = _15
+            _22 = load *(_4: u64)
+            _21 = lt u64 _2, _22
+            cond _21 {
+                _26 = load *(_4: u64)
+                _25 = sub.strict u64 _26, 1:u64
+                _24 = call method t2.#ff2dd6ca3b17c565.1(_2, _25)
+                _23 = construct t3.1(_24)
+                return _23
+            }
+        }
+    }
+}
+
+fn "rangemap::iter::Gaps::impl-Drop::drop"<t0, t1, t2>(_0: non_null) -> unit {
+    term t3 = rangemap::iter::Gaps<t0, t1, t2>
+    term t4 = u64
+    term t5 = generated_5515cc7a453fbe40<t4, t1>
+    term t6 = std::collections::btree_map::iter::Range<t4, t5>
+    term t7 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t4, t5>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t3).0.0
+    _5 = call "std::collections::btree_map::iter::Range::impl-Drop::drop"<t4, t5>(_1)
+    return 0:unit
+}
+
 impl "rangemap::set::impl-DoubleEndedIterator-for-Ranges-a-R"<t0, t1> {
     trait #17a6cb88c77a69fa
     term t2 = rangemap::set::Ranges<t0, t1>
@@ -6901,6 +6453,26 @@ impl "rangemap::set::impl-DoubleEndedIterator-for-Ranges-a-R"<t0, t1> {
     part t3
     method "rangemap::set::impl-DoubleEndedIterator-for-Ranges-a-R::next_back"<t0, t1>
     method core::iter::traits::DoubleEndedIterator::nth_back<t2, t4>
+}
+
+fn "rangemap::set::impl-Set-R::len"<t0, t1>(_0: non_null) -> usize {
+    term t2 = rangemap::set::Set<t0, t1>
+    term t3 = unit
+    term t4 = impl "core::cmp::impl-Eq-for"
+    term t5 = rangemap::map::Map<t0, t3, t1, t4>
+    let _1: usize
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t2).0.0
+    _1 = call "rangemap::map::impl-Map-R-V::len"<t0, t3, t1, t4>(_2)
+    return _1
 }
 
 fn "rangemap::set::impl-Set-R::is_empty"<t0, t1>(_0: non_null) -> bool {
@@ -6921,6 +6493,91 @@ fn "rangemap::set::impl-Set-R::is_empty"<t0, t1>(_0: non_null) -> bool {
     _2 = address_of *(_0: t2).0.0
     _1 = call "rangemap::map::impl-Map-R-V::is_empty"<t0, t3, t1, t4>(_2)
     return _1
+}
+
+fn "rangemap::set::impl-Set-R::contains"<t0, t1>(_0: non_null, _1: u64) -> bool {
+    term t2 = rangemap::set::Set<t0, t1>
+    term t3 = unit
+    term t4 = impl "core::cmp::impl-Eq-for"
+    term t5 = rangemap::map::Map<t0, t3, t1, t4>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t2).0.0
+    _2 = call "rangemap::map::impl-Map-R-V::contains_key"<t0, t3, t1, t4>(_3, _1)
+    return _2
+}
+
+fn "rangemap::set::impl-Set-R::overlaps"<t0, t1>(_0: non_null, _1: non_null) -> bool {
+    term t2 = rangemap::set::Set<t0, t1>
+    term t3 = unit
+    term t4 = impl "core::cmp::impl-Eq-for"
+    term t5 = rangemap::map::Map<t0, t3, t1, t4>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t2).0.0
+    _2 = call "rangemap::map::impl-Map-R-V::overlaps"<t0, t3, t1, t4>(_3, _1)
+    return _2
+}
+
+fn "rangemap::set::impl-Set-R::get"<t0, t1>(_0: non_null, _1: u64) -> t2 {
+    term t2 = core::option::Option<t0>
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t0, t3>
+    term t5 = core::option::Option<t4>
+    term t6 = rangemap::set::Set<t0, t1>
+    term t7 = unit
+    term t8 = impl "core::cmp::impl-Eq-for"
+    term t9 = rangemap::map::Map<t0, t7, t1, t8>
+    let _2: t2
+    let _3: t4
+    let _4: t5
+    let _5: non_null
+    let _6: t4
+    let _7: t2
+    let _8: t0
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _5 = address_of *(_0: t6).0.0
+    _4 = call "rangemap::map::impl-Map-R-V::get_key_value"<t0, t7, t1, t8>(_5, _1)
+    _12 = variant_of _4
+    switch _12 {
+        1 => {
+            _6 = extract _4.1.0
+            _3 = _6
+        }
+        0 => {
+            _7 = construct t2.0()
+            return _7
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _8 = extract _3.0.0
+    _2 = construct t2.1(_8)
+    return _2
 }
 
 fn "rangemap::set::impl-Set-R::first"<t0, t1>(_0: non_null) -> t2 {
@@ -7037,445 +6694,25 @@ fn "rangemap::set::impl-Set-R::overlapping"<t0, t1>(_0: non_null, _1: non_null) 
     return _2
 }
 
-fn "core::option::impl-Option-T::is_some"<t0>(_0: non_null) -> bool {
-    term t1 = core::option::Option<t0>
-    let _1: bool
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _5 = variant_at *(_0: t1)
-    switch _5 {
-        1 => {
-            _1 = 1:bool
-        }
-        0 => {
-            _1 = 0:bool
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    return _1
-}
-
-fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
-    let _1: t0
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = load *(_0: t0)
-    return _1
-}
-
-fn "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>(_0: t2, _1: t3) -> bool {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = core::slice::RefSlice<t0>
-    let _2: bool
-    let _3: t2
-    let _4: t2
-    let _5: t3
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    _8 = extract _1.0.1
-    _6 = extract _1.0.0
-    _5 = construct t3.0(_6, _8)
-    _8 = extract _0.0.1
-    _6 = extract _0.0.0
-    _4 = construct t2.0(_6, _8)
-    _2 = call core::clone::copy_in_bulk<t0>(_4, _5)
-    return _2
-}
-
-fn "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>(_0: t2, _1: non_null) -> bool {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    let _2: bool
-    let _3: t2
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _6 = extract _0.0.1
-    _4 = extract _0.0.0
-    _3 = construct t2.0(_4, _6)
-    _2 = call core::clone::fill_by_copy<t0>(_3, _1)
-    return _2
-}
-
-fn "rangemap::runs::impl-Runs-V::get"<t0, t1>(_0: non_null, _1: u64) -> t5 {
-    term t2 = u64
-    term t3 = non_null
-    term t4 = generated_5515cc7a453fbe40<t2, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = generated_5515cc7a453fbe40<t3, t3>
-    term t7 = core::option::Option<t6>
-    term t8 = rangemap::runs::Runs<t0, t1>
-    term t9 = generated_5515cc7a453fbe40<t2, t0>
-    term t10 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t11 = std::collections::btree_map::BTreeMap<t2, t9, t10>
-    let _2: non_null
-    let _3: t5
-    let _4: non_null
-    let _5: non_null
-    let _6: t6
-    let _7: t7
-    let _8: non_null
-    let _9: non_null
-    let _10: t6
-    let _11: t5
-    let _12: bool
-    let _13: u64
-    let _14: u64
-    let _15: t4
-    let _16: u64
-    let _17: non_null
-    let _18: non_null
-    let _19: usize
-    let _20: u32
-    let _21: unit
-    let _22: raw_pointer
-    let _23: non_null
-    let _24: non_null
-    with_storage _2: u64 {
-        store *(_2: u64) = _1
-        _8 = address_of *(_0: t8).0.0
-        _9 = address_of *(_2: u64)
-        _7 = call rangemap::one_sided::at_or_before<t2, t9, t10>(_8, _9)
-        _20 = variant_of _7
-        switch _20 {
-            1 => {
-                _10 = extract _7.1.0
-                _6 = _10
-            }
-            0 => {
-                _11 = construct t5.0()
-                return _11
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        _4 = extract _6.0.0
-        _5 = extract _6.0.1
-        _13 = load *(_5: t9).0.0
-        _14 = load *(_2: u64)
-        _12 = lt u64 _13, _14
-        cond _12 {
-            _3 = construct t5.0()
-        } else {
-            _16 = load *(_4: u64)
-            _15 = construct t4.0(_16, _5)
-            _3 = construct t5.1(_15)
-        }
-        return _3
-    }
-}
-
-fn "rangemap::runs::impl-Runs-V::len"<t0, t1>(_0: non_null) -> usize {
-    term t2 = rangemap::runs::Runs<t0, t1>
-    term t3 = u64
-    term t4 = generated_5515cc7a453fbe40<t3, t0>
-    term t5 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t6 = std::collections::btree_map::BTreeMap<t3, t4, t5>
-    let _1: usize
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t2).0.0
-    _1 = call "std::collections::btree_map::impl-BTreeMap-K-V::len"<t3, t4, t5>(_2)
-    return _1
-}
-
-fn "rangemap::runs::impl-Runs-V::overlapping"<t0, t1>(_0: non_null, _1: u64, _2: u64) -> t4 {
-    term t2 = u64
-    term t3 = generated_5515cc7a453fbe40<t2, t0>
-    term t4 = std::collections::btree_map::iter::Range<t2, t3>
-    term t5 = non_null
-    term t6 = generated_5515cc7a453fbe40<t5, t5>
-    term t7 = core::option::Option<t6>
-    term t8 = rangemap::runs::Runs<t0, t1>
-    term t9 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t10 = std::collections::btree_map::BTreeMap<t2, t3, t9>
-    term t11 = core::ops::bounds::Bound<t2>
-    term t12 = generated_5515cc7a453fbe40<t11, t11>
-    term t13 = impl "std::collections::btree_map::key_range::impl-End-K-for-K"<t2>
-    term t14 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E"<t2, t2, t13>
-    term t15 = impl "core::ops::impl-Drop-for-T"<t12>
-    let _3: non_null
-    let _4: t4
-    let _5: u64
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: t7
-    let _10: non_null
-    let _11: non_null
-    let _12: non_null
-    let _13: bool
-    let _14: non_null
-    let _15: non_null
-    let _16: u64
-    let _17: u64
-    let _18: non_null
-    let _19: t12
-    let _20: t11
-    let _21: t11
-    let _22: non_null
-    let _23: non_null
-    let _24: usize
-    let _25: u32
-    let _26: unit
-    let _27: raw_pointer
-    let _28: non_null
-    let _29: non_null
-    with_storage _3: u64 {
-        store *(_3: u64) = _1
-        with_storage _6: t7 {
-            _7 = address_of *(_0: t8).0.0
-            _8 = address_of *(_3: u64)
-            _9 = call rangemap::one_sided::at_or_before<t2, t3, t9>(_7, _8)
-            store *(_6: t7) = _9
-            block {
-                block {
-                    _25 = variant_at *(_6: t7)
-                    switch _25 {
-                        1 => {
-                        }
-                        otherwise => {
-                            exit 0
-                        }
-                    }
-                    _22 = load *(_6: t7).1.0.0.1
-                    _16 = load *(_22: t3).0.0
-                    _17 = load *(_3: u64)
-                    _13 = ge u64 _16, _17
-                    cond _13 {
-                    } else {
-                        exit 0
-                    }
-                    _14 = load *(_6: t7).1.0.0.0
-                    _15 = load *(_6: t7).1.0.0.1
-                    _5 = load *(_14: u64)
-                    exit 1
-                }
-                block {
-                    _5 = load *(_3: u64)
-                    exit 1
-                }
-            }
-        }
-        _18 = address_of *(_0: t8).0.0
-        _20 = construct t11.0(_5)
-        _21 = construct t11.0(_2)
-        _19 = construct t12.0(_20, _21)
-        _4 = call "std::collections::btree_map::impl-BTreeMap-K-V::range"<t2, t3, t9, t12, t14, t15>(_18, _19)
-        return _4
-    }
-}
-
-fn "rangemap::iter::impl-Gaps-a-R-V::new"<t0, t1, t2>(_0: t6, _1: t8) -> t3 {
-    term t3 = rangemap::iter::Gaps<t0, t1, t2>
-    term t4 = u64
-    term t5 = generated_5515cc7a453fbe40<t4, t1>
-    term t6 = std::collections::btree_map::iter::Range<t4, t5>
-    term t7 = generated_5515cc7a453fbe40<t4, t4>
-    term t8 = core::option::Option<t7>
-    term t9 = core::marker::PhantomData<t0>
+fn "rangemap::set::impl-Set-R::gaps"<t0, t1>(_0: non_null, _1: non_null) -> t3 {
+    term t2 = unit
+    term t3 = rangemap::iter::Gaps<t0, t2, t1>
+    term t4 = rangemap::set::Set<t0, t1>
+    term t5 = impl "core::cmp::impl-Eq-for"
+    term t6 = rangemap::map::Map<t0, t2, t1, t5>
     let _2: t3
-    let _3: t6
-    let _4: t8
-    let _5: t9
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    _3 = _0
-    _4 = _1
-    _5 = construct t9.0()
-    _2 = construct t3.0(_3, _4, _5)
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t4).0.0
+    _2 = call "rangemap::map::impl-Map-R-V::gaps"<t0, t2, t1, t5>(_3, _1)
     return _2
-}
-
-fn "rangemap::runs::impl-Runs-V::nothing"<t0, t1>(_0: non_null) -> t4 {
-    term t2 = u64
-    term t3 = generated_5515cc7a453fbe40<t2, t0>
-    term t4 = std::collections::btree_map::iter::Range<t2, t3>
-    term t5 = core::ops::range::RangeTo<t2>
-    term t6 = rangemap::runs::Runs<t0, t1>
-    term t7 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t8 = std::collections::btree_map::BTreeMap<t2, t3, t7>
-    term t9 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K"<t2>
-    term t10 = impl "core::ops::impl-Drop-for-T"<t2>
-    term t11 = impl "core::ops::range::RangeTo::impl-Drop"<t2, t10>
-    let _1: t4
-    let _2: non_null
-    let _3: t5
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _2 = address_of *(_0: t6).0.0
-    _3 = construct t5.0(0:u64)
-    _1 = call "std::collections::btree_map::impl-BTreeMap-K-V::range"<t2, t3, t7, t5, t9, t11>(_2, _3)
-    return _1
-}
-
-fn "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::last"<t0, t1, t2, t3>(_0: t7) -> t6 {
-    term t4 = non_null
-    term t5 = generated_5515cc7a453fbe40<t4, t4>
-    term t6 = core::option::Option<t5>
-    term t7 = std::collections::btree_map::iter::Range<t0, t1>
-    term t8 = impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1>
-    let _1: non_null
-    let _2: t6
-    let _3: non_null
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    with_storage _1: t7 {
-        store *(_1: t7) = _0
-        _3 = address_of *(_1: t7)
-        _2 = call "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>(_3)
-        return _2
-    }
-}
-
-fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
-    term t2 = non_null
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = std::collections::btree_map::ranges::Entries<t0, t1>
-    term t6 = std::collections::btree_map::runs::Run<t0, t1>
-    term t7 = std::collections::btree_map::position::Position
-    term t8 = generated_5515cc7a453fbe40<t6, t7>
-    term t9 = generated_5515cc7a453fbe40<t6, t6>
-    let _1: t4
-    let _2: t4
-    let _3: non_null
-    let _4: t3
-    let _5: t4
-    let _6: bool
-    let _7: u64
-    let _8: u64
-    let _9: t6
-    let _10: t7
-    let _11: t8
-    let _12: non_null
-    let _13: t7
-    let _14: t7
-    let _15: t6
-    let _16: t7
-    let _17: bool
-    let _18: t6
-    let _19: t4
-    let _20: t6
-    let _21: t6
-    let _22: t9
-    let _23: t6
-    let _24: t6
-    let _25: t6
-    let _26: t6
-    let _27: non_null
-    let _28: non_null
-    let _29: usize
-    let _30: u32
-    let _31: unit
-    let _32: raw_pointer
-    let _33: non_null
-    let _34: non_null
-    block {
-        loop {
-            block {
-                block {
-                    _3 = address_of *(_0: t5).0.0
-                    _2 = call "std::collections::btree_map::runs::impl-Run-a-K-V::next"<t0, t1>(_3)
-                    _30 = variant_of _2
-                    switch _30 {
-                        1 => {
-                        }
-                        otherwise => {
-                            exit 0
-                        }
-                    }
-                    _4 = extract _2.1.0
-                    _5 = construct t4.1(_4)
-                    return _5
-                }
-            }
-            _7 = load *(_0: t5).0.2.0.0
-            _8 = load *(_0: t5).0.3.0.0
-            _6 = lt u64 _7, _8
-            cond _6 {
-                _12 = load *(_0: t5).0.1
-                _13 = load *(_0: t5).0.2
-                _14 = load *(_0: t5).0.3
-                _11 = call "std::collections::btree_map::ranges::impl-RawMap-K-V::first_run"<t0, t1>(_12, _13, _14)
-                _9 = extract _11.0.0
-                _10 = extract _11.0.1
-                _15 = _9
-                store *(_0: t5).0.0 = _15
-                _16 = _10
-                store *(_0: t5).0.2 = _16
-            } else {
-                _18 = load *(_0: t5).0.4
-                _17 = call "std::collections::btree_map::runs::impl-Run-a-K-V::is_empty"<t0, t1>(_18)
-                cond _17 {
-                    _19 = construct t4.0()
-                    return _19
-                } else {
-                    _23 = load *(_0: t5).0.4
-                    _24 = call "std::collections::btree_map::runs::impl-Run-a-K-V::empty"<t0, t1>()
-                    _22 = construct t9.0(_23, _24)
-                    _20 = extract _22.0.0
-                    _21 = extract _22.0.1
-                    _25 = _20
-                    store *(_0: t5).0.0 = _25
-                    _26 = _21
-                    store *(_0: t5).0.4 = _26
-                }
-            }
-        }
-    }
 }
 
 fn "core::cmp::scalars::impl-PartialEq-for-u8::eq"(_0: non_null, _1: non_null) -> bool {
@@ -10188,6 +9425,66 @@ fn rangemap::runs::join_after<t0, t1, t2>(_0: non_null, _1: u64, _2: non_null) -
     return _3
 }
 
+fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0)
+    return _1
+}
+
+fn "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>(_0: t2, _1: t3) -> bool {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t0>
+    let _2: bool
+    let _3: t2
+    let _4: t2
+    let _5: t3
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _8 = extract _1.0.1
+    _6 = extract _1.0.0
+    _5 = construct t3.0(_6, _8)
+    _8 = extract _0.0.1
+    _6 = extract _0.0.0
+    _4 = construct t2.0(_6, _8)
+    _2 = call core::clone::copy_in_bulk<t0>(_4, _5)
+    return _2
+}
+
+fn "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>(_0: t2, _1: non_null) -> bool {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    let _2: bool
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _6 = extract _0.0.1
+    _4 = extract _0.0.0
+    _3 = construct t2.0(_4, _6)
+    _2 = call core::clone::fill_by_copy<t0>(_3, _1)
+    return _2
+}
+
 impl "core::tuple::impl-Clone-for-A-B"<t0, t1, t2, t3> {
     trait #44d90972256ccd7
     term t4 = generated_5515cc7a453fbe40<t0, t1>
@@ -10265,6 +9562,129 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::range"<t0, t1, t2, t3, t4, t
         _6 = address_of *(_2: t3)
         _10 = call method t5.#bb6fbcc5043d0a1c.0(_6)
         return _3
+    }
+}
+
+fn "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V::last"<t0, t1, t2, t3>(_0: t7) -> t6 {
+    term t4 = non_null
+    term t5 = generated_5515cc7a453fbe40<t4, t4>
+    term t6 = core::option::Option<t5>
+    term t7 = std::collections::btree_map::iter::Range<t0, t1>
+    term t8 = impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1>
+    let _1: non_null
+    let _2: t6
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    with_storage _1: t7 {
+        store *(_1: t7) = _0
+        _3 = address_of *(_1: t7)
+        _2 = call "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>(_3)
+        return _2
+    }
+}
+
+fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    term t2 = non_null
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = std::collections::btree_map::ranges::Entries<t0, t1>
+    term t6 = std::collections::btree_map::runs::Run<t0, t1>
+    term t7 = std::collections::btree_map::position::Position
+    term t8 = generated_5515cc7a453fbe40<t6, t7>
+    term t9 = generated_5515cc7a453fbe40<t6, t6>
+    let _1: t4
+    let _2: t4
+    let _3: non_null
+    let _4: t3
+    let _5: t4
+    let _6: bool
+    let _7: u64
+    let _8: u64
+    let _9: t6
+    let _10: t7
+    let _11: t8
+    let _12: non_null
+    let _13: t7
+    let _14: t7
+    let _15: t6
+    let _16: t7
+    let _17: bool
+    let _18: t6
+    let _19: t4
+    let _20: t6
+    let _21: t6
+    let _22: t9
+    let _23: t6
+    let _24: t6
+    let _25: t6
+    let _26: t6
+    let _27: non_null
+    let _28: non_null
+    let _29: usize
+    let _30: u32
+    let _31: unit
+    let _32: raw_pointer
+    let _33: non_null
+    let _34: non_null
+    block {
+        loop {
+            block {
+                block {
+                    _3 = address_of *(_0: t5).0.0
+                    _2 = call "std::collections::btree_map::runs::impl-Run-a-K-V::next"<t0, t1>(_3)
+                    _30 = variant_of _2
+                    switch _30 {
+                        1 => {
+                        }
+                        otherwise => {
+                            exit 0
+                        }
+                    }
+                    _4 = extract _2.1.0
+                    _5 = construct t4.1(_4)
+                    return _5
+                }
+            }
+            _7 = load *(_0: t5).0.2.0.0
+            _8 = load *(_0: t5).0.3.0.0
+            _6 = lt u64 _7, _8
+            cond _6 {
+                _12 = load *(_0: t5).0.1
+                _13 = load *(_0: t5).0.2
+                _14 = load *(_0: t5).0.3
+                _11 = call "std::collections::btree_map::ranges::impl-RawMap-K-V::first_run"<t0, t1>(_12, _13, _14)
+                _9 = extract _11.0.0
+                _10 = extract _11.0.1
+                _15 = _9
+                store *(_0: t5).0.0 = _15
+                _16 = _10
+                store *(_0: t5).0.2 = _16
+            } else {
+                _18 = load *(_0: t5).0.4
+                _17 = call "std::collections::btree_map::runs::impl-Run-a-K-V::is_empty"<t0, t1>(_18)
+                cond _17 {
+                    _19 = construct t4.0()
+                    return _19
+                } else {
+                    _23 = load *(_0: t5).0.4
+                    _24 = call "std::collections::btree_map::runs::impl-Run-a-K-V::empty"<t0, t1>()
+                    _22 = construct t9.0(_23, _24)
+                    _20 = extract _22.0.0
+                    _21 = extract _22.0.1
+                    _25 = _20
+                    store *(_0: t5).0.0 = _25
+                    _26 = _21
+                    store *(_0: t5).0.4 = _26
+                }
+            }
+        }
     }
 }
 
@@ -10621,6 +10041,27 @@ fn "core::iter::order::impl-Iterator-for-Rev-I::nth"<t0, t1, t2, t3, t4>(_0: non
     return _2
 }
 
+fn "rangemap::runs::impl-Runs-V::len"<t0, t1>(_0: non_null) -> usize {
+    term t2 = rangemap::runs::Runs<t0, t1>
+    term t3 = u64
+    term t4 = generated_5515cc7a453fbe40<t3, t0>
+    term t5 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t6 = std::collections::btree_map::BTreeMap<t3, t4, t5>
+    let _1: usize
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t2).0.0
+    _1 = call "std::collections::btree_map::impl-BTreeMap-K-V::len"<t3, t4, t5>(_2)
+    return _1
+}
+
 fn "rangemap::runs::impl-Runs-V::is_empty"<t0, t1>(_0: non_null) -> bool {
     term t2 = rangemap::runs::Runs<t0, t1>
     term t3 = u64
@@ -10640,6 +10081,243 @@ fn "rangemap::runs::impl-Runs-V::is_empty"<t0, t1>(_0: non_null) -> bool {
     _2 = address_of *(_0: t2).0.0
     _1 = call "std::collections::btree_map::impl-BTreeMap-K-V::is_empty"<t3, t4, t5>(_2)
     return _1
+}
+
+fn "core::option::impl-Option-T::is_some"<t0>(_0: non_null) -> bool {
+    term t1 = core::option::Option<t0>
+    let _1: bool
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _5 = variant_at *(_0: t1)
+    switch _5 {
+        1 => {
+            _1 = 1:bool
+        }
+        0 => {
+            _1 = 0:bool
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _1
+}
+
+fn "rangemap::runs::impl-Runs-V::overlapping"<t0, t1>(_0: non_null, _1: u64, _2: u64) -> t4 {
+    term t2 = u64
+    term t3 = generated_5515cc7a453fbe40<t2, t0>
+    term t4 = std::collections::btree_map::iter::Range<t2, t3>
+    term t5 = non_null
+    term t6 = generated_5515cc7a453fbe40<t5, t5>
+    term t7 = core::option::Option<t6>
+    term t8 = rangemap::runs::Runs<t0, t1>
+    term t9 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t10 = std::collections::btree_map::BTreeMap<t2, t3, t9>
+    term t11 = core::ops::bounds::Bound<t2>
+    term t12 = generated_5515cc7a453fbe40<t11, t11>
+    term t13 = impl "std::collections::btree_map::key_range::impl-End-K-for-K"<t2>
+    term t14 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E"<t2, t2, t13>
+    term t15 = impl "core::ops::impl-Drop-for-T"<t12>
+    let _3: non_null
+    let _4: t4
+    let _5: u64
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: t7
+    let _10: non_null
+    let _11: non_null
+    let _12: non_null
+    let _13: bool
+    let _14: non_null
+    let _15: non_null
+    let _16: u64
+    let _17: u64
+    let _18: non_null
+    let _19: t12
+    let _20: t11
+    let _21: t11
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    with_storage _3: u64 {
+        store *(_3: u64) = _1
+        with_storage _6: t7 {
+            _7 = address_of *(_0: t8).0.0
+            _8 = address_of *(_3: u64)
+            _9 = call rangemap::one_sided::at_or_before<t2, t3, t9>(_7, _8)
+            store *(_6: t7) = _9
+            block {
+                block {
+                    _25 = variant_at *(_6: t7)
+                    switch _25 {
+                        1 => {
+                        }
+                        otherwise => {
+                            exit 0
+                        }
+                    }
+                    _22 = load *(_6: t7).1.0.0.1
+                    _16 = load *(_22: t3).0.0
+                    _17 = load *(_3: u64)
+                    _13 = ge u64 _16, _17
+                    cond _13 {
+                    } else {
+                        exit 0
+                    }
+                    _14 = load *(_6: t7).1.0.0.0
+                    _15 = load *(_6: t7).1.0.0.1
+                    _5 = load *(_14: u64)
+                    exit 1
+                }
+                block {
+                    _5 = load *(_3: u64)
+                    exit 1
+                }
+            }
+        }
+        _18 = address_of *(_0: t8).0.0
+        _20 = construct t11.0(_5)
+        _21 = construct t11.0(_2)
+        _19 = construct t12.0(_20, _21)
+        _4 = call "std::collections::btree_map::impl-BTreeMap-K-V::range"<t2, t3, t9, t12, t14, t15>(_18, _19)
+        return _4
+    }
+}
+
+fn "rangemap::runs::impl-Runs-V::get"<t0, t1>(_0: non_null, _1: u64) -> t5 {
+    term t2 = u64
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t2, t3>
+    term t5 = core::option::Option<t4>
+    term t6 = generated_5515cc7a453fbe40<t3, t3>
+    term t7 = core::option::Option<t6>
+    term t8 = rangemap::runs::Runs<t0, t1>
+    term t9 = generated_5515cc7a453fbe40<t2, t0>
+    term t10 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t11 = std::collections::btree_map::BTreeMap<t2, t9, t10>
+    let _2: non_null
+    let _3: t5
+    let _4: non_null
+    let _5: non_null
+    let _6: t6
+    let _7: t7
+    let _8: non_null
+    let _9: non_null
+    let _10: t6
+    let _11: t5
+    let _12: bool
+    let _13: u64
+    let _14: u64
+    let _15: t4
+    let _16: u64
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
+    with_storage _2: u64 {
+        store *(_2: u64) = _1
+        _8 = address_of *(_0: t8).0.0
+        _9 = address_of *(_2: u64)
+        _7 = call rangemap::one_sided::at_or_before<t2, t9, t10>(_8, _9)
+        _20 = variant_of _7
+        switch _20 {
+            1 => {
+                _10 = extract _7.1.0
+                _6 = _10
+            }
+            0 => {
+                _11 = construct t5.0()
+                return _11
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _4 = extract _6.0.0
+        _5 = extract _6.0.1
+        _13 = load *(_5: t9).0.0
+        _14 = load *(_2: u64)
+        _12 = lt u64 _13, _14
+        cond _12 {
+            _3 = construct t5.0()
+        } else {
+            _16 = load *(_4: u64)
+            _15 = construct t4.0(_16, _5)
+            _3 = construct t5.1(_15)
+        }
+        return _3
+    }
+}
+
+fn "rangemap::runs::impl-Runs-V::nothing"<t0, t1>(_0: non_null) -> t4 {
+    term t2 = u64
+    term t3 = generated_5515cc7a453fbe40<t2, t0>
+    term t4 = std::collections::btree_map::iter::Range<t2, t3>
+    term t5 = core::ops::range::RangeTo<t2>
+    term t6 = rangemap::runs::Runs<t0, t1>
+    term t7 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t8 = std::collections::btree_map::BTreeMap<t2, t3, t7>
+    term t9 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K"<t2>
+    term t10 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t11 = impl "core::ops::range::RangeTo::impl-Drop"<t2, t10>
+    let _1: t4
+    let _2: non_null
+    let _3: t5
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = address_of *(_0: t6).0.0
+    _3 = construct t5.0(0:u64)
+    _1 = call "std::collections::btree_map::impl-BTreeMap-K-V::range"<t2, t3, t7, t5, t9, t11>(_2, _3)
+    return _1
+}
+
+fn "rangemap::iter::impl-Gaps-a-R-V::new"<t0, t1, t2>(_0: t6, _1: t8) -> t3 {
+    term t3 = rangemap::iter::Gaps<t0, t1, t2>
+    term t4 = u64
+    term t5 = generated_5515cc7a453fbe40<t4, t1>
+    term t6 = std::collections::btree_map::iter::Range<t4, t5>
+    term t7 = generated_5515cc7a453fbe40<t4, t4>
+    term t8 = core::option::Option<t7>
+    term t9 = core::marker::PhantomData<t0>
+    let _2: t3
+    let _3: t6
+    let _4: t8
+    let _5: t9
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _3 = _0
+    _4 = _1
+    _5 = construct t9.0()
+    _2 = construct t3.0(_3, _4, _5)
+    return _2
 }
 
 fn "rangemap::set::impl-DoubleEndedIterator-for-Ranges-a-R::next_back"<t0, t1>(_0: non_null) -> t2 {
@@ -10685,413 +10363,6 @@ fn "rangemap::set::impl-DoubleEndedIterator-for-Ranges-a-R::next_back"<t0, t1>(_
     _7 = extract _2.0.0
     _1 = construct t2.1(_7)
     return _1
-}
-
-fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = core::slice::RefSlice<t0>
-    term t4 = core::slice::RefSlice<t1>
-    let _2: bool
-    let _3: bool
-    let _4: usize
-    let _5: t4
-    let _6: usize
-    let _7: bool
-    let _8: usize
-    let _9: t2
-    let _10: t2
-    let _11: t3
-    let _12: unit
-    let _13: non_null
-    let _14: non_null
-    let _15: usize
-    let _16: u32
-    let _17: unit
-    let _18: raw_pointer
-    let _19: non_null
-    let _20: non_null
-    _15 = extract _0.0.1
-    _13 = extract _0.0.0
-    _5 = construct t4.0(_13, _15)
-    _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_5)
-    _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
-    _3 = ne usize _4, _6
-    cond _3 {
-        return 0:bool
-    }
-    _8 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
-    _7 = eq usize _8, 0:usize
-    cond _7 {
-        return 1:bool
-    }
-    _15 = extract _1.0.1
-    _13 = extract _1.0.0
-    _11 = construct t3.0(_13, _15)
-    _15 = extract _0.0.1
-    _13 = extract _0.0.0
-    _10 = construct t2.0(_13, _15)
-    _12 = call core::slice::slots::copy_from<t0>(_10, _11)
-    _2 = 1:bool
-    return _2
-}
-
-fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    let _2: bool
-    let _3: t2
-    let _4: t2
-    let _5: t0
-    let _6: unit
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _5 = load *(_1: t0)
-    _9 = extract _0.0.1
-    _7 = extract _0.0.0
-    _4 = construct t2.0(_7, _9)
-    _6 = call core::slice::slots::fill_with_copies<t0>(_4, _5)
-    _2 = 1:bool
-    return _2
-}
-
-fn rangemap::one_sided::at_or_before<t0, t1, t2>(_0: non_null, _1: non_null) -> t5 {
-    term t3 = non_null
-    term t4 = generated_5515cc7a453fbe40<t3, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = std::collections::btree_map::iter::Range<t0, t1>
-    term t7 = core::ops::bounds::Bound<t3>
-    term t8 = generated_5515cc7a453fbe40<t7, t7>
-    term t9 = impl "std::collections::btree_map::key_range::impl-End-K-for-K-2"<t0>
-    term t10 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E"<t0, t3, t9>
-    term t11 = impl "core::ops::impl-Drop-for-T"<t8>
-    term t12 = impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1>
-    term t13 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t0, t1>
-    let _2: t5
-    let _3: non_null
-    let _4: t8
-    let _5: t7
-    let _6: t7
-    let _7: non_null
-    let _8: t6
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    with_storage _3: t6 {
-        _5 = construct t7.2()
-        _6 = construct t7.0(_1)
-        _4 = construct t8.0(_5, _6)
-        _8 = call "std::collections::btree_map::impl-BTreeMap-K-V::range"<t0, t1, t2, t8, t10, t11>(_0, _4)
-        store *(_3: t6) = _8
-        _7 = address_of *(_3: t6)
-        _2 = call "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>(_7)
-        _9 = address_of *(_3: t6)
-        _13 = call "std::collections::btree_map::iter::Range::impl-Drop::drop"<t0, t1>(_9)
-    }
-    return _2
-}
-
-fn "std::collections::btree_map::impl-BTreeMap-K-V::len"<t0, t1, t2>(_0: non_null) -> usize {
-    term t3 = std::collections::btree_map::BTreeMap<t0, t1, t2>
-    term t4 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
-    term t5 = std::collections::btree_map::raw::RawMap<t0, t1>
-    let _1: usize
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t3).0.0.0.0
-    _1 = call "std::collections::btree_map::raw::impl-RawMap-K-V::len"<t0, t1>(_2)
-    return _1
-}
-
-impl "std::collections::btree_map::key_range::impl-End-K-for-K"<t0> {
-    trait #63f75ea0a8e360e9
-    term t1 = impl "std::collections::btree_map::key_range::impl-End-K-for-K"<t0>
-    part t0
-    part t0
-    method "std::collections::btree_map::key_range::impl-End-K-for-K::key"<t0>
-}
-
-impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K"<t0> {
-    trait #174cfb8dc71846e4
-    term t1 = core::ops::range::RangeTo<t0>
-    term t2 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K"<t0>
-    part t1
-    part t0
-    method "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K::ends"<t0>
-}
-
-impl "core::ops::range::RangeTo::impl-Drop"<t0, t1> {
-    trait #bb6fbcc5043d0a1c
-    term t2 = core::ops::range::RangeTo<t0>
-    term t3 = impl "core::ops::range::RangeTo::impl-Drop"<t0, t1>
-    part t2
-    method "core::ops::range::RangeTo::impl-Drop::drop"<t0, t1>
-    method "core::ops::range::RangeTo::impl-Drop::drops_nothing"<t0, t1>
-}
-
-impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1> {
-    trait #17a6cb88c77a69fa
-    term t2 = std::collections::btree_map::iter::Range<t0, t1>
-    term t3 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t0, t1>
-    term t4 = impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1>
-    part t2
-    part t3
-    method "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>
-    method core::iter::traits::DoubleEndedIterator::nth_back<t2, t4>
-}
-
-fn "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>(_0: non_null) -> t4 {
-    term t2 = non_null
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = std::collections::btree_map::iter::Range<t0, t1>
-    term t6 = std::collections::btree_map::ranges::Entries<t0, t1>
-    let _1: t4
-    let _2: non_null
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = address_of *(_0: t5).0.0
-    _1 = call "std::collections::btree_map::ranges::impl-Entries-a-K-V::next_back"<t0, t1>(_2)
-    return _1
-}
-
-fn "std::collections::btree_map::runs::impl-Run-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
-    term t2 = non_null
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
-    term t4 = core::option::Option<t3>
-    term t5 = std::collections::btree_map::runs::Run<t0, t1>
-    term t6 = core::slice::RefSlice<t0>
-    term t7 = core::slice::RefSlice<t1>
-    let _1: t4
-    let _2: usize
-    let _3: bool
-    let _4: usize
-    let _5: t6
-    let _6: t4
-    let _7: usize
-    let _8: t3
-    let _9: non_null
-    let _10: usize
-    let _11: non_null
-    let _12: usize
-    let _13: non_null
-    let _14: non_null
-    let _15: usize
-    let _16: u32
-    let _17: unit
-    let _18: raw_pointer
-    let _19: non_null
-    let _20: non_null
-    _2 = load *(_0: t5).0.2
-    _5 = load *(_0: t5).0.0
-    _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_5)
-    _3 = ge usize _2, _4
-    cond _3 {
-        _6 = construct t4.0()
-        return _6
-    }
-    _7 = add.strict usize _2, 1:usize
-    store *(_0: t5).0.2 = _7
-    _10 = _2
-    _15 = load *(_0: t5).0.0.0.1
-    _13 = load *(_0: t5).0.0.0.0
-    _15 = sub.strict usize _15, _10
-    _15 = sub.strict usize _15, 1:usize
-    _19 = address_of *(_13: t0).further(_10)
-    _9 = address_of *(_19: t0)
-    _12 = _2
-    _15 = load *(_0: t5).0.1.0.1
-    _13 = load *(_0: t5).0.1.0.0
-    _15 = sub.strict usize _15, _12
-    _15 = sub.strict usize _15, 1:usize
-    _19 = address_of *(_13: t1).further(_12)
-    _11 = address_of *(_19: t1)
-    _8 = construct t3.0(_9, _11)
-    _1 = construct t4.1(_8)
-    return _1
-}
-
-fn "std::collections::btree_map::ranges::impl-RawMap-K-V::first_run"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t4 {
-    term t2 = std::collections::btree_map::runs::Run<t0, t1>
-    term t3 = std::collections::btree_map::position::Position
-    term t4 = generated_5515cc7a453fbe40<t2, t3>
-    term t5 = std::collections::btree_map::position::Path
-    term t6 = non_null
-    term t7 = generated_2ddfb47c19085556<t6, t5, t3>
-    term t8 = std::collections::btree_map::raw::RawMap<t0, t1>
-    term t9 = std::collections::btree_map::node::Node<t0, t1>
-    term t10 = std::collections::btree_map::row::Row<t0, t1>
-    term t11 = alloc::alloc::Global
-    term t12 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t13 = alloc::vec::Vec<t9, t11, t12>
-    term t14 = impl "core::ops::impl-Drop-for-T"<t3>
-    let _3: t4
-    let _4: non_null
-    let _5: t5
-    let _6: t3
-    let _7: t7
-    let _8: non_null
-    let _9: t5
-    let _10: usize
-    let _11: u64
-    let _12: usize
-    let _13: non_null
-    let _14: bool
-    let _15: u64
-    let _16: usize
-    let _17: non_null
-    let _18: usize
-    let _19: usize
-    let _20: u64
-    let _21: u64
-    let _22: t4
-    let _23: t2
-    let _24: non_null
-    let _25: t5
-    let _26: t3
-    let _27: bool
-    let _28: t3
-    let _29: bool
-    let _30: u64
-    let _31: u64
-    let _32: t4
-    let _33: t2
-    let _34: non_null
-    let _35: usize
-    let _36: t3
-    let _37: non_null
-    let _38: non_null
-    let _39: non_null
-    let _40: non_null
-    let _41: usize
-    let _42: u32
-    let _43: unit
-    let _44: raw_pointer
-    let _45: non_null
-    let _46: non_null
-    _8 = address_of *(_0: t8).0.0
-    _9 = call "std::collections::btree_map::position::impl-Path::root"()
-    _7 = construct t7.0(_8, _9, _2)
-    _4 = extract _7.0.0
-    _5 = extract _7.0.1
-    _6 = extract _7.0.2
-    block {
-        loop {
-            _13 = address_of *(_4: t9).0.0
-            _10 = call "std::collections::btree_map::row::impl-Row-K-V-2::len"<t0, t1>(_13)
-            _11 = call "std::collections::btree_map::position::impl-Path::digit_of"(_5, _1)
-            _17 = address_of *(_4: t9).0.1
-            _16 = call "alloc::vec::impl-Vec-T-A-2::len"<t9, t11, t12>(_17)
-            _15 = cast usize -> u64 _16
-            _14 = le u64 _15, _11
-            cond _14 {
-                _21 = cast usize -> u64 _10
-                _20 = call "core::cmp::impl-u64::min"(_11, _21)
-                _18 = cast u64 -> usize _20
-                _19 = call "std::collections::btree_map::position::impl-Path::index_of"(_5, _2, _10)
-                _24 = address_of *(_4: t9).0.0
-                _23 = call "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_24, _18, _19)
-                _22 = construct t4.0(_23, _6)
-                return _22
-            }
-            _12 = cast u64 -> usize _11
-            _25 = call "std::collections::btree_map::position::impl-Path::to_child"(_5, _12)
-            _5 = _25
-            _27 = lt usize _12, _10
-            _28 = call "std::collections::btree_map::position::impl-Path::last"(_5)
-            _26 = call core::hint::select_unpredictable<t3, t14>(_27, _28, _6)
-            _6 = _26
-            _30 = extract _6.0.0
-            _31 = extract _1.0.0
-            _29 = eq u64 _30, _31
-            cond _29 {
-                _34 = address_of *(_4: t9).0.0
-                _35 = add.strict usize _12, 1:usize
-                _33 = call "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_34, _12, _35)
-                _36 = call "std::collections::btree_map::position::impl-Position::after"(_1)
-                _32 = construct t4.0(_33, _36)
-                return _32
-            }
-            _38 = address_of *(_4: t9).0.1
-            _37 = call alloc::vec::at<t9, t11, t12>(_38, _12)
-            _4 = _37
-        }
-    }
-}
-
-fn "std::collections::btree_map::runs::impl-Run-a-K-V::is_empty"<t0, t1>(_0: t2) -> bool {
-    term t2 = std::collections::btree_map::runs::Run<t0, t1>
-    term t3 = core::slice::RefSlice<t0>
-    let _1: bool
-    let _2: usize
-    let _3: usize
-    let _4: t3
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _2 = extract _0.0.2
-    _4 = extract _0.0.0
-    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_4)
-    _1 = ge usize _2, _3
-    return _1
-}
-
-fn "std::collections::btree_map::runs::impl-Run-a-K-V::empty"<t0, t1>() -> t2 {
-    term t2 = std::collections::btree_map::runs::Run<t0, t1>
-    term t3 = core::slice::RefSlice<t0>
-    term t4 = core::slice::RefSlice<t1>
-    let _0: t2
-    let _1: t3
-    let _2: t3
-    let _3: t4
-    let _4: t4
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _2 = call core::slice::views::empty<t0>()
-    _7 = extract _2.0.1
-    _5 = extract _2.0.0
-    _1 = construct t3.0(_5, _7)
-    _4 = call core::slice::views::empty<t1>()
-    _7 = extract _4.0.1
-    _5 = extract _4.0.0
-    _3 = construct t4.0(_5, _7)
-    _0 = construct t2.0(_1, _3, 0:usize)
-    return _0
 }
 
 fn core::cmp::scalars::eq_by_blocks<t0, t1>(_0: t4, _1: t4) -> t3 {
@@ -12000,6 +11271,57 @@ fn "std::collections::btree_map::ranges::impl-RawMap-K-V::last_run"<t0, t1>(_0: 
     }
     _3 = call "std::collections::btree_map::ranges::impl-RawMap-K-V::find_last_run"<t0, t1>(_0, _1, _2)
     return _3
+}
+
+fn "std::collections::btree_map::runs::impl-Run-a-K-V::empty"<t0, t1>() -> t2 {
+    term t2 = std::collections::btree_map::runs::Run<t0, t1>
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = core::slice::RefSlice<t1>
+    let _0: t2
+    let _1: t3
+    let _2: t3
+    let _3: t4
+    let _4: t4
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = call core::slice::views::empty<t0>()
+    _7 = extract _2.0.1
+    _5 = extract _2.0.0
+    _1 = construct t3.0(_5, _7)
+    _4 = call core::slice::views::empty<t1>()
+    _7 = extract _4.0.1
+    _5 = extract _4.0.0
+    _3 = construct t4.0(_5, _7)
+    _0 = construct t2.0(_1, _3, 0:usize)
+    return _0
+}
+
+fn "std::collections::btree_map::runs::impl-Run-a-K-V::is_empty"<t0, t1>(_0: t2) -> bool {
+    term t2 = std::collections::btree_map::runs::Run<t0, t1>
+    term t3 = core::slice::RefSlice<t0>
+    let _1: bool
+    let _2: usize
+    let _3: usize
+    let _4: t3
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = extract _0.0.2
+    _4 = extract _0.0.0
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_4)
+    _1 = ge usize _2, _3
+    return _1
 }
 
 fn "std::collections::btree_map::runs::impl-Run-a-K-V::give_half"<t0, t1>(_0: non_null) -> t2 {
@@ -13616,6 +12938,47 @@ fn "alloc::vec::shifting::impl-Vec-T-A::copy_in"<t0, t1, t2>(_0: non_null, _1: t
     return 0:unit
 }
 
+fn rangemap::one_sided::at_or_before<t0, t1, t2>(_0: non_null, _1: non_null) -> t5 {
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t3, t3>
+    term t5 = core::option::Option<t4>
+    term t6 = std::collections::btree_map::iter::Range<t0, t1>
+    term t7 = core::ops::bounds::Bound<t3>
+    term t8 = generated_5515cc7a453fbe40<t7, t7>
+    term t9 = impl "std::collections::btree_map::key_range::impl-End-K-for-K-2"<t0>
+    term t10 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-Bound-E-Bound-E"<t0, t3, t9>
+    term t11 = impl "core::ops::impl-Drop-for-T"<t8>
+    term t12 = impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1>
+    term t13 = impl "std::collections::btree_map::iter::Range::impl-Drop"<t0, t1>
+    let _2: t5
+    let _3: non_null
+    let _4: t8
+    let _5: t7
+    let _6: t7
+    let _7: non_null
+    let _8: t6
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    with_storage _3: t6 {
+        _5 = construct t7.2()
+        _6 = construct t7.0(_1)
+        _4 = construct t8.0(_5, _6)
+        _8 = call "std::collections::btree_map::impl-BTreeMap-K-V::range"<t0, t1, t2, t8, t10, t11>(_0, _4)
+        store *(_3: t6) = _8
+        _7 = address_of *(_3: t6)
+        _2 = call "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>(_7)
+        _9 = address_of *(_3: t6)
+        _13 = call "std::collections::btree_map::iter::Range::impl-Drop::drop"<t0, t1>(_9)
+    }
+    return _2
+}
+
 fn rangemap::runs::take_out<t0, t1, t2, t3, t4>(_0: non_null, _1: u64, _2: u64) -> t6 {
     term t5 = u64
     term t6 = generated_5515cc7a453fbe40<t5, t0>
@@ -13774,6 +13137,80 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::get"<t0, t1, t2, t3, t4, t5>
     return _2
 }
 
+fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = core::slice::RefSlice<t1>
+    let _2: bool
+    let _3: bool
+    let _4: usize
+    let _5: t4
+    let _6: usize
+    let _7: bool
+    let _8: usize
+    let _9: t2
+    let _10: t2
+    let _11: t3
+    let _12: unit
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    _15 = extract _0.0.1
+    _13 = extract _0.0.0
+    _5 = construct t4.0(_13, _15)
+    _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_5)
+    _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
+    _3 = ne usize _4, _6
+    cond _3 {
+        return 0:bool
+    }
+    _8 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
+    _7 = eq usize _8, 0:usize
+    cond _7 {
+        return 1:bool
+    }
+    _15 = extract _1.0.1
+    _13 = extract _1.0.0
+    _11 = construct t3.0(_13, _15)
+    _15 = extract _0.0.1
+    _13 = extract _0.0.0
+    _10 = construct t2.0(_13, _15)
+    _12 = call core::slice::slots::copy_from<t0>(_10, _11)
+    _2 = 1:bool
+    return _2
+}
+
+fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    let _2: bool
+    let _3: t2
+    let _4: t2
+    let _5: t0
+    let _6: unit
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _5 = load *(_1: t0)
+    _9 = extract _0.0.1
+    _7 = extract _0.0.0
+    _4 = construct t2.0(_7, _9)
+    _6 = call core::slice::slots::fill_with_copies<t0>(_4, _5)
+    _2 = 1:bool
+    return _2
+}
+
 fn "core::tuple::impl-Clone-for-A-B::clone"<t0, t1, t2, t3>(_0: non_null) -> t4 {
     term t4 = generated_5515cc7a453fbe40<t0, t1>
     let _1: non_null
@@ -13898,6 +13335,202 @@ fn "std::collections::btree_map::key_range::impl-RawMap-K-V::range"<t0, t1, t2, 
         _2 = call "std::collections::btree_map::iter::impl-RawMap-K-V::range_by"<t0, t1, t0, t9, t10>(_0, _8, _9, _10)
     }
     return _2
+}
+
+impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1> {
+    trait #17a6cb88c77a69fa
+    term t2 = std::collections::btree_map::iter::Range<t0, t1>
+    term t3 = impl "std::collections::btree_map::iter::impl-Iterator-for-Range-a-K-V"<t0, t1>
+    term t4 = impl "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V"<t0, t1>
+    part t2
+    part t3
+    method "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>
+    method core::iter::traits::DoubleEndedIterator::nth_back<t2, t4>
+}
+
+fn "std::collections::btree_map::iter::impl-DoubleEndedIterator-for-Range-a-K-V::next_back"<t0, t1>(_0: non_null) -> t4 {
+    term t2 = non_null
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = std::collections::btree_map::iter::Range<t0, t1>
+    term t6 = std::collections::btree_map::ranges::Entries<t0, t1>
+    let _1: t4
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t5).0.0
+    _1 = call "std::collections::btree_map::ranges::impl-Entries-a-K-V::next_back"<t0, t1>(_2)
+    return _1
+}
+
+fn "std::collections::btree_map::runs::impl-Run-a-K-V::next"<t0, t1>(_0: non_null) -> t4 {
+    term t2 = non_null
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::option::Option<t3>
+    term t5 = std::collections::btree_map::runs::Run<t0, t1>
+    term t6 = core::slice::RefSlice<t0>
+    term t7 = core::slice::RefSlice<t1>
+    let _1: t4
+    let _2: usize
+    let _3: bool
+    let _4: usize
+    let _5: t6
+    let _6: t4
+    let _7: usize
+    let _8: t3
+    let _9: non_null
+    let _10: usize
+    let _11: non_null
+    let _12: usize
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    _2 = load *(_0: t5).0.2
+    _5 = load *(_0: t5).0.0
+    _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_5)
+    _3 = ge usize _2, _4
+    cond _3 {
+        _6 = construct t4.0()
+        return _6
+    }
+    _7 = add.strict usize _2, 1:usize
+    store *(_0: t5).0.2 = _7
+    _10 = _2
+    _15 = load *(_0: t5).0.0.0.1
+    _13 = load *(_0: t5).0.0.0.0
+    _15 = sub.strict usize _15, _10
+    _15 = sub.strict usize _15, 1:usize
+    _19 = address_of *(_13: t0).further(_10)
+    _9 = address_of *(_19: t0)
+    _12 = _2
+    _15 = load *(_0: t5).0.1.0.1
+    _13 = load *(_0: t5).0.1.0.0
+    _15 = sub.strict usize _15, _12
+    _15 = sub.strict usize _15, 1:usize
+    _19 = address_of *(_13: t1).further(_12)
+    _11 = address_of *(_19: t1)
+    _8 = construct t3.0(_9, _11)
+    _1 = construct t4.1(_8)
+    return _1
+}
+
+fn "std::collections::btree_map::ranges::impl-RawMap-K-V::first_run"<t0, t1>(_0: non_null, _1: t3, _2: t3) -> t4 {
+    term t2 = std::collections::btree_map::runs::Run<t0, t1>
+    term t3 = std::collections::btree_map::position::Position
+    term t4 = generated_5515cc7a453fbe40<t2, t3>
+    term t5 = std::collections::btree_map::position::Path
+    term t6 = non_null
+    term t7 = generated_2ddfb47c19085556<t6, t5, t3>
+    term t8 = std::collections::btree_map::raw::RawMap<t0, t1>
+    term t9 = std::collections::btree_map::node::Node<t0, t1>
+    term t10 = std::collections::btree_map::row::Row<t0, t1>
+    term t11 = alloc::alloc::Global
+    term t12 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t13 = alloc::vec::Vec<t9, t11, t12>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t3>
+    let _3: t4
+    let _4: non_null
+    let _5: t5
+    let _6: t3
+    let _7: t7
+    let _8: non_null
+    let _9: t5
+    let _10: usize
+    let _11: u64
+    let _12: usize
+    let _13: non_null
+    let _14: bool
+    let _15: u64
+    let _16: usize
+    let _17: non_null
+    let _18: usize
+    let _19: usize
+    let _20: u64
+    let _21: u64
+    let _22: t4
+    let _23: t2
+    let _24: non_null
+    let _25: t5
+    let _26: t3
+    let _27: bool
+    let _28: t3
+    let _29: bool
+    let _30: u64
+    let _31: u64
+    let _32: t4
+    let _33: t2
+    let _34: non_null
+    let _35: usize
+    let _36: t3
+    let _37: non_null
+    let _38: non_null
+    let _39: non_null
+    let _40: non_null
+    let _41: usize
+    let _42: u32
+    let _43: unit
+    let _44: raw_pointer
+    let _45: non_null
+    let _46: non_null
+    _8 = address_of *(_0: t8).0.0
+    _9 = call "std::collections::btree_map::position::impl-Path::root"()
+    _7 = construct t7.0(_8, _9, _2)
+    _4 = extract _7.0.0
+    _5 = extract _7.0.1
+    _6 = extract _7.0.2
+    block {
+        loop {
+            _13 = address_of *(_4: t9).0.0
+            _10 = call "std::collections::btree_map::row::impl-Row-K-V-2::len"<t0, t1>(_13)
+            _11 = call "std::collections::btree_map::position::impl-Path::digit_of"(_5, _1)
+            _17 = address_of *(_4: t9).0.1
+            _16 = call "alloc::vec::impl-Vec-T-A-2::len"<t9, t11, t12>(_17)
+            _15 = cast usize -> u64 _16
+            _14 = le u64 _15, _11
+            cond _14 {
+                _21 = cast usize -> u64 _10
+                _20 = call "core::cmp::impl-u64::min"(_11, _21)
+                _18 = cast u64 -> usize _20
+                _19 = call "std::collections::btree_map::position::impl-Path::index_of"(_5, _2, _10)
+                _24 = address_of *(_4: t9).0.0
+                _23 = call "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_24, _18, _19)
+                _22 = construct t4.0(_23, _6)
+                return _22
+            }
+            _12 = cast u64 -> usize _11
+            _25 = call "std::collections::btree_map::position::impl-Path::to_child"(_5, _12)
+            _5 = _25
+            _27 = lt usize _12, _10
+            _28 = call "std::collections::btree_map::position::impl-Path::last"(_5)
+            _26 = call core::hint::select_unpredictable<t3, t14>(_27, _28, _6)
+            _6 = _26
+            _30 = extract _6.0.0
+            _31 = extract _1.0.0
+            _29 = eq u64 _30, _31
+            cond _29 {
+                _34 = address_of *(_4: t9).0.0
+                _35 = add.strict usize _12, 1:usize
+                _33 = call "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_34, _12, _35)
+                _36 = call "std::collections::btree_map::position::impl-Position::after"(_1)
+                _32 = construct t4.0(_33, _36)
+                return _32
+            }
+            _38 = address_of *(_4: t9).0.1
+            _37 = call alloc::vec::at<t9, t11, t12>(_38, _12)
+            _4 = _37
+        }
+    }
 }
 
 impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2> {
@@ -14211,6 +13844,25 @@ fn "std::collections::btree_map::equality::impl-RawMap-K-V::equals_by"<t0, t1, t
     return _3
 }
 
+fn "std::collections::btree_map::impl-BTreeMap-K-V::len"<t0, t1, t2>(_0: non_null) -> usize {
+    term t3 = std::collections::btree_map::BTreeMap<t0, t1, t2>
+    term t4 = std::collections::btree_map::sorted::Sorted<t0, t1, t2>
+    term t5 = std::collections::btree_map::raw::RawMap<t0, t1>
+    let _1: usize
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t3).0.0.0.0
+    _1 = call "std::collections::btree_map::raw::impl-RawMap-K-V::len"<t0, t1>(_2)
+    return _1
+}
+
 fn "std::collections::btree_map::impl-BTreeMap-K-V::is_empty"<t0, t1, t2>(_0: non_null) -> bool {
     let _1: bool
     let _2: usize
@@ -14227,425 +13879,30 @@ fn "std::collections::btree_map::impl-BTreeMap-K-V::is_empty"<t0, t1, t2>(_0: no
     return _1
 }
 
-fn core::slice::slots::copy_from<t0>(_0: t2, _1: t3) -> unit {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = core::slice::RefSlice<t0>
-    term t4 = non_null
-    term t5 = const 0
-    term t6 = [t0; t5]
-    term t7 = raw_pointer
-    let _2: non_null
-    let _3: usize
-    let _4: non_null
-    let _5: usize
-    let _6: raw_pointer
-    let _7: raw_pointer
-    let _8: usize
-    let _9: usize
-    let _10: unit
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    _5 = size_of t6
-    _2 = extract _0.0.0
-    _3 = extract _0.0.1
-    _4 = extract _1.0.0
-    _6 = _2
-    _7 = _4
-    _9 = size_of t0
-    _8 = mul.strict usize _3, _9
-    _10 = bulk copy_nonoverlapping(_6, _7, _8)
-    return 0:unit
+impl "std::collections::btree_map::key_range::impl-End-K-for-K"<t0> {
+    trait #63f75ea0a8e360e9
+    term t1 = impl "std::collections::btree_map::key_range::impl-End-K-for-K"<t0>
+    part t0
+    part t0
+    method "std::collections::btree_map::key_range::impl-End-K-for-K::key"<t0>
 }
 
-fn core::slice::slots::fill_with_copies<t0>(_0: t2, _1: t0) -> unit {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = core::slice::RefSlice<t1>
-    let _2: usize
-    let _3: usize
-    let _4: usize
-    let _5: bool
-    let _6: usize
-    let _7: t2
-    let _8: unit
-    let _9: t3
-    let _10: usize
-    let _11: usize
-    let _12: usize
-    let _13: t2
-    let _14: bool
-    let _15: usize
-    let _16: usize
-    let _17: usize
-    let _18: usize
-    let _19: t2
-    let _20: unit
-    let _21: non_null
-    let _22: non_null
-    let _23: usize
-    let _24: u32
-    let _25: unit
-    let _26: raw_pointer
-    let _27: non_null
-    let _28: non_null
-    _6 = call core::mem::size_of<t0>()
-    _5 = call core::slice::slots::fits_lanes(_6)
-    cond _5 {
-        _23 = extract _0.0.1
-        _21 = extract _0.0.0
-        _7 = construct t2.0(_21, _23)
-        _8 = call core::slice::slots::put_copies<t0>(_7, _1)
-        return 0:unit
-    }
-    _23 = extract _0.0.1
-    _21 = extract _0.0.0
-    _9 = construct t3.0(_21, _23)
-    _2 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_9)
-    _12 = call core::mem::size_of<t0>()
-    _11 = call "core::cmp::impl-usize::max"(_12, 1:usize)
-    _10 = div.strict usize 8192:usize, _11
-    _3 = add.strict usize 16:usize, _10
-    _23 = extract _0.0.1
-    _21 = extract _0.0.0
-    _13 = construct t2.0(_21, _23)
-    _4 = call core::slice::slots::put_first<t0>(_13, _1)
-    block {
-        loop {
-            _14 = lt usize _4, _2
-            cond _14 {
-                _17 = _4
-                _18 = sub.strict usize _2, _4
-                _16 = call "core::cmp::impl-usize::min"(_17, _18)
-                _15 = call "core::cmp::impl-usize::min"(_16, _3)
-                _23 = extract _0.0.1
-                _21 = extract _0.0.0
-                _19 = construct t2.0(_21, _23)
-                _20 = call core::slice::slots::copy_front<t0>(_19, _4, _15)
-                _4 = add.strict usize _4, _15
-            } else {
-                exit 1
-            }
-        }
-    }
-    return 0:unit
+impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K"<t0> {
+    trait #174cfb8dc71846e4
+    term t1 = core::ops::range::RangeTo<t0>
+    term t2 = impl "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K"<t0>
+    part t1
+    part t0
+    method "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K::ends"<t0>
 }
 
-fn "std::collections::btree_map::key_range::impl-End-K-for-K::key"<t0>(_0: non_null) -> non_null {
-    let _1: non_null
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = _0
-    return _1
-}
-
-fn "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K::ends"<t0>(_0: non_null) -> t1 {
-    term t1 = std::collections::btree_map::key_range::Ends<t0>
-    term t2 = non_null
-    term t3 = core::ops::bounds::Bound<t2>
-    term t4 = core::ops::range::RangeTo<t0>
-    let _1: t1
-    let _2: t3
-    let _3: t3
-    let _4: non_null
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _2 = construct t3.2()
-    _4 = address_of *(_0: t4).0.0
-    _3 = construct t3.1(_4)
-    _1 = construct t1.0(_2, _3)
-    return _1
-}
-
-fn "core::ops::range::RangeTo::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+impl "core::ops::range::RangeTo::impl-Drop"<t0, t1> {
+    trait #bb6fbcc5043d0a1c
     term t2 = core::ops::range::RangeTo<t0>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t2).0.0
-    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
-    return 0:unit
-}
-
-fn "core::ops::range::RangeTo::impl-Drop::drops_nothing"<t0, t1>() -> bool {
-    let _0: bool
-    let _1: bool
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = call method t1.#bb6fbcc5043d0a1c.1()
-    return _1
-}
-
-fn "std::collections::btree_map::position::impl-Path::digit_of"(_0: t0, _1: t1) -> u64 {
-    term t0 = std::collections::btree_map::position::Path
-    term t1 = std::collections::btree_map::position::Position
-    let _2: u64
-    let _3: u64
-    let _4: u64
-    let _5: u64
-    let _6: u32
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _4 = extract _1.0.0
-    _5 = extract _0.0.0
-    _3 = sub.strict u64 _4, _5
-    _6 = extract _0.0.1
-    _2 = shr.strict u64 _3, _6
-    return _2
-}
-
-fn "core::cmp::impl-u64::min"(_0: u64, _1: u64) -> u64 {
-    term t0 = u64
-    let _2: u64
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = min.strict u64 _0, _1
-    return _2
-}
-
-fn "std::collections::btree_map::position::impl-Path::index_of"(_0: t0, _1: t1, _2: usize) -> usize {
-    term t0 = std::collections::btree_map::position::Path
-    term t1 = std::collections::btree_map::position::Position
-    let _3: usize
-    let _4: u64
-    let _5: u64
-    let _6: u64
-    let _7: u64
-    let _8: u32
-    let _9: u64
-    let _10: u64
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    _6 = extract _1.0.0
-    _7 = extract _0.0.0
-    _5 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_6, _7)
-    _8 = extract _0.0.1
-    _4 = shr.strict u64 _5, _8
-    _10 = cast usize -> u64 _2
-    _9 = call "core::cmp::impl-u64::min"(_4, _10)
-    _3 = cast u64 -> usize _9
-    return _3
-}
-
-fn "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> t2 {
-    term t2 = std::collections::btree_map::runs::Run<t0, t1>
-    term t3 = core::slice::RefSlice<t0>
-    term t4 = generated_5515cc7a453fbe40<t3, t3>
-    term t5 = core::slice::RefSlice<t1>
-    let _3: t2
-    let _4: t3
-    let _5: non_null
-    let _6: t3
-    let _7: t5
-    let _8: t5
-    let _9: t4
-    let _10: non_null
-    let _11: non_null
-    let _12: usize
-    let _13: u32
-    let _14: unit
-    let _15: raw_pointer
-    let _16: non_null
-    let _17: non_null
-    with_storage _5: t4 {
-        _6 = call "std::collections::btree_map::row::impl-Row-K-V-2::keys"<t0, t1>(_0)
-        _9 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_6, _2)
-        store *(_5: t4) = _9
-        _12 = load *(_5: t4).0.0.0.1
-        _10 = load *(_5: t4).0.0.0.0
-        _4 = construct t3.0(_10, _12)
-        _8 = call "std::collections::btree_map::row::impl-Row-K-V-2::values"<t0, t1>(_0)
-        _12 = extract _8.0.1
-        _10 = extract _8.0.0
-        _7 = construct t5.0(_10, _12)
-        _3 = construct t2.0(_4, _7, _1)
-    }
-    return _3
-}
-
-fn "std::collections::btree_map::position::impl-Path::last"(_0: t1) -> t0 {
-    term t0 = std::collections::btree_map::position::Position
-    term t1 = std::collections::btree_map::position::Path
-    let _1: t0
-    let _2: u64
-    let _3: u64
-    let _4: u64
-    let _5: u64
-    let _6: u32
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _4 = extract _0.0.0
-    _6 = extract _0.0.1
-    _5 = shl.strict u64 64:u64, _6
-    _3 = add.strict u64 _4, _5
-    _2 = sub.strict u64 _3, 1:u64
-    _1 = construct t0.0(_2)
-    return _1
-}
-
-fn core::hint::select_unpredictable<t0, t1>(_0: bool, _1: t0, _2: t0) -> t0 {
-    let _3: non_null
-    let _4: non_null
-    let _5: t0
-    let _6: bool
-    let _7: bool
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    with_storage _3: t0 {
-        with_storage _4: t0 {
-            _6 = 0:bool
-            _7 = 0:bool
-            store *(_3: t0) = _1
-            _7 = 1:bool
-            store *(_4: t0) = _2
-            _6 = 1:bool
-            cond _0 {
-                _5 = load *(_3: t0)
-                _7 = 0:bool
-            } else {
-                _5 = load *(_4: t0)
-                _6 = 0:bool
-            }
-            cond _6 {
-                _8 = address_of *(_4: t0)
-                _12 = call method t1.#bb6fbcc5043d0a1c.0(_8)
-            }
-            _6 = 0:bool
-            cond _7 {
-                _8 = address_of *(_3: t0)
-                _12 = call method t1.#bb6fbcc5043d0a1c.0(_8)
-            }
-            _7 = 0:bool
-            return _5
-        }
-    }
-}
-
-fn "std::collections::btree_map::position::impl-Position::after"(_0: t0) -> t0 {
-    term t0 = std::collections::btree_map::position::Position
-    let _1: t0
-    let _2: u64
-    let _3: u64
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _3 = extract _0.0.0
-    _2 = add.strict u64 _3, 1:u64
-    _1 = construct t0.0(_2)
-    return _1
-}
-
-fn alloc::vec::at<t0, t1, t2>(_0: non_null, _1: usize) -> non_null {
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = non_null
-    term t5 = alloc::vec::Header<t0>
-    let _2: non_null
-    let _3: raw_pointer
-    let _4: raw_pointer
-    let _5: raw_pointer
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _4 = address_of *(_0: t3)
-    _3 = _4
-    _6 = load *(_3: t5).0.0
-    _5 = call alloc::vec::slot<t0>(_6, _1)
-    _2 = address_of *(_5: t0)
-    return _2
-}
-
-fn core::slice::views::empty<t0>() -> t1 {
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = core::slice::MutSlice<t0>
-    let _0: t1
-    let _1: t1
-    let _2: t2
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = call core::slice::views::empty_mut<t0>()
-    _5 = extract _2.0.1
-    _3 = extract _2.0.0
-    _1 = construct t1.0(_3, _5)
-    _5 = extract _1.0.1
-    _3 = extract _1.0.0
-    _0 = construct t1.0(_3, _5)
-    return _0
+    term t3 = impl "core::ops::range::RangeTo::impl-Drop"<t0, t1>
+    part t2
+    method "core::ops::range::RangeTo::impl-Drop::drop"<t0, t1>
+    method "core::ops::range::RangeTo::impl-Drop::drops_nothing"<t0, t1>
 }
 
 fn "core::cmp::scalars::impl-Searched-for-u8::has"(_0: t1, _1: non_null) -> bool {
@@ -15184,6 +14441,72 @@ fn "std::collections::btree_map::ranges::impl-Entries-a-K-V::of_parts"<t0, t1>(_
     return _5
 }
 
+fn "std::collections::btree_map::position::impl-Path::index_of"(_0: t0, _1: t1, _2: usize) -> usize {
+    term t0 = std::collections::btree_map::position::Path
+    term t1 = std::collections::btree_map::position::Position
+    let _3: usize
+    let _4: u64
+    let _5: u64
+    let _6: u64
+    let _7: u64
+    let _8: u32
+    let _9: u64
+    let _10: u64
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _6 = extract _1.0.0
+    _7 = extract _0.0.0
+    _5 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_6, _7)
+    _8 = extract _0.0.1
+    _4 = shr.strict u64 _5, _8
+    _10 = cast usize -> u64 _2
+    _9 = call "core::cmp::impl-u64::min"(_4, _10)
+    _3 = cast u64 -> usize _9
+    return _3
+}
+
+fn "std::collections::btree_map::runs::impl-Run-a-K-V::new"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> t2 {
+    term t2 = std::collections::btree_map::runs::Run<t0, t1>
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = generated_5515cc7a453fbe40<t3, t3>
+    term t5 = core::slice::RefSlice<t1>
+    let _3: t2
+    let _4: t3
+    let _5: non_null
+    let _6: t3
+    let _7: t5
+    let _8: t5
+    let _9: t4
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    with_storage _5: t4 {
+        _6 = call "std::collections::btree_map::row::impl-Row-K-V-2::keys"<t0, t1>(_0)
+        _9 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_6, _2)
+        store *(_5: t4) = _9
+        _12 = load *(_5: t4).0.0.0.1
+        _10 = load *(_5: t4).0.0.0.0
+        _4 = construct t3.0(_10, _12)
+        _8 = call "std::collections::btree_map::row::impl-Row-K-V-2::values"<t0, t1>(_0)
+        _12 = extract _8.0.1
+        _10 = extract _8.0.0
+        _7 = construct t5.0(_10, _12)
+        _3 = construct t2.0(_4, _7, _1)
+    }
+    return _3
+}
+
 fn "std::collections::btree_map::edges::impl-RawMap-K-V::end_run"<t0, t1>(_0: non_null, _1: bool) -> t4 {
     term t2 = std::collections::btree_map::runs::Run<t0, t1>
     term t3 = std::collections::btree_map::position::Position
@@ -15358,6 +14681,30 @@ fn "std::collections::btree_map::ranges::impl-RawMap-K-V::find_last_run"<t0, t1>
             _5 = _31
         }
     }
+}
+
+fn core::slice::views::empty<t0>() -> t1 {
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::MutSlice<t0>
+    let _0: t1
+    let _1: t1
+    let _2: t2
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call core::slice::views::empty_mut<t0>()
+    _5 = extract _2.0.1
+    _3 = extract _2.0.0
+    _1 = construct t1.0(_3, _5)
+    _5 = extract _1.0.1
+    _3 = extract _1.0.0
+    _0 = construct t1.0(_3, _5)
+    return _0
 }
 
 fn "std::collections::btree_map::row::impl-Row-K-V-2::keys"<t0, t1>(_0: non_null) -> t2 {
@@ -16824,6 +16171,116 @@ fn "std::collections::btree_map::raw::impl-RawMap-K-V-2::get"<t0, t1, t2, t3, t4
     return _2
 }
 
+fn core::slice::slots::copy_from<t0>(_0: t2, _1: t3) -> unit {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = non_null
+    term t5 = const 0
+    term t6 = [t0; t5]
+    term t7 = raw_pointer
+    let _2: non_null
+    let _3: usize
+    let _4: non_null
+    let _5: usize
+    let _6: raw_pointer
+    let _7: raw_pointer
+    let _8: usize
+    let _9: usize
+    let _10: unit
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _5 = size_of t6
+    _2 = extract _0.0.0
+    _3 = extract _0.0.1
+    _4 = extract _1.0.0
+    _6 = _2
+    _7 = _4
+    _9 = size_of t0
+    _8 = mul.strict usize _3, _9
+    _10 = bulk copy_nonoverlapping(_6, _7, _8)
+    return 0:unit
+}
+
+fn core::slice::slots::fill_with_copies<t0>(_0: t2, _1: t0) -> unit {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t1>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: bool
+    let _6: usize
+    let _7: t2
+    let _8: unit
+    let _9: t3
+    let _10: usize
+    let _11: usize
+    let _12: usize
+    let _13: t2
+    let _14: bool
+    let _15: usize
+    let _16: usize
+    let _17: usize
+    let _18: usize
+    let _19: t2
+    let _20: unit
+    let _21: non_null
+    let _22: non_null
+    let _23: usize
+    let _24: u32
+    let _25: unit
+    let _26: raw_pointer
+    let _27: non_null
+    let _28: non_null
+    _6 = call core::mem::size_of<t0>()
+    _5 = call core::slice::slots::fits_lanes(_6)
+    cond _5 {
+        _23 = extract _0.0.1
+        _21 = extract _0.0.0
+        _7 = construct t2.0(_21, _23)
+        _8 = call core::slice::slots::put_copies<t0>(_7, _1)
+        return 0:unit
+    }
+    _23 = extract _0.0.1
+    _21 = extract _0.0.0
+    _9 = construct t3.0(_21, _23)
+    _2 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_9)
+    _12 = call core::mem::size_of<t0>()
+    _11 = call "core::cmp::impl-usize::max"(_12, 1:usize)
+    _10 = div.strict usize 8192:usize, _11
+    _3 = add.strict usize 16:usize, _10
+    _23 = extract _0.0.1
+    _21 = extract _0.0.0
+    _13 = construct t2.0(_21, _23)
+    _4 = call core::slice::slots::put_first<t0>(_13, _1)
+    block {
+        loop {
+            _14 = lt usize _4, _2
+            cond _14 {
+                _17 = _4
+                _18 = sub.strict usize _2, _4
+                _16 = call "core::cmp::impl-usize::min"(_17, _18)
+                _15 = call "core::cmp::impl-usize::min"(_16, _3)
+                _23 = extract _0.0.1
+                _21 = extract _0.0.0
+                _19 = construct t2.0(_21, _23)
+                _20 = call core::slice::slots::copy_front<t0>(_19, _4, _15)
+                _4 = add.strict usize _4, _15
+            } else {
+                exit 1
+            }
+        }
+    }
+    return 0:unit
+}
+
 fn std::collections::btree_map::cloning::duplicate<t0, t1, t2, t3>(_0: non_null) -> t4 {
     term t4 = std::collections::btree_map::node::Node<t0, t1>
     term t5 = alloc::alloc::Global
@@ -16889,6 +16346,159 @@ fn "std::collections::btree_map::iter::impl-RawMap-K-V::range_by"<t0, t1, t2, t3
     _5 = call "std::collections::btree_map::edges::impl-RawMap-K-V::entries_in"<t0, t1, t2, t3, t4>(_0, _1, _2, _3)
     _4 = construct t5.0(_5)
     return _4
+}
+
+fn "std::collections::btree_map::position::impl-Path::digit_of"(_0: t0, _1: t1) -> u64 {
+    term t0 = std::collections::btree_map::position::Path
+    term t1 = std::collections::btree_map::position::Position
+    let _2: u64
+    let _3: u64
+    let _4: u64
+    let _5: u64
+    let _6: u32
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _4 = extract _1.0.0
+    _5 = extract _0.0.0
+    _3 = sub.strict u64 _4, _5
+    _6 = extract _0.0.1
+    _2 = shr.strict u64 _3, _6
+    return _2
+}
+
+fn "core::cmp::impl-u64::min"(_0: u64, _1: u64) -> u64 {
+    term t0 = u64
+    let _2: u64
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = min.strict u64 _0, _1
+    return _2
+}
+
+fn "std::collections::btree_map::position::impl-Path::last"(_0: t1) -> t0 {
+    term t0 = std::collections::btree_map::position::Position
+    term t1 = std::collections::btree_map::position::Path
+    let _1: t0
+    let _2: u64
+    let _3: u64
+    let _4: u64
+    let _5: u64
+    let _6: u32
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _4 = extract _0.0.0
+    _6 = extract _0.0.1
+    _5 = shl.strict u64 64:u64, _6
+    _3 = add.strict u64 _4, _5
+    _2 = sub.strict u64 _3, 1:u64
+    _1 = construct t0.0(_2)
+    return _1
+}
+
+fn core::hint::select_unpredictable<t0, t1>(_0: bool, _1: t0, _2: t0) -> t0 {
+    let _3: non_null
+    let _4: non_null
+    let _5: t0
+    let _6: bool
+    let _7: bool
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    with_storage _3: t0 {
+        with_storage _4: t0 {
+            _6 = 0:bool
+            _7 = 0:bool
+            store *(_3: t0) = _1
+            _7 = 1:bool
+            store *(_4: t0) = _2
+            _6 = 1:bool
+            cond _0 {
+                _5 = load *(_3: t0)
+                _7 = 0:bool
+            } else {
+                _5 = load *(_4: t0)
+                _6 = 0:bool
+            }
+            cond _6 {
+                _8 = address_of *(_4: t0)
+                _12 = call method t1.#bb6fbcc5043d0a1c.0(_8)
+            }
+            _6 = 0:bool
+            cond _7 {
+                _8 = address_of *(_3: t0)
+                _12 = call method t1.#bb6fbcc5043d0a1c.0(_8)
+            }
+            _7 = 0:bool
+            return _5
+        }
+    }
+}
+
+fn "std::collections::btree_map::position::impl-Position::after"(_0: t0) -> t0 {
+    term t0 = std::collections::btree_map::position::Position
+    let _1: t0
+    let _2: u64
+    let _3: u64
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = extract _0.0.0
+    _2 = add.strict u64 _3, 1:u64
+    _1 = construct t0.0(_2)
+    return _1
+}
+
+fn alloc::vec::at<t0, t1, t2>(_0: non_null, _1: usize) -> non_null {
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = non_null
+    term t5 = alloc::vec::Header<t0>
+    let _2: non_null
+    let _3: raw_pointer
+    let _4: raw_pointer
+    let _5: raw_pointer
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _4 = address_of *(_0: t3)
+    _3 = _4
+    _6 = load *(_3: t5).0.0
+    _5 = call alloc::vec::slot<t0>(_6, _1)
+    _2 = address_of *(_5: t0)
+    return _2
 }
 
 fn core::slice::from_raw_parts<t0>(_0: raw_pointer, _1: usize) -> t1 {
@@ -17278,8 +16888,46 @@ fn std::collections::btree_map::equality::all_equal<t0, t1, t2, t3>(_0: t6, _1: 
     }
 }
 
-fn core::mem::size_of<t0>() -> usize {
-    let _0: usize
+fn "std::collections::btree_map::key_range::impl-End-K-for-K::key"<t0>(_0: non_null) -> non_null {
+    let _1: non_null
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = _0
+    return _1
+}
+
+fn "std::collections::btree_map::key_range::impl-KeyRange-K-for-RangeTo-K::ends"<t0>(_0: non_null) -> t1 {
+    term t1 = std::collections::btree_map::key_range::Ends<t0>
+    term t2 = non_null
+    term t3 = core::ops::bounds::Bound<t2>
+    term t4 = core::ops::range::RangeTo<t0>
+    let _1: t1
+    let _2: t3
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = construct t3.2()
+    _4 = address_of *(_0: t4).0.0
+    _3 = construct t3.1(_4)
+    _1 = construct t1.0(_2, _3)
+    return _1
+}
+
+fn "core::ops::range::RangeTo::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    term t2 = core::ops::range::RangeTo<t0>
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -17288,380 +16936,24 @@ fn core::mem::size_of<t0>() -> usize {
     let _6: raw_pointer
     let _7: non_null
     let _8: non_null
-    _0 = size_of t0
-    return _0
+    _1 = address_of *(_0: t2).0.0
+    _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
+    return 0:unit
 }
 
-fn core::slice::slots::fits_lanes(_0: usize) -> bool {
+fn "core::ops::range::RangeTo::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    let _0: bool
     let _1: bool
-    let _2: bool
-    let _3: bool
-    let _4: bool
-    let _5: bool
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    block {
-        block {
-            block {
-                block {
-                    block {
-                        block {
-                            block {
-                                block {
-                                    _2 = eq usize _0, 2:usize
-                                    cond _2 {
-                                    } else {
-                                        exit 0
-                                    }
-                                    exit 1
-                                }
-                                _3 = eq usize _0, 4:usize
-                                cond _3 {
-                                } else {
-                                    exit 1
-                                }
-                            }
-                            exit 1
-                        }
-                        _4 = eq usize _0, 8:usize
-                        cond _4 {
-                        } else {
-                            exit 1
-                        }
-                    }
-                    exit 1
-                }
-                _5 = eq usize _0, 16:usize
-                cond _5 {
-                } else {
-                    exit 1
-                }
-            }
-            _1 = 1:bool
-            exit 1
-        }
-        _1 = 0:bool
-    }
-    return _1
-}
-
-fn core::slice::slots::put_copies<t0>(_0: t2, _1: t0) -> unit {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = usize
-    term t4 = generated_5515cc7a453fbe40<t3, t3>
-    term t5 = core::slice::RefSlice<t1>
-    let _2: usize
-    let _3: usize
-    let _4: t4
-    let _5: usize
-    let _6: t5
-    let _7: bool
-    let _8: usize
-    let _9: non_null
-    let _10: unit
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    _13 = extract _0.0.1
-    _11 = extract _0.0.0
-    _6 = construct t5.0(_11, _13)
-    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_6)
-    _4 = construct t4.0(0:usize, _5)
-    _2 = extract _4.0.0
-    _3 = extract _4.0.1
-    block {
-        loop {
-            _7 = lt usize _2, _3
-            cond _7 {
-                _8 = _2
-                _13 = extract _0.0.1
-                _11 = extract _0.0.0
-                _13 = sub.strict usize _13, _8
-                _13 = sub.strict usize _13, 1:usize
-                _17 = address_of *(_11: t1).further(_8)
-                _9 = address_of *(_17: t1)
-                _10 = call "core::slot::impl-Slot-T::put"<t0>(_9, _1)
-                _2 = add.strict usize _2, 1:usize
-            } else {
-                exit 1
-            }
-        }
-    }
-    return 0:unit
-}
-
-fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
-    term t0 = usize
-    let _2: usize
+    let _2: non_null
     let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = max.strict usize _0, _1
-    return _2
-}
-
-fn core::slice::slots::put_first<t0>(_0: t2, _1: t0) -> usize {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = core::slice::RefSlice<t1>
-    term t4 = generated_5515cc7a453fbe40<t2, t2>
-    let _2: usize
-    let _3: usize
     let _4: usize
-    let _5: t3
-    let _6: bool
-    let _7: bool
-    let _8: usize
-    let _9: usize
-    let _10: t2
-    let _11: non_null
-    let _12: t2
-    let _13: t2
-    let _14: unit
-    let _15: t4
-    let _16: non_null
-    let _17: non_null
-    let _18: usize
-    let _19: u32
-    let _20: unit
-    let _21: raw_pointer
-    let _22: non_null
-    let _23: non_null
-    _18 = extract _0.0.1
-    _16 = extract _0.0.0
-    _5 = construct t3.0(_16, _18)
-    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_5)
-    block {
-        block {
-            _8 = call core::mem::size_of<t0>()
-            _6 = le usize _8, 4:usize
-            cond _6 {
-            } else {
-                exit 0
-            }
-            _7 = ge usize _3, 16:usize
-            cond _7 {
-            } else {
-                exit 0
-            }
-            _18 = extract _0.0.1
-            _16 = extract _0.0.0
-            _10 = construct t2.0(_16, _18)
-            _9 = call core::slice::slots::put_blocks<t0>(_10, _1)
-            return _9
-        }
-    }
-    _4 = call "core::cmp::impl-usize::min"(_3, 16:usize)
-    with_storage _11: t4 {
-        _18 = extract _0.0.1
-        _16 = extract _0.0.0
-        _12 = construct t2.0(_16, _18)
-        _15 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_12, _4)
-        store *(_11: t4) = _15
-        _18 = load *(_11: t4).0.0.0.1
-        _16 = load *(_11: t4).0.0.0.0
-        _13 = construct t2.0(_16, _18)
-        _14 = call core::slice::slots::put_copies<t0>(_13, _1)
-    }
-    _2 = _4
-    return _2
-}
-
-fn core::slice::slots::copy_front<t0>(_0: t2, _1: usize, _2: usize) -> unit {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
-    term t4 = core::slice::RefSlice<t0>
-    term t5 = core::slice::RefSlice<t1>
-    term t6 = generated_5515cc7a453fbe40<t5, t5>
-    let _3: t2
-    let _4: t2
-    let _5: t3
-    let _6: t2
-    let _7: non_null
-    let _8: t2
-    let _9: t2
-    let _10: t2
-    let _11: t4
-    let _12: t4
-    let _13: t5
-    let _14: non_null
-    let _15: t5
-    let _16: unit
-    let _17: t3
-    let _18: t6
-    let _19: non_null
-    let _20: non_null
-    let _21: usize
-    let _22: u32
-    let _23: unit
-    let _24: raw_pointer
-    let _25: non_null
-    let _26: non_null
-    _21 = extract _0.0.1
-    _19 = extract _0.0.0
-    _6 = construct t2.0(_19, _21)
-    _5 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_6, _1)
-    _3 = extract _5.0.0
-    _4 = extract _5.0.1
-    with_storage _7: t3 {
-        with_storage _14: t6 {
-            _21 = extract _4.0.1
-            _19 = extract _4.0.0
-            _8 = construct t2.0(_19, _21)
-            _17 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_8, _2)
-            store *(_7: t3) = _17
-            _21 = extract _3.0.1
-            _19 = extract _3.0.0
-            _15 = construct t5.0(_19, _21)
-            _18 = call "core::slice::impl-RefSlice-a-T::split_at"<t1>(_15, _2)
-            store *(_14: t6) = _18
-            _21 = load *(_14: t6).0.0.0.1
-            _19 = load *(_14: t6).0.0.0.0
-            _13 = construct t5.0(_19, _21)
-            _12 = call core::slice::slots::values<t0>(_13)
-            _21 = extract _12.0.1
-            _19 = extract _12.0.0
-            _11 = construct t4.0(_19, _21)
-            _21 = load *(_7: t3).0.0.0.1
-            _19 = load *(_7: t3).0.0.0.0
-            _10 = construct t2.0(_19, _21)
-            _16 = call core::slice::slots::copy_from<t0>(_10, _11)
-        }
-    }
-    return 0:unit
-}
-
-fn "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_0: u64, _1: u64) -> u64 {
-    term t0 = u64
-    let _2: u64
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = sub.saturating u64 _0, _1
-    return _2
-}
-
-fn "std::collections::btree_map::row::impl-Row-K-V-2::values"<t0, t1>(_0: non_null) -> t2 {
-    term t2 = core::slice::RefSlice<t1>
-    term t3 = core::slot::Slot<t1>
-    term t4 = core::slice::RefSlice<t3>
-    term t5 = core::slot::Slot<t0>
-    term t6 = core::slice::RefSlice<t5>
-    term t7 = generated_5515cc7a453fbe40<t6, t4>
-    term t8 = std::collections::btree_map::row::Row<t0, t1>
-    term t9 = std::collections::btree_map::block::Block<t0, t1>
-    term t10 = generated_5515cc7a453fbe40<t4, t4>
-    let _1: t2
-    let _2: t2
-    let _3: t4
-    let _4: t7
-    let _5: non_null
-    let _6: usize
-    let _7: usize
-    let _8: usize
-    let _9: u16
-    let _10: u16
-    let _11: u16
-    let _12: t2
-    let _13: t4
-    let _14: non_null
-    let _15: t4
-    let _16: usize
-    let _17: u16
-    let _18: t10
-    let _19: non_null
-    let _20: non_null
-    let _21: usize
-    let _22: u32
-    let _23: unit
-    let _24: raw_pointer
-    let _25: non_null
-    let _26: non_null
-    _5 = address_of *(_0: t8).0.0
-    _9 = load *(_0: t8).0.2
-    _6 = cast u16 -> usize _9
-    _10 = load *(_0: t8).0.3
-    _7 = cast u16 -> usize _10
-    _11 = load *(_0: t8).0.4
-    _8 = cast u16 -> usize _11
-    _4 = call "std::collections::btree_map::block::impl-Block-K-V-2::slots"<t0, t1>(_5, _6, _7, _8)
-    _3 = extract _4.0.1
-    with_storage _14: t10 {
-        _15 = _3
-        _17 = load *(_0: t8).0.1
-        _16 = cast u16 -> usize _17
-        _18 = call "core::slice::impl-RefSlice-a-T::split_at"<t3>(_15, _16)
-        store *(_14: t10) = _18
-        _21 = load *(_14: t10).0.0.0.1
-        _19 = load *(_14: t10).0.0.0.0
-        _13 = construct t4.0(_19, _21)
-        _12 = call core::slice::slots::values<t1>(_13)
-        _21 = extract _12.0.1
-        _19 = extract _12.0.0
-        _2 = construct t2.0(_19, _21)
-    }
-    _21 = extract _2.0.1
-    _19 = extract _2.0.0
-    _1 = construct t2.0(_19, _21)
-    return _1
-}
-
-fn core::slice::views::empty_mut<t0>() -> t1 {
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = non_null
-    term t3 = const 0
-    term t4 = [t0; t3]
-    term t5 = raw_pointer
-    let _0: t1
-    let _1: t1
-    let _2: raw_pointer
-    let _3: raw_pointer
-    let _4: usize
-    let _5: t1
-    let _6: non_null
-    let _7: non_null
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
     let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _3 = 0:raw_pointer
-    _4 = align_of t4
-    _2 = intrinsic with_addr(_3, _4)
-    _6 = _2
-    _5 = construct t1.0(_6, 0:usize)
-    _9 = extract _5.0.1
-    _7 = extract _5.0.0
-    _1 = construct t1.0(_7, _9)
-    _9 = extract _1.0.1
-    _7 = extract _1.0.0
-    _0 = construct t1.0(_7, _9)
-    return _0
+    let _9: non_null
+    _1 = call method t1.#bb6fbcc5043d0a1c.1()
+    return _1
 }
 
 impl "core::cmp::scalars::impl-InLanes-for-u8" {
@@ -18224,6 +17516,86 @@ fn "std::collections::btree_map::edges::impl-RawMap-K-V::edge"<t0, t1, t2, t3, t
     }
 }
 
+fn "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_0: u64, _1: u64) -> u64 {
+    term t0 = u64
+    let _2: u64
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = sub.saturating u64 _0, _1
+    return _2
+}
+
+fn "std::collections::btree_map::row::impl-Row-K-V-2::values"<t0, t1>(_0: non_null) -> t2 {
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = core::slot::Slot<t1>
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = core::slot::Slot<t0>
+    term t6 = core::slice::RefSlice<t5>
+    term t7 = generated_5515cc7a453fbe40<t6, t4>
+    term t8 = std::collections::btree_map::row::Row<t0, t1>
+    term t9 = std::collections::btree_map::block::Block<t0, t1>
+    term t10 = generated_5515cc7a453fbe40<t4, t4>
+    let _1: t2
+    let _2: t2
+    let _3: t4
+    let _4: t7
+    let _5: non_null
+    let _6: usize
+    let _7: usize
+    let _8: usize
+    let _9: u16
+    let _10: u16
+    let _11: u16
+    let _12: t2
+    let _13: t4
+    let _14: non_null
+    let _15: t4
+    let _16: usize
+    let _17: u16
+    let _18: t10
+    let _19: non_null
+    let _20: non_null
+    let _21: usize
+    let _22: u32
+    let _23: unit
+    let _24: raw_pointer
+    let _25: non_null
+    let _26: non_null
+    _5 = address_of *(_0: t8).0.0
+    _9 = load *(_0: t8).0.2
+    _6 = cast u16 -> usize _9
+    _10 = load *(_0: t8).0.3
+    _7 = cast u16 -> usize _10
+    _11 = load *(_0: t8).0.4
+    _8 = cast u16 -> usize _11
+    _4 = call "std::collections::btree_map::block::impl-Block-K-V-2::slots"<t0, t1>(_5, _6, _7, _8)
+    _3 = extract _4.0.1
+    with_storage _14: t10 {
+        _15 = _3
+        _17 = load *(_0: t8).0.1
+        _16 = cast u16 -> usize _17
+        _18 = call "core::slice::impl-RefSlice-a-T::split_at"<t3>(_15, _16)
+        store *(_14: t10) = _18
+        _21 = load *(_14: t10).0.0.0.1
+        _19 = load *(_14: t10).0.0.0.0
+        _13 = construct t4.0(_19, _21)
+        _12 = call core::slice::slots::values<t1>(_13)
+        _21 = extract _12.0.1
+        _19 = extract _12.0.0
+        _2 = construct t2.0(_19, _21)
+    }
+    _21 = extract _2.0.1
+    _19 = extract _2.0.0
+    _1 = construct t2.0(_19, _21)
+    return _1
+}
+
 fn std::collections::btree_map::leaves::end_index<t0, t1>(_0: non_null, _1: bool) -> usize {
     let _2: usize
     let _3: non_null
@@ -18277,6 +17649,41 @@ fn "std::collections::btree_map::position::impl-Position::before"(_0: t0) -> t0 
     _2 = sub.strict u64 _3, 1:u64
     _1 = construct t0.0(_2)
     return _1
+}
+
+fn core::slice::views::empty_mut<t0>() -> t1 {
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = non_null
+    term t3 = const 0
+    term t4 = [t0; t3]
+    term t5 = raw_pointer
+    let _0: t1
+    let _1: t1
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: usize
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _3 = 0:raw_pointer
+    _4 = align_of t4
+    _2 = intrinsic with_addr(_3, _4)
+    _6 = _2
+    _5 = construct t1.0(_6, 0:usize)
+    _9 = extract _5.0.1
+    _7 = extract _5.0.0
+    _1 = construct t1.0(_7, _9)
+    _9 = extract _1.0.1
+    _7 = extract _1.0.0
+    _0 = construct t1.0(_7, _9)
+    return _0
 }
 
 fn core::slice::slots::values<t0>(_0: t3) -> t1 {
@@ -18764,6 +18171,20 @@ fn alloc::vec::buffer::grow_to<t0, t1, t2>(_0: raw_pointer, _1: non_null, _2: us
         _4 = _8
     }
     return _4
+}
+
+fn core::mem::size_of<t0>() -> usize {
+    let _0: usize
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _0 = size_of t0
+    return _0
 }
 
 fn std::collections::btree_map::room::try_make_room<t0, t1>(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: usize, _5: usize, _6: t2) -> bool {
@@ -19832,6 +19253,263 @@ fn "std::collections::btree_map::methods::impl-RawMap-K-V-2::get_key_value"<t0, 
     return _2
 }
 
+fn core::slice::slots::fits_lanes(_0: usize) -> bool {
+    let _1: bool
+    let _2: bool
+    let _3: bool
+    let _4: bool
+    let _5: bool
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    block {
+        block {
+            block {
+                block {
+                    block {
+                        block {
+                            block {
+                                block {
+                                    _2 = eq usize _0, 2:usize
+                                    cond _2 {
+                                    } else {
+                                        exit 0
+                                    }
+                                    exit 1
+                                }
+                                _3 = eq usize _0, 4:usize
+                                cond _3 {
+                                } else {
+                                    exit 1
+                                }
+                            }
+                            exit 1
+                        }
+                        _4 = eq usize _0, 8:usize
+                        cond _4 {
+                        } else {
+                            exit 1
+                        }
+                    }
+                    exit 1
+                }
+                _5 = eq usize _0, 16:usize
+                cond _5 {
+                } else {
+                    exit 1
+                }
+            }
+            _1 = 1:bool
+            exit 1
+        }
+        _1 = 0:bool
+    }
+    return _1
+}
+
+fn core::slice::slots::put_copies<t0>(_0: t2, _1: t0) -> unit {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = usize
+    term t4 = generated_5515cc7a453fbe40<t3, t3>
+    term t5 = core::slice::RefSlice<t1>
+    let _2: usize
+    let _3: usize
+    let _4: t4
+    let _5: usize
+    let _6: t5
+    let _7: bool
+    let _8: usize
+    let _9: non_null
+    let _10: unit
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _13 = extract _0.0.1
+    _11 = extract _0.0.0
+    _6 = construct t5.0(_11, _13)
+    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_6)
+    _4 = construct t4.0(0:usize, _5)
+    _2 = extract _4.0.0
+    _3 = extract _4.0.1
+    block {
+        loop {
+            _7 = lt usize _2, _3
+            cond _7 {
+                _8 = _2
+                _13 = extract _0.0.1
+                _11 = extract _0.0.0
+                _13 = sub.strict usize _13, _8
+                _13 = sub.strict usize _13, 1:usize
+                _17 = address_of *(_11: t1).further(_8)
+                _9 = address_of *(_17: t1)
+                _10 = call "core::slot::impl-Slot-T::put"<t0>(_9, _1)
+                _2 = add.strict usize _2, 1:usize
+            } else {
+                exit 1
+            }
+        }
+    }
+    return 0:unit
+}
+
+fn "core::cmp::impl-usize::max"(_0: usize, _1: usize) -> usize {
+    term t0 = usize
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = max.strict usize _0, _1
+    return _2
+}
+
+fn core::slice::slots::put_first<t0>(_0: t2, _1: t0) -> usize {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t1>
+    term t4 = generated_5515cc7a453fbe40<t2, t2>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: t3
+    let _6: bool
+    let _7: bool
+    let _8: usize
+    let _9: usize
+    let _10: t2
+    let _11: non_null
+    let _12: t2
+    let _13: t2
+    let _14: unit
+    let _15: t4
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
+    let _22: non_null
+    let _23: non_null
+    _18 = extract _0.0.1
+    _16 = extract _0.0.0
+    _5 = construct t3.0(_16, _18)
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_5)
+    block {
+        block {
+            _8 = call core::mem::size_of<t0>()
+            _6 = le usize _8, 4:usize
+            cond _6 {
+            } else {
+                exit 0
+            }
+            _7 = ge usize _3, 16:usize
+            cond _7 {
+            } else {
+                exit 0
+            }
+            _18 = extract _0.0.1
+            _16 = extract _0.0.0
+            _10 = construct t2.0(_16, _18)
+            _9 = call core::slice::slots::put_blocks<t0>(_10, _1)
+            return _9
+        }
+    }
+    _4 = call "core::cmp::impl-usize::min"(_3, 16:usize)
+    with_storage _11: t4 {
+        _18 = extract _0.0.1
+        _16 = extract _0.0.0
+        _12 = construct t2.0(_16, _18)
+        _15 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_12, _4)
+        store *(_11: t4) = _15
+        _18 = load *(_11: t4).0.0.0.1
+        _16 = load *(_11: t4).0.0.0.0
+        _13 = construct t2.0(_16, _18)
+        _14 = call core::slice::slots::put_copies<t0>(_13, _1)
+    }
+    _2 = _4
+    return _2
+}
+
+fn core::slice::slots::copy_front<t0>(_0: t2, _1: usize, _2: usize) -> unit {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = core::slice::RefSlice<t1>
+    term t6 = generated_5515cc7a453fbe40<t5, t5>
+    let _3: t2
+    let _4: t2
+    let _5: t3
+    let _6: t2
+    let _7: non_null
+    let _8: t2
+    let _9: t2
+    let _10: t2
+    let _11: t4
+    let _12: t4
+    let _13: t5
+    let _14: non_null
+    let _15: t5
+    let _16: unit
+    let _17: t3
+    let _18: t6
+    let _19: non_null
+    let _20: non_null
+    let _21: usize
+    let _22: u32
+    let _23: unit
+    let _24: raw_pointer
+    let _25: non_null
+    let _26: non_null
+    _21 = extract _0.0.1
+    _19 = extract _0.0.0
+    _6 = construct t2.0(_19, _21)
+    _5 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_6, _1)
+    _3 = extract _5.0.0
+    _4 = extract _5.0.1
+    with_storage _7: t3 {
+        with_storage _14: t6 {
+            _21 = extract _4.0.1
+            _19 = extract _4.0.0
+            _8 = construct t2.0(_19, _21)
+            _17 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_8, _2)
+            store *(_7: t3) = _17
+            _21 = extract _3.0.1
+            _19 = extract _3.0.0
+            _15 = construct t5.0(_19, _21)
+            _18 = call "core::slice::impl-RefSlice-a-T::split_at"<t1>(_15, _2)
+            store *(_14: t6) = _18
+            _21 = load *(_14: t6).0.0.0.1
+            _19 = load *(_14: t6).0.0.0.0
+            _13 = construct t5.0(_19, _21)
+            _12 = call core::slice::slots::values<t0>(_13)
+            _21 = extract _12.0.1
+            _19 = extract _12.0.0
+            _11 = construct t4.0(_19, _21)
+            _21 = load *(_7: t3).0.0.0.1
+            _19 = load *(_7: t3).0.0.0.0
+            _10 = construct t2.0(_19, _21)
+            _16 = call core::slice::slots::copy_from<t0>(_10, _11)
+        }
+    }
+    return 0:unit
+}
+
 fn "alloc::vec::impl-Vec-T-A::is_empty"<t0, t1, t2>(_0: non_null) -> bool {
     let _1: bool
     let _2: usize
@@ -20246,128 +19924,6 @@ fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: 
     let _9: non_null
     let _10: non_null
     _2 = sub.saturating usize _0, _1
-    return _2
-}
-
-fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = const 16
-    term t4 = [t0; t3]
-    term t5 = usize
-    term t6 = generated_5515cc7a453fbe40<t4, t5>
-    term t7 = core::slice::RefSlice<t1>
-    let _2: usize
-    let _3: non_null
-    let _4: usize
-    let _5: usize
-    let _6: t6
-    let _7: t4
-    let _8: t0
-    let _9: usize
-    let _10: t7
-    let _11: t4
-    let _12: bool
-    let _13: bool
-    let _14: usize
-    let _15: usize
-    let _16: usize
-    let _17: t2
-    let _18: t2
-    let _19: usize
-    let _20: non_null
-    let _21: unit
-    let _22: non_null
-    let _23: non_null
-    let _24: usize
-    let _25: u32
-    let _26: unit
-    let _27: raw_pointer
-    let _28: non_null
-    let _29: non_null
-    with_storage _3: t4 {
-        _8 = _1
-        _7 = intrinsic repeat<t4>(_8)
-        _24 = extract _0.0.1
-        _22 = extract _0.0.0
-        _10 = construct t7.0(_22, _24)
-        _9 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_10)
-        _6 = construct t6.0(_7, _9)
-        _11 = extract _6.0.0
-        store *(_3: t4) = _11
-        _4 = extract _6.0.1
-        _5 = 0:usize
-        block {
-            loop {
-                block {
-                    block {
-                        _14 = sub.strict usize _4, _5
-                        _12 = ge usize _14, 16:usize
-                        cond _12 {
-                        } else {
-                            exit 0
-                        }
-                        _15 = _5
-                        _16 = mul.strict usize 16:usize, 16:usize
-                        _13 = lt usize _15, _16
-                        cond _13 {
-                        } else {
-                            exit 0
-                        }
-                        _19 = _5
-                        _20 = address_of *(_3: t4)
-                        _24 = extract _0.0.1
-                        _22 = extract _0.0.0
-                        _18 = construct t2.0(_22, _24)
-                        _21 = call core::slice::slots::put_block<t0>(_18, _19, _20)
-                        _5 = add.strict usize _5, 16:usize
-                        exit 1
-                    }
-                    exit 2
-                }
-            }
-        }
-        _2 = _5
-    }
-    return _2
-}
-
-fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
-    term t1 = core::slice::MutSlice<t0>
-    term t2 = generated_5515cc7a453fbe40<t1, t1>
-    term t3 = non_null
-    let _2: t2
-    let _3: non_null
-    let _4: usize
-    let _5: non_null
-    let _6: t1
-    let _7: t1
-    let _8: t1
-    let _9: t1
-    let _10: non_null
-    let _11: usize
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _3 = extract _0.0.0
-    _4 = extract _0.0.1
-    _5 = call core::slice::element<t0>(_3, _1)
-    _7 = construct t1.0(_3, _1)
-    _14 = extract _7.0.1
-    _12 = extract _7.0.0
-    _6 = construct t1.0(_12, _14)
-    _10 = _5
-    _11 = sub.strict usize _4, _1
-    _9 = construct t1.0(_10, _11)
-    _14 = extract _9.0.1
-    _12 = extract _9.0.0
-    _8 = construct t1.0(_12, _14)
-    _2 = construct t2.0(_6, _8)
     return _2
 }
 
@@ -22764,6 +22320,128 @@ fn "std::collections::btree_map::by_key::impl-RawMap-K-V::get_by"<t0, t1, t2, t3
     return _2
 }
 
+fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = const 16
+    term t4 = [t0; t3]
+    term t5 = usize
+    term t6 = generated_5515cc7a453fbe40<t4, t5>
+    term t7 = core::slice::RefSlice<t1>
+    let _2: usize
+    let _3: non_null
+    let _4: usize
+    let _5: usize
+    let _6: t6
+    let _7: t4
+    let _8: t0
+    let _9: usize
+    let _10: t7
+    let _11: t4
+    let _12: bool
+    let _13: bool
+    let _14: usize
+    let _15: usize
+    let _16: usize
+    let _17: t2
+    let _18: t2
+    let _19: usize
+    let _20: non_null
+    let _21: unit
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    with_storage _3: t4 {
+        _8 = _1
+        _7 = intrinsic repeat<t4>(_8)
+        _24 = extract _0.0.1
+        _22 = extract _0.0.0
+        _10 = construct t7.0(_22, _24)
+        _9 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_10)
+        _6 = construct t6.0(_7, _9)
+        _11 = extract _6.0.0
+        store *(_3: t4) = _11
+        _4 = extract _6.0.1
+        _5 = 0:usize
+        block {
+            loop {
+                block {
+                    block {
+                        _14 = sub.strict usize _4, _5
+                        _12 = ge usize _14, 16:usize
+                        cond _12 {
+                        } else {
+                            exit 0
+                        }
+                        _15 = _5
+                        _16 = mul.strict usize 16:usize, 16:usize
+                        _13 = lt usize _15, _16
+                        cond _13 {
+                        } else {
+                            exit 0
+                        }
+                        _19 = _5
+                        _20 = address_of *(_3: t4)
+                        _24 = extract _0.0.1
+                        _22 = extract _0.0.0
+                        _18 = construct t2.0(_22, _24)
+                        _21 = call core::slice::slots::put_block<t0>(_18, _19, _20)
+                        _5 = add.strict usize _5, 16:usize
+                        exit 1
+                    }
+                    exit 2
+                }
+            }
+        }
+        _2 = _5
+    }
+    return _2
+}
+
+fn "core::slice::impl-MutSlice-a-T::split_at_mut"<t0>(_0: t1, _1: usize) -> t2 {
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = generated_5515cc7a453fbe40<t1, t1>
+    term t3 = non_null
+    let _2: t2
+    let _3: non_null
+    let _4: usize
+    let _5: non_null
+    let _6: t1
+    let _7: t1
+    let _8: t1
+    let _9: t1
+    let _10: non_null
+    let _11: usize
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _3 = extract _0.0.0
+    _4 = extract _0.0.1
+    _5 = call core::slice::element<t0>(_3, _1)
+    _7 = construct t1.0(_3, _1)
+    _14 = extract _7.0.1
+    _12 = extract _7.0.0
+    _6 = construct t1.0(_12, _14)
+    _10 = _5
+    _11 = sub.strict usize _4, _1
+    _9 = construct t1.0(_10, _11)
+    _14 = extract _9.0.1
+    _12 = extract _9.0.0
+    _8 = construct t1.0(_12, _14)
+    _2 = construct t2.0(_6, _8)
+    return _2
+}
+
 fn std::collections::btree_map::room::rounded(_0: usize, _1: usize) -> usize {
     let _2: usize
     let _3: usize
@@ -23140,57 +22818,6 @@ fn "std::collections::btree_map::edges::impl-RawMap-K-V::span"<t0, t1, t2, t3, t
         _4 = load *(_14: t5)
     }
     return _4
-}
-
-fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = generated_5515cc7a453fbe40<t2, t2>
-    term t4 = core::slice::RefSlice<t0>
-    term t5 = const 16
-    term t6 = [t0; t5]
-    let _3: non_null
-    let _4: non_null
-    let _5: t2
-    let _6: t2
-    let _7: t2
-    let _8: t2
-    let _9: t2
-    let _10: t4
-    let _11: non_null
-    let _12: unit
-    let _13: t3
-    let _14: t3
-    let _15: non_null
-    let _16: non_null
-    let _17: usize
-    let _18: u32
-    let _19: unit
-    let _20: raw_pointer
-    let _21: non_null
-    let _22: non_null
-    with_storage _3: t3 {
-        with_storage _4: t3 {
-            _17 = extract _0.0.1
-            _15 = extract _0.0.0
-            _5 = construct t2.0(_15, _17)
-            _13 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_5, _1)
-            store *(_4: t3) = _13
-            _17 = load *(_4: t3).0.1.0.1
-            _15 = load *(_4: t3).0.1.0.0
-            _7 = construct t2.0(_15, _17)
-            _14 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_7, 16:usize)
-            store *(_3: t3) = _14
-            _11 = address_of *(_2: t6)
-            _17 = const_value t5
-            _10 = construct t4.0(_11, _17)
-            _17 = load *(_3: t3).0.0.0.1
-            _15 = load *(_3: t3).0.0.0.0
-            _9 = construct t2.0(_15, _17)
-            _12 = call core::slice::slots::copy_from<t0>(_9, _10)
-        }
-    }
-    return 0:unit
 }
 
 impl "core::slice::index::impl-SliceIndex-a-T-for-Range-usize"<t0> {
@@ -25243,6 +24870,57 @@ fn std::collections::btree_map::by_key::look_up<t0, t1, t2, t3>(_0: non_null, _1
             _4 = _17
         }
     }
+}
+
+fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = const 16
+    term t6 = [t0; t5]
+    let _3: non_null
+    let _4: non_null
+    let _5: t2
+    let _6: t2
+    let _7: t2
+    let _8: t2
+    let _9: t2
+    let _10: t4
+    let _11: non_null
+    let _12: unit
+    let _13: t3
+    let _14: t3
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    with_storage _3: t3 {
+        with_storage _4: t3 {
+            _17 = extract _0.0.1
+            _15 = extract _0.0.0
+            _5 = construct t2.0(_15, _17)
+            _13 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_5, _1)
+            store *(_4: t3) = _13
+            _17 = load *(_4: t3).0.1.0.1
+            _15 = load *(_4: t3).0.1.0.0
+            _7 = construct t2.0(_15, _17)
+            _14 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_7, 16:usize)
+            store *(_3: t3) = _14
+            _11 = address_of *(_2: t6)
+            _17 = const_value t5
+            _10 = construct t4.0(_11, _17)
+            _17 = load *(_3: t3).0.0.0.1
+            _15 = load *(_3: t3).0.0.0.0
+            _9 = construct t2.0(_15, _17)
+            _12 = call core::slice::slots::copy_from<t0>(_9, _10)
+        }
+    }
+    return 0:unit
 }
 
 fn std::collections::btree_map::room::reserve<t0, t1>(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: usize, _5: usize) -> unit {
@@ -37984,24 +37662,6 @@ type rangemap::cases::Asks<t0> {
     variant(t0, u64)
 }
 
-type rangemap::export::Keys {
-    term t0 = u64
-    term t1 = core::ops::range::RangeInclusive<t0>
-    term t2 = impl "rangemap::shape::impl-Shape-for-RangeInclusive-u64"
-    term t3 = rangemap::set::Set<t1, t2>
-    variant(t3)
-}
-
-type rangemap::iter::Gaps<t0, t1, t2> {
-    term t3 = u64
-    term t4 = generated_5515cc7a453fbe40<t3, t1>
-    term t5 = std::collections::btree_map::iter::Range<t3, t4>
-    term t6 = generated_5515cc7a453fbe40<t3, t3>
-    term t7 = core::option::Option<t6>
-    term t8 = core::marker::PhantomData<t0>
-    variant(t5, t7, t8)
-}
-
 type std::collections::btree_map::sorted::Sorted<t0, t1, t2> {
     term t3 = std::collections::btree_map::raw::RawMap<t0, t1>
     variant(t3)
@@ -38054,11 +37714,6 @@ type rangemap::set::Ranges<t0, t1> {
     term t2 = unit
     term t3 = rangemap::iter::Iter<t0, t2, t1>
     variant(t3)
-}
-
-type std::collections::btree_map::iter::Range<t0, t1> {
-    term t2 = std::collections::btree_map::ranges::Entries<t0, t1>
-    variant(t2)
 }
 
 type core::cmp::Ordering {
@@ -38120,14 +37775,23 @@ type core::option::iter::IntoIter<t0> {
     variant(t1)
 }
 
+type std::collections::btree_map::iter::Range<t0, t1> {
+    term t2 = std::collections::btree_map::ranges::Entries<t0, t1>
+    variant(t2)
+}
+
 type core::iter::order::Rev<t0> {
     variant(t0)
 }
 
-type std::collections::btree_map::ranges::Entries<t0, t1> {
-    term t2 = std::collections::btree_map::runs::Run<t0, t1>
-    term t3 = std::collections::btree_map::position::Position
-    variant(t2, non_null, t3, t3, t2, bool)
+type rangemap::iter::Gaps<t0, t1, t2> {
+    term t3 = u64
+    term t4 = generated_5515cc7a453fbe40<t3, t1>
+    term t5 = std::collections::btree_map::iter::Range<t3, t4>
+    term t6 = generated_5515cc7a453fbe40<t3, t3>
+    term t7 = core::option::Option<t6>
+    term t8 = core::marker::PhantomData<t0>
+    variant(t5, t7, t8)
 }
 
 type std::collections::btree_map::row::Row<t0, t1> {
@@ -38139,6 +37803,12 @@ type std::collections::btree_map::key_range::Ends<t0> {
     term t1 = non_null
     term t2 = core::ops::bounds::Bound<t1>
     variant(t2, t2)
+}
+
+type std::collections::btree_map::ranges::Entries<t0, t1> {
+    term t2 = std::collections::btree_map::runs::Run<t0, t1>
+    term t3 = std::collections::btree_map::position::Position
+    variant(t2, non_null, t3, t3, t2, bool)
 }
 
 type generated_6fd323230fcf4bdc<t0, t1, t2, t3> {
@@ -38176,16 +37846,6 @@ type core::ops::range::RangeFull {
     variant()
 }
 
-type core::ops::range::RangeTo<t0> {
-    variant(t0)
-}
-
-type std::collections::btree_map::runs::Run<t0, t1> {
-    term t2 = core::slice::RefSlice<t0>
-    term t3 = core::slice::RefSlice<t1>
-    variant(t2, t3, usize)
-}
-
 type std::collections::btree_map::block::Block<t0, t1> {
     term t2 = non_null
     variant(non_null)
@@ -38193,6 +37853,12 @@ type std::collections::btree_map::block::Block<t0, t1> {
 
 type std::collections::btree_map::lending::Address {
     variant()
+}
+
+type std::collections::btree_map::runs::Run<t0, t1> {
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = core::slice::RefSlice<t1>
+    variant(t2, t3, usize)
 }
 
 type std::collections::btree_map::position::Path {
@@ -38209,6 +37875,10 @@ type alloc::alloc::Ledger {
 
 type "std::collections::btree_map::impl-PartialEq-for-BTreeMap-K-V::eq::closure-1"<t0, t1, t2, t3> {
     variant()
+}
+
+type core::ops::range::RangeTo<t0> {
+    variant(t0)
 }
 
 type "std::collections::btree_map::key_range::impl-RawMap-K-V::boundary::closure-1"<t0, t1, t2> {

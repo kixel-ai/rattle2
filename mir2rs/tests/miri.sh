@@ -15,7 +15,7 @@ if [ $# = 0 ]; then
 	tests+=(owned_values borrows_of_owned a_shared_borrow markers_are)
 	tests+=(comb_cases matches_kodecs_on_audio matches_kodecs_on_noise matches_kodecs_on_any_floats)
 	tests+=(kongest_cases)
-	tests+=(rangemap_cases before_mut_cases upstream_agrees keys_from_safe_rust)
+	tests+=(rangemap_cases before_mut_cases upstream_agrees)
 	tests+=(wait_cases a_write_wakes a_panic_in a_waker_may a_slot_is values_are_compared no_reader_on tasks_on_threads)
 	tests+=(both_periods a_window_needs a_short_slice only_three_tapsets)
 fi

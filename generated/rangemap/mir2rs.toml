@@ -5,14 +5,6 @@ mir = "../../rattle/rangemap/mir"
 exports = [
   "rangemap::cases::before_mut_cases",
   "rangemap::cases::rangemap_cases",
-  "rangemap::export::impl-Keys::contains",
-  "rangemap::export::impl-Keys::insert",
-  "rangemap::export::impl-Keys::last_from",
-  "rangemap::export::impl-Keys::len",
-  "rangemap::export::impl-Keys::missing",
-  "rangemap::export::impl-Keys::new",
-  "rangemap::export::impl-Keys::overlaps",
-  "rangemap::export::impl-Keys::remove",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.

@@ -1,5 +1,7 @@
 //! What can be waited for.
 
+ghost { use Rattle.wait.types as types };
+
 /// What a source tells its waiters. These alone decide whether a key is met.
 #[derive(Clone, Copy)]
 pub struct State {
@@ -22,7 +24,63 @@ pub enum WaitKey {
     RoomFor(u64),
 }
 
+impl State {
+    #[total]
+    pub fn version(&self) -> u64
+        ensures { result ≡ self.now.version }
+    {
+        self.version
+    }
+
+    #[total]
+    pub fn is_closed(&self) -> bool
+        ensures { result ≡ self.now.closed }
+    {
+        self.closed
+    }
+}
+
+/// Rust makes a key by these, since an enum's variants aren't exported.
 impl WaitKey {
+    #[total]
+    pub fn closed() -> WaitKey
+        ensures { result ≡ types.Closed }
+    {
+        WaitKey::Closed
+    }
+
+    #[total]
+    pub fn version_gt(version: u64) -> WaitKey
+        ensures { result ≡ types.VersionGt version }
+    {
+        WaitKey::VersionGt(version)
+    }
+
+    #[total]
+    pub fn at_least(items: u64) -> WaitKey
+        ensures { result ≡ types.AtLeast items }
+    {
+        WaitKey::AtLeast(items)
+    }
+
+    #[total]
+    pub fn room_for(room: u64) -> WaitKey
+        ensures { result ≡ types.RoomFor room }
+    {
+        WaitKey::RoomFor(room)
+    }
+
+    /// Which kind it is, and its number.
+    #[total]
+    pub(crate) fn words(self) -> (u64, u64) {
+        match self {
+            WaitKey::Closed => (0, 0),
+            WaitKey::VersionGt(version) => (1, version),
+            WaitKey::AtLeast(items) => (2, items),
+            WaitKey::RoomFor(room) => (3, room),
+        }
+    }
+
     #[total]
     pub fn eval(self, state: &State) -> bool
         ensures { result ≡ specs.eval self state.now }

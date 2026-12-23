@@ -4,7 +4,7 @@ Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel
 
   stdlib   checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
   prove    proves the crates at /crates/CRATE with /stdlib, into /proofs. Each can use those before it. If the last one
-           has a src/main.rt, it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
+           has a src/main.rt (it may have a src/lib.rt too), it gets a verdict, which writes the MIR that it covers to /proofs/CRATE.mir. With
            --executable, a second verdict writes /proofs/CRATE. With --tests, the last one is a library, which is
            proved with its #[test] functions, and they run. With --unproved, it only compiles the program, into
            /proofs/CRATE-unproved, and proves nothing
@@ -48,9 +48,13 @@ class Crate:
     keeps_tests: bool = False
     unproved: list[str] = field(default_factory=list)
 
+    # A crate with both roots is a library for those after it and for its tests, and a program by itself.
+    is_below: bool = False
+
     @property
     def is_program(self):
-        return (self.source / "src/main.rt").exists()
+        has_library = (self.source / "src/lib.rt").exists()
+        return (self.source / "src/main.rt").exists() and not (self.is_below and has_library)
 
     @property
     def root(self):
@@ -272,6 +276,7 @@ def prove_crates(words, pool):
     for index, name in enumerate(crates):
         is_tested = has_tests and index == len(crates) - 1
         crate = Crate(name, Path("/crates") / name, PROOFS / outputs[index], list(deps), const_eval=True, keeps_tests=is_tested)
+        crate.is_below = is_tested or index < len(crates) - 1
         if name in known or not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or name in [it.name for it in deps]:
             sys.exit(f"error: {name} is not a new name for a crate")
         if not crate.root.exists():
@@ -288,7 +293,8 @@ def prove_crates(words, pool):
         read = sorted(it for it in crate.source.glob("**/*") if it.is_file())
         ends = ["rti", "rtc", "contracts", *(["rtb", "typing"] if crate.is_program else [])]
         read += [it.file(end) for it in crate.below() if not it.is_library for end in ends]
-        words = ["--executable"] if crate.is_program and has_executable else []
+        words = ["program"] if crate.is_program else []
+        words += ["--executable"] if crate.is_program and has_executable else []
 
         def make():
             prove(crate, pool).result()

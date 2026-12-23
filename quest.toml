@@ -32,6 +32,7 @@ run = """
 rattle/sources.sh | diff rattle/spike/mir/sources.sha256 -
 rattle/sources.sh | diff rattle/boundary/mir/sources.sha256 -
 rattle/sources.sh | diff rattle/comb/mir/sources.sha256 -
+rattle/sources.sh | diff rattle/wait/mir/sources.sha256 -
 cargo run -q -p mir2rs -- --check generated/*/mir2rs.toml
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check

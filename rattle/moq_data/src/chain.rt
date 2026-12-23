@@ -68,6 +68,15 @@ impl<T: Drop> Chain<T> {
         item
     }
 
+    /// The value of a node, and the node after it. `None` if there is no such node, for who can't promise that.
+    pub fn look(&self, node: usize) -> Option<(&T, Option<usize>)> {
+        let it = self.nodes.get(node)?;
+        match &it.item {
+            Some(item) => Some((item, it.next)),
+            None => None,
+        }
+    }
+
     pub fn get_mut(&mut self, node: usize) -> &mut T
         requires full { specs.IsFull self.old node }
         ensures { (get_elem? self.old node ≡ Some (Some result.old)) × (self.new ≡ set self.old node (Some result.new)) }

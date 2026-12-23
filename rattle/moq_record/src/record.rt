@@ -100,8 +100,11 @@ pub trait Beside {
 
 /// The account that a record is billed to.
 pub trait Bill {
-    /// The record costs this much now. Gives whether the reader owes something, which a bill that grows may cause.
-    fn set(&mut self, bytes: u64) -> bool;
+    /// The record costs this much now. If that is more, the pool may find that it is over its target.
+    fn set(&mut self, bytes: u64);
+
+    /// Whether the track left the reader a debt.
+    fn owes(&mut self) -> bool;
 }
 
 /// Keys in a row that a fold may settle.
@@ -352,7 +355,8 @@ impl Record {
             return;
         }
         self.billed = true;
-        let owes = bill.set(cost);
+        bill.set(cost);
+        let owes = bill.owes();
         let silent = skips.is_some() && self.reported.is_empty() && self.pending.is_empty();
         let compacts = silent && self.delivered.runs() >= self.compact_at.max(if owes { 2 } else { 16 });
         let joins = silent && !compacts && reader.handed.is_some() && self.delivered.runs() >= 2;

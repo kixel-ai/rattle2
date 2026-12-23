@@ -1,0 +1,145 @@
+//! Parked reads, how far a writer goes ahead, and a few numbers: moq-net's `expiry`, `pace`, `clock` and `flate`.
+
+use std::time::Duration;
+
+use crate::facade::{
+    Group, Parked, bound, constants, instant, nanos, offset, receive_window,
+};
+use crate::script::{Script, put, put_bool, put_duration, put_option};
+
+/// Not above what a timestamp holds.
+fn micros(script: &mut Script<'_>) -> u64 {
+    let number = script.number();
+    if number % 4 == 0 {
+        number % (1 << 61)
+    } else {
+        number % 32
+    }
+}
+
+pub fn expiry(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    let mut parked = Parked::new();
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        let task = script.byte();
+        let key = (task / 8) as u64;
+        match step % 16 {
+            0 => put(&mut out, parked.presented(micros(&mut script))),
+            1 | 2 => {
+                let budget = match script.byte() {
+                    255 => Duration::MAX,
+                    more => Duration::from_nanos(more as u64 * 100),
+                };
+                parked.watch_deadline(micros(&mut script), budget, task);
+            }
+            3 | 4 => put_bool(&mut out, parked.watch_wall(instant(key), task)),
+            5 => put(&mut out, parked.release_wall(instant(key))),
+            6 | 7 => put_bool(&mut out, parked.watch_landing(key, task)),
+            8 | 9 => parked.watch_held(key, task),
+            10 | 11 => parked.watch_arrival(key, task),
+            12 => put(&mut out, parked.arrived(key, key + (script.byte() % 8) as u64)),
+            13 => {
+                let below = (script.byte() % 32) as u64;
+                put(
+                    &mut out,
+                    parked.landed(
+                        if below < key { Some(below) } else { None },
+                        key,
+                        (script.byte() % 32) as u64,
+                    ),
+                );
+            }
+            14 => {
+                if task == 0 {
+                    put(&mut out, parked.wake_all());
+                }
+            }
+            // Many reads come and go, so that it sweeps.
+            _ => {
+                for index in 0..script.byte() % 32 {
+                    parked.watch_deadline(1000 + index as u64 + key * 64, Duration::ZERO, task);
+                    if index % 2 == 0 {
+                        parked.leave(task);
+                    }
+                }
+            }
+        }
+        if step >= 224 {
+            parked.leave(task);
+        }
+        put_option(&mut out, parked.armed().map(|it| nanos(it)));
+        let (deadlines, wall) = parked.indexed();
+        put(&mut out, deadlines as u64);
+        put(&mut out, wall as u64);
+    }
+    put(&mut out, parked.wake_all());
+    out
+}
+
+pub fn pace(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script::new(bytes);
+    let mut out = Vec::new();
+    for it in constants() {
+        put(&mut out, it);
+    }
+    let mut group = Group::new();
+    // Where each frame ends.
+    let mut ends = Vec::new();
+    ends.push(0);
+    for _ in 0..script.len() {
+        let Some(step) = script.next() else { break };
+        let reader = step / 16;
+        let index = script.byte() as usize % ends.len().max(1);
+        let end = match ends.get(index) {
+            Some(end) => *end,
+            None => 0,
+        };
+        match step % 16 {
+            0 | 1 | 2 | 3 => {
+                let cost = script.number() % (1 << 24);
+                let end = group.commit(cost);
+                ends.push(end);
+                put(&mut out, end);
+            }
+            4 | 5 => group.join(reader, script.byte() as usize, step as u64),
+            6 => group.leave(reader),
+            7 => group.at(reader, script.byte() as usize),
+            8 => put_option(&mut out, group.refresh(reader, end)),
+            9 | 10 => put_bool(&mut out, group.took(end)),
+            11 => put_bool(&mut out, group.took_committed()),
+            12 => put_bool(&mut out, group.shed(end)),
+            13 => put(&mut out, group.park()),
+            14 => {
+                let (paces, window) = group.paces(script.number());
+                put_bool(&mut out, paces);
+                put(&mut out, window);
+            }
+            _ => {
+                let len = script.number() / 2;
+                put(&mut out, bound(len));
+                let (stream, connection) = (script.number(), script.number());
+                // A connection without any room has no window.
+                let connection = if connection == 0 {
+                    None
+                } else {
+                    Some(connection)
+                };
+                put(&mut out, receive_window(Some(stream), connection));
+                put(&mut out, receive_window(None, None));
+                let unix = Duration::from_secs(1_577_836_000 + script.byte() as u64 * 60);
+                put_duration(&mut out, offset(unix, Duration::from_millis(stream % 70_000)));
+            }
+        }
+        let partial = script.number() % (1 << 24);
+        let window = script.number() % (1 << 26);
+        put(&mut out, group.written());
+        put(&mut out, group.read());
+        put_option(&mut out, group.slowest());
+        put_bool(&mut out, group.ahead(partial, window));
+        put_option(&mut out, group.room(partial, window, false));
+        put_option(&mut out, group.room(partial, window, true));
+    }
+    out
+}

@@ -1,0 +1,1109 @@
+//! What the scripts call, by names that `parity/wire/moq-net/facade.rs` has for moq-net's own model.
+//!
+//! Where moq-net shares something with its cache or wakes a task, this has the part of it that shows in an answer.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::time::Duration;
+
+use kio::clock::Instant;
+use moq_coding::Timestamp;
+use moq_data::by_id::ById;
+use moq_data::ordered::Ordered;
+use moq_data::seeds::SeededState;
+use moq_data::slots::Slots;
+use moq_data::weak_cache::{Probe, WeakCache};
+use moq_data::window::WindowMap;
+use moq_pace::expiry::{Waiting, Wakes};
+use moq_pace::pace::{Pace, ReceiveWindow};
+use moq_record::account::{Account, accrue};
+use moq_record::budget::Budget;
+use moq_record::cover::Cover;
+use moq_record::delivered::Delivered;
+use moq_record::hole::Hole;
+use moq_record::record::{Beside, Bill, Pending, Record, Report, Skipping, Standing};
+use moq_record::skipped::Skipped;
+use moq_record::skips::{Pool, Skips};
+use rangemap::set::RangeSet;
+
+/// Keys of different lengths. Only the first byte is needed to tell them apart.
+fn name(key: u8) -> Vec<u8> {
+    let mut name = Vec::new();
+    for _ in 0..=key % 5 {
+        name.push(key);
+    }
+    name
+}
+
+fn key_of(name: &[u8]) -> u64 {
+    match name.first() {
+        Some(key) => *key as u64,
+        None => 256,
+    }
+}
+
+// ---- moq_data
+
+/// A map that keeps its order.
+#[derive(Drop)]
+pub struct Table {
+    map: Ordered<Vec<u8>, u64>,
+}
+
+impl Table {
+    pub fn new(key0: u64, key1: u64) -> Table {
+        Table { map: Ordered::new(SeededState::new(key0, key1)) }
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn insert(&mut self, key: u8, value: u64, front: bool) -> Option<u64> {
+        if front { self.map.insert_front(name(key), value) } else { self.map.insert(name(key), value) }
+    }
+
+    pub fn remove(&mut self, key: u8) -> Option<u64> {
+        self.map.remove(&name(key))
+    }
+
+    pub fn get(&self, key: u8) -> Option<u64> {
+        Some(*self.map.get(&name(key))?)
+    }
+
+    pub fn set(&mut self, key: u8, value: u64) -> bool {
+        match self.map.get_mut(&name(key)) {
+            Some(it) => {
+                *it = value;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn pop(&mut self) -> Option<(u64, u64)> {
+        let (key, value) = self.map.pop_front()?;
+        Some((key_of(&key), value))
+    }
+
+    pub fn all(&self) -> Vec<(u64, u64)> {
+        let mut all = Vec::new();
+        let mut walk = self.map.walk();
+        for _ in 0..self.map.len() {
+            let Some((key, value)) = walk.next() else { break };
+            all.push((key_of(key), *value));
+        }
+        all
+    }
+}
+
+/// Which handles are closed, and which are live.
+#[derive(Drop)]
+struct Known {
+    closed: BTreeSet<u64>,
+    live: BTreeSet<u64>,
+}
+
+impl Probe<u64> for Known {
+    fn is_closed(&self, value: &u64) -> bool {
+        self.closed.contains(value)
+    }
+
+    fn is_live(&self, value: &u64) -> bool {
+        self.live.contains(value)
+    }
+}
+
+/// Handles by key, each a number.
+#[derive(Drop)]
+pub struct Handles {
+    cache: WeakCache<Vec<u8>, u64>,
+    known: Known,
+}
+
+impl Handles {
+    pub fn new(key0: u64, key1: u64) -> Handles {
+        Handles {
+            cache: WeakCache::new(SeededState::new(key0, key1)),
+            known: Known { closed: BTreeSet::new(), live: BTreeSet::new() },
+        }
+    }
+
+    pub fn state(&mut self, handle: u64, closed: bool, live: bool) {
+        if closed {
+            self.known.closed.insert(handle);
+        } else {
+            self.known.closed.remove(&handle);
+        }
+        if live {
+            self.known.live.insert(handle);
+        } else {
+            self.known.live.remove(&handle);
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.cache.len()
+    }
+
+    pub fn insert(&mut self, key: u8, handle: u64) -> Option<u64> {
+        self.cache.insert(name(key), handle, &self.known)
+    }
+
+    pub fn get(&self, key: u8) -> Option<u64> {
+        self.cache.get(&name(key), &self.known)
+    }
+
+    pub fn contains(&self, key: u8) -> bool {
+        self.cache.contains_key(&name(key))
+    }
+
+    pub fn remove(&mut self, key: u8) -> Option<u64> {
+        self.cache.remove(&name(key))
+    }
+
+    pub fn remove_if(&mut self, key: u8, handle: u64) -> Option<u64> {
+        self.cache.remove_if(&name(key), |it| *it == handle, &self.known)
+    }
+}
+
+/// Values under new keys.
+#[derive(Drop)]
+pub struct Shelf {
+    slots: Slots<u64>,
+}
+
+impl Shelf {
+    pub fn new() -> Shelf {
+        Shelf { slots: Slots::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub fn insert(&mut self, value: u64) -> u64 {
+        self.slots.insert(value).unwrap_or(u64::MAX)
+    }
+
+    pub fn remove(&mut self, key: u64) -> Option<u64> {
+        self.slots.remove(key)
+    }
+
+    pub fn get(&self, key: u64) -> Option<u64> {
+        Some(*self.slots.get(key)?)
+    }
+
+    pub fn clear(&mut self) {
+        self.slots.clear();
+    }
+
+    pub fn all(&self) -> Vec<u64> {
+        let mut all = Vec::new();
+        for (_, value) in self.slots.iter() {
+            all.push(*value);
+        }
+        all
+    }
+}
+
+/// Values by a number that the caller picks.
+#[derive(Drop)]
+pub struct Few {
+    map: ById<u64>,
+}
+
+impl Few {
+    pub fn new() -> Few {
+        Few { map: ById::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn insert(&mut self, id: u64, value: u64) -> Option<u64> {
+        self.map.insert(id, value)
+    }
+
+    pub fn remove(&mut self, id: u64) -> Option<u64> {
+        self.map.remove(id)
+    }
+
+    pub fn get(&self, id: u64) -> Option<u64> {
+        Some(*self.map.get(id)?)
+    }
+
+    pub fn all(&self) -> Vec<(u64, u64)> {
+        let mut all = Vec::new();
+        let mut from = 0;
+        for _ in 0..self.map.len() {
+            let Some((id, value)) = self.map.next(from) else { break };
+            all.push((id, *value));
+            from = id.saturating_add(1);
+        }
+        all
+    }
+}
+
+/// Runs of keys in a ring.
+#[derive(Drop)]
+pub struct Window {
+    map: WindowMap<u8>,
+}
+
+impl Window {
+    pub fn new() -> Window {
+        Window { map: WindowMap::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn insert(&mut self, keys: Range<u64>, value: u8) {
+        self.map.insert(keys.start, keys.end, value);
+    }
+
+    pub fn remove(&mut self, keys: Range<u64>) {
+        self.map.remove(keys.start, keys.end);
+    }
+
+    pub fn get(&self, key: u64) -> Option<(Range<u64>, u8)> {
+        let run = self.map.get(key)?;
+        Some((run.start..run.end, run.value))
+    }
+
+    pub fn last(&self) -> Option<Range<u64>> {
+        let run = self.map.last()?;
+        Some(run.start..run.end)
+    }
+
+    /// The runs that have any of these.
+    pub fn overlapping(&self, keys: Range<u64>) -> Vec<(Range<u64>, u8)> {
+        let mut all = Vec::new();
+        let mut from = keys.start;
+        for _ in 0..self.map.len() {
+            match self.map.ending_above(from) {
+                Some(run) if run.start < keys.end => {
+                    all.push((run.start..run.end, run.value));
+                    from = run.end;
+                }
+                _ => break,
+            }
+        }
+        all
+    }
+
+    pub fn gaps(&self, keys: Range<u64>) -> Vec<Range<u64>> {
+        let mut all = Vec::new();
+        let mut from = keys.start;
+        for _ in 0..=self.map.len() {
+            let Some((start, end)) = self.map.next_gap(from, keys.end) else { break };
+            all.push(start..end);
+            from = end;
+        }
+        all
+    }
+}
+
+// ---- moq_record
+
+/// Budgets that are given for runs of groups that don't overlap. All others have the widest.
+fn budget_of(widest: Duration, runs: &[(Range<u64>, Duration)]) -> Budget {
+    let mut budget = Budget::uniform(widest);
+    for (groups, its) in runs {
+        if let Some(last) = groups.end.checked_sub(1) {
+            budget.set(groups.start..=last, *its);
+        }
+    }
+    budget
+}
+
+fn cover_of(runs: &[Range<u64>]) -> Cover {
+    let mut cover = Cover::new();
+    for run in runs {
+        if let Some(last) = run.end.checked_sub(1) {
+            cover.insert(&(run.start..=last));
+        }
+    }
+    cover
+}
+
+fn set_of(runs: &[Range<u64>]) -> RangeSet {
+    let mut set = RangeSet::new();
+    for run in runs {
+        set.insert(run);
+    }
+    set
+}
+
+fn all_of(set: &RangeSet) -> Vec<Range<u64>> {
+    let mut all = Vec::new();
+    for run in set.iter() {
+        all.push(run);
+    }
+    all
+}
+
+/// The groups that were handed out.
+#[derive(Drop)]
+pub struct Handed {
+    it: Delivered,
+}
+
+impl Handed {
+    pub fn new() -> Handed {
+        Handed { it: Delivered::new() }
+    }
+
+    pub fn insert(&mut self, key: u64) -> bool {
+        self.it.insert(key)
+    }
+
+    pub fn insert_run(&mut self, run: Range<u64>) {
+        self.it.insert_run(&run);
+    }
+
+    pub fn compact_skip(&mut self, run: Range<u64>) {
+        self.it.compact_skip(&run);
+    }
+
+    pub fn remove(&mut self, run: Range<u64>) {
+        self.it.remove(&run);
+    }
+
+    pub fn fold_below(&mut self, floor: u64, judged: Option<&[Range<u64>]>) {
+        match judged {
+            Some(judged) => self.it.fold_below(floor, Some(&cover_of(judged))),
+            None => self.it.fold_below(floor, None),
+        }
+    }
+
+    pub fn reopen(&mut self, judged: &[Range<u64>]) {
+        self.it.reopen(&cover_of(judged));
+    }
+
+    pub fn settle_below(&mut self, floor: u64) {
+        self.it.settle_below(floor);
+    }
+
+    pub fn pass_below(&mut self, floor: u64) {
+        self.it.pass_below(floor);
+    }
+
+    pub fn forget_below(&mut self, floor: u64) {
+        self.it.forget_below(floor);
+    }
+
+    pub fn contains(&self, key: u64) -> bool {
+        self.it.contains(key)
+    }
+
+    pub fn is_unjudged(&self, key: u64) -> bool {
+        self.it.is_unjudged(key)
+    }
+
+    pub fn floor(&self) -> u64 {
+        self.it.floor()
+    }
+
+    pub fn runs(&self) -> usize {
+        self.it.runs()
+    }
+
+    pub fn end(&self) -> Option<u64> {
+        self.it.end()
+    }
+
+    pub fn above_gap(&self) -> Option<u64> {
+        self.it.above_gap()
+    }
+
+    pub fn unreported(&self) -> Range<u64> {
+        self.it.unreported()
+    }
+
+    pub fn covers(&self, run: Range<u64>) -> bool {
+        self.it.covers(&run)
+    }
+
+    pub fn judged(&self, run: Range<u64>) -> bool {
+        self.it.judged(&run)
+    }
+
+    pub fn gaps(&self, run: Range<u64>) -> Vec<Range<u64>> {
+        self.it.gaps(&run)
+    }
+
+    pub fn gaps_in_both(&self, other: &Handed, run: Range<u64>) -> Vec<Range<u64>> {
+        Delivered::gaps_in_all(&[&self.it, &other.it], run)
+    }
+
+    pub fn count_runs_in(&self, run: Range<u64>, limit: usize) -> usize {
+        self.it.count_runs_in(&run, limit)
+    }
+
+    pub fn settled_run_end(&self, key: u64) -> Option<u64> {
+        self.it.settled_run_end(key)
+    }
+
+    pub fn next_settled_from(&self, key: u64) -> Option<u64> {
+        self.it.next_settled_from(key)
+    }
+
+    pub fn next_unjudged(&self, key: u64) -> Option<Range<u64>> {
+        self.it.next_unjudged(key)
+    }
+
+    pub fn last_before(&self, key: u64) -> Option<u64> {
+        self.it.last_before(key)
+    }
+
+    pub fn gap_before(&self, key: u64) -> Option<Range<u64>> {
+        self.it.gap_before(key)
+    }
+
+    pub fn gap_after(&self, key: u64) -> Option<Range<u64>> {
+        self.it.gap_after(key)
+    }
+
+    pub fn run_end(&self, key: u64) -> Option<u64> {
+        self.it.run_end(key)
+    }
+
+    pub fn next_from(&self, key: u64) -> Option<u64> {
+        self.it.next_from(key)
+    }
+}
+
+/// The groups that were stale.
+#[derive(Drop)]
+pub struct Stale {
+    it: Skipped,
+}
+
+impl Stale {
+    pub fn new() -> Stale {
+        Stale { it: Skipped::new() }
+    }
+
+    pub fn insert(&mut self, key: u64, budget: Duration) {
+        self.it.insert(key, budget);
+    }
+
+    pub fn forward(&mut self, parent: &mut Stale, delivered: &Handed) {
+        self.it.forward(&mut parent.it, &delivered.it);
+    }
+
+    pub fn remove(&mut self, key: u64) {
+        self.it.remove(key);
+    }
+
+    pub fn release(&mut self, key: u64) {
+        self.it.release(key);
+    }
+
+    pub fn take_released(&mut self) -> Vec<Range<u64>> {
+        all_of(&self.it.take_released())
+    }
+
+    pub fn widened(&mut self, widest: Duration, runs: &[(Range<u64>, Duration)]) -> Vec<Range<u64>> {
+        self.it.widened(&budget_of(widest, runs))
+    }
+
+    pub fn forget(&mut self, run: Range<u64>) {
+        self.it.forget(&run);
+    }
+
+    pub fn widens(&self, key: u64, budget: Duration) -> bool {
+        self.it.widens(key, budget)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.it.is_empty()
+    }
+
+    pub fn gaps(&self, run: Range<u64>) -> Vec<Range<u64>> {
+        self.it.gaps(&run)
+    }
+
+    pub fn run_end(&self, key: u64) -> Option<u64> {
+        self.it.run_end(key)
+    }
+
+    pub fn next_from(&self, key: u64) -> Option<u64> {
+        self.it.next_from(key)
+    }
+
+    pub fn runs(&self) -> usize {
+        self.it.runs()
+    }
+}
+
+/// A pool that has nothing else in it.
+#[derive(Drop)]
+struct Capacity {
+    target: u64,
+}
+
+impl Pool for Capacity {
+    fn accrue(&self, account: &Account, written: u64) -> Option<u64> {
+        accrue(written, account.used(), self.target)
+    }
+}
+
+/// The skips that copies of a track declared.
+#[derive(Drop)]
+pub struct Declared {
+    it: Skips,
+    account: Account,
+    pool: Capacity,
+}
+
+impl Declared {
+    pub fn new(capacity: u64) -> Declared {
+        Declared { it: Skips::new(), account: Account::new(u64::MAX), pool: Capacity { target: capacity } }
+    }
+
+    pub fn learn(&mut self, runs: &[Range<u64>]) {
+        self.it.learn(&set_of(runs), &mut self.account, &self.pool);
+    }
+
+    pub fn used(&self) -> u64 {
+        self.account.used()
+    }
+
+    pub fn hole_end(&self, key: u64) -> Option<u64> {
+        self.it.hole_end(key)
+    }
+
+    pub fn skipped_in(&self, groups: Range<u64>) -> Vec<Range<u64>> {
+        all_of(&self.it.skipped_in(&groups))
+    }
+
+    pub fn skipped_below(&self, key: u64) -> u64 {
+        self.it.skipped_below(key)
+    }
+
+    pub fn since(&self, seen: &mut u64, all: bool, span: Range<u64>) -> Vec<Range<u64>> {
+        all_of(&self.it.since(seen, all, &span))
+    }
+
+    pub fn held(&self, run: Range<u64>) -> Option<Range<u64>> {
+        self.it.held(&run)
+    }
+}
+
+/// The bill of the only reader of a track, in a pool for one byte, so that what it owes stands.
+#[derive(Drop)]
+struct Only {
+    bytes: u64,
+    debt: u64,
+}
+
+impl Only {
+    fn over(&self) -> u64 {
+        self.bytes.saturating_sub(1)
+    }
+}
+
+impl Bill for Only {
+    fn set(&mut self, bytes: u64) {
+        self.debt = self.debt.saturating_sub(self.bytes.saturating_sub(bytes));
+        self.bytes = bytes;
+    }
+
+    fn owes(&mut self) -> bool {
+        if self.over() == 0 {
+            self.debt = 0;
+        }
+        self.debt > 0
+    }
+}
+
+/// The groups that a reader misses.
+#[derive(Drop)]
+struct Misses {
+    given_up: RangeSet,
+    asked: RangeSet,
+}
+
+impl Beside for Misses {
+    fn runs(&self) -> u64 {
+        (self.given_up.len() as u64).saturating_add(self.asked.len() as u64)
+    }
+
+    fn given_up_end(&self, key: u64) -> Option<u64> {
+        Some(self.given_up.get(key)?.end)
+    }
+
+    fn next_held(&self, key: u64) -> Option<u64> {
+        let given_up = match self.given_up.overlapping(&(key..u64::MAX)).next() {
+            Some(run) => run.start.max(key),
+            None => u64::MAX,
+        };
+        let next = self.next_open(key).unwrap_or(u64::MAX).min(given_up);
+        if next == u64::MAX { None } else { Some(next) }
+    }
+
+    fn next_open(&self, key: u64) -> Option<u64> {
+        Some(self.asked.overlapping(&(key..u64::MAX)).next()?.start.max(key))
+    }
+
+    fn open_end(&self, key: u64) -> Option<u64> {
+        Some(self.asked.get(key)?.end)
+    }
+
+    fn forget(&mut self, folded: &Range<u64>) {
+        self.given_up.remove(folded);
+        self.asked.remove(folded);
+    }
+}
+
+#[derive(Drop)]
+struct Holes {
+    runs: RangeSet,
+}
+
+impl Skipping for Holes {
+    fn skip_end(&self, key: u64) -> Option<u64> {
+        Some(self.runs.get(key)?.end)
+    }
+}
+
+/// Why a group won't come.
+#[derive(Clone, Copy, Drop)]
+pub enum Why {
+    Skip,
+    Drop,
+    Old(Duration),
+    Superseded,
+}
+
+fn hole_of(why: Why) -> Hole {
+    match why {
+        Why::Skip => Hole::Skip,
+        Why::Drop => Hole::missed(None),
+        Why::Old(budget) => Hole::missed(Some(budget)).capped(Some(9)),
+        Why::Superseded => Hole::superseded(),
+    }
+}
+
+/// A number for each, and the budget.
+fn code(hole: Hole) -> (u8, Option<Duration>) {
+    let code = match hole {
+        Hole::Skip => 1,
+        Hole::Drop => 2,
+        Hole::Old { .. } => 3,
+    };
+    (code, hole.stale_budget())
+}
+
+/// Where a reader is when it settles its record.
+#[derive(Clone, Copy, Drop)]
+pub struct Stands {
+    pub from: u64,
+    pub handed: Option<u64>,
+    pub held: Option<u64>,
+    pub reports: bool,
+    pub placed: bool,
+}
+
+/// A reader's record, and what it is settled with.
+#[derive(Drop)]
+pub struct Reader {
+    it: Record,
+    bill: Only,
+    misses: Misses,
+    skips: Holes,
+    ranges: Cover,
+}
+
+impl Reader {
+    pub fn new() -> Reader {
+        Reader {
+            it: Record::new(),
+            bill: Only { bytes: 0, debt: 0 },
+            misses: Misses { given_up: RangeSet::new(), asked: RangeSet::new() },
+            skips: Holes { runs: RangeSet::new() },
+            ranges: Cover::new(),
+        }
+    }
+
+    /// Moves the ranges. Others that hold the same keys are the same.
+    pub fn moves(&mut self, runs: &[Range<u64>]) {
+        self.ranges = cover_of(runs);
+    }
+
+    pub fn hands_out(&mut self, key: u64) -> bool {
+        self.it.delivered.insert(key)
+    }
+
+    pub fn folds_below(&mut self, floor: u64) {
+        self.it.delivered.fold_below(floor, Some(&self.ranges));
+    }
+
+    pub fn is_stale(&mut self, key: u64, budget: Duration) {
+        self.it.skipped.insert(key, budget);
+        self.it.written_off.insert(&(key..key.saturating_add(1)));
+    }
+
+    pub fn gives_up(&mut self, run: Range<u64>, why: Why, received: bool) {
+        self.it.pending.insert(&run, Pending { hole: hole_of(why), received });
+    }
+
+    pub fn misses(&mut self, run: Range<u64>, asked: bool) {
+        if asked {
+            self.misses.asked.insert(&run);
+        } else {
+            self.misses.given_up.insert(&run);
+        }
+    }
+
+    pub fn declares(&mut self, run: Range<u64>) {
+        self.skips.runs.insert(&run);
+    }
+
+    pub fn report(&mut self, run: Range<u64>, why: Why, withdrawable: bool) -> Option<Range<u64>> {
+        self.it.report(&run, hole_of(why), withdrawable)
+    }
+
+    pub fn next_pending(&mut self, withdrawable: bool) -> Option<(Range<u64>, (u8, Option<Duration>))> {
+        let (run, hole) = self.it.next_pending(withdrawable)?;
+        Some((run, code(hole)))
+    }
+
+    pub fn tell(&mut self, run: Range<u64>, stale: Option<Duration>) {
+        self.it.tell(
+            &run,
+            match stale {
+                Some(budget) => Report::Stale(budget),
+                None => Report::Final,
+            },
+        );
+    }
+
+    pub fn untell(&mut self, run: Range<u64>) {
+        self.it.untell(&run);
+    }
+
+    pub fn rejudge(&mut self, widest: Duration, runs: &[(Range<u64>, Duration)], withdrawable: bool) -> Vec<Range<u64>> {
+        all_of(&self.it.rejudge(&budget_of(widest, runs), withdrawable))
+    }
+
+    /// The track leaves this much to its reader.
+    pub fn owe(&mut self, debt: u64) {
+        let most = self.bill.bytes.min(self.bill.over()).saturating_sub(self.bill.debt);
+        self.bill.debt = self.bill.debt.saturating_add(debt.min(most));
+    }
+
+    pub fn settle(&mut self, stands: Stands, silent: bool) {
+        let standing = Standing {
+            from: stands.from,
+            handed: stands.handed,
+            held: stands.held,
+            ranges: if stands.placed { Some(&self.ranges) } else { None },
+            reports: stands.reports,
+        };
+        let skips = if silent { Some(&self.skips) } else { None };
+        self.it.settle(&mut self.bill, &mut self.misses, standing, skips);
+    }
+
+    pub fn billed(&self) -> u64 {
+        self.bill.bytes
+    }
+
+    pub fn runs(&self) -> u64 {
+        self.it.runs()
+    }
+
+    pub fn takes_rescan(&mut self) -> bool {
+        std::mem::replace(&mut self.it.rescan, false)
+    }
+
+    pub fn has_stale(&self, withdrawable: bool) -> bool {
+        self.it.has_stale(withdrawable)
+    }
+
+    pub fn told(&self, key: u64) -> bool {
+        self.it.told(key)
+    }
+
+    pub fn folded(&self, key: u64) -> bool {
+        self.it.folded(key)
+    }
+
+    pub fn untold(&self, run: Range<u64>) -> Vec<Range<u64>> {
+        all_of(&self.it.untold(&run))
+    }
+
+    pub fn first_untold(&self, run: Range<u64>) -> Option<Range<u64>> {
+        self.it.first_untold(&run)
+    }
+
+    pub fn undelivered(&self, run: Range<u64>) -> Vec<Range<u64>> {
+        self.it.delivered.gaps(&run)
+    }
+
+    pub fn unskipped(&self, run: Range<u64>) -> Vec<Range<u64>> {
+        self.it.skipped.gaps(&run)
+    }
+
+    pub fn written_off(&self) -> Vec<Range<u64>> {
+        all_of(&self.it.written_off)
+    }
+
+    pub fn missed(&self) -> Vec<Range<u64>> {
+        let mut all = all_of(&self.misses.given_up);
+        all.append(&mut all_of(&self.misses.asked));
+        all
+    }
+
+    pub fn pending(&self) -> Vec<(Range<u64>, (u8, Option<Duration>), bool)> {
+        let mut all = Vec::new();
+        for (run, pending) in self.it.pending.iter() {
+            all.push((run, code(pending.hole), pending.received));
+        }
+        all
+    }
+
+    pub fn reported(&self) -> Vec<(Range<u64>, Option<Duration>)> {
+        let mut all = Vec::new();
+        for (run, report) in self.it.reported.iter() {
+            all.push((
+                run,
+                match *report {
+                    Report::Final => None,
+                    Report::Stale(budget) => Some(budget),
+                },
+            ));
+        }
+        all
+    }
+}
+
+// ---- moq_pace
+
+/// A task is parked while its number is the last that its place had.
+#[derive(Drop)]
+struct Tasks {
+    rounds: [u64; 8],
+}
+
+impl Tasks {
+    fn waiter(&self, task: u8) -> u64 {
+        self.rounds[(task % 8) as usize].wrapping_mul(8).wrapping_add((task % 8) as u64)
+    }
+}
+
+impl Waiting<u64> for Tasks {
+    fn is_parked(&self, waiter: &u64) -> bool {
+        self.waiter((*waiter % 8) as u8) == *waiter
+    }
+}
+
+/// The parked reads of a track, by 8 tasks.
+#[derive(Drop)]
+pub struct Parked {
+    it: Wakes<u64>,
+    tasks: Tasks,
+}
+
+impl Parked {
+    pub fn new() -> Parked {
+        Parked { it: Wakes::new(), tasks: Tasks { rounds: [0; 8] } }
+    }
+
+    /// The task's reads all go, without a word.
+    pub fn leave(&mut self, task: u8) {
+        let round = &mut self.tasks.rounds[(task % 8) as usize];
+        *round = round.wrapping_add(1);
+    }
+
+    /// Which tasks are woken, as bits.
+    fn woken(&self, waiters: Vec<u64>) -> u64 {
+        let mut tasks = 0;
+        for waiter in waiters {
+            if self.tasks.is_parked(&waiter) {
+                tasks |= 1_u64 << (waiter % 8);
+            }
+        }
+        tasks
+    }
+
+    pub fn presented(&mut self, micros: u64) -> u64 {
+        let woken = self.it.presented(Timestamp::from_micros(micros).unwrap_or(Timestamp::unscaled(0)));
+        self.woken(woken)
+    }
+
+    pub fn watch_deadline(&mut self, micros: u64, budget: Duration, task: u8) {
+        let reach = Timestamp::from_micros(micros).unwrap_or(Timestamp::unscaled(0));
+        self.it.watch_deadline(reach, budget, self.tasks.waiter(task), &self.tasks);
+    }
+
+    pub fn watch_wall(&mut self, at: Instant, task: u8) -> bool {
+        self.it.watch_wall(at, self.tasks.waiter(task), &self.tasks)
+    }
+
+    pub fn armed(&self) -> Option<Instant> {
+        self.it.armed()
+    }
+
+    pub fn release_wall(&mut self, now: Instant) -> u64 {
+        let woken = self.it.release_wall(now);
+        self.woken(woken)
+    }
+
+    pub fn watch_landing(&mut self, key: u64, task: u8) -> bool {
+        self.it.watch_landing(key, self.tasks.waiter(task))
+    }
+
+    pub fn watch_held(&mut self, key: u64, task: u8) {
+        self.it.watch_held(key, self.tasks.waiter(task), &self.tasks);
+    }
+
+    pub fn watch_arrival(&mut self, key: u64, task: u8) {
+        self.it.watch_arrival(key, self.tasks.waiter(task), &self.tasks);
+    }
+
+    pub fn arrived(&mut self, first: u64, last: u64) -> u64 {
+        let woken = self.it.arrived(first, last);
+        self.woken(woken)
+    }
+
+    pub fn landed(&mut self, below: Option<u64>, key: u64, oldest: u64) -> u64 {
+        let woken = self.it.landed(below, key, oldest);
+        self.woken(woken)
+    }
+
+    pub fn wake_all(&mut self) -> u64 {
+        let woken = self.it.wake_all();
+        self.woken(woken)
+    }
+
+    pub fn indexed(&self) -> (usize, usize) {
+        self.it.indexed()
+    }
+}
+
+/// How far the writer of a group is ahead of its 4 readers.
+#[derive(Drop)]
+pub struct Group {
+    it: Pace<u8>,
+    readers: [Option<u64>; 4],
+}
+
+impl Group {
+    pub fn new() -> Group {
+        Group { it: Pace::new(false), readers: [None; 4] }
+    }
+
+    pub fn join(&mut self, reader: u8, at: usize, tick: u64) {
+        self.leave(reader);
+        self.readers[(reader % 4) as usize] = self.it.join(at as u64, tick);
+    }
+
+    pub fn leave(&mut self, reader: u8) {
+        if let Some(key) = self.readers[(reader % 4) as usize] {
+            self.it.leave(key);
+        }
+        self.readers[(reader % 4) as usize] = None;
+    }
+
+    pub fn at(&mut self, reader: u8, at: usize) {
+        if let Some(key) = self.readers[(reader % 4) as usize] {
+            self.it.at(key, at as u64);
+        }
+    }
+
+    pub fn refresh(&mut self, reader: u8, tick: u64) -> Option<u64> {
+        let key = self.readers[(reader % 4) as usize]?;
+        let last = self.it.refreshed(key);
+        self.it.refresh(key, tick);
+        last
+    }
+
+    pub fn slowest(&mut self) -> Option<u64> {
+        self.it.slowest()
+    }
+
+    /// Whether the writer is woken.
+    pub fn took(&mut self, end: u64) -> bool {
+        self.it.took(end).writer.is_some()
+    }
+
+    pub fn took_committed(&mut self) -> bool {
+        self.it.took_committed().writer.is_some()
+    }
+
+    pub fn commit(&mut self, cost: u64) -> u64 {
+        self.it.commit(cost).0
+    }
+
+    pub fn shed(&mut self, end: u64) -> bool {
+        self.it.shed(end).writer.is_some()
+    }
+
+    pub fn park(&mut self) -> u64 {
+        self.it.park(1)
+    }
+
+    pub fn written(&self) -> u64 {
+        self.it.written()
+    }
+
+    pub fn read(&self) -> u64 {
+        self.it.read()
+    }
+
+    pub fn ahead(&self, partial: u64, window: u64) -> bool {
+        self.it.ahead(partial, window)
+    }
+
+    pub fn room(&self, partial: u64, window: u64, owed: bool) -> Option<u64> {
+        self.it.room(partial, window, owed)
+    }
+
+    pub fn paces(&mut self, window: u64) -> (bool, u64) {
+        let before = (self.it.paces(), self.it.window());
+        self.it.start(false);
+        self.it.pace_at(window);
+        before
+    }
+}
+
+pub fn receive_window(stream: Option<u64>, connection: Option<u64>) -> u64 {
+    match stream {
+        Some(stream) => moq_pace::pace::window(Some(ReceiveWindow { stream, connection })),
+        None => moq_pace::pace::window(None),
+    }
+}
+
+/// What a run costs in a record and in the skips, how far a local writer goes ahead, and the sizes of the codec's buffers.
+pub fn constants() -> [u64; 5] {
+    [
+        moq_record::record::RUN_OVERHEAD,
+        moq_record::skips::RUN_OVERHEAD,
+        moq_pace::pace::LOCAL,
+        moq_data::flate::SEGMENT as u64,
+        moq_data::flate::CHUNK as u64,
+    ]
+}
+
+pub fn bound(len: u64) -> u64 {
+    moq_data::flate::bound(len)
+}
+
+/// `EPOCH` is the start of 2020.
+pub fn offset(unix: Duration, jitter: Duration) -> Duration {
+    moq_data::clock::offset(unix.checked_sub(Duration::from_secs(1_577_836_800)), jitter)
+}
+
+pub fn instant(nanos: u64) -> Instant {
+    Instant::from_nanos(nanos)
+}
+
+pub fn nanos(at: Instant) -> u64 {
+    at.to_nanos()
+}

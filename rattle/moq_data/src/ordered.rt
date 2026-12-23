@@ -91,6 +91,11 @@ impl<K: Hash + Eq + Clone + ExactClone + Drop, V: Drop> Ordered<K, V> {
         }
     }
 
+    /// Goes over the entries, from the front.
+    pub fn walk(&self) -> Walk<'_, K, V> {
+        Walk { chain: &self.chain, node: self.chain.front() }
+    }
+
     pub fn remove<Q: HashQuery + Eq + Hash>(&mut self, key: Q) -> Option<V>
     where
         K: HashKey<Q>,
@@ -118,5 +123,23 @@ impl<K: Hash + Eq + Clone + ExactClone + Drop, V: Drop> Ordered<K, V> {
         let (key, value) = self.chain.take(node);
         self.index.remove(&key);
         (key.key, value)
+    }
+}
+
+/// Where a walk over the entries is.
+#[derive_where(Drop)]
+pub struct Walk<'a, K, V> {
+    chain: &'a Chain<(Tagged<K>, V)>,
+    /// The next one.
+    node: Option<usize>,
+}
+
+impl<'a, K: Drop, V: Drop> Walk<'a, K, V> {
+    /// There are as many as the map's `len`.
+    pub fn next(&mut self) -> Option<(&'a K, &'a V)> {
+        let (entry, next) = self.chain.look(self.node?)?;
+        self.node = next;
+        let (key, value) = entry;
+        Some((&key.key, value))
     }
 }

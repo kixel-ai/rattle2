@@ -182,7 +182,7 @@ impl Pieces {
             }
             if let Some(chunk) = self.chunks.pop_front() {
                 let Chunk { offset: _, piece } = chunk;
-                self.slab.release(piece);
+                self.slab.release_and_free(piece);
             }
         }
         // A stream that waits for more has no memory.
@@ -209,7 +209,7 @@ impl Pieces {
             if let Some(chunk) = self.chunks.pop_back() {
                 let Chunk { offset: _, piece } = chunk;
                 count += piece.len() as u64;
-                self.slab.release(piece);
+                self.slab.release_and_free(piece);
             }
         }
         self.slab.trim();

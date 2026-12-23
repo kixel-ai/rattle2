@@ -472,7 +472,7 @@ pieces-impl-Pieces-skip-skip-preserved known =
         let new = known.after-match-pop_front.self-slab.slabs in
         let freed : Freed slabs new one.piece =
           subst (λ (it : store-StreamSlab). Freed slabs it.slabs one.piece) (sym way.self-slab-is)
-            (subst (λ (it : pieces-Chunk). Freed slabs way.borrow-release.new.slabs it.piece) is way.release.ensures.keeps) in
+            (subst (λ (it : pieces-Chunk). Freed slabs way.borrow-release_and_free.new.slabs it.piece) is way.release_and_free.ensures.keeps) in
         let done = take_at slabs new chunks 0 one first.0 (freed (λ _. 0)) was.kept in
         let before = spans_first slabs chunks one first.0 in
         record {
@@ -707,7 +707,7 @@ pieces-impl-Pieces-cut-cut-preserved known =
         let new = known.after-match-pop_back.self-slab.slabs in
         let freed : Freed slabs new one.piece =
           subst (λ (it : store-StreamSlab). Freed slabs it.slabs one.piece) (sym way.self-slab-is)
-            (subst (λ (it : pieces-Chunk). Freed slabs way.borrow-release.new.slabs it.piece) is way.release.ensures.keeps) in
+            (subst (λ (it : pieces-Chunk). Freed slabs way.borrow-release_and_free.new.slabs it.piece) is way.release_and_free.ensures.keeps) in
         let done = take_at slabs new chunks i one last.0 (freed (λ _. 0)) was.kept in
         let rest : known.borrow-pop_back.new ≡ take i chunks ++ drop (suc i) chunks =
           known.pop_back.ensures.rest ∙ ap (λ (it : Chunks). take (length it - 1) it) same

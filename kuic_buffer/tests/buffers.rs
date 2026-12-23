@@ -266,3 +266,33 @@ fn idle_streams_free_their_slabs() {
     sender.ack(0..60_000);
     assert!(sender.allocated() <= 4096, "{}", sender.allocated());
 }
+
+/// A busy stream may never be empty, so what the peer has must not wait for that.
+#[test]
+fn busy_streams_free_their_slabs() {
+    let len = if cfg!(miri) { 40_000 } else { 4_000_000 };
+    let bytes = vec![1; len as usize];
+    let mut sender = SendBuffer::new();
+    sender.write(&bytes);
+    while sender.has_unsent_data() {
+        sender.poll_transmit(1200);
+    }
+    assert!(sender.allocated() >= len);
+    sender.ack(0..len - 100);
+    assert_eq!(sender.buffered(), 100);
+    // The one with the rest, and one to use again.
+    assert!(sender.allocated() <= 2 * 4096, "{}", sender.allocated());
+
+    let mut assembler = Assembler::new(len);
+    assert!(assembler.insert(0, &bytes));
+    let most = assembler.allocated();
+    while assembler.buffered() > 100 {
+        let next = assembler.buffered() - 100;
+        assert!(assembler.read(next as usize).is_some());
+    }
+    assert!(
+        assembler.allocated() <= most.div_ceil(4),
+        "{}",
+        assembler.allocated()
+    );
+}

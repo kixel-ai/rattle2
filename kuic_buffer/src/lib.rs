@@ -105,7 +105,7 @@ impl SendBuffer {
         Self(kuic_buffer::SendBuffer::new())
     }
 
-    /// Adds bytes at the end, and returns how many. Fewer only at a stream's most, 2^62 - 1.
+    /// Adds bytes at the end, and returns how many. It stops early only if the stream would reach 2^62.
     pub fn write(&mut self, bytes: &[u8]) -> usize {
         self.0.write(bytes)
     }

@@ -272,6 +272,12 @@ public_fn "slab::store::impl-StreamSlab::release" {
     parameter "SliceRef" "slab::store::SliceRef"
     clause "ensures"
 }
+public_fn "slab::store::impl-StreamSlab::release_and_free" {
+    on "StreamSlab" "slab::store::StreamSlab"
+    receiver "&mut self" "slab::store::StreamSlab"
+    parameter "SliceRef" "slab::store::SliceRef"
+    clause "ensures"
+}
 public_fn "slab::store::impl-StreamSlab::tail" {
     on "StreamSlab" "slab::store::StreamSlab"
     receiver "&mut self" "slab::store::StreamSlab"

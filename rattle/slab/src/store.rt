@@ -295,6 +295,21 @@ impl StreamSlab {
         }
     }
 
+    /// The same, but of the slabs that wait to be used again only one keeps its bytes. For a store whose use comes and goes.
+    #[total]
+    pub fn release_and_free(&mut self, piece: SliceRef)
+        ensures keeps {
+            (lost others : _) → specs.Accounts self.old.slabs lost (piece ∷ others)
+            → specs.Accounts self.new.slabs lost others × specs.Unmoved self.old.slabs self.new.slabs others
+        }
+    {
+        self.release(piece);
+        // `reuse` takes the last one first.
+        let Some(before) = self.free.len().checked_sub(2) else { return };
+        let Some(index) = self.free.get(before).copied() else { return };
+        self.discard(index);
+    }
+
     #[total]
     fn forget_tail(&mut self, index: u32)
         ensures slabs { self.new.slabs ≡ self.old.slabs }
@@ -354,15 +369,25 @@ impl StreamSlab {
     {
         self.free = Vec::new();
         'slabs: for index in 0..u32::try_from(self.slabs.len()).unwrap_or(u32::MAX) {
-            if let Some(slab) = self.slabs.get_mut(index as usize) {
-                if slab.readers == 0 {
-                    slab.bytes = Vec::new();
-                    slab.published = 0;
-                    self.leave(index);
-                    self.free.push(index);
-                }
+            if self.discard(index) {
+                self.free.push(index);
             }
         }
+    }
+
+    /// Frees the bytes of this slab. False if it has readers.
+    #[total]
+    fn discard(&mut self, index: u32) -> bool
+        ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
+    {
+        let Some(slab) = self.slabs.get_mut(index as usize) else { return false };
+        if slab.readers != 0 {
+            return false;
+        }
+        slab.bytes = Vec::new();
+        slab.published = 0;
+        self.leave(index);
+        true
     }
 
     /// No lane or tail has this slab from now on.

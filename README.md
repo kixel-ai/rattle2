@@ -393,7 +393,7 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
 | **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame with its header fits in the packet | **Proven** |
 | A peer's gaps make at most 2,048 pieces, and then one window of cells | **Proven** |
-| All that takes at most four windows of memory and 8 slabs, and an idle stream at most one slab | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
+| All that takes at most four windows of memory and 8 slabs, an idle stream at most one slab, and a slab is freed once its bytes are gone, but for one to use again | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just kuic-buffer` on 300,000 random inputs of each kind |
 | [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
 

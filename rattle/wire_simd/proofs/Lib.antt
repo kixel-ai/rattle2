@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+
+pub mod Masks
+pub mod Slices
+pub mod Varints
+
+pub ruleset default_tactic = (auto, lanes)

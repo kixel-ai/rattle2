@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌≤◌
+from Rattle.wire_simd.crate.given use scalar-mask-given, scalar-read_varints-given, vectors-mask-given, vectors-read_varints-given
+from Rattle.wire_simd.specs use ReadsVarints, masked
+from native.List use drop, length, take
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- What has been read so far.
+abbrev pub Reading : (bytes old new : List ℕ) (count used : ℕ) → Type 0
+Reading bytes old new count used =
+    (length new ≡ length old) × (count ≤ length new) × (used ≤ length bytes)
+    × ReadsVarints (take used bytes) (take count new)
+
+abbrev pub scalar-read_varints {𝓁} : scalar-read_varints-given {𝓁, _}
+scalar-read_varints = record {
+  read = λ now. Reading now.bytes.now now.args.values.old now.values.old now.count now.used;
+  read-measure = λ now. length now.values - now.count;
+}
+
+abbrev pub vectors-read_varints {𝓁} : vectors-read_varints-given {𝓁, _}
+vectors-read_varints = record {
+  read = λ now. Reading now.bytes.now now.args.values.old now.values.old now.count now.used;
+  read-measure = λ now. length now.values - now.count;
+}
+
+-- What is masked before place `at`, and is still to be masked after it.
+abbrev pub Masking : (key old new : List ℕ) (start at : ℕ) → Type 0
+Masking key old new start at =
+    (start ≤ at) × (at ≤ length new) × (take at new ++ masked key at (drop at new) ≡ take start old ++ masked key start (drop start old))
+
+abbrev pub scalar-mask {𝓁} : scalar-mask-given {𝓁, _}
+scalar-mask = record {
+  mask = λ now. Masking now.key now.args.bytes.old now.bytes.old now.args.at now.at;
+  mask-measure = λ now. length now.bytes - now.at;
+}
+
+abbrev pub vectors-mask {𝓁} : vectors-mask-given {𝓁, _}
+vectors-mask = record {
+  mask = λ now. (now.at % 4 ≡ 0) × Masking now.key now.args.bytes.old now.bytes.old 0 now.at;
+  mask-measure = λ now. length now.bytes - now.at;
+}

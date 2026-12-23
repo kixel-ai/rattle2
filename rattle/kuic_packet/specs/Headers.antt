@@ -1,0 +1,100 @@
+-- Where a header's parts are.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_packet.types use
+    decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub has_number : Protected → Bool
+has_number (Protected.Initial _ _ _ _ _ _) = true
+has_number (Protected.Handshake _ _ _ _) = true
+has_number (Protected.Retry _ _ _) = false
+has_number (Protected.Short _ _) = true
+has_number (Protected.VersionNegotiate _ _ _) = false
+
+-- The token is among what was read.
+abbrev pub token_end : Protected → ℕ
+token_end (Protected.Initial _ _ at len _ _) = at + len
+token_end (Protected.Handshake _ _ _ _) = 0
+token_end (Protected.Retry _ _ _) = 0
+token_end (Protected.Short _ _) = 0
+token_end (Protected.VersionNegotiate _ _ _) = 0
+
+abbrev pub read_token_end : Option Protected → ℕ
+read_token_end none = 0
+read_token_end (some header) = token_end header
+
+abbrev pub header_token_end : Header → ℕ
+header_token_end (Header.Initial _ _ at len _ _) = at + len
+header_token_end (Header.Handshake _ _ _ _) = 0
+header_token_end (Header.Retry _ _ _) = 0
+header_token_end (Header.Short _ _ _ _) = 0
+header_token_end (Header.VersionNegotiate _ _ _) = 0
+
+abbrev pub number_of : Header → Option PacketNumber
+number_of (Header.Initial _ _ _ _ number _) = some number
+number_of (Header.Handshake _ _ number _) = some number
+number_of (Header.Retry _ _ _) = none
+number_of (Header.Short _ _ _ number) = some number
+number_of (Header.VersionNegotiate _ _ _) = none
+
+-- How many bytes the Length takes, which a short header doesn't have.
+abbrev pub length_size : Header → (most : ℕ) → ℕ
+length_size (Header.Initial _ _ _ _ _ _) most = cond (ltb most (2 ^ 14)) 2 4
+length_size (Header.Handshake _ _ _ _) most = cond (ltb most (2 ^ 14)) 2 4
+length_size (Header.Retry _ _ _) _ = 0
+length_size (Header.Short _ _ _ _) _ = 0
+length_size (Header.VersionNegotiate _ _ _) _ = 0
+
+abbrev pub NumberFits : (header_len : ℕ) → Option (ℕ × ℕ) → Type 0
+NumberFits _ none = Unit {0}
+NumberFits header_len (some number) =
+    (1 ≤ number.0) × (number.0 ≤ 4) × (number.0 + number.1 ≤ header_len)
+    × ((number.1 ≡ 0) ⊎ ((number.1 ≡ 2) ⊎ (number.1 ≡ 4)))
+
+-- The packet is long enough for the header's key to look at, and not too long for its Length.
+abbrev pub PacketFits : (header_len : ℕ) → Option (ℕ × ℕ) → (sample len : ℕ) → Type 0
+PacketFits _ none _ _ = Unit {0}
+PacketFits header_len (some number) sample len =
+    (header_len + 4 + sample ≤ len + number.0) × (header_len ≤ len)
+    × (number.1 ≡ 2 → len + number.0 < 2 ^ 14 + header_len)
+    × (number.1 ≡ 4 → len + number.0 < 2 ^ 30 + header_len)
+
+-- ---- What is written
+
+abbrev pub is_short : Header → Bool
+is_short (Header.Initial _ _ _ _ _ _) = false
+is_short (Header.Handshake _ _ _ _) = false
+is_short (Header.Retry _ _ _) = false
+is_short (Header.Short _ _ _ _) = true
+is_short (Header.VersionNegotiate _ _ _) = false
+
+abbrev pub cids : (dst src : List ℕ) → List ℕ
+cids dst src = (length dst ∷ dst) ++ (length src ∷ src)
+
+abbrev pub long : (low version : ℕ) (dst src : List ℕ) → List ℕ
+long low version dst src = (0xc0 + low) ∷ (big_endian 4 version ++ cids dst src)
+
+abbrev pub front : Header → (token : List ℕ) → List ℕ
+front (Header.Initial dst src _ _ number version) token =
+    long (number.len - 1) version dst src ++ (varint (length token) ++ token)
+front (Header.Handshake dst src number version) _ = long (0x20 + (number.len - 1)) version dst src
+front (Header.Retry dst src version) _ = long 0x30 version dst src
+front (Header.Short spin phase dst number) _ = (0x40 + cond phase 4 0 + cond spin 0x20 0 + (number.len - 1)) ∷ dst
+front (Header.VersionNegotiate random dst src) _ = (0x80 + random % 0x80) ∷ (big_endian 4 0 ++ cids dst src)
+
+-- The Length is written last, so there are zeros in its place.
+abbrev pub back : (short : Bool) → Option PacketNumber → (most : ℕ) → List ℕ
+back _ none _ = []
+back short (some number) most =
+    cond short [] (cond (ltb most (2 ^ 14)) [ 0, 0 ] [ 0, 0, 0, 0 ]) ++ big_endian number.len number.low
+
+abbrev pub header : Header → (token : List ℕ) → (most : ℕ) → List ℕ
+header it token most = front it token ++ back (is_short it) (number_of it) most

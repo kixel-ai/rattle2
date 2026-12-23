@@ -1,0 +1,303 @@
+//! Runs every parser on the same bytes, and gives all that they answer.
+//!
+//! `parity/mux` compiles this file as Rust, with moq-mux behind `api`. So the two run the same steps, and their answers have to
+//! be the same bytes.
+
+use crate::api;
+
+/// Bytes that say what to do.
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Script<'a> {
+    /// 0 at the end.
+    fn byte(&mut self) -> u8 {
+        let Some((first, rest)) = self.rest.split_first() else {
+            return 0;
+        };
+        self.rest = rest;
+        *first
+    }
+
+    /// Mostly small or at an edge, where mistakes are.
+    fn number(&mut self) -> u64 {
+        let byte = self.byte();
+        let small = (byte / 8) as u64;
+        match byte % 8 {
+            0 | 1 => small,
+            2 => (small + 1) * 1000,
+            3 => u64::MAX - small,
+            4 => (1_u64 << 61) - small,
+            5 => (1_u64 << (self.byte() % 64)).wrapping_sub(small % 3),
+            6 => (self.byte() as u64) * 256 + self.byte() as u64,
+            _ => {
+                let mut number: u64 = 0;
+                for _ in 0..8 {
+                    number = number.wrapping_mul(256).wrapping_add(self.byte() as u64);
+                }
+                number
+            }
+        }
+    }
+
+    /// The same, in 32 bits.
+    fn small(&mut self) -> u32 {
+        let number = self.number();
+        u32::try_from(number).unwrap_or(u32::MAX)
+    }
+
+    fn option(&mut self) -> Option<u64> {
+        if self.byte() % 4 == 0 {
+            None
+        } else {
+            Some(self.number())
+        }
+    }
+}
+
+fn put(out: &mut Vec<u8>, number: u64) {
+    out.extend_from_slice(&number.to_le_bytes());
+}
+
+fn put_option(out: &mut Vec<u8>, number: Option<u64>) {
+    match number {
+        Some(number) => {
+            out.push(1);
+            put(out, number);
+        }
+        None => out.push(0),
+    }
+}
+
+fn put_bool(out: &mut Vec<u8>, it: bool) {
+    out.push(if it { 1 } else { 0 });
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+fn put_result(out: &mut Vec<u8>, it: Result<Vec<u8>, u8>) {
+    match it {
+        Ok(bytes) => {
+            out.push(0);
+            put_bytes(out, bytes.as_slice());
+        }
+        Err(error) => out.push(error),
+    }
+}
+
+/// Each unit, and why they end if that is an error.
+fn put_units(out: &mut Vec<u8>, units: api::Units) {
+    put(out, units.all.len() as u64);
+    for it in units.all.iter() {
+        put_bytes(out, it.as_slice());
+    }
+    out.push(units.error);
+}
+
+fn front(data: &[u8], len: usize) -> &[u8] {
+    data.split_at(data.len().min(len)).0
+}
+
+/// Reads the bytes as Annex B and as length-prefixed units, and turns each into the other.
+pub fn annexb(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let size = (script.byte() % 6) as usize;
+    let header = (script.byte() % 4) as usize;
+    let sets = (script.byte() % 16) as usize;
+    let data = script.rest;
+    let mut out = Vec::new();
+    put_bool(&mut out, api::is_config_record(data));
+    if let Some(header) = data.first() {
+        out.extend_from_slice(&api::codecs(*header));
+    }
+    match api::after_start_code(data) {
+        Ok(it) => {
+            out.push(0);
+            put_option(&mut out, it.map(|it| it as u64));
+        }
+        Err(error) => out.push(error),
+    }
+    match api::find_start_code(data) {
+        Some((at, len)) => {
+            put(&mut out, at as u64);
+            put(&mut out, len as u64);
+        }
+        None => out.push(9),
+    }
+    put_units(&mut out, api::units(data, true));
+    put_units(&mut out, api::units(data, false));
+    put_units(&mut out, api::prefixed_units(data, size));
+    put_result(&mut out, api::from_length_prefixed(data, size, None));
+    let (sets, rest) = data.split_at(sets.min(data.len()));
+    put_result(&mut out, api::from_length_prefixed(rest, size, Some(sets)));
+    put_result(&mut out, api::to_length_prefixed(data));
+    match api::rbsp(data, header) {
+        Some(it) => put_bytes(&mut out, it.as_slice()),
+        None => out.push(9),
+    }
+    let rbsp = api::rbsp_prefix(data, header);
+    put_bytes(&mut out, rbsp.as_slice());
+    let messages = api::sei_messages(rbsp.as_slice());
+    put(&mut out, messages.len() as u64);
+    for it in messages.iter() {
+        put(&mut out, it.0 as u64);
+        put_bytes(&mut out, it.1.as_slice());
+    }
+    out
+}
+
+fn put_temporal_units(out: &mut Vec<u8>, units: Vec<api::Whole>) {
+    put(out, units.len() as u64);
+    for it in units.iter() {
+        put_bytes(out, it.bytes.as_slice());
+        put(out, it.at);
+        put_bool(out, it.is_keyframe);
+    }
+}
+
+/// Reads the bytes as AV1 units, whole and as a stream that comes in pieces.
+pub fn av1(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let piece = (script.byte() % 32) as usize + 1;
+    let known = script.byte() as usize;
+    let more = (script.byte() % 4) as usize;
+    let end = script.byte() % 16;
+    let data = script.rest;
+    let mut out = Vec::new();
+    put_bool(&mut out, api::is_av1c(data));
+    match api::find_sequence_header(data) {
+        Some(it) => put_bytes(&mut out, it.as_slice()),
+        None => out.push(9),
+    }
+    let known = front(data, known);
+    let (kind, start, last) = api::lead(known, known.len() + more);
+    out.push(kind);
+    put(&mut out, start as u64);
+    put(&mut out, last as u64);
+    let mut splitter = api::Splitter::new();
+    let mut rest = data;
+    let mut at: u8 = 0;
+    for _ in 0..40 {
+        if rest.is_empty() {
+            break;
+        }
+        let (now, later) = rest.split_at(piece.min(rest.len()));
+        rest = later;
+        match splitter.push(now, at as u64) {
+            Ok(units) => put_temporal_units(&mut out, units),
+            Err(error) => {
+                out.push(error);
+                splitter.reset();
+            }
+        }
+        at = at.wrapping_add(1);
+        if at == end {
+            splitter.reset();
+        } else if at == end / 2 {
+            put_temporal_units(&mut out, splitter.flush(at as u64));
+        }
+    }
+    put_temporal_units(&mut out, splitter.flush(200));
+    out
+}
+
+/// Reads the bytes as a fragment of MP4.
+pub fn fmp4(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let options = script.byte();
+    let scale = script.number().max(1);
+    let track = api::Track {
+        scale,
+        is_video: options % 2 == 0,
+        size: (script.byte() % 32) as u32,
+        duration: (script.byte() % 32) as u32,
+        flags: if options / 2 % 2 == 0 { 0 } else { 0x0101_0000 },
+    };
+    let shown = if options / 4 % 2 == 0 {
+        None
+    } else {
+        Some((script.number(), script.number().max(1)))
+    };
+    let data = script.rest;
+    let mut out = Vec::new();
+    match api::box_header(data) {
+        Ok(Some((kind, len, size))) => {
+            put(&mut out, kind as u64);
+            put(&mut out, len as u64);
+            put_option(&mut out, size);
+        }
+        Ok(None) => out.push(0),
+        Err(error) => out.push(error),
+    }
+    match api::fragment(data, shown, track) {
+        Ok(samples) => {
+            put(&mut out, samples.len() as u64);
+            for it in samples.iter() {
+                put_bytes(&mut out, it.bytes.as_slice());
+                put(&mut out, it.at);
+                put_option(&mut out, it.duration);
+                put_bool(&mut out, it.is_keyframe);
+            }
+        }
+        Err(error) => out.push(error),
+    }
+    out
+}
+
+/// Rescales and shifts timestamps, and applies an edit list.
+pub fn times(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    for _ in 0..3 {
+        let (value, scale, to) = (
+            script.number(),
+            script.number().max(1),
+            script.number().max(1),
+        );
+        put_option(&mut out, api::ticks(value, scale, to));
+        match api::exact_ticks(value, scale, to) {
+            Ok(it) => put(&mut out, it as u64),
+            Err(error) => out.push(error),
+        }
+        match api::shift(script.number().cast_signed(), value, scale) {
+            Ok(it) => put(&mut out, it),
+            Err(error) => out.push(error),
+        }
+    }
+    let (movie, media) = (script.small(), script.small());
+    let pre_skip = script.byte();
+    let pre_skip = if pre_skip % 2 == 0 {
+        None
+    } else {
+        Some(pre_skip as u16 * 32)
+    };
+    let mut entries = Vec::new();
+    for _ in 0..script.byte() % 4 {
+        let duration = script.number();
+        entries.push((duration, script.option(), script.byte() % 8 != 0));
+    }
+    match api::edit(entries.as_slice(), movie, media, pre_skip) {
+        Err(error) => out.push(error),
+        Ok((edit, problem)) => {
+            out.push(problem);
+            put(&mut out, edit.delay());
+            put_option(&mut out, edit.end());
+            for _ in 0..3 {
+                match edit.present(script.number()) {
+                    Ok(it) => put_option(&mut out, it),
+                    Err(_) => out.push(9),
+                }
+                match edit.decode(script.number().cast_signed()) {
+                    Ok(it) => put(&mut out, it.cast_unsigned()),
+                    Err(_) => out.push(9),
+                }
+            }
+        }
+    }
+    out
+}

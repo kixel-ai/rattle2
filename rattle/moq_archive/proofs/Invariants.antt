@@ -1,0 +1,158 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_archive.crate.given use
+    index-impl-Index-reconcile-given, index-impl-Skips-record-given, index-is_rising-given, index-lists-given, index-search-given,
+    index-take_runs-given, index-without-given, key-encode_segment-given, key-parse_id-given, key-put_digits-given, key-read-given, key-split-given, loader-find-given,
+    loader-first_queued-given, loader-oldest-given, table-decode-given, table-fit-given, table-frames-given, table-runs-given
+from Rattle.moq_archive.specs.Indexes use Over, Rising, Under, ends, has, newer, runs_cover
+from Rattle.rangemap.specs.Ranges use covers
+from Rattle.moq_archive.specs.Keys use digits, encoded, has_slash, place, read
+from Rattle.moq_archive.specs.Loads use held, is, queued, total
+from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, after, entries_end, runs_end
+from RattleOwnership.References use MutValue
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], false, leb, length, ltb, not, take, ℕ, ◌&&◌, ◌||◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+
+abbrev pub key-encode_segment {𝓁} : key-encode_segment-given {𝓁, _}
+key-encode_segment = record {
+  bytes = λ now. now.out ++ encoded now.folded now.bytes-iterator ≡ encoded now.args.folded now.args.name.now × (now.folded ≡ now.args.folded);
+}
+
+abbrev pub key-read {𝓁} : key-read-given {𝓁, _}
+key-read = record {
+  bytes = λ now. now.out ++ read now.rest.now ≡ read now.args.text.now;
+  bytes-measure = λ now. length now.rest;
+}
+
+abbrev pub key-parse_id {𝓁} : key-parse_id-given {𝓁, _}
+key-parse_id = record {
+  digits = λ now. record {
+    inside : now.at ≤ 19;
+    long : length now.args.field.now ≡ 19;
+    small : now.value < 10 ^ now.at;
+    read : take now.at now.args.field.now ≡ digits now.at now.value;
+  };
+  digits-measure = λ now. 19 - now.at;
+}
+
+abbrev pub key-split {𝓁} : key-split-given {𝓁, _}
+key-split = record {
+  scan = λ now. (now.at ≤ length now.args.text.now) × (has_slash (take now.at now.args.text.now) ≡ false);
+  scan-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub key-put_digits-size : (width value : ℕ) (out : MutValue (List ℕ)) → ℕ
+key-put_digits-size width _ _ = width
+
+abbrev pub table-frames {𝓁} : table-frames-given {𝓁, _}
+table-frames = record {
+  each = λ now. record {
+    size : length now.frames.old + length now.rest.now ≤ length now.args.frames.old + length now.args.bytes.now;
+    all : length now.frames.old + now.left ≡ length now.args.frames.old + now.args.count;
+    laid : Laid 0 now.args.frames.old now.args.before → Laid 0 now.frames.old now.total;
+  };
+  each-measure = λ now. now.left;
+}
+
+abbrev pub table-runs {𝓁} : table-runs-given {𝓁, _}
+table-runs = record {
+  each = λ now. record {
+    size : length now.runs + length now.rest.now < length now.args.bytes.now;
+    apart : Apart 0 now.runs;
+    last : runs_end 0 now.runs ≡ after now.last;
+  };
+  each-measure = λ now. now.left;
+}
+
+abbrev pub table-fit {𝓁} : table-fit-given {𝓁, _}
+table-fit = record {
+  each = λ now. now.at ≤ length now.args.entries.now;
+  pass = λ now. now.at ≤ length now.args.entries.now;
+  pass-measure = λ now. length now.args.entries - now.at;
+}
+
+abbrev pub table-decode {𝓁} : table-decode-given {𝓁, _}
+table-decode = record {
+  each = λ now. record {
+    size : length now.entries + length now.table + length now.rest.now + 1 < length now.args.bytes.now;
+    ordered : Ordered 0 now.entries;
+    last : entries_end 0 now.entries ≡ after now.last;
+    laid : Laid 0 now.table now.total;
+  };
+  each-measure = λ now. now.left;
+}
+
+abbrev pub loader-find {𝓁} : loader-find-given {𝓁, _}
+loader-find = record {
+  scan = λ now. (now.at ≤ length now.args.slots.now) × (total (is (place now.args.key.now)) (take now.at now.args.slots.now) ≡ 0);
+  scan-measure = λ now. length now.slots - now.at;
+}
+
+abbrev pub loader-oldest {𝓁} : loader-oldest-given {𝓁, _}
+loader-oldest = record {
+  scan = λ now. (now.at ≤ length now.args.slots.now) × (total held (take now.at now.args.slots.now) ≡ 0);
+  scan-measure = λ now. length now.slots - now.at;
+}
+
+abbrev pub loader-first_queued {𝓁} : loader-first_queued-given {𝓁, _}
+loader-first_queued = record {
+  scan = λ now. (now.at ≤ length now.args.slots.now)
+    × (now.args.urgent ≡ false → total queued (take now.at now.args.slots.now) ≡ 0) × (now.urgent ≡ now.args.urgent);
+  scan-measure = λ now. length now.slots - now.at;
+}
+
+abbrev pub index-search {𝓁} : index-search-given {𝓁, _}
+index-search = record {
+  half = λ now. record {
+    order : (now.low ≤ now.high) × (now.high ≤ length now.args.objects.now);
+    under : Under now.low now.args.objects.now (place now.args.at.now);
+    over : Over now.high now.args.objects.now (place now.args.at.now);
+  };
+  half-measure = λ now. now.high - now.low;
+}
+
+abbrev pub index-lists {𝓁} : index-lists-given {𝓁, _}
+index-lists = record {
+  each = λ now. has now.each-iterator (place now.args.at.now) ≡ has now.args.listing.now (place now.args.at.now);
+}
+
+abbrev pub index-is_rising {𝓁} : index-is_rising-given {𝓁, _}
+index-is_rising = record {
+  each = λ now. Rising (newer now.last) now.each-iterator → Rising 0 now.args.listing.now;
+}
+
+abbrev pub index-impl-Index-reconcile {𝓁} : index-impl-Index-reconcile-given {𝓁, _}
+index-impl-Index-reconcile = record {
+  each = λ now. record {
+    rising : Rising 0 now.kept × Rising (ends 0 now.kept) now.each-iterator;
+    ends : ends (ends 0 now.kept) now.each-iterator ≤ ends 0 now.args.self.old.objects;
+    has : (key : ℕ)
+      → (has now.kept key || (has now.each-iterator key && (leb (newer now.through) key || has now.found.now key)))
+        ≡ (has now.args.self.old.objects key && (leb (newer now.through) key || has now.found.now key));
+    size : length now.kept + length now.each-iterator ≤ length now.args.self.old.objects;
+  };
+}
+
+abbrev pub index-without {𝓁} : index-without-given {𝓁, _}
+index-without = record {
+  each = λ now. (key : ℕ) → (covers now.rest key || covers now.gaps key)
+    ≡ ((leb now.args.start key && ltb key now.args.end) && not (covers now.args.set.now key));
+  each-measure = λ now. length now.gaps;
+}
+
+abbrev pub index-take_runs {𝓁} : index-take_runs-given {𝓁, _}
+index-take_runs = record {
+  each = λ now. (key : ℕ) → (covers now.set.old key && not (runs_cover now.each-iterator key))
+    ≡ (covers now.args.set.old key && not (runs_cover now.args.runs.now key));
+}
+
+abbrev pub index-impl-Skips-record {𝓁} : index-impl-Skips-record-given {𝓁, _}
+index-impl-Skips-record = record {
+  each = λ now. record {
+    covers : (key : ℕ) → (covers now.set key || runs_cover now.each-iterator key)
+      ≡ (runs_cover now.args.runs.now key || covers now.args.self.old.runs key);
+    size : length now.set ≤ now.args.self.old.limit;
+  };
+}

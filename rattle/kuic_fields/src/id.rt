@@ -1,0 +1,128 @@
+//! What names a connection and a path.
+
+use crate::field::{Field, take};
+use crate::Error;
+use kuic_base::coding::Reader;
+use kuic_base::varint::VarInt;
+use std::marker::Model;
+
+/// The most bytes of a connection ID.
+pub const MAX_CID_SIZE: usize = 20;
+
+/// How many bytes a stateless reset token has.
+pub const RESET_TOKEN_SIZE: usize = 16;
+
+/// What a connection's packets are addressed to: up to 20 bytes.
+#[derive(Copy, Clone)]
+pub struct ConnectionId {
+    len: u8,
+    bytes: [u8; MAX_CID_SIZE],
+    ghost fits: { len ≤ 20 },
+}
+
+impl Model for ConnectionId {
+    ghost Value = { List ℕ };
+    ghost ConnectionId = { λ len bytes. take len bytes };
+}
+
+impl ConnectionId {
+    pub fn new(bytes: &[u8]) -> ConnectionId
+        requires { length bytes.now ≤ 20 }
+        ensures { result ≡ bytes.now }
+    {
+        let mut all = [0; MAX_CID_SIZE];
+        all[..bytes.len()].copy_from_slice(bytes);
+        ConnectionId { len: bytes.len() as u8, bytes: all }
+    }
+
+    pub fn as_slice(&self) -> &[u8]
+        ensures { result.now ≡ self.now }
+        ensures fits { length self.now ≤ 20 }
+    {
+        &self.bytes[..self.len as usize]
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+        ensures fits { result ≤ 20 }
+    {
+        self.as_slice().len()
+    }
+
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.len() == 0
+    }
+}
+
+/// Its length in a byte, and then its bytes.
+impl<'a> Field<'a> for ConnectionId {
+    ghost wire = { λ it. length it ∷ it };
+    ghost Fits = { λ it. length it ≤ 20 };
+    ghost Asks = { λ _. ⊤ };
+
+    fn read(buf: &mut Reader<'a>) -> Result<ConnectionId, Error> {
+        let len = u8::read(buf)?;
+        if len as usize > MAX_CID_SIZE {
+            return Err(Error::Malformed);
+        }
+        Ok(ConnectionId::new(take(buf, len as u64)?))
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        let bytes = self.as_slice();
+        out.push(bytes.len() as u8);
+        out.extend_from_copies(bytes);
+    }
+}
+
+/// Lets a server that lost a connection's state end it. It can't be compared here: that takes a constant time, so it is
+/// the crypto provider's to do.
+#[derive(Copy, Clone)]
+pub struct ResetToken(pub [u8; RESET_TOKEN_SIZE]);
+
+impl<'a> Field<'a> for ResetToken {
+    ghost wire = { λ it. it.field-0 };
+    ghost Fits = { λ it. length it.field-0 ≡ 16 };
+    ghost Asks = { λ _. ⊤ };
+
+    fn read(buf: &mut Reader<'a>) -> Result<ResetToken, Error> {
+        Ok(ResetToken(buf.array::<RESET_TOKEN_SIZE>()?))
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        out.extend_from_copies(&self.0);
+    }
+}
+
+/// A path of a connection that has several (RFC 10069).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct PathId(pub u32);
+
+impl PathId {
+    /// The path with this number, if there can be one.
+    pub fn from_varint(number: VarInt) -> Option<PathId>
+        ensures { result ≡ cond (ltb number (2 ^ 32)) (Some (record { field-0 = number })) None }
+    {
+        match u32::try_from(number.into_inner()) {
+            Ok(number) => Some(PathId(number)),
+            Err(_) => None,
+        }
+    }
+}
+
+impl From<PathId> for VarInt {
+    ghost from_gives = { λ path result. result ≡ path.field-0 };
+
+    fn from(path: PathId) -> VarInt {
+        VarInt::from_u32(path.0)
+    }
+}
+
+/// Whether a path is to be used.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum PathStatus {
+    Available,
+    Backup,
+}

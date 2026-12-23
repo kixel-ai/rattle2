@@ -85,14 +85,16 @@
               })
             ];
           };
-          # `just wait-bench` uses this shell.
+          # `just wait-bench` and `just simd-bench` use this shell.
           devShells.bench = pkgs.mkShell {
             packages = [
               (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
               swole.packages.${system}.default
               pkgs.python3
               pkgs.valgrind
-            ];
+              pkgs.wasmtime
+            ]
+            ++ lib.optionals isLinux [ pkgs.perf ];
           };
           shell.packages =
             lib.optionals isLinux [

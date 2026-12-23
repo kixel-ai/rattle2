@@ -1,0 +1,192 @@
+-- What is written of ranges is read as them.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.kuic_ack.specs.Blocks use Gaps, Walks, blocks, gaps, newest, newest_first
+from Rattle.kuic_base.specs.Lemmas.Ranges use all_join, all_weaken, apart_split
+from Rattle.kuic_base.specs.Sets use All, Apart, Intervals
+from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
+from native.List use length, length-append
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- No range is empty, and at least one packet is missing between any two.
+abbrev pub Falls : (low : ℕ) → List (ℕ × ℕ) → Type 0
+Falls _ [] = Unit {0}
+Falls low (range ∷ more) = (range.0 ≤ range.1) × (range.1 + 2 ≤ low) × Falls range.0 more
+
+pub gaps_walk : (low : ℕ) (ranges : List (ℕ × ℕ)) → low < 2 ^ 62 → Falls low ranges → Gaps low (gaps low ranges) ranges
+gaps_walk _ [] _ _ = refl
+gaps_walk low (range ∷ more) small falls =
+    ( varint (low - (range.1 + 2)), varint (range.1 - range.0), gaps range.0 more, refl, falls.0, falls.1,
+      reads_own _ (omega (small)), reads_own _ (omega (small, falls.1)),
+      gaps_walk range.0 more (omega (small, falls.0, falls.1)) falls.2)
+
+-- ---- The next bytes, from what follows them
+
+abbrev pub First : (largest count : ℕ) (all rest : List ℕ) → Type 0
+First largest count all rest =
+    (size after : List ℕ) × (start : ℕ) × (more : List (ℕ × ℕ))
+    × (all ≡ size ++ (after ++ rest)) × (start ≤ largest) × ReadsVarint size (largest - start)
+    × Gaps start after more × (length more ≡ count)
+
+pub first : (largest count : ℕ) (all bytes rest : List ℕ) (ranges : List (ℕ × ℕ))
+    → Walks largest bytes ranges → length ranges ≡ count + 1 → all ≡ bytes ++ rest → First largest count all rest
+first _ count _ _ _ [] _ sized _ = absurd (omega sized)
+first largest count all bytes rest (range ∷ more) walks sized is =
+    let (size, after, split, _, ordered, reads, others) = walks in
+    (size, after, range.0, more, is ∙ ap (λ it. it ++ rest) split ∙ append_assoc size after rest, ordered, reads, others,
+      omega sized)
+
+abbrev pub Then : (low count : ℕ) (all rest : List ℕ) → Type 0
+Then low count all rest =
+    (gap size after : List ℕ) × (start end : ℕ) × (more : List (ℕ × ℕ))
+    × (all ≡ gap ++ (size ++ (after ++ rest))) × (start ≤ end) × (end + 2 ≤ low)
+    × ReadsVarint gap (low - (end + 2)) × ReadsVarint size (end - start)
+    × Gaps start after more × (length more + 1 ≡ count)
+
+pub then_more : (low count : ℕ) (all tail rest : List ℕ) (ranges : List (ℕ × ℕ))
+    → Gaps low tail ranges → length ranges ≡ count → 0 < count → all ≡ tail ++ rest → Then low count all rest
+then_more _ count _ _ _ [] _ sized some _ = absurd (omega (sized, some))
+then_more low count all tail rest (range ∷ more) walks sized _ is =
+    let (gap, size, after, split, ordered, below, gap_reads, size_reads, others) = walks in
+    ( gap, size, after, range.0, range.1, more,
+      is ∙ ap (λ it. it ++ rest) split ∙ append_assoc gap (size ++ after) rest ∙ ap (λ it. gap ++ it) (append_assoc size after rest),
+      ordered, below, gap_reads, size_reads, others, omega sized)
+
+pub none_more : (low : ℕ) (tail : List ℕ) (ranges : List (ℕ × ℕ)) → Gaps low tail ranges → length ranges ≡ 0 → tail ≡ []
+none_more _ _ [] is _ = is
+none_more _ _ (_ ∷ _) _ sized = absurd (omega sized)
+
+-- ---- What was read, with what is read after it
+
+abbrev pub Read : (largest smallest count : ℕ) (consumed : List ℕ) → Type 0
+Read largest smallest count consumed = (tail : List ℕ) (more : List (ℕ × ℕ)) → Gaps smallest tail more
+    → (ranges : List (ℕ × ℕ)) × Walks largest (consumed ++ tail) ranges × (length ranges ≡ count + 1 + length more)
+
+pub read_first : (largest start : ℕ) (size : List ℕ) → start ≤ largest → ReadsVarint size (largest - start)
+    → Read largest start 0 size
+read_first largest start size ordered reads tail more walks =
+    ((start, largest) ∷ more, (size, tail, refl, refl, ordered, reads, walks), omega)
+
+pub read_then : (largest low count start end : ℕ) (consumed gap size : List ℕ) → Read largest low count consumed
+    → start ≤ end → end + 2 ≤ low → ReadsVarint gap (low - (end + 2)) → ReadsVarint size (end - start)
+    → Read largest start (count + 1) (consumed ++ (gap ++ size))
+read_then largest low count start end consumed gap size before ordered below gap_reads size_reads tail more walks =
+    let (ranges, all, sized) = before (gap ++ (size ++ tail)) ((start, end) ∷ more)
+          (gap, size, tail, refl, ordered, below, gap_reads, size_reads, walks) in
+    ( ranges,
+      subst (λ it. Walks largest it ranges)
+        (sym (append_assoc consumed (gap ++ size) tail ∙ ap (λ it. consumed ++ it) (append_assoc gap size tail))) all,
+      omega sized)
+
+-- ---- The iterator
+
+some_varint : (bytes : List ℕ) (value : ℕ) → ReadsVarint bytes value → 0 < length bytes
+some_varint bytes value reads = grind_qf only reads
+
+pub next_first : (largest : ℕ) (bytes : List ℕ) (ranges : List (ℕ × ℕ)) → Walks largest bytes ranges → 0 < length bytes
+    → (size after : List ℕ) × (start : ℕ) × (more : List (ℕ × ℕ))
+      × (ranges ≡ (start, largest) ∷ more) × (bytes ≡ size ++ after) × (start ≤ largest)
+      × ReadsVarint size (largest - start) × Gaps start after more
+next_first _ _ [] is some = absurd (omega (ap length is, some))
+next_first largest bytes (range ∷ more) walks _ =
+    let (size, after, split, last, ordered, reads, others) = walks in
+    (size, after, range.0, more, ap (λ it. (range.0, it) ∷ more) last, split, ordered, reads, others)
+
+pub next_then : (low : ℕ) (bytes : List ℕ) (ranges : List (ℕ × ℕ)) → Gaps low bytes ranges → 0 < length bytes
+    → (gap after : List ℕ) × (end : ℕ) × (bytes ≡ gap ++ after) × (end + 2 ≤ low) × ReadsVarint gap (low - (end + 2))
+      × Walks end after ranges
+next_then _ _ [] is some = absurd (omega (ap length is, some))
+next_then low bytes (range ∷ more) walks _ =
+    let (gap, size, after, split, ordered, below, gap_reads, size_reads, others) = walks in
+    (gap, size ++ after, range.1, split, below, gap_reads, (size, after, refl, refl, ordered, size_reads, others))
+
+pub next_none : (low : ℕ) (bytes : List ℕ) (ranges : List (ℕ × ℕ)) → Gaps low bytes ranges → length bytes ≤ 0
+    → (ranges ≡ []) × (bytes ≡ [])
+next_none _ _ [] is _ = (refl, is)
+next_none low bytes (range ∷ more) walks none =
+    let (gap, size, after, split, _, _, gap_reads, _, _) = walks in
+    absurd (omega (some_varint gap _ gap_reads, ap length split, length-append gap (size ++ after), none))
+
+pub no_walk : (largest : ℕ) (bytes : List ℕ) (ranges : List (ℕ × ℕ)) → Walks largest bytes ranges → length bytes ≡ 0
+    → (ranges ≡ []) × (bytes ≡ [])
+no_walk _ _ [] is _ = (refl, is)
+no_walk largest bytes (range ∷ more) walks none =
+    let (size, after, split, _, _, reads, _) = walks in
+    absurd (omega (some_varint size _ reads, ap length split, length-append size after, none))
+
+-- ---- What is written, from the last of a set to its first
+
+pub newest_first_last : (front : Intervals) (last : ℕ × ℕ)
+    → newest_first (front ++ [ last ]) ≡ (last.0, last.1 - 1) ∷ newest_first front
+newest_first_last [] _ = refl
+newest_first_last (range ∷ front) last = ap (λ it. it ++ [ (range.0, range.1 - 1) ]) (newest_first_last front last)
+
+pub newest_first_length : (ranges : Intervals) → length (newest_first ranges) ≡ length ranges
+newest_first_length [] = refl
+newest_first_length (range ∷ more) =
+    length-append (newest_first more) [ (range.0, range.1 - 1) ] ∙ omega (newest_first_length more)
+
+pub apart_last : (front : Intervals) (last : ℕ × ℕ) → Apart (front ++ [ last ])
+    → Apart front × (last.0 < last.1) × All (λ (it : ℕ × ℕ). it.1 < last.0) front
+apart_last front last apart =
+    let split = apart_split front [ last ] apart in
+    (split.0, split.1.0, all_weaken front (λ _ later. later.0) split.2)
+
+-- There can't be more ranges than numbers.
+pub few : (low most : ℕ) (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). low ≤ it.0) ranges
+    → All (λ (it : ℕ × ℕ). it.1 ≤ most) ranges → low ≤ most → low + length ranges ≤ most
+few low most [] _ _ _ within = omega within
+few low most (range ∷ more) apart above below _ =
+    let rest = few range.1 most more apart.2 (all_weaken more (λ _ later. omega later) apart.1) below.1 below.0 in
+    omega (rest, apart.0, above.0)
+
+pub from_zero : (ranges : Intervals) → All (λ (it : ℕ × ℕ). 0 ≤ it.0) ranges
+from_zero [] = record {}
+from_zero (_ ∷ more) = (omega, from_zero more)
+
+pub flat : (out a b c d rest : List ℕ) → (((((out ++ a) ++ b) ++ c) ++ d) ++ rest) ≡ out ++ (a ++ (b ++ (c ++ (d ++ rest))))
+flat out a b c d rest =
+    append_assoc (((out ++ a) ++ b) ++ c) d rest ∙ append_assoc ((out ++ a) ++ b) c (d ++ rest)
+    ∙ append_assoc (out ++ a) b (c ++ (d ++ rest)) ∙ append_assoc out a (b ++ (c ++ (d ++ rest)))
+
+-- ---- What is written of a set is read as its ranges
+
+falls_last : (low : ℕ) (list : List (ℕ × ℕ)) (range : ℕ × ℕ) → Falls low list → range.0 < range.1 → range.1 < low
+    → All (λ (it : ℕ × ℕ). range.1 < it.0) list → Falls low (list ++ [ (range.0, range.1 - 1) ])
+falls_last _ [] _ _ ordered below _ = (omega ordered, omega (ordered, below), record {})
+falls_last _ (it ∷ list) range falls ordered _ above = (falls.0, falls.1, falls_last it.0 list range falls.2 ordered above.0 above.1)
+
+all_newest : (low : ℕ) (ranges : Intervals) → All (λ (it : ℕ × ℕ). low < it.0) ranges
+    → All (λ (it : ℕ × ℕ). low < it.0) (newest_first ranges)
+all_newest _ [] all = all
+all_newest low (range ∷ more) all =
+    all_join (newest_first more) [ (range.0, range.1 - 1) ] (all_newest low more all.1) (all.0, record {})
+
+newest_falls : (low : ℕ) (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). it.1 < low) ranges
+    → Falls low (newest_first ranges)
+newest_falls _ [] _ _ = record {}
+newest_falls low (range ∷ more) apart below =
+    falls_last low (newest_first more) range (newest_falls low more apart.2 below.1) apart.0 below.0 (all_newest range.1 more apart.1)
+
+falls_walk : (low : ℕ) (ranges : List (ℕ × ℕ)) → low ≤ 2 ^ 62 + 1 → Falls low ranges → Walks (newest ranges) (blocks ranges) ranges
+falls_walk _ [] _ _ = refl
+falls_walk low (range ∷ more) small falls =
+    ( varint (range.1 - range.0), gaps range.0 more, refl, refl, falls.0, reads_own _ (omega (small, falls.1)),
+      gaps_walk range.0 more (omega (small, falls.0, falls.1)) falls.2 )
+
+pub written_walk : (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges
+    → Walks (newest (newest_first ranges)) (blocks (newest_first ranges)) (newest_first ranges)
+written_walk ranges apart small =
+    falls_walk (2 ^ 62 + 1) (newest_first ranges) omega
+      (newest_falls (2 ^ 62 + 1) ranges apart (all_weaken ranges (λ _ it. omega it) small))
+
+newest_small : (low : ℕ) (ranges : List (ℕ × ℕ)) → low ≤ 2 ^ 62 + 1 → Falls low ranges → newest ranges < 2 ^ 62
+newest_small _ [] _ _ = omega
+newest_small _ (range ∷ _) small falls = omega (small, falls.1)
+
+pub written_newest : (ranges : Intervals) → Apart ranges → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges
+    → newest (newest_first ranges) < 2 ^ 62
+written_newest ranges apart small =
+    newest_small (2 ^ 62 + 1) (newest_first ranges) omega
+      (newest_falls (2 ^ 62 + 1) ranges apart (all_weaken ranges (λ _ it. omega it) small))

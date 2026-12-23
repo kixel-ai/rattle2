@@ -1,0 +1,299 @@
+-- `index.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Indexes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from Rattle.moq_archive.crate.needs use
+    index-holds-returns-goal,
+    index-impl-Index-add-invariant_of-self-goal,
+    index-impl-Index-add-returns-clause-unnamed-2-goal,
+    index-impl-Index-at-returns-goal,
+    index-impl-Index-prune-invariant_of-self-goal,
+    index-impl-Index-prune-returns-clause-unnamed-2-goal,
+    index-impl-Index-reconcile-each-preserved-goal,
+    index-impl-Index-reconcile-invariant_of-self-goal,
+    index-impl-Index-reconcile-returns-goal,
+    index-search-half-preserved-goal
+from Rattle.moq_archive.specs.Indexes use NoneBetween, Over, Rising, Under, ends, has, newer
+from Rattle.moq_archive.specs.Keys use place
+from Rattle.moq_archive.specs.Lemmas.Indexes use
+    ends-append, ends_past, ends_weaker, ends_last, found_last, found_none, has-append, has_at, has_split, keeps_less, keeps_more, newer_part, over_at, rising_append, rising_drop,
+    rising_weaker, under_at, without_last
+from Rattle.moq_archive.types use key-Start
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, eqb, false, inl, inr, leb, length, not, refl, take, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌,
+    ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, length-append
+from std.Path use ap, subst, sym, ◌∙◌
+
+counted : (count : ℕ) → 0 < count → count ≡ suc (count - 1)
+counted count some = omega
+
+nothing : (xs : List key-Start) → (0 < length xs → ⊥) → xs ≡ []
+nothing [] _ = refl
+nothing (x ∷ xs) none = absurd (none omega)
+
+abbrev AtIs : List key-Start → (position : ℕ) → Option key-Start → Type 0
+AtIs objects position None = Over 0 objects position
+AtIs objects position (Some it) =
+    (has objects (place it) ≡ true) × (place it ≤ position) × NoneBetween objects (place it) position
+
+unlisted : (xs : List key-Start) (failed key : ℕ) → has xs failed ≡ false → has xs key ≡ (has xs key && not (eqb failed key))
+unlisted xs failed key none =
+    let cases : (failed ≡ key) ⊎ (failed ≢ key) = grind_qf in
+    elim cases [
+      inl same ↦ grind_qf only (ap (has xs) same, none, same)
+      | inr other ↦ grind_qf only other
+    ]
+
+pub index-search-half-preserved {𝓁} : index-search-half-preserved-goal {𝓁}
+index-search-half-preserved known =
+    let was = known.half.invariant in
+    let middle : (known.half.low ≤ known.middle.result) × (known.middle.result < known.half.high) =
+      omega only (known.middle.is, known.half-test.is) in
+    let x = known.element-objects.value in
+    elim known.if-is_before.branch [
+      inl way ↦ (let less : (place known.args.at.now) < place x = grind_qf only (known.is_before.ensures.value, way.if-is_before.is) in
+        let over = over_at 0 known.args.objects.now known.middle.result x (place known.args.at.now) known.requires known.element-objects.is less in
+        record {
+          order = (omega only (way.low-is, way.high-is, middle), omega only (way.high-is, middle, was.order));
+          under = subst (λ low. Under low known.args.objects.now (place known.args.at.now)) (sym way.low-is) was.under;
+          over = subst (λ high. Over high known.args.objects.now (place known.args.at.now)) (sym way.high-is) over;
+        })
+      | inr way ↦ (let less : place x ≤ (place known.args.at.now) = grind_qf only (known.is_before.ensures.value, way.if-is_before.is) in
+        let under = under_at 0 known.args.objects.now known.middle.result x (place known.args.at.now) known.requires known.element-objects.is less in
+        let next : suc known.middle.result ≡ known.if-is_before.low = omega only (way.low-is, way.low.is) in
+        record {
+          order = (omega only (way.high-is, next, middle), omega only (way.high-is, was.order));
+          under = subst (λ low. Under low known.args.objects.now (place known.args.at.now)) next under;
+          over = subst (λ high. Over high known.args.objects.now (place known.args.at.now)) (sym way.high-is) was.over;
+        })
+    ]
+
+pub index-holds-returns {𝓁} : index-holds-returns-goal {𝓁}
+index-holds-returns known =
+    elim known.after-if-count-gt0.branch [
+      inl way ↦ (let found = found_last known.args.objects.now (known.search-count.result - 1) way.element-objects.value (place known.args.at.now) known.requires way.element-objects.is
+        (subst (λ n. Under n known.args.objects.now (place known.args.at.now)) (counted known.search-count.result way.if-count-gt0.is) known.search-count.ensures.value.1)
+        (subst (λ n. Over n known.args.objects.now (place known.args.at.now)) (counted known.search-count.result way.if-count-gt0.is) known.search-count.ensures.value.2) in
+        way.value-is ∙ sym (found.0 ∙ sym way.is.ensures.value ∙ way.if-is.is))
+      | inr way ↦ elim way.not-then-count-gt0.branch [
+          inl none ↦ (let zero : known.search-count.result ≡ 0 = omega only none.if-count-gt0.is in
+            way.value-is ∙ sym (found_none known.args.objects.now (place known.args.at.now) (subst (λ n. Over n known.args.objects.now (place known.args.at.now)) zero known.search-count.ensures.value.2)))
+          | inr some ↦ (let found = found_last known.args.objects.now (known.search-count.result - 1) some.element-objects.value (place known.args.at.now) known.requires some.element-objects.is
+        (subst (λ n. Under n known.args.objects.now (place known.args.at.now)) (counted known.search-count.result some.if-count-gt0.is) known.search-count.ensures.value.1)
+        (subst (λ n. Over n known.args.objects.now (place known.args.at.now)) (counted known.search-count.result some.if-count-gt0.is) known.search-count.ensures.value.2) in
+            way.value-is ∙ sym (found.0 ∙ sym some.is.ensures.value ∙ some.if-is.is))
+        ]
+    ]
+
+pub index-impl-Index-at-returns {𝓁} : index-impl-Index-at-returns-goal {𝓁}
+index-impl-Index-at-returns known =
+    let under : Under known.search-count.result known.args.self.now.objects (place known.args.position.now) = subst (λ xs. Under known.search-count.result xs (place known.args.position.now)) known.deref.ensures.value known.search-count.ensures.value.1 in
+    let over : Over known.search-count.result known.args.self.now.objects (place known.args.position.now) = subst (λ xs. Over known.search-count.result xs (place known.args.position.now)) known.deref.ensures.value known.search-count.ensures.value.2 in
+    elim known.if-count-eq0.branch [
+      inl way ↦ subst (AtIs known.args.self.now.objects (place known.args.position.now)) (sym way.value-is) (subst (λ n. Over n known.args.self.now.objects (place known.args.position.now)) way.if-count-eq0.is over)
+      | inr way ↦ (let some : 0 < known.search-count.result = omega only way.if-count-eq0.is in
+        let there : get_elem? known.args.self.now.objects (known.search-count.result - 1) ≡ Some way.element-value.value =
+          ap (λ xs. get_elem? xs (known.search-count.result - 1)) (sym way.deref-else-count-eq0.ensures.value) ∙ way.element-value.is in
+        let found = found_last known.args.self.now.objects (known.search-count.result - 1) way.element-value.value (place known.args.position.now) known.ranges.self-invariant.rising.0 there
+          (subst (λ n. Under n known.args.self.now.objects (place known.args.position.now)) (counted known.search-count.result some) under)
+          (subst (λ n. Over n known.args.self.now.objects (place known.args.position.now)) (counted known.search-count.result some) over) in
+        subst (AtIs known.args.self.now.objects (place known.args.position.now)) (sym way.value-is)
+          (has_at known.args.self.now.objects (known.search-count.result - 1) way.element-value.value there, found.1, found.2))
+    ]
+
+pub index-impl-Index-add-invariant_of-self {𝓁} : index-impl-Index-add-invariant_of-self-goal {𝓁}
+index-impl-Index-add-invariant_of-self known =
+    let was = known.ranges.self-invariant in
+    let past : newer known.args.self.old.known ≤ place known.args.start = elim known.after-match-known.branch [
+        inl way ↦ grind_qf only (way.in-Some.is, way.is_before.ensures.value, way.if-not-is_before.is)
+        | inr way ↦ grind_qf only way.in-None.is
+      ] in
+    let more : length known.borrow-push.new ≡ length known.args.self.old.objects + 1 =
+      ap length known.push.ensures.value ∙ length-append known.args.self.old.objects _ in
+    record {
+      rising =
+        ( subst (Rising 0) (sym known.push.ensures.value)
+            (rising_append 0 known.args.self.old.objects [ known.args.start ] was.rising.0 (omega only (was.rising.1, past), tt)),
+          omega only (ap (ends 0) known.push.ensures.value ∙ ends-append 0 known.args.self.old.objects [ known.args.start ]) );
+      few = omega only (more, known.len.ensures.value, known.if-len-limit.is);
+    }
+
+pub index-impl-Index-add-returns-clause-unnamed-2 {𝓁} : index-impl-Index-add-returns-clause-unnamed-2-goal {𝓁}
+index-impl-Index-add-returns-clause-unnamed-2 known added is key =
+    let yes : added ≡ true = grind_qf only is in
+    ap (λ self. has self.objects key) known.end-self ∙ ap (λ xs. has xs key) known.push.ensures.value
+      ∙ has-append known.args.self.old.objects [ known.args.start ] key ∙ grind_qf only yes
+
+abbrev Pruned : (new old : List key-Start) (failed known : ℕ) → Type 0
+Pruned new old failed known =
+    Rising 0 new × (ends 0 new ≤ known) × (length new ≤ length old)
+      × ((key : ℕ) → has new key ≡ (has old key && not (eqb failed key)))
+
+
+pub index-impl-Index-prune-invariant_of-self {𝓁} : index-impl-Index-prune-invariant_of-self-goal {𝓁}
+index-impl-Index-prune-invariant_of-self known =
+    let was = known.ranges.self-invariant in
+    let under : Under known.search-count.result known.args.self.old.objects (place known.args.failed.now) = subst (λ xs. Under known.search-count.result xs (place known.args.failed.now)) known.deref.ensures.value known.search-count.ensures.value.1 in
+    let over : Over known.search-count.result known.args.self.old.objects (place known.args.failed.now) = subst (λ xs. Over known.search-count.result xs (place known.args.failed.now)) known.deref.ensures.value known.search-count.ensures.value.2 in
+    let pruned : Pruned known.after-if-count-gt0.self-objects known.args.self.old.objects (place known.args.failed.now) (newer known.args.self.old.known) =
+      elim known.after-if-count-gt0.branch [
+        inl way ↦ (let there : get_elem? known.args.self.old.objects (known.search-count.result - 1) ≡ Some way.element-value.value =
+            ap (λ xs. get_elem? xs (known.search-count.result - 1)) (sym way.deref-then-count-gt0.ensures.value) ∙ way.element-value.is in
+          let same : place way.element-value.value ≡ (place known.args.failed.now) = grind_qf only (way.is.ensures.value, way.if-is.is) in
+          let without = without_last 0 known.args.self.old.objects (known.search-count.result - 1) way.element-value.value was.rising.0 there in
+          let next : known.search-count.result - 1 + 1 ≡ suc (known.search-count.result - 1) = omega in
+          let result = way.self-objects-is ∙ way.remove.ensures.rest ∙ ap (λ n. take (known.search-count.result - 1) known.args.self.old.objects ++ drop n known.args.self.old.objects) next in
+          ( subst (Rising 0) (sym result) without.0,
+            omega only (ap (ends 0) result, without.1, was.rising.1),
+            omega only (ap length way.self-objects-is, way.remove.ensures.len),
+            λ key. ap (λ xs. has xs key) result ∙ without.2 key ∙ ap (λ p. has known.args.self.old.objects key && not (eqb p key)) same ))
+        | inr way ↦ (let none : has known.args.self.old.objects (place known.args.failed.now) ≡ false = elim way.not-then-count-gt0.branch [
+              inl none ↦ (let zero : known.search-count.result ≡ 0 = omega only none.if-count-gt0.is in
+                found_none known.args.self.old.objects (place known.args.failed.now) (subst (λ n. Over n known.args.self.old.objects (place known.args.failed.now)) zero over))
+              | inr some ↦ (let there : get_elem? known.args.self.old.objects (known.search-count.result - 1) ≡ Some some.element-value.value =
+                  ap (λ xs. get_elem? xs (known.search-count.result - 1)) (sym some.deref-then-count-gt0.ensures.value) ∙ some.element-value.is in
+                (found_last known.args.self.old.objects (known.search-count.result - 1) some.element-value.value (place known.args.failed.now) was.rising.0 there
+                  (subst (λ n. Under n known.args.self.old.objects (place known.args.failed.now)) (counted known.search-count.result some.if-count-gt0.is) under)
+                  (subst (λ n. Over n known.args.self.old.objects (place known.args.failed.now)) (counted known.search-count.result some.if-count-gt0.is) over)).0
+                  ∙ sym some.is.ensures.value ∙ some.if-is.is)
+            ] in
+          ( subst (Rising 0) (sym way.self-objects-is) was.rising.0,
+            omega only (ap (ends 0) way.self-objects-is, was.rising.1),
+            omega only (ap length way.self-objects-is),
+            λ key. ap (λ xs. has xs key) way.self-objects-is ∙ unlisted known.args.self.old.objects (place known.args.failed.now) key none ))
+      ] in
+    record { rising = (pruned.0, pruned.1); few = omega only (pruned.2, was.few) }
+
+pub index-impl-Index-prune-returns-clause-unnamed-2 {𝓁} : index-impl-Index-prune-returns-clause-unnamed-2-goal {𝓁}
+index-impl-Index-prune-returns-clause-unnamed-2 known key =
+    let was = known.ranges.self-invariant in
+    let under : Under known.search-count.result known.args.self.old.objects (place known.args.failed.now) = subst (λ xs. Under known.search-count.result xs (place known.args.failed.now)) known.deref.ensures.value known.search-count.ensures.value.1 in
+    let over : Over known.search-count.result known.args.self.old.objects (place known.args.failed.now) = subst (λ xs. Over known.search-count.result xs (place known.args.failed.now)) known.deref.ensures.value known.search-count.ensures.value.2 in
+    let pruned : Pruned known.after-if-count-gt0.self-objects known.args.self.old.objects (place known.args.failed.now) (newer known.args.self.old.known) =
+      elim known.after-if-count-gt0.branch [
+        inl way ↦ (let there : get_elem? known.args.self.old.objects (known.search-count.result - 1) ≡ Some way.element-value.value =
+            ap (λ xs. get_elem? xs (known.search-count.result - 1)) (sym way.deref-then-count-gt0.ensures.value) ∙ way.element-value.is in
+          let same : place way.element-value.value ≡ (place known.args.failed.now) = grind_qf only (way.is.ensures.value, way.if-is.is) in
+          let without = without_last 0 known.args.self.old.objects (known.search-count.result - 1) way.element-value.value was.rising.0 there in
+          let next : known.search-count.result - 1 + 1 ≡ suc (known.search-count.result - 1) = omega in
+          let result = way.self-objects-is ∙ way.remove.ensures.rest ∙ ap (λ n. take (known.search-count.result - 1) known.args.self.old.objects ++ drop n known.args.self.old.objects) next in
+          ( subst (Rising 0) (sym result) without.0,
+            omega only (ap (ends 0) result, without.1, was.rising.1),
+            omega only (ap length way.self-objects-is, way.remove.ensures.len),
+            λ key. ap (λ xs. has xs key) result ∙ without.2 key ∙ ap (λ p. has known.args.self.old.objects key && not (eqb p key)) same ))
+        | inr way ↦ (let none : has known.args.self.old.objects (place known.args.failed.now) ≡ false = elim way.not-then-count-gt0.branch [
+              inl none ↦ (let zero : known.search-count.result ≡ 0 = omega only none.if-count-gt0.is in
+                found_none known.args.self.old.objects (place known.args.failed.now) (subst (λ n. Over n known.args.self.old.objects (place known.args.failed.now)) zero over))
+              | inr some ↦ (let there : get_elem? known.args.self.old.objects (known.search-count.result - 1) ≡ Some some.element-value.value =
+                  ap (λ xs. get_elem? xs (known.search-count.result - 1)) (sym some.deref-then-count-gt0.ensures.value) ∙ some.element-value.is in
+                (found_last known.args.self.old.objects (known.search-count.result - 1) some.element-value.value (place known.args.failed.now) was.rising.0 there
+                  (subst (λ n. Under n known.args.self.old.objects (place known.args.failed.now)) (counted known.search-count.result some.if-count-gt0.is) under)
+                  (subst (λ n. Over n known.args.self.old.objects (place known.args.failed.now)) (counted known.search-count.result some.if-count-gt0.is) over)).0
+                  ∙ sym some.is.ensures.value ∙ some.if-is.is)
+            ] in
+          ( subst (Rising 0) (sym way.self-objects-is) was.rising.0,
+            omega only (ap (ends 0) way.self-objects-is, was.rising.1),
+            omega only (ap length way.self-objects-is),
+            λ key. ap (λ xs. has xs key) way.self-objects-is ∙ unlisted known.args.self.old.objects (place known.args.failed.now) key none ))
+      ] in
+    ap (λ self. has self.objects key) known.end-self ∙ pruned.3 key
+
+pub index-impl-Index-reconcile-each-preserved {𝓁} : index-impl-Index-reconcile-each-preserved-goal {𝓁}
+index-impl-Index-reconcile-each-preserved known =
+    let was = known.each.invariant in
+    let x = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let step : known.each.each-iterator ≡ x ∷ rest = grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let rising : Rising (ends 0 known.each.kept) (x ∷ rest) = subst (Rising (ends 0 known.each.kept)) step was.rising.1 in
+    let after : known.match-through.after ≡ leb (newer known.args.through) (place x) = elim known.match-through.branch [
+        inl way ↦ grind only (way.after-is, way.is_before-after.ensures.value, way.in-Some-through.is)
+        | inr way ↦ grind_qf only (way.after-is, way.in-None.is)
+      ] in
+    let ends_was : ends (place x + 1) rest ≤ ends 0 known.args.self.old.objects = subst (λ i. ends (ends 0 known.each.kept) i ≤ ends 0 known.args.self.old.objects) step was.ends in
+    let size : length known.each.kept + suc (length rest) ≤ length known.args.self.old.objects = subst (λ i. length known.each.kept + length i ≤ length known.args.self.old.objects) step was.size in
+    let has_was : (key : ℕ) → (has known.each.kept key || (has (x ∷ rest) key && (leb (newer known.args.through) key || has known.args.found.now key)))
+        ≡ (has known.args.self.old.objects key && (leb (newer known.args.through) key || has known.args.found.now key)) =
+      λ key. subst (λ i. (has known.each.kept key || (has i key && (leb (newer known.args.through) key || has known.args.found.now key)))
+        ≡ (has known.args.self.old.objects key && (leb (newer known.args.through) key || has known.args.found.now key))) step (was.has key) in
+    elim known.after-if-after.branch [
+      inl way ↦ (let keep : (leb (newer known.args.through) (place x) || has known.args.found.now (place x)) ≡ true = elim way.after-if-after-2.branch [
+            inl first ↦ grind_qf only (after, first.if-after.is)
+            | inr second ↦ grind_qf only (second.holds.ensures.value, second.if-holds.is)
+          ] in
+        let kept : known.after-if-after.kept ≡ known.each.kept ++ [ x ] = way.kept-is ∙ way.push.ensures.value in
+        let last : ends 0 known.after-if-after.kept ≡ place x + 1 = ap (ends 0) kept ∙ ends-append 0 known.each.kept [ x ] in
+        record {
+          rising = (subst (Rising 0) (sym kept) (rising_append 0 known.each.kept [ x ] was.rising.0 (rising.0, tt)),
+            subst (λ from. Rising from rest) (sym last) rising.1);
+          ends = subst (λ from. ends from rest ≤ ends 0 known.args.self.old.objects) (sym last) ends_was;
+          has = λ key. ap (λ xs. has xs key || (has rest key && (leb (newer known.args.through) key || has known.args.found.now key))) kept
+            ∙ keeps_more known.each.kept rest known.args.found.now x (newer known.args.through) key keep ∙ has_was key;
+          size = omega only (ap length kept, length-append known.each.kept [ x ], size);
+        })
+      | inr way ↦ (let gone : (leb (newer known.args.through) (place x) || has known.args.found.now (place x)) ≡ false =
+          grind_qf only (after, way.if-after.is, way.holds.ensures.value, way.if-holds.is) in
+        let less : ends 0 known.each.kept ≤ place x + 1 = omega only rising.0 in
+        record {
+          rising = (subst (Rising 0) (sym way.kept-is) was.rising.0,
+            subst (λ xs. Rising (ends 0 xs) rest) (sym way.kept-is) (rising_weaker (ends 0 known.each.kept) (place x + 1) rest less rising.1));
+          ends = subst (λ xs. ends (ends 0 xs) rest ≤ ends 0 known.args.self.old.objects) (sym way.kept-is)
+            (omega only (ends_weaker (ends 0 known.each.kept) (place x + 1) rest less, ends_was));
+          has = λ key. ap (λ xs. has xs key || (has rest key && (leb (newer known.args.through) key || has known.args.found.now key))) way.kept-is
+            ∙ keeps_less known.each.kept rest known.args.found.now x (newer known.args.through) key gone ∙ has_was key;
+          size = omega only (ap length way.kept-is, size);
+        })
+    ]
+
+pub index-impl-Index-reconcile-invariant_of-self {𝓁} : index-impl-Index-reconcile-invariant_of-self-goal {𝓁}
+index-impl-Index-reconcile-invariant_of-self known =
+    let was = known.each.invariant in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    let sorted = known.is_rising.ensures.value known.if-not-is_rising.is in
+    let new = known.split_at-new.result.1.now in
+    let new_is : new ≡ drop known.match-known.old known.args.found.now = known.split_at-new.ensures.rest in
+    let objects : known.borrow-extend_from_copies.new ≡ known.each.kept ++ new = grind_qf only known.extend_from_copies.ensures.value in
+    let above : Rising (newer known.args.self.old.known) new = subst (Rising (newer known.args.self.old.known)) (sym new_is) (elim known.match-known.branch [
+        inl way ↦ subst (λ k. Rising (newer k) (drop known.match-known.old known.args.found.now)) (sym way.in-Some-known.is)
+          (rising_drop 0 known.args.found.now known.match-known.old (place way.in-Some-known.field-0) sorted
+            (subst (λ n. Over n known.args.found.now (place way.in-Some-known.field-0)) (sym way.old-is) way.search-old.ensures.value.2))
+        | inr way ↦ subst (λ k. Rising (newer k) (drop known.match-known.old known.args.found.now)) (sym way.in-None-known.is)
+          (subst (λ n. Rising 0 (drop n known.args.found.now)) (sym way.old-is) sorted)
+      ]) in
+    let below : ends 0 known.each.kept ≤ newer known.args.self.old.known =
+      omega only (subst (λ i. ends (ends 0 known.each.kept) i ≤ ends 0 known.args.self.old.objects) done was.ends, known.ranges.self-invariant.rising.1) in
+    let whole = ap (ends 0) objects ∙ ends-append 0 known.each.kept new in
+    let last : ends (ends 0 known.each.kept) new ≤ newer known.after-match-last.self-known = elim known.after-match-last.branch [
+        inl way ↦ (let there : get_elem? new (length new - 1) ≡ Some way.in-Some-last.field-0.now =
+            grind_qf only (known.last.ensures.value, way.in-Some-last.is) in
+          omega only (ends_last (ends 0 known.each.kept) new way.in-Some-last.field-0.now there, ap newer way.self-known-is))
+        | inr way ↦ (let none : new ≡ [] = nothing new (grind_qf only (known.last.ensures.value, way.in-None-last.is)) in
+          omega only (ap (ends (ends 0 known.each.kept)) none, below, ap newer way.self-known-is))
+      ] in
+    record {
+      rising = (subst (Rising 0) (sym objects) (rising_append 0 known.each.kept new was.rising.0 (rising_weaker _ _ new below above)),
+        omega only (whole, last));
+      few = omega only (ap length objects, length-append known.each.kept new, known.len-3.ensures.value, known.if-len-limit.is,
+        known.len-else-len-limit.ensures.value, known.len-else-len-limit-2.ensures.value, known.if-len-limit-else-len-limit.is);
+    }
+
+pub index-impl-Index-reconcile-returns {𝓁} : index-impl-Index-reconcile-returns-goal {𝓁}
+index-impl-Index-reconcile-returns known some is key =
+    let was = known.each.invariant in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    let sorted = known.is_rising.ensures.value known.if-not-is_rising.is in
+    let new = known.split_at-new.result.1.now in
+    let new_is : new ≡ drop known.match-known.old known.args.found.now = known.split_at-new.ensures.rest in
+    let objects : known.borrow-extend_from_copies.new ≡ known.each.kept ++ new = grind_qf only known.extend_from_copies.ensures.value in
+    let kept : has known.each.kept key ≡ (has known.args.self.old.objects key && (leb (newer known.args.through) key || has known.args.found.now key)) =
+      grind_qf only (subst (λ i. (has known.each.kept key || (has i key && (leb (newer known.args.through) key || has known.args.found.now key)))
+        ≡ (has known.args.self.old.objects key && (leb (newer known.args.through) key || has known.args.found.now key))) done (was.has key)) in
+    let more : has new key ≡ (has known.args.found.now key && leb (newer known.args.self.old.known) key) = ap (λ xs. has xs key) new_is ∙ (elim known.match-known.branch [
+        inl way ↦ ap (λ n. has (drop n known.args.found.now) key) way.old-is
+          ∙ newer_part way.search-old.result known.args.found.now (place way.in-Some-known.field-0) key way.search-old.ensures.value.1 way.search-old.ensures.value.2
+          ∙ ap (λ k. has known.args.found.now key && leb (newer k) key) (sym way.in-Some-known.is)
+        | inr way ↦ ap (λ n. has (drop n known.args.found.now) key) way.old-is ∙ grind only way.in-None-known.is
+      ]) in
+    ap (λ self. has self.objects key) known.end-self ∙ ap (λ xs. has xs key) objects ∙ has-append known.each.kept new key
+      ∙ grind_qf only (kept, more)

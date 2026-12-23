@@ -238,7 +238,7 @@ impl Bbr3 {
     pub fn on_acked(&mut self, sent: u64, bytes: u16, packet: Packet, received: Option<Time>) {
         let mut acked = Acked::new(Instant::from_nanos(sent), bytes, packet.inner);
         acked.received = received.map(|it| it.inner);
-        self.inner.on_acked(acked);
+        self.inner.on_acked(&acked);
     }
 
     pub fn on_ack(&mut self, now: u64, in_flight: u64, app_limited: bool, delivery: &mut Delivery) {

@@ -1,0 +1,217 @@
+//! When a recorder closes an object and starts the next. Whatever the timestamps of a publisher, it holds the frames of at most
+//! two objects for a track, each of at most `ceiling` bytes: one that is open, and one that is being written. Each frame counts
+//! for some bytes more than its payload, so there are at most that many frames too. The caller has to bound an object's header
+//! and its skipped runs, which aren't counted.
+
+/// When to cut. Times are in the units of the clock that they're compared by.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Policy {
+    /// The least media time in an object.
+    pub duration: u64,
+    /// How long a frame may wait for the object to be large enough.
+    pub flush: u64,
+    /// The size from which an object needn't wait.
+    pub least: u64,
+    /// The largest size of an object's frames, with their places in its table.
+    pub ceiling: u64,
+}
+
+impl Policy {
+    pub fn new(duration: u64, flush: u64, least: u64, ceiling: u64) -> Policy
+        ensures { (result.duration ≡ duration) × (result.flush ≡ flush) × (result.least ≡ least) × (result.ceiling ≡ ceiling) }
+    {
+        Policy { duration, flush, least, ceiling }
+    }
+}
+
+/// What a frame counts for besides its payload, however small that is. Its place in the table is two numbers of at most eight
+/// bytes, and that of a group is at most 25 bytes.
+const ROW: u64 = 41;
+
+/// One frame.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Arrival {
+    pub group: u64,
+    pub index: u64,
+    /// Its timestamp.
+    pub time: u64,
+    /// When it came.
+    pub now: u64,
+    /// What it takes in an object.
+    size: u64,
+    /// So that frames of nothing fill an object too.
+    ghost charged: { specs.row ≤ size },
+}
+
+impl Arrival {
+    pub fn new(group: u64, index: u64, time: u64, now: u64, payload: u64) -> Arrival
+        ensures { (result.group ≡ group) × (result.index ≡ index) × (result.time ≡ time) × (result.now ≡ now) }
+        ensures charged { (payload ≤ result.size) × (payload + specs.row < 2 ^ 64 → result.size ≡ payload + specs.row) }
+    {
+        Arrival { group, index, time, now, size: payload.saturating_add(ROW) }
+    }
+}
+
+/// An object that takes more frames.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Open {
+    pub group: u64,
+    /// The first frame's timestamp.
+    pub first: u64,
+    /// That of the first frame of its last group.
+    pub run: u64,
+    /// When the first frame came.
+    pub since: u64,
+    size: u64,
+    frames: u64,
+    ghost charged: { specs.row * frames ≤ size },
+}
+
+/// Why a frame wasn't taken. Nothing changed.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Held {
+    /// The last object is still being written, so read no more until then.
+    Wait,
+    /// No object may be that large.
+    TooLarge,
+}
+
+/// The objects that one track's recorder holds.
+#[derive(Debug, Drop)]
+pub struct Cutter {
+    policy: Policy,
+    filling: Option<Open>,
+    /// How much is being written.
+    owed: Option<u64>,
+    ghost bounded: { (specs.filling_size filling ≤ policy.ceiling) × (specs.owed_size owed ≤ policy.ceiling) },
+}
+
+fn past(from: u64, to: u64) -> u64
+    ensures { result ≡ to - from }
+{
+    to.saturating_sub(from)
+}
+
+/// Whether the object has to close before it takes the frame.
+fn cuts(policy: &Policy, filling: &Open, frame: &Arrival) -> bool
+    ensures { result ≡ specs.cuts policy.now filling.now frame.now }
+{
+    let boundary = frame.group != filling.group;
+    if boundary && frame.index != 0 {
+        return true;
+    }
+    if frame.size > policy.ceiling || filling.size > policy.ceiling - frame.size {
+        return true;
+    }
+    past(if boundary { filling.first } else { filling.run }, frame.time) >= policy.duration
+        && (filling.size >= policy.least || past(filling.since, frame.now) >= policy.flush)
+}
+
+impl Cutter {
+    pub fn new(policy: Policy) -> Cutter
+        ensures { (result.policy ≡ policy) × (result.filling ≡ None) × (result.owed ≡ None) }
+    {
+        Cutter { policy, filling: None, owed: None }
+    }
+
+    /// How many bytes it holds.
+    pub fn held(&self) -> u128
+        ensures { result ≤ 2 * self.now.policy.ceiling }
+        ensures sum { result ≡ specs.filling_size self.now.filling + specs.owed_size self.now.owed }
+    {
+        let filling = match self.filling {
+            Some(filling) => filling.size,
+            None => 0,
+        };
+        filling as u128 + self.owed.unwrap_or(0) as u128
+    }
+
+    /// How many frames the open object has.
+    pub fn frames(&self) -> u64
+        ensures { specs.row * result ≤ self.now.policy.ceiling }
+    {
+        match self.filling {
+            Some(filling) => filling.frames,
+            None => 0,
+        }
+    }
+
+    /// Takes a frame, and says whether the object before it was closed, to be written now.
+    pub fn push(&mut self, frame: Arrival) -> Result<bool, Held>
+        ensures refused { (why : _) → result ≡ Err why → self.new ≡ self.old }
+        ensures exact { (cut : _) → result ≡ Ok cut → cut ≡ specs.cuts_filling self.old.policy self.old.filling frame }
+        ensures takes {
+            (cut : _) → result ≡ Ok cut
+            → specs.filling_size self.new.filling ≡ cond cut 0 (specs.filling_size self.old.filling) + frame.size
+        }
+        ensures writes {
+            result ≡ Ok true → (self.old.owed ≡ None) × (self.new.owed ≡ Some (specs.filling_size self.old.filling))
+        }
+        ensures waits { result ≡ Ok false → self.new.owed ≡ self.old.owed }
+    {
+        let policy = self.policy;
+        if frame.size > policy.ceiling {
+            return Err(Held::TooLarge);
+        }
+        let fresh = Open { group: frame.group, first: frame.time, run: frame.time, since: frame.now, size: frame.size, frames: 1 };
+        let Some(filling) = self.filling else {
+            self.filling = Some(fresh);
+            return Ok(false);
+        };
+        if !cuts(&policy, &filling, &frame) {
+            let run = if frame.group == filling.group { filling.run } else { frame.time };
+            self.filling = Some(Open {
+                group: frame.group,
+                first: filling.first,
+                run,
+                since: filling.since,
+                size: filling.size + frame.size,
+                frames: filling.frames + 1,
+            });
+            return Ok(false);
+        }
+        if self.owed.is_some() {
+            return Err(Held::Wait);
+        }
+        self.owed = Some(filling.size);
+        self.filling = Some(fresh);
+        Ok(true)
+    }
+
+    /// Closes the open object, if there is one and none is being written.
+    pub fn close(&mut self) -> bool
+        ensures {
+            cond result
+              ((self.new.filling ≡ None) × (self.old.owed ≡ None) × (self.new.owed ≡ Some (specs.filling_size self.old.filling)))
+              (self.new ≡ self.old)
+        }
+        ensures done { result ≡ false → (self.old.filling ≡ None) ⊎ (self.old.owed ≢ None) }
+    {
+        if self.owed.is_some() {
+            return false;
+        }
+        let Some(filling) = self.filling else { return false };
+        self.owed = Some(filling.size);
+        self.filling = None;
+        true
+    }
+
+    /// Whether the open object has waited for long enough to be closed.
+    pub fn is_due(&self, now: u64) -> bool
+        ensures {
+            result ≡ elim self.now.filling [ Some filling ↦ leb self.now.policy.flush (now - filling.since) | None ↦ false ]
+        }
+    {
+        match self.filling {
+            Some(filling) => past(filling.since, now) >= self.policy.flush,
+            None => false,
+        }
+    }
+
+    /// The write is over.
+    pub fn written(&mut self)
+        ensures { (self.new.owed ≡ None) × (self.new.filling ≡ self.old.filling) }
+    {
+        self.owed = None;
+    }
+}

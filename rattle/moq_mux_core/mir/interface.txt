@@ -1,0 +1,769 @@
+public_type moq_mux_core::annexb::NalError {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "MissingStartCode" unit
+    variant "InvalidStartCode" unit
+    variant "InvalidLengthSize" unit
+    variant "Truncated" unit
+    variant "TooLarge" unit
+    send
+    sync
+    drop "moq_mux_core::annexb::NalError::impl-Drop::drop"
+}
+public_type moq_mux_core::annexb::Span {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "usize" private invariant
+    field "end" "usize" private invariant
+    ghost "ordered"
+    send
+    sync
+    drop "moq_mux_core::annexb::Span::impl-Drop::drop"
+}
+public_fn "moq_mux_core::annexb::impl-Span::new" {
+    on "Span" "moq_mux_core::annexb::Span"
+    parameter "usize"
+    parameter "usize"
+    result "Span" "moq_mux_core::annexb::Span"
+    clause "requires"
+    clause "ensures"
+}
+public_fn "moq_mux_core::annexb::impl-Span::start" {
+    on "Span" "moq_mux_core::annexb::Span"
+    receiver "self" "moq_mux_core::annexb::Span"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_mux_core::annexb::impl-Span::end" {
+    on "Span" "moq_mux_core::annexb::Span"
+    receiver "self" "moq_mux_core::annexb::Span"
+    result "usize"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::within {
+    parameter "&[u8]"
+    parameter "Span" "moq_mux_core::annexb::Span"
+    result "&[u8]"
+    clause "requires"
+    clause "ensures"
+}
+public_type moq_mux_core::annexb::StartCode {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "at" "usize" private
+    field "len" "usize" private
+    send
+    sync
+    drop "moq_mux_core::annexb::StartCode::impl-Drop::drop"
+}
+public_fn "moq_mux_core::annexb::impl-StartCode::at" {
+    on "StartCode" "moq_mux_core::annexb::StartCode"
+    receiver "self" "moq_mux_core::annexb::StartCode"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_mux_core::annexb::impl-StartCode::len" {
+    on "StartCode" "moq_mux_core::annexb::StartCode"
+    receiver "self" "moq_mux_core::annexb::StartCode"
+    result "usize"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::after_start_code {
+    parameter "&[u8]"
+    result "Result<Option<usize>, NalError>" "moq_mux_core::annexb::NalError"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::find_start_code {
+    parameter "&[u8]"
+    result "Option<StartCode>" "moq_mux_core::annexb::StartCode"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::next_unit {
+    parameter "&[u8]"
+    parameter "bool"
+    result "Result<Option<Span>, NalError>" "moq_mux_core::annexb::Span" "moq_mux_core::annexb::NalError"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::next_prefixed {
+    parameter "&[u8]"
+    parameter "usize"
+    result "Result<Option<Span>, NalError>" "moq_mux_core::annexb::Span" "moq_mux_core::annexb::NalError"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::is_config_record {
+    parameter "&[u8]"
+    result "bool"
+}
+public_type moq_mux_core::annexb::Codec {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "H264" unit
+    variant "H265" unit
+    send
+    sync
+    drop "moq_mux_core::annexb::Codec::impl-Drop::drop"
+}
+public_fn "moq_mux_core::annexb::impl-Codec::of_parameter_set" {
+    on "Codec" "moq_mux_core::annexb::Codec"
+    parameter "u8"
+    result "Option<Codec>" "moq_mux_core::annexb::Codec"
+}
+public_fn "moq_mux_core::annexb::impl-Codec::unit_type" {
+    on "Codec" "moq_mux_core::annexb::Codec"
+    receiver "self" "moq_mux_core::annexb::Codec"
+    parameter "u8"
+    result "u8"
+}
+public_fn "moq_mux_core::annexb::impl-Codec::is_slice" {
+    on "Codec" "moq_mux_core::annexb::Codec"
+    receiver "self" "moq_mux_core::annexb::Codec"
+    parameter "u8"
+    result "bool"
+}
+public_fn "moq_mux_core::annexb::impl-Codec::delimiter" {
+    on "Codec" "moq_mux_core::annexb::Codec"
+    receiver "self" "moq_mux_core::annexb::Codec"
+    result "u8"
+}
+public_fn moq_mux_core::annexb::from_length_prefixed {
+    parameter "&[u8]"
+    parameter "usize"
+    parameter "Option<&[u8]>"
+    result "Result<Vec<u8>, NalError>" "alloc::vec::Vec" "moq_mux_core::annexb::NalError"
+}
+public_fn moq_mux_core::annexb::to_length_prefixed {
+    parameter "&[u8]"
+    result "Result<Vec<u8>, NalError>" "alloc::vec::Vec" "moq_mux_core::annexb::NalError"
+}
+public_fn moq_mux_core::annexb::rbsp_prefix {
+    parameter "&[u8]"
+    parameter "usize"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::rbsp {
+    parameter "&[u8]"
+    parameter "usize"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+}
+public_type moq_mux_core::annexb::SeiMessage {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "kind" "u32" private
+    field "payload" "Span" private
+    send
+    sync
+    drop "moq_mux_core::annexb::SeiMessage::impl-Drop::drop"
+}
+public_fn "moq_mux_core::annexb::impl-SeiMessage::kind" {
+    on "SeiMessage" "moq_mux_core::annexb::SeiMessage"
+    receiver "self" "moq_mux_core::annexb::SeiMessage"
+    result "u32"
+}
+public_fn "moq_mux_core::annexb::impl-SeiMessage::payload" {
+    on "SeiMessage" "moq_mux_core::annexb::SeiMessage"
+    receiver "self" "moq_mux_core::annexb::SeiMessage"
+    result "Span" "moq_mux_core::annexb::Span"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb::next_sei {
+    parameter "&[u8]"
+    result "Option<SeiMessage>" "moq_mux_core::annexb::SeiMessage"
+    clause "ensures"
+}
+public_type moq_mux_core::av1::ObuError {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "SizeTooLarge" unit
+    variant "Header" unit
+    send
+    sync
+    drop "moq_mux_core::av1::ObuError::impl-Drop::drop"
+}
+public_fn moq_mux_core::av1::next_obu {
+    parameter "&[u8]"
+    result "Result<Option<usize>, ObuError>" "moq_mux_core::av1::ObuError"
+    clause "ensures"
+}
+public_fn moq_mux_core::av1::is_av1c {
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn moq_mux_core::av1::find_sequence_header {
+    parameter "&[u8]"
+    result "Option<Span>" "moq_mux_core::annexb::Span"
+    clause "ensures"
+}
+public_type moq_mux_core::av1::Lead {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Short" tuple
+    field "0" "usize" private
+    variant "Carries" tuple
+    field "0" "Span" private
+    variant "Lacks" tuple
+    field "0" "usize" private
+    variant "Unreadable" unit
+    send
+    sync
+    drop "moq_mux_core::av1::Lead::impl-Drop::drop"
+}
+public_fn moq_mux_core::av1::lead {
+    parameter "&[u8]"
+    parameter "usize"
+    result "Lead" "moq_mux_core::av1::Lead"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_mux_core::av1::TemporalUnit {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    field "at" "Timestamp" private
+    field "is_keyframe" "bool" private
+    send
+    sync
+    drop "moq_mux_core::av1::TemporalUnit::impl-Drop::drop"
+}
+public_fn "moq_mux_core::av1::impl-TemporalUnit::bytes" {
+    on "TemporalUnit" "moq_mux_core::av1::TemporalUnit"
+    receiver "&self" "moq_mux_core::av1::TemporalUnit"
+    result "&[u8]"
+}
+public_fn "moq_mux_core::av1::impl-TemporalUnit::at" {
+    on "TemporalUnit" "moq_mux_core::av1::TemporalUnit"
+    receiver "&self" "moq_mux_core::av1::TemporalUnit"
+    result "Timestamp" "moq_mux_core::time::Timestamp"
+}
+public_fn "moq_mux_core::av1::impl-TemporalUnit::is_keyframe" {
+    on "TemporalUnit" "moq_mux_core::av1::TemporalUnit"
+    receiver "&self" "moq_mux_core::av1::TemporalUnit"
+    result "bool"
+}
+public_type moq_mux_core::av1::Splitter {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    field "is_keyframe" "bool" private
+    field "has_frame" "bool" private
+    field "is_started" "bool" private
+    field "initial" "Option<Vec<u8>>" private
+    field "pending" "Vec<TemporalUnit>" private
+    field "ready" "VecDeque<TemporalUnit>" private
+    field "tail" "Vec<u8>" private
+    send
+    sync
+    drop "moq_mux_core::av1::Splitter::impl-Drop::drop"
+}
+public_fn "moq_mux_core::av1::impl-Splitter::new" {
+    on "Splitter" "moq_mux_core::av1::Splitter"
+    result "Splitter" "moq_mux_core::av1::Splitter"
+}
+public_fn "moq_mux_core::av1::impl-Splitter::push" {
+    on "Splitter" "moq_mux_core::av1::Splitter"
+    receiver "&mut self" "moq_mux_core::av1::Splitter"
+    parameter "&[u8]"
+    parameter "Timestamp" "moq_mux_core::time::Timestamp"
+    result "Result<(), ObuError>" "moq_mux_core::av1::ObuError"
+}
+public_fn "moq_mux_core::av1::impl-Splitter::flush" {
+    on "Splitter" "moq_mux_core::av1::Splitter"
+    receiver "&mut self" "moq_mux_core::av1::Splitter"
+    parameter "Timestamp" "moq_mux_core::time::Timestamp"
+}
+public_fn "moq_mux_core::av1::impl-Splitter::next" {
+    on "Splitter" "moq_mux_core::av1::Splitter"
+    receiver "&mut self" "moq_mux_core::av1::Splitter"
+    result "Option<TemporalUnit>" "moq_mux_core::av1::TemporalUnit"
+}
+public_fn "moq_mux_core::av1::impl-Splitter::reset" {
+    on "Splitter" "moq_mux_core::av1::Splitter"
+    receiver "&mut self" "moq_mux_core::av1::Splitter"
+}
+public_fn moq_mux_core::cases::annexb {
+    parameter "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_core::cases::av1 {
+    parameter "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_core::cases::fmp4 {
+    parameter "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_core::cases::times {
+    parameter "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type moq_mux_core::edit::EditEntry {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "duration" "u64" private
+    field "start" "Option<u64>" private
+    field "is_normal_rate" "bool" private
+    send
+    sync
+    drop "moq_mux_core::edit::EditEntry::impl-Drop::drop"
+}
+public_fn "moq_mux_core::edit::impl-EditEntry::new" {
+    on "EditEntry" "moq_mux_core::edit::EditEntry"
+    parameter "u64"
+    parameter "Option<u64>"
+    parameter "bool"
+    result "EditEntry" "moq_mux_core::edit::EditEntry"
+}
+public_type moq_mux_core::edit::EditProblem {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "NoMedia" unit
+    variant "Splice" unit
+    variant "Rate" unit
+    variant "MovieTimescale" unit
+    send
+    sync
+    drop "moq_mux_core::edit::EditProblem::impl-Drop::drop"
+}
+public_type moq_mux_core::edit::Edit {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "u64" private
+    field "delay" "u64" private
+    field "end" "Option<u64>" private
+    field "problem" "Option<EditProblem>" private
+    send
+    sync
+    drop "moq_mux_core::edit::Edit::impl-Drop::drop"
+}
+public_type moq_mux_core::edit::EditOverflow {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    send
+    sync
+    drop "moq_mux_core::edit::EditOverflow::impl-Drop::drop"
+}
+public_fn "moq_mux_core::edit::impl-Edit::new" {
+    on "Edit" "moq_mux_core::edit::Edit"
+    parameter "&[EditEntry]" "moq_mux_core::edit::EditEntry"
+    parameter "u32"
+    parameter "u32"
+    parameter "Option<u16>"
+    result "Result<Edit, EditOverflow>" "moq_mux_core::edit::Edit" "moq_mux_core::edit::EditOverflow"
+}
+public_fn "moq_mux_core::edit::impl-Edit::problem" {
+    on "Edit" "moq_mux_core::edit::Edit"
+    receiver "self" "moq_mux_core::edit::Edit"
+    result "Option<EditProblem>" "moq_mux_core::edit::EditProblem"
+}
+public_fn "moq_mux_core::edit::impl-Edit::present" {
+    on "Edit" "moq_mux_core::edit::Edit"
+    receiver "self" "moq_mux_core::edit::Edit"
+    parameter "u64"
+    result "Result<Option<u64>, EditOverflow>" "moq_mux_core::edit::EditOverflow"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_mux_core::edit::impl-Edit::decode" {
+    on "Edit" "moq_mux_core::edit::Edit"
+    receiver "self" "moq_mux_core::edit::Edit"
+    parameter "i64"
+    result "Result<i64, EditOverflow>" "moq_mux_core::edit::EditOverflow"
+    clause "ensures"
+}
+public_fn "moq_mux_core::edit::impl-Edit::delay" {
+    on "Edit" "moq_mux_core::edit::Edit"
+    receiver "self" "moq_mux_core::edit::Edit"
+    result "u64"
+}
+public_fn "moq_mux_core::edit::impl-Edit::end" {
+    on "Edit" "moq_mux_core::edit::Edit"
+    receiver "self" "moq_mux_core::edit::Edit"
+    result "Option<u64>"
+}
+public_type moq_mux_core::fmp4::FragmentError {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Malformed" unit
+    variant "BoxTooLarge" unit
+    variant "TooManySamples" unit
+    variant "NoMoof" unit
+    variant "NoMdat" unit
+    variant "NoTraf" unit
+    variant "NoTfdt" unit
+    variant "NoSamples" unit
+    variant "BaseDataOffset" unit
+    variant "DataOffset" unit
+    variant "EmptySample" unit
+    variant "SampleOutOfBounds" unit
+    variant "NoDuration" unit
+    variant "TimeOverflow" unit
+    send
+    sync
+    drop "moq_mux_core::fmp4::FragmentError::impl-Drop::drop"
+}
+public_type moq_mux_core::fmp4::BoxHeader {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "kind" "u32" private
+    field "len" "usize" private
+    field "size" "Option<u64>" private
+    send
+    sync
+    drop "moq_mux_core::fmp4::BoxHeader::impl-Drop::drop"
+}
+public_fn "moq_mux_core::fmp4::impl-BoxHeader::kind" {
+    on "BoxHeader" "moq_mux_core::fmp4::BoxHeader"
+    receiver "self" "moq_mux_core::fmp4::BoxHeader"
+    result "u32"
+    clause "ensures"
+}
+public_fn "moq_mux_core::fmp4::impl-BoxHeader::len" {
+    on "BoxHeader" "moq_mux_core::fmp4::BoxHeader"
+    receiver "self" "moq_mux_core::fmp4::BoxHeader"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_mux_core::fmp4::impl-BoxHeader::size" {
+    on "BoxHeader" "moq_mux_core::fmp4::BoxHeader"
+    receiver "self" "moq_mux_core::fmp4::BoxHeader"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_mux_core::fmp4::impl-BoxHeader::read" {
+    on "BoxHeader" "moq_mux_core::fmp4::BoxHeader"
+    parameter "&[u8]"
+    result "Result<Option<BoxHeader>, FragmentError>" "moq_mux_core::fmp4::BoxHeader" "moq_mux_core::fmp4::FragmentError"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_mux_core::fmp4::Defaults {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "size" "u32" private
+    field "duration" "u32" private
+    field "flags" "u32" private
+    send
+    sync
+    drop "moq_mux_core::fmp4::Defaults::impl-Drop::drop"
+}
+public_fn "moq_mux_core::fmp4::impl-Defaults::new" {
+    on "Defaults" "moq_mux_core::fmp4::Defaults"
+    parameter "u32"
+    parameter "u32"
+    parameter "u32"
+    result "Defaults" "moq_mux_core::fmp4::Defaults"
+}
+public_type moq_mux_core::fmp4::Track {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "timescale" "Timescale" private
+    field "is_video" "bool" private
+    field "defaults" "Defaults" private
+    send
+    sync
+    drop "moq_mux_core::fmp4::Track::impl-Drop::drop"
+}
+public_fn "moq_mux_core::fmp4::impl-Track::new" {
+    on "Track" "moq_mux_core::fmp4::Track"
+    parameter "Timescale" "moq_mux_core::time::Timescale"
+    parameter "bool"
+    parameter "Defaults" "moq_mux_core::fmp4::Defaults"
+    result "Track" "moq_mux_core::fmp4::Track"
+}
+public_type moq_mux_core::fmp4::Sample {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "payload" "Span" private
+    field "at" "Timestamp" private
+    field "duration" "Option<Timestamp>" private
+    field "is_keyframe" "bool" private
+    send
+    sync
+    drop "moq_mux_core::fmp4::Sample::impl-Drop::drop"
+}
+public_fn "moq_mux_core::fmp4::impl-Sample::payload" {
+    on "Sample" "moq_mux_core::fmp4::Sample"
+    receiver "self" "moq_mux_core::fmp4::Sample"
+    result "Span" "moq_mux_core::annexb::Span"
+    clause "ensures"
+}
+public_fn "moq_mux_core::fmp4::impl-Sample::at" {
+    on "Sample" "moq_mux_core::fmp4::Sample"
+    receiver "self" "moq_mux_core::fmp4::Sample"
+    result "Timestamp" "moq_mux_core::time::Timestamp"
+}
+public_fn "moq_mux_core::fmp4::impl-Sample::duration" {
+    on "Sample" "moq_mux_core::fmp4::Sample"
+    receiver "self" "moq_mux_core::fmp4::Sample"
+    result "Option<Timestamp>" "moq_mux_core::time::Timestamp"
+}
+public_fn "moq_mux_core::fmp4::impl-Sample::is_keyframe" {
+    on "Sample" "moq_mux_core::fmp4::Sample"
+    receiver "self" "moq_mux_core::fmp4::Sample"
+    result "bool"
+}
+public_type moq_mux_core::fmp4::Fragment {
+    derive "Drop"
+    field "samples" "Vec<Sample>" private
+    send
+    sync
+    drop "moq_mux_core::fmp4::Fragment::impl-Drop::drop"
+}
+public_fn "moq_mux_core::fmp4::impl-Fragment::read" {
+    on "Fragment" "moq_mux_core::fmp4::Fragment"
+    parameter "&[u8]"
+    parameter "Option<Timestamp>" "moq_mux_core::time::Timestamp"
+    parameter "Track" "moq_mux_core::fmp4::Track"
+    result "Result<Fragment, FragmentError>" "moq_mux_core::fmp4::Fragment" "moq_mux_core::fmp4::FragmentError"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_mux_core::fmp4::impl-Fragment::len" {
+    on "Fragment" "moq_mux_core::fmp4::Fragment"
+    receiver "&self" "moq_mux_core::fmp4::Fragment"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_mux_core::fmp4::impl-Fragment::sample" {
+    on "Fragment" "moq_mux_core::fmp4::Fragment"
+    receiver "&self" "moq_mux_core::fmp4::Fragment"
+    parameter "usize"
+    result "Option<Sample>" "moq_mux_core::fmp4::Sample"
+    clause "ensures"
+}
+public_type moq_mux_core::time::Timescale {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "units" "u64" private invariant
+    ghost "fits"
+    send
+    sync
+    drop "moq_mux_core::time::Timescale::impl-Drop::drop"
+}
+public_fn "moq_mux_core::time::impl-Timescale::new" {
+    on "Timescale" "moq_mux_core::time::Timescale"
+    parameter "u64"
+    result "Option<Timescale>" "moq_mux_core::time::Timescale"
+    clause "ensures"
+}
+public_fn "moq_mux_core::time::impl-Timescale::units" {
+    on "Timescale" "moq_mux_core::time::Timescale"
+    receiver "self" "moq_mux_core::time::Timescale"
+    result "u64"
+    clause "ensures"
+}
+public_type moq_mux_core::time::Timestamp {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "value" "u64" private invariant
+    field "scale" "Timescale" private
+    ghost "fits"
+    send
+    sync
+    drop "moq_mux_core::time::Timestamp::impl-Drop::drop"
+}
+public_type moq_mux_core::time::DurationError {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "TooSmall" unit
+    variant "Inexact" unit
+    variant "TooLarge" unit
+    send
+    sync
+    drop "moq_mux_core::time::DurationError::impl-Drop::drop"
+}
+public_fn "moq_mux_core::time::impl-Timestamp::new" {
+    on "Timestamp" "moq_mux_core::time::Timestamp"
+    parameter "u64"
+    parameter "Timescale" "moq_mux_core::time::Timescale"
+    result "Option<Timestamp>" "moq_mux_core::time::Timestamp"
+    clause "ensures"
+}
+public_fn "moq_mux_core::time::impl-Timestamp::value" {
+    on "Timestamp" "moq_mux_core::time::Timestamp"
+    receiver "self" "moq_mux_core::time::Timestamp"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_mux_core::time::impl-Timestamp::scale" {
+    on "Timestamp" "moq_mux_core::time::Timestamp"
+    receiver "self" "moq_mux_core::time::Timestamp"
+    result "Timescale" "moq_mux_core::time::Timescale"
+    clause "ensures"
+}
+public_fn "moq_mux_core::time::impl-Timestamp::ticks" {
+    on "Timestamp" "moq_mux_core::time::Timestamp"
+    receiver "self" "moq_mux_core::time::Timestamp"
+    parameter "Timescale" "moq_mux_core::time::Timescale"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_mux_core::time::impl-Timestamp::exact_ticks" {
+    on "Timestamp" "moq_mux_core::time::Timestamp"
+    receiver "self" "moq_mux_core::time::Timestamp"
+    parameter "Timescale" "moq_mux_core::time::Timescale"
+    result "Result<u32, DurationError>" "moq_mux_core::time::DurationError"
+    clause "ensures"
+}
+public_type moq_mux_core::time::Offset {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "micros" "i64" private
+    send
+    sync
+    drop "moq_mux_core::time::Offset::impl-Drop::drop"
+}
+public_type moq_mux_core::time::ShiftError {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unmappable" unit
+    variant "Overflow" unit
+    send
+    sync
+    drop "moq_mux_core::time::ShiftError::impl-Drop::drop"
+}
+public_fn "moq_mux_core::time::impl-Offset::new" {
+    on "Offset" "moq_mux_core::time::Offset"
+    parameter "i64"
+    result "Offset" "moq_mux_core::time::Offset"
+    clause "ensures"
+}
+public_fn "moq_mux_core::time::impl-Offset::shift" {
+    on "Offset" "moq_mux_core::time::Offset"
+    receiver "self" "moq_mux_core::time::Offset"
+    parameter "Timestamp" "moq_mux_core::time::Timestamp"
+    result "Result<Timestamp, ShiftError>" "moq_mux_core::time::Timestamp" "moq_mux_core::time::ShiftError"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_mux_core::annexb_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_core::av1_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_core::fmp4_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_core::times_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_impl moq_mux_core "crate::fmt::Debug" for "NalError < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Span < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "StartCode < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Codec < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "SeiMessage < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "ObuError < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Lead < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "EditEntry < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "EditProblem < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Edit < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "EditOverflow < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "FragmentError < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "BoxHeader < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Defaults < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Track < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Sample < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Timescale < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Timestamp < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "DurationError < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Offset < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "ShiftError < >"
+crate rangemap

@@ -1,0 +1,19 @@
+[package]
+name = "h264_transform"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license = "MIT"
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "transform"
+harness = false
+
+[lints]
+workspace = true

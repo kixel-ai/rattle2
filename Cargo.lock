@@ -171,6 +171,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "h264_transform"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -258,6 +266,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs_h265"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "kodecs_rtmp_wire"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kongest"
 version = "0.0.0"
 dependencies = [
@@ -266,6 +288,13 @@ dependencies = [
 
 [[package]]
 name = "kuic_base"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "kuic_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -333,6 +362,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_archive"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_auth"
 version = "0.0.0"
 dependencies = [
@@ -341,6 +377,13 @@ dependencies = [
 
 [[package]]
 name = "moq_model"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -558,6 +601,13 @@ dependencies = [
  "flate2",
  "getrandom",
  "moq_model",
+]
+
+[[package]]
+name = "rattle-mux"
+version = "0.0.0"
+dependencies = [
+ "moq_mux_core",
 ]
 
 [[package]]
@@ -948,6 +998,14 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+
+[[package]]
+name = "wire_simd"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
+]
 
 [[package]]
 name = "worker"

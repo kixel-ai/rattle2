@@ -74,24 +74,7 @@ impl Router {
         changes: Vec<(Broadcast, Change)>,
         floor: Rev,
     ) -> Result<(), Error> {
-        let Some(offers) = self.heard.get_mut(&origin) else { return Err(Error::Unrouted) };
-        let Some(heard) = offers.get_mut(&from) else { return Err(Error::Unrouted) };
-        // Each message moves the sender's copy to a newer revision, once per claim.
-        if floor <= heard.floor || !well_built(&changes) {
-            return Err(Error::Malformed);
-        }
-        let was = heard.floor;
-        for change in changes.iter() {
-            match &change.1 {
-                Change::Live(claim) => {
-                    heard.items.insert(change.0.clone(), claim.clone());
-                }
-                Change::Ended | Change::Lost => {
-                    heard.items.remove(&change.0);
-                }
-            }
-        }
-        heard.floor = floor;
+        let was = self.routes.learn(origin, from, &changes, floor)?;
         // What a request may follow through the sender moved with its copy, even when this node's view of `origin` did
         // not.
         for change in changes.iter() {
@@ -131,7 +114,7 @@ impl Router {
     ) -> Vec<(Broadcast, Change)> {
         let mut diff: Vec<(Broadcast, Change)> = Vec::new();
         let Some(known) = self.known.get(&origin) else { return diff };
-        let Some(offers) = self.heard.get(&origin) else { return diff };
+        let Some(offers) = self.routes.heard().get(&origin) else { return diff };
         let Some(heard) = offers.get(&from) else { return diff };
         for (broadcast, claim) in heard.items.iter() {
             if known.items.get(broadcast) != Some(claim) {
@@ -670,7 +653,7 @@ impl Router {
 
     /// What this node takes of a claim `from` gave, live as `claim` says: `None` for news of a run it never gave.
     fn taken(&mut self, from: Key, broadcast: &Broadcast, claim: &Claim) -> Option<Change> {
-        if !takes(&claim.chain, self.me.relay, self.forwards) {
+        if !takes(&claim.chain, self.me().relay, self.forwards) {
             if let Some(log) = &mut self.log {
                 log.looped = log.looped.saturating_add(1);
             }
@@ -685,7 +668,7 @@ impl Router {
                 return Some(Change::Lost);
             }
         }
-        match claim.adopted(self.me.relay, self.forwards, &peer.port) {
+        match claim.adopted(self.me().relay, self.forwards, &peer.port) {
             Some(claim) => Some(Change::Live(claim)),
             None => Some(Change::Lost),
         }
@@ -758,7 +741,7 @@ impl Router {
             // kept on the claim, so being live again restores it without waiting for the neighbour to announce it again.
             let mut claim = given.clone();
             claim.draining = claim.draining || self.is_demoted(*peer);
-            let owner = if claim.marked { self.me_marked } else { self.me };
+            let owner = if claim.marked { self.me_marked() } else { self.me() };
             let key =
                 (precedence(claim.item), claim.unavailable, kixel_route::claim::claim_order(&claim, None, owner));
             let is_better = match &best {
@@ -818,12 +801,12 @@ impl Router {
         let mut live: Pending = BTreeMap::new();
         let mut gone: Pending = BTreeMap::new();
         for (broadcast, cause) in pending.iter() {
-            let held_me = self.known_claim(self.me, broadcast);
-            let held_marked = self.known_claim(self.me_marked, broadcast);
+            let held_me = self.known_claim(self.me(), broadcast);
+            let held_marked = self.known_claim(self.me_marked(), broadcast);
             match self.cheapest(broadcast) {
                 Some((claim, peer)) => {
                     let (owner, other) =
-                        if claim.marked { (self.me_marked, self.me) } else { (self.me, self.me_marked) };
+                        if claim.marked { (self.me_marked(), self.me()) } else { (self.me(), self.me_marked()) };
                     let (held_owner, held_other) =
                         if claim.marked { (held_marked, held_me) } else { (held_me, held_marked) };
                     let need_live = held_owner != Some(&claim);
@@ -850,10 +833,10 @@ impl Router {
                         self.sources.remove(broadcast);
                     }
                     if has_me {
-                        gone.entry(self.me).or_default().push((broadcast.clone(), cause.clone()));
+                        gone.entry(self.me()).or_default().push((broadcast.clone(), cause.clone()));
                     }
                     if has_marked {
-                        gone.entry(self.me_marked).or_default().push((broadcast.clone(), cause.clone()));
+                        gone.entry(self.me_marked()).or_default().push((broadcast.clone(), cause.clone()));
                     }
                 }
             }
@@ -862,10 +845,10 @@ impl Router {
         // takes over the same path on the other claimant. In the common case (no simultaneous opposite-direction move),
         // ordering the destination claimant first keeps both its live updates and withdrawals in one revision and one
         // floor per claimant.
-        let marked_first = meets(gone.get(&self.me), live.get(&self.me_marked));
-        let unmarked_first = meets(gone.get(&self.me_marked), live.get(&self.me));
+        let marked_first = meets(gone.get(&self.me()), live.get(&self.me_marked()));
+        let unmarked_first = meets(gone.get(&self.me_marked()), live.get(&self.me()));
         let live_only = marked_first && unmarked_first;
-        let order = if marked_first && !unmarked_first { [self.me_marked, self.me] } else { [self.me, self.me_marked] };
+        let order = if marked_first && !unmarked_first { [self.me_marked(), self.me()] } else { [self.me(), self.me_marked()] };
         let mut step: Option<(NodeName, Vec<(Broadcast, Change)>)> = None;
         for id in order {
             if step.is_some() {

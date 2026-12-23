@@ -1,0 +1,19 @@
+//! All streams of a connection: which are open, what the peer's frames do to them, and what goes out.
+//!
+//! It follows `streams` of `kuic::connection` as QMux drives it. The transport is ordered, and takes all that it is given, so
+//! nothing is ever lost or sent twice.
+#![total]
+
+mod control;
+pub mod ids;
+pub mod inbound;
+pub mod outbound;
+pub mod owed;
+pub mod streams;
+
+pub use control::Sent;
+pub use ids::{Ids, MAX_STREAMS};
+pub use inbound::{Inbound, Lease, ReadFail};
+pub use outbound::{Limits, Outbound, Written};
+pub use owed::Owed;
+pub use streams::Streams;

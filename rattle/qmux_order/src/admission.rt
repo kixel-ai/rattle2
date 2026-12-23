@@ -132,8 +132,9 @@ impl Admission {
         self.turns.is_empty()
     }
 
-    pub fn is_waiting(&self, id: u64) -> bool {
-        self.places.contains_key(&id)
+    /// How many wait.
+    pub fn len(&self) -> usize {
+        self.places.len()
     }
 
     /// The sum of all grants.

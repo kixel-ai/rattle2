@@ -40,7 +40,6 @@ pub struct Inbox {
 }
 
 impl Inbox {
-    #[total]
     pub fn new(window: VarInt) -> Inbox {
         let window = window.into_inner();
         Inbox {
@@ -56,35 +55,29 @@ impl Inbox {
         }
     }
 
-    #[total]
     pub fn window(&self) -> u64 {
         self.window
     }
 
     /// What the peer may still spend.
-    #[total]
     pub fn room(&self) -> u64 {
         self.max - self.received
     }
 
-    #[total]
     pub fn peak(&self) -> u64 {
         self.peak
     }
 
     /// Whether the peer spent all of the window.
-    #[total]
     pub fn is_spent(&self) -> bool {
         self.max <= self.received
     }
 
-    #[total]
     pub fn contains(&self, id: u64) -> bool {
         self.streams.contains_key(&id)
     }
 
     /// Opens a stream whose first limit is `limit`. One that is open stays as it is.
-    #[total]
     pub fn insert(&mut self, id: u64, limit: u64)
         ensures { self.new.received ≡ self.old.received }
     {
@@ -94,13 +87,11 @@ impl Inbox {
         }
     }
 
-    #[total]
     pub fn get(&self, id: u64) -> Option<&Inlet> {
         Some(&**self.streams.get(&id)?)
     }
 
     /// A stream. What it spent can only change through the calls below.
-    #[total]
     pub fn parts(&mut self, id: u64) -> Option<(&Incoming, &mut Receiving)>
         ensures { (self.new.received ≡ self.old.received) × (self.new.max ≡ self.old.max) }
     {
@@ -108,8 +99,12 @@ impl Inbox {
         Some((&cell.incoming, &mut cell.receiving))
     }
 
+    /// How many are open.
+    pub fn len(&self) -> usize {
+        self.streams.len()
+    }
+
     /// The next stream after `id`, or the first.
-    #[total]
     pub fn next_after(&self, id: Option<u64>) -> Option<u64> {
         let next = match id {
             Some(id) => self.streams.range(id.checked_add(1)?..).next(),
@@ -148,7 +143,6 @@ impl Inbox {
     }
 
     /// Gives back up to `bytes` of what a stream holds.
-    #[total]
     pub fn give_back(&mut self, id: u64, bytes: u64) -> u64
         ensures { (self.new.received ≡ self.old.received) × (self.old.max ≤ self.new.max) }
     {
@@ -162,7 +156,6 @@ impl Inbox {
     }
 
     /// Records the limit that a frame tells the peer for a stream.
-    #[total]
     pub fn raise(&mut self, id: u64, limit: u64)
         ensures { (self.new.received ≡ self.old.received) × (self.new.max ≡ self.old.max) }
     {
@@ -172,7 +165,6 @@ impl Inbox {
     }
 
     /// Closes a stream, which gives back all that it holds.
-    #[total]
     pub fn remove(&mut self, id: u64) -> Option<Box<Inlet>>
         ensures { (self.new.received ≡ self.old.received) × (self.old.max ≤ self.new.max) }
     {
@@ -187,7 +179,6 @@ impl Inbox {
     }
 
     /// Changes the window. What the peer was told stays, so if it shrinks, credit that comes back is kept until that is paid.
-    #[total]
     pub fn set_window(&mut self, window: VarInt)
         ensures { (self.new.received ≡ self.old.received) × (self.old.max ≤ self.new.max) }
     {
@@ -204,7 +195,6 @@ impl Inbox {
     }
 
     /// Whether a MAX_DATA is worth a frame: for an eighth of the window, or for anything once the peer has less than that left.
-    #[total]
     pub fn is_raise_due(&self) -> bool {
         if self.max > VarInt::MAX.into_inner() {
             return false;
@@ -215,7 +205,6 @@ impl Inbox {
     }
 
     /// The limit for a MAX_DATA that is sent now.
-    #[total]
     pub fn send_max(&mut self) -> VarInt
         ensures { (self.new.received ≡ self.old.received) × (self.new.max ≡ self.old.max) }
     {

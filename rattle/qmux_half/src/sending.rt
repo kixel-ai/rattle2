@@ -62,7 +62,6 @@ pub struct Sending {
 }
 
 impl Sending {
-    #[total]
     pub fn new() -> Sending {
         Sending {
             phase: Phase::Open,
@@ -76,18 +75,15 @@ impl Sending {
     }
 
     /// Whether more can be written.
-    #[total]
     pub fn is_open(&self) -> bool {
         matches!(self.phase, Phase::Open)
     }
 
-    #[total]
     pub fn is_stopped(&self) -> bool {
         self.stopped.is_some()
     }
 
     /// Why nothing more can be written, if so. A stop wins over the end that it cut short.
-    #[total]
     pub fn refusal(&self) -> Option<Fail> {
         if let Some(code) = self.stopped {
             return Some(Fail::Stopped(code));
@@ -95,7 +91,6 @@ impl Sending {
         if self.is_open() { None } else { Some(Fail::Closed) }
     }
 
-    #[total]
     pub fn reset(&self) -> Option<Reset> {
         match self.phase {
             Phase::Reset(reset) => Some(reset),
@@ -103,7 +98,6 @@ impl Sending {
         }
     }
 
-    #[total]
     pub fn finish(&mut self) -> Result<(), Fail> {
         if let Some(fail) = self.refusal() {
             return Err(fail);
@@ -113,13 +107,11 @@ impl Sending {
     }
 
     /// Whether it has a frame to send.
-    #[total]
     pub fn is_pending(&self, out: &Outgoing) -> bool {
         out.has_unsent() || matches!(self.phase, Phase::Finished { pending: true, .. })
     }
 
     /// A frame up to its end goes out. Says whether that is the end of the stream too.
-    #[total]
     pub fn sent_all(&mut self) -> bool {
         match self.phase {
             Phase::Finished { acked, .. } => {
@@ -130,7 +122,6 @@ impl Sending {
         }
     }
 
-    #[total]
     pub fn end(&self, out: &Outgoing) -> Option<End> {
         if let Some(code) = self.stopped {
             return Some(End::Stopped(code));
@@ -144,7 +135,6 @@ impl Sending {
 
     /// Resets it, after `out` dropped what comes after `reliable`. Says whether the frame goes out now. Otherwise the transport
     /// must take the bytes before `reliable` first, as it would deliver the reset ahead of them.
-    #[total]
     pub fn start_reset(&mut self, code: VarInt, reliable: u64, out: &Outgoing) -> bool {
         let held = !out.is_fully_acked();
         self.phase = Phase::Reset(Reset { code, reliable, held, acked: None });
@@ -152,7 +142,6 @@ impl Sending {
     }
 
     /// The reset that waited for the transport to take the bytes before it.
-    #[total]
     pub fn take_held(&mut self, out: &Outgoing) -> Option<u64> {
         let Phase::Reset(reset) = self.phase else { return None };
         if !reset.held || !out.is_fully_acked() {
@@ -163,7 +152,6 @@ impl Sending {
     }
 
     /// The peer stopped it, so a reset needn't deliver anything any more. Says whether a new frame says so. Then `out` drops all.
-    #[total]
     pub fn abandon(&mut self, out: &Outgoing) -> bool {
         let Phase::Reset(reset) = self.phase else { return false };
         if out.is_fully_acked() {
@@ -174,7 +162,6 @@ impl Sending {
     }
 
     /// The transport took a frame of its reset. Says whether that ends it.
-    #[total]
     pub fn reset_acked(&mut self, reliable: u64, out: &Outgoing) -> bool {
         let Phase::Reset(reset) = self.phase else { return false };
         let least = match reset.acked {
@@ -186,7 +173,6 @@ impl Sending {
     }
 
     /// The transport took a frame, which had the end if `fin`. Says whether it took all there is.
-    #[total]
     pub fn acked(&mut self, fin: bool, out: &Outgoing) -> bool {
         match self.phase {
             Phase::Open => false,
@@ -203,7 +189,6 @@ impl Sending {
     }
 
     /// Says whether it is news.
-    #[total]
     pub fn stop(&mut self, code: VarInt) -> bool {
         if self.is_stopped() {
             return false;
@@ -213,7 +198,6 @@ impl Sending {
     }
 
     /// Whether all before `offset` was acknowledged. If not, someone waits for it.
-    #[total]
     pub fn check_acked(&mut self, offset: u64, out: &Outgoing) -> Result<bool, Fail> {
         // The peer doesn't read it then, whatever it acknowledged.
         if let Some(code) = self.stopped {
@@ -233,7 +217,6 @@ impl Sending {
     }
 
     /// Whether what someone waits for was acknowledged. They look again then.
-    #[total]
     pub fn take_reached(&mut self, out: &Outgoing) -> bool {
         match self.notify {
             Some(notify) if notify <= out.acked() => {
@@ -245,7 +228,6 @@ impl Sending {
     }
 
     /// Whether someone waits for an acknowledgement that may never come now.
-    #[total]
     pub fn take_waiting(&mut self) -> bool {
         self.notify.take().is_some()
     }

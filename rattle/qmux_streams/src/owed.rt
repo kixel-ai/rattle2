@@ -1,0 +1,29 @@
+//! The control frames that wait to be written.
+
+use kuic_base::varint::VarInt;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Drop)]
+pub struct Owed {
+    /// Each stream that was reset, and up to where it is still delivered.
+    pub resets: BTreeMap<u64, u64>,
+    /// Each stream that the peer shall stop, with our code. The last goes first.
+    pub stops: Vec<(u64, VarInt)>,
+    pub max_data: bool,
+    pub max_stream_data: BTreeSet<u64>,
+    pub data_blocked: bool,
+    pub stream_data_blocked: BTreeSet<u64>,
+}
+
+impl Owed {
+    pub fn new() -> Owed {
+        Owed {
+            resets: BTreeMap::new(),
+            stops: Vec::new(),
+            max_data: false,
+            max_stream_data: BTreeSet::new(),
+            data_blocked: false,
+            stream_data_blocked: BTreeSet::new(),
+        }
+    }
+}

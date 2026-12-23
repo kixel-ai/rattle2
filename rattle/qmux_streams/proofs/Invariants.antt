@@ -1,0 +1,66 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌-◌, ◌≤◌
+from Rattle.qmux_streams.crate.given use control-impl-Streams-write_blocked-given, control-impl-Streams-write_data-given,
+  control-impl-Streams-write_resets-given, control-impl-Streams-write_stops-given, control-impl-Streams-write_stream_limits-given,
+  inbound-impl-Inbound-is_lively-given, inbound-impl-Inbound-set_window-given, inbound-impl-Inbound-unstick-given,
+  outbound-impl-Outbound-grant-given
+from Rattle.std.specs.Collections.BTree use entries
+from RattleGenerated.Prelude use ⊤, ◌≡◌
+from native.List use length
+
+abbrev pub control-impl-Streams-write_blocked {𝓁} : control-impl-Streams-write_blocked-given {𝓁, _}
+control-impl-Streams-write_blocked = record {
+  blocked = λ _. ⊤;
+  blocked-measure = λ now. length (entries now.self.owed.stream_data_blocked);
+}
+
+abbrev pub control-impl-Streams-write_data {𝓁} : control-impl-Streams-write_data-given {𝓁, _}
+control-impl-Streams-write_data = record {
+  frames = λ _. ⊤;
+  frames-measure = λ now. now.budget - length now.out;
+}
+
+abbrev pub control-impl-Streams-write_resets {𝓁} : control-impl-Streams-write_resets-given {𝓁, _}
+control-impl-Streams-write_resets = record {
+  resets = λ _. ⊤;
+  resets-measure = λ now. length (entries now.self.owed.resets);
+}
+
+abbrev pub control-impl-Streams-write_stops {𝓁} : control-impl-Streams-write_stops-given {𝓁, _}
+control-impl-Streams-write_stops = record {
+  stops = λ _. ⊤;
+  stops-measure = λ now. length now.self.owed.stops;
+}
+
+abbrev pub control-impl-Streams-write_stream_limits {𝓁} : control-impl-Streams-write_stream_limits-given {𝓁, _}
+control-impl-Streams-write_stream_limits = record {
+  limits = λ _. ⊤;
+  limits-measure = λ now. length (entries now.self.owed.max_stream_data);
+}
+
+abbrev pub inbound-impl-Inbound-is_lively {𝓁} : inbound-impl-Inbound-is_lively-given {𝓁, _}
+inbound-impl-Inbound-is_lively = record {
+  lively = λ _. ⊤;
+  lively-measure = λ now. length (entries now.self.lively);
+}
+
+abbrev pub inbound-impl-Inbound-set_window {𝓁} : inbound-impl-Inbound-set_window-given {𝓁, _}
+inbound-impl-Inbound-set_window = record {
+  waiting = λ _. ⊤;
+  waiting-measure = λ now. now.left;
+}
+
+abbrev pub inbound-impl-Inbound-unstick {𝓁} : inbound-impl-Inbound-unstick-given {𝓁, _}
+inbound-impl-Inbound-unstick = record {
+  stuck = λ _. ⊤;
+  stuck-measure = λ now. length (entries now.self.ranks);
+}
+
+abbrev pub outbound-impl-Outbound-grant {𝓁} : outbound-impl-Outbound-grant-given {𝓁, _}
+outbound-impl-Outbound-grant = record {
+  grant = λ _. ⊤;
+  grant-measure = λ now. now.left;
+}

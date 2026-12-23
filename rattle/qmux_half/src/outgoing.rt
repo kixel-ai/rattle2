@@ -16,7 +16,6 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    #[total]
     pub fn new(max_data: u64) -> Outgoing
         ensures { (result.written ≡ 0) × (result.max_data ≡ max_data) }
     {
@@ -39,7 +38,6 @@ impl Outgoing {
     }
 
     /// Raises the limit, and says whether the stream was at it.
-    #[total]
     pub(crate) fn raise(&mut self, max_data: u64) -> bool
         ensures { self.new.written ≡ self.old.written }
     {
@@ -54,8 +52,25 @@ impl Outgoing {
     /// The next bytes to send, in a frame of up to `space` bytes without its type and stream.
     pub(crate) fn next(&mut self, space: usize) -> Frame
         ensures { self.new.written ≡ self.old.written }
+        ensures here {
+            (result.start ≤ result.end) × (result.end ≤ self.new.buffer.offset)
+                × (result.start < result.end → self.new.buffer.acked ≤ result.start)
+        }
     {
         self.buffer.poll_transmit(space)
+    }
+
+    /// Appends all bytes from `start` to `end`, which must be here.
+    pub(crate) fn copy(&self, start: u64, end: u64, out: &mut Vec<u8>)
+        requires { (start ≤ end) × (end ≤ self.now.buffer.offset) × (start < end → self.now.buffer.acked ≤ start) }
+        ensures { specs.Appends (end - start) out.old out.new }
+    {
+        let mut at = start;
+        'copy: while at < end {
+            let bytes = self.buffer.get(at, end);
+            out.extend_from_slice(bytes);
+            at += bytes.len() as u64;
+        }
     }
 
     /// The transport took these.
@@ -79,19 +94,12 @@ impl Outgoing {
         self.buffer.truncate(end);
     }
 
-    /// Some of the bytes from `start` to `end`, and none only if there are none.
-    pub fn bytes(&self, start: u64, end: u64) -> &[u8] {
-        self.buffer.get(start, end)
-    }
-
-    #[total]
     pub fn max_data(&self) -> u64
         ensures { result ≡ self.now.max_data }
     {
         self.max_data
     }
 
-    #[total]
     pub fn written(&self) -> u64
         ensures { result ≡ self.now.written }
     {
@@ -99,40 +107,33 @@ impl Outgoing {
     }
 
     /// How much more its own limit lets in.
-    #[total]
     pub fn room(&self) -> u64 {
         self.max_data - self.written
     }
 
     /// Where the next write starts, or after a reset, the end of what is still delivered.
-    #[total]
     pub fn offset(&self) -> u64 {
         self.buffer.offset()
     }
 
     /// The end of what was acknowledged without a gap.
-    #[total]
     pub fn acked(&self) -> u64 {
         self.buffer.acked().max(self.acked)
     }
 
     /// The end of what was sent.
-    #[total]
     pub fn sent(&self) -> u64 {
         self.buffer.sent().max(self.sent)
     }
 
-    #[total]
     pub fn is_fully_acked(&self) -> bool {
         self.buffer.is_fully_acked()
     }
 
-    #[total]
     pub fn has_unsent(&self) -> bool {
         self.buffer.has_unsent_data()
     }
 
-    #[total]
     pub fn buffered(&self) -> u64 {
         self.buffer.buffered()
     }

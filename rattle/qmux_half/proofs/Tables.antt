@@ -24,12 +24,12 @@ pub outbox-impl-Outbox-raise-invariant_of-self-2 {𝓁} : needs.outbox-impl-Outb
 outbox-impl-Outbox-raise-invariant_of-self-2 known =
     grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
-pub outbox-impl-Outbox-next-invariant_of-self {𝓁} : needs.outbox-impl-Outbox-next-invariant_of-self-goal {𝓁}
-outbox-impl-Outbox-next-invariant_of-self known =
+pub outbox-impl-Outbox-send-invariant_of-self {𝓁} : needs.outbox-impl-Outbox-send-invariant_of-self-goal {𝓁}
+outbox-impl-Outbox-send-invariant_of-self known =
     grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
-pub outbox-impl-Outbox-next-invariant_of-self-2 {𝓁} : needs.outbox-impl-Outbox-next-invariant_of-self-2-goal {𝓁}
-outbox-impl-Outbox-next-invariant_of-self-2 known =
+pub outbox-impl-Outbox-send-invariant_of-self-2 {𝓁} : needs.outbox-impl-Outbox-send-invariant_of-self-2-goal {𝓁}
+outbox-impl-Outbox-send-invariant_of-self-2 known =
     grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
 pub outbox-impl-Outbox-ack-invariant_of-self {𝓁} : needs.outbox-impl-Outbox-ack-invariant_of-self-goal {𝓁}

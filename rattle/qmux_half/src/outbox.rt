@@ -2,7 +2,9 @@
 
 use crate::outgoing::Outgoing;
 use crate::sending::Sending;
-use kuic_buffer::send_buffer::Frame;
+use kuic_base::varint::VarInt;
+use kuic_fields::StreamId;
+use kuic_frame::StreamMeta;
 use std::collections::BTreeMap;
 
 /// A stream that we send on.
@@ -10,6 +12,14 @@ use std::collections::BTreeMap;
 pub struct Outlet {
     pub out: Outgoing,
     pub sending: Sending,
+}
+
+/// The bytes that a frame carried, and whether the stream ends with them.
+#[derive(Copy, Clone)]
+pub struct Chunk {
+    pub start: u64,
+    pub end: u64,
+    pub fin: bool,
 }
 
 #[derive(Drop)]
@@ -29,32 +39,27 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    #[total]
     pub fn new() -> Outbox {
         Outbox { streams: BTreeMap::new(), max_data: 0, sent: 0, retired: 0, buffered: 0 }
     }
 
-    #[total]
     pub fn max_data(&self) -> u64
         ensures { result ≡ self.now.max_data }
     {
         self.max_data
     }
 
-    #[total]
     pub fn sent(&self) -> u64
         ensures { result ≡ self.now.sent }
     {
         self.sent
     }
 
-    #[total]
     pub fn buffered(&self) -> u64 {
         self.buffered
     }
 
     /// What the peer still lets us send.
-    #[total]
     pub fn credit(&self) -> u64
         ensures { result ≡ self.now.max_data - self.now.sent }
     {
@@ -62,20 +67,17 @@ impl Outbox {
     }
 
     /// A limit never falls.
-    #[total]
     pub fn raise_all(&mut self, max_data: u64)
         ensures { (self.new.sent ≡ self.old.sent) × (self.old.max_data ≤ self.new.max_data) }
     {
         self.max_data = self.max_data.max(max_data);
     }
 
-    #[total]
     pub fn contains(&self, id: u64) -> bool {
         self.streams.contains_key(&id)
     }
 
     /// Opens a stream, which has no state yet. One that is open stays as it is.
-    #[total]
     pub fn insert(&mut self, id: u64)
         ensures { self.new.sent ≡ self.old.sent }
     {
@@ -85,7 +87,6 @@ impl Outbox {
     }
 
     /// Gives an open stream its state, if it has none. Says whether it is open.
-    #[total]
     pub fn start(&mut self, id: u64, max_data: u64) -> bool
         ensures { self.new.sent ≡ self.old.sent }
     {
@@ -97,7 +98,6 @@ impl Outbox {
     }
 
     /// A stream with state.
-    #[total]
     pub fn get(&self, id: u64) -> Option<&Outlet> {
         match self.streams.get(&id)? {
             Some(slot) => Some(&**slot),
@@ -106,7 +106,6 @@ impl Outbox {
     }
 
     /// A stream with state. What it wrote can only change through the calls below.
-    #[total]
     pub fn parts(&mut self, id: u64) -> Option<(&Outgoing, &mut Sending)>
         ensures { self.new.sent ≡ self.old.sent }
     {
@@ -132,7 +131,6 @@ impl Outbox {
     }
 
     /// Raises a stream's limit, and says whether the stream was at it.
-    #[total]
     pub fn raise(&mut self, id: u64, max_data: u64) -> bool
         ensures { self.new.sent ≡ self.old.sent }
     {
@@ -140,12 +138,27 @@ impl Outbox {
         slot.sending.is_open() && slot.out.raise(max_data)
     }
 
-    /// The next bytes of a stream to send, in a frame of up to `space` bytes without its type and stream.
-    pub fn next(&mut self, id: u64, space: usize) -> Option<Frame>
+    /// Writes a frame with the next bytes of a stream, which may leave `space` bytes for all but its type and ID. It has as many
+    /// bytes as it says.
+    pub fn send(&mut self, id: StreamId, space: usize, out: &mut Vec<u8>) -> Option<Chunk>
         ensures { self.new.sent ≡ self.old.sent }
+        ensures whole {
+            elim result [
+                | Some chunk ↦ (chunk.start ≤ chunk.end) × specs.Framed id chunk out.old out.new
+                | None ↦ out.new ≡ out.old
+            ]
+        }
     {
-        let Some(Some(slot)) = self.streams.get_mut(&id) else { return None };
-        Some(slot.out.next(space))
+        let Some(Some(slot)) = self.streams.get_mut(&id.0.into_inner()) else { return None };
+        let slot = &mut **slot;
+        let frame = slot.out.next(space);
+        let (start, end) = (frame.start, frame.end);
+        let Ok(offset) = VarInt::from_u64(start) else { return None };
+        let Ok(len) = VarInt::from_u64(end - start) else { return None };
+        let fin = end == slot.out.offset() && slot.sending.sent_all();
+        StreamMeta { id, offset, len, fin }.write(out, frame.encode_length);
+        slot.out.copy(start, end, out);
+        Some(Chunk { start, end, fin })
     }
 
     /// The transport took these bytes of a stream.
@@ -171,7 +184,6 @@ impl Outbox {
     }
 
     /// Closes a stream, and gives what state it had.
-    #[total]
     pub fn remove(&mut self, id: u64) -> Option<Box<Outlet>>
         ensures { self.new.sent ≡ self.old.sent }
     {

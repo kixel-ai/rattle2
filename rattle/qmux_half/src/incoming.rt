@@ -34,7 +34,6 @@ fn final_size(reason: &str) -> TransportError {
 }
 
 impl Incoming {
-    #[total]
     pub fn new(limit: u64) -> Incoming
         ensures { (result.end ≡ 0) × (result.owed ≡ 0) }
     {
@@ -130,7 +129,6 @@ impl Incoming {
     }
 
     /// Gives back up to `bytes` that it holds, and says how many those are.
-    #[total]
     pub(crate) fn give_back(&mut self, bytes: u64) -> u64
         ensures { (result ≤ self.old.owed) × (self.new.owed + result ≡ self.old.owed) × (self.new.end ≡ self.old.end) }
     {
@@ -140,50 +138,42 @@ impl Incoming {
     }
 
     /// Sends the peer a limit. It can't fall.
-    #[total]
     pub(crate) fn raise(&mut self, limit: u64)
         ensures { (self.new.owed ≡ self.old.owed) × (self.new.end ≡ self.old.end) }
     {
         self.limit = self.limit.max(limit);
     }
 
-    #[total]
     pub fn end(&self) -> u64
         ensures { result ≡ self.now.end }
     {
         self.end
     }
 
-    #[total]
     pub fn data_end(&self) -> u64 {
         self.data_end
     }
 
-    #[total]
     pub fn limit(&self) -> u64 {
         self.limit
     }
 
-    #[total]
     pub fn owed(&self) -> u64
         ensures { result ≡ self.now.owed }
     {
         self.owed
     }
 
-    #[total]
     pub fn size(&self) -> Option<u64> {
         self.size
     }
 
     /// The peer's code if it reset the stream, and up to where it still delivers.
-    #[total]
     pub fn reset(&self) -> Option<(VarInt, u64)> {
         self.reset
     }
 
     /// Whether data can still come.
-    #[total]
     pub fn is_receiving(&self) -> bool {
         match self.reset {
             Some((_, reliable)) => reliable > 0,
@@ -192,7 +182,6 @@ impl Incoming {
     }
 
     /// What is yet to be read by a reader that saw all before `looked`.
-    #[total]
     pub fn unread(&self, looked: u64) -> u64 {
         let end = match self.reset {
             Some((_, reliable)) => reliable,

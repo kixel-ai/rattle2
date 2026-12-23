@@ -13,7 +13,7 @@
 
 ## Waiting
 
-- Maintainer: Should the engine show one group in two tracks at all? Nothing in this repository uses it, and neither [an engine for each worker](/quest/m5/per-worker-engines-spike.md) nor [the comparison with `moq-net`](/quest/m6/track-engine-perf-battle.md) asks for it.
+- Maintainer: Should the engine show one group in two tracks at all? Nothing in this repository uses it, and neither [an engine for each worker](/quest/m5/per-worker-engines-spike.md) nor [the comparison with `moq-net`](/README.md#tracks) asks for it.
   - Drop this quest (Recommended) - it can be planned again once something needs it
   - Build it now - a relay that offers a broadcast under two names would then keep one copy
 

@@ -1,0 +1,22 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kixel_route.crate.given use prefix-below-given
+from Rattle.kixel_route.specs.Prefix use Beyond, Climbs, nows, scan_below
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
+    shared-ArcStr-read-Hidden
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub prefix-below {𝓁} : ⦃a : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    → ⦃b : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃c : shared-ArcStr-read-Hidden {𝓁}⦄
+    → (generics : _) → prefix-below-given {𝓁, _} generics
+prefix-below generics = record {
+  entries = λ now.
+      (nows now.found ++ scan_below now.prefix.now.text now.entries-iterator
+        ≡ scan_below now.prefix.now.text now.map.now)
+      × Climbs now.entries-iterator × Beyond now.prefix.now.text now.entries-iterator;
+}

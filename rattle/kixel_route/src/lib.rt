@@ -1,0 +1,8 @@
+//! `kixel-net::route`'s rule: what a route and a claim say, how they order, and which this node takes.
+//!
+//! It holds no state. `kixel_relay` has the router that keeps some.
+
+#![total]
+#![never_panics]
+
+pub mod prefix;

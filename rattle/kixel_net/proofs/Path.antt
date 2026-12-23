@@ -3,14 +3,20 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Path ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, ◌+◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Text.Str use after_ascii, before_ascii, test_in
 use Rattle.kixel_net.crate.needs as needs
-from Rattle.kixel_net.specs.Path use scan
-from native.List use get_elem?
+from Rattle.kixel_net.specs.Path use floor, scan, starts, within
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
 from std.Option use some
-from std.Path use ◌≡◌
+from std.Path use ap, refl, ◌≡◌
 
 pub path-scan-loop-byte-preserved {𝓁} : needs.path-scan-loop-byte-preserved-goal {𝓁}
 unfolding scan
@@ -27,3 +33,62 @@ path-impl-Path-cut-index-then-left-eq0-requires known =
     let cut = after_ascii known.as_str-text.result.now known.loop-at.at 47 (test_in known.as_bytes-bytes.ensures.is_utf8) slash omega in
     let next : suc known.loop-at.at ≡ known.loop-at.at + 1 = omega in
     rw next at cut
+
+-- ---- Prefixes
+
+-- What follows a prefix: nothing, or a `/`.
+abbrev ends : List ℕ → Bool
+ends [] = true
+ends (y ∷ _) = eqb 47 y
+
+abbrev after : (above text : List ℕ) → Bool
+after above text = list_eq eqb above text || starts (above ++ [ 47 ]) text
+
+after-missing : (above text : List ℕ) → take (length above) text ≢ above → after above text ≡ false
+after-missing [] text missing = absurd (missing refl)
+after-missing (x ∷ above) [] missing = refl
+after-missing (x ∷ above) (y ∷ text) missing = grind (after-missing above text)
+
+after-found : (above text : List ℕ) → take (length above) text ≡ above → after above text ≡ ends (drop (length above) text)
+after-found [] [] found = refl
+after-found [] (y ∷ text) found = grind
+after-found (x ∷ above) [] found = grind
+after-found (x ∷ above) (y ∷ text) found = grind (after-found above text)
+
+within-after : (above text : List ℕ) → length above ≢ 0 → within above text ≡ after above text
+within-after [] text some_left = absurd (some_left refl)
+within-after (x ∷ above) text some_left = refl
+
+within-root : (above text : List ℕ) → length above ≡ 0 → within above text ≡ true
+within-root [] [] none = refl
+within-root [] (y ∷ text) none = refl
+within-root (x ∷ above) text none = grind
+
+ends-nothing : (rest : List ℕ) → length rest ≡ 0 → ends rest ≡ true
+ends-nothing [] none = refl
+ends-nothing (y ∷ rest) none = grind
+
+ends-slash : (rest : List ℕ) → take 1 rest ≡ [ 47 ] → ends rest ≡ true
+ends-slash [] found = grind
+ends-slash (y ∷ rest) found = grind
+
+ends-other : (rest : List ℕ) → length rest ≢ 0 → take 1 rest ≢ [ 47 ] → ends rest ≡ false
+ends-other [] some_left missing = absurd (some_left refl)
+ends-other (y ∷ rest) some_left missing = grind
+
+pub floor-is : (above : List ℕ) → length above ≢ 0 → floor above ≡ above ++ [ 47 ]
+floor-is [] some_left = absurd (some_left refl)
+floor-is (x ∷ above) some_left = refl
+
+pub path-impl-Path-strip-returns-in_err-rest {𝓁} : needs.path-impl-Path-strip-returns-in_err-rest-goal {𝓁}
+path-impl-Path-strip-returns-in_err-rest known =
+    let above = known.args.prefix.now.text in
+    let text = known.args.self.now.text in
+    grind (within-after above text, after-missing above text)
+
+pub path-impl-Path-strip-returns {𝓁} : needs.path-impl-Path-strip-returns-goal {𝓁}
+path-impl-Path-strip-returns known =
+    let above = known.args.prefix.now.text in
+    let text = known.args.self.now.text in
+    let rest = drop (length above) text in
+    grind (within-after above text, after-found above text, ends-nothing rest, ends-slash rest, ends-other rest)

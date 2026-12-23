@@ -1,0 +1,37 @@
+//! Lookups by prefix in the route layer's maps, which paths key.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
+
+use kixel_net::Path;
+
+/// Whether `path` is `prefix` or lies below it, matching whole segments.
+pub fn within(path: &Path, prefix: &Path) -> bool
+    ensures { result ≡ specs.within prefix.now.text path.now.text }
+{
+    path.has_prefix(prefix)
+}
+
+/// Where the paths strictly below the one with this floor begin. The root is the only path that its own floor is.
+fn start(floor: &Path) -> Bound<&Path>
+    ensures { result ≡ specs.start_of floor }
+{
+    if floor.is_empty() { Bound::Excluded(floor) } else { Bound::Included(floor) }
+}
+
+/// The entries of `map` strictly below `prefix`, as one range.
+///
+/// It is what a scan of the whole map finds, but reads only those entries and the next.
+pub fn below<'a, V>(map: &'a BTreeMap<Path, V>, prefix: &Path) -> Vec<(&'a Path, &'a V)>
+    ensures { specs.nows result ≡ specs.scan_below prefix.now.text map.now }
+{
+    let floor = prefix.floor();
+    let mut found = Vec::new();
+    'entries: for (path, value) in map.range((start(&floor), Bound::Unbounded)) {
+        if !path.as_str().starts_with(floor.as_str()) {
+            break;
+        }
+        found.push((path, value));
+    }
+    found
+}

@@ -1,0 +1,5 @@
+-- The names that the crate's clauses use.
+
+pub mod Prefix
+pub from Prefix use *
+pub from Rattle.kixel_net.specs.Path use within

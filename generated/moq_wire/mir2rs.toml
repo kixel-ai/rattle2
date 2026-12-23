@@ -1,0 +1,15 @@
+# What `mir2rs` writes in `src` from Rattle's MIR. `just mir` proves the crate and runs it.
+mir = "../../rattle/moq_wire/mir"
+
+# What safe Rust can call.
+exports = [
+  "moq_wire::lite",
+  "moq_wire::ietf",
+  "moq_wire::lite_cases",
+  "moq_wire::ietf_cases",
+  "moq_wire::impl-Decoded::consumed",
+  "moq_wire::impl-Decoded::written",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["moq_wire::lite_cases", "moq_wire::ietf_cases"]

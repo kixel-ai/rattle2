@@ -69,7 +69,8 @@ pub struct Impl {
 #[derive(Debug, Default)]
 pub struct Interface {
     pub name: String,
-    /// What the crate's `targets` attribute names.
+    /// What a crate's `targets` attribute names, which is nothing if it is proved for all. The program's other crates have
+    /// a line too.
     pub targets: BTreeMap<String, Vec<String>>,
     pub functions: BTreeMap<String, Signature>,
     pub types: BTreeMap<String, Shape>,

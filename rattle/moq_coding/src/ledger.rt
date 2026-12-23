@@ -1,1 +1,423 @@
-pub fn placeholder() {}
+//! Which group keys a subscriber accounted for, and how late each gap between them is.
+//!
+//! What moq-net gives as iterators are cursors here: `next_gap` and the like take the key to go on from.
+
+use kio::clock::Instant;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
+use std::time::Duration;
+
+/// How long a subscriber waits for a group stream that it can't account for, once a later group arrived.
+pub const GRACE: Duration = Duration::from_secs(1);
+
+/// The most runs that a ledger holds, which bounds its memory even when every other group is missing.
+pub const MAX_RUNS: usize = 4096;
+
+/// The grace for a subscription with this `max_delay`: how long the subscriber was willing to wait.
+pub fn grace(max_delay: Duration) -> Duration {
+    if max_delay == Duration::ZERO || max_delay == Duration::MAX { GRACE } else { max_delay }
+}
+
+/// Keys from `start` up to but not including `end`.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Keys {
+    pub start: u64,
+    pub end: u64,
+}
+
+impl Keys {
+    pub fn is_empty(self) -> bool {
+        self.start >= self.end
+    }
+}
+
+/// Keys that nobody accounted for.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Gap {
+    pub keys: Keys,
+    /// When a later arrival opened it, if one did.
+    pub since: Option<Instant>,
+}
+
+/// A run that changed.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Change {
+    /// Later changes have a higher one.
+    pub revision: u64,
+    pub keys: Keys,
+}
+
+/// Accounted keys in a row, from the one that it is stored under.
+#[derive(Clone, Copy, Drop)]
+struct Run {
+    end: u64,
+    /// When the gap below this run opened, which is when its missing groups became late.
+    since: Instant,
+    /// Its last change.
+    revision: u64,
+}
+
+/// The keys accounted for, and how late each gap between them is.
+#[derive(Drop)]
+pub struct Ledger {
+    /// They never touch, so there is a gap between any two.
+    runs: BTreeMap<u64, Run>,
+    /// The start of each run by when the gap below it opened.
+    ages: BTreeSet<(Instant, u64)>,
+    /// The start of each run by its last change.
+    changed: BTreeMap<u64, u64>,
+    revision: u64,
+    grace: Duration,
+    proven: bool,
+    forgotten: Option<u64>,
+    lowest: Option<u64>,
+}
+
+impl Ledger {
+    /// Heap that a ledger keeps for each run, with as much again for the space that B-trees leave free.
+    pub fn run_overhead() -> usize {
+        size_of::<(u64, Run)>()
+            .saturating_add(size_of::<(Instant, u64)>())
+            .saturating_add(size_of::<(u64, u64)>())
+            .saturating_mul(2)
+    }
+
+    /// A ledger that gives up on a missing group after `grace`.
+    pub fn new(grace: Duration) -> Ledger {
+        Ledger {
+            runs: BTreeMap::new(),
+            ages: BTreeSet::new(),
+            changed: BTreeMap::new(),
+            revision: 0,
+            grace,
+            proven: false,
+            forgotten: None,
+            lowest: None,
+        }
+    }
+
+    /// A lite-07 ledger, whose publisher names every start: no gap ever folds, whatever the grace.
+    pub fn proven() -> Ledger {
+        let mut ledger = Ledger::new(Duration::MAX);
+        ledger.prove();
+        ledger
+    }
+
+    /// Makes this a [proven](Self::proven) ledger from now on, which keeps what it accounted for.
+    pub fn prove(&mut self) {
+        self.proven = true;
+        self.grace = Duration::MAX;
+    }
+
+    pub fn is_proven(&self) -> bool {
+        self.proven
+    }
+
+    /// How long a gap is waited for once a later group opened it.
+    pub fn grace(&self) -> Duration {
+        self.grace
+    }
+
+    /// Changes the grace, for a subscription whose max delay changed. A proven ledger keeps none.
+    pub fn set_grace(&mut self, grace: Duration) {
+        if !self.proven {
+            self.grace = grace;
+        }
+    }
+
+    // ---- Runs
+
+    fn remove(&mut self, start: u64) -> Option<Run> {
+        let run = self.runs.remove(&start)?;
+        self.ages.remove(&(run.since, start));
+        self.changed.remove(&run.revision);
+        Some(run)
+    }
+
+    /// Stores a run in place of the one that has its start, if any, as a change.
+    fn put(&mut self, start: u64, end: u64, since: Instant) {
+        self.remove(start);
+        // Nobody lives to see 2^64 changes.
+        self.revision = self.revision.saturating_add(1);
+        self.runs.insert(start, Run { end, since, revision: self.revision });
+        self.ages.insert((since, start));
+        self.changed.insert(self.revision, start);
+    }
+
+    /// The highest run that starts at or below a key.
+    fn at_or_below(&self, key: u64) -> Option<(u64, Run)> {
+        let (start, run) = self.runs.range(..=key).next_back()?;
+        Some((*start, *run))
+    }
+
+    fn below(&self, key: u64) -> Option<(u64, Run)> {
+        let (start, run) = self.runs.range(..key).next_back()?;
+        Some((*start, *run))
+    }
+
+    /// The lowest run that starts at or above a key.
+    fn at_or_above(&self, key: u64) -> Option<(u64, Run)> {
+        let (start, run) = self.runs.range(key..).next()?;
+        Some((*start, *run))
+    }
+
+    /// The run whose gap below is the oldest, and since when. The lowest run has no gap below.
+    fn oldest_gap(&self) -> Option<(Instant, u64)> {
+        let first = self.first()?;
+        for (since, start) in &self.ages {
+            if *start != first {
+                return Some((*since, *start));
+            }
+        }
+        None
+    }
+
+    /// Folds the gap below a run into the runs around it, and gives the gap.
+    fn fold(&mut self, start: u64) -> Option<Keys> {
+        let (lower, previous) = self.below(start)?;
+        let run = self.remove(start)?;
+        self.put(lower, run.end, previous.since);
+        Some(Keys { start: previous.end, end: start })
+    }
+
+    // ---- What arrives
+
+    /// Records `groups` as accounted for. Gaps fold only on [`Self::expire`], or past [`MAX_RUNS`].
+    pub fn account(&mut self, groups: Keys, now: Instant) {
+        if groups.is_empty() {
+            return;
+        }
+        self.lowest = Some(self.lowest.map_or(groups.start, |it| it.min(groups.start)));
+        let below = match self.at_or_below(groups.start) {
+            Some((start, run)) if run.end >= groups.start => Some((start, run)),
+            _ => None,
+        };
+        let (first, since, mut end) = match below {
+            Some((_, run)) if groups.end <= run.end => return,
+            Some((start, run)) => (start, run.since, groups.end),
+            // A gap that this one splits has been open since before.
+            None => {
+                (groups.start, self.at_or_above(groups.start).map_or(now, |(_, run)| run.since), groups.end)
+            }
+        };
+        // It takes in each run that it reaches. There are no more of them than there are runs.
+        for _ in 0..self.runs.len() {
+            match self.at_or_above(groups.start) {
+                Some((start, run)) if start <= end => {
+                    end = end.max(run.end);
+                    self.remove(start);
+                }
+                _ => break,
+            }
+        }
+        self.put(first, end, since);
+        self.bound();
+    }
+
+    /// [`Self::account`]s `groups`, of which only the keys from `began` on may mark where the publisher started.
+    pub fn account_under(&mut self, groups: Keys, began: u64, now: Instant) {
+        let lowest = self.lowest;
+        self.account(groups, now);
+        let began = began.max(groups.start);
+        self.lowest = if began < groups.end { Some(lowest.map_or(began, |it| it.min(began))) } else { lowest };
+    }
+
+    /// Accounts for a live arrival, which is a change even if its key was accounted for.
+    pub fn arrive(&mut self, key: u64, now: Instant) {
+        let revision = self.revision;
+        self.account(Keys { start: key, end: key.saturating_add(1) }, now);
+        if self.revision != revision {
+            return;
+        }
+        if let Some((start, run)) = self.at_or_below(key) {
+            if key < run.end {
+                self.put(start, run.end, run.since);
+            }
+        }
+    }
+
+    /// Stops counting `key` as accounted for: its group left before it was whole, so another copy may fill it. Returns
+    /// whether it was accounted for.
+    pub fn forget(&mut self, key: u64, now: Instant) -> bool {
+        let Some((start, run)) = self.at_or_below(key) else { return false };
+        if key >= run.end {
+            return false;
+        }
+        self.remove(start);
+        if start < key {
+            self.put(start, key, run.since);
+        }
+        match key.checked_add(1) {
+            Some(next) if next < run.end => self.put(next, run.end, now),
+            _ => self.demand(Keys { start: key, end: run.end }, now),
+        }
+        self.bound();
+        true
+    }
+
+    /// Restarts the age of every gap that reaches into `groups`, which the demand newly asks for.
+    pub fn demand(&mut self, groups: Keys, now: Instant) {
+        if groups.is_empty() {
+            return;
+        }
+        let mut below = 0;
+        let mut from = 0;
+        for _ in 0..self.runs.len() {
+            let Some((start, run)) = self.at_or_above(from) else { return };
+            if below >= groups.end {
+                return;
+            }
+            if groups.start < start {
+                self.put(start, run.end, now);
+            }
+            below = run.end;
+            from = start.saturating_add(1);
+        }
+    }
+
+    // ---- What it gives up on
+
+    /// Folds every gap older than the grace into the runs around it.
+    pub fn expire(&mut self, now: Instant) {
+        for _ in 0..self.runs.len() {
+            let Some((since, start)) = self.oldest_gap() else { return };
+            if now.duration_since(since) < self.grace {
+                return;
+            }
+            self.fold(start);
+        }
+    }
+
+    /// Folds the oldest gap into the runs around it however young, which gives up on it early, and gives it. A proven
+    /// ledger folds none.
+    pub fn fold_oldest(&mut self) -> Option<Keys> {
+        if self.proven {
+            return None;
+        }
+        let (_, start) = self.oldest_gap()?;
+        self.fold(start)
+    }
+
+    /// Sheds runs above [`MAX_RUNS`]: it folds the oldest gap, or forgets the lowest run of a proven ledger.
+    fn bound(&mut self) {
+        for _ in MAX_RUNS..self.runs.len() {
+            if !self.proven {
+                self.fold_oldest();
+                continue;
+            }
+            let Some(start) = self.first() else { return };
+            if let Some(run) = self.remove(start) {
+                self.forget_below(run.end);
+            }
+        }
+    }
+
+    /// Forgets whether a proven ledger was told of the keys below `end` that it doesn't cover.
+    pub fn forget_below(&mut self, end: u64) {
+        if self.proven {
+            self.forgotten = Some(self.forgotten.map_or(end, |it| it.max(end)));
+        }
+    }
+
+    // ---- What it knows
+
+    /// Whether a gap separates two runs, so [`Self::expire`] has anything to fold.
+    pub fn has_gaps(&self) -> bool {
+        self.runs.len() > 1
+    }
+
+    /// How many runs it holds: one more than its gaps.
+    pub fn len(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// The lowest key accounted for.
+    pub fn first(&self) -> Option<u64> {
+        let (start, _) = self.runs.first_key_value()?;
+        Some(*start)
+    }
+
+    /// The lowest key ever accounted for, even one since forgotten.
+    pub fn lowest(&self) -> Option<u64> {
+        self.lowest
+    }
+
+    /// The exclusive end of what a proven ledger forgot, `None` while it forgot nothing.
+    pub fn forgotten(&self) -> Option<u64> {
+        self.forgotten
+    }
+
+    /// The exclusive end of the run that has `key`, `None` while it isn't accounted for.
+    pub fn run_end(&self, key: u64) -> Option<u64> {
+        let (_, run) = self.at_or_below(key)?;
+        if key < run.end { Some(run.end) } else { None }
+    }
+
+    /// Where the next run at or above `key` starts.
+    pub fn next_run_start(&self, key: u64) -> Option<u64> {
+        let (start, _) = self.at_or_above(key)?;
+        Some(start)
+    }
+
+    /// The exclusive end of the highest run that starts at or below `key`.
+    pub fn end_below(&self, key: u64) -> Option<u64> {
+        let (_, run) = self.at_or_below(key)?;
+        Some(run.end)
+    }
+
+    /// Whether every group in `groups` is accounted for.
+    pub fn covers(&self, groups: Keys) -> bool {
+        groups.is_empty() || self.run_end(groups.start).is_some_and(|end| groups.end <= end)
+    }
+
+    /// The lowest accounted keys in `groups` at or above `from`: go on from their end.
+    pub fn next_accounted(&self, groups: Keys, from: u64) -> Option<Keys> {
+        let from = from.max(groups.start);
+        let (start, end) = match self.run_end(from) {
+            Some(end) => (from, end),
+            None => {
+                let (start, run) = self.at_or_above(from)?;
+                (start, run.end)
+            }
+        };
+        let found = Keys { start, end: end.min(groups.end) };
+        if found.is_empty() { None } else { Some(found) }
+    }
+
+    /// The lowest gap in `groups` at or above `from`, with when a later arrival opened it: go on from its end.
+    pub fn next_gap(&self, groups: Keys, from: u64) -> Option<Gap> {
+        let from = from.max(groups.start);
+        let start = self.run_end(from).unwrap_or(from);
+        let (end, since) = match self.at_or_above(start) {
+            Some((next, run)) => (next.min(groups.end), Some(run.since)),
+            None => (groups.end, None),
+        };
+        let keys = Keys { start, end };
+        if keys.is_empty() { None } else { Some(Gap { keys, since }) }
+    }
+
+    /// When the ledger gives up on a missing `group`: once `grace` has passed since a later one arrived. `None` while it
+    /// is accounted for, or nothing later arrived.
+    pub fn folds_at(&self, group: u64, grace: Duration) -> Option<Instant> {
+        if self.run_end(group).is_some() {
+            return None;
+        }
+        if self.forgotten.is_some_and(|below| group < below) {
+            return Some(Instant::ZERO);
+        }
+        let (_, run) = self.at_or_above(group)?;
+        run.since.checked_add(grace)
+    }
+
+    /// The number of changes so far.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The first change after this revision, among the runs that there still are.
+    pub fn next_change(&self, revision: u64) -> Option<Change> {
+        let (revision, start) = self.changed.range((Bound::Excluded(revision), Bound::Unbounded)).next()?;
+        let run = self.runs.get(start)?;
+        Some(Change { revision: *revision, keys: Keys { start: *start, end: run.end } })
+    }
+}

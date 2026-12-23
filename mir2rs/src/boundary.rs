@@ -466,12 +466,13 @@ impl Emitter<'_, '_> {
             if LIBRARY.contains(&name.as_str()) || self.stand_ins.contains_key(name) {
                 continue;
             }
-            if *name != self.interface.name {
+            let targets = self.interface.targets.get(name);
+            if targets.is_none() && *name != self.interface.name {
                 return Err(format!(
-                    "no translation for the crate {name}, which has no interface here"
+                    "no translation for the crate {name}, since the interface doesn't say for which targets it was proved"
                 ));
             }
-            if let Some(targets) = self.interface.targets.get(name) {
+            if let Some(targets) = targets.filter(|it| !it.is_empty()) {
                 let _ = writeln!(
                     text,
                     "#[cfg(not(target_pointer_width = \"64\"))]\ncompile_error!(\"Rattle proved `{name}` only for {}, which has 64 bits\");\n",

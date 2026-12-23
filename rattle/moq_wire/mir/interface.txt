@@ -1,0 +1,44 @@
+public_type moq_wire::Decoded {
+    derive "Drop"
+    field "consumed" "usize" private
+    field "written" "Option<Vec<u8>>" private
+    send
+    sync
+    drop "moq_wire::Decoded::impl-Drop::drop"
+}
+public_fn "moq_wire::impl-Decoded::consumed" {
+    on "Decoded" "moq_wire::Decoded"
+    receiver "&self" "moq_wire::Decoded"
+    result "usize"
+}
+public_fn "moq_wire::impl-Decoded::written" {
+    on "Decoded" "moq_wire::Decoded"
+    receiver "&self" "moq_wire::Decoded"
+    result "Option<&[u8]>"
+}
+public_fn moq_wire::lite {
+    parameter "u8"
+    parameter "u8"
+    parameter "&[u8]"
+    result "Option<Decoded>" "moq_wire::Decoded"
+}
+public_fn moq_wire::ietf {
+    parameter "u8"
+    parameter "u8"
+    parameter "&[u8]"
+    result "Option<Decoded>" "moq_wire::Decoded"
+}
+public_fn moq_wire::lite_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::ietf_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+crate kio
+crate kixel_net
+crate moq_coding
+crate moq_ietf
+crate moq_lite
+crate paths

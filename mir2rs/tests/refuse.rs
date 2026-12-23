@@ -403,7 +403,17 @@ fn other_crates() {
     let mir = "fn c::f(_0: u32) -> u32 { let _1: u32 _1 = call d::g(_0) return _1 }
         fn d::g(_0: u32) -> u32 { return _0 }";
     let plain = function("parameter \"u32\"\nresult \"u32\"");
-    cannot_export(&plain, mir, "the crate d, which has no interface here");
+    cannot_export(
+        &plain,
+        mir,
+        "the crate d, since the interface doesn't say for which targets it was proved",
+    );
+    let limited = format!("{plain}crate d \"x86_64-linux\"\n");
+    let refuses_32_bits = "Rattle proved `d` only for x86_64-linux, which has 64 bits";
+    let api = export(&limited, mir, "").expect("its targets are known");
+    assert!(api.contains(refuses_32_bits), "{api}");
+    let api = export(&format!("{plain}crate d\n"), mir, "").expect("it is for all targets");
+    assert!(!api.contains("compile_error"), "{api}");
     assert!(export(&plain, mir, "[stand-ins]\nd = \"real::d\"").is_ok());
 
     let pointers =

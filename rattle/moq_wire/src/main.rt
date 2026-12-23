@@ -1,0 +1,92 @@
+//! What safe Rust can call of the wire codecs that moq-net runs.
+//!
+//! A codec reads one message and writes it again, so a caller sees everything that it understood.
+
+#![total]
+
+mod ietf;
+mod lite;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+/// A message that was read, and then written again.
+#[derive(Drop)]
+pub struct Decoded {
+    consumed: usize,
+    /// None if its version can't carry what it read.
+    written: Option<Vec<u8>>,
+}
+
+impl Decoded {
+    fn new(consumed: usize, written: Result<(), EncodeError>, w: Encoder) -> Decoded {
+        let bytes = w.finish();
+        Decoded { consumed, written: if written.is_ok() { Some(bytes) } else { None } }
+    }
+
+    /// How many bytes the message had.
+    pub fn consumed(&self) -> usize {
+        self.consumed
+    }
+
+    /// The bytes that we would send for the same message.
+    pub fn written(&self) -> Option<&[u8]> {
+        match &self.written {
+            Some(bytes) => Some(bytes.as_slice()),
+            None => None,
+        }
+    }
+}
+
+/// Reads a message of moq-lite, whose versions are 1 to 7. `None` if it is malformed, or there is no such message or
+/// version.
+pub fn lite(version: u8, kind: u8, bytes: &[u8]) -> Option<Decoded> {
+    lite::decode(lite::version(version)?, kind, bytes).ok()
+}
+
+/// Reads a message of moq-transport, whose drafts are 18, 20, 22 and 23. `None` if it is malformed, or there is no such
+/// message or draft.
+pub fn ietf(draft: u8, kind: u8, bytes: &[u8]) -> Option<Decoded> {
+    ietf::decode(ietf::version(draft)?, kind, bytes).ok()
+}
+
+/// Folds bytes into a hash.
+fn mix(hash: u64, bytes: &[u8]) -> u64 {
+    let mut hash = hash;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+fn sum(decoded: Option<Decoded>) -> u64 {
+    match decoded {
+        None => 0,
+        Some(it) => mix(it.consumed() as u64, it.written().unwrap_or(&[1])),
+    }
+}
+
+/// What the message in a case gives, as the fuzz targets of moq-net pick it: its version, its kind, and its bytes.
+pub fn lite_cases(bytes: &[u8]) -> u64 {
+    match bytes {
+        [version, kind, rest @ ..] => sum(lite(*version % 7 + 1, *kind % 33, rest)),
+        _ => 0,
+    }
+}
+
+pub fn ietf_cases(bytes: &[u8]) -> u64 {
+    match bytes {
+        [version, kind, rest @ ..] => {
+            let draft = match *version {
+                23 => 23,
+                other => 18 + other % 3 * 2,
+            };
+            sum(ietf(draft, *kind % 27, rest))
+        }
+        _ => 0,
+    }
+}
+
+fn main() -> u8 {
+    let bytes = [6, 13, 3, 1, 2, 0];
+    if lite_cases(&bytes) ^ ietf_cases(&bytes) == 0 { 1 } else { 0 }
+}

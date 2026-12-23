@@ -25,6 +25,7 @@ if [ $# = 0 ]; then
 	tests+=(both_periods a_window_needs a_short_slice only_three_tapsets)
 	tests+=(lite_cases ietf_cases announces_cases clock_cases ledger_cases paths_cases times_cases codes_cases)
 	tests+=(objects_cases options_cases ranges_cases requests_cases adverts_cases sessions_cases real_crates_agree messages_come_back unknown_versions)
+	tests+=(claims_cases text_cases grant_cases wire_cases lease_cases the_real_crate_agrees answers_are_text)
 fi
 # Each is a program of its own, and Miri runs on one core.
 # shellcheck disable=SC2016 # The inner Bash expands it.

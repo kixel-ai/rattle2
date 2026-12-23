@@ -53,10 +53,20 @@ UNSEEN = [
     # Forgets the routes heard on a session that closed only once another route changes.
     ("kixel_relay", "sessions.rt", "        self.reselect_all(touched);\n        self.refresh();\n    }\n\n    /// `peer` sent GOAWAY",
      "        self.refresh();\n    }\n\n    /// `peer` sent GOAWAY", "mesh"),
+    # Forgets that it is leaving a neighbour, so the routes through it keep their rank.
+    ("kixel_relay", "sessions.rt", "state.leaving = true;", "state.leaving = false;", "mesh"),
+    # Leaves a neighbour without telling it, so the neighbour's readers stay.
+    ("kixel_relay", "routes.rt", "if to.leaving {", "if false {", "mesh"),
+    # Names a neighbour as draining to every relay when only the session to it is left.
+    ("kixel_node", "node.rt", "self.router.leave(key);", "self.router.goaway(key);", "hub"),
+    # Leaves a session without demoting it.
+    ("kixel_node", "goaway.rt", "self.leaving || self.sent.is_some()", "self.sent.is_some()", "drain"),
     # Sends coalesced claims as of no revision, so the peer drops them for the ones it has.
     ("kixel_node", "outbox.rt", "let floor = origin.floor.take().unwrap_or(0);", "let floor = 0;", "hub"),
     # Coalesces what a session that is hardly behind has yet to read.
     ("kixel_node", "outbox.rt", "pub const RAW: usize = 64;", "pub const RAW: usize = 0;", "hub"),
+    # Sends another relay a GOAWAY when only the session to it is left.
+    ("moq_net", "goaway.rt", "if relay {", "if !relay {", "moved"),
     # Accepts a second GOAWAY.
     ("kixel_node", "goaway.rt", "return Err(Error::Duplicate);", "self.sent = None;", "drain"),
 ]

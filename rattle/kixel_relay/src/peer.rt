@@ -18,6 +18,9 @@ pub struct Peer {
     pub draining: bool,
     /// Its transport reports it stale, until it is live again.
     pub stale: bool,
+    /// This node is leaving the session: every route over it, either way, ranks as draining. That says nothing about
+    /// either node, so neither is named draining to the mesh. Lasts, unlike `stale`.
+    pub leaving: bool,
     /// Its first marker arrived: what it sends now answers what this node asked.
     pub answering: bool,
     /// What it answers of what this node asked it for, each with whether its initial set arrived.
@@ -82,9 +85,9 @@ impl Peer {
         all
     }
 
-    /// Whether what it gives ranks as draining here: it sent GOAWAY, or it is stale.
+    /// Whether what it gives ranks as draining here: it sent GOAWAY, this node is leaving, or it is stale.
     pub fn demoted(&self) -> bool {
-        self.draining || self.stale
+        self.draining || self.stale || self.leaving
     }
 
     pub fn routing(&self) -> Option<NodeName> {

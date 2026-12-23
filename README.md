@@ -602,7 +602,7 @@ The pacer takes fewer, as nothing in it checks for overflow. BBR3's `on_ack` tak
 
 ## Wire codecs
 
-moq's sans-IO core at [`34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
+moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
 
 | Claim | How we know |
 |---|---|
@@ -658,9 +658,9 @@ The route layer of `kixel-net` at the same commit: how relays tell each other wh
 
 **The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
 
-**It sees mistakes.** `just route-bugs` plants 17 bugs. Rattle refuses 12, such as offering a route to a relay that is on it, or taking one that leads through this one. The other five, such as a router that never says which session closed, are proven all the same, and the recorded scripts find each. They miss three of the 12: a path at the longest length, a session closed at exactly its floor, which another map refuses too, and a count of what waits that overflows. A loop with no end isn't run.
+**It sees mistakes.** `just route-bugs` plants 22 bugs. Rattle refuses 12, such as offering a route to a relay that is on it, or taking one that leads through this one. The other ten, such as a router that never says which session closed or forgets that it is leaving one, are proven all the same, and the recorded scripts find each. They miss three of the 12: a path at the longest length, a session closed at exactly its floor, which another map refuses too, and a count of what waits that overflows. A loop with no end isn't run.
 
-`kixel-net` has since added leaving a session for another, which this [doesn't have](quest/m5/kixel-relay-leave.md).
+**Leaving a session** for another to the same peer ranks its routes last at both ends, and names neither node as draining to the rest of the mesh. That it does so is **tested**, by those scripts and five of the bugs. Its proofs only say that it ends and doesn't panic.
 
 ## Was it painful?
 

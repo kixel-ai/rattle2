@@ -323,6 +323,12 @@ impl Hub {
         }
     }
 
+    pub fn leave(&mut self, key: u64) {
+        if let Some(stream) = self.streams.get(&key) {
+            stream.leave();
+        }
+    }
+
     pub fn stale(&mut self, key: u64, stale: bool) {
         if let Some(stream) = self.streams.get(&key) {
             stream.stale(stale);
@@ -408,6 +414,12 @@ impl Drains {
         self.handle.as_ref().map_or(Ok(()), |it| it.send(goaway))
     }
 
+    pub fn leave(&mut self) {
+        if let Some(handle) = &self.handle {
+            handle.leave();
+        }
+    }
+
     pub fn record(&mut self, goaway: Goaway) -> Result<(), GoawayError> {
         self.protocol
             .as_ref()
@@ -455,6 +467,18 @@ impl Drains {
         assert_eq!(
             set,
             self.draining.going_away.poll(&Waiter::noop()).is_ready()
+        );
+        set
+    }
+
+    /// The flag, which has to agree with the wakeup.
+    pub fn is_sent(&self) -> bool {
+        let set = self.draining.going_away.is_sent();
+        assert_eq!(
+            set,
+            (self.draining.going_away)
+                .poll_sent(&Waiter::noop())
+                .is_ready()
         );
         set
     }

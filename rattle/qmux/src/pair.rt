@@ -1,0 +1,117 @@
+//! Two endpoints and the transport between them.
+
+use crate::edge::Endpoint;
+use crate::steps::{App, Hash, endpoint, look, varint, wakes};
+use std::collections::VecDeque;
+
+/// One way of the transport.
+#[derive(Drop)]
+struct Way {
+    /// The records that didn't arrive yet.
+    records: VecDeque<Vec<u8>>,
+    /// How many the sender doesn't know to be taken.
+    taken: u64,
+}
+
+fn way() -> Way {
+    Way { records: VecDeque::new(), taken: 0 }
+}
+
+/// Has the sender write a record, if it has any.
+fn send(from: &mut App, way: &mut Way, now: u64, hash: &mut Hash) -> bool {
+    let Some(record) = from.it.transmit(now) else {
+        hash.word(5);
+        return false;
+    };
+    hash.bytes(&record);
+    way.records.push_back(record);
+    way.taken = way.taken.saturating_add(1);
+    true
+}
+
+fn arrive(way: &mut Way, to: &mut App, now: u64) {
+    if let Some(record) = way.records.pop_front() {
+        to.it.handle_record(&record, now);
+    }
+}
+
+fn take(from: &mut App, way: &mut Way) {
+    if way.taken > 0 {
+        way.taken -= 1;
+        from.it.transmitted();
+    }
+}
+
+/// Sends, takes and hands over as many records as `most`.
+fn flush(from: &mut App, way: &mut Way, to: &mut App, now: u64, most: u8, hash: &mut Hash) {
+    for _ in 0..most {
+        let some = send(from, way, now, hash);
+        take(from, way);
+        arrive(way, to, now);
+        if !some && way.records.is_empty() {
+            return;
+        }
+    }
+}
+
+fn due(it: &mut Endpoint, now: u64) {
+    if it.timeout().is_some_and(|at| at <= now) {
+        it.handle_timeout(now);
+    }
+}
+
+pub fn run(bytes: &[u8]) -> u64 {
+    let mut hash = Hash::new();
+    let Some((setup, mut rest)) = bytes.split_first_chunk::<8>() else { return hash.value };
+    let [version, a, b, c, d, e, f, first] = *setup;
+    let mut client = App::new(endpoint(version, false, a, b, c));
+    let mut server = App::new(endpoint(version, true, d, e, f));
+    let mut out = way();
+    let mut back = way();
+    let mut now = 0;
+    if first < 220 {
+        flush(&mut client, &mut out, &mut server, now, 2, &mut hash);
+        flush(&mut server, &mut back, &mut client, now, 2, &mut hash);
+    }
+    'steps: while let Some((step, more)) = rest.split_first_chunk::<3>() {
+        rest = more;
+        let [operation, a, b] = *step;
+        let is_client = operation >= 128;
+        let (app, other, way, back) = if is_client {
+            (&mut client, &mut server, &mut out, &mut back)
+        } else {
+            (&mut server, &mut client, &mut back, &mut out)
+        };
+        match operation % 64 {
+            32..=39 => flush(app, way, other, now, 1 + a % 4, &mut hash),
+            40..=43 => {
+                flush(app, way, other, now, 1 + a % 4, &mut hash);
+                flush(other, back, app, now, 1 + b % 4, &mut hash);
+            }
+            44..=46 => {
+                send(app, way, now, &mut hash);
+            }
+            47..=49 => arrive(way, other, now),
+            50..=51 => take(app, way),
+            52..=57 => {
+                now = now.saturating_add((a as u64 * b as u64 + 1) * if operation % 2 == 0 { 1_000_000 } else { 50_000 });
+                due(&mut app.it, now);
+                due(&mut other.it, now);
+            }
+            58 => {
+                if a < 30 {
+                    app.it.transport_closed();
+                } else if a < 50 {
+                    app.it.handle_violation(varint(0xa), "too long");
+                }
+            }
+            59..=63 => app.step(4 + a % 10, a / 4, b, &mut hash),
+            it => app.step(it, a, b, &mut hash),
+        }
+        wakes(&mut client.it, &mut hash);
+        look(&client.it, &mut hash);
+        wakes(&mut server.it, &mut hash);
+        look(&server.it, &mut hash);
+    }
+    hash.value
+}

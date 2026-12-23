@@ -1,0 +1,639 @@
+//! What safe Rust calls: [`qmux_connection`] with types of this crate, which `mir2rs` can pass. Times are in nanoseconds.
+
+use kio::clock::Instant;
+use kuic_base::varint;
+use kuic_fields::{Dir, Side, StreamId};
+use kuic_frame::{Code, TransportError};
+use qmux_connection::{Connection, SendFail};
+use qmux_streams::{ReadFail, Written};
+use qmux_wire::Jitter;
+use std::time::Duration;
+
+/// A number below 2^62, as QUIC writes them: an ID, a code, an offset or a limit.
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub struct VarInt {
+    number: u64,
+    ghost fits: { number < 2 ^ 62 },
+}
+
+impl VarInt {
+    pub fn new(number: u64) -> Option<VarInt> {
+        if number < 1 << 62 { Some(VarInt { number }) } else { None }
+    }
+
+    pub fn from_u32(number: u32) -> VarInt {
+        VarInt { number: number as u64 }
+    }
+
+    pub fn get(self) -> u64
+        ensures { result < 2 ^ 62 }
+    {
+        self.number
+    }
+
+    fn from_inner(number: varint::VarInt) -> VarInt {
+        VarInt { number: number.into_inner() }
+    }
+
+    fn inner(self) -> varint::VarInt {
+        varint::VarInt::from_u64(self.number).unwrap_or(varint::VarInt::MAX)
+    }
+
+    fn id(self) -> StreamId {
+        StreamId(self.inner())
+    }
+}
+
+/// The wire format, which the peers choose before the first byte.
+#[derive(Copy, Clone)]
+pub enum Version {
+    QMux00,
+    QMux01,
+    QMux02,
+}
+
+/// What an endpoint is set up with. `kuic::connection::mux::Config` says what each does.
+#[derive(Copy, Clone)]
+pub struct Config {
+    pub version: Version,
+    pub is_server: bool,
+    pub max_streams: VarInt,
+    pub receive_window: VarInt,
+    pub stream_receive_window: VarInt,
+    pub send_window: u64,
+    pub ping_interval: Option<u64>,
+    pub send_fairness: bool,
+    pub idle_timeout: Option<u64>,
+    pub max_record_size: VarInt,
+    pub max_datagram_frame_size: Option<VarInt>,
+    pub datagram_receive_buffer: usize,
+    pub datagram_send_buffer: usize,
+    pub handshake_timeout: Option<u64>,
+    pub rtt_interval: Option<u64>,
+    /// Any random number. It moves the probes of connections that stalled together apart.
+    pub jitter: u64,
+}
+
+/// The limits that [`Endpoint::set_limits`] changes.
+#[derive(Copy, Clone)]
+pub struct Limits {
+    pub max_streams: Option<VarInt>,
+    pub receive_window: Option<VarInt>,
+    pub stream_receive_window: Option<VarInt>,
+    pub send_window: Option<u64>,
+    pub ping_interval: Option<u64>,
+}
+
+/// Why a connection ended.
+#[derive(Drop)]
+pub enum Cause {
+    /// The peer broke the protocol, or we can't go on. Has the type of the frame that did it.
+    Transport { code: VarInt, frame: Option<VarInt>, reason: String },
+    ConnectionClosed { code: VarInt, frame: Option<VarInt>, reason: Vec<u8> },
+    ApplicationClosed { code: VarInt, reason: Vec<u8> },
+    LocallyClosed { code: VarInt, reason: Vec<u8> },
+    Reset,
+    HandshakeTimeout,
+    TimedOut,
+}
+
+/// Why a call does nothing.
+#[derive(Copy, Clone)]
+pub enum Fail {
+    /// The connection ended. [`Endpoint::cause`] says why.
+    ConnectionLost,
+    /// The stream was finished, reset, stopped or released, or never opened.
+    Closed,
+    /// The peer stopped the stream, with its code.
+    Stopped(VarInt),
+    /// The peer reset it, with its code, and all before that was read.
+    Reset(VarInt),
+    /// The peer reset it with fewer bytes left than wanted.
+    Truncated(VarInt),
+    /// Its bytes were dropped as the window was stuck. It has to be stopped.
+    Evicted,
+    /// The window or a record can never hold that much.
+    TooLarge,
+    /// One side takes no datagrams, or the peer didn't say yet.
+    Unsupported,
+}
+
+/// How a stream that we sent on ended.
+#[derive(Copy, Clone)]
+pub enum End {
+    Finished,
+    Stopped(VarInt),
+    Reset(VarInt),
+}
+
+/// Who to call again. Each number is a stream's ID, and each flag says whether it is about streams that go one way.
+#[derive(Copy, Clone)]
+pub enum Wake {
+    Read(u64),
+    Write(u64),
+    End(u64),
+    Acked(u64),
+    Accept(bool),
+    Open(bool),
+    Datagram,
+    Stale,
+    Transmit,
+    Connected,
+    Closed,
+}
+
+/// What a reader has at hand.
+#[derive(Copy, Clone)]
+pub struct Lease {
+    pub len: usize,
+    /// Whether the stream ends after them.
+    pub fin: bool,
+}
+
+/// Where a stream that we send on stands.
+#[derive(Copy, Clone)]
+pub struct Progress {
+    /// Where the next write starts.
+    pub offset: u64,
+    /// Up to where the transport took it.
+    pub acked: u64,
+    /// Up to where it went into a record.
+    pub sent: u64,
+}
+
+/// What the connection counts.
+#[derive(Copy, Clone)]
+pub struct Stats {
+    pub receive_window: u64,
+    /// What the peer may still send.
+    pub available: u64,
+    /// The most of the window that it ever used.
+    pub peak: u64,
+    /// What readers took and didn't give back.
+    pub held: u64,
+    /// How many streams lost what they had, as the window was stuck.
+    pub evicted: u64,
+    /// How long readers held the whole window.
+    pub held_by_readers: u64,
+    pub held_by_evicted: u64,
+    /// How often writers waited for the peer's credit, and how long.
+    pub stalls: u64,
+    pub stalled: u64,
+}
+
+/// One endpoint of a QMux connection.
+#[derive(Drop)]
+pub struct Endpoint {
+    connection: Connection,
+}
+
+fn duration(nanos: Option<u64>) -> Option<Duration> {
+    match nanos {
+        Some(nanos) => Some(Duration::from_nanos(nanos)),
+        None => None,
+    }
+}
+
+fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
+fn inner(number: Option<VarInt>) -> Option<varint::VarInt> {
+    match number {
+        Some(number) => Some(number.inner()),
+        None => None,
+    }
+}
+
+fn dir(uni: bool) -> Dir {
+    if uni { Dir::Uni } else { Dir::Bi }
+}
+
+fn code(code: Code) -> VarInt {
+    VarInt::from_inner(varint::VarInt::from(code))
+}
+
+fn send_fail(fail: qmux_half::Fail) -> Fail {
+    match fail {
+        qmux_half::Fail::Stopped(code) => Fail::Stopped(VarInt::from_inner(code)),
+        qmux_half::Fail::Closed => Fail::Closed,
+        qmux_half::Fail::ConnectionLost => Fail::ConnectionLost,
+    }
+}
+
+fn read_fail(fail: ReadFail) -> Fail {
+    match fail {
+        ReadFail::Reset(code) => Fail::Reset(VarInt::from_inner(code)),
+        ReadFail::Truncated(code) => Fail::Truncated(VarInt::from_inner(code)),
+        ReadFail::Evicted => Fail::Evicted,
+        ReadFail::TooLarge => Fail::TooLarge,
+        ReadFail::Closed => Fail::Closed,
+        ReadFail::ConnectionLost => Fail::ConnectionLost,
+    }
+}
+
+fn sent(result: Result<(), qmux_half::Fail>) -> Result<(), Fail> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(fail) => Err(send_fail(fail)),
+    }
+}
+
+fn opened(result: Result<Option<StreamId>, qmux_connection::Lost>) -> Result<Option<VarInt>, Fail> {
+    match result {
+        Ok(Some(id)) => Ok(Some(VarInt::from_inner(id.0))),
+        Ok(None) => Ok(None),
+        Err(_) => Err(Fail::ConnectionLost),
+    }
+}
+
+impl Endpoint {
+    /// `protocols` are the application's, best first, if they are negotiated here.
+
+    pub fn new(config: Config, protocols: Option<Vec<String>>, now: u64) -> Endpoint {
+        let version = match config.version {
+            Version::QMux00 => qmux_wire::Version::QMux00,
+            Version::QMux01 => qmux_wire::Version::QMux01,
+            Version::QMux02 => qmux_wire::Version::QMux02,
+        };
+        let side = if config.is_server { Side::Server } else { Side::Client };
+        let jitter = Jitter::new(config.jitter);
+        let config = qmux_connection::Config {
+            version,
+            max_streams: config.max_streams.get(),
+            receive_window: config.receive_window.inner(),
+            stream_receive_window: config.stream_receive_window.inner(),
+            send_window: config.send_window,
+            ping_interval: duration(config.ping_interval),
+            send_fairness: config.send_fairness,
+            idle_timeout: duration(config.idle_timeout),
+            max_record_size: config.max_record_size.inner(),
+            max_datagram_frame_size: inner(config.max_datagram_frame_size),
+            datagram_receive_buffer: config.datagram_receive_buffer,
+            datagram_send_buffer: config.datagram_send_buffer,
+            handshake_timeout: duration(config.handshake_timeout),
+            rtt_interval: duration(config.rtt_interval),
+            protocols,
+        };
+        Endpoint { connection: Connection::new(config, side, jitter, Instant::from_nanos(now)) }
+    }
+
+    // ---- The transport's side
+
+    pub fn handle_record(&mut self, record: &[u8], now: u64) {
+        self.connection.handle_record(record, Instant::from_nanos(now));
+    }
+
+    /// The peer broke the rules of the transport.
+
+    pub fn handle_violation(&mut self, code: VarInt, reason: &str) {
+        self.connection.handle_violation(TransportError::new(Code::from(code.inner()), reason));
+    }
+
+    pub fn transport_closed(&mut self) {
+        self.connection.transport_closed();
+    }
+
+    pub fn set_backpressured(&mut self, backpressured: bool) {
+        self.connection.set_backpressured(backpressured);
+    }
+
+    /// The next record to send, or `None` until [`Wake::Transmit`].
+
+    pub fn transmit(&mut self, now: u64) -> Option<Vec<u8>> {
+        self.connection.transmit(Instant::from_nanos(now))
+    }
+
+    /// The transport took the oldest record that [`Self::transmit`] gave.
+
+    pub fn transmitted(&mut self) {
+        self.connection.transmitted();
+    }
+
+    /// When to call [`Self::handle_timeout`].
+
+    pub fn timeout(&self) -> Option<u64> {
+        match self.connection.timeout() {
+            Some(at) => Some(at.to_nanos()),
+            None => None,
+        }
+    }
+
+    pub fn handle_timeout(&mut self, now: u64) {
+        self.connection.handle_timeout(Instant::from_nanos(now));
+    }
+
+    /// The next one to call again. Ask until there is none after each call.
+
+    pub fn next_wake(&mut self) -> Option<Wake> {
+        Some(match self.connection.next_wake()? {
+            qmux_order::Wake::Read(id) => Wake::Read(id),
+            qmux_order::Wake::Write(id) => Wake::Write(id),
+            qmux_order::Wake::End(id) => Wake::End(id),
+            qmux_order::Wake::Acked(id) => Wake::Acked(id),
+            qmux_order::Wake::Accept(uni) => Wake::Accept(uni),
+            qmux_order::Wake::Open(uni) => Wake::Open(uni),
+            qmux_order::Wake::Datagram => Wake::Datagram,
+            qmux_order::Wake::Stale => Wake::Stale,
+            qmux_order::Wake::Transmit => Wake::Transmit,
+            qmux_order::Wake::Connected => Wake::Connected,
+            qmux_order::Wake::Closed => Wake::Closed,
+        })
+    }
+
+    // ---- The connection
+
+    /// Whether the peer's parameters arrived, or waits for them.
+
+    pub fn connected(&mut self) -> Result<bool, Fail> {
+        match self.connection.connected() {
+            Ok(connected) => Ok(connected),
+            Err(_) => Err(Fail::ConnectionLost),
+        }
+    }
+
+    /// Whether the connection ended, or waits for that.
+
+    pub fn closed(&mut self) -> bool {
+        self.connection.closed()
+    }
+
+    pub fn is_established(&self) -> bool {
+        self.connection.is_established()
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.connection.is_closed()
+    }
+
+    /// Whether it ended and has nothing left to write.
+
+    pub fn is_drained(&self) -> bool {
+        self.connection.is_drained()
+    }
+
+    /// Why it ended.
+
+    pub fn cause(&self) -> Option<Cause> {
+        Some(match self.connection.cause()? {
+            qmux_connection::Cause::Transport(error) => {
+                let frame = match error.frame {
+                    Some(ty) => Some(VarInt::from_inner(ty.0)),
+                    None => None,
+                };
+                Cause::Transport { code: code(error.code), frame, reason: error.reason.clone() }
+            }
+            qmux_connection::Cause::ConnectionClosed { code: number, frame, reason } => {
+                let frame = match frame {
+                    Some(ty) => Some(VarInt::from_inner(ty.0)),
+                    None => None,
+                };
+                Cause::ConnectionClosed { code: code(*number), frame, reason: reason.to_vec() }
+            }
+            qmux_connection::Cause::ApplicationClosed { code, reason } => {
+                Cause::ApplicationClosed { code: VarInt::from_inner(*code), reason: reason.to_vec() }
+            }
+            qmux_connection::Cause::LocallyClosed { code, reason } => {
+                Cause::LocallyClosed { code: VarInt::from_inner(*code), reason: reason.to_vec() }
+            }
+            qmux_connection::Cause::Reset => Cause::Reset,
+            qmux_connection::Cause::HandshakeTimeout => Cause::HandshakeTimeout,
+            qmux_connection::Cause::TimedOut => Cause::TimedOut,
+        })
+    }
+
+    /// Closes the connection. Send what [`Self::transmit`] gives until [`Self::is_drained`].
+
+    pub fn close(&mut self, code: VarInt, reason: &[u8]) {
+        self.connection.close(code.inner(), reason);
+    }
+
+    /// The protocol that both agreed on here.
+
+    pub fn protocol(&self) -> Option<String> {
+        match self.connection.protocol() {
+            Some(name) => Some(name.clone()),
+            None => None,
+        }
+    }
+
+    pub fn rtt(&self) -> Option<u64> {
+        match self.connection.rtt() {
+            Some(rtt) => Some(nanos(rtt)),
+            None => None,
+        }
+    }
+
+    pub fn is_stale(&self) -> bool {
+        self.connection.is_stale()
+    }
+
+    /// Whether [`Self::is_stale`] isn't `stale` any more, or waits for that.
+
+    pub fn stale_changed(&mut self, stale: bool) -> bool {
+        self.connection.stale_changed(stale)
+    }
+
+    /// Changes the limits that are set, or none if there can't be that many streams.
+
+    pub fn set_limits(&mut self, limits: Limits) -> bool {
+        self.connection.set_limits(qmux_connection::Limits {
+            max_streams: match limits.max_streams {
+                Some(max) => Some(max.get()),
+                None => None,
+            },
+            receive_window: inner(limits.receive_window),
+            stream_receive_window: inner(limits.stream_receive_window),
+            send_window: limits.send_window,
+            ping_interval: duration(limits.ping_interval),
+        })
+    }
+
+    /// Whether the peer gets what comes before the offset of a reset.
+
+    pub fn resets_at(&self) -> bool {
+        self.connection.resets_at()
+    }
+
+    pub fn stats(&self) -> Stats {
+        let (held, evicted) = self.connection.held();
+        let holds = self.connection.holds();
+        let stalls = self.connection.stalls();
+        Stats {
+            receive_window: self.connection.receive_window(),
+            available: self.connection.received_room(),
+            peak: self.connection.peak_received(),
+            held,
+            evicted,
+            held_by_readers: nanos(holds.readers()),
+            held_by_evicted: nanos(holds.evicted()),
+            stalls: stalls.count(),
+            stalled: nanos(stalls.total()),
+        }
+    }
+
+    // ---- Streams that we send on
+
+    /// Opens a stream, or waits for room for one.
+
+    pub fn open(&mut self, uni: bool, group: Option<u64>, priority: i64) -> Result<Option<VarInt>, Fail> {
+        opened(self.connection.open(dir(uni), group, priority))
+    }
+
+    /// Accepts a stream that the peer opened, or waits for one.
+
+    pub fn accept(&mut self, uni: bool) -> Result<Option<VarInt>, Fail> {
+        opened(self.connection.accept(dir(uni)))
+    }
+
+    /// Takes the front of `bytes` and says how many, or waits for credit.
+
+    pub fn write(&mut self, id: VarInt, bytes: &[u8]) -> Result<Option<usize>, Fail> {
+        match self.connection.write(id.id(), bytes) {
+            Ok(Written::Bytes(count)) => Ok(Some(count)),
+            Ok(Written::Blocked) => Ok(None),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+
+    pub fn finish(&mut self, id: VarInt) -> Result<(), Fail> {
+        sent(self.connection.finish(id.id()))
+    }
+
+    /// Gives a stream up. The peer still gets what comes before `keep`, if [`Self::resets_at`].
+
+    pub fn reset(&mut self, id: VarInt, keep: u64, code: VarInt) -> Result<(), Fail> {
+        sent(self.connection.reset(id.id(), keep, code.inner()))
+    }
+
+    /// How the stream ended, or waits for that.
+
+    pub fn ended(&mut self, id: VarInt) -> Result<Option<End>, Fail> {
+        match self.connection.ended(id.id()) {
+            Ok(None) => Ok(None),
+            Ok(Some(qmux_half::End::Finished)) => Ok(Some(End::Finished)),
+            Ok(Some(qmux_half::End::Stopped(code))) => Ok(Some(End::Stopped(VarInt::from_inner(code)))),
+            Ok(Some(qmux_half::End::Reset(code))) => Ok(Some(End::Reset(VarInt::from_inner(code)))),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+
+    /// Whether the transport took all before `offset`, or waits for that.
+
+    pub fn acked(&mut self, id: VarInt, offset: u64) -> Result<bool, Fail> {
+        match self.connection.acked(id.id(), offset) {
+            Ok(acked) => Ok(acked),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+
+    pub fn progress(&self, id: VarInt) -> Progress {
+        let (offset, acked, sent) = self.connection.progress(id.id());
+        Progress { offset, acked, sent }
+    }
+
+    /// The application is done with the ID of a stream that it sent on.
+
+    pub fn release(&mut self, id: VarInt) {
+        self.connection.release(id.id());
+    }
+
+    pub fn set_priority(&mut self, id: VarInt, priority: i64) -> Result<(), Fail> {
+        sent(self.connection.set_priority(id.id(), priority))
+    }
+
+    pub fn open_group(&mut self, priority: i64) -> u64 {
+        self.connection.open_group(priority)
+    }
+
+    pub fn close_group(&mut self, group: u64) {
+        self.connection.close_group(group);
+    }
+
+    pub fn set_group_priority(&mut self, group: u64, priority: i64) {
+        self.connection.set_group_priority(group, priority);
+    }
+
+    pub fn set_group(&mut self, id: VarInt, group: Option<u64>) -> Result<(), Fail> {
+        sent(self.connection.set_group(id.id(), group))
+    }
+
+    // ---- Streams that the peer sends on
+
+    /// Has [`Self::leased`] give what arrived, once that is `want` bytes or the stream ended, or waits for it.
+
+    pub fn lease(&mut self, id: VarInt, want: u64) -> Result<Option<Lease>, Fail> {
+        match self.connection.lease(id.id(), want) {
+            Ok(Some(lease)) => Ok(Some(Lease { len: lease.len, fin: lease.fin })),
+            Ok(None) => Ok(None),
+            Err(fail) => Err(read_fail(fail)),
+        }
+    }
+
+    pub fn leased(&self, id: VarInt) -> &[u8] {
+        self.connection.leased(id.id())
+    }
+
+    /// Hands a lease back. The first `read` bytes are read, and still count against the connection's window.
+
+    pub fn restore(&mut self, id: VarInt, read: usize, window: Option<u64>) {
+        self.connection.restore(id.id(), read, window);
+    }
+
+    /// Hands a lease back, and lets the peer send more for all that was read.
+
+    pub fn give_back(&mut self, id: VarInt, read: usize, window: Option<u64>) {
+        self.connection.give_back(id.id(), read, window);
+    }
+
+    pub fn stop(&mut self, id: VarInt, code: VarInt) -> Result<(), Fail> {
+        match self.connection.stop(id.id(), code.inner()) {
+            Ok(()) => Ok(()),
+            Err(fail) => Err(read_fail(fail)),
+        }
+    }
+
+    /// The peer's code if it reset the stream, or waits for one.
+
+    pub fn received_reset(&mut self, id: VarInt) -> Result<Option<VarInt>, Fail> {
+        match self.connection.received_reset(id.id()) {
+            Ok(Some(code)) => Ok(Some(VarInt::from_inner(code))),
+            Ok(None) => Ok(None),
+            Err(fail) => Err(read_fail(fail)),
+        }
+    }
+
+    /// Lets the peer send at most `window` bytes ahead of what is read. Says how much the stream may hold now.
+
+    pub fn set_stream_window(&mut self, id: VarInt, window: u64) -> u64 {
+        self.connection.set_stream_window(id.id(), window)
+    }
+
+    pub fn set_read_priority(&mut self, id: VarInt, priority: i64) {
+        self.connection.set_read_priority(id.id(), priority);
+    }
+
+    // ---- Datagrams
+
+    pub fn max_datagram_size(&self) -> Option<usize> {
+        self.connection.max_datagram_size()
+    }
+
+    pub fn send_datagram(&mut self, bytes: &[u8], group: Option<u64>, priority: i64) -> Result<(), Fail> {
+        match self.connection.send_datagram(bytes, group, priority) {
+            Ok(()) => Ok(()),
+            Err(SendFail::Unsupported) => Err(Fail::Unsupported),
+            Err(SendFail::TooLarge) => Err(Fail::TooLarge),
+            Err(SendFail::ConnectionLost) => Err(Fail::ConnectionLost),
+        }
+    }
+
+    /// The next datagram that arrived, or waits for one.
+
+    pub fn receive_datagram(&mut self) -> Result<Option<Vec<u8>>, Fail> {
+        match self.connection.receive_datagram() {
+            Ok(bytes) => Ok(bytes),
+            Err(_) => Err(Fail::ConnectionLost),
+        }
+    }
+}

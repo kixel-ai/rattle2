@@ -29,8 +29,8 @@ use super::weak_cache::{WeakCache, WeakEntry};
 use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};
 use crate::clock::Instant;
 use crate::transport::ReceiveWindow;
-use crate::util::{Idle, Later, Learning, QueueWake, TaskSet, Tasks, TasksWeak};
 use crate::util::{ById, WindowMap};
+use crate::util::{Idle, Later, Learning, QueueWake, TaskSet, Tasks, TasksWeak};
 
 fn name(key: u8) -> Vec<u8> {
     vec![key; usize::from(key % 5) + 1]
@@ -1039,7 +1039,10 @@ pub fn bound(len: u64) -> u64 {
 }
 
 pub fn owned(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    (bytes.to_vec().into_bytes().to_vec(), bytes.into_bytes().to_vec())
+    (
+        bytes.to_vec().into_bytes().to_vec(),
+        bytes.into_bytes().to_vec(),
+    )
 }
 
 pub fn jitter(hash: u64) -> Duration {

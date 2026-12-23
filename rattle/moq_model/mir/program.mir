@@ -17119,7 +17119,7 @@ fn "moq_model::facade::impl-Jobs::new"() -> t0 {
     let _10: non_null
     _1 = call "moq_data::wake::impl-Submissions-T::new"<t1, t6>()
     _2 = call "alloc::vec::impl-Vec-T::new"<t1>()
-    _0 = construct t0.0(_1, 1:usize, 0:bool, _2)
+    _0 = construct t0.0(_1, 1:usize, 0:usize, 0:bool, _2)
     return _0
 }
 
@@ -17559,43 +17559,48 @@ fn "moq_model::facade::impl-Jobs::release"(_0: non_null) -> unit {
 }
 
 fn "moq_model::facade::impl-Jobs::push"(_0: non_null, _1: u64) -> unit {
-    term t0 = unit
-    term t1 = u64
-    term t2 = core::result::Result<t0, t1>
-    term t3 = moq_model::facade::Jobs
-    term t4 = moq_data::wake::Submissions<t1>
+    term t0 = moq_model::facade::Jobs
+    term t1 = unit
+    term t2 = u64
+    term t3 = core::result::Result<t1, t2>
+    term t4 = moq_data::wake::Submissions<t2>
     term t5 = alloc::alloc::Global
     term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t7 = alloc::vec::Vec<t1, t5, t6>
-    term t8 = impl "core::ops::impl-Drop-for-T"<t1>
-    let _2: t2
-    let _3: non_null
-    let _4: u64
+    term t7 = alloc::vec::Vec<t2, t5, t6>
+    term t8 = impl "core::ops::impl-Drop-for-T"<t2>
+    let _2: usize
+    let _3: usize
+    let _4: t3
     let _5: non_null
-    let _6: unit
+    let _6: u64
     let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
+    let _8: unit
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _3 = load *(_0: t0).0.2
+    _2 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_3, 1:usize)
+    store *(_0: t0).0.2 = _2
     block {
         block {
-            _3 = address_of *(_0: t3).0.0
-            _2 = call "moq_data::wake::impl-Submissions-T::push"<t1, t8>(_3, _1)
-            _10 = variant_of _2
-            switch _10 {
+            _5 = address_of *(_0: t0).0.0
+            _4 = call "moq_data::wake::impl-Submissions-T::push"<t2, t8>(_5, _1)
+            _12 = variant_of _4
+            switch _12 {
                 1 => {
                 }
                 otherwise => {
                     exit 0
                 }
             }
-            _4 = extract _2.1.0
-            _5 = address_of *(_0: t3).0.3
-            _6 = call "alloc::vec::impl-Vec-T-A::push"<t1, t5, t6>(_5, _4)
+            _6 = extract _4.1.0
+            _7 = address_of *(_0: t0).0.4
+            _8 = call "alloc::vec::impl-Vec-T-A::push"<t2, t5, t6>(_7, _6)
             exit 1
         }
     }
@@ -17627,33 +17632,34 @@ fn "moq_model::facade::impl-Jobs::run"(_0: non_null) -> t5 {
     let _7: usize
     let _8: usize
     let _9: usize
-    let _10: usize
-    let _11: bool
-    let _12: usize
+    let _10: non_null
+    let _11: usize
+    let _12: bool
     let _13: usize
-    let _14: u64
-    let _15: t7
-    let _16: non_null
+    let _14: usize
+    let _15: u64
+    let _16: t7
     let _17: non_null
-    let _18: unit
-    let _19: t9
-    let _20: non_null
-    let _21: unit
-    let _22: t3
-    let _23: bool
-    let _24: non_null
+    let _18: non_null
+    let _19: unit
+    let _20: t9
+    let _21: non_null
+    let _22: unit
+    let _23: t3
+    let _24: bool
     let _25: non_null
     let _26: non_null
-    let _27: usize
-    let _28: u32
-    let _29: unit
-    let _30: raw_pointer
-    let _31: non_null
+    let _27: non_null
+    let _28: usize
+    let _29: u32
+    let _30: unit
+    let _31: raw_pointer
     let _32: non_null
+    let _33: non_null
     with_storage _2: t3 {
         _3 = call "alloc::vec::impl-Vec-T::new"<t0>()
         store *(_2: t3) = _3
-        _4 = load *(_0: t6).0.2
+        _4 = load *(_0: t6).0.3
         cond _4 {
             _6 = load *(_2: t3)
             _5 = construct t5.0(_6, 1:bool)
@@ -17663,36 +17669,37 @@ fn "moq_model::facade::impl-Jobs::run"(_0: non_null) -> t5 {
         block {
             block {
                 _8 = _7
-                _9 = 18446744073709551615:usize
+                _10 = address_of *(_0: t6).0.2
+                _9 = call core::mem::replace<t10>(_10, 0:usize)
                 block {
                     block {
-                        _10 = _9
+                        _11 = _9
                         block {
                             loop {
-                                _11 = lt usize _8, _10
-                                cond _11 {
-                                    _12 = _8
-                                    _13 = add.wrapping usize _8, 1:usize
-                                    _8 = _13
+                                _12 = lt usize _8, _11
+                                cond _12 {
+                                    _13 = _8
+                                    _14 = add.wrapping usize _8, 1:usize
+                                    _8 = _14
                                     block {
                                         block {
-                                            _16 = address_of *(_0: t6).0.0
-                                            _15 = call "moq_data::wake::impl-Submissions-T::pop"<t0, t11>(_16)
-                                            _28 = variant_of _15
-                                            switch _28 {
+                                            _17 = address_of *(_0: t6).0.0
+                                            _16 = call "moq_data::wake::impl-Submissions-T::pop"<t0, t11>(_17)
+                                            _29 = variant_of _16
+                                            switch _29 {
                                                 1 => {
                                                 }
                                                 otherwise => {
                                                     exit 0
                                                 }
                                             }
-                                            _14 = extract _15.1.0
+                                            _15 = extract _16.1.0
                                             exit 1
                                         }
                                         exit 2
                                     }
-                                    _17 = address_of *(_2: t3)
-                                    _18 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_17, _14)
+                                    _18 = address_of *(_2: t3)
+                                    _19 = call "alloc::vec::impl-Vec-T-A::push"<t0, t1, t2>(_18, _15)
                                 } else {
                                     exit 1
                                 }
@@ -17704,13 +17711,13 @@ fn "moq_model::facade::impl-Jobs::run"(_0: non_null) -> t5 {
                 exit 1
             }
         }
-        _20 = address_of *(_2: t3)
-        _19 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_20)
-        _21 = call std::slice::sort::Sort::sort<t9, t13, t14>(_19)
-        _22 = load *(_2: t3)
-        _24 = address_of *(_0: t6).0.0
-        _23 = call "moq_data::wake::impl-Submissions-T::is_done"<t0, t11>(_24)
-        _1 = construct t5.0(_22, _23)
+        _21 = address_of *(_2: t3)
+        _20 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t0, t1, t2>(_21)
+        _22 = call std::slice::sort::Sort::sort<t9, t13, t14>(_20)
+        _23 = load *(_2: t3)
+        _25 = address_of *(_0: t6).0.0
+        _24 = call "moq_data::wake::impl-Submissions-T::is_done"<t0, t11>(_25)
+        _1 = construct t5.0(_23, _24)
     }
     return _1
 }
@@ -17826,7 +17833,7 @@ fn "moq_model::facade::impl-Jobs::close"(_0: non_null) -> unit {
     let _15: raw_pointer
     let _16: non_null
     let _17: non_null
-    store *(_0: t0).0.2 = 1:bool
+    store *(_0: t0).0.3 = 1:bool
     _3 = address_of *(_0: t0).0.0
     _2 = call "moq_data::wake::impl-Submissions-T::close"<t1, t9>(_3)
     _1 = call "std::collections::vec_deque::impl-IntoIterator-for-VecDeque-T::into_iter"<t1>(_2)
@@ -17842,7 +17849,7 @@ fn "moq_model::facade::impl-Jobs::close"(_0: non_null) -> unit {
                         switch _13 {
                             1 => {
                                 _7 = extract _5.1.0
-                                _8 = address_of *(_0: t0).0.3
+                                _8 = address_of *(_0: t0).0.4
                                 _9 = call "alloc::vec::impl-Vec-T-A::push"<t1, t6, t7>(_8, _7)
                             }
                             0 => {
@@ -17885,7 +17892,7 @@ fn "moq_model::facade::Jobs::impl-Drop::drop"(_0: non_null) -> unit {
     let _8: non_null
     _1 = address_of *(_0: t0).0.0
     _5 = call "moq_data::wake::Submissions::impl-Drop::drop"<t1, t6>(_1)
-    _1 = address_of *(_0: t0).0.3
+    _1 = address_of *(_0: t0).0.4
     _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t3, t6, t4, t8>(_1)
     return 0:unit
 }
@@ -18003,7 +18010,7 @@ fn "moq_model::facade::impl-Jobs::cancelled"(_0: non_null) -> t3 {
     let _9: raw_pointer
     let _10: non_null
     let _11: non_null
-    _2 = address_of *(_0: t4).0.3
+    _2 = address_of *(_0: t4).0.4
     _3 = call "alloc::vec::impl-Vec-T::new"<t0>()
     _1 = call core::mem::replace<t3>(_2, _3)
     return _1
@@ -91245,7 +91252,7 @@ type moq_model::facade::Jobs {
     term t2 = alloc::alloc::Global
     term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t4 = alloc::vec::Vec<t0, t2, t3>
-    variant(t1, usize, bool, t4)
+    variant(t1, usize, usize, bool, t4)
 }
 
 type core::alloc::allocator::AllocError {

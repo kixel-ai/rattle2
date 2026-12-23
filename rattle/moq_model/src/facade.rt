@@ -1308,13 +1308,15 @@ impl Keys {
 pub struct Jobs {
     it: Submissions<u64>,
     handles: usize,
+    /// How many were pushed since the last run, at most.
+    pushed: usize,
     gone: bool,
     cancelled: Vec<u64>,
 }
 
 impl Jobs {
     pub fn new() -> Jobs {
-        Jobs { it: Submissions::new(), handles: 1, gone: false, cancelled: Vec::new() }
+        Jobs { it: Submissions::new(), handles: 1, pushed: 0, gone: false, cancelled: Vec::new() }
     }
 
     pub fn claim(&mut self) {
@@ -1335,6 +1337,7 @@ impl Jobs {
     }
 
     pub fn push(&mut self, job: u64) {
+        self.pushed = self.pushed.saturating_add(1);
         if let Err(job) = self.it.push(job) {
             self.cancelled.push(job);
         }
@@ -1346,7 +1349,7 @@ impl Jobs {
         if self.gone {
             return (ran, true);
         }
-        for _ in 0..usize::MAX {
+        for _ in 0..std::mem::replace(&mut self.pushed, 0) {
             let Some(job) = self.it.pop() else { break };
             ran.push(job);
         }

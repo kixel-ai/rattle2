@@ -8,7 +8,7 @@ use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 use crate::codec::{Pool, hex, mutate_message, real, subscribe};
-use crate::scripts::{ROUTES, Run, SCRIPTS, announce_stream, announces};
+use crate::scripts::{MODEL, ROUTES, Run, SCRIPTS, announce_stream, announces};
 
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(hash, |hash, &it| {
@@ -154,6 +154,18 @@ pub fn print() {
 /// The same for the route layer, which needs longer scripts.
 pub fn print_routes() {
     print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &ROUTES, 120, 200);
+}
+
+/// The same for moq-net's model.
+pub fn print_model() {
+    let mut random = Pcg64Mcg::seed_from_u64(10);
+    print_scripts(&mut random, &MODEL, 60, 90);
+    // More runs than `Skipped` keeps, which random ones rarely have.
+    let mut script = vec![0; 90];
+    random.fill_bytes(&mut script);
+    script[..6].copy_from_slice(&[1, 1, 11, 0, 77, 0]);
+    let (name, run, _) = MODEL[3];
+    println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
 }
 
 fn print_scripts(

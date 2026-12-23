@@ -658,6 +658,13 @@ impl Parser {
             "from_array" => Vector::FromArray(self.operand()?),
             "to_array" => Vector::ToArray(self.operand()?),
             "to_bitmask" => Vector::ToBitmask(self.operand()?),
+            "select" => {
+                let mask = self.operand()?;
+                self.expect(",")?;
+                let on_true = self.operand()?;
+                self.expect(",")?;
+                Vector::Select(mask, on_true, self.operand()?)
+            }
             _ => {
                 let construct = self.next()?;
                 return self.refuse(&format!("vector {construct}"));

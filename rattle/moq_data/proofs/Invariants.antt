@@ -1,0 +1,71 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.contracts use option-Option-read
+from Rattle.moq_data.crate.given {𝓁} use chain-Chain-is_parametric-goal
+from Rattle.moq_data.specs.Chain use IsLinked, IsSpare, Linked, Spare, full, is_there, next_of, prev_of
+from Rattle.moq_data.types use chain-Ends as Ends, chain-Node as Node
+from RattleDescriptions.Reader use Reader
+from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
+from RattleOwnership.Ends use Ends as Loans
+from RattleOwnership.Model use Model, number, pair, left_of, right_of, unlisted
+from RattleOwnership.References use decode_list
+from native.List use get_elem?, length
+from std.Bool use Bool, true, false
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What the invariant sees of a node doesn't depend on how its value is read.
+pub record Alike {A B : Type 0} (old : List (Node A)) (new : List (Node B)) : Type 0 where
+  pub count : length old ≡ length new
+  pub fulls : (i : ℕ) → full old i ≡ full new i
+  pub prevs : (i : ℕ) → prev_of old i ≡ prev_of new i
+  pub nexts : (i : ℕ) → next_of old i ≡ next_of new i
+
+mod _ {A B : Type 0} {old : List (Node A)} {new : List (Node B)} (alike : Alike old new) where
+  pub still_linked : {ends : Option Ends} → Linked (full old) old ends → Linked (full new) new ends
+  still_linked {ends} it = subst (λ (p : (ℕ → Bool) × ℕ × (ℕ → Option ℕ) × (ℕ → Option ℕ)). IsLinked p.0 p.1 p.2 p.3 ends)
+      (λ i. (fun_ext alike.fulls i, alike.count i, fun_ext alike.prevs i, fun_ext alike.nexts i)) it
+
+  pub still_spare : {free : List ℕ} → Spare old free → Spare new free
+  still_spare {free} it = subst (λ (p : ℕ × (ℕ → Bool)). IsSpare p.0 p.1 free) (λ i. (alike.count i, fun_ext alike.fulls i)) it
+
+mod _ {A B : Type 0} (f : Model → Node A) (g : Model → Node B)
+    (fulls : (m : Model) → is_there (f m).item ≡ is_there (g m).item)
+    (prevs : (m : Model) → (f m).prev ≡ (g m).prev)
+    (nexts : (m : Model) → (f m).next ≡ (g m).next) where
+  pub alike : (ms : List Model) → Alike (map f ms) (map g ms)
+  alike ms = record { count = count ms; fulls = full_at ms; prevs = prev_at ms; nexts = next_at ms }
+    where
+      count : (ms : List Model) → length (map f ms) ≡ length (map g ms)
+      count [] = refl
+      count (_ ∷ ms) = ap suc (count ms)
+      full_at : (ms : List Model) (i : ℕ) → full (map f ms) i ≡ full (map g ms) i
+      full_at [] _ = refl
+      full_at (m ∷ _) zero = fulls m
+      full_at (_ ∷ ms) (suc i) = full_at ms i
+      prev_at : (ms : List Model) (i : ℕ) → prev_of (map f ms) i ≡ prev_of (map g ms) i
+      prev_at [] _ = refl
+      prev_at (m ∷ _) zero = prevs m
+      prev_at (_ ∷ ms) (suc i) = prev_at ms i
+      next_at : (ms : List Model) (i : ℕ) → next_of (map f ms) i ≡ next_of (map g ms) i
+      next_at [] _ = refl
+      next_at (m ∷ _) zero = nexts m
+      next_at (_ ∷ ms) (suc i) = next_at ms i
+
+pub chain-Chain-is_parametric : chain-Chain-is_parametric-goal
+chain-Chain-is_parametric declarations T ends read model =
+    let ms = unlisted (left_of (right_of model)) in
+    let to_read = λ (m : Model). tagged read_code read (left_of (right_of m)) in
+    let to_code = λ (m : Model). tagged read read_code (left_of (right_of m)) in
+    ( (λ it. record { lower = record { linked = still_linked (alike _ _ to_read (λ _. refl) (λ _. refl) ms) it.lower.linked; spare = still_spare (alike _ _ to_read (λ _. refl) (λ _. refl) ms) it.lower.spare } })
+    , (λ it. record { lower = record { linked = still_linked (alike _ _ to_code (λ _. refl) (λ _. refl) ms) it.lower.linked; spare = still_spare (alike _ _ to_code (λ _. refl) (λ _. refl) ms) it.lower.spare } }))
+  where
+    tagged : {A B : Type 0} (f : Reader A) (g : Reader B) (m : Model)
+        → is_there (option-Option-read {𝓁} declarations A ends f m) ≡ is_there (option-Option-read {𝓁} declarations B ends g m)
+    tagged _ _ (number _) = refl
+    tagged _ _ (pair (number zero) _) = refl
+    tagged _ _ (pair (number (suc zero)) _) = refl
+    tagged _ _ (pair (number (suc (suc _))) _) = refl
+    tagged _ _ (pair (pair _ _) _) = refl

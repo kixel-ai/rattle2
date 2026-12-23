@@ -122,7 +122,7 @@ def answers(crate, bugs, target):
     """What is wrong with what the interpreter gives."""
     ended = interpret(crate, bugs, target)
     what = f"{crate}/{bugs[0][0]}: {(bugs[0][2] or "without " + bugs[0][1].strip()).strip().splitlines()[0]}" if bugs else "no bug"
-    if re.match(r"returned 0$" if not bugs else r"returned 1$|faulted: |ran out of steps", ended):
+    if re.match(r"returned 0$" if not bugs else r"returned 1$|faulted: |aborted: |ran out of steps", ended):
         print(f"{target}, with {what}: {ended.splitlines()[0]}")
         return []
     return [f"the interpreter gives on {target}, with {what}: {ended}"]

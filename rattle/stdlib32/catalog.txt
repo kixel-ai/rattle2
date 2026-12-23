@@ -1,0 +1,159 @@
+# Functions by crate, and whether its theorem has them at any width, only at 64 bits (with the reason), or leaves them out
+    516 alloc any
+     17 alloc left-out
+  10184 core any
+     10 core atomic
+    371 core left-out
+      1 core static
+     20 core word
+    256 heap any
+     80 heap left-out
+     37 os any
+     16 os left-out
+   7675 std any
+    267 std left-out
+     14 std word
+
+# Those that hold only at 64 bits
+atomic core::sync-atomic-plain-impl-Atomic-i64-2-fetch_add
+atomic core::sync-atomic-plain-impl-Atomic-i64-exchange
+atomic core::sync-atomic-plain-impl-Atomic-i64-load
+atomic core::sync-atomic-plain-impl-Atomic-i64-store
+atomic core::sync-atomic-plain-impl-Atomic-i64-swap
+atomic core::sync-atomic-plain-impl-Atomic-u64-2-fetch_add
+atomic core::sync-atomic-plain-impl-Atomic-u64-exchange
+atomic core::sync-atomic-plain-impl-Atomic-u64-load
+atomic core::sync-atomic-plain-impl-Atomic-u64-store
+atomic core::sync-atomic-plain-impl-Atomic-u64-swap
+static core::num-nonzero-impl-InnerIsize-MIN
+word core::iter-step-integers-impl-Step-for-isize-greatest
+word core::iter-step-integers-impl-Step-for-usize-greatest
+word core::num-elementary-faithful-next_one
+word core::num-limits-impl-isize-2-max_value
+word core::num-limits-impl-isize-2-min_value
+word core::num-limits-impl-usize-2-max_value
+word core::num-signed-dividing-impl-isize-saturating_div
+word core::num-signed-dividing-impl-isize-wrapping_div
+word core::num-signed-dividing-impl-isize-wrapping_rem
+word core::num-signed-mixed-impl-isize-saturating_sub_unsigned
+word core::num-signed-signs-impl-isize-signum
+word core::num-signed-within-impl-isize-can_divide
+word core::num-signed-within-impl-isize-or_end
+word core::num-wrappers-methods-impl-Saturating-isize-MAX
+word core::num-wrappers-methods-impl-Saturating-isize-MIN
+word core::num-wrappers-methods-impl-Saturating-usize-MAX
+word core::ops-div-impl-Div-for-isize-div
+word core::ops-neg-impl-Neg-for-isize-neg
+word core::ops-rem-impl-Rem-for-isize-rem
+word core::ptr-addresses-steps_to_alignment
+word std::collections-btree_map-merging-patience_for
+word std::collections-hash_map-random_state-random_key
+word std::fs-file-access-impl-File-seek_once
+word std::fs-file-other_calls-to_position
+word std::lang-rust-sync-mpsc-channel
+word std::lang-rust-sync-mpsc-channel-impl-Channel-T-2-refill
+word std::lang-rust-sync-mpsc-channel-impl-Channel-T-2-take
+word std::net-socket-impl-Socket-accept
+word std::net-socket-impl-Socket-becomes_writable
+word std::net-socket-impl-Socket-connect
+word std::net-socket-impl-Socket-connect_timeout
+word std::os-fd-owned-checked
+word std::thread-parallelism-available_parallelism
+word std::thread-sleeping-try_sleep
+
+# What our programs have of those, and of their own
+spike: 312 functions, 307 of the library, 1 only for 64 bits
+  spike::impl-TryFrom-a-u8-for-Summable-a::try_from
+boundary: 1363 functions, 1245 of the library, 14 only for 64 bits
+  boundary::numbers::i128s
+  boundary::numbers::i16s
+  boundary::numbers::i32s
+  boundary::numbers::i64s
+  boundary::numbers::i8s
+  boundary::numbers::u128s
+  boundary::numbers::u16s
+  boundary::numbers::u32s
+  boundary::numbers::u64s
+  boundary::numbers::u8s
+  core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
+  core::sync::atomic::plain::impl-Atomic-u64::exchange
+  core::sync::atomic::plain::impl-Atomic-u64::load
+  core::sync::atomic::plain::impl-Atomic-u64::swap
+comb: 13 functions, 3 of the library, 0 only for 64 bits
+rangemap: 874 functions, 791 of the library, 0 only for 64 bits
+slab: 677 functions, 560 of the library, 0 only for 64 bits
+wait: 597 functions, 480 of the library, 0 only for 64 bits
+hls: 519 functions, 457 of the library, 0 only for 64 bits
+kongest: 1115 functions, 682 of the library, 0 only for 64 bits
+moq_wire: 2894 functions, 1530 of the library, 1 only for 64 bits
+  core::iter::step::integers::impl-Step-for-usize::greatest
+moq_auth: 1355 functions, 1119 of the library, 0 only for 64 bits
+moq_route: 2181 functions, 1507 of the library, 1 only for 64 bits
+  core::iter::step::integers::impl-Step-for-usize::greatest
+kuic_base: 908 functions, 787 of the library, 0 only for 64 bits
+
+# 32 bits, with the library as it is
+error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `width t` = 64, `width t / 8` = 8, `width t % 8` = 0. It read 1 hypothesis about numbers. A fact that it needs may stand in no hypothesis: hand it over in the list, `omega h`
+   --> library/core/specs/Lemmas/Threads/AtomicTypes.antt:108:10
+contracts of core: refused
+
+# 32 bits, with atomics.patch
+contracts of core: accepted
+contracts of os: accepted
+contracts of access: accepted
+contracts of heap: accepted
+contracts of global: accepted
+error: as printed, the two types first differ where one has `local_order` (expected), right after `IsStruct`, and the other has `(mir.local-Local).repr.orders` (found)
+   --> library/heap/proofs/Laws/Shapes.antt:377:78
+error: expected type `(mir.shared-Shared).repr ≡ default_repr`, but this has type `(mir.shared-Shared).repr ≡ (mir.shared-Shared).repr`
+   --> library/heap/proofs/Shared.antt:182:70
+contracts of alloc: accepted
+contracts of std: accepted
+error: no proof can be generated yet for a constant or a static that holds an `isize` from 2^31 up to 2^32
+   --> library/core/src/num/nonzero.rt:194:1
+theorem of core: refused
+theorem of os: accepted
+theorem of access: accepted
+theorem of heap: refused
+theorem of global: accepted
+theorem of alloc: accepted
+theorem of std: accepted
+
+# 32 bits, with atomics.patch and nonzero.patch
+contracts of core: accepted
+contracts of os: accepted
+contracts of access: accepted
+contracts of heap: accepted
+contracts of global: accepted
+error: as printed, the two types first differ where one has `local_order` (expected), right after `IsStruct`, and the other has `(mir.local-Local).repr.orders` (found)
+   --> library/heap/proofs/Laws/Shapes.antt:377:78
+error: expected type `(mir.shared-Shared).repr ≡ default_repr`, but this has type `(mir.shared-Shared).repr ≡ (mir.shared-Shared).repr`
+   --> library/heap/proofs/Shared.antt:182:70
+contracts of alloc: accepted
+contracts of std: accepted
+theorem of core: accepted
+theorem of os: accepted
+theorem of access: accepted
+theorem of heap: refused
+theorem of global: accepted
+theorem of alloc: accepted
+theorem of std: accepted
+
+# The controls, with the pinned compiler and library
+control fits: accepted
+error: `blocks` has goals that its tactic doesn't prove
+ --> /ours/stdlib32/controls/overflow/src/lib.rt:2:1
+    goal overflow_mul-result, line 3 : (args.count * 65535) < (address_space target)
+control overflow: refused
+control overflow64: accepted
+
+# The controls, at 32 bits with both patches
+control fits: accepted
+error: `blocks` has goals that its tactic doesn't prove
+ --> /ours/stdlib32/controls/overflow/src/lib.rt:2:1
+    goal overflow_mul-result, line 3 : (args.count * 65535) < (address_space target)
+control overflow: refused
+error: `blocks` has goals that its tactic doesn't prove
+ --> /ours/stdlib32/controls/overflow64/src/lib.rt:4:1
+    goal overflow_mul-result, line 5 : (args.count * 65535) < (address_space target)
+control overflow64: refused
